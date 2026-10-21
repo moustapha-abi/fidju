@@ -8,7 +8,7 @@ Validation de sortie (G1) : maquettes validées par le product owner, contrat d'
 
 | ID | Action | Responsable |
 | --- | --- | --- |
-| L0-H1 | Arbitrer la tarification : forfait par zone ou prix au kilomètre | Product owner |
+| L0-H1 | Arbitrer la tarification : forfait par zone ou prix au kilomètre. Tranché : tarif unique de 500 FCFA par course, ADR 0007 | Product owner |
 | L0-H2 | Ouvrir les comptes développeur Apple et Google Play au nom de FIDJU | Client / ABI |
 | L0-H3 | Lancer les contrats marchands Wave et Orange Money, obtenir les accès de test | Client / ABI |
 | L0-H4 | Choisir le modèle de tablette, la fixation et l'alimentation | Product owner, technicien terrain |

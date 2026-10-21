@@ -119,9 +119,11 @@ tags:
       dans la même liste.
   - name: pricing
     description: |
-      Estimation du prix avant commande et administration des tarifs. La règle de tarif n'est pas
-      arbitrée (L0-H1) : le contrat porte les deux types de règle, `ZONE_FLAT` (forfait par couple de
-      zones) et `PER_KM` (prix au kilomètre). Le type actif est un paramètre d'administration.
+      Tarif unique de la course (ADR 0007) : un seul montant par course, quels que soient le nombre
+      de passagers (jusqu'à 3) et la distance dans la zone de service ; ni zone tarifaire, ni prix
+      au kilomètre, ni majoration. Valeur initiale 500 XOF. Le montant est un paramètre
+      d'administration : sa modification est journalisée, conservée dans l'historique et ne
+      s'applique qu'aux courses créées ensuite. Une course garde le prix annoncé à sa création.
   - name: ride
     description: |
       Courses : création (app passager, opérateur, course hélée), consultation, transitions,
@@ -1421,17 +1423,41 @@ paths:
           $ref: '#/components/responses/Forbidden'
 
   # ---------------------------------------------------------------- pricing
+  /api/v1/pricing/fare:
+    get:
+      tags: [pricing]
+      operationId: getCurrentFare
+      summary: Consulter le tarif en vigueur
+      description: |
+        Renvoie le tarif unique en vigueur (ADR 0007) : un montant par course, quels que soient le
+        nombre de passagers et la distance dans la zone de service. Sert à l'affichage du prix dans
+        les apps et au back-office.
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Tarif en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fare'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/pricing/estimates:
     post:
       tags: [pricing]
       operationId: createPriceEstimate
-      summary: Estimer le prix d'un trajet
+      summary: Obtenir le prix d'une course avant commande
       description: |
-        Calcule le prix en XOF entiers selon la règle de tarif active, pour un départ et une arrivée
-        situés dans la zone de service. L'estimation a une durée de validité paramétrée
+        Vérifie que le départ et l'arrivée sont dans la zone de service
+        (`422 OUTSIDE_SERVICE_AREA`) et renvoie le tarif unique en vigueur ; le prix ne dépend ni du
+        trajet ni du nombre de passagers. La distance, la durée et le tracé du trajet (OSRM) sont
+        fournis pour l'affichage quand ils sont calculables ; leur absence ne bloque pas
+        l'estimation. L'estimation a une durée de validité paramétrée
         (configuration serveur) ; son identifiant est repris à la création de la course pour que le
-        prix annoncé soit celui affiché. Erreurs : `OUTSIDE_SERVICE_AREA`, `NO_APPLICABLE_TARIFF`,
-        `ROUTE_NOT_FOUND`.
+        prix annoncé soit celui affiché. Elle devient caduque à la fin de sa validité ou dès que le
+        tarif est modifié (`422 ESTIMATE_EXPIRED` à la création de la course).
       x-roles: [PASSENGER, OPERATOR, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -1443,7 +1469,7 @@ paths:
               $ref: '#/components/schemas/PriceEstimateRequest'
       responses:
         '201':
-          description: Estimation calculée.
+          description: Estimation créée.
           content:
             application/json:
               schema:
@@ -1458,178 +1484,67 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
-  /api/v1/admin/tariffs:
+  /api/v1/admin/pricing/fare:
+    put:
+      tags: [pricing]
+      operationId: updateFare
+      summary: Modifier le tarif
+      description: |
+        Fixe un nouveau montant de course, en vigueur dès son enregistrement. Il ne s'applique
+        qu'aux courses créées ensuite : les courses existantes gardent leur prix annoncé et les
+        estimations émises avant la modification deviennent caduques. L'ancien tarif est clos et
+        conservé dans l'historique. Action journalisée (auteur, ancien et nouveau montant).
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FareUpdate'
+      responses:
+        '200':
+          description: Nouveau tarif en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FareRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/pricing/fares:
     get:
       tags: [pricing]
-      operationId: listTariffs
-      summary: Lister les tarifs
-      description: Tri par date de création décroissante.
-      x-roles: [OPERATOR, ADMIN]
+      operationId: listFareHistory
+      summary: Consulter l'historique du tarif
+      description: |
+        Tarifs successifs, du plus récent au plus ancien (date d'effet décroissante). Le premier
+        élément est le tarif en vigueur (`effectiveUntil` à `null`).
+      x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
-        - name: ruleType
-          in: query
-          required: false
-          schema:
-            $ref: '#/components/schemas/PricingRuleType'
-        - name: active
-          in: query
-          required: false
-          schema:
-            type: boolean
       responses:
         '200':
-          description: Page de tarifs.
+          description: Page de l'historique du tarif.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TariffPage'
+                $ref: '#/components/schemas/FareRecordPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-    post:
-      tags: [pricing]
-      operationId: createTariff
-      summary: Créer un tarif
-      description: |
-        Crée une règle `ZONE_FLAT` (forfait pour un couple de zones de type `PRICING`) ou `PER_KM`
-        (prix au kilomètre). Au plus un tarif `ZONE_FLAT` actif par couple de zones et un seul tarif
-        `PER_KM` actif (`409 TARIFF_CONFLICT`). Action journalisée.
-      x-roles: [ADMIN]
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyOptional'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TariffCreate'
-      responses:
-        '201':
-          description: Tarif créé.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Tariff'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-  /api/v1/admin/tariffs/{tariffId}:
-    parameters:
-      - $ref: '#/components/parameters/TariffId'
-    get:
-      tags: [pricing]
-      operationId: getTariff
-      summary: Consulter un tarif
-      x-roles: [OPERATOR, ADMIN]
-      responses:
-        '200':
-          description: Tarif.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Tariff'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    put:
-      tags: [pricing]
-      operationId: updateTariff
-      summary: Remplacer un tarif
-      description: |
-        Remplace les montants et l'état actif d'un tarif ; le type de règle ne change pas
-        (`422 TARIFF_RULE_TYPE_IMMUTABLE`). Les courses déjà créées gardent leur prix annoncé.
-        Action journalisée (ancienne et nouvelle valeur).
-      x-roles: [ADMIN]
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyOptional'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TariffCreate'
-      responses:
-        '200':
-          description: Tarif modifié.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Tariff'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
-  /api/v1/admin/pricing/settings:
-    get:
-      tags: [pricing]
-      operationId: getPricingSettings
-      summary: Consulter le type de règle de tarif actif
-      x-roles: [OPERATOR, ADMIN]
-      responses:
-        '200':
-          description: Paramètres de tarification.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PricingSettings'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-    put:
-      tags: [pricing]
-      operationId: updatePricingSettings
-      summary: Choisir le type de règle de tarif actif
-      description: Reçoit l'arbitrage L0-H1 sans changement de contrat. Action journalisée.
-      x-roles: [ADMIN]
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyOptional'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PricingSettings'
-      responses:
-        '200':
-          description: Paramètres enregistrés.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PricingSettings'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '422':
-          $ref: '#/components/responses/UnprocessableEntity'
 
   # ---------------------------------------------------------------- ride
   /api/v1/places/landmarks:
@@ -1840,9 +1755,10 @@ paths:
       summary: Démarrer une course hélée
       description: |
         Bouton unique de la tablette : crée une course d'origine `HELEE` directement au statut
-        `EN_COURSE`, départ à la position actuelle, sur le service ouvert du chauffeur. La destination
-        peut être donnée tout de suite ou plus tard (`setRideDropoff` ou `completeRide`) ; le prix est
-        alors calculé avec la même règle de tarif. La course apparaît en direct au back-office.
+        `EN_COURSE`, départ à la position actuelle, sur le service ouvert du chauffeur. Le prix
+        annoncé est le tarif unique en vigueur à la création (ADR 0007). La destination peut être
+        donnée tout de suite ou plus tard (`setRideDropoff` ou `completeRide`) ; elle ne change pas
+        le prix. La course apparaît en direct au back-office.
         Erreurs : `NO_OPEN_SHIFT`, `RIDE_IN_PROGRESS` (le chauffeur a déjà une course active).
       x-roles: [DRIVER]
       parameters:
@@ -1972,10 +1888,10 @@ paths:
       operationId: setRideDropoff
       summary: Renseigner la destination d'une course hélée
       description: |
-        Pour une course `HELEE` au statut `EN_COURSE` : enregistre la destination et calcule le prix
-        annoncé avec la règle de tarif active. Peut être rappelée tant que la course est `EN_COURSE`.
-        Autre origine : `409 DROPOFF_NOT_EDITABLE`. Erreurs de tarif : `OUTSIDE_SERVICE_AREA`,
-        `NO_APPLICABLE_TARIFF`.
+        Pour une course `HELEE` au statut `EN_COURSE` : enregistre la destination, qui doit être dans
+        la zone de service (`422 OUTSIDE_SERVICE_AREA`). Le prix annoncé reste celui fixé à la
+        création de la course. Peut être rappelée tant que la course est `EN_COURSE`. Autre origine :
+        `409 DROPOFF_NOT_EDITABLE`.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -1987,7 +1903,7 @@ paths:
               $ref: '#/components/schemas/RideDropoffUpdate'
       responses:
         '200':
-          description: Destination et prix annoncé enregistrés.
+          description: Destination enregistrée.
           content:
             application/json:
               schema:
@@ -2013,7 +1929,7 @@ paths:
       summary: Terminer la course
       description: |
         `EN_COURSE` → `TERMINEE`. Pour une course hélée sans destination, `dropoff` est obligatoire
-        (`422 DROPOFF_REQUIRED`) et fixe le prix annoncé. Si un paiement mobile a déjà réussi, la
+        (`422 DROPOFF_REQUIRED`) ; le prix annoncé reste celui fixé à la création. Si un paiement mobile a déjà réussi, la
         course passe aussitôt à `PAYEE`.
       x-roles: [DRIVER]
       parameters:
@@ -2992,13 +2908,6 @@ components:
       schema:
         type: string
         format: uuid
-    TariffId:
-      name: tariffId
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
     RideId:
       name: rideId
       in: path
@@ -3179,11 +3088,7 @@ components:
         | `ALERT_ALREADY_ACKNOWLEDGED` | 409 | Alerte déjà accusée |
         | `ZONE_GEOMETRY_INVALID` | 422 | Polygone invalide |
         | `OUTSIDE_SERVICE_AREA` | 422 | Départ ou arrivée hors zone de service |
-        | `NO_APPLICABLE_TARIFF` | 422 | Aucun tarif actif applicable au trajet |
-        | `ROUTE_NOT_FOUND` | 422 | Itinéraire introuvable entre les deux points |
-        | `ESTIMATE_EXPIRED` | 422 | Estimation de prix expirée |
-        | `TARIFF_CONFLICT` | 409 | Tarif actif en double |
-        | `TARIFF_RULE_TYPE_IMMUTABLE` | 422 | Changement du type de règle d'un tarif |
+        | `ESTIMATE_EXPIRED` | 422 | Estimation de prix expirée ou antérieure à une modification du tarif |
         | `INVALID_RIDE_TRANSITION` | 409 | Transition interdite depuis le statut courant |
         | `RIDE_NOT_CANCELLABLE` | 409 | Course déjà prise en charge ou close |
         | `RIDE_NOT_ACTIVE` | 409 | Course close ou pas encore attribuée |
@@ -3238,11 +3143,7 @@ components:
         - ALERT_ALREADY_ACKNOWLEDGED
         - ZONE_GEOMETRY_INVALID
         - OUTSIDE_SERVICE_AREA
-        - NO_APPLICABLE_TARIFF
-        - ROUTE_NOT_FOUND
         - ESTIMATE_EXPIRED
-        - TARIFF_CONFLICT
-        - TARIFF_RULE_TYPE_IMMUTABLE
         - INVALID_RIDE_TRANSITION
         - RIDE_NOT_CANCELLABLE
         - RIDE_NOT_ACTIVE
@@ -4243,8 +4144,8 @@ components:
                 $ref: '#/components/schemas/Alert'
     ZoneType:
       type: string
-      description: '`SERVICE` : zone de service (géofence) ; `PRICING` : zone de tarif (règle `ZONE_FLAT`) ; `FORBIDDEN` : zone interdite (modélisée, aucun traitement au lot 1).'
-      enum: [SERVICE, PRICING, FORBIDDEN]
+      description: '`SERVICE` : zone de service (géofence) ; `FORBIDDEN` : zone interdite (modélisée, aucun traitement au lot 1). Pas de zone de tarif (ADR 0007).'
+      enum: [SERVICE, FORBIDDEN]
     Zone:
       type: object
       required: [id, name, type, geometry, updatedAt]
@@ -4295,152 +4196,43 @@ components:
                 $ref: '#/components/schemas/Zone'
 
     # ------------------------------------------------------------ pricing
-    PricingRuleType:
-      type: string
-      description: '`ZONE_FLAT` : forfait par couple de zones de tarif ; `PER_KM` : prix au kilomètre.'
-      enum: [ZONE_FLAT, PER_KM]
-    PriceEstimateRequest:
+    Fare:
       type: object
-      required: [pickup, dropoff]
-      properties:
-        pickup:
-          $ref: '#/components/schemas/Point'
-        dropoff:
-          $ref: '#/components/schemas/Point'
-    PriceEstimate:
-      type: object
-      required: [id, priceXof, ruleType, tariffId, pickup, dropoff, expiresAt]
+      description: Tarif unique en vigueur (ADR 0007), identique pour toute course de la zone de service.
+      required: [id, priceXof, currency, effectiveFrom]
       properties:
         id:
           type: string
           format: uuid
-          description: Identifiant à reprendre à la création de la course.
+          description: Identifiant de cette version du tarif.
         priceXof:
           type: integer
           format: int64
-          minimum: 0
-          description: Prix en francs CFA entiers.
-        ruleType:
-          $ref: '#/components/schemas/PricingRuleType'
-        tariffId:
-          type: string
-          format: uuid
-        pickup:
-          $ref: '#/components/schemas/Point'
-        dropoff:
-          $ref: '#/components/schemas/Point'
-        distanceMeters:
-          type: [integer, 'null']
-          format: int32
-          minimum: 0
-          description: Distance d'itinéraire (OSRM).
-        durationSeconds:
-          type: [integer, 'null']
-          format: int32
-          minimum: 0
-          description: Durée estimée du trajet (OSRM).
-        route:
-          oneOf:
-            - $ref: '#/components/schemas/GeoJsonLineString'
-            - type: 'null'
-          description: Tracé du trajet pour l'affichage sur la carte.
-        expiresAt:
-          type: string
-          format: date-time
-          description: Fin de validité de l'estimation (durée paramétrée côté serveur).
-    ZoneFlatTariffRule:
-      type: object
-      description: Forfait pour un trajet d'une zone de tarif vers une autre (ou à l'intérieur d'une même zone).
-      required: [ruleType, originZoneId, destinationZoneId, flatPriceXof]
-      properties:
-        ruleType:
-          type: string
-          const: ZONE_FLAT
-        originZoneId:
-          type: string
-          format: uuid
-        destinationZoneId:
-          type: string
-          format: uuid
-        flatPriceXof:
-          type: integer
-          format: int64
-          minimum: 0
-    PerKmTariffRule:
-      type: object
-      description: |
-        Prix au kilomètre sur la distance d'itinéraire. Prise en charge, minimum et pas d'arrondi
-        sont facultatifs et sans valeur par défaut (question ouverte de l'arbitrage L0-H1).
-      required: [ruleType, pricePerKmXof]
-      properties:
-        ruleType:
-          type: string
-          const: PER_KM
-        pricePerKmXof:
-          type: integer
-          format: int64
-          minimum: 0
-        baseFareXof:
-          type: [integer, 'null']
-          format: int64
-          minimum: 0
-          description: Montant fixe ajouté à chaque course.
-        minimumPriceXof:
-          type: [integer, 'null']
-          format: int64
-          minimum: 0
-          description: Prix plancher.
-        roundingStepXof:
-          type: [integer, 'null']
-          format: int64
           minimum: 1
-          description: Pas d'arrondi du prix calculé.
-    TariffCreate:
-      type: object
-      required: [name, active, rule]
-      properties:
-        name:
+          description: Prix d'une course en francs CFA entiers (valeur initiale 500).
+          examples:
+            - 500
+        currency:
           type: string
-          minLength: 1
-          maxLength: 100
-        active:
-          type: boolean
-        rule:
-          oneOf:
-            - $ref: '#/components/schemas/ZoneFlatTariffRule'
-            - $ref: '#/components/schemas/PerKmTariffRule'
-          discriminator:
-            propertyName: ruleType
-            mapping:
-              ZONE_FLAT: '#/components/schemas/ZoneFlatTariffRule'
-              PER_KM: '#/components/schemas/PerKmTariffRule'
-    Tariff:
-      type: object
-      required: [id, name, active, rule, createdAt, updatedAt]
-      properties:
-        id:
-          type: string
-          format: uuid
-        name:
-          type: string
-        active:
-          type: boolean
-        rule:
-          oneOf:
-            - $ref: '#/components/schemas/ZoneFlatTariffRule'
-            - $ref: '#/components/schemas/PerKmTariffRule'
-          discriminator:
-            propertyName: ruleType
-            mapping:
-              ZONE_FLAT: '#/components/schemas/ZoneFlatTariffRule'
-              PER_KM: '#/components/schemas/PerKmTariffRule'
-        createdAt:
+          const: XOF
+        effectiveFrom:
           type: string
           format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-    TariffPage:
+          description: Date d'effet du tarif.
+    FareRecord:
+      description: Version du tarif dans l'historique.
+      allOf:
+        - $ref: '#/components/schemas/Fare'
+        - type: object
+          required: [effectiveUntil, createdBy]
+          properties:
+            effectiveUntil:
+              type: [string, 'null']
+              format: date-time
+              description: Fin de validité ; `null` pour le tarif en vigueur.
+            createdBy:
+              $ref: '#/components/schemas/Actor'
+    FareRecordPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
         - type: object
@@ -4449,13 +4241,68 @@ components:
             items:
               type: array
               items:
-                $ref: '#/components/schemas/Tariff'
-    PricingSettings:
+                $ref: '#/components/schemas/FareRecord'
+    FareUpdate:
       type: object
-      required: [activeRuleType]
+      required: [priceXof]
       properties:
-        activeRuleType:
-          $ref: '#/components/schemas/PricingRuleType'
+        priceXof:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Nouveau prix d'une course en francs CFA entiers.
+    PriceEstimateRequest:
+      type: object
+      description: Départ et arrivée, utilisés uniquement pour vérifier la zone de service.
+      required: [pickup, dropoff]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Point'
+        dropoff:
+          $ref: '#/components/schemas/Point'
+    PriceEstimate:
+      type: object
+      required: [id, priceXof, currency, fareId, pickup, dropoff, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifiant à reprendre à la création de la course.
+        priceXof:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Tarif unique en vigueur, en francs CFA entiers.
+        currency:
+          type: string
+          const: XOF
+        fareId:
+          type: string
+          format: uuid
+          description: Version du tarif appliquée (`Fare.id`).
+        pickup:
+          $ref: '#/components/schemas/Point'
+        dropoff:
+          $ref: '#/components/schemas/Point'
+        distanceMeters:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Distance d'itinéraire (OSRM), pour information ; sans effet sur le prix. Absente si l'itinéraire n'est pas calculé.
+        durationSeconds:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Durée estimée du trajet (OSRM), pour information.
+        route:
+          oneOf:
+            - $ref: '#/components/schemas/GeoJsonLineString'
+            - type: 'null'
+          description: Tracé du trajet pour l'affichage sur la carte.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Fin de validité de l'estimation (durée paramétrée côté serveur) ; une modification du tarif la rend caduque plus tôt.
 
     # ------------------------------------------------------------ ride
     RideStatus:
@@ -4565,7 +4412,7 @@ components:
           format: date-time
     Ride:
       type: object
-      required: [id, origin, status, version, pickup, paymentMethod, createdAt]
+      required: [id, origin, status, version, pickup, announcedPriceXof, paymentMethod, createdAt]
       properties:
         id:
           type: string
@@ -4610,10 +4457,10 @@ components:
           type: [string, 'null']
           format: uuid
         announcedPriceXof:
-          type: [integer, 'null']
+          type: integer
           format: int64
           minimum: 0
-          description: Prix annoncé au passager, conservé tel quel. Absent pour une course hélée sans destination.
+          description: Prix annoncé, fixé à la création de la course avec le tarif en vigueur (ADR 0007), y compris pour une course hélée ; conservé tel quel si le tarif change ensuite.
         finalPriceXof:
           type: [integer, 'null']
           format: int64

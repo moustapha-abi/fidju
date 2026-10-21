@@ -112,21 +112,19 @@ Critères d'acceptation
 
 ## Commande et tarification
 
-### L1-PRC-01 — Estimation du prix
+### L1-PRC-01 — Tarif unique de la course
 
 - Module : pricing
-- Agents : backend
+- Agents : backend, backoffice
 - Priorité : P0
 - Validation humaine : non
 
 En tant que passager, je veux connaître le prix avant de commander afin de décider en confiance.
 
 Critères d'acceptation
-- Étant donné un départ et une arrivée dans la zone de service, quand je demande le prix, alors j'obtiens un montant en FCFA entiers selon la règle de tarif active.
-- Le prix annoncé est conservé sur la course.
-
-Questions ouvertes
-- Forfait par zone ou prix au kilomètre : bloqué par L0-H1.
+- Étant donné un départ et une arrivée dans la zone de service, quand je demande le prix, alors j'obtiens le tarif unique en vigueur (500 FCFA à l'ouverture), en FCFA entiers, quels que soient la distance et le nombre de passagers (jusqu'à 3) (ADR 0007).
+- L'administrateur peut modifier le tarif au back-office ; la modification est journalisée (qui, quand, ancien et nouveau montant) et ne s'applique qu'aux courses créées ensuite.
+- La course garde le prix annoncé au moment de sa création, même si le tarif change ensuite.
 
 ### L1-RID-01 — Commande depuis l'app passager
 
@@ -152,7 +150,7 @@ Critères d'acceptation
 En tant qu'opérateur, je veux créer une course pour un client qui appelle afin de servir les passagers sans smartphone.
 
 Critères d'acceptation
-- L'opérateur saisit le téléphone du client, le départ et la destination ; le prix s'affiche avant validation.
+- L'opérateur saisit le téléphone du client, le départ et la destination ; le tarif unique en vigueur s'affiche avant validation.
 - La course suit le même cycle que depuis l'app ; le client reçoit les étapes clés par SMS.
 
 ### L1-RID-03 — Course hélée
@@ -166,7 +164,7 @@ En tant que chauffeur, je veux démarrer en un geste une course pour un passager
 
 Critères d'acceptation
 - Un bouton unique sur la tablette crée une course au statut `EN_COURSE`, origine « hélée », départ à la position actuelle.
-- La destination est saisie pendant ou à la fin de la course ; le prix est calculé avec la même règle de tarif.
+- Le prix annoncé est le tarif unique en vigueur à la création de la course ; la destination est saisie pendant ou à la fin de la course, sans effet sur le prix.
 - La course apparaît en direct au back-office.
 
 ## Dispatch et cycle de course

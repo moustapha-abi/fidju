@@ -26,7 +26,7 @@ Ce dossier contient le contrat d'API v1, qui couvre les stories du lot 1 (`docs/
 | 4. Prise de service | `getCurrentShift`, `openShift`, `submitPositions` |
 | 5. Fin de service | `closeShift`, `getShiftSummary`, `createCashHandover`, `validateCashHandover` |
 | 6. Incident | `triggerSafetyAlert`, `acknowledgeAlert` ; WebSocket `/topic/alerts` |
-| 7. Usage hors service | `createZone`, `listAlerts` (sortie de zone pendant un service) ; voir la question ouverte 13 |
+| 7. Usage hors service | `createZone`, `listAlerts` (sortie de zone pendant un service) ; voir la question ouverte 12 |
 
 ## Vérifier le contrat
 
@@ -55,35 +55,36 @@ Les deux commandes doivent passer sans erreur avant toute fusion.
 
 Valeurs et règles absentes des documents de référence. Le contrat les rend configurables ou les laisse ouvertes ; aucune valeur par défaut n'y est fixée.
 
+Question tranchée : la règle de tarif (L0-H1) est fixée par l'ADR 0007, tarif unique de 500 FCFA par course quels que soient le nombre de passagers et la distance dans la zone de service. Le montant reste un paramètre d'administration (`updateFare`, historique par `listFareHistory`).
+
 **Arbitrages produit**
 
-1. **Règle de tarif** (L0-H1) : forfait par zone (`ZONE_FLAT`) ou prix au kilomètre (`PER_KM`). Les deux sont modélisées ; le type actif se choisit par `updatePricingSettings`. Pour `PER_KM` : prise en charge, prix plancher et pas d'arrondi éventuels.
-2. **Moment du paiement mobile** (L1-PAY-02) : avant ou après la course. Les statuts de course qui autorisent `initiateMobileMoneyPayment` sont une configuration serveur.
-3. **Statuts de véhicule** : `ACTIVE`, `MAINTENANCE`, `RETIRED` sont proposés, à valider.
-4. **Création de la remise de caisse** : par le chauffeur depuis la tablette à la fin du service, par le gestionnaire, ou automatiquement à la fermeture du service. Le contrat autorise le chauffeur et le gestionnaire à la créer.
-5. **Notation par le chauffeur** : le dossier prévoit une notation mutuelle, la story L1-SAF-02 parle d'un signalement du passager par le chauffeur. Le contrat permet les deux (`rateRide` et `reportRideIssue` pour le chauffeur).
-6. **Langues** au-delà du français et du wolof (diola, mandinka) : l'énumération `Language` s'étendra par version mineure.
+1. **Moment du paiement mobile** (L1-PAY-02) : avant ou après la course. Les statuts de course qui autorisent `initiateMobileMoneyPayment` sont une configuration serveur.
+2. **Statuts de véhicule** : `ACTIVE`, `MAINTENANCE`, `RETIRED` sont proposés, à valider.
+3. **Création de la remise de caisse** : par le chauffeur depuis la tablette à la fin du service, par le gestionnaire, ou automatiquement à la fermeture du service. Le contrat autorise le chauffeur et le gestionnaire à la créer.
+4. **Notation par le chauffeur** : le dossier prévoit une notation mutuelle, la story L1-SAF-02 parle d'un signalement du passager par le chauffeur. Le contrat permet les deux (`rateRide` et `reportRideIssue` pour le chauffeur).
+5. **Langues** au-delà du français et du wolof (diola, mandinka) : l'énumération `Language` s'étendra par version mineure.
 
 **Paramètres à fixer (configuration ou administration)**
 
-7. **Code SMS** (L1-ACC-01) : longueur, durée de validité, délai avant renvoi, nombre de tentatives, durée du blocage, limites de demandes par numéro. À fixer avec la conformité.
-8. **Attribution** (L1-DSP-01) : valeurs de départ du rayon, du délai de réponse et du nombre de tentatives (`DispatchSettings`), calibrées pendant le pilote.
-9. **Suivi** (L1-TRK-01, L1-TRK-02) : cadences d'envoi au repos et en course, délai de la tablette silencieuse, taille maximale d'un lot (`TrackingSettings`).
-10. **Alerte de sécurité** (L1-SAF-01) : délai sans accusé de réception avant le SMS d'escalade et numéros destinataires (`SafetySettings`).
-11. **Durées de validité** : estimation de prix, lien de partage du trajet (et son expiration à la fin de la course), conservation des clés d'idempotence, session de paiement Wave.
-12. **WebSocket** : battements de cœur STOMP, délais de reconnexion des applications.
+6. **Code SMS** (L1-ACC-01) : longueur, durée de validité, délai avant renvoi, nombre de tentatives, durée du blocage, limites de demandes par numéro. À fixer avec la conformité.
+7. **Attribution** (L1-DSP-01) : valeurs de départ du rayon, du délai de réponse et du nombre de tentatives (`DispatchSettings`), calibrées pendant le pilote.
+8. **Suivi** (L1-TRK-01, L1-TRK-02) : cadences d'envoi au repos et en course, délai de la tablette silencieuse, taille maximale d'un lot (`TrackingSettings`).
+9. **Alerte de sécurité** (L1-SAF-01) : délai sans accusé de réception avant le SMS d'escalade et numéros destinataires (`SafetySettings`).
+10. **Durées de validité** : estimation de prix, lien de partage du trajet (et son expiration à la fin de la course), conservation des clés d'idempotence, session de paiement Wave.
+11. **WebSocket** : battements de cœur STOMP, délais de reconnexion des applications.
 
 **Écarts et contradictions à trancher**
 
-13. **Circulation hors service** : le parcours 7 et le module flotte prévoient une alerte de circulation hors service, mais L1-TRK-01 impose que la tablette n'envoie rien hors service, et L1-TRK-03 ne couvre que la sortie de zone pendant un service. Le type d'alerte `OFF_DUTY_MOVEMENT` est réservé, sans source de détection au lot 1.
-14. **Connexion du chauffeur sur la tablette** : code SMS selon la section 8 du dossier, « identifiant » selon L1-ACC-02. Le contrat laisse le mode d'authentification à Keycloak et ne crée pas de route dédiée.
-15. **Éléments du dossier (section 3) absents des stories du lot 1**, donc hors du contrat v1 : codes promotionnels, remboursement, reçu de paiement, dossier chauffeur (pièce d'identité, photo), planning des services, entretien des véhicules, traitement des signalements par le support. Le contrat v1 garde le numéro de permis et le matricule du chauffeur.
-16. **Zones interdites** : le type de zone `FORBIDDEN` existe dans le modèle de données (section 5) mais aucune story n'en définit le traitement.
+12. **Circulation hors service** : le parcours 7 et le module flotte prévoient une alerte de circulation hors service, mais L1-TRK-01 impose que la tablette n'envoie rien hors service, et L1-TRK-03 ne couvre que la sortie de zone pendant un service. Le type d'alerte `OFF_DUTY_MOVEMENT` est réservé, sans source de détection au lot 1.
+13. **Connexion du chauffeur sur la tablette** : code SMS selon la section 8 du dossier, « identifiant » selon L1-ACC-02. Le contrat laisse le mode d'authentification à Keycloak et ne crée pas de route dédiée.
+14. **Éléments du dossier (section 3) absents des stories du lot 1**, donc hors du contrat v1 : codes promotionnels, remboursement, reçu de paiement, dossier chauffeur (pièce d'identité, photo), planning des services, entretien des véhicules, traitement des signalements par le support. Le contrat v1 garde le numéro de permis et le matricule du chauffeur.
+15. **Zones interdites** : le type de zone `FORBIDDEN` existe dans le modèle de données (section 5) mais aucune story n'en définit le traitement.
 
 **Choix techniques à acter**
 
-17. **Émission des jetons après le code SMS** : mécanisme Keycloak (échange de jeton ou authentificateur dédié), à fixer par ADR. Le cœur ne signe jamais de jeton.
-18. **Remise des identifiants initiaux** des comptes back-office et chauffeurs (courriel d'action Keycloak, mot de passe temporaire).
-19. **Format des identifiants** : UUID v7 ou équivalent, décidé par l'ADR de la story L0-02 ; le contrat déclare seulement `format: uuid`.
-20. **Signatures des fournisseurs de paiement** : format exact de l'en-tête `Wave-Signature` et mécanisme Orange Money (lot 2), à confirmer avec leur documentation marchande (L0-H3).
-21. **Adresses des serveurs** de recette et de production, et adresse de base des liens de partage.
+16. **Émission des jetons après le code SMS** : mécanisme Keycloak (échange de jeton ou authentificateur dédié), à fixer par ADR. Le cœur ne signe jamais de jeton.
+17. **Remise des identifiants initiaux** des comptes back-office et chauffeurs (courriel d'action Keycloak, mot de passe temporaire).
+18. **Format des identifiants** : UUID v7 ou équivalent, décidé par l'ADR de la story L0-02 ; le contrat déclare seulement `format: uuid`.
+19. **Signatures des fournisseurs de paiement** : format exact de l'en-tête `Wave-Signature` et mécanisme Orange Money (lot 2), à confirmer avec leur documentation marchande (L0-H3).
+20. **Adresses des serveurs** de recette et de production, et adresse de base des liens de partage.
