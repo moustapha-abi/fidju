@@ -1,0 +1,5210 @@
+openapi: 3.1.0
+info:
+  title: FIDJU — API du cœur applicatif
+  version: 1.0.0
+  summary: Contrat d'API v1 du lot 1 (MVP pilote de Ziguinchor).
+  license:
+    name: Propriétaire, tous droits réservés
+    identifier: LicenseRef-FIDJU-Proprietaire
+  description: |
+    Contrat REST du cœur FIDJU (monolithe modulaire Spring Boot 3, package `sn.fidju`).
+    Il couvre uniquement les stories du lot 1 (`docs/backlog/lot-1.md`). Le temps réel
+    (WebSocket STOMP sous `/ws`) est décrit dans `docs/api/websocket.md`.
+
+    ## Conventions
+
+    - **Préfixe** : toutes les routes sont sous `/api/v1`.
+    - **Identifiants** : chemins, schémas et champs en anglais ; descriptions en français.
+      Les identifiants de ressources sont des UUID (format définitif fixé par l'ADR de la story L0-02).
+    - **Montants** : entiers `int64` en francs CFA (XOF), sans décimale, nommés `…Xof`
+      (`amountXof`, `priceXof`, `announcedPriceXof`…). Aucun type flottant pour l'argent.
+    - **Dates** : chaînes `date-time` (RFC 3339) en UTC, suffixe `Z`. L'affichage dans le fuseau
+      `Africa/Dakar` est l'affaire des clients.
+    - **Points** : objet `{ "lat": …, "lng": … }` en WGS84 (SRID 4326). Attention : les polygones
+      GeoJSON des zones suivent l'ordre GeoJSON `[lng, lat]`.
+    - **Langues** : `fr` et `wo`.
+
+    ## Sécurité et rôles
+
+    Jetons OIDC émis par Keycloak, présentés en `Authorization: Bearer <jwt>`. Chaque opération
+    porte l'extension `x-roles` : liste des rôles autorisés parmi `PASSENGER`, `DRIVER`, `OPERATOR`,
+    `FLEET_MANAGER`, `SUPPORT`, `ADMIN`. Une liste vide signifie une route publique (sans jeton),
+    protégée autrement (limitation de débit, signature du fournisseur ou jeton de partage).
+    Quand un rôle n'accède qu'à ses propres données (passager, chauffeur), la description de
+    l'opération le précise ; l'accès à une ressource d'autrui renvoie `404 RESOURCE_NOT_FOUND`
+    pour ne pas révéler son existence.
+
+    Un compte désactivé (chauffeur ou back-office) est refusé par l'API (`403 ACCOUNT_DISABLED`)
+    même si son jeton n'a pas encore expiré.
+
+    ## Idempotence
+
+    Toute requête de modification (`POST`, `PUT`, `PATCH`, `DELETE`) accepte l'en-tête
+    `Idempotency-Key` : un UUID généré par le client **une fois par action métier** et conservé
+    tel quel lors des renvois (file locale en réseau dégradé). Il est **obligatoire** sur les
+    opérations appelées depuis les apps mobiles (rôles `PASSENGER` ou `DRIVER`), facultatif mais
+    recommandé ailleurs.
+
+    Comportement du serveur, la clé étant rattachée à l'appelant (utilisateur authentifié, ou numéro
+    de téléphone pour les routes publiques de connexion) :
+
+    1. **Première réception** : la requête est traitée ; le code et le corps de la réponse sont
+       mémorisés avec la clé et une empreinte du corps de la requête.
+    2. **Rejeu avec le même corps** : la requête n'est pas retraitée ; le serveur renvoie la réponse
+       mémorisée (même code, même corps) avec l'en-tête `Idempotent-Replayed: true`. Cela vaut aussi
+       pour une réponse d'erreur métier (4xx) mémorisée. Les erreurs 5xx ne sont pas mémorisées :
+       le client peut renvoyer avec la même clé.
+    3. **Rejeu pendant le traitement initial** : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` ; le client
+       réessaie plus tard avec la même clé.
+    4. **Même clé, corps différent** : `422 IDEMPOTENCY_KEY_REUSED` ; rien n'est traité.
+    5. **Clé absente sur une opération où elle est obligatoire** : `400 IDEMPOTENCY_KEY_MISSING`.
+
+    La durée de conservation des clés est un paramètre de configuration serveur (question ouverte,
+    voir `docs/api/README.md`). Les webhooks des fournisseurs de paiement n'utilisent pas cet en-tête :
+    ils sont dédoublonnés par l'identifiant d'événement du fournisseur.
+
+    Pour les actions rejouées depuis une file locale, les corps de transition acceptent un champ
+    facultatif `occurredAt` (heure de l'action sur l'appareil) ; le serveur conserve aussi l'heure
+    de réception.
+
+    ## Erreurs
+
+    Toutes les erreurs suivent le format Problem Details (RFC 9457), type de contenu
+    `application/problem+json`, avec un champ `code` métier stable (voir le schéma `ErrorCode`).
+    Les clients doivent tolérer un code inconnu et se rabattre sur le statut HTTP.
+
+    ## Pagination
+
+    Les listes sont paginées par curseur : paramètres `cursor` (opaque, issu de `nextCursor` de la
+    page précédente) et `limit`. La réponse porte `items` et `nextCursor` (`null` sur la dernière
+    page). L'ordre de tri est précisé par chaque opération.
+servers:
+  - url: /
+    description: Serveur courant (développement, recette ou production). Les adresses de recette et de production restent à fixer.
+security:
+  - bearerAuth: []
+tags:
+  - name: account
+    description: |
+      Comptes et identité. Connexion des passagers par code SMS échangé contre des jetons
+      Keycloak ; création des comptes chauffeurs et back-office par l'administrateur.
+
+      **Flux de connexion du passager**
+
+      1. L'app envoie le numéro à `POST /api/v1/auth/otp/requests`. Le cœur génère un code à usage
+         unique, n'en garde qu'une empreinte et l'envoie par la passerelle SMS. Le code ne figure
+         jamais dans les journaux ni dans une réponse.
+      2. L'app envoie le code à `POST /api/v1/auth/otp/verifications`. Si le code est correct, le cœur
+         crée l'utilisateur dans Keycloak s'il n'existe pas (rôle `PASSENGER`), puis obtient de
+         Keycloak, en tant que client confidentiel, les jetons de cet utilisateur et les renvoie à l'app.
+         Les jetons sont émis et signés par Keycloak, jamais par le cœur. Le mécanisme Keycloak exact
+         (échange de jeton ou authentificateur dédié) est fixé par ADR (question ouverte).
+      3. Le renouvellement se fait directement auprès du point de jeton Keycloak
+         (`grant_type=refresh_token`) avec le client public de l'app passager ; la déconnexion
+         par le point de fin de session Keycloak. Le cœur n'expose pas ces routes.
+
+      **Chauffeurs et back-office** : comptes créés par l'administrateur (`/api/v1/admin/users`).
+      Ils s'authentifient directement auprès de Keycloak (flux OIDC standard) : mot de passe et
+      double facteur pour le back-office ; pour la tablette, le mode de connexion du chauffeur
+      est une question ouverte (code SMS selon le dossier, identifiant selon L1-ACC-02).
+  - name: fleet
+    description: Véhicules (tricycles) et tablettes embarquées, association tablette-véhicule. Pas de suppression physique ; un véhicule sorti de la flotte passe au statut `RETIRED`.
+  - name: driver
+    description: Chauffeurs salariés, services (prise et fin), récapitulatif de service et remises de caisse.
+  - name: tracking
+    description: |
+      Positions GPS envoyées par la tablette (seule source au pilote), dernière position par véhicule,
+      zones (polygones GeoJSON) et alertes à traiter au back-office (tablette silencieuse, sortie de zone,
+      alerte de sécurité). Les alertes de sécurité sont créées par le module `safety` et apparaissent
+      dans la même liste.
+  - name: pricing
+    description: |
+      Estimation du prix avant commande et administration des tarifs. La règle de tarif n'est pas
+      arbitrée (L0-H1) : le contrat porte les deux types de règle, `ZONE_FLAT` (forfait par couple de
+      zones) et `PER_KM` (prix au kilomètre). Le type actif est un paramètre d'administration.
+  - name: ride
+    description: |
+      Courses : création (app passager, opérateur, course hélée), consultation, transitions,
+      historique des événements, lien de partage, recherche de lieux et repères.
+
+      **Cycle de statuts** (dossier, section 6) : `DEMANDEE` → `RECHERCHE` → `ACCEPTEE` (ou
+      `RECHERCHE` → `DISPATCH_OPERATEUR` → `ACCEPTEE` sur attribution manuelle) → `SUR_PLACE` →
+      `EN_COURSE` → `TERMINEE` → `PAYEE`. Annulation (`ANNULEE`) possible jusqu'à la prise en charge,
+      c'est-à-dire depuis `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE` et `SUR_PLACE`.
+      Une course hélée naît au statut `EN_COURSE`.
+
+      | Transition | Opération | Acteur |
+      | --- | --- | --- |
+      | création → `DEMANDEE` → `RECHERCHE` | `createPassengerRide`, `createOperatorRide` | passager, opérateur |
+      | création → `EN_COURSE` | `createHailedRide` | chauffeur |
+      | `RECHERCHE` → `ACCEPTEE` | `acceptDispatchOffer` (module dispatch) | chauffeur |
+      | refus d'une proposition (pas de changement de statut) | `declineDispatchOffer` (module dispatch) | chauffeur |
+      | `RECHERCHE` → `DISPATCH_OPERATEUR` | automatique, faute de candidat | système |
+      | `DISPATCH_OPERATEUR` → `ACCEPTEE` | `assignRideManually` (module dispatch) | opérateur |
+      | `ACCEPTEE` → `SUR_PLACE` | `markRideArrived` | chauffeur |
+      | `SUR_PLACE` → `EN_COURSE` | `startRide` | chauffeur |
+      | `EN_COURSE` → `TERMINEE` | `completeRide` | chauffeur |
+      | `TERMINEE` → `PAYEE` | paiement réussi (module payment) | système |
+      | → `ANNULEE` | `cancelRide` | passager, chauffeur, opérateur |
+
+      Accepter et refuser sont portés par la réponse à la proposition de course (module dispatch),
+      qui identifie la proposition et son délai. Chaque transition écrit un événement de course et
+      publie un message WebSocket.
+  - name: dispatch
+    description: Proposition de course au chauffeur et réponse, file des demandes sans chauffeur, attribution manuelle par l'opérateur, paramètres d'attribution.
+  - name: payment
+    description: |
+      Encaissement espèces par le chauffeur, paiement Wave depuis l'app passager, notifications
+      serveur des fournisseurs, statut des paiements. Orange Money est modélisé mais relève du lot 2.
+      Aucune donnée de compte mobile money n'est stockée : seule la référence de transaction du
+      fournisseur. En développement et en recette, seul l'environnement de test des fournisseurs
+      (ou un faux fournisseur) est utilisé.
+
+      Le statut du paiement est distinct du statut de la course : la course passe à `PAYEE` quand
+      elle est `TERMINEE` et qu'un paiement est `SUCCEEDED`. Le moment du paiement mobile (avant ou
+      après la course) n'est pas arbitré (question ouverte de L1-PAY-02) : les statuts de course
+      autorisant l'initiation sont un paramètre de configuration serveur.
+  - name: safety
+    description: Alerte de sécurité pendant une course (passager ou chauffeur), notation mutuelle et signalement après la course.
+  - name: notification
+    description: Enregistrement du jeton push de l'appareil (FCM) et préférence de langue des notifications et SMS.
+paths:
+  # ---------------------------------------------------------------- account
+  /api/v1/auth/otp/requests:
+    post:
+      tags: [account]
+      operationId: requestOtp
+      summary: Demander un code de connexion par SMS
+      description: |
+        Génère un code à usage unique pour le numéro et l'envoie par SMS. Réponse identique que le
+        compte existe ou non. Durée de validité du code, délai avant renvoi et limites de demandes
+        sont des paramètres de configuration serveur (question ouverte de L1-ACC-01).
+      security: []
+      x-roles: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpRequestCreate'
+      responses:
+        '202':
+          description: Code généré et envoi SMS demandé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpRequestCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/auth/otp/verifications:
+    post:
+      tags: [account]
+      operationId: verifyOtp
+      summary: Vérifier le code et obtenir les jetons Keycloak
+      description: |
+        Vérifie le code. En cas de succès, crée le compte passager s'il n'existait pas et renvoie les
+        jetons émis par Keycloak. Après un nombre de tentatives erronées paramétré, la saisie est
+        bloquée temporairement (`429 OTP_LOCKED`, en-tête `Retry-After`). Un compte désactivé reçoit
+        `403 ACCOUNT_DISABLED`.
+      security: []
+      x-roles: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpVerification'
+      responses:
+        '200':
+          description: Code correct ; jetons Keycloak de l'utilisateur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/me:
+    get:
+      tags: [account]
+      operationId: getMyProfile
+      summary: Consulter son profil
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Profil de l'utilisateur connecté.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      tags: [account]
+      operationId: updateMyProfile
+      summary: Modifier son nom affiché
+      description: Le passager renseigne ou corrige son nom. La langue se règle par `updateNotificationPreferences`.
+      x-roles: [PASSENGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserProfileUpdate'
+      responses:
+        '200':
+          description: Profil mis à jour.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/users:
+    get:
+      tags: [account]
+      operationId: listUsers
+      summary: Lister les comptes chauffeurs et back-office
+      description: Tri par date de création décroissante. Les passagers ne sont pas listés ici.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: role
+          in: query
+          required: false
+          description: Filtre sur un rôle.
+          schema:
+            $ref: '#/components/schemas/StaffRole'
+        - name: enabled
+          in: query
+          required: false
+          description: Filtre sur l'état actif ou désactivé du compte.
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Page de comptes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [account]
+      operationId: createUser
+      summary: Créer un compte chauffeur ou back-office
+      description: |
+        Crée l'utilisateur dans Keycloak avec ses rôles, et son profil chauffeur si le rôle `DRIVER`
+        est demandé (`driverProfile` alors obligatoire). La remise des identifiants initiaux est
+        gérée par Keycloak (question ouverte). Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+      responses:
+        '201':
+          description: Compte créé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [account]
+      operationId: getUser
+      summary: Consulter un compte chauffeur ou back-office
+      x-roles: [ADMIN]
+      responses:
+        '200':
+          description: Compte.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [account]
+      operationId: updateUser
+      summary: Modifier un compte (identité, rôles, profil chauffeur)
+      description: Seuls les champs présents sont modifiés. Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: Compte modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/users/{userId}/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [account]
+      operationId: deactivateUser
+      summary: Désactiver un compte
+      description: |
+        Désactive le compte dans Keycloak et révoque ses sessions ; l'API refuse ensuite ses jetons
+        (`403 ACCOUNT_DISABLED`). Refusé (`409 RIDE_IN_PROGRESS`) pour un chauffeur en course.
+        Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: Compte désactivé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/users/{userId}/activate:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [account]
+      operationId: activateUser
+      summary: Réactiver un compte
+      description: Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: Compte réactivé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # ---------------------------------------------------------------- fleet
+  /api/v1/vehicles:
+    get:
+      tags: [fleet]
+      operationId: listVehicles
+      summary: Lister les véhicules
+      description: Tri par immatriculation.
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/VehicleStatus'
+      responses:
+        '200':
+          description: Page de véhicules.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehiclePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [fleet]
+      operationId: createVehicle
+      summary: Enregistrer un véhicule
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleCreate'
+      responses:
+        '201':
+          description: Véhicule créé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/vehicles/{vehicleId}:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    get:
+      tags: [fleet]
+      operationId: getVehicle
+      summary: Consulter un véhicule
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Véhicule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [fleet]
+      operationId: updateVehicle
+      summary: Modifier un véhicule
+      description: Seuls les champs présents sont modifiés. Le passage à `RETIRED` est refusé pendant un service ouvert sur ce véhicule (`409 VEHICLE_IN_SHIFT`).
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleUpdate'
+      responses:
+        '200':
+          description: Véhicule modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vehicle'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/tablets:
+    get:
+      tags: [fleet]
+      operationId: listTablets
+      summary: Lister les tablettes
+      description: Tri par date d'enregistrement décroissante.
+      x-roles: [FLEET_MANAGER, SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: associated
+          in: query
+          required: false
+          description: Filtre sur les tablettes associées (`true`) ou libres (`false`).
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Page de tablettes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TabletPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [fleet]
+      operationId: createTablet
+      summary: Enregistrer une tablette
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TabletCreate'
+      responses:
+        '201':
+          description: Tablette créée, non associée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tablet'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/tablets/{tabletId}:
+    parameters:
+      - $ref: '#/components/parameters/TabletId'
+    get:
+      tags: [fleet]
+      operationId: getTablet
+      summary: Consulter une tablette
+      x-roles: [FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Tablette.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tablet'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [fleet]
+      operationId: updateTablet
+      summary: Modifier une tablette (modèle, SIM, version de l'application)
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TabletUpdate'
+      responses:
+        '200':
+          description: Tablette modifiée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tablet'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/tablets/{tabletId}/vehicle:
+    parameters:
+      - $ref: '#/components/parameters/TabletId'
+    put:
+      tags: [fleet]
+      operationId: assignTabletToVehicle
+      summary: Associer la tablette à un véhicule
+      description: |
+        Une tablette n'est associée qu'à un seul véhicule à la fois : si elle est déjà associée à un
+        autre véhicule, `409 TABLET_ALREADY_ASSOCIATED` (la dissocier d'abord). Associer au véhicule
+        déjà associé est sans effet. Refusé pendant un service ouvert sur l'un des véhicules concernés
+        (`409 VEHICLE_IN_SHIFT`).
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TabletVehicleAssignment'
+      responses:
+        '200':
+          description: Tablette associée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tablet'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [fleet]
+      operationId: unassignTabletFromVehicle
+      summary: Dissocier la tablette de son véhicule
+      description: Refusé pendant un service ouvert sur le véhicule (`409 VEHICLE_IN_SHIFT`).
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: Tablette dissociée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tablet'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  # ---------------------------------------------------------------- driver
+  /api/v1/drivers:
+    get:
+      tags: [driver]
+      operationId: listDrivers
+      summary: Lister les chauffeurs et leur disponibilité
+      description: Sert notamment à l'attribution manuelle. Tri par nom.
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: availability
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DriverAvailability'
+      responses:
+        '200':
+          description: Page de chauffeurs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/driver/shifts:
+    post:
+      tags: [driver]
+      operationId: openShift
+      summary: Ouvrir son service
+      description: |
+        Le chauffeur connecté ouvre un service sur le véhicule porteur de la tablette. L'heure
+        d'ouverture, le véhicule et le kilométrage sont enregistrés ; le chauffeur passe `AVAILABLE`
+        et la tablette commence à envoyer ses positions. Erreurs : `SHIFT_ALREADY_OPEN` (le chauffeur
+        a déjà un service ouvert), `VEHICLE_IN_SHIFT` (véhicule déjà en service),
+        `VEHICLE_NOT_AVAILABLE` (véhicule non `ACTIVE`).
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftOpen'
+      responses:
+        '201':
+          description: Service ouvert.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/driver/shifts/current:
+    get:
+      tags: [driver]
+      operationId: getCurrentShift
+      summary: Consulter son service ouvert
+      description: Permet à la tablette de retrouver son état après un redémarrage.
+      x-roles: [DRIVER]
+      responses:
+        '200':
+          description: Service ouvert du chauffeur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Shift'
+        '204':
+          description: Aucun service ouvert.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/driver/shifts/{shiftId}/close:
+    parameters:
+      - $ref: '#/components/parameters/ShiftId'
+    post:
+      tags: [driver]
+      operationId: closeShift
+      summary: Fermer son service
+      description: |
+        Enregistre l'heure et le kilométrage de fin, passe le chauffeur `OFF_DUTY` et renvoie le
+        récapitulatif. Refusé si une course est en cours (`409 RIDE_IN_PROGRESS`, statuts `ACCEPTEE`,
+        `SUR_PLACE` ou `EN_COURSE`). Le chauffeur ne ferme que son propre service.
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShiftClose'
+      responses:
+        '200':
+          description: Service fermé ; récapitulatif.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShiftSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/shifts:
+    get:
+      tags: [driver]
+      operationId: listShifts
+      summary: Lister les services
+      description: Tri par heure d'ouverture décroissante.
+      x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ShiftStatus'
+        - name: driverId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: vehicleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de services.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShiftPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/shifts/{shiftId}/summary:
+    parameters:
+      - $ref: '#/components/parameters/ShiftId'
+    get:
+      tags: [driver]
+      operationId: getShiftSummary
+      summary: Récapitulatif d'un service
+      description: |
+        Courses réalisées et espèces encaissées du service, ouvert ou fermé. Sert aux compteurs
+        « Courses du jour » et « Espèces à remettre » de la tablette. Le chauffeur ne voit que ses
+        propres services.
+      x-roles: [DRIVER, FLEET_MANAGER, ADMIN]
+      responses:
+        '200':
+          description: Récapitulatif.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShiftSummary'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/cash-handovers:
+    get:
+      tags: [driver]
+      operationId: listCashHandovers
+      summary: Lister les remises de caisse
+      description: Tri par date de création décroissante. Le chauffeur ne voit que les siennes.
+      x-roles: [DRIVER, FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CashHandoverStatus'
+        - name: driverId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Page de remises de caisse.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashHandoverPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [driver]
+      operationId: createCashHandover
+      summary: Créer la remise de caisse d'un service
+      description: |
+        Crée la remise de caisse d'un service fermé, au statut `PENDING_VALIDATION`. Le montant
+        attendu est calculé par le serveur à partir des courses du service payées en espèces.
+        Une seule remise par service (`409 CASH_HANDOVER_ALREADY_EXISTS`) ; service non fermé :
+        `409 SHIFT_NOT_CLOSED`. Le chauffeur ne crée que celle de ses services.
+      x-roles: [DRIVER, FLEET_MANAGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashHandoverCreate'
+      responses:
+        '201':
+          description: Remise de caisse créée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashHandover'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/cash-handovers/{cashHandoverId}:
+    parameters:
+      - $ref: '#/components/parameters/CashHandoverId'
+    get:
+      tags: [driver]
+      operationId: getCashHandover
+      summary: Consulter une remise de caisse
+      x-roles: [DRIVER, FLEET_MANAGER, ADMIN]
+      responses:
+        '200':
+          description: Remise de caisse.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashHandover'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/cash-handovers/{cashHandoverId}/validate:
+    parameters:
+      - $ref: '#/components/parameters/CashHandoverId'
+    post:
+      tags: [driver]
+      operationId: validateCashHandover
+      summary: Valider une remise de caisse
+      description: |
+        Le gestionnaire saisit le montant remis. L'écart (`receivedAmountXof - expectedAmountXof`)
+        est calculé par le serveur ; un écart non nul exige un commentaire
+        (`422 DISCREPANCY_COMMENT_REQUIRED`). Validation journalisée (qui, quand, montants) ;
+        une remise validée ne se revalide pas (`409 CASH_HANDOVER_ALREADY_VALIDATED`).
+      x-roles: [FLEET_MANAGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashHandoverValidation'
+      responses:
+        '200':
+          description: Remise validée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashHandover'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  # ---------------------------------------------------------------- tracking
+  /api/v1/tracking/positions:
+    post:
+      tags: [tracking]
+      operationId: submitPositions
+      summary: Envoyer un lot de positions depuis la tablette
+      description: |
+        La tablette envoie un lot de points horodatés pendant un service, y compris les points gardés
+        pendant une coupure réseau. Chaque point est dédoublonné par (véhicule, source, `recordedAt`) :
+        un point déjà reçu est compté comme doublon, sans erreur. Les points hors de la période du
+        service sont rejetés individuellement. Hors service, la tablette n'envoie rien.
+        La taille maximale d'un lot et les cadences d'envoi sont des paramètres
+        (`getTrackingSettings`) ; la réponse rappelle les cadences en vigueur.
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PositionBatch'
+      responses:
+        '200':
+          description: Lot traité (éventuellement en partie).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PositionBatchResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/tracking/vehicles/positions/latest:
+    get:
+      tags: [tracking]
+      operationId: listLatestVehiclePositions
+      summary: Dernière position et état de chaque véhicule
+      description: Vue « Flotte en direct » du back-office, mise à jour ensuite par WebSocket. Tri par immatriculation.
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page d'états de véhicules.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleLiveStatusPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/tracking/vehicles/{vehicleId}/positions/latest:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    get:
+      tags: [tracking]
+      operationId: getLatestVehiclePosition
+      summary: Dernière position et état d'un véhicule
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: État du véhicule.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleLiveStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/alerts:
+    get:
+      tags: [tracking]
+      operationId: listAlerts
+      summary: Lister les alertes
+      description: Tri par date de création décroissante.
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          description: Un ou plusieurs statuts.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/AlertStatus'
+        - name: type
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/AlertType'
+        - name: vehicleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Page d'alertes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/alerts/{alertId}:
+    parameters:
+      - $ref: '#/components/parameters/AlertId'
+    get:
+      tags: [tracking]
+      operationId: getAlert
+      summary: Consulter une alerte
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Alerte.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/alerts/{alertId}/acknowledge:
+    parameters:
+      - $ref: '#/components/parameters/AlertId'
+    post:
+      tags: [tracking]
+      operationId: acknowledgeAlert
+      summary: Accuser réception d'une alerte
+      description: |
+        Passe l'alerte `OPEN` à `ACKNOWLEDGED` et journalise qui et quand. Pour une alerte de
+        sécurité, l'accusé de réception arrête l'escalade par SMS. Déjà accusée :
+        `409 ALERT_ALREADY_ACKNOWLEDGED`. Une alerte « tablette silencieuse » se ferme seule
+        (`RESOLVED`) au retour des positions.
+      x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertAcknowledgement'
+      responses:
+        '200':
+          description: Alerte accusée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/zones:
+    get:
+      tags: [tracking]
+      operationId: listZones
+      summary: Lister les zones
+      description: Tri par nom. Les apps passager et chauffeur lisent la zone de service pour l'afficher.
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ZoneType'
+      responses:
+        '200':
+          description: Page de zones.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZonePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [tracking]
+      operationId: createZone
+      summary: Créer une zone
+      description: Action journalisée. Un polygone invalide (auto-intersection, anneau non fermé) renvoie `422 ZONE_GEOMETRY_INVALID`.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ZoneCreate'
+      responses:
+        '201':
+          description: Zone créée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Zone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/zones/{zoneId}:
+    parameters:
+      - $ref: '#/components/parameters/ZoneId'
+    get:
+      tags: [tracking]
+      operationId: getZone
+      summary: Consulter une zone
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Zone.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Zone'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [tracking]
+      operationId: updateZone
+      summary: Remplacer le nom et le polygone d'une zone
+      description: Le type d'une zone ne change pas. Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ZoneUpdate'
+      responses:
+        '200':
+          description: Zone modifiée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Zone'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/tracking/settings:
+    get:
+      tags: [tracking]
+      operationId: getTrackingSettings
+      summary: Consulter les paramètres de suivi
+      x-roles: [FLEET_MANAGER, ADMIN]
+      responses:
+        '200':
+          description: Paramètres en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackingSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [tracking]
+      operationId: updateTrackingSettings
+      summary: Modifier les paramètres de suivi
+      description: Cadences d'envoi, délai de la tablette silencieuse, taille maximale d'un lot. Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrackingSettings'
+      responses:
+        '200':
+          description: Paramètres enregistrés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackingSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ---------------------------------------------------------------- pricing
+  /api/v1/pricing/estimates:
+    post:
+      tags: [pricing]
+      operationId: createPriceEstimate
+      summary: Estimer le prix d'un trajet
+      description: |
+        Calcule le prix en XOF entiers selon la règle de tarif active, pour un départ et une arrivée
+        situés dans la zone de service. L'estimation a une durée de validité paramétrée
+        (configuration serveur) ; son identifiant est repris à la création de la course pour que le
+        prix annoncé soit celui affiché. Erreurs : `OUTSIDE_SERVICE_AREA`, `NO_APPLICABLE_TARIFF`,
+        `ROUTE_NOT_FOUND`.
+      x-roles: [PASSENGER, OPERATOR, DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PriceEstimateRequest'
+      responses:
+        '201':
+          description: Estimation calculée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PriceEstimate'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/tariffs:
+    get:
+      tags: [pricing]
+      operationId: listTariffs
+      summary: Lister les tarifs
+      description: Tri par date de création décroissante.
+      x-roles: [OPERATOR, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: ruleType
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PricingRuleType'
+        - name: active
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Page de tarifs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [pricing]
+      operationId: createTariff
+      summary: Créer un tarif
+      description: |
+        Crée une règle `ZONE_FLAT` (forfait pour un couple de zones de type `PRICING`) ou `PER_KM`
+        (prix au kilomètre). Au plus un tarif `ZONE_FLAT` actif par couple de zones et un seul tarif
+        `PER_KM` actif (`409 TARIFF_CONFLICT`). Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TariffCreate'
+      responses:
+        '201':
+          description: Tarif créé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tariff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/tariffs/{tariffId}:
+    parameters:
+      - $ref: '#/components/parameters/TariffId'
+    get:
+      tags: [pricing]
+      operationId: getTariff
+      summary: Consulter un tarif
+      x-roles: [OPERATOR, ADMIN]
+      responses:
+        '200':
+          description: Tarif.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tariff'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [pricing]
+      operationId: updateTariff
+      summary: Remplacer un tarif
+      description: |
+        Remplace les montants et l'état actif d'un tarif ; le type de règle ne change pas
+        (`422 TARIFF_RULE_TYPE_IMMUTABLE`). Les courses déjà créées gardent leur prix annoncé.
+        Action journalisée (ancienne et nouvelle valeur).
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TariffCreate'
+      responses:
+        '200':
+          description: Tarif modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tariff'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/pricing/settings:
+    get:
+      tags: [pricing]
+      operationId: getPricingSettings
+      summary: Consulter le type de règle de tarif actif
+      x-roles: [OPERATOR, ADMIN]
+      responses:
+        '200':
+          description: Paramètres de tarification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PricingSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [pricing]
+      operationId: updatePricingSettings
+      summary: Choisir le type de règle de tarif actif
+      description: Reçoit l'arbitrage L0-H1 sans changement de contrat. Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PricingSettings'
+      responses:
+        '200':
+          description: Paramètres enregistrés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PricingSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+
+  # ---------------------------------------------------------------- ride
+  /api/v1/places/landmarks:
+    get:
+      tags: [ride]
+      operationId: listLandmarks
+      summary: Lister les repères locaux
+      description: Repères proposés en raccourcis et dans la recherche (liste issue de la story L0-06). Tri par nom.
+      x-roles: [PASSENGER, DRIVER, OPERATOR]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page de repères.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LandmarkPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/places/search:
+    get:
+      tags: [ride]
+      operationId: searchPlaces
+      summary: Rechercher un lieu (quartier, repère, adresse)
+      description: Combine les repères locaux et le géocodeur auto-hébergé (Nominatim ou Photon). Résultats triés par pertinence.
+      x-roles: [PASSENGER, DRIVER, OPERATOR]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Texte recherché.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 100
+        - name: near
+          in: query
+          required: false
+          description: Point de référence `lat,lng` pour classer les résultats.
+          schema:
+            type: string
+            pattern: '^-?[0-9]{1,2}(\.[0-9]+)?,-?[0-9]{1,3}(\.[0-9]+)?$'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page de lieux.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceSearchResultPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/rides:
+    get:
+      tags: [ride]
+      operationId: listRides
+      summary: Lister les courses
+      description: |
+        Tri par date de création décroissante. Le passager ne voit que ses courses (« Mes courses ») ;
+        le chauffeur que celles qu'il a assurées ; le back-office toutes. L'accès du support aux
+        trajets d'un passager est journalisé.
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/RideStatus'
+        - name: origin
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RideOrigin'
+        - name: driverId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: vehicleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: shiftId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: customerPhone
+          in: query
+          required: false
+          description: Numéro du client (back-office uniquement).
+          schema:
+            $ref: '#/components/schemas/PhoneNumber'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de courses.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RidePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [ride]
+      operationId: createPassengerRide
+      summary: Commander une course depuis l'app passager
+      description: |
+        Crée une course d'origine `APP` au statut `DEMANDEE` à partir d'une estimation valide ;
+        elle passe aussitôt à `RECHERCHE` et l'attribution automatique démarre. Le prix annoncé est
+        celui de l'estimation. Erreurs : `ESTIMATE_EXPIRED`, `PAYMENT_PROVIDER_NOT_AVAILABLE`
+        (Orange Money au lot 1).
+      x-roles: [PASSENGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PassengerRideCreate'
+      responses:
+        '201':
+          description: Course créée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/operator/rides:
+    post:
+      tags: [ride]
+      operationId: createOperatorRide
+      summary: Créer une course pour un client qui appelle
+      description: |
+        Crée une course d'origine `OPERATEUR` pour le numéro du client, à partir d'une estimation
+        affichée à l'opérateur avant validation. Elle suit le même cycle qu'une course de l'app ;
+        le client reçoit les étapes clés par SMS dans la langue indiquée.
+      x-roles: [OPERATOR]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperatorRideCreate'
+      responses:
+        '201':
+          description: Course créée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/driver/hailed-rides:
+    post:
+      tags: [ride]
+      operationId: createHailedRide
+      summary: Démarrer une course hélée
+      description: |
+        Bouton unique de la tablette : crée une course d'origine `HELEE` directement au statut
+        `EN_COURSE`, départ à la position actuelle, sur le service ouvert du chauffeur. La destination
+        peut être donnée tout de suite ou plus tard (`setRideDropoff` ou `completeRide`) ; le prix est
+        alors calculé avec la même règle de tarif. La course apparaît en direct au back-office.
+        Erreurs : `NO_OPEN_SHIFT`, `RIDE_IN_PROGRESS` (le chauffeur a déjà une course active).
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HailedRideCreate'
+      responses:
+        '201':
+          description: Course hélée créée au statut `EN_COURSE`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/rides/{rideId}:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    get:
+      tags: [ride]
+      operationId: getRide
+      summary: Consulter une course
+      description: |
+        Le passager ne voit que ses courses, le chauffeur que celles qui lui sont attribuées.
+        Minimisation : le numéro du passager n'est visible du chauffeur que de `ACCEPTEE` à
+        `TERMINEE` ; le numéro de contact du chauffeur n'est visible du passager que pendant la même
+        période.
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+      responses:
+        '200':
+          description: Course.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/rides/{rideId}/arrive:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    post:
+      tags: [ride]
+      operationId: markRideArrived
+      summary: Signaler l'arrivée au point de prise en charge
+      description: '`ACCEPTEE` → `SUR_PLACE`. Chauffeur attribué uniquement. Autre statut : `409 INVALID_RIDE_TRANSITION`.'
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RideTransition'
+      responses:
+        '200':
+          description: Course au statut `SUR_PLACE`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/rides/{rideId}/start:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    post:
+      tags: [ride]
+      operationId: startRide
+      summary: Démarrer la course (prise en charge)
+      description: '`SUR_PLACE` → `EN_COURSE`. Chauffeur attribué uniquement. Au-delà, la course n''est plus annulable.'
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RideTransition'
+      responses:
+        '200':
+          description: Course au statut `EN_COURSE`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/rides/{rideId}/dropoff:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    put:
+      tags: [ride]
+      operationId: setRideDropoff
+      summary: Renseigner la destination d'une course hélée
+      description: |
+        Pour une course `HELEE` au statut `EN_COURSE` : enregistre la destination et calcule le prix
+        annoncé avec la règle de tarif active. Peut être rappelée tant que la course est `EN_COURSE`.
+        Autre origine : `409 DROPOFF_NOT_EDITABLE`. Erreurs de tarif : `OUTSIDE_SERVICE_AREA`,
+        `NO_APPLICABLE_TARIFF`.
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RideDropoffUpdate'
+      responses:
+        '200':
+          description: Destination et prix annoncé enregistrés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/rides/{rideId}/complete:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    post:
+      tags: [ride]
+      operationId: completeRide
+      summary: Terminer la course
+      description: |
+        `EN_COURSE` → `TERMINEE`. Pour une course hélée sans destination, `dropoff` est obligatoire
+        (`422 DROPOFF_REQUIRED`) et fixe le prix annoncé. Si un paiement mobile a déjà réussi, la
+        course passe aussitôt à `PAYEE`.
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RideCompletion'
+      responses:
+        '200':
+          description: Course au statut `TERMINEE` (ou `PAYEE`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/rides/{rideId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    post:
+      tags: [ride]
+      operationId: cancelRide
+      summary: Annuler la course avec un motif
+      description: |
+        → `ANNULEE`, depuis `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE` ou `SUR_PLACE`
+        (sinon `409 RIDE_NOT_CANCELLABLE`). Le passager annule ses courses, le chauffeur celles qui
+        lui sont attribuées, l'opérateur toutes ; le motif est obligatoire. Le passager est informé
+        (push, ou SMS pour une course saisie par l'opérateur), le chauffeur attribué aussi.
+      x-roles: [PASSENGER, DRIVER, OPERATOR]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RideCancellation'
+      responses:
+        '200':
+          description: Course annulée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/rides/{rideId}/payment-method:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    put:
+      tags: [ride]
+      operationId: changeRidePaymentMethod
+      summary: Changer le mode de paiement prévu
+      description: |
+        Permet notamment de passer en espèces après un paiement Wave refusé ou abandonné. Un paiement
+        mobile `PENDING` de la course est alors annulé. Refusé si un paiement a déjà réussi
+        (`409 PAYMENT_ALREADY_COMPLETED`) ou si la course est `PAYEE` ou `ANNULEE`.
+      x-roles: [PASSENGER, OPERATOR]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RidePaymentMethodUpdate'
+      responses:
+        '200':
+          description: Mode de paiement modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/rides/{rideId}/events:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    get:
+      tags: [ride]
+      operationId: listRideEvents
+      summary: Historique des événements de la course
+      description: Journal des transitions, par ordre chronologique croissant (`sequence`).
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page d'événements.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RideEventPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/rides/{rideId}/share-links:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    post:
+      tags: [ride]
+      operationId: createRideShareLink
+      summary: Créer un lien de partage du trajet
+      description: |
+        Crée un lien public vers le suivi de la course. Si `recipientPhone` est fourni, le lien est
+        envoyé par SMS par le cœur ; sinon l'app le partage elle-même. Le lien expire selon un délai
+        de configuration serveur et au plus tard à la fin de la course (question ouverte).
+        Course `TERMINEE`, `PAYEE` ou `ANNULEE` : `409 RIDE_NOT_ACTIVE`.
+      x-roles: [PASSENGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RideShareLinkCreate'
+      responses:
+        '201':
+          description: Lien créé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RideShareLink'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/v1/shared-rides/{shareToken}:
+    parameters:
+      - name: shareToken
+        in: path
+        required: true
+        description: Jeton opaque du lien de partage.
+        schema:
+          type: string
+          minLength: 16
+          maxLength: 128
+    get:
+      tags: [ride]
+      operationId: getSharedRide
+      summary: Suivre une course partagée (public)
+      description: |
+        Vue minimale pour la page ouverte depuis le lien : statut, prénom du chauffeur, véhicule,
+        dernière position. Aucun numéro de téléphone. Lien expiré ou inconnu : `404 SHARE_LINK_NOT_FOUND`.
+      security: []
+      x-roles: []
+      responses:
+        '200':
+          description: Vue partagée de la course.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SharedRideView'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  # ---------------------------------------------------------------- dispatch
+  /api/v1/dispatch/offers/current:
+    get:
+      tags: [dispatch]
+      operationId: getCurrentDispatchOffer
+      summary: Consulter la proposition de course en attente
+      description: |
+        La proposition arrive par WebSocket (`/user/queue/dispatch/offers`) ; cette route sert de
+        rattrapage après une reconnexion.
+      x-roles: [DRIVER]
+      responses:
+        '200':
+          description: Proposition en attente de réponse.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchOffer'
+        '204':
+          description: Aucune proposition en attente.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/dispatch/offers/{offerId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/OfferId'
+    post:
+      tags: [dispatch]
+      operationId: acceptDispatchOffer
+      summary: Accepter la proposition de course
+      description: |
+        Dans le délai de réponse : la course passe `RECHERCHE` → `ACCEPTEE` et est attribuée au
+        chauffeur et à son véhicule. Après le délai : `409 OFFER_EXPIRED` ; proposition déjà
+        traitée : `409 OFFER_ALREADY_ANSWERED`.
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RideTransition'
+      responses:
+        '200':
+          description: Course acceptée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/dispatch/offers/{offerId}/decline:
+    parameters:
+      - $ref: '#/components/parameters/OfferId'
+    post:
+      tags: [dispatch]
+      operationId: declineDispatchOffer
+      summary: Refuser la proposition de course
+      description: |
+        La proposition est close et la course est proposée au candidat suivant, ou passe en
+        `DISPATCH_OPERATEUR` si les candidats ou les tentatives sont épuisés. Le statut de la course
+        ne change pas sur un refus.
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchOfferDecline'
+      responses:
+        '200':
+          description: Proposition refusée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchOffer'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/dispatch/unassigned-rides:
+    get:
+      tags: [dispatch]
+      operationId: listUnassignedRides
+      summary: File des demandes sans chauffeur
+      description: Courses au statut `DISPATCH_OPERATEUR`, des plus anciennes aux plus récentes.
+      x-roles: [OPERATOR]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page de courses en attente d'attribution.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RidePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/dispatch/rides/{rideId}/assignment:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    put:
+      tags: [dispatch]
+      operationId: assignRideManually
+      summary: Attribuer à la main une course sans chauffeur
+      description: |
+        `DISPATCH_OPERATEUR` → `ACCEPTEE` avec le chauffeur choisi (en service et `AVAILABLE`) et son
+        véhicule. Erreurs : `409 RIDE_NOT_AWAITING_OPERATOR`, `409 DRIVER_NOT_AVAILABLE`. Le chauffeur
+        reçoit la course par WebSocket et notification push. Pour annuler, utiliser `cancelRide`.
+      x-roles: [OPERATOR]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualAssignment'
+      responses:
+        '200':
+          description: Course attribuée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ride'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/dispatch/settings:
+    get:
+      tags: [dispatch]
+      operationId: getDispatchSettings
+      summary: Consulter les paramètres d'attribution
+      x-roles: [OPERATOR, ADMIN]
+      responses:
+        '200':
+          description: Paramètres en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [dispatch]
+      operationId: updateDispatchSettings
+      summary: Modifier les paramètres d'attribution
+      description: Rayon de recherche, délai de réponse et nombre de tentatives, calibrés pendant le pilote. S'appliquent aux nouvelles propositions. Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchSettings'
+      responses:
+        '200':
+          description: Paramètres enregistrés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DispatchSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ---------------------------------------------------------------- payment
+  /api/v1/payments/cash:
+    post:
+      tags: [payment]
+      operationId: recordCashPayment
+      summary: Enregistrer un encaissement en espèces
+      description: |
+        Le chauffeur attribué confirme le montant encaissé d'une course `TERMINEE`. Si le montant
+        diffère du prix annoncé, `discrepancyReason` est obligatoire
+        (`422 CASH_DISCREPANCY_REASON_REQUIRED`). Le paiement est `SUCCEEDED`, la course passe
+        `PAYEE`, son prix final prend la valeur encaissée et le montant s'ajoute aux espèces à
+        remettre du service. Un paiement mobile `PENDING` de la course est annulé ; un paiement déjà
+        réussi : `409 PAYMENT_ALREADY_COMPLETED`.
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CashPaymentCreate'
+      responses:
+        '201':
+          description: Encaissement enregistré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/payments/mobile-money:
+    post:
+      tags: [payment]
+      operationId: initiateMobileMoneyPayment
+      summary: Initier un paiement Wave (Orange Money au lot 2)
+      description: |
+        Le passager initie le paiement de sa course. Le montant est le prix annoncé, fixé par le
+        serveur. Pour Wave, le cœur crée une session de paiement chez le fournisseur et renvoie
+        `checkoutUrl`, que l'app ouvre ; le résultat arrive par la notification serveur du
+        fournisseur, puis par WebSocket et `getPayment`. `ORANGE_MONEY` est modélisé mais relève du
+        lot 2 : au lot 1 il renvoie `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. Erreurs :
+        `PAYMENT_NOT_ALLOWED_IN_STATUS`, `PAYMENT_IN_PROGRESS`, `PAYMENT_ALREADY_COMPLETED`,
+        `502 PAYMENT_PROVIDER_ERROR`.
+      x-roles: [PASSENGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MobileMoneyPaymentCreate'
+      responses:
+        '201':
+          description: Paiement initié, en attente du fournisseur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /api/v1/payments/{paymentId}:
+    parameters:
+      - $ref: '#/components/parameters/PaymentId'
+    get:
+      tags: [payment]
+      operationId: getPayment
+      summary: Consulter le statut d'un paiement
+      description: Le passager et le chauffeur ne voient que les paiements de leurs courses.
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+      responses:
+        '200':
+          description: Paiement.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/rides/{rideId}/payments:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    get:
+      tags: [payment]
+      operationId: listRidePayments
+      summary: Lister les paiements d'une course
+      description: Tentatives successives (échouées, annulées, réussie), par date de création croissante.
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page de paiements.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/payments/webhooks/wave:
+    post:
+      tags: [payment]
+      operationId: receiveWaveWebhook
+      summary: Notification serveur de Wave
+      description: |
+        Appelée par Wave. Le cœur vérifie la signature HMAC de l'en-tête `Wave-Signature` sur le corps
+        brut avec le secret de webhook (lu dans l'environnement, jamais dans le dépôt), puis traite
+        l'événement de façon idempotente : un événement déjà reçu (même identifiant d'événement Wave)
+        renvoie `200` sans nouveau traitement. Le corps reçu est journalisé sans donnée sensible.
+        Un succès reçu pour un paiement déjà annulé (passage en espèces) est marqué pour
+        rapprochement par le support.
+      security:
+        - waveSignature: []
+      x-roles: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderWebhookPayload'
+      responses:
+        '200':
+          description: Événement traité ou déjà traité.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/payments/webhooks/orange-money:
+    post:
+      tags: [payment]
+      operationId: receiveOrangeMoneyWebhook
+      summary: Notification serveur d'Orange Money (lot 2)
+      description: |
+        **Lot 2.** Modélisée pour figer le contrat ; non implémentée au lot 1. Mêmes règles que pour
+        Wave : signature vérifiée selon la documentation Orange Money, traitement idempotent par
+        identifiant de transaction du fournisseur.
+      security:
+        - orangeMoneySignature: []
+      x-roles: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderWebhookPayload'
+      responses:
+        '200':
+          description: Événement traité ou déjà traité.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookAck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # ---------------------------------------------------------------- safety
+  /api/v1/safety/alerts:
+    post:
+      tags: [safety]
+      operationId: triggerSafetyAlert
+      summary: Déclencher une alerte de sécurité
+      description: |
+        Le passager ou le chauffeur d'une course active (`ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`)
+        déclenche une alerte, après confirmation dans l'app. Elle crée une alerte de type `SAFETY`,
+        poussée immédiatement au back-office avec la course, les personnes et la position. Sans accusé
+        de réception dans le délai paramétré (`getSafetySettings`), un SMS part vers les numéros
+        d'escalade. Course non active : `409 RIDE_NOT_ACTIVE`.
+      x-roles: [PASSENGER, DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SafetyAlertCreate'
+      responses:
+        '201':
+          description: Alerte créée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/safety/ratings:
+    post:
+      tags: [safety]
+      operationId: rateRide
+      summary: Noter la course
+      description: |
+        Note de 1 à 5 et commentaire facultatif, après une course `TERMINEE` ou `PAYEE`. Le passager
+        note le chauffeur, le chauffeur note le passager ; une note par personne et par course
+        (`409 RATING_ALREADY_SUBMITTED`). Course non terminée : `409 RIDE_NOT_FINISHED`.
+      x-roles: [PASSENGER, DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingCreate'
+      responses:
+        '201':
+          description: Note enregistrée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rating'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/safety/reports:
+    post:
+      tags: [safety]
+      operationId: reportRideIssue
+      summary: Signaler un problème après la course
+      description: |
+        Le passager signale un problème sur la course ou le chauffeur ; le chauffeur signale un
+        passager. Course `TERMINEE`, `PAYEE` ou `ANNULEE` après attribution. Le traitement des
+        signalements par le support relève du lot 2.
+      x-roles: [PASSENGER, DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportCreate'
+      responses:
+        '201':
+          description: Signalement enregistré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/safety/settings:
+    get:
+      tags: [safety]
+      operationId: getSafetySettings
+      summary: Consulter les paramètres d'escalade des alertes
+      x-roles: [OPERATOR, ADMIN]
+      responses:
+        '200':
+          description: Paramètres en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SafetySettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [safety]
+      operationId: updateSafetySettings
+      summary: Modifier les paramètres d'escalade des alertes
+      description: Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SafetySettings'
+      responses:
+        '200':
+          description: Paramètres enregistrés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SafetySettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # ---------------------------------------------------------------- notification
+  /api/v1/notifications/devices/{installationId}:
+    parameters:
+      - name: installationId
+        in: path
+        required: true
+        description: Identifiant d'installation de l'app (UUID généré par l'app au premier lancement).
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [notification]
+      operationId: registerPushDevice
+      summary: Enregistrer ou renouveler le jeton push de l'appareil
+      description: |
+        Rattache le jeton FCM de l'installation à l'utilisateur connecté. À rappeler à chaque
+        renouvellement du jeton et après chaque connexion. Une installation rattachée à un autre
+        utilisateur lui est réattribuée.
+      x-roles: [PASSENGER, DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushDeviceRegistration'
+      responses:
+        '200':
+          description: Appareil enregistré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushDevice'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [notification]
+      operationId: unregisterPushDevice
+      summary: Retirer le jeton push de l'appareil (déconnexion)
+      x-roles: [PASSENGER, DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '204':
+          description: Appareil retiré (ou déjà absent).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/notifications/preferences:
+    get:
+      tags: [notification]
+      operationId: getNotificationPreferences
+      summary: Consulter sa préférence de langue
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Préférences.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [notification]
+      operationId: updateNotificationPreferences
+      summary: Choisir sa langue (fr, wo)
+      description: La langue du profil s'applique aux notifications push et aux SMS.
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationPreferences'
+      responses:
+        '200':
+          description: Préférences enregistrées.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPreferences'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Jeton d'accès OIDC émis par Keycloak. Les rôles sont lus dans les rôles de royaume du jeton.
+    waveSignature:
+      type: apiKey
+      in: header
+      name: Wave-Signature
+      description: Signature HMAC-SHA256 calculée par Wave sur le corps brut avec le secret de webhook partagé. Format exact de l'en-tête à confirmer avec la documentation marchande Wave obtenue au lot 0 (L0-H3).
+    orangeMoneySignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: '**Lot 2.** Signature de la notification Orange Money ; nom d''en-tête et algorithme à confirmer avec la documentation marchande.'
+
+  parameters:
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: UUID généré par le client, une fois par action, conservé lors des renvois. Voir la section « Idempotence ».
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: UUID généré par le client, recommandé. Voir la section « Idempotence ».
+      schema:
+        type: string
+        format: uuid
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Curseur opaque renvoyé dans `nextCursor` de la page précédente.
+      schema:
+        type: string
+        maxLength: 512
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Nombre maximal d'éléments par page.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 20
+    From:
+      name: from
+      in: query
+      required: false
+      description: Borne basse incluse (UTC).
+      schema:
+        type: string
+        format: date-time
+    To:
+      name: to
+      in: query
+      required: false
+      description: Borne haute exclue (UTC).
+      schema:
+        type: string
+        format: date-time
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    VehicleId:
+      name: vehicleId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TabletId:
+      name: tabletId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ShiftId:
+      name: shiftId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CashHandoverId:
+      name: cashHandoverId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AlertId:
+      name: alertId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ZoneId:
+      name: zoneId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TariffId:
+      name: tariffId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RideId:
+      name: rideId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    OfferId:
+      name: offerId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PaymentId:
+      name: paymentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Requête mal formée ou invalide (`VALIDATION_ERROR`, `IDEMPOTENCY_KEY_MISSING`, `WEBHOOK_PAYLOAD_INVALID`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://fidju.sn/problems/validation-error
+            title: Requête invalide
+            status: 400
+            code: VALIDATION_ERROR
+            detail: Un ou plusieurs champs sont invalides.
+            errors:
+              - field: pickup.point.lat
+                message: doit être compris entre -90 et 90
+    Unauthorized:
+      description: Jeton absent, invalide ou expiré (`UNAUTHENTICATED`), ou signature de webhook invalide (`WEBHOOK_SIGNATURE_INVALID`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Rôle non autorisé (`FORBIDDEN`) ou compte désactivé (`ACCOUNT_DISABLED`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Conflit avec l'état courant (transition interdite, doublon, rejeu en cours…). Le `code` précise le cas.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: https://fidju.sn/problems/invalid-ride-transition
+            title: Transition de course interdite
+            status: 409
+            code: INVALID_RIDE_TRANSITION
+            detail: La course est au statut EN_COURSE ; cette action attend le statut SUR_PLACE.
+    UnprocessableEntity:
+      description: Requête bien formée mais refusée par une règle métier. Le `code` précise le cas.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: Trop de requêtes (`RATE_LIMITED`, `OTP_LOCKED`, `OTP_RESEND_TOO_SOON`).
+      headers:
+        Retry-After:
+          description: Nombre de secondes avant de réessayer.
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    BadGateway:
+      description: Le fournisseur externe a refusé ou n'a pas répondu (`PAYMENT_PROVIDER_ERROR`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    # ------------------------------------------------------------ communs
+    Problem:
+      type: object
+      description: Détail d'erreur au format RFC 9457, étendu d'un code métier.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI identifiant le type d'erreur.
+        title:
+          type: string
+          description: Résumé lisible, stable pour un même type.
+        status:
+          type: integer
+          format: int32
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+          description: Explication propre à cette occurrence. Ne contient jamais de code SMS, jeton ou donnée de paiement.
+        instance:
+          type: string
+          description: Référence de l'occurrence (chemin de la requête).
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        traceId:
+          type: string
+          description: Identifiant de trace pour le support.
+        errors:
+          type: array
+          description: Erreurs de validation par champ.
+          items:
+            $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: Chemin du champ en notation pointée.
+        message:
+          type: string
+    ErrorCode:
+      type: string
+      description: |
+        Code d'erreur métier stable. Les clients tolèrent un code inconnu.
+
+        | Code | HTTP | Signification |
+        | --- | --- | --- |
+        | `VALIDATION_ERROR` | 400 | Champ absent ou invalide |
+        | `IDEMPOTENCY_KEY_MISSING` | 400 | `Idempotency-Key` absent alors qu'obligatoire |
+        | `WEBHOOK_PAYLOAD_INVALID` | 400 | Corps de notification illisible |
+        | `UNAUTHENTICATED` | 401 | Jeton absent, invalide ou expiré |
+        | `WEBHOOK_SIGNATURE_INVALID` | 401 | Signature du fournisseur invalide |
+        | `FORBIDDEN` | 403 | Rôle non autorisé |
+        | `ACCOUNT_DISABLED` | 403 | Compte désactivé |
+        | `RESOURCE_NOT_FOUND` | 404 | Ressource inconnue ou hors périmètre |
+        | `SHARE_LINK_NOT_FOUND` | 404 | Lien de partage inconnu ou expiré |
+        | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | 409 | Requête de même clé en cours de traitement |
+        | `IDEMPOTENCY_KEY_REUSED` | 422 | Même clé, corps différent |
+        | `INVALID_PHONE_NUMBER` | 422 | Numéro non sénégalais ou invalide |
+        | `OTP_INVALID` | 422 | Code incorrect |
+        | `OTP_EXPIRED` | 422 | Code expiré ou déjà utilisé |
+        | `OTP_LOCKED` | 429 | Saisie bloquée après trop d'erreurs |
+        | `OTP_RESEND_TOO_SOON` | 429 | Nouveau code demandé trop tôt |
+        | `USER_ALREADY_EXISTS` | 409 | Numéro ou courriel déjà utilisé |
+        | `DRIVER_PROFILE_REQUIRED` | 422 | Rôle `DRIVER` sans profil chauffeur |
+        | `VEHICLE_PLATE_ALREADY_EXISTS` | 409 | Immatriculation déjà enregistrée |
+        | `TABLET_IMEI_ALREADY_EXISTS` | 409 | IMEI déjà enregistré |
+        | `TABLET_ALREADY_ASSOCIATED` | 409 | Tablette déjà associée à un autre véhicule |
+        | `VEHICLE_IN_SHIFT` | 409 | Véhicule en service |
+        | `VEHICLE_NOT_AVAILABLE` | 409 | Véhicule non `ACTIVE` |
+        | `SHIFT_ALREADY_OPEN` | 409 | Le chauffeur a déjà un service ouvert |
+        | `NO_OPEN_SHIFT` | 409 | Action qui exige un service ouvert |
+        | `SHIFT_NOT_CLOSED` | 409 | Service encore ouvert |
+        | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au précédent |
+        | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
+        | `CASH_HANDOVER_ALREADY_EXISTS` | 409 | Remise déjà créée pour ce service |
+        | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
+        | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
+        | `POSITION_BATCH_TOO_LARGE` | 422 | Lot de positions au-delà de la taille paramétrée |
+        | `ALERT_ALREADY_ACKNOWLEDGED` | 409 | Alerte déjà accusée |
+        | `ZONE_GEOMETRY_INVALID` | 422 | Polygone invalide |
+        | `OUTSIDE_SERVICE_AREA` | 422 | Départ ou arrivée hors zone de service |
+        | `NO_APPLICABLE_TARIFF` | 422 | Aucun tarif actif applicable au trajet |
+        | `ROUTE_NOT_FOUND` | 422 | Itinéraire introuvable entre les deux points |
+        | `ESTIMATE_EXPIRED` | 422 | Estimation de prix expirée |
+        | `TARIFF_CONFLICT` | 409 | Tarif actif en double |
+        | `TARIFF_RULE_TYPE_IMMUTABLE` | 422 | Changement du type de règle d'un tarif |
+        | `INVALID_RIDE_TRANSITION` | 409 | Transition interdite depuis le statut courant |
+        | `RIDE_NOT_CANCELLABLE` | 409 | Course déjà prise en charge ou close |
+        | `RIDE_NOT_ACTIVE` | 409 | Course close ou pas encore attribuée |
+        | `RIDE_NOT_FINISHED` | 409 | Course pas encore terminée |
+        | `DROPOFF_REQUIRED` | 422 | Course hélée terminée sans destination |
+        | `DROPOFF_NOT_EDITABLE` | 409 | Destination non modifiable pour cette course |
+        | `OFFER_EXPIRED` | 409 | Délai de réponse dépassé |
+        | `OFFER_ALREADY_ANSWERED` | 409 | Proposition déjà traitée |
+        | `RIDE_NOT_AWAITING_OPERATOR` | 409 | Course pas au statut `DISPATCH_OPERATEUR` |
+        | `DRIVER_NOT_AVAILABLE` | 409 | Chauffeur hors service ou occupé |
+        | `PAYMENT_ALREADY_COMPLETED` | 409 | Course déjà payée |
+        | `PAYMENT_IN_PROGRESS` | 409 | Paiement mobile en attente pour cette course |
+        | `PAYMENT_NOT_ALLOWED_IN_STATUS` | 409 | Statut de course qui n'autorise pas ce paiement |
+        | `PAYMENT_PROVIDER_NOT_AVAILABLE` | 422 | Moyen de paiement non ouvert (Orange Money au lot 1) |
+        | `CASH_DISCREPANCY_REASON_REQUIRED` | 422 | Montant encaissé différent du prix annoncé sans motif |
+        | `PAYMENT_PROVIDER_ERROR` | 502 | Erreur du fournisseur de paiement |
+        | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
+        | `RATE_LIMITED` | 429 | Trop de requêtes |
+      enum:
+        - VALIDATION_ERROR
+        - IDEMPOTENCY_KEY_MISSING
+        - WEBHOOK_PAYLOAD_INVALID
+        - UNAUTHENTICATED
+        - WEBHOOK_SIGNATURE_INVALID
+        - FORBIDDEN
+        - ACCOUNT_DISABLED
+        - RESOURCE_NOT_FOUND
+        - SHARE_LINK_NOT_FOUND
+        - IDEMPOTENCY_REQUEST_IN_PROGRESS
+        - IDEMPOTENCY_KEY_REUSED
+        - INVALID_PHONE_NUMBER
+        - OTP_INVALID
+        - OTP_EXPIRED
+        - OTP_LOCKED
+        - OTP_RESEND_TOO_SOON
+        - USER_ALREADY_EXISTS
+        - DRIVER_PROFILE_REQUIRED
+        - VEHICLE_PLATE_ALREADY_EXISTS
+        - TABLET_IMEI_ALREADY_EXISTS
+        - TABLET_ALREADY_ASSOCIATED
+        - VEHICLE_IN_SHIFT
+        - VEHICLE_NOT_AVAILABLE
+        - SHIFT_ALREADY_OPEN
+        - NO_OPEN_SHIFT
+        - SHIFT_NOT_CLOSED
+        - ODOMETER_INVALID
+        - RIDE_IN_PROGRESS
+        - CASH_HANDOVER_ALREADY_EXISTS
+        - CASH_HANDOVER_ALREADY_VALIDATED
+        - DISCREPANCY_COMMENT_REQUIRED
+        - POSITION_BATCH_TOO_LARGE
+        - ALERT_ALREADY_ACKNOWLEDGED
+        - ZONE_GEOMETRY_INVALID
+        - OUTSIDE_SERVICE_AREA
+        - NO_APPLICABLE_TARIFF
+        - ROUTE_NOT_FOUND
+        - ESTIMATE_EXPIRED
+        - TARIFF_CONFLICT
+        - TARIFF_RULE_TYPE_IMMUTABLE
+        - INVALID_RIDE_TRANSITION
+        - RIDE_NOT_CANCELLABLE
+        - RIDE_NOT_ACTIVE
+        - RIDE_NOT_FINISHED
+        - DROPOFF_REQUIRED
+        - DROPOFF_NOT_EDITABLE
+        - OFFER_EXPIRED
+        - OFFER_ALREADY_ANSWERED
+        - RIDE_NOT_AWAITING_OPERATOR
+        - DRIVER_NOT_AVAILABLE
+        - PAYMENT_ALREADY_COMPLETED
+        - PAYMENT_IN_PROGRESS
+        - PAYMENT_NOT_ALLOWED_IN_STATUS
+        - PAYMENT_PROVIDER_NOT_AVAILABLE
+        - CASH_DISCREPANCY_REASON_REQUIRED
+        - PAYMENT_PROVIDER_ERROR
+        - RATING_ALREADY_SUBMITTED
+        - RATE_LIMITED
+    Point:
+      type: object
+      description: Point WGS84 (SRID 4326).
+      required: [lat, lng]
+      properties:
+        lat:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+          description: Latitude en degrés décimaux.
+        lng:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+          description: Longitude en degrés décimaux.
+      examples:
+        - lat: 12.5681
+          lng: -16.2733
+    Place:
+      type: object
+      description: Lieu de départ ou d'arrivée.
+      required: [point]
+      properties:
+        point:
+          $ref: '#/components/schemas/Point'
+        label:
+          type: [string, 'null']
+          maxLength: 200
+          description: Libellé lisible (quartier, repère, adresse).
+        landmarkId:
+          type: [string, 'null']
+          format: uuid
+          description: Repère choisi, le cas échéant.
+    GeoJsonPolygon:
+      type: object
+      description: Polygone GeoJSON (RFC 7946). Coordonnées `[lng, lat]` en WGS84 ; chaque anneau est fermé (premier point = dernier point).
+      required: [type, coordinates]
+      properties:
+        type:
+          type: string
+          const: Polygon
+        coordinates:
+          type: array
+          minItems: 1
+          items:
+            type: array
+            minItems: 4
+            items:
+              type: array
+              minItems: 2
+              maxItems: 2
+              items:
+                type: number
+                format: double
+    GeoJsonLineString:
+      type: object
+      description: Ligne GeoJSON (RFC 7946), coordonnées `[lng, lat]`.
+      required: [type, coordinates]
+      properties:
+        type:
+          type: string
+          const: LineString
+        coordinates:
+          type: array
+          minItems: 2
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items:
+              type: number
+              format: double
+    PhoneNumber:
+      type: string
+      description: Numéro sénégalais au format E.164. La validité fine est contrôlée par le serveur (`INVALID_PHONE_NUMBER`).
+      pattern: '^\+221[0-9]{9}$'
+      examples:
+        - '+221771234567'
+    Language:
+      type: string
+      description: Langue de l'interface, des notifications et des SMS.
+      enum: [fr, wo]
+    Role:
+      type: string
+      enum: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    StaffRole:
+      type: string
+      description: Rôles attribuables par l'administrateur (le rôle `PASSENGER` naît de la connexion par SMS).
+      enum: [DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    Actor:
+      type: object
+      description: Auteur d'une action.
+      required: [role]
+      properties:
+        userId:
+          type: [string, 'null']
+          format: uuid
+          description: Absent pour une action du système.
+        role:
+          type: string
+          enum: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, SYSTEM]
+        displayName:
+          type: [string, 'null']
+    PageInfo:
+      type: object
+      required: [nextCursor]
+      properties:
+        nextCursor:
+          type: [string, 'null']
+          description: Curseur de la page suivante, `null` sur la dernière page.
+
+    # ------------------------------------------------------------ account
+    OtpRequestCreate:
+      type: object
+      required: [phoneNumber]
+      properties:
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+        language:
+          $ref: '#/components/schemas/Language'
+    OtpRequestCreated:
+      type: object
+      required: [otpRequestId, expiresAt, resendAvailableAt]
+      properties:
+        otpRequestId:
+          type: string
+          format: uuid
+        expiresAt:
+          type: string
+          format: date-time
+          description: Fin de validité du code.
+        resendAvailableAt:
+          type: string
+          format: date-time
+          description: Heure à partir de laquelle un nouveau code peut être demandé.
+    OtpVerification:
+      type: object
+      required: [otpRequestId, phoneNumber, code]
+      properties:
+        otpRequestId:
+          type: string
+          format: uuid
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+        code:
+          type: string
+          description: Code reçu par SMS. Sa longueur est un paramètre serveur.
+          pattern: '^[0-9]{4,8}$'
+          writeOnly: true
+    TokenResponse:
+      type: object
+      description: Jetons émis par Keycloak, transmis tels quels par le cœur.
+      required: [accessToken, refreshToken, tokenType, expiresIn, refreshExpiresIn, userId, newAccount]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        idToken:
+          type: [string, 'null']
+        tokenType:
+          type: string
+          const: Bearer
+        expiresIn:
+          type: integer
+          format: int32
+          description: Durée de vie du jeton d'accès, en secondes.
+        refreshExpiresIn:
+          type: integer
+          format: int32
+          description: Durée de vie du jeton de renouvellement, en secondes.
+        userId:
+          type: string
+          format: uuid
+        newAccount:
+          type: boolean
+          description: Vrai si le compte vient d'être créé.
+    UserProfile:
+      type: object
+      required: [id, phoneNumber, roles, language]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifiant de l'utilisateur (identifiant Keycloak).
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+        firstName:
+          type: [string, 'null']
+        lastName:
+          type: [string, 'null']
+        language:
+          $ref: '#/components/schemas/Language'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        averageRating:
+          type: [number, 'null']
+          format: double
+          minimum: 1
+          maximum: 5
+          description: Note moyenne reçue (passager ou chauffeur).
+    UserProfileUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+    DriverProfile:
+      type: object
+      required: [employeeNumber, licenseNumber]
+      properties:
+        employeeNumber:
+          type: string
+          maxLength: 50
+          description: Matricule du salarié.
+        licenseNumber:
+          type: string
+          maxLength: 50
+          description: Numéro de permis.
+    User:
+      type: object
+      required: [id, phoneNumber, firstName, lastName, roles, enabled, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+        email:
+          type: [string, 'null']
+          format: email
+        firstName:
+          type: string
+        lastName:
+          type: string
+        language:
+          $ref: '#/components/schemas/Language'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffRole'
+        enabled:
+          type: boolean
+        driverProfile:
+          oneOf:
+            - $ref: '#/components/schemas/DriverProfile'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+    UserCreate:
+      type: object
+      required: [phoneNumber, firstName, lastName, roles]
+      properties:
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+        email:
+          type: string
+          format: email
+          description: Utile aux comptes back-office pour la remise des identifiants (question ouverte).
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        language:
+          $ref: '#/components/schemas/Language'
+        roles:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/StaffRole'
+        driverProfile:
+          $ref: '#/components/schemas/DriverProfile'
+    UserUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+        email:
+          type: [string, 'null']
+          format: email
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        roles:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/StaffRole'
+        driverProfile:
+          $ref: '#/components/schemas/DriverProfile'
+    UserPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/User'
+
+    # ------------------------------------------------------------ fleet
+    VehicleStatus:
+      type: string
+      description: |
+        `ACTIVE` : utilisable en service ; `MAINTENANCE` : immobilisé temporairement ;
+        `RETIRED` : sorti de la flotte. Valeurs proposées, à valider (question ouverte).
+      enum: [ACTIVE, MAINTENANCE, RETIRED]
+    Vehicle:
+      type: object
+      required: [id, plateNumber, model, seatCapacity, odometerKm, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        plateNumber:
+          type: string
+          description: Immatriculation.
+        fleetNumber:
+          type: [string, 'null']
+          maxLength: 10
+          description: Numéro du tricycle affiché aux passagers et sur la carte du back-office.
+        model:
+          type: string
+        seatCapacity:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Capacité en places passagers.
+        odometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Dernier kilométrage connu (relevé en début ou fin de service).
+        status:
+          $ref: '#/components/schemas/VehicleStatus'
+        tabletId:
+          type: [string, 'null']
+          format: uuid
+          description: Tablette associée.
+        createdAt:
+          type: string
+          format: date-time
+    VehicleCreate:
+      type: object
+      required: [plateNumber, model, seatCapacity, odometerKm]
+      properties:
+        plateNumber:
+          type: string
+          minLength: 1
+          maxLength: 20
+        fleetNumber:
+          type: string
+          maxLength: 10
+        model:
+          type: string
+          minLength: 1
+          maxLength: 100
+        seatCapacity:
+          type: integer
+          format: int32
+          minimum: 1
+        odometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/VehicleStatus'
+    VehicleUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        plateNumber:
+          type: string
+          minLength: 1
+          maxLength: 20
+        fleetNumber:
+          type: [string, 'null']
+          maxLength: 10
+        model:
+          type: string
+          minLength: 1
+          maxLength: 100
+        seatCapacity:
+          type: integer
+          format: int32
+          minimum: 1
+        status:
+          $ref: '#/components/schemas/VehicleStatus'
+    VehiclePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Vehicle'
+    VehicleSummary:
+      type: object
+      required: [id, plateNumber]
+      properties:
+        id:
+          type: string
+          format: uuid
+        plateNumber:
+          type: string
+        fleetNumber:
+          type: [string, 'null']
+    Tablet:
+      type: object
+      required: [id, imei, model, simNumber, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        imei:
+          type: string
+          pattern: '^[0-9]{15}$'
+        model:
+          type: string
+        simNumber:
+          type: string
+          description: Numéro de la carte SIM de la tablette.
+        appVersion:
+          type: [string, 'null']
+          description: Version de l'app chauffeur installée.
+        vehicleId:
+          type: [string, 'null']
+          format: uuid
+          description: Véhicule associé, au plus un.
+        associatedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    TabletCreate:
+      type: object
+      required: [imei, model, simNumber]
+      properties:
+        imei:
+          type: string
+          pattern: '^[0-9]{15}$'
+        model:
+          type: string
+          minLength: 1
+          maxLength: 100
+        simNumber:
+          type: string
+          minLength: 1
+          maxLength: 20
+        appVersion:
+          type: string
+          maxLength: 30
+    TabletUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        model:
+          type: string
+          minLength: 1
+          maxLength: 100
+        simNumber:
+          type: string
+          minLength: 1
+          maxLength: 20
+        appVersion:
+          type: string
+          maxLength: 30
+    TabletVehicleAssignment:
+      type: object
+      required: [vehicleId]
+      properties:
+        vehicleId:
+          type: string
+          format: uuid
+    TabletPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Tablet'
+
+    # ------------------------------------------------------------ driver
+    DriverAvailability:
+      type: string
+      description: '`OFF_DUTY` : hors service ; `AVAILABLE` : en service, sans course ; `ON_RIDE` : en service, course attribuée ou en cours.'
+      enum: [OFF_DUTY, AVAILABLE, ON_RIDE]
+    Driver:
+      type: object
+      required: [id, firstName, lastName, employeeNumber, availability, enabled]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifiant de l'utilisateur chauffeur.
+        firstName:
+          type: string
+        lastName:
+          type: string
+        phoneNumber:
+          $ref: '#/components/schemas/PhoneNumber'
+        employeeNumber:
+          type: string
+        availability:
+          $ref: '#/components/schemas/DriverAvailability'
+        currentShiftId:
+          type: [string, 'null']
+          format: uuid
+        currentVehicle:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+            - type: 'null'
+        averageRating:
+          type: [number, 'null']
+          format: double
+        enabled:
+          type: boolean
+    DriverPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Driver'
+    ShiftStatus:
+      type: string
+      enum: [OPEN, CLOSED]
+    Shift:
+      type: object
+      required: [id, driverId, vehicle, status, startedAt, startOdometerKm]
+      properties:
+        id:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        vehicle:
+          $ref: '#/components/schemas/VehicleSummary'
+        status:
+          $ref: '#/components/schemas/ShiftStatus'
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: [string, 'null']
+          format: date-time
+        startOdometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+        endOdometerKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+    ShiftOpen:
+      type: object
+      required: [vehicleId, startOdometerKm]
+      properties:
+        vehicleId:
+          type: string
+          format: uuid
+          description: Véhicule porteur de la tablette (connu de l'app par l'association tablette-véhicule).
+        startOdometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+        occurredAt:
+          type: string
+          format: date-time
+          description: Heure de l'action sur l'appareil, si elle a été mise en file.
+    ShiftClose:
+      type: object
+      required: [endOdometerKm]
+      properties:
+        endOdometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Ne peut être inférieur au kilométrage de début (`422 ODOMETER_INVALID`).
+        occurredAt:
+          type: string
+          format: date-time
+    ShiftSummary:
+      type: object
+      required: [shift, rideCount, ridesByOrigin, cashCollectedXof, mobileMoneyCollectedXof, unpaidRideCount]
+      properties:
+        shift:
+          $ref: '#/components/schemas/Shift'
+        rideCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Courses terminées ou payées du service.
+        ridesByOrigin:
+          type: object
+          required: [APP, OPERATEUR, HELEE]
+          properties:
+            APP:
+              type: integer
+              format: int32
+              minimum: 0
+            OPERATEUR:
+              type: integer
+              format: int32
+              minimum: 0
+            HELEE:
+              type: integer
+              format: int32
+              minimum: 0
+        cancelledRideCount:
+          type: integer
+          format: int32
+          minimum: 0
+        cashCollectedXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Espèces encaissées pendant le service (montant à remettre).
+        mobileMoneyCollectedXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Paiements mobiles réussis des courses du service (information, rien à remettre).
+        unpaidRideCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Courses `TERMINEE` sans paiement réussi.
+    ShiftPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Shift'
+    CashHandoverStatus:
+      type: string
+      enum: [PENDING_VALIDATION, VALIDATED]
+    CashHandover:
+      type: object
+      required: [id, shiftId, driverId, status, expectedAmountXof, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        shiftId:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/CashHandoverStatus'
+        expectedAmountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Somme des encaissements espèces du service, calculée par le serveur.
+        receivedAmountXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Montant remis, saisi par le gestionnaire.
+        discrepancyXof:
+          type: [integer, 'null']
+          format: int64
+          description: '`receivedAmountXof - expectedAmountXof` ; négatif si manque.'
+        comment:
+          type: [string, 'null']
+        validatedBy:
+          oneOf:
+            - $ref: '#/components/schemas/Actor'
+            - type: 'null'
+        validatedAt:
+          type: [string, 'null']
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    CashHandoverCreate:
+      type: object
+      required: [shiftId]
+      properties:
+        shiftId:
+          type: string
+          format: uuid
+    CashHandoverValidation:
+      type: object
+      required: [receivedAmountXof]
+      properties:
+        receivedAmountXof:
+          type: integer
+          format: int64
+          minimum: 0
+        comment:
+          type: string
+          maxLength: 1000
+          description: Obligatoire si l'écart calculé est non nul.
+    CashHandoverPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CashHandover'
+
+    # ------------------------------------------------------------ tracking
+    PositionSource:
+      type: string
+      description: '`TABLET` : tablette du tricycle (seule source au pilote). `GPS_DEVICE` : boîtier GPS, réservé à un lot ultérieur, refusé sur cette route.'
+      enum: [TABLET, GPS_DEVICE]
+    PositionPoint:
+      type: object
+      required: [recordedAt, point, source]
+      properties:
+        recordedAt:
+          type: string
+          format: date-time
+          description: Heure de la mesure GPS (UTC), clé de dédoublonnage avec le véhicule et la source.
+        point:
+          $ref: '#/components/schemas/Point'
+        source:
+          $ref: '#/components/schemas/PositionSource'
+        speedMetersPerSecond:
+          type: [number, 'null']
+          format: double
+          minimum: 0
+        headingDegrees:
+          type: [number, 'null']
+          format: double
+          minimum: 0
+          exclusiveMaximum: 360
+          description: Cap par rapport au nord géographique.
+        accuracyMeters:
+          type: [number, 'null']
+          format: double
+          minimum: 0
+          description: Précision horizontale estimée.
+    PositionBatch:
+      type: object
+      required: [shiftId, points]
+      properties:
+        shiftId:
+          type: string
+          format: uuid
+          description: Service pendant lequel les points ont été mesurés (il peut être fermé depuis, pour les points renvoyés après une coupure).
+        points:
+          type: array
+          minItems: 1
+          description: Points dans n'importe quel ordre. Taille maximale paramétrée (`maxBatchSize`).
+          items:
+            $ref: '#/components/schemas/PositionPoint'
+    PositionBatchResult:
+      type: object
+      required: [acceptedCount, duplicateCount, rejected, reportingIntervals]
+      properties:
+        acceptedCount:
+          type: integer
+          format: int32
+          minimum: 0
+        duplicateCount:
+          type: integer
+          format: int32
+          minimum: 0
+        rejected:
+          type: array
+          items:
+            type: object
+            required: [index, reason]
+            properties:
+              index:
+                type: integer
+                format: int32
+                minimum: 0
+                description: Position du point dans le lot envoyé.
+              reason:
+                type: string
+                enum: [OUTSIDE_SHIFT_PERIOD, INVALID_POINT, TIMESTAMP_IN_FUTURE, SOURCE_NOT_ALLOWED]
+        reportingIntervals:
+          $ref: '#/components/schemas/ReportingIntervals'
+    ReportingIntervals:
+      type: object
+      required: [idleSeconds, onRideSeconds]
+      properties:
+        idleSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Cadence d'envoi en service, hors course.
+        onRideSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Cadence d'envoi en course (plus fréquente).
+    TrackingSettings:
+      type: object
+      description: Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
+      required: [reportingIntervals, silentTabletThresholdSeconds, maxBatchSize]
+      properties:
+        reportingIntervals:
+          $ref: '#/components/schemas/ReportingIntervals'
+        silentTabletThresholdSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Délai sans position pendant un service au-delà duquel l'alerte « tablette silencieuse » est créée.
+        maxBatchSize:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Nombre maximal de points par lot.
+    VehicleLiveStatus:
+      type: object
+      required: [vehicle, availability, silent]
+      properties:
+        vehicle:
+          $ref: '#/components/schemas/VehicleSummary'
+        driver:
+          oneOf:
+            - $ref: '#/components/schemas/DriverSummary'
+            - type: 'null'
+        shiftId:
+          type: [string, 'null']
+          format: uuid
+        availability:
+          $ref: '#/components/schemas/DriverAvailability'
+        currentRideId:
+          type: [string, 'null']
+          format: uuid
+        lastPosition:
+          oneOf:
+            - $ref: '#/components/schemas/PositionPoint'
+            - type: 'null'
+        receivedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Heure de réception de la dernière position par le serveur.
+        silent:
+          type: boolean
+          description: Vrai si une alerte « tablette silencieuse » est ouverte pour ce véhicule.
+    VehicleLiveStatusPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/VehicleLiveStatus'
+    AlertType:
+      type: string
+      description: |
+        `TABLET_SILENT` : tablette sans position pendant un service ; `OUT_OF_ZONE` : sortie de la zone
+        de service pendant un service ; `OFF_DUTY_MOVEMENT` : circulation hors service (non détectable
+        au pilote, la tablette n'émettant pas hors service ; réservé) ; `SAFETY` : alerte de sécurité
+        déclenchée par un passager ou un chauffeur.
+      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY]
+    AlertStatus:
+      type: string
+      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement (retour des positions).'
+      enum: [OPEN, ACKNOWLEDGED, RESOLVED]
+    Alert:
+      type: object
+      required: [id, type, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/AlertType'
+        status:
+          $ref: '#/components/schemas/AlertStatus'
+        vehicle:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+            - type: 'null'
+        driver:
+          oneOf:
+            - $ref: '#/components/schemas/DriverSummary'
+            - type: 'null'
+        rideId:
+          type: [string, 'null']
+          format: uuid
+        shiftId:
+          type: [string, 'null']
+          format: uuid
+        position:
+          oneOf:
+            - $ref: '#/components/schemas/Point'
+            - type: 'null'
+          description: Position au déclenchement, ou dernière position connue pour une tablette silencieuse.
+        positionRecordedAt:
+          type: [string, 'null']
+          format: date-time
+        raisedBy:
+          oneOf:
+            - $ref: '#/components/schemas/Actor'
+            - type: 'null'
+          description: Personne qui a déclenché une alerte `SAFETY`.
+        passenger:
+          oneOf:
+            - $ref: '#/components/schemas/PassengerSummary'
+            - type: 'null'
+          description: Passager de la course, pour une alerte `SAFETY`.
+        createdAt:
+          type: string
+          format: date-time
+        acknowledgedAt:
+          type: [string, 'null']
+          format: date-time
+        acknowledgedBy:
+          oneOf:
+            - $ref: '#/components/schemas/Actor'
+            - type: 'null'
+        acknowledgementComment:
+          type: [string, 'null']
+        resolvedAt:
+          type: [string, 'null']
+          format: date-time
+        escalatedBySmsAt:
+          type: [string, 'null']
+          format: date-time
+          description: Heure d'envoi du SMS d'escalade, pour une alerte `SAFETY` non accusée à temps.
+    AlertAcknowledgement:
+      type: object
+      properties:
+        comment:
+          type: string
+          maxLength: 1000
+    AlertPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Alert'
+    ZoneType:
+      type: string
+      description: '`SERVICE` : zone de service (géofence) ; `PRICING` : zone de tarif (règle `ZONE_FLAT`) ; `FORBIDDEN` : zone interdite (modélisée, aucun traitement au lot 1).'
+      enum: [SERVICE, PRICING, FORBIDDEN]
+    Zone:
+      type: object
+      required: [id, name, type, geometry, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/ZoneType'
+        geometry:
+          $ref: '#/components/schemas/GeoJsonPolygon'
+        updatedAt:
+          type: string
+          format: date-time
+    ZoneCreate:
+      type: object
+      required: [name, type, geometry]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        type:
+          $ref: '#/components/schemas/ZoneType'
+        geometry:
+          $ref: '#/components/schemas/GeoJsonPolygon'
+    ZoneUpdate:
+      type: object
+      required: [name, geometry]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        geometry:
+          $ref: '#/components/schemas/GeoJsonPolygon'
+    ZonePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Zone'
+
+    # ------------------------------------------------------------ pricing
+    PricingRuleType:
+      type: string
+      description: '`ZONE_FLAT` : forfait par couple de zones de tarif ; `PER_KM` : prix au kilomètre.'
+      enum: [ZONE_FLAT, PER_KM]
+    PriceEstimateRequest:
+      type: object
+      required: [pickup, dropoff]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Point'
+        dropoff:
+          $ref: '#/components/schemas/Point'
+    PriceEstimate:
+      type: object
+      required: [id, priceXof, ruleType, tariffId, pickup, dropoff, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifiant à reprendre à la création de la course.
+        priceXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Prix en francs CFA entiers.
+        ruleType:
+          $ref: '#/components/schemas/PricingRuleType'
+        tariffId:
+          type: string
+          format: uuid
+        pickup:
+          $ref: '#/components/schemas/Point'
+        dropoff:
+          $ref: '#/components/schemas/Point'
+        distanceMeters:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Distance d'itinéraire (OSRM).
+        durationSeconds:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Durée estimée du trajet (OSRM).
+        route:
+          oneOf:
+            - $ref: '#/components/schemas/GeoJsonLineString'
+            - type: 'null'
+          description: Tracé du trajet pour l'affichage sur la carte.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Fin de validité de l'estimation (durée paramétrée côté serveur).
+    ZoneFlatTariffRule:
+      type: object
+      description: Forfait pour un trajet d'une zone de tarif vers une autre (ou à l'intérieur d'une même zone).
+      required: [ruleType, originZoneId, destinationZoneId, flatPriceXof]
+      properties:
+        ruleType:
+          type: string
+          const: ZONE_FLAT
+        originZoneId:
+          type: string
+          format: uuid
+        destinationZoneId:
+          type: string
+          format: uuid
+        flatPriceXof:
+          type: integer
+          format: int64
+          minimum: 0
+    PerKmTariffRule:
+      type: object
+      description: |
+        Prix au kilomètre sur la distance d'itinéraire. Prise en charge, minimum et pas d'arrondi
+        sont facultatifs et sans valeur par défaut (question ouverte de l'arbitrage L0-H1).
+      required: [ruleType, pricePerKmXof]
+      properties:
+        ruleType:
+          type: string
+          const: PER_KM
+        pricePerKmXof:
+          type: integer
+          format: int64
+          minimum: 0
+        baseFareXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Montant fixe ajouté à chaque course.
+        minimumPriceXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Prix plancher.
+        roundingStepXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          description: Pas d'arrondi du prix calculé.
+    TariffCreate:
+      type: object
+      required: [name, active, rule]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        active:
+          type: boolean
+        rule:
+          oneOf:
+            - $ref: '#/components/schemas/ZoneFlatTariffRule'
+            - $ref: '#/components/schemas/PerKmTariffRule'
+          discriminator:
+            propertyName: ruleType
+            mapping:
+              ZONE_FLAT: '#/components/schemas/ZoneFlatTariffRule'
+              PER_KM: '#/components/schemas/PerKmTariffRule'
+    Tariff:
+      type: object
+      required: [id, name, active, rule, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        active:
+          type: boolean
+        rule:
+          oneOf:
+            - $ref: '#/components/schemas/ZoneFlatTariffRule'
+            - $ref: '#/components/schemas/PerKmTariffRule'
+          discriminator:
+            propertyName: ruleType
+            mapping:
+              ZONE_FLAT: '#/components/schemas/ZoneFlatTariffRule'
+              PER_KM: '#/components/schemas/PerKmTariffRule'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TariffPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Tariff'
+    PricingSettings:
+      type: object
+      required: [activeRuleType]
+      properties:
+        activeRuleType:
+          $ref: '#/components/schemas/PricingRuleType'
+
+    # ------------------------------------------------------------ ride
+    RideStatus:
+      type: string
+      description: Cycle de statuts de la section 6 du dossier de conception.
+      enum: [DEMANDEE, RECHERCHE, DISPATCH_OPERATEUR, ACCEPTEE, SUR_PLACE, EN_COURSE, TERMINEE, PAYEE, ANNULEE]
+    RideOrigin:
+      type: string
+      description: '`APP` : app passager ; `OPERATEUR` : saisie par l''opérateur ; `HELEE` : passager hélé dans la rue.'
+      enum: [APP, OPERATEUR, HELEE]
+    PaymentMethod:
+      type: string
+      description: '`ORANGE_MONEY` est modélisé mais relève du lot 2.'
+      enum: [CASH, WAVE, ORANGE_MONEY]
+    Landmark:
+      type: object
+      required: [id, name, point]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        neighborhood:
+          type: [string, 'null']
+          description: Quartier.
+        point:
+          $ref: '#/components/schemas/Point'
+    LandmarkPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Landmark'
+    PlaceSearchResult:
+      type: object
+      required: [label, point, kind]
+      properties:
+        label:
+          type: string
+        point:
+          $ref: '#/components/schemas/Point'
+        kind:
+          type: string
+          enum: [LANDMARK, ADDRESS, NEIGHBORHOOD]
+        landmarkId:
+          type: [string, 'null']
+          format: uuid
+    PlaceSearchResultPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PlaceSearchResult'
+    PassengerSummary:
+      type: object
+      description: Passager vu par le chauffeur ou le back-office. Le numéro n'est fourni au chauffeur que de `ACCEPTEE` à `TERMINEE`.
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+          description: Absent pour un client sans compte (course opérateur) ou une course hélée.
+        displayName:
+          type: [string, 'null']
+        phoneNumber:
+          oneOf:
+            - $ref: '#/components/schemas/PhoneNumber'
+            - type: 'null'
+    DriverSummary:
+      type: object
+      description: Chauffeur vu par le passager ou le back-office.
+      required: [id, firstName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: [string, 'null']
+          description: Fourni au back-office uniquement.
+        contactPhoneNumber:
+          oneOf:
+            - $ref: '#/components/schemas/PhoneNumber'
+            - type: 'null'
+          description: Numéro à appeler (bouton « Appeler »), visible du passager de `ACCEPTEE` à `TERMINEE`.
+    RideCancellationInfo:
+      type: object
+      required: [cancelledBy, reason, cancelledAt]
+      properties:
+        cancelledBy:
+          $ref: '#/components/schemas/Actor'
+        reason:
+          type: string
+        fromStatus:
+          $ref: '#/components/schemas/RideStatus'
+        cancelledAt:
+          type: string
+          format: date-time
+    Ride:
+      type: object
+      required: [id, origin, status, version, pickup, paymentMethod, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        origin:
+          $ref: '#/components/schemas/RideOrigin'
+        status:
+          $ref: '#/components/schemas/RideStatus'
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Numéro du dernier événement de course ; permet d'écarter un message WebSocket plus ancien que l'état connu.
+        passenger:
+          oneOf:
+            - $ref: '#/components/schemas/PassengerSummary'
+            - type: 'null'
+        customerLanguage:
+          oneOf:
+            - $ref: '#/components/schemas/Language'
+            - type: 'null'
+          description: Langue des SMS d'une course saisie par l'opérateur.
+        driver:
+          oneOf:
+            - $ref: '#/components/schemas/DriverSummary'
+            - type: 'null'
+        vehicle:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+            - type: 'null'
+        shiftId:
+          type: [string, 'null']
+          format: uuid
+        pickup:
+          $ref: '#/components/schemas/Place'
+        dropoff:
+          oneOf:
+            - $ref: '#/components/schemas/Place'
+            - type: 'null'
+          description: Absente pour une course hélée tant que la destination n'est pas saisie.
+        priceEstimateId:
+          type: [string, 'null']
+          format: uuid
+        announcedPriceXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Prix annoncé au passager, conservé tel quel. Absent pour une course hélée sans destination.
+        finalPriceXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Prix effectivement payé, fixé au paiement réussi.
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        paymentStatus:
+          oneOf:
+            - $ref: '#/components/schemas/PaymentStatus'
+            - type: 'null'
+          description: Statut du dernier paiement de la course.
+        pickupEtaSeconds:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Temps d'arrivée estimé du chauffeur au départ (OSRM), de `ACCEPTEE` à `SUR_PLACE`.
+        cancellation:
+          oneOf:
+            - $ref: '#/components/schemas/RideCancellationInfo'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: [string, 'null']
+          format: date-time
+        arrivedAt:
+          type: [string, 'null']
+          format: date-time
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+        paidAt:
+          type: [string, 'null']
+          format: date-time
+        cancelledAt:
+          type: [string, 'null']
+          format: date-time
+    RidePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Ride'
+    PassengerRideCreate:
+      type: object
+      required: [priceEstimateId, pickup, dropoff, paymentMethod]
+      properties:
+        priceEstimateId:
+          type: string
+          format: uuid
+          description: Estimation valide ; le prix annoncé en est repris.
+        pickup:
+          $ref: '#/components/schemas/Place'
+        dropoff:
+          $ref: '#/components/schemas/Place'
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+    OperatorRideCreate:
+      type: object
+      required: [priceEstimateId, customerPhone, pickup, dropoff]
+      properties:
+        priceEstimateId:
+          type: string
+          format: uuid
+        customerPhone:
+          $ref: '#/components/schemas/PhoneNumber'
+        customerName:
+          type: string
+          maxLength: 100
+        customerLanguage:
+          $ref: '#/components/schemas/Language'
+        pickup:
+          $ref: '#/components/schemas/Place'
+        dropoff:
+          $ref: '#/components/schemas/Place'
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        note:
+          type: string
+          maxLength: 500
+          description: Indication pour le chauffeur (repère, point de rendez-vous).
+    HailedRideCreate:
+      type: object
+      required: [pickup]
+      properties:
+        pickup:
+          $ref: '#/components/schemas/Point'
+        dropoff:
+          $ref: '#/components/schemas/Place'
+        occurredAt:
+          type: string
+          format: date-time
+          description: Heure du geste sur la tablette, si l'action a été mise en file.
+    RideTransition:
+      type: object
+      properties:
+        position:
+          $ref: '#/components/schemas/Point'
+        occurredAt:
+          type: string
+          format: date-time
+          description: Heure de l'action sur l'appareil, si elle a été mise en file.
+    RideDropoffUpdate:
+      type: object
+      required: [dropoff]
+      properties:
+        dropoff:
+          $ref: '#/components/schemas/Place'
+        occurredAt:
+          type: string
+          format: date-time
+    RideCompletion:
+      type: object
+      properties:
+        dropoff:
+          $ref: '#/components/schemas/Place'
+        position:
+          $ref: '#/components/schemas/Point'
+        occurredAt:
+          type: string
+          format: date-time
+    RideCancellation:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Motif d'annulation, obligatoire.
+        position:
+          $ref: '#/components/schemas/Point'
+        occurredAt:
+          type: string
+          format: date-time
+    RidePaymentMethodUpdate:
+      type: object
+      required: [paymentMethod]
+      properties:
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+    RideEvent:
+      type: object
+      required: [id, rideId, sequence, toStatus, actor, occurredAt, recordedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        sequence:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Rang de l'événement dans la course ; égal à `Ride.version` après cet événement.
+        fromStatus:
+          oneOf:
+            - $ref: '#/components/schemas/RideStatus'
+            - type: 'null'
+          description: Absent pour l'événement de création.
+        toStatus:
+          $ref: '#/components/schemas/RideStatus'
+        actor:
+          $ref: '#/components/schemas/Actor'
+        position:
+          oneOf:
+            - $ref: '#/components/schemas/Point'
+            - type: 'null'
+        reason:
+          type: [string, 'null']
+          description: Motif (annulation).
+        occurredAt:
+          type: string
+          format: date-time
+          description: Heure de l'action (heure de l'appareil si fournie).
+        recordedAt:
+          type: string
+          format: date-time
+          description: Heure d'enregistrement par le serveur.
+    RideEventPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/RideEvent'
+    RideShareLinkCreate:
+      type: object
+      properties:
+        recipientPhone:
+          $ref: '#/components/schemas/PhoneNumber'
+    RideShareLink:
+      type: object
+      required: [token, url, expiresAt, smsSent]
+      properties:
+        token:
+          type: string
+        url:
+          type: string
+          format: uri
+          description: Lien public à partager ; l'adresse de base est une configuration serveur.
+        expiresAt:
+          type: string
+          format: date-time
+        smsSent:
+          type: boolean
+    SharedRideView:
+      type: object
+      required: [status, updatedAt]
+      properties:
+        status:
+          $ref: '#/components/schemas/RideStatus'
+        driverFirstName:
+          type: [string, 'null']
+        vehicle:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+            - type: 'null'
+        pickup:
+          oneOf:
+            - $ref: '#/components/schemas/Place'
+            - type: 'null'
+        dropoff:
+          oneOf:
+            - $ref: '#/components/schemas/Place'
+            - type: 'null'
+        lastPosition:
+          oneOf:
+            - $ref: '#/components/schemas/Point'
+            - type: 'null'
+        lastPositionAt:
+          type: [string, 'null']
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    # ------------------------------------------------------------ dispatch
+    DispatchOfferStatus:
+      type: string
+      enum: [PENDING, ACCEPTED, DECLINED, EXPIRED, WITHDRAWN]
+      description: '`WITHDRAWN` : proposition retirée (course annulée entre-temps).'
+    DispatchOffer:
+      type: object
+      required: [id, rideId, status, attempt, pickup, offeredAt, expiresAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/DispatchOfferStatus'
+        attempt:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Rang de la proposition pour cette course.
+        pickup:
+          $ref: '#/components/schemas/Place'
+        dropoff:
+          oneOf:
+            - $ref: '#/components/schemas/Place'
+            - type: 'null'
+        announcedPriceXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        pickupEtaSeconds:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Temps d'arrivée estimé du chauffeur au départ (OSRM).
+        pickupDistanceMeters:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+        offeredAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          description: Fin du délai de réponse (barre de temps restant).
+    DispatchOfferDecline:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+        occurredAt:
+          type: string
+          format: date-time
+    ManualAssignment:
+      type: object
+      required: [driverId]
+      properties:
+        driverId:
+          type: string
+          format: uuid
+    DispatchSettings:
+      type: object
+      description: Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
+      required: [searchRadiusMeters, offerTimeoutSeconds, maxAttempts]
+      properties:
+        searchRadiusMeters:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Rayon de recherche des chauffeurs autour du départ.
+        offerTimeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Délai de réponse d'un chauffeur à une proposition.
+        maxAttempts:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Nombre maximal de propositions avant bascule en dispatch opérateur.
+
+    # ------------------------------------------------------------ payment
+    PaymentStatus:
+      type: string
+      description: '`PENDING` : en attente du fournisseur ; `SUCCEEDED` : réussi ; `FAILED` : refusé ; `CANCELLED` : abandonné ou remplacé par un autre mode ; `EXPIRED` : session du fournisseur expirée.'
+      enum: [PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED]
+    MobileMoneyProvider:
+      type: string
+      description: '`ORANGE_MONEY` : lot 2.'
+      enum: [WAVE, ORANGE_MONEY]
+    Payment:
+      type: object
+      required: [id, rideId, method, status, amountXof, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        amountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant payé ou demandé.
+        announcedPriceXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Prix annoncé de la course, pour comparaison.
+        discrepancyReason:
+          type: [string, 'null']
+          description: Motif d'écart (espèces).
+        providerReference:
+          type: [string, 'null']
+          description: Référence de transaction du fournisseur ; seule donnée de paiement conservée.
+        checkoutUrl:
+          type: [string, 'null']
+          format: uri
+          description: Adresse à ouvrir pour payer (Wave), fournie tant que le paiement est `PENDING`.
+        expiresAt:
+          type: [string, 'null']
+          format: date-time
+          description: Expiration de la session du fournisseur.
+        failureReason:
+          type: [string, 'null']
+          description: Motif lisible d'échec, sans donnée sensible.
+        recordedBy:
+          oneOf:
+            - $ref: '#/components/schemas/Actor'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+    PaymentPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Payment'
+    CashPaymentCreate:
+      type: object
+      required: [rideId, amountXof]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        amountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant encaissé.
+        discrepancyReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Obligatoire si `amountXof` diffère du prix annoncé.
+        occurredAt:
+          type: string
+          format: date-time
+    MobileMoneyPaymentCreate:
+      type: object
+      required: [rideId, provider]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        provider:
+          $ref: '#/components/schemas/MobileMoneyProvider'
+    ProviderWebhookPayload:
+      type: object
+      description: Corps de notification au format du fournisseur, lu tel quel ; la signature porte sur le corps brut.
+      additionalProperties: true
+    WebhookAck:
+      type: object
+      required: [received]
+      properties:
+        received:
+          type: boolean
+          const: true
+        duplicate:
+          type: boolean
+          description: Vrai si l'événement avait déjà été traité.
+
+    # ------------------------------------------------------------ safety
+    SafetyAlertCreate:
+      type: object
+      required: [rideId]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        position:
+          $ref: '#/components/schemas/Point'
+        occurredAt:
+          type: string
+          format: date-time
+    SafetySettings:
+      type: object
+      description: Paramètres d'escalade ; aucune valeur par défaut n'est fixée par le contrat.
+      required: [acknowledgementTimeoutSeconds, escalationPhoneNumbers]
+      properties:
+        acknowledgementTimeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Délai sans accusé de réception au-delà duquel le SMS d'escalade part.
+        escalationPhoneNumbers:
+          type: array
+          minItems: 1
+          description: Destinataires du SMS d'escalade.
+          items:
+            $ref: '#/components/schemas/PhoneNumber'
+    RatingCreate:
+      type: object
+      required: [rideId, score]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        score:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          maxLength: 1000
+    Rating:
+      type: object
+      required: [id, rideId, rater, targetUserId, score, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        rater:
+          $ref: '#/components/schemas/Actor'
+        targetUserId:
+          type: [string, 'null']
+          format: uuid
+          description: Personne notée ; absente pour un client sans compte.
+        score:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 5
+        comment:
+          type: [string, 'null']
+        createdAt:
+          type: string
+          format: date-time
+    ReportCreate:
+      type: object
+      required: [rideId, description]
+      properties:
+        rideId:
+          type: string
+          format: uuid
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Description libre du problème.
+    Report:
+      type: object
+      required: [id, rideId, reporter, description, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        reporter:
+          $ref: '#/components/schemas/Actor'
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    # ------------------------------------------------------------ notification
+    PushDeviceRegistration:
+      type: object
+      required: [platform, app, pushToken]
+      properties:
+        platform:
+          type: string
+          enum: [ANDROID, IOS]
+        app:
+          type: string
+          enum: [PASSENGER, DRIVER]
+        pushToken:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: Jeton FCM de l'installation.
+        appVersion:
+          type: string
+          maxLength: 30
+    PushDevice:
+      type: object
+      required: [installationId, platform, app, updatedAt]
+      properties:
+        installationId:
+          type: string
+          format: uuid
+        platform:
+          type: string
+          enum: [ANDROID, IOS]
+        app:
+          type: string
+          enum: [PASSENGER, DRIVER]
+        appVersion:
+          type: [string, 'null']
+        updatedAt:
+          type: string
+          format: date-time
+    NotificationPreferences:
+      type: object
+      required: [language]
+      properties:
+        language:
+          $ref: '#/components/schemas/Language'
