@@ -44,6 +44,16 @@ Chaque contribution suit le même chemin : une story du backlog devient une issu
 
 Restent aussi humains : contrats Wave et Orange Money, comptes Apple et Google, déclaration à la CDP, autorisations municipales, secrets de production.
 
+## Mise en route
+
+Après le clonage, lancer une fois :
+
+```sh
+./scripts/install-hooks.sh
+```
+
+Ce script refuse sur le poste toute poussée directe vers `main`. Un commit arrivé sur `main` sans pull request fusionnée ouvre automatiquement une issue `anomalie`.
+
 ## État
 
 Lot 0 (cadrage) en cours. Voir `docs/backlog/lot-0.md`.

@@ -46,6 +46,12 @@ Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande ex
 | DevOps | `.claude/agents/devops.md` | Conteneurs, CI, environnements, sauvegardes, supervision |
 | Conformité et sécurité | `.claude/agents/conformite.md` | Revue sécurité, données personnelles, CDP, règles des stores |
 
+## Mise en route d'un poste
+
+Après le clonage, lancer une fois `./scripts/install-hooks.sh`. Le crochet `pre-push` refuse alors toute poussée directe vers `main`.
+
+La branche `main` n'est pas protégée côté GitHub (dépôt privé sans offre Team). Deux garde-fous compensent : ce crochet local, et le workflow `alerte-commit-direct-main`, qui ouvre une issue `anomalie` dès qu'un commit arrive sur `main` sans pull request fusionnée.
+
 ## Façon de travailler
 
 1. **Une issue, une branche, une pull request.** Branche nommée `lot<N>/<module>-<sujet-court>` (exemple : `lot1/dispatch-attribution-auto`).
