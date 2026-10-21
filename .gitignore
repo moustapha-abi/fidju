@@ -1,0 +1,37 @@
+# Secrets
+.env
+.env.*
+!.env.example
+**/secrets/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+google-services.json
+GoogleService-Info.plist
+
+# Java / Maven
+backend/target/
+*.class
+
+# Node / Angular
+node_modules/
+backoffice/dist/
+backoffice/.angular/
+
+# Flutter / Dart
+.dart_tool/
+**/build/
+.flutter-plugins
+.flutter-plugins-dependencies
+**/ios/Pods/
+**/android/.gradle/
+
+# IDE et système
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Réglages locaux
+.claude/settings.local.json

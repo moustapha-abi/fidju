@@ -1,0 +1,334 @@
+# FIDJU — Dossier de conception technique
+
+Africa Blue Interaction · version du 21 octobre 2026 · Moustapha, product owner
+
+> Document de référence de l'équipe. Toute évolution de périmètre, d'architecture ou de modèle de données passe par une mise à jour de ce fichier ou par une décision dans `docs/decisions/`.
+
+## 1. Contexte et périmètre
+
+FIDJU est une offre de transport de passagers en tricycle à petit prix. La plateforme doit permettre de commander une course, de l'attribuer à un chauffeur, de la suivre et de l'encaisser, tout en pilotant la flotte de véhicules.
+
+Le pilote démarre à Ziguinchor (ville) avec 3 tricycles conduits par des chauffeurs salariés de FIDJU. Chaque tricycle embarque une tablette Android fixe, avec sa propre carte SIM : elle fait tourner l'application chauffeur et sert de tracker GPS. Les serveurs sont hébergés sur un serveur cloud OVHcloud en Europe.
+
+Ce dossier reprend le socle de l'offre initiale de gestion de flotte (suivi temps réel des véhicules, stack Spring Boot, Angular et Flutter). Il y ajoute la couche transport de personnes : commande, attribution, tarification, paiement et sécurité du passager. Le volet financier de l'offre est hors du champ de ce document.
+
+**Dans le périmètre**
+
+- Application passager Android et iOS (commande, suivi, paiement, notation)
+- Application chauffeur sur la tablette fixée au tricycle (prise de service, courses, navigation, encaissements, remise de caisse)
+- Back-office web (exploitation, dispatch, flotte, chauffeurs, tarifs, support)
+- Suivi des véhicules par la tablette embarquée : position, géofences, alertes
+- Paiement en espèces, Wave et Orange Money
+- Notifications push et SMS
+
+**Hors périmètre à ce stade**
+
+- Livraison de colis et logistique
+- Déploiement multi-pays et multi-devises
+- Maintenance prédictive
+- Immobilisation à distance : la tablette ne peut pas couper le moteur (voir section 8)
+
+## 2. Acteurs et parcours utilisateurs
+
+Six profils utilisent la plateforme ; le passager et le chauffeur passent par mobile, tous les autres par le back-office web.
+
+| Acteur | Canal | Besoins principaux |
+| --- | --- | --- |
+| Passager | App Android ou iOS, ou appel à l'opérateur, ou hélage dans la rue | Connaître le prix avant de partir, être pris en charge vite, payer en espèces ou mobile money, voyager en sécurité |
+| Chauffeur salarié | Tablette Android fixée au tricycle | Recevoir des courses proches, enregistrer les courses hélées, s'orienter, encaisser, suivre sa caisse du jour |
+| Opérateur d'exploitation | Back-office web | Voir la flotte en direct, créer une course pour un client sans application, réattribuer, gérer les incidents |
+| Gestionnaire de flotte | Back-office web | Planifier les services, suivre véhicules, tablettes, entretien et kilométrage, valider les remises de caisse |
+| Support client | Back-office web | Traiter réclamations, objets perdus et remboursements |
+| Administrateur | Back-office web | Gérer tarifs, zones, comptes et rôles |
+
+**Parcours clés à concevoir en priorité**
+
+1. Commande par le passager : position de départ détectée, destination choisie sur la carte ou par repère, prix affiché, confirmation, attribution, suivi du chauffeur, paiement, notation.
+2. Commande par l'opérateur : un client appelle, l'opérateur saisit départ et destination et la course suit le même cycle. Ce canal est indispensable pour les passagers sans smartphone.
+3. Course hélée : un passager arrête le tricycle dans la rue, le chauffeur démarre la course en un geste sur la tablette pour que le prix, le trajet et l'encaissement soient tracés. Avec 3 tricycles, ce sera probablement le premier canal du pilote.
+4. Prise de service du chauffeur : connexion sur la tablette, contrôle rapide du véhicule, passage en statut disponible ; le début de service est horodaté.
+5. Fin de service du chauffeur : récapitulatif des courses et des espèces encaissées, remise de caisse au gestionnaire, qui la valide dans le back-office.
+6. Incident : bouton d'alerte passager ou chauffeur, l'opérateur reçoit l'alerte avec la position.
+7. Usage hors service : tricycle qui roule hors des horaires de service ou sort de la zone, alerte au gestionnaire, qui appelle le chauffeur.
+
+## 3. Exigences fonctionnelles par module
+
+La plateforme se découpe en douze modules ; les neuf premiers forment le MVP du pilote (lot 1), les trois derniers arrivent au lot 2.
+
+| Module | Fonctions principales | Lot |
+| --- | --- | --- |
+| Comptes et identité | Inscription par numéro de téléphone et code SMS, profils, rôles, dossier chauffeur (pièce d'identité, permis, photo) | 1 |
+| Commande et tarification | Estimation du prix avant commande, course hélée démarrée par le chauffeur, forfait par zone ou calcul à la distance selon l'arbitrage retenu, codes promotionnels | 1 |
+| Dispatch et attribution | Recherche des chauffeurs en service les plus proches, proposition, délai de réponse, bascule en dispatch manuel | 1 |
+| Suivi de course | Position du chauffeur en direct, temps d'arrivée estimé, partage du trajet par lien SMS | 1 |
+| Paiement | Espèces, Wave, Orange Money, reçu, remboursement | 1 |
+| Chauffeurs et caisse | Planning et pointage des services, courses réalisées, remise de caisse journalière, suivi des écarts | 1 |
+| Flotte et suivi | Fiche véhicule, tablette associée (IMEI, numéro de SIM), kilométrage, géofences, alertes (tablette silencieuse, sortie de zone, circulation hors service) | 1 |
+| Sécurité | Bouton d'alerte, partage de trajet, notation mutuelle, signalements | 1 |
+| Notifications | Push, SMS de secours, gabarits de messages en français et en wolof | 1 |
+| Réservations | Courses planifiées, trajets récurrents | 2 |
+| Pilotage | Tableaux de bord : courses, temps d'attente, taux d'acceptation, taux d'utilisation de la flotte, encaissements | 2 |
+| Support | Tickets de réclamation, objets perdus, historique client | 2 |
+
+## 4. Architecture technique
+
+Un monolithe modulaire Spring Boot porte toute la logique métier ; la tablette du tricycle envoie ses positions par la même API que le reste de l'application chauffeur, sans passerelle dédiée.
+
+```mermaid
+flowchart TB
+  subgraph Clients
+    P["App passager<br/>Flutter · Android et iOS"]
+    C["App chauffeur<br/>Flutter · tablette fixe + SIM + GPS"]
+    B["Back-office<br/>Angular · web"]
+  end
+  subgraph OVH["Serveur cloud OVHcloud, Europe"]
+    CORE["FIDJU Core<br/>Spring Boot 3 · monolithe modulaire<br/>REST + WebSocket (STOMP)"]
+    PG[("PostgreSQL<br/>PostGIS · TimescaleDB")]
+    KC["Keycloak<br/>OIDC · rôles"]
+  end
+  EXT["Services externes<br/>Wave · Orange Money · SMS · FCM · OSRM · tuiles OSM"]
+  P -- "HTTPS · WebSocket · OIDC" --> CORE
+  C --> CORE
+  B --> CORE
+  CORE --> PG
+  CORE --> KC
+  CORE --> EXT
+```
+
+Sans boîtier GPS dédié, il n'y a ni protocole constructeur à décoder ni file de messages à opérer. Si un boîtier à relais est ajouté plus tard, il arrivera par une passerelle séparée, sans toucher au cœur.
+
+**Pourquoi un monolithe modulaire plutôt que des microservices.** L'équipe est en montée en compétence et la charge du pilote est modeste. Un seul déploiement, une seule base et des modules aux frontières strictes (Spring Modulith) donnent la vitesse de développement maintenant, et permettent d'extraire un module en service le jour où la charge le justifie.
+
+| Couche | Choix | Raison |
+| --- | --- | --- |
+| Cœur applicatif | Java 21, Spring Boot 3, Spring Modulith | Stack maîtrisée par l'équipe ABI, frontières de modules vérifiées par les tests |
+| Temps réel | WebSocket (STOMP) | Positions et statuts poussés aux apps et au back-office |
+| Base de données | PostgreSQL, PostGIS, TimescaleDB | Requêtes géographiques et séries temporelles dans une seule base |
+| Identité | Keycloak (OIDC) | Rôles centralisés pour apps et back-office |
+| Back-office | Angular, MapLibre GL | Carte vectorielle fluide de la flotte en direct |
+| Apps mobiles | Flutter | Un seul code pour l'app passager (Android et iOS) et l'app chauffeur sur tablette Android |
+| Cartographie | Tuiles OSM, Nominatim ou Photon, OSRM | Auto-hébergé, sans coût à l'appel |
+| Conteneurs | Docker | Environnements identiques du poste à la production |
+
+Redis et une file de messages ne sont pas nécessaires pour 3 tricycles. Ils s'ajouteront quand la flotte dépassera quelques dizaines de véhicules, sans changer les modules métier.
+
+## 5. Modèle de données principal
+
+Le modèle tient dans une base PostgreSQL unique : les données métier dans des tables classiques, les positions GPS dans une hypertable TimescaleDB, les coordonnées en type géographique PostGIS (SRID 4326).
+
+| Entité | Rôle | Attributs clés |
+| --- | --- | --- |
+| Utilisateur | Toute personne qui se connecte | id Keycloak, téléphone, nom, langue, rôles |
+| Passager | Profil client | utilisateur, note moyenne, moyens de paiement préférés |
+| Chauffeur | Salarié de FIDJU | utilisateur, matricule, permis, statut de service, note moyenne |
+| Véhicule | Tricycle de la flotte | immatriculation, modèle, capacité en places, kilométrage, statut |
+| Tablette | Terminal fixé au tricycle | IMEI, modèle, numéro de SIM, véhicule associé, version de l'application |
+| Service | Période de travail d'un chauffeur sur un véhicule | chauffeur, véhicule, début, fin, kilométrage au début et à la fin |
+| Zone | Périmètre géographique | polygone, type (service, tarif, interdite) |
+| Tarif | Règle de prix | zone ou couple de zones, forfait, prix au km, majorations |
+| Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, prix final, statut, horodatages de chaque étape |
+| Événement de course | Journal des changements de statut | course, statut, acteur, horodatage, position |
+| Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut |
+| Remise de caisse | Dépôt des espèces en fin de service | service, montant attendu, montant remis, écart, valideur |
+| Position | Point GPS horodaté (hypertable) | source (tablette, boîtier plus tard), véhicule, horodatage, point, vitesse, cap, précision |
+| Alerte | Événement à traiter | type (sortie de zone, alerte passager, tablette silencieuse, hors service), véhicule, course, statut |
+
+Les prix sont stockés en francs CFA entiers (XOF, sans décimale). Chaque course garde le prix annoncé au passager, distinct du prix final, pour tracer tout écart.
+
+## 6. Flux temps réel
+
+Chaque course suit un cycle de statuts unique, partagé par les apps et le back-office ; chaque transition est journalisée dans les événements de course et poussée en direct par WebSocket.
+
+```mermaid
+stateDiagram-v2
+  [*] --> DEMANDEE
+  DEMANDEE --> RECHERCHE
+  RECHERCHE --> ACCEPTEE
+  RECHERCHE --> DISPATCH_OPERATEUR : aucun chauffeur
+  DISPATCH_OPERATEUR --> ACCEPTEE : attribuée
+  ACCEPTEE --> SUR_PLACE
+  SUR_PLACE --> EN_COURSE
+  EN_COURSE --> TERMINEE
+  TERMINEE --> PAYEE : espèces, Wave ou Orange Money
+  DEMANDEE --> ANNULEE
+  RECHERCHE --> ANNULEE
+  ACCEPTEE --> ANNULEE
+  SUR_PLACE --> ANNULEE
+  PAYEE --> [*]
+  ANNULEE --> [*]
+```
+
+Une course reste annulable (par le passager, le chauffeur ou l'opérateur) jusqu'à la prise en charge. Une course sans chauffeur ne se perd pas : elle bascule chez l'opérateur, qui l'attribue à la main. Une course hélée démarre directement au statut `EN_COURSE`.
+
+**Attribution d'une course**
+
+1. Le cœur cherche en base (PostGIS) les chauffeurs en service et disponibles dans un rayon autour du point de départ.
+2. Il classe les candidats par temps d'arrivée calculé par OSRM, pas à vol d'oiseau.
+3. La course est proposée au premier candidat avec un délai de réponse ; sans réponse, elle passe au suivant.
+4. Faute de candidat, la course passe en dispatch opérateur. Avec 3 tricycles, ce cas sera fréquent : l'opérateur doit pouvoir proposer une attente ou un rappel au client.
+
+Rayon, délai de réponse et nombre de tentatives sont des paramètres d'administration, calibrés pendant le pilote.
+
+**Positions GPS**
+
+- **Une seule source : la tablette du tricycle.** Elle reste allumée et connectée pendant tout le service, alimentée en permanence par le véhicule.
+- Envoi plus fréquent en course qu'au repos, pour économiser data et batterie ; les positions sont gardées sur la tablette pendant une coupure réseau et renvoyées au retour.
+- Une tablette qui n'émet plus pendant un service déclenche une alerte « tablette silencieuse » au gestionnaire.
+- Les positions sont stockées avec leur source : un boîtier GPS ajouté plus tard alimentera la même table sans changement de modèle.
+
+## 7. Intégrations externes
+
+Les contrats marchands Wave et Orange Money sont sur le chemin critique du pilote et doivent être lancés dès le cadrage.
+
+| Intégration | Usage | Mode technique | Point d'attention |
+| --- | --- | --- | --- |
+| Wave | Paiement des courses | API marchand + notifications serveur (webhooks) | Contrat marchand, environnement de test |
+| Orange Money | Paiement des courses | API marchand + notifications serveur | Délai d'ouverture du compte marchand |
+| Passerelle SMS locale | Codes de connexion, alertes, partage de trajet, secours sans data | API HTTP | Choix du fournisseur, nom d'expéditeur |
+| Push Firebase (FCM) | Nouvelle course, statut, alertes | SDK Flutter + API serveur | Fallback SMS si l'app n'est pas joignable |
+| Cartes SIM data des tablettes | Connectivité permanente des 3 tricycles | Forfait data opérateur | Choisir l'opérateur le mieux couvert à Ziguinchor |
+| Gestion des tablettes (MDM) | Mode kiosque, mises à jour, verrouillage et effacement à distance | Android Enterprise | Une seule application accessible au chauffeur |
+| Cartographie OpenStreetMap | Carte, géocodage, itinéraires, temps d'arrivée | MapLibre, Nominatim ou Photon, OSRM, auto-hébergés | Couverture OSM de Ziguinchor à vérifier et enrichir avec des repères locaux |
+
+Tous les appels sortants passent par un adaptateur par fournisseur dans le cœur applicatif. Un nouveau moyen de paiement, ou un boîtier GPS dédié plus tard, s'ajoute sans toucher aux modules métier. Les notifications de paiement sont vérifiées (signature) et traitées de façon idempotente.
+
+## 8. Sécurité, confidentialité et conformité
+
+La plateforme géolocalise des personnes en continu : la protection des données est une exigence de conception, pas une option.
+
+**Accès et identité**
+
+- Authentification centralisée par Keycloak (OIDC) ; connexion par code SMS pour passagers et chauffeurs, mot de passe et double facteur pour le back-office.
+- Contrôle d'accès par rôle : chaque écran et chaque API déclare les rôles autorisés.
+- Journal d'audit des actions sensibles : validation de caisse, modification de tarif, remboursement, accès aux trajets d'un passager.
+
+**Chiffrement**
+
+- Chiffrement en transit (TLS 1.2 minimum) entre apps, back-office et serveurs, et chiffrement des disques et des sauvegardes. Formulation à retenir : « chiffrement en transit et au repos » (pas « bout-en-bout », le serveur devant lire les positions).
+- Aucune donnée de carte ou de compte mobile money n'est stockée : seules les références de transaction renvoyées par Wave et Orange Money.
+
+**Tablettes et immobilisation**
+
+- Tablettes en mode kiosque : seule l'application FIDJU est accessible au chauffeur ; verrouillage et effacement à distance en cas de vol.
+- Fixation antivol et alimentation câblée, pour que la tablette ne puisse pas être retirée ou éteinte en service sans alerte.
+- Pas d'immobilisation à distance au pilote. Si le besoin apparaît, ajouter un boîtier GPS à relais (par exemple Teltonika FMB920), avec la règle : véhicule à l'arrêt uniquement, double validation, trace d'audit.
+
+**Données personnelles**
+
+- Déclaration du traitement auprès de la Commission de protection des données personnelles (CDP), au titre de la loi n° 2008-12. Elle couvre la géolocalisation des passagers et des chauffeurs, et le transfert des données vers un serveur OVHcloud situé en Europe.
+- Chauffeurs salariés : géolocalisation limitée aux heures de service, information écrite de chaque chauffeur avant le démarrage.
+- Minimisation : le chauffeur ne voit le numéro du passager que pendant la course ; l'historique de trajet n'est visible que du passager et du support habilité.
+- Durée de conservation des positions à fixer (point ouvert en section 12), avec purge automatique par la politique de rétention TimescaleDB.
+- Droits d'accès et de suppression exercés depuis l'app ou auprès du support.
+
+## 9. Exigences non fonctionnelles
+
+Valeurs de départ proposées pour le pilote, recalibrées sur les mesures terrain.
+
+| Exigence | Cible proposée |
+| --- | --- |
+| Disponibilité du service | 99,5 % par mois |
+| Délai d'attribution d'une course | 90 % des courses attribuées en moins de 60 s quand un tricycle est libre |
+| Fraîcheur de la position sur la carte | moins de 10 s entre l'émission et l'affichage |
+| Tablette chauffeur | Android 10 et plus, écran lisible en plein soleil, fixation antivibration, alimentation permanente par le véhicule |
+| Téléphones passagers | Android 8 et plus (2 Go de RAM) et iOS 15 et plus, application de moins de 30 Mo |
+| Consommation de données | mode économe par défaut : tuiles mises en cache, positions groupées hors course |
+| Réseau dégradé | actions mises en file sur l'appareil et rejouées au retour du réseau ; SMS de secours pour les statuts critiques |
+| Langues | français et wolof ; besoin en diola ou en mandinka à vérifier sur le terrain à Ziguinchor |
+| Accessibilité | zones tactiles d'au moins 48 dp, contrastes conformes WCAG AA, commande en 3 écrans maximum, course hélée démarrée en un geste |
+| Dimensionnement | pilote : 3 tricycles, moins d'une position par seconde au total ; architecture prévue pour monter à 500 véhicules sans refonte |
+| Rétention et compression | compression TimescaleDB des positions après 7 jours, purge selon la durée de conservation retenue |
+
+À 500 véhicules et une position toutes les 10 s, la charge serait de 50 positions par seconde, environ 4,3 millions de lignes par jour : un seul serveur de base de données bien dimensionné suffit encore.
+
+## 10. Infrastructure, environnements et DevOps
+
+Trois environnements conteneurisés sous Docker, déployés par une chaîne d'intégration continue, sur un serveur cloud OVHcloud situé en Europe.
+
+| Environnement | Usage | Données |
+| --- | --- | --- |
+| Développement | Postes des développeurs, `docker compose` | Jeu de données fictif |
+| Recette | Tests fonctionnels, démonstrations, tests terrain avec une tablette de test | Données fictives et tablette de test |
+| Production | Service réel | Données réelles, sauvegardées |
+
+- **Code et intégration continue** : un dépôt unique avec un dossier par application (cœur, back-office, app passager, app chauffeur, infrastructure), branche principale protégée, revue de code obligatoire, tests automatiques à chaque fusion.
+- **Base de données** : migrations versionnées (Flyway), sauvegarde quotidienne et restauration à un instant donné (pgBackRest), test de restauration mensuel.
+- **Observabilité** : métriques Prometheus et tableaux Grafana, journaux centralisés (Loki), alertes sur les tablettes silencieuses et les paiements en échec.
+- **Apps mobiles** : diffusion par Google Play (piste de test fermée) et par l'App Store (TestFlight pour le pilote), sous un compte Apple Developer au nom de FIDJU, remontée des plantages via Firebase Crashlytics.
+- **Hébergement** : serveur cloud OVHcloud en Europe, de préférence Marseille pour la latence vers le Sénégal. Pour 3 tricycles, une instance de production et une instance de recette suffisent. Le transfert des données hors du Sénégal est couvert par la déclaration CDP (section 8).
+
+## 11. Découpage en lots et plan de réalisation
+
+La réalisation avance en quatre lots ; chacun ne démarre qu'après validation du précédent, et le lot 1 suffit à faire rouler un pilote complet.
+
+```mermaid
+flowchart LR
+  L0["Lot 0 · Cadrage<br/>Arbitrages ouverts<br/>Parcours et maquettes<br/>Tablettes et supports<br/>Socle technique CI"]
+  L1["Lot 1 · MVP pilote<br/>Apps Android et iOS<br/>Dispatch, suivi<br/>Espèces et Wave<br/>Flotte et caisse"]
+  L2["Lot 2 · Exploitation<br/>Orange Money<br/>Réservations<br/>Tableaux de bord<br/>Support, réclamations"]
+  L3["Lot 3 · Extension<br/>Nouvelles villes<br/>Commande par USSD<br/>Boîtier GPS à relais<br/>Flotte élargie"]
+  L0 -- "G1 · maquettes validées" --> L1
+  L1 -- "G2 · pilote validé sur le terrain" --> L2
+  L2 -- "G3 · objectifs pilote atteints" --> L3
+```
+
+Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus et les maquettes validées.
+
+**Critères de sortie du lot 1**
+
+- [ ] L'app passager est installable en test sur Android (Google Play) et sur iOS (TestFlight)
+- [ ] Une course commandée depuis l'app passager est attribuée, suivie, encaissée et notée de bout en bout, sur Android comme sur iOS
+- [ ] Une course saisie par l'opérateur suit le même cycle
+- [ ] Une course hélée dans la rue est démarrée et encaissée depuis la tablette
+- [ ] Les 3 tricycles remontent leur position sur la carte du back-office pendant tout le service
+- [ ] Une tablette éteinte ou déconnectée déclenche l'alerte au gestionnaire
+- [ ] La remise de caisse d'un chauffeur est saisie, rapprochée de ses courses et validée
+- [ ] Sauvegarde et restauration de la base testées en recette
+
+## 12. Organisation, risques et points à arbitrer
+
+**Rôles dans l'équipe projet**
+
+| Rôle | Responsabilités |
+| --- | --- |
+| Product owner et UX/CX | Priorisation du backlog, parcours, maquettes, tests utilisateurs terrain |
+| Lead tech | Architecture, revues de code, qualité, arbitrages techniques |
+| Développeurs back-end | Cœur Spring Boot, intégrations |
+| Développeurs front et mobile | Back-office Angular, apps Flutter |
+| Référent data | Tableaux de bord de pilotage, indicateurs du pilote |
+| Technicien terrain | Pose des supports de tablette et de l'alimentation, tests en véhicule |
+
+**Risques principaux**
+
+| Risque | Effet | Parade |
+| --- | --- | --- |
+| Adresses peu normalisées | Prise en charge au mauvais endroit | Épingle sur la carte, repères locaux, appel chauffeur en un geste |
+| Réseau mobile instable | Statuts perdus, positions en retard | File locale sur la tablette, SMS de secours |
+| Tablette volée, cassée ou éteinte | Tricycle invisible, courses non tracées | Fixation antivol, alimentation câblée, mode kiosque, alerte tablette silencieuse, tablette de rechange |
+| Revue App Store | Retard de publication sur iOS | Compte Apple ouvert dès le lot 0, soumission tôt via TestFlight ; le paiement d'une course étant un service physique, Wave et Orange Money restent hors achats intégrés |
+| Passagers sans smartphone | Demande captée faible | Commande par téléphone via l'opérateur et course hélée dès le lot 1 |
+| Délai des contrats Wave et Orange Money | Pilote sans paiement mobile | Lancer en espèces et Wave, ajouter Orange Money ensuite |
+| Courses faites hors application | Recettes non tracées | Rapprochement des trajets de la tablette et des courses, remise de caisse quotidienne |
+| Cadre réglementaire des tricycles passagers | Zones ou horaires interdits | Vérifier les autorisations auprès de la commune de Ziguinchor avant le lancement |
+| Équipe en montée en compétence | Retards, dette technique | Monolithe modulaire, revues de code systématiques, tests automatisés |
+
+**Décisions prises** (détail dans `docs/decisions/`)
+
+| Sujet | Décision |
+| --- | --- |
+| Modèle chauffeur | Chauffeurs salariés de FIDJU |
+| Flotte du pilote | 3 tricycles |
+| Zone du pilote | Ziguinchor, ville |
+| Suivi des véhicules | Tablette Android fixée au tricycle, avec sa carte SIM ; pas de boîtier GPS dédié |
+| Plateformes | App passager sur Android et iOS dès le pilote ; app chauffeur sur tablette Android |
+| Hébergement | Serveur cloud OVHcloud en Europe |
+
+**Points à arbitrer avant le lancement du lot 1**
+
+- [ ] Tarification : forfait par zone ou prix au kilomètre
+- [ ] Comptes développeur Apple et Google Play au nom de FIDJU
+- [ ] Modèle de tablette et fixation
+- [ ] Opérateur des cartes SIM selon la couverture à Ziguinchor
+- [ ] Langues de l'interface au-delà du français et du wolof
+- [ ] Durée de conservation des positions GPS
+- [ ] Charte des applications à partir du logo FIDJU (jaune, noir, vert)

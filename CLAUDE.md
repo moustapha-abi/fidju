@@ -1,0 +1,94 @@
+# FIDJU — Règles communes de l'équipe
+
+Ce fichier est lu au début de chaque session de travail. Il s'impose à tous les agents de l'équipe et à tous les contributeurs.
+
+## Le projet en bref
+
+- FIDJU : transport de passagers en tricycle à petit prix, à Ziguinchor (Sénégal). Plateforme réalisée par Africa Blue Interaction (ABI) pour M. THIAM Christian.
+- Pilote : 3 tricycles, chauffeurs salariés, Ziguinchor ville. Chaque tricycle porte une tablette Android fixe avec carte SIM, qui fait tourner l'app chauffeur et sert de tracker GPS.
+- Applications : app passager Flutter (Android et iOS), app chauffeur Flutter (tablette Android), back-office Angular, cœur Spring Boot 3.
+- Hébergement : serveur cloud OVHcloud en Europe.
+- Product owner : Moustapha (UX/CX, arbitrages produit). Les décisions de périmètre lui reviennent.
+
+## Sources de vérité, par ordre de priorité
+
+1. `docs/decisions/` : décisions validées (ADR). Une décision ne se modifie pas, elle se remplace par une nouvelle.
+2. `docs/conception/dossier-conception.md` : dossier de conception technique.
+3. `docs/backlog/` : user stories et critères d'acceptation, par lot.
+4. `docs/api/openapi.yaml` : contrat d'API (à créer au lot 0 par l'architecte). Le code suit le contrat, pas l'inverse.
+
+Si deux sources se contredisent, s'arrêter et le signaler dans l'issue concernée, sans trancher seul.
+
+## Structure du dépôt
+
+| Dossier | Contenu | Agent responsable |
+| --- | --- | --- |
+| `backend/` | Cœur Spring Boot 3, Spring Modulith, migrations Flyway | `backend` |
+| `mobile/passager/` | App passager Flutter, Android et iOS | `mobile` |
+| `mobile/chauffeur/` | App chauffeur Flutter, tablette Android en mode kiosque | `mobile` |
+| `backoffice/` | Back-office Angular, carte MapLibre | `backoffice` |
+| `infra/` | Docker, docker compose, CI, déploiement OVHcloud, supervision | `devops` |
+| `docs/` | Conception, décisions, backlog, API, rapports | `product-owner`, `architecte` |
+| `tests/e2e/` | Scénarios de bout en bout (à créer) | `qa` |
+
+Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande explicitement.
+
+## L'équipe d'agents
+
+| Agent | Fichier | Rôle |
+| --- | --- | --- |
+| Product owner | `.claude/agents/product-owner.md` | Backlog, user stories, critères d'acceptation, point quotidien |
+| Architecte | `.claude/agents/architecte.md` | Contrats d'API, modèle de données, cohérence avec le dossier, ADR |
+| Back-end | `.claude/agents/backend.md` | Code Spring Boot, intégrations Wave, Orange Money, SMS, FCM |
+| Mobile | `.claude/agents/mobile.md` | Apps Flutter passager et chauffeur |
+| Back-office | `.claude/agents/backoffice.md` | Interface Angular d'exploitation |
+| QA | `.claude/agents/qa.md` | Tests automatisés, scénarios bout en bout, recette des lots |
+| DevOps | `.claude/agents/devops.md` | Conteneurs, CI, environnements, sauvegardes, supervision |
+| Conformité et sécurité | `.claude/agents/conformite.md` | Revue sécurité, données personnelles, CDP, règles des stores |
+
+## Façon de travailler
+
+1. **Une issue, une branche, une pull request.** Branche nommée `lot<N>/<module>-<sujet-court>` (exemple : `lot1/dispatch-attribution-auto`).
+2. **Petites pull requests** : une story ou une partie de story, relisible en moins de 30 minutes.
+3. **Chaque pull request** contient : le lien vers l'issue, ce qui change, comment tester, les tests ajoutés, et coche la grille du modèle `.github/PULL_REQUEST_TEMPLATE.md`.
+4. **Tests obligatoires** : pas de pull request sans test pour le code métier. La CI doit être verte.
+5. **Commits** au format Conventional Commits, message en français : `feat(dispatch): proposition au chauffeur le plus proche`.
+6. **Pas de travail spéculatif** : ne rien construire qui ne soit pas dans une story du lot en cours.
+
+## Points de contrôle humains : ce qu'aucun agent ne fait
+
+- Fusionner dans `main`. Seul un relecteur humain fusionne.
+- Créer, lire ou committer des secrets réels : clés API de paiement, mots de passe, jetons, certificats de production. Les secrets vivent hors du dépôt ; le dépôt ne contient que des fichiers `.env.example`.
+- Déployer en production, publier sur Google Play ou l'App Store, envoyer des SMS ou des notifications à de vrais utilisateurs.
+- Utiliser les clés de production de Wave ou d'Orange Money. Uniquement leurs environnements de test.
+- Signer, accepter ou modifier un contrat, des conditions générales ou une déclaration administrative (CDP, stores, opérateurs).
+- Changer une décision de `docs/decisions/` ou le périmètre d'un lot. Proposer, puis attendre la validation du product owner.
+
+Toute pull request qui touche au **paiement**, à l'**authentification**, aux **données personnelles** ou aux **positions GPS** porte le label `validation-humaine` et doit être relue par un développeur expérimenté avant fusion.
+
+## Définition de « terminé »
+
+- Les critères d'acceptation de la story sont tous vérifiés, et la preuve est dans la pull request (test, capture, journal).
+- Tests automatiques ajoutés et CI verte.
+- Documentation mise à jour si le comportement visible, l'API ou le modèle de données change.
+- Revue de l'agent `conformite` faite si la pull request porte le label `validation-humaine`.
+- Relecture humaine faite, pull request fusionnée.
+
+## Conventions techniques
+
+- **Langue** : identifiants de code en anglais ; documentation, messages de commit, libellés d'interface en français. Textes d'interface toujours dans les fichiers de traduction (`fr` et `wo`), jamais en dur.
+- **Back-end** : Java 21, Spring Boot 3, Spring Modulith. Package racine `sn.fidju`. Un module par domaine : `account`, `pricing`, `ride`, `dispatch`, `tracking`, `payment`, `driver`, `fleet`, `safety`, `notification`. Les modules communiquent par événements ou par leur API publique, jamais par leurs classes internes.
+- **API** : REST sous `/api/v1`, contrat OpenAPI d'abord. Temps réel par WebSocket STOMP sous `/ws`.
+- **Base de données** : PostgreSQL avec PostGIS et TimescaleDB. Migrations Flyway uniquement, jamais de modification de schéma à la main. Coordonnées en `geography(Point, 4326)`.
+- **Montants** : francs CFA entiers (XOF) en `long` ou `bigint`. Jamais de type flottant pour l'argent.
+- **Dates** : stockées en UTC, affichées dans le fuseau `Africa/Dakar`.
+- **Statuts de course** : `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`, `TERMINEE`, `PAYEE`, `ANNULEE`. Toute transition est journalisée.
+- **Mobile** : Flutter stable, une base de code par app, composants partagés dans `mobile/shared/` si besoin. Fonctionnement en réseau dégradé obligatoire : file locale et renvoi.
+- **Back-office** : Angular, MapLibre GL, interface utilisable à partir de 1280 px de large.
+- **Charte** : jaune `#F6C21C`, noir `#141414`, vert `#1B7A2E`, police Outfit. Les maquettes de référence sont décrites dans `docs/conception/maquettes.md`.
+- **Accessibilité** : zones tactiles d'au moins 48 dp, contrastes WCAG AA.
+
+## Rapports
+
+- Point quotidien : `docs/rapports/AAAA-MM-JJ.md`, rédigé par l'agent `product-owner` (fait, en cours, bloqué, décisions attendues).
+- Les blocages qui demandent une décision humaine sont listés en tête du rapport, en une ligne chacun.
