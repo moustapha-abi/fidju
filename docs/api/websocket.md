@@ -133,7 +133,7 @@ Type `RIDE_STATUS_CHANGED` (même format que sur `/topic/rides/{rideId}/status`)
 }
 ```
 
-Type `RIDE_UPDATED` : même enveloppe, `data` contient `rideId`, `version`, `changes` (liste des champs modifiés parmi `dropoff`, `announcedPriceXof`, `paymentMethod`, `pickupEtaSeconds`) et `ride` (objet `Ride` complet). Exemple : destination d'une course hélée renseignée par le chauffeur.
+Type `RIDE_UPDATED` : même enveloppe, `data` contient `rideId`, `version`, `changes` (liste des champs modifiés parmi `dropoff`, `paymentMethod`, `pickupEtaSeconds`) et `ride` (objet `Ride` complet). Le prix annoncé (`announcedPriceXof`) est fixé à la création de la course et ne change jamais (ADR 0007). Exemple : destination d'une course hélée renseignée par le chauffeur.
 
 ```json
 {
@@ -143,7 +143,7 @@ Type `RIDE_UPDATED` : même enveloppe, `data` contient `rideId`, `version`, `cha
   "data": {
     "rideId": "0192b6f0-4444-7000-8000-000000000004",
     "version": 1,
-    "changes": ["dropoff", "announcedPriceXof"],
+    "changes": ["dropoff"],
     "ride": { "...": "objet Ride complet" }
   }
 }
@@ -224,7 +224,7 @@ Exemple `RIDE_STATUS_CHANGED` reçu par le passager :
       "vehicle": { "id": "0192b5a0-1111-7000-8000-000000000001", "plateNumber": "ZG-0000-A", "fleetNumber": "2" },
       "pickup": { "point": { "lat": 12.5600, "lng": -16.2700 }, "label": "Marché Saint-Maur", "landmarkId": null },
       "dropoff": { "point": { "lat": 12.5750, "lng": -16.2800 }, "label": "Hôpital régional", "landmarkId": null },
-      "announcedPriceXof": 0,
+      "announcedPriceXof": 500,
       "paymentMethod": "WAVE",
       "paymentStatus": null,
       "pickupEtaSeconds": 240,
@@ -315,7 +315,7 @@ Type `DISPATCH_OFFER` :
       "attempt": 1,
       "pickup": { "point": { "lat": 12.5600, "lng": -16.2700 }, "label": "Marché Saint-Maur", "landmarkId": null },
       "dropoff": { "point": { "lat": 12.5750, "lng": -16.2800 }, "label": "Hôpital régional", "landmarkId": null },
-      "announcedPriceXof": 0,
+      "announcedPriceXof": 500,
       "paymentMethod": "WAVE",
       "pickupEtaSeconds": 240,
       "pickupDistanceMeters": 1100,
