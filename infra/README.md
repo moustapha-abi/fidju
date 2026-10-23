@@ -6,6 +6,8 @@ Règles : voir `CLAUDE.md` à la racine et `.claude/agents/devops.md`. Aucun sec
 
 Ce dossier contient pour l'instant l'environnement de développement (story L0-03). Le back-end s'y ajoutera avec son squelette (story L0-04) ; la recette, les sauvegardes et la supervision viendront avec leurs stories.
 
+> **Configuration de développement, à ne pas reprendre en recette ni en production.** Le `docker-compose.yml`, le royaume `keycloak/realm-fidju.json` et `.env.example` sont réglés pour un poste de développeur : Keycloak en mode `start-dev` sans TLS, valeurs publiques chargées d'office, comptes et clients de test (dont `fidju-dev-cli`), rôles non restreints par client, double facteur facultatif, journaux Keycloak désactivés. Ce qui doit changer avant la recette est listé dans le tableau « Risque de reprise en recette ou en production » de la revue de conformité, `docs/conformite/revue-pr-48-environnement-dev.md`. La recette aura son propre royaume, dans un fichier distinct.
+
 ## Démarrer l'environnement de développement
 
 Prérequis : Docker Engine 24 ou plus récent, Docker Compose 2.24 ou plus récent (`docker compose version`), environ 4 Go de mémoire libre et 3 Go de disque pour la préparation des données OSRM.
@@ -66,6 +68,7 @@ Pour le cœur :
 - Rôles : rôles de royaume, dans `realm_access.roles` du jeton d'accès (`PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`, `TABLET`, comme `x-roles` du contrat d'API).
 - Audience : les jetons des apps, des tablettes et du client de développement portent l'audience `fidju-backend`, que le cœur peut exiger.
 - Keycloak met les noms d'utilisateur en minuscules et les compare sans tenir compte de la casse : le matricule `FDJ-0001` devient l'identifiant `fdj-0001`, et l'un comme l'autre permet de se connecter.
+- Jetons de renouvellement : aucun jeton hors ligne (le rôle `offline_access` est retiré des rôles par défaut et la portée `offline_access` n'est offerte à aucun client des apps), conformément à l'ADR 0010 : rien ne survit à la déconnexion de la tablette partagée. Rotation active : chaque renouvellement délivre un nouveau jeton de renouvellement, et la réutilisation d'un jeton déjà utilisé est refusée (`revokeRefreshToken`, aucune réutilisation permise). Les apps doivent donc toujours garder le dernier jeton reçu.
 
 ## Comptes de test
 
@@ -132,7 +135,7 @@ Pour revenir en arrière : même commande avec `-s 'requiredActions=[]'`, puis s
 - Mécanisme Keycloak de la connexion passager par code SMS (échange de jeton ou authentificateur dédié) : ADR à venir. Le client `fidju-passenger-app` est prêt pour le renouvellement et la déconnexion.
 - Durée maximale et durée d'inactivité de la session de la tablette (ADR 0010) : à régler sur `fidju-driver-app` (attributs `client.session.max.lifespan` et `client.session.idle.timeout`) une fois les valeurs fixées. En attendant, réglages par défaut du royaume.
 - Mécanisme d'authentification de la tablette (ADR 0011) : client credentials par tablette en développement.
-- Si l'app chauffeur affiche son propre formulaire au lieu de la page de connexion Keycloak, il faudrait autoriser la connexion directe par mot de passe sur `fidju-driver-app` : à trancher avec l'architecte et l'agent mobile avant de changer le royaume.
+- Formulaire de connexion de l'app chauffeur : la revue de conformité recommande de garder la page de connexion Keycloak (onglet de navigateur intégré) et de ne pas autoriser la connexion directe par mot de passe sur `fidju-driver-app`. Arbitrage du product owner attendu, avec l'architecte et l'agent mobile, avant tout changement du royaume.
 
 ## OSRM
 
@@ -162,7 +165,7 @@ Ces valeurs se discutent avec le product owner après les premiers essais terrai
 `infra/scripts/check-stack.sh` contrôle :
 
 - PostgreSQL : extensions `postgis` et `timescaledb` actives dans `fidju` ; le rôle `fidju` crée une hypertable avec une colonne `geography(Point, 4326)`, y insère un point et calcule une distance (transaction annulée) ;
-- Keycloak : royaume publié avec le bon émetteur ; un jeton par compte de test, avec son rôle et l'audience `fidju-backend` ; un jeton `TABLET` par tablette ; le compte de service du cœur ; refus de la connexion directe par mot de passe sur les clients des apps ;
+- Keycloak : royaume publié avec le bon émetteur ; un jeton par compte de test, avec son rôle et l'audience `fidju-backend`, sans `offline_access` ; refus de la portée `offline_access` ; rotation des jetons de renouvellement (réutilisation refusée) ; un jeton `TABLET` par tablette ; le compte de service du cœur ; refus de la connexion directe par mot de passe sur les clients des apps ;
 - OSRM : itinéraire plausible (entre 1 et 15 km) de l'Escale à l'aéroport de Ziguinchor.
 
 La CI (`.github/workflows/infra.yml`) le lance sur chaque pull request qui touche `infra/**` ou ce workflow, après avoir validé `docker compose config` et vérifié que chaque image a une version exacte. En CI, l'extrait OSM est gardé en cache une semaine (`FIDJU_OSRM_DATA` désigne alors un dossier du poste d'exécution au lieu du volume `osrm-data`) ; les données de routage sont recalculées à chaque exécution.
@@ -179,7 +182,8 @@ Réimporter seulement le royaume Keycloak (après une modification de `realm-fid
 ```sh
 docker compose stop keycloak
 docker compose exec postgres psql -U postgres -c 'DROP DATABASE keycloak' \
-  -c 'CREATE DATABASE keycloak OWNER keycloak TEMPLATE template0'
+  -c 'CREATE DATABASE keycloak OWNER keycloak TEMPLATE template0' \
+  -c 'REVOKE ALL ON DATABASE keycloak FROM PUBLIC'
 docker compose up -d keycloak
 ```
 
