@@ -10,11 +10,11 @@ Respecter les responsabilités par dossier et le cycle une issue, une branche `l
 
 ## Garde-fous humains
 
-- Ne jamais fusionner dans `main` : la fusion appartient à un relecteur humain.
+- Ne jamais fusionner dans `main` : la fusion appartient à l'agent `product-owner`, selon l'ADR 0008.
 - Ne jamais créer, lire ou committer des secrets réels. Utiliser uniquement les exemples de configuration et les environnements de test autorisés.
 - Ne pas déployer en production, publier sur les stores ou envoyer de SMS ou notifications à de vrais utilisateurs.
 - Ne pas signer, accepter ou modifier de contrats, conditions générales ou déclarations administratives.
-- Une revue Codex ne remplace ni la relecture humaine ni la revue de l'agent `conformite`.
+- Une revue Codex ne remplace ni l'accord du product owner sur une PR `validation-humaine`, ni la revue de l'agent `conformite`.
 
 ## Code Review Rules
 
@@ -24,7 +24,7 @@ Appliquer les règles de `CLAUDE.md` aux fichiers modifiés et à leurs usages. 
 - **Contrats et architecture** : conformité au contrat OpenAPI sous `/api/v1` et aux messages STOMP sous `/ws` ; échanges entre modules par événements ou API publiques, sans accès à leurs classes internes.
 - **Données** : migrations Flyway pour le schéma, coordonnées en `geography(Point, 4326)`, dates stockées en UTC et affichées dans `Africa/Dakar`.
 - **Courses et réseau dégradé** : transitions conformes aux statuts du projet et journalisées ; file locale et renvoi côté mobile.
-- **Validation sensible** : une PR touchant paiement, authentification, données personnelles ou positions GPS doit porter `validation-humaine`, recevoir la revue `conformite` et être relue par un développeur expérimenté avant fusion. Signaler les exigences manquantes ; ne pas déduire une validation de la seule description de la PR.
+- **Validation sensible** : une PR touchant paiement, authentification, données personnelles ou positions GPS doit porter `validation-humaine`, recevoir la revue `conformite` et l'accord écrit du product owner titulaire avant fusion (ADR 0008). Signaler les exigences manquantes ; ne pas déduire une validation de la seule description de la PR.
 - **Preuves** : critères d'acceptation vérifiés, tests du code métier et résultats CI ; documentation actualisée en cas de changement du comportement visible, de l'API ou du modèle de données.
 - **Interface** : textes dans les traductions `fr` et `wo`, zones tactiles d'au moins 48 dp et contrastes WCAG AA.
 

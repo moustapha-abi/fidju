@@ -37,12 +37,12 @@ Chaque contribution suit le même chemin : une story du backlog devient une issu
 
 | Moment | Qui | Quoi |
 | --- | --- | --- |
-| Chaque semaine | Product owner | Valide le backlog et tranche les questions ouvertes du point quotidien |
-| Chaque pull request | Développeur relecteur | Relit et fusionne ; les pull requests `validation-humaine` (paiement, authentification, données personnelles, positions GPS) exigent un développeur expérimenté |
+| Chaque jour | Product owner | Lit le point quotidien et tranche les arbitrages listés en tête |
+| Chaque pull request | Agent `product-owner` | Fusionne après la revue Codex ; les pull requests `validation-humaine` (paiement, authentification, données personnelles, positions GPS) attendent aussi la revue `conformite` et l'accord du product owner (ADR 0008) |
 | Fin de lot | Product owner, technicien terrain | Recette, y compris les tests dans les tricycles |
 | Mise en production | ABI | Déploiement, publication sur les stores, activation des paiements réels |
 
-Restent aussi humains : contrats Wave et Orange Money, comptes Apple et Google, déclaration à la CDP, autorisations municipales, secrets de production.
+Restent humains, préparés par l'agent `product-owner` jusqu'au dernier geste : contrats Wave et Orange Money, comptes Apple et Google, commande du serveur, déclaration à la CDP, autorisations municipales, secrets de production.
 
 ## État
 

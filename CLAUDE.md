@@ -54,7 +54,7 @@ Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande ex
 4. **Tests obligatoires** : pas de pull request sans test pour le code métier. La CI doit être verte.
 5. **Commits** au format Conventional Commits, message en français : `feat(dispatch): proposition au chauffeur le plus proche`.
 6. **Pas de travail spéculatif** : ne rien construire qui ne soit pas dans une story du lot en cours.
-7. **Revue Codex avant la relecture humaine** : voir la section suivante.
+7. **Revue Codex avant la fusion** : voir la section suivante.
 
 ## Boucle de revue avec Codex
 
@@ -66,20 +66,27 @@ Codex relit les pull requests du dépôt (bot `chatgpt-codex-connector`, consign
    - P2 et P3 : corriger, ou répondre dans le fil en expliquant pourquoi la remarque est écartée.
 3. **Répondre dans chaque fil** : commit correctif ou motif du refus, puis résoudre le fil traité.
 4. **Relancer** `@codex review` après les corrections. Trois tours au plus : au-delà, ou en cas de désaccord persistant, l'écrire dans la pull request et laisser trancher le product owner.
-5. **Fin de boucle** : la pull request est prête pour la relecture humaine quand aucune remarque P0 ou P1 n'est ouverte et que chaque fil a une réponse. Si Codex ne répond pas, l'indiquer dans la pull request et ne pas attendre.
+5. **Fin de boucle** : la pull request est prête à fusionner quand aucune remarque P0 ou P1 n'est ouverte et que chaque fil a une réponse. Si Codex ne répond pas, l'indiquer dans la pull request et ne pas attendre.
 
-Les agents ne demandent pas à Codex de modifier la pull request (`@codex address that feedback` ou équivalent) : la correction reste à l'agent responsable du dossier. Une revue Codex ne remplace ni la relecture humaine, ni la revue de l'agent `conformite`.
+Les agents ne demandent pas à Codex de modifier la pull request (`@codex address that feedback` ou équivalent) : la correction reste à l'agent responsable du dossier. Une revue Codex ne remplace ni la revue de l'agent `conformite`, ni l'accord du product owner titulaire sur une pull request `validation-humaine`.
+
+## Fusion et actions humaines (ADR 0008)
+
+- **Fusion dans `main`** : seul l'agent `product-owner` fusionne, quand la revue Codex est faite sur le dernier commit sans remarque P0 ou P1 ouverte, que chaque fil a une réponse, que la CI est verte et que la grille est cochée. Les autres agents ne fusionnent pas.
+- **Pull requests `validation-humaine`** : fusion seulement après la revue de l'agent `conformite` et l'accord écrit du product owner titulaire.
+- **Actions humaines du backlog** : l'agent `product-owner` les pilote. Il prépare options, recommandation, messages et dossiers ; le product owner titulaire choisit ou fait le seul geste qu'aucun agent ne peut faire.
 
 ## Points de contrôle humains : ce qu'aucun agent ne fait
 
-- Fusionner dans `main`. Seul un relecteur humain fusionne.
+- Fusionner une pull request `validation-humaine` sans l'accord écrit du product owner titulaire.
+- Payer, signer, accepter des conditions ou prouver une identité (comptes des stores, contrats des opérateurs de paiement, commande de serveur, CDP, commune). Les agents préparent jusqu'au dernier geste.
 - Créer, lire ou committer des secrets réels : clés API de paiement, mots de passe, jetons, certificats de production. Les secrets vivent hors du dépôt ; le dépôt ne contient que des fichiers `.env.example`.
 - Déployer en production, publier sur Google Play ou l'App Store, envoyer des SMS ou des notifications à de vrais utilisateurs.
 - Utiliser les clés de production de Wave ou d'Orange Money. Uniquement leurs environnements de test.
 - Signer, accepter ou modifier un contrat, des conditions générales ou une déclaration administrative (CDP, stores, opérateurs).
 - Changer une décision de `docs/decisions/` ou le périmètre d'un lot. Proposer, puis attendre la validation du product owner.
 
-Toute pull request qui touche au **paiement**, à l'**authentification**, aux **données personnelles** ou aux **positions GPS** porte le label `validation-humaine` et doit être relue par un développeur expérimenté avant fusion.
+Toute pull request qui touche au **paiement**, à l'**authentification**, aux **données personnelles** ou aux **positions GPS** porte le label `validation-humaine` : revue de l'agent `conformite` et accord écrit du product owner titulaire avant fusion. Une relecture par un développeur expérimenté reste recommandée avant l'ouverture au public.
 
 ## Définition de « terminé »
 
@@ -87,7 +94,7 @@ Toute pull request qui touche au **paiement**, à l'**authentification**, aux **
 - Tests automatiques ajoutés et CI verte.
 - Documentation mise à jour si le comportement visible, l'API ou le modèle de données change.
 - Revue de l'agent `conformite` faite si la pull request porte le label `validation-humaine`.
-- Relecture humaine faite, pull request fusionnée.
+- Boucle de revue Codex terminée ; accord du product owner titulaire si `validation-humaine` ; pull request fusionnée par l'agent `product-owner`.
 
 ## Conventions techniques
 
