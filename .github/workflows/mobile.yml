@@ -1,0 +1,124 @@
+name: Mobile
+
+# Analyse, tests et compilation Android de débogage des applications Flutter
+# (story L0-04, issue #40). Ne signe rien et ne publie rien.
+
+on:
+  pull_request:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Version exacte de Flutter (canal stable). La changer ici et dans
+  # mobile/README.md en même temps.
+  FLUTTER_VERSION: "3.47.8"
+
+jobs:
+  verifier:
+    name: ${{ matrix.package }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: shared
+            l10n: false
+            platforms: ""
+          - package: passager
+            l10n: true
+            platforms: "android,ios"
+          - package: chauffeur
+            l10n: true
+            platforms: "android"
+    defaults:
+      run:
+        working-directory: mobile/${{ matrix.package }}
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer Java 17 (compilation Android)
+        if: matrix.platforms != ''
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          # Pas encore de pubspec.lock dans le dépôt : pas de cache des paquets.
+          pub-cache: false
+
+      - name: Version de Flutter
+        run: flutter --version
+
+      - name: Dépendances
+        run: flutter pub get
+
+      - name: Génération des traductions (fr, wo)
+        if: matrix.l10n
+        run: flutter gen-l10n
+
+      - name: Analyse
+        run: flutter analyze
+
+      - name: Tests
+        run: flutter test
+
+      # Les dossiers de plateforme (android/, ios/) ne sont pas encore dans le
+      # dépôt : on les génère ici avec la commande documentée dans
+      # mobile/README.md. Les fichiers existants (lib/, test/, pubspec.yaml...)
+      # ne sont pas écrasés. Une fois les dossiers committés, l'étape ne fait
+      # plus rien.
+      - name: Dossiers de plateforme manquants
+        if: matrix.platforms != ''
+        env:
+          PLATFORMS: ${{ matrix.platforms }}
+          PROJECT_NAME: ${{ matrix.package }}
+        run: |
+          missing=""
+          for platform in ${PLATFORMS//,/ }; do
+            if [ ! -d "$platform" ]; then
+              missing="${missing:+$missing,}$platform"
+            fi
+          done
+          if [ -z "$missing" ]; then
+            echo "Dossiers de plateforme déjà présents : rien à générer."
+            exit 0
+          fi
+          echo "Génération des dossiers : $missing"
+          flutter create --template=app --platforms="$missing" --org sn.fidju --project-name "$PROJECT_NAME" .
+
+      - name: Compilation Android de débogage
+        if: matrix.platforms != ''
+        run: flutter build apk --debug
+
+      - name: Publier l'APK de débogage (artefact de CI)
+        if: matrix.platforms != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fidju-${{ matrix.package }}-debug-apk
+          path: mobile/${{ matrix.package }}/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
