@@ -89,7 +89,7 @@ Critères d'acceptation
 ### L0-05 — Prototype cliquable des parcours
 
 - Module : produit
-- Agents : product-owner, mobile
+- Agents : design, product-owner
 - Priorité : P0
 - Validation humaine : oui (validation des maquettes par le product owner)
 
