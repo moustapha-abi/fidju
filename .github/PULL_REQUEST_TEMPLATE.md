@@ -17,6 +17,7 @@ Closes #
 - [ ] Aucun secret, aucune donnée personnelle réelle
 - [ ] Label `validation-humaine` si paiement, authentification, données personnelles ou positions GPS
 - [ ] Avis de l'agent `conformite` joint si `validation-humaine`
+- [ ] Revue Codex faite sur le dernier commit : aucune remarque P0 ou P1 ouverte, chaque fil a une réponse
 
 ## Preuves
 
