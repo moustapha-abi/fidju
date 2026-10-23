@@ -173,7 +173,7 @@
   E.c_offre_refusee = function (c, d) {
     var corps = '<p class="msg msg-info sombre">' + ic('info', 22) + '<span>' + c.t('d.offre.refusee') + '</span></p>' +
       '<div class="attente-radar"><span class="radar"></span><div><b>' + c.t('d.dispo.attente') + '</b><span>' + c.t('d.dispo.sous') + '</span></div></div>' +
-      '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="offre">' + c.t('d.offre.revoir') + '</button>';
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="c-offre">' + c.t('d.offre.revoir') + '</button>';
     return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 700, y: 455, n: '02', grand: true }] }),
       panneau(c, d, { statut: statut(c, 'd.st.dispo', 'vert'), corps: corps }));
   };

@@ -164,9 +164,10 @@
       return va(vr.go);
     }
     if (el.hasAttribute('data-evt')) {
-      var e2 = trouve(S.pid).etapes[S.step];
-      assigne(S.d, e2.evt.set);
-      return va(e2.evt.go);
+      var ev = evtDe(trouve(S.pid).etapes[S.step]);
+      if (!ev) return;
+      assigne(S.d, ev.set);
+      return va(ev.go);
     }
     if (el.hasAttribute('data-toast')) { toast(el.getAttribute('data-toast')); return; }
     var suite = el.getAttribute('data-go');
@@ -260,6 +261,7 @@
       return '<button type="button" class="var' + (v.erreur ? ' err' : '') + '" data-variante="' + i + '">' + ic(v.erreur ? 'alerte' : 'suivant', 18) + '<span>' + v.label + (v.aide ? '<small>' + v.aide + '</small>' : '') + '</span></button>';
     }).join('');
     var estDernier = idx === p.chemin.length - 1;
+    var evt = evtDe(e);
 
     var panneau = '<aside class="panneau">' +
       '<div class="pn-bloc pn-etape"><small>' + (idx > -1 ? 'Étape ' + (idx + 1) + ' sur ' + p.chemin.length : 'Variante du parcours') + ' · ' + app.nom + '</small>' +
@@ -268,9 +270,9 @@
       '<span class="tag-ref">' + (e.ref ? 'Écran de référence ' + e.ref + ' · ' + window.PARCOURS_REF[e.ref] : 'Écran complémentaire') + '</span></div>' +
       '<p>' + e.note + '</p>' +
       (!S.online && e.hl ? '<p class="pn-hl">' + ic('horsreseau', 18) + '<span>' + e.hl + '</span></p>' : '') +
-      (fin ? '' : (e.evt ? '<button type="button" class="btn btn-n pn-evt" data-evt>' + ic('actualiser', 20) + '<span>' + e.evt.label + '</span></button>' : '') +
+      (fin ? '' : (evt ? '<button type="button" class="btn btn-n pn-evt" data-evt>' + ic('actualiser', 20) + '<span>' + evt.label + '</span></button>' : '') +
         (estDernier ? '<button type="button" class="btn btn-p pn-evt" data-go="fin">' + ic('valide', 20) + 'Terminer le parcours</button>' : '') +
-        (!e.evt && !estDernier ? '<p class="pn-aide">' + ic('info', 16) + 'Continuez en touchant l\'écran.</p>' : '')) +
+        (!evt && !estDernier ? '<p class="pn-aide">' + ic('info', 16) + 'Continuez en touchant l\'écran.</p>' : '')) +
       '</div>' +
       (variantes ? '<div class="pn-bloc"><h3>Cas à tester ici</h3>' + variantes + '</div>' : '') +
       '<div class="pn-bloc pn-reglages"><h3>Simulation</h3>' +
