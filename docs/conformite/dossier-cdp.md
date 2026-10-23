@@ -1,0 +1,145 @@
+# FIDJU — Projet de dossier pour la Commission de protection des Données Personnelles (CDP)
+
+Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026 · story L0-07 (issue #62)
+
+> **Statut : projet préparatoire.** Ce dossier prépare les formalités auprès de la CDP. Il ne vaut pas avis juridique et doit être relu par un juriste. **Le dépôt, la signature et le paiement éventuel sont des gestes du product owner titulaire et du responsable de traitement** : le dossier s'arrête au dernier geste. Le détail des traitements est dans `registre-traitements.md` ; la note remise aux chauffeurs est dans `information-chauffeurs.md`.
+
+## 1. Repères juridiques, à vérifier avant le dépôt
+
+| Repère | Ce qui est établi pour ce dossier | Ce qui reste à vérifier |
+| --- | --- | --- |
+| Loi n° 2008-12 du 25 janvier 2008 sur la protection des données à caractère personnel | Texte de référence cité par le dossier de conception (section 8) | **Qu'au moment du dépôt, le texte en vigueur est toujours la loi n° 2008-12** : une réforme est annoncée depuis 2021. Si un nouveau texte est entré en vigueur, reprendre la section 3 entière. |
+| Décret d'application n° 2008-721 | Texte d'application de la loi | Contenu des formalités (déclaration, autorisation), mentions obligatoires, délais de réponse de la CDP. |
+| Délibération de portée générale n° 2020-00491/CDP sur la géolocalisation des véhicules des salariés | Existe ; selon la presse (Le Soleil, janvier 2021), l'employeur qui géolocalise ses véhicules doit faire une déclaration à la CDP | Texte exact : finalités admises, durée de conservation, régime hors temps de travail, information des salariés, éventuelle déclaration simplifiée ou de conformité. |
+| Formulaires et procédure de la CDP | — | Sur le site officiel de la CDP au moment du dépôt : dépôt en ligne ou papier, formulaires, pièces, frais éventuels, délais. |
+
+Tout ce qui, dans la suite, n'est ni dans ce tableau ni dans les documents du dépôt est une hypothèse de travail marquée « à vérifier ».
+
+## 2. Qui fait la démarche
+
+- **Déclarant** : le responsable de traitement, c'est-à-dire l'exploitant de FIDJU (M. THIAM Christian ou sa société, **à confirmer**). Si l'exploitation passe par une société encore à créer, la démarche suppose qu'elle existe (raison sociale, NINEA, RCCM).
+- **Sous-traitant déclaré** : Africa Blue Interaction (ABI SARL), prestataire qui conçoit, maintient et exploite techniquement la plateforme. ABI ne dépose pas à la place de l'exploitant, sauf mandat écrit dont la possibilité est à vérifier.
+- **Gestes réservés au product owner titulaire et au responsable de traitement** : choix du déclarant, signature, création du compte sur le portail de la CDP le cas échéant, dépôt, paiement éventuel, échanges officiels avec la CDP.
+
+## 3. Formalités pressenties
+
+Hypothèse de travail : la loi n° 2008-12 distingue une **déclaration** pour les traitements courants et une **demande d'autorisation** pour certains traitements plus sensibles. Les critères exacts et la liste des traitements soumis à autorisation sont **à vérifier** dans la loi et le décret.
+
+| Traitement (registre) | Formalité pressentie | Motif | Niveau de certitude |
+| --- | --- | --- | --- |
+| T3 — Géolocalisation des tricycles et des chauffeurs salariés | **Déclaration** | Délibération n° 2020-00491/CDP, selon la presse | Repère de presse ; texte de la délibération à lire, notamment pour la collecte hors service pendant les heures d'ouverture (ADR 0011) |
+| Transfert vers un pays tiers : serveur OVHcloud en Europe (ADR 0004), Firebase Cloud Messaging, Crashlytics, passerelle SMS si hors du Sénégal | **Demande d'autorisation probable** | Transfert de toutes les données hors du Sénégal | À vérifier : régime des transferts, liste éventuelle des pays reconnus par la CDP, garanties exigées |
+| T4 — Dossier chauffeur | Déclaration ; **autorisation possible** si le numéro national d'identification est collecté | Constat B8, #25 | À vérifier. Recommandation : vérifier la pièce d'identité sans en garder copie ni numéro, ce qui évite la question |
+| T7 — Alertes de sécurité | Déclaration ; **régime des données sensibles** si des données de santé sont enregistrées | Compte rendu libre (#59) | À vérifier. Recommandation : compte rendu structuré, sans détail médical |
+| T1, T2, T5, T6, T8 — Service de transport aux passagers (comptes, courses et géolocalisation des passagers, paiements, notifications, notation) | Déclaration | Traitements nécessaires au service | Hypothèse à vérifier ; possibilité d'une seule déclaration pour plusieurs finalités liées à vérifier |
+| T11 — Comptes du personnel du back-office | Déclaration, avec T4 | Gestion du personnel | Hypothèse à vérifier |
+| T9, T10 — Journaux, supervision, sauvegardes | Décrits comme mesures de sécurité des autres traitements | Pas de finalité propre envers les personnes | Hypothèse à vérifier |
+
+**Regroupement proposé**, à confirmer selon les formulaires de la CDP :
+
+| Dossier | Contenu | Formalité |
+| --- | --- | --- |
+| A | Service de transport aux passagers : T1, T2, T5 (côté passager), T6, T7, T8 | Déclaration |
+| B | Gestion et géolocalisation des chauffeurs salariés : T3, T4, T5 (encaissements et remises de caisse), T11 | Déclaration (délibération n° 2020-00491/CDP) |
+| C | Transferts hors du Sénégal de toutes les données des dossiers A et B | Demande d'autorisation, si le régime vérifié l'exige ; sinon rubrique « transferts » des dossiers A et B |
+
+## 4. Informations à fournir
+
+Liste à confronter au formulaire officiel. Les réponses proposées renvoient au registre.
+
+| Rubrique probable du formulaire | Réponse préparée | Source | Manque |
+| --- | --- | --- | --- |
+| Identité du responsable de traitement | Exploitant de FIDJU | Registre §1 | Raison sociale, NINEA, RCCM, adresse, représentant légal |
+| Contact pour l'exercice des droits | — | Registre §1 et §6 | Contact à désigner |
+| Sous-traitants | ABI, OVHcloud, passerelle SMS, Google (FCM, Crashlytics), fournisseur MDM ; Wave et Orange Money à qualifier | Registre §3 | Fournisseur SMS (#18), fournisseur MDM (#13), qualification des opérateurs de paiement |
+| Finalités | Par traitement | Registre §5 | Finalité de rapprochement des trajets et usage de la vitesse (T3), à confirmer |
+| Catégories de personnes | Passagers, clients sans compte, destinataires d'un lien, chauffeurs salariés, personnel, personnel d'astreinte | Registre §2 et §5 | — |
+| Catégories de données | Par traitement | Registre §5 | Pièce d'identité (#25), nom des passagers (#59) |
+| Données sensibles | Aucune visée ; risque dans le compte rendu d'alerte | Registre T7 | Arbitrage #59 |
+| Destinataires | Par rôle et par prestataire | Registre §3 et §5 | Profondeur de l'historique des courses (B1) |
+| Durées de conservation | Propositions | Registre §8 | **Arbitrages #17, #25, #58, #59 et durées sans issue** |
+| Transferts hors du Sénégal | Europe (OVHcloud), Google, passerelle SMS | Registre §4 | Région OVHcloud (#15), pays des serveurs de Google et du fournisseur SMS, garanties contractuelles |
+| Mesures de sécurité | Chiffrement, contrôle d'accès, journal d'audit, mode kiosque, sauvegardes chiffrées | Registre §7, dossier de conception §8 | Lieu de la copie de sauvegarde |
+| Information des personnes | Politique de confidentialité de l'app passager, note d'information des chauffeurs, script de l'opérateur | Registre §6, `information-chauffeurs.md` | Politique de confidentialité à rédiger ; note à valider et à traduire |
+| Modalités d'exercice des droits | App passager, support, contact désigné | Registre §6 | Suppression du compte depuis l'app (B5) ; procédure interne |
+| Interconnexions | Aucune avec un fichier d'une autre organisation, hors opérateurs de paiement et passerelle SMS | Registre §3 | À confirmer |
+
+### Description proposée du dossier B (géolocalisation des chauffeurs salariés)
+
+Texte à adapter au formulaire, une fois les points ouverts tranchés :
+
+> L'exploitant de FIDJU emploie des chauffeurs salariés qui conduisent des tricycles de transport de passagers à Ziguinchor. Chaque tricycle porte une tablette Android fixe, avec sa carte SIM, qui fait tourner l'application des chauffeurs et sert de traceur GPS. Pendant le service du chauffeur, la tablette envoie sa position à intervalles courts, pour attribuer les courses au tricycle le plus proche, montrer au passager l'arrivée du tricycle, superviser la flotte et porter assistance en cas d'alerte. Hors service, pendant les heures d'ouverture de FIDJU, la tablette envoie une position espacée, utilisée uniquement pour alerter le gestionnaire de flotte quand le tricycle se déplace au-delà d'un seuil ; ces positions ne sont pas affichées en direct. Hors service, les tricycles stationnent au dépôt de FIDJU. En dehors des heures d'ouverture, aucune position n'est envoyée. Les positions sont conservées [durée en service] et [durée hors service], puis supprimées automatiquement. Elles sont hébergées sur un serveur OVHcloud situé en Europe [région]. Chaque chauffeur reçoit, avant le démarrage, une note d'information écrite, contre accusé de réception.
+
+### Description proposée du dossier C (transferts)
+
+> Les données de la plateforme FIDJU sont hébergées par OVHcloud sur un serveur situé en Europe [pays et région], choisi faute d'offre disponible au Sénégal au moment du lancement (ADR 0004). Les notifications des applications passent par Firebase Cloud Messaging (Google) [pays], et les SMS par [fournisseur] [pays]. Les données transférées sont décrites par traitement dans le registre. Garanties : contrats de traitement des données des prestataires [références], chiffrement en transit et au repos, accès nominatifs et journalisés, aucune donnée de paiement par carte ou de compte mobile money. Une migration vers une région africaine reste possible sans changement d'architecture.
+
+## 5. Pièces à joindre
+
+Liste probable, **à confirmer sur le site officiel de la CDP**.
+
+| Pièce | État | Qui la fournit |
+| --- | --- | --- |
+| Formulaire de déclaration (dossiers A et B) et de demande d'autorisation (dossier C), signés | À remplir à partir de ce projet | Product owner titulaire, signature du responsable de traitement |
+| Justificatifs du responsable de traitement (RCCM, NINEA, statuts si société) | À fournir | Exploitant |
+| Pièce d'identité ou pouvoir du signataire, si exigé | À vérifier | Exploitant |
+| Contrat de sous-traitance entre l'exploitant et ABI, avec clauses de protection des données | À rédiger | Exploitant et ABI, relecture juriste |
+| Accord de traitement des données d'OVHcloud et localisation du serveur | Après la commande du serveur (#15) | ABI |
+| Conditions de traitement des données de Firebase (Google) | À télécharger | ABI |
+| Contrat ou conditions de la passerelle SMS | Après le choix du fournisseur (#18) | ABI |
+| Contrats marchands Wave (puis Orange Money), clauses sur les données | Après la signature (#12) | Exploitant |
+| Note d'information des chauffeurs, version validée, et modèle d'accusé de réception | Brouillon dans `information-chauffeurs.md` | Product owner titulaire, juriste |
+| Politique de confidentialité de l'app passager | À rédiger | Équipe FIDJU, juriste |
+| Description des mesures de sécurité | Registre §7, dossier de conception §8 | Équipe FIDJU |
+| Schéma des flux de données | Dossier de conception §4, à compléter des prestataires du registre §3 | Équipe FIDJU |
+| Registre des traitements, version validée | `registre-traitements.md` | Équipe FIDJU, validation du responsable |
+
+## 6. Points manquants et de qui ils dépendent
+
+| # | Point | Dépend de | Issue |
+| --- | --- | --- | --- |
+| M1 | Vérifier que la loi n° 2008-12 est toujours le texte en vigueur, lire le décret n° 2008-721 et la délibération n° 2020-00491/CDP, relever formulaires, frais et délais sur le site de la CDP | Juriste ou product owner titulaire | #62 |
+| M2 | Identité du responsable de traitement (personne ou société, NINEA, RCCM, adresse, représentant) | M. THIAM Christian, product owner titulaire | Issue à ouvrir |
+| M3 | Contact pour l'exercice des droits | Responsable de traitement | Issue à ouvrir |
+| M4 | Durées de conservation des positions en service et hors service | Product owner titulaire, avis du juriste | #17 (L0-H8) |
+| M5 | Dossier chauffeur : copie de la pièce d'identité ou non, accès de l'administrateur, conservation | Product owner titulaire, juriste | #25 |
+| M6 | Autres durées de conservation (comptes, courses, journaux, sauvegardes, SMS, personnel) | Product owner titulaire | Issue à ouvrir (registre §8) |
+| M7 | Durée légale des pièces comptables | Comptable de l'exploitant | Issue à ouvrir |
+| M8 | Région du serveur OVHcloud et lieu de la copie de sauvegarde | ABI, commande du serveur | #15 (L0-H6) |
+| M9 | Fournisseur de la passerelle SMS et pays de traitement | ABI | #18 (L0-H9) |
+| M10 | Fournisseur MDM, localisation propre désactivée | Product owner titulaire, technicien terrain | #13 (L0-H4) |
+| M11 | Contrats Wave et Orange Money : données reçues dans les notifications, qualification (sous-traitant ou responsable distinct) | Exploitant, juriste | #12 (L0-H3) |
+| M12 | Contrat de sous-traitance entre l'exploitant et ABI | Exploitant, ABI, juriste | Issue à ouvrir |
+| M13 | Emplacement du dépôt où stationnent les tricycles hors service | Product owner titulaire | #23 |
+| M14 | Heures d'ouverture, cadences en service et hors service, seuil de déplacement | Product owner titulaire | L1-TRK-01, L1-TRK-03 |
+| M15 | Finalité de rapprochement des trajets et des courses, usage de la vitesse | Product owner titulaire | #23 |
+| M16 | Note du chauffeur montrée au passager ou non, conservation des notes | Product owner titulaire | #58 |
+| M17 | Compte rendu d'alerte structuré, nom d'affichage du passager, SMS d'escalade, conservation | Product owner titulaire | #59 |
+| M18 | Numéro du passager : course jamais payée, mode d'appel | Product owner titulaire, architecture | #26, #56 |
+| M19 | Suppression du compte passager depuis l'app | Product owner titulaire (périmètre du lot 1) | Issue à ouvrir (constat B5) |
+| M20 | Politique de confidentialité de l'app passager | Équipe FIDJU, juriste | Issue à ouvrir |
+| M21 | Validation de la note d'information, traduction et relecture en wolof | Product owner titulaire, juriste, locuteur natif | #23 |
+| M22 | Service oublié : fermeture automatique ou forcée | Product owner titulaire | #24 |
+| M23 | Qualification de la collecte hors service au regard de la délibération (temps de travail ou non) | Juriste | #23 |
+
+## 7. Ordre des démarches
+
+1. **Vérifier le cadre** (M1) : texte en vigueur, délibération n° 2020-00491/CDP, formulaires et procédure sur le site de la CDP. Adapter ce dossier si le cadre a changé.
+2. **Fixer le déclarant** (M2, M3) : identité du responsable de traitement et contact.
+3. **Trancher les points de produit** qui changent le contenu de la déclaration : durées (M4 à M7), dossier chauffeur (M5), dépôt et paramètres (M13, M14), finalités de T3 (M15), notation (M16), alertes (M17), numéro du passager (M18), suppression du compte (M19), service oublié (M22).
+4. **Choisir et contractualiser les prestataires** (M8 à M12) : serveur OVHcloud et région, passerelle SMS, MDM, opérateurs de paiement, contrat de sous-traitance avec ABI. Rassembler leurs conditions de traitement des données.
+5. **Mettre à jour le registre** avec ces décisions et le faire relire par le juriste, avec ce dossier (M23).
+6. **Rédiger la politique de confidentialité** de l'app passager (M20) et **valider la note d'information** des chauffeurs (M21), version wolof comprise.
+7. **Remplir les formulaires** à partir des sections 3 et 4. L'équipe prépare les textes ; le product owner titulaire les relit.
+8. **Dépôt** des dossiers A, B et, si le régime l'exige, de la demande d'autorisation C. *Gestes humains : signature, dépôt, paiement éventuel.*
+9. **Suivre la réponse** : récépissé de déclaration, décision d'autorisation. Ce qui peut commencer avant la réponse (récépissé exigé ou non avant la mise en œuvre) est **à vérifier** ; par prudence, ne pas traiter de données réelles avant le récépissé ou l'autorisation concernés.
+10. **Remettre la note d'information** à chaque chauffeur, contre accusé de réception, avec une présentation orale en wolof, **avant le premier service réel et avant toute activation de la collecte hors service** (L1-TRK-01, ADR 0011).
+11. **Mise en production** des traitements couverts, puis mise à jour des déclarations à chaque changement : nouveau prestataire, changement de pays d'hébergement (migration vers une région africaine, ADR 0004), lot 2 (Orange Money, réservations, support).
+
+**Tests sur le terrain** : un test en recette avec un vrai chauffeur et une vraie tablette est déjà un traitement de données réelles (positions d'un salarié). Prévoir la note d'information avant ces tests, ou ne les faire qu'avec des membres de l'équipe informés, et purger leurs positions après le test.
+
+## 8. Ce que l'équipe ne fait pas
+
+- Elle ne dépose aucune déclaration ni demande d'autorisation, ne signe rien et ne paie rien.
+- Elle ne crée pas de compte sur le portail de la CDP et ne correspond pas avec elle.
+- Elle ne tranche pas les questions juridiques : ce dossier rassemble les éléments, un juriste ou le product owner titulaire valide.

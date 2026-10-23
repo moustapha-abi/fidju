@@ -1,0 +1,321 @@
+# FIDJU — Registre des traitements de données personnelles
+
+Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026 · story L0-07 (issue #62)
+
+> **Statut : projet de travail.** Ce registre prépare la déclaration à la Commission de protection des Données Personnelles (CDP, voir `dossier-cdp.md`). Il ne vaut pas avis juridique : il est à valider par le product owner titulaire et par un juriste. Les mentions « à vérifier » signalent ce qui n'est établi ni par les repères juridiques cités, ni par les documents du dépôt. Les mentions « à décider » renvoient à l'issue où l'arbitrage est attendu.
+
+## 1. Identification
+
+| Rubrique | Contenu |
+| --- | --- |
+| Responsable de traitement | L'exploitant de FIDJU : M. THIAM Christian, ou la société qu'il exploite. **À confirmer** : personne physique ou société, raison sociale, forme, NINEA, RCCM, adresse, représentant légal. |
+| Sous-traitant principal | Africa Blue Interaction (ABI SARL), Dakar : conception, développement et maintenance de la plateforme, exploitation technique des serveurs. Identifiants (NINEA, RCCM, adresse) à reporter. Contrat de sous-traitance avec clauses de protection des données **à établir** (contenu exigé par la loi : à vérifier). |
+| Autres sous-traitants et destinataires externes | Section 3. |
+| Contact pour les données personnelles | **À désigner** par le responsable de traitement (nom de fonction, adresse, téléphone). L'existence d'un correspondant à la protection des données au sens de la loi sénégalaise est à vérifier. |
+| Lieu d'hébergement | Serveur cloud OVHcloud en Europe, de préférence Marseille (ADR 0004). Région exacte fixée à la commande (L0-H6, #15). |
+| Périmètre | Pilote de Ziguinchor (ville) : 3 tricycles, chauffeurs salariés de FIDJU (ADR 0001, 0002), app passager Android et iOS, app chauffeur sur tablette fixe, back-office web. Lot 2 signalé quand il ajoute un traitement. |
+
+**Repères juridiques**, à faire vérifier (aucun accès aux textes officiels lors de la rédaction) :
+
+- loi n° 2008-12 du 25 janvier 2008 sur la protection des données à caractère personnel, et son décret d'application n° 2008-721 ;
+- une réforme de cette loi est annoncée depuis 2021 : **vérifier qu'au moment du dépôt, le texte en vigueur est toujours la loi n° 2008-12** ;
+- délibération de portée générale n° 2020-00491/CDP sur la géolocalisation des véhicules des salariés. Selon la presse (Le Soleil, janvier 2021), l'employeur qui géolocalise ses véhicules doit faire une déclaration à la CDP. Le contenu exact de la délibération (finalités admises, durée de conservation, régime hors temps de travail) est **à vérifier sur son texte** ;
+- formulaires et procédure de la CDP (en ligne ou papier) : à vérifier sur le site officiel de la CDP au moment du dépôt.
+
+**Sources dans le dépôt** : ADR 0001 à 0013 et 0016, dossier de conception (sections 5, 6, 7, 8 et 10), backlogs des lots 0 et 1, contrat d'API 2.0.0 (`docs/api/openapi.yaml`), revues de conformité de `docs/conformite/`, issues #17, #19, #23 à #35, #50 à #59.
+
+## 2. Vue d'ensemble
+
+| N° | Traitement | Personnes concernées | Formalité pressentie (voir `dossier-cdp.md`) | Conservation |
+| --- | --- | --- | --- | --- |
+| T1 | Comptes et authentification des passagers | Passagers | Déclaration (hypothèse) | À décider |
+| T2 | Courses et géolocalisation des passagers | Passagers, clients sans compte, destinataires d'un lien de partage | Déclaration (hypothèse) | À décider |
+| T3 | Géolocalisation des tricycles et des chauffeurs salariés | Chauffeurs salariés ; passagers pendant la course | Déclaration, au vu de la délibération n° 2020-00491/CDP (repère à vérifier) | À décider (#17) |
+| T4 | Dossier et gestion des chauffeurs | Chauffeurs salariés | Déclaration ; autorisation possible si numéro national d'identification (à vérifier, #25) | À décider (#25) |
+| T5 | Paiements (Wave, Orange Money, espèces), reçus, remboursements, remises de caisse | Passagers, clients sans compte, chauffeurs, personnel | Déclaration (hypothèse) | Pièces comptables : durée légale (à vérifier) ; reste à décider |
+| T6 | SMS et notifications | Passagers, clients sans compte, chauffeurs, personnel d'astreinte | Déclaration (hypothèse), avec T1 et T2 | À décider |
+| T7 | Alertes de sécurité | Passagers, chauffeurs, personnel d'astreinte | Déclaration ; régime renforcé si données de santé (à vérifier, #59) | À décider (#59) |
+| T8 | Support, réclamations, notation et signalements | Passagers, chauffeurs | Déclaration (hypothèse) | À décider (#58) |
+| T9 | Journaux techniques, journal d'audit et supervision | Tous les utilisateurs, personnel | Mesure de sécurité des autres traitements (à vérifier) | À décider |
+| T10 | Sauvegardes | Toutes les personnes des traitements T1 à T9 | Mesure de sécurité des autres traitements (à vérifier) | À décider |
+| T11 | Comptes et accès du personnel du back-office | Opérateurs, gestionnaires, support, administrateurs | Déclaration, avec T4 (hypothèse) | À décider |
+
+Transferts hors du Sénégal : tous les traitements, par l'hébergement OVHcloud en Europe ; T1, T2, T6 et T7 aussi par Firebase Cloud Messaging. Voir section 4.
+
+Hors plateforme et hors de ce registre : paie, contrat de travail, déclarations sociales des chauffeurs. Ces traitements relèvent du registre de l'employeur et ne passent pas par FIDJU.
+
+## 3. Sous-traitants et destinataires externes
+
+| Prestataire | Rôle | Traitements | Données reçues | Pays de traitement | Qualification et état |
+| --- | --- | --- | --- | --- | --- |
+| Africa Blue Interaction (ABI SARL) | Conception, développement, maintenance, exploitation technique | Tous | Accès technique à toutes les données, pour la maintenance et les incidents | Sénégal (accès à distance au serveur en Europe) | Sous-traitant. Contrat à établir ; accès nominatifs, journalisés, limités au besoin. |
+| OVHcloud | Serveur cloud : calcul, stockage, sauvegardes | Tous | Toutes les données, chiffrées sur disque | Europe, Marseille de préférence (ADR 0004) | Sous-traitant. Accord de traitement des données d'OVHcloud à joindre (L0-H6, #15). |
+| Wave | Paiement des courses (lot 1) | T5 | Montant, référence marchande de la course ; FIDJU reçoit en retour la référence de transaction et le statut | À vérifier dans le contrat marchand | Sous-traitant ou responsable distinct pour ses propres opérations : **à qualifier par le juriste**. Contrat marchand en cours (L0-H3, #12). Données renvoyées par la notification serveur (numéro du payeur ou non) : à vérifier dans la documentation Wave. |
+| Orange Money | Paiement des courses (lot 2) | T5 | Comme Wave | À vérifier | Comme Wave (L0-H3, #12). |
+| Passerelle SMS | Codes de connexion, SMS de course, reçus, SMS d'escalade | T1, T2, T5, T6, T7 | Numéro de téléphone et texte du message | **À vérifier** selon le fournisseur | Sous-traitant. Fournisseur à choisir (L0-H9, #18). Exiger : pays de traitement, durée de conservation des messages, absence de réutilisation. |
+| Google, Firebase Cloud Messaging (FCM) | Notifications push vers les apps | T1, T2, T6, T7 | Jeton d'installation, contenu de la notification | Hors du Sénégal, pays à vérifier dans les conditions de Google | Sous-traitant (conditions de traitement des données de Firebase à joindre). Pour iOS, FCM passe par le service de notification d'Apple : à vérifier et à mentionner. |
+| Google, Firebase Crashlytics | Remontée des plantages des apps (dossier §10) | T9 | Identifiant d'installation, modèle d'appareil, version, trace du plantage | Hors du Sénégal, à vérifier | Sous-traitant. Usage à confirmer ; s'assurer qu'aucune donnée de course ni numéro n'entre dans les traces. |
+| Opérateur des cartes SIM des tablettes | Connectivité des 3 tablettes | T3 | Données de connexion et de localisation propres à l'opérateur télécom | Sénégal | Responsable distinct pour ses obligations d'opérateur (à vérifier). Choix en cours (L0-H5, #14). |
+| Fournisseur de gestion des tablettes (MDM, Android Enterprise) | Mode kiosque, mises à jour, verrouillage et effacement à distance | T3, T4 | Identifiants de l'appareil ; selon l'outil, localisation de l'appareil | À vérifier | Sous-traitant. Fournisseur à choisir avec la tablette (L0-H4, #13). **Désactiver toute localisation propre au MDM**, sinon elle devient un second traitement de géolocalisation à déclarer. |
+| Comptable de l'exploitant | Tenue de la comptabilité | T5 | Reçus, encaissements, remboursements, remises de caisse | Sénégal (à confirmer) | Destinataire. |
+| Apple App Store, Google Play | Diffusion des apps | — | Aucune donnée de la plateforme ; données propres aux stores | Hors du Sénégal | Hors registre ; déclarations de confidentialité des stores à préparer (`stores.md`, à créer). |
+
+Cartographie : tuiles OpenStreetMap, géocodage (Nominatim ou Photon) et itinéraires (OSRM) sont auto-hébergés sur le serveur (dossier §4 et §7). Aucune position n'est envoyée à un service de carte tiers. La police Outfit est embarquée dans les apps et le back-office, pour ne transmettre l'adresse IP de personne à un tiers (revue de la PR #54, R24). Toute carte ou police chargée depuis un service tiers ajouterait un destinataire à ce tableau.
+
+## 4. Transferts hors du Sénégal
+
+| Destination | Prestataire | Données | Traitements | Base du transfert |
+| --- | --- | --- | --- | --- |
+| Europe, Marseille de préférence (ADR 0004) | OVHcloud | Toutes les données de la plateforme | T1 à T11 | **À vérifier** : régime de la loi n° 2008-12 pour un transfert vers un État tiers (niveau de protection du pays, autorisation de la CDP). Hypothèse de travail : demande d'autorisation (voir `dossier-cdp.md`, dossier C). |
+| Pays des serveurs de Google, à vérifier | Firebase Cloud Messaging | Jeton d'installation, texte des notifications | T1, T2, T6, T7 | Même vérification. Réduire le texte des notifications au strict nécessaire (statut, sans adresse ni numéro). |
+| Pays des serveurs de Google, à vérifier | Firebase Crashlytics | Données techniques de plantage | T9 | Même vérification, si l'usage est confirmé. |
+| À vérifier selon le fournisseur | Passerelle SMS | Numéro et texte du message | T1, T2, T5, T6, T7 | Préférer un fournisseur qui traite au Sénégal ; sinon même vérification. |
+
+L'ADR 0004 prévoit une migration possible vers une région africaine d'OVHcloud ; si le pays change, la déclaration est à mettre à jour (à vérifier : procédure de modification auprès de la CDP).
+
+## 5. Fiches des traitements
+
+### T1 — Comptes et authentification des passagers
+
+- **Finalités** : créer le compte du passager à sa première connexion ; l'authentifier par un code reçu par SMS ; gérer son profil (langue, nom) et ses sessions ; lutter contre l'envoi abusif de codes.
+- **Base légale envisagée** : exécution du contrat de transport et des conditions d'utilisation acceptées par le passager (à vérifier par le juriste).
+- **Personnes** : passagers qui installent l'app.
+- **Données** : numéro de téléphone ; prénom et nom facultatifs (contrat `UserProfile`), réduits à un nom d'affichage selon la recommandation de #59 ; langue (`fr`, `wo`) ; identifiant Keycloak ; note moyenne reçue (T8) ; demandes de code : horodatage, nombre d'essais, blocage. Le code n'est jamais journalisé ni renvoyé (L1-ACC-01).
+- **Source** : le passager.
+- **Destinataires internes** : le passager ; le support pour l'assistance ; l'administrateur pour la gestion des comptes.
+- **Sous-traitants** : ABI, OVHcloud, passerelle SMS (envoi du code), FCM (installation push, T6).
+- **Transferts** : Europe (OVHcloud) ; pays de la passerelle SMS (à vérifier).
+- **Conservation** : **à décider, pas d'issue ouverte**. Proposition : compte conservé tant qu'il est utilisé, supprimé à la demande du passager ou après 24 mois sans connexion ; traces des demandes de code 30 jours ; clés d'idempotence sans jeton dans le corps mémorisé (constat B2 de la revue du contrat v1), durée courte à fixer.
+- **Mesures de sécurité** : Keycloak (OIDC), code SMS réservé au rôle `PASSENGER` (ADR 0010), blocage temporaire après essais erronés, limites par numéro, par adresse IP et globales à fixer (B3), TLS 1.2 minimum, chiffrement au repos.
+- **Information des personnes** : politique de confidentialité de l'app passager, **à rédiger** (exigée aussi par les stores).
+- **Points ouverts** : droit d'accès et de suppression du compte depuis l'app, sans story ni issue (constat B5 de la revue du contrat v1, exigence de l'App Store) ; paramètres du code SMS (question 3 de la même revue).
+
+### T2 — Courses et géolocalisation des passagers
+
+- **Finalités** : commander une course, annoncer le prix, attribuer un chauffeur, suivre la course et la position du tricycle, gérer les annulations, tenir l'historique « Mes courses » ; commande par l'opérateur pour un client sans application ; course hélée enregistrée par le chauffeur ; partage du trajet par lien SMS ; codes promotionnels.
+- **Base légale envisagée** : exécution du contrat de transport (à vérifier).
+- **Personnes** : passagers ; clients sans compte d'une course saisie par l'opérateur (numéro saisi) ; passagers d'une course hélée (aucune donnée d'identité) ; destinataires d'un lien de partage (numéro saisi par le passager).
+- **Données** : point de départ (position détectée par le téléphone, modifiable) et d'arrivée, avec leur libellé ; statuts et horodatages de chaque étape ; événements de course avec position ; position de l'appareil à l'annulation (constat C6, à retirer de la vue du chauffeur) ; prix annoncé, réduction, montant dû, code promotionnel utilisé, mode de paiement prévu ; chauffeur et véhicule ; numéro du passager ; positions du tricycle pendant la course (T3), qui sont le trajet du passager ; usages des codes promotionnels (code, course, passager, réduction).
+- **Position du passager** : l'app passager ne transmet pas de position en continu. Elle n'envoie une position qu'à la commande (départ), à l'annulation et au déclenchement d'une alerte (T7), selon le contrat 2.0.0 : à confirmer à l'implémentation.
+- **Source** : le passager ; l'opérateur (course par téléphone) ; le chauffeur (course hélée) ; la tablette (positions).
+- **Destinataires internes** :
+  - passager : ses propres courses ;
+  - chauffeur attribué : prénom du passager, départ, arrivée pendant la course. Numéro du passager : plus visible une fois la course payée (arbitrage du product owner du 23 octobre 2026, #26) ; cas des courses jamais payées et mode d'appel à trancher (#26, #56) ;
+  - opérateur : courses en cours et numéro du client d'une course opérateur, masqué après `PAYEE` ou `ANNULEE` (#29) ;
+  - gestionnaire : vue minimale des courses non payées, sans numéro (#29) ;
+  - support : historique, accès journalisé ;
+  - profondeur de l'historique accessible à l'opérateur, au gestionnaire et à l'administrateur : à arbitrer (constat B1 de la revue du contrat v1, question 1).
+- **Sous-traitants** : ABI, OVHcloud, passerelle SMS (étapes de course au client sans compte, lien de partage), FCM.
+- **Transferts** : Europe (OVHcloud) ; FCM et passerelle SMS (pays à vérifier).
+- **Conservation** : **à décider, pas d'issue ouverte**. Propositions : courses et événements 12 mois, puis anonymisation (départ et arrivée supprimés ou arrondis au quartier), la partie comptable restant en T5 ; positions liées à une course conservées avec la course (proposition de #17) ; lien de partage expiré à la fin de la course (constat C9) ; numéro du destinataire d'un lien non conservé après l'envoi (R26) ; numéro du client d'une course opérateur supprimé avec la course.
+- **Mesures de sécurité** : contrôle d'accès par rôle sur chaque route, ressource d'autrui renvoyée en `404` ; restriction « ses propres données » à écrire dans le contrat (constat C1) ; journal d'audit de l'accès aux trajets d'un passager (dossier §8, constat C7) ; aucun numéro ni jeton de partage dans les URL (C8) ; diffusion temps réel filtrée à l'émission (#19).
+- **Information des personnes** : politique de confidentialité de l'app ; script d'appel de l'opérateur pour le client sans compte (SMS de suivi et reçu par SMS, R11) ; page publique du lien de partage, sans numéro.
+- **Points ouverts** : #26, #29, #56, B1 (profondeur de l'historique), C9 (expiration du lien de partage).
+
+### T3 — Géolocalisation des tricycles et des chauffeurs salariés
+
+La tablette Android fixée au tricycle sert de traceur GPS (ADR 0003). Elle est rattachée au véhicule et partagée par les chauffeurs de ce tricycle. Pendant un service, ses positions sont liées au chauffeur connecté ; hors service, elles le sont au véhicule, et l'alerte cite le chauffeur du dernier service.
+
+- **Finalités** :
+  1. attribuer la course au tricycle disponible le plus proche (dispatch) ;
+  2. montrer au passager l'approche du tricycle et le temps d'arrivée, pendant sa course ;
+  3. superviser la flotte en direct pendant le service (opérateur, gestionnaire) ;
+  4. alerter le gestionnaire quand une tablette n'émet plus pendant un service, ou quand le tricycle sort de la zone de service ;
+  5. repérer, hors service et pendant les heures d'ouverture, un déplacement du tricycle (alerte « circulation hors service », ADR 0011) : protection du véhicule et des recettes ;
+  6. porter assistance lors d'une alerte de sécurité (T7).
+  - Finalité à confirmer par le product owner : rapprocher les trajets de la tablette et les courses pour repérer des courses faites hors application (dossier §12, tableau des risques). Si elle est retenue, elle doit figurer dans la note d'information et dans la déclaration.
+  - Toutes ces finalités sont à confronter à la liste des finalités admises par la délibération n° 2020-00491/CDP (à vérifier).
+- **Base légale envisagée** : exécution du contrat de travail et protection des biens et des recettes de l'employeur (à vérifier). Le consentement des chauffeurs n'est pas retenu comme base, faute d'être libre dans une relation de travail (à vérifier).
+- **Personnes** : chauffeurs salariés ; passagers, dont le trajet se lit dans les positions de la course.
+- **Données** : identité de la tablette (IMEI, numéro de SIM, compte de service Keycloak propre, rôle `TABLET`) ; véhicule ; service et chauffeur rattachés (absents hors service) ; catégorie de la position (en service, hors service) ; horodatage ; point GPS ; vitesse ; cap ; précision ; alertes (type, véhicule, chauffeur, position, statut, note du gestionnaire).
+- **Règles de collecte** (ADR 0011, L1-TRK-01, L1-TRK-03) :
+  - pendant un service : positions fréquentes, plus en course qu'au repos ; cadences paramétrables, valeurs à fixer ;
+  - hors service, pendant les heures d'ouverture : position espacée, envoyée sous l'identité de la tablette ; cadence à fixer. Hors service, les tricycles stationnent au dépôt de FIDJU, dont l'emplacement reste à définir (réponse du product owner du 23 octobre 2026, #23) ;
+  - en dehors des heures d'ouverture : aucun envoi ; un point reçu malgré tout est rejeté et non conservé (`OUTSIDE_OPERATING_HOURS`) ;
+  - les positions hors service ne sont ni affichées en direct ni renvoyées par les routes de dernière position. Elles ne servent qu'à l'alerte « circulation hors service », visible du seul gestionnaire de flotte (dossier §8 ; correction de la PR #22, #23) ;
+  - la collecte hors service n'est activée en production qu'après l'information écrite des chauffeurs (L1-TRK-01, ADR 0011).
+- **Usage de la vitesse** : enregistrée avec chaque point. Son usage pour évaluer la conduite n'est prévu par aucune story : **à confirmer par le product owner**. Recommandation : ne pas l'utiliser au pilote et l'écrire dans la note d'information.
+- **Destinataires internes** :
+  - opérateur et gestionnaire : carte en direct des tricycles en service ;
+  - gestionnaire : alertes de circulation hors service, de sortie de zone, de tablette silencieuse ;
+  - passager : position du tricycle de `ACCEPTEE` à `EN_COURSE` de sa course ;
+  - support et administrateur : suivi en direct à retirer au lot 1 (constat C5, recommandation).
+- **Sous-traitants** : ABI, OVHcloud, opérateur SIM (connectivité), fournisseur MDM (sans localisation propre, à vérifier).
+- **Transferts** : Europe (OVHcloud).
+- **Conservation** : **à décider (L0-H8, #17)**. Propositions déjà faites, à valider par un juriste et à confronter à la délibération n° 2020-00491/CDP :
+  - positions en service : points bruts 3 mois, puis agrégats sans identifiant ; position liée à une course conservée avec la course (revue du contrat v1, question 7) ;
+  - positions hors service : 7 jours sans alerte ; points d'une alerte conservés jusqu'à 30 jours après sa fermeture (revue de la PR #22, question 1) ;
+  - alertes et notes du gestionnaire : durée de l'alerte, à fixer avec #23.
+  - Mise en œuvre : compression TimescaleDB après 7 jours (dossier §9), purge automatique par politique de rétention, distincte par catégorie (dossier §5).
+- **Mesures de sécurité** : tablette en mode kiosque, verrouillage et effacement à distance (dossier §8) ; identité propre à chaque tablette, révocable en cas de vol, sans accès aux courses (ADR 0011, #27) ; positions acceptées seulement de la tablette du véhicule (constat C2) ; fermeture automatique ou forcée d'un service oublié, pour ne pas traiter un chauffeur absent comme « en service » (#24, bloquant) ; contrôle d'accès par rôle ; filtrage des diffusions à l'émission (#19) ; TLS, chiffrement au repos.
+- **Information des personnes** : note d'information remise à chaque chauffeur contre accusé de réception, avant le démarrage (`information-chauffeurs.md`) ; rappel sur l'écran de connexion de la tablette (texte de C27, #23) ; politique de confidentialité de l'app passager pour la position du tricycle pendant la course.
+- **Points ouverts** : #17 (conservation), #23 (préalables), #24 (service oublié), #27 (identité de la tablette), emplacement du dépôt, finalité de rapprochement des trajets, usage de la vitesse, heures d'ouverture et cadences.
+
+### T4 — Dossier et gestion des chauffeurs
+
+- **Finalités** : vérifier que le chauffeur est en règle pour conduire (permis valide, alerte avant expiration) ; l'identifier ; créer son compte de connexion à la tablette ; planifier ses services et enregistrer ses prises et fins de service ; relever le kilométrage ; suivre les courses réalisées ; suivre la qualité de service (notes des passagers, T8).
+- **Base légale envisagée** : exécution du contrat de travail ; obligation de l'employeur de s'assurer que le conducteur détient un permis valide (à vérifier).
+- **Personnes** : chauffeurs salariés.
+- **Données** :
+  - identité : nom, prénom, matricule (identifiant de connexion, ADR 0010), numéro de téléphone (le contrat `User` le rend obligatoire : à confirmer pour un chauffeur), langue ;
+  - contact montré au passager de `ACCEPTEE` à `TERMINEE` : prénom et numéro à appeler (`DriverSummary.contactPhoneNumber`). Numéro de la carte SIM de la tablette ou numéro du chauffeur : à confirmer avec #56 ; recommandation : jamais le numéro personnel du chauffeur ;
+  - compte : mot de passe dans Keycloak, jamais vu par le cœur ni journalisé (ADR 0010) ;
+  - pièces du dossier (L1-DRV-03, ADR 0013) : pièce d'identité (numéro, dates, copie), permis (numéro, date de délivrance, date d'expiration, copie), photo. Fichiers chiffrés, numéro de pièce chiffré (#33) ;
+  - activité : créneaux planifiés, services (début, fin, véhicule, kilométrage, indicateur hors planning), alertes de prise de service hors planning et de permis bientôt expiré, courses réalisées ;
+  - évaluation : notes et commentaires des passagers (T8, #58) ;
+  - caisse : encaissements, écarts déclarés et remises de caisse (T5).
+- **Destinataires internes** : gestionnaire de flotte et administrateur pour le dossier, avec consultations journalisées (dossier §8). Recommandation : pas d'accès de l'administrateur aux fichiers (#25). Alerte de prise de service hors planning réservée au gestionnaire de flotte, alerte de permis bientôt expiré au gestionnaire et à l'administrateur ; ni l'opérateur ni le support ne les voient (contrat 2.0.0, #34). Le chauffeur voit son planning et ses remises.
+- **Sous-traitants** : ABI, OVHcloud, MDM (compte sur la tablette).
+- **Transferts** : Europe (OVHcloud).
+- **Conservation** : **à décider (#25)**. Propositions : pièces remplacées supprimées dans les 30 jours ; dossier après le départ du chauffeur : durée fixée par le juriste ; planning et services : avec les remises de caisse (T5) ; notes : voir T8.
+- **Mesures de sécurité** : fichiers chiffrés, clé hors base et hors dépôt, contrôle du type par le contenu, ré-encodage des images et suppression des métadonnées EXIF, `Content-Disposition: attachment`, taille maximale (#33) ; aucun lien public ; journal sans numéro de pièce ni nom de fichier ; comptes Keycloak gérés par l'administrateur, console de compte fermée (#51) ; blocage progressif après échecs (#28).
+- **Information des personnes** : note d'information des chauffeurs (`information-chauffeurs.md`).
+- **Points ouverts** : #25 (finalité de la copie de la pièce d'identité, régime du numéro national d'identification, accès de l'administrateur, conservation) ; #33 ; #34 ; #58 ; photo du chauffeur montrée au passager ou non (L1-DRV-03).
+
+### T5 — Paiements Wave, Orange Money et espèces, reçus, remboursements, remises de caisse
+
+- **Finalités** : encaisser le prix de la course après la course (ADR 0009) ; confirmer le paiement mobile ; replier en espèces ; suivre les courses non payées ; rembourser ; émettre les reçus ; contrôler les recettes en espèces par la remise de caisse validée (ADR 0012) ; tenir la comptabilité.
+- **Base légale envisagée** : exécution du contrat de transport ; obligations comptables de l'exploitant ; exécution du contrat de travail pour la remise de caisse (à vérifier).
+- **Personnes** : passagers ; clients sans compte ; chauffeurs (encaissements, écarts, remises) ; personnel qui valide ou rembourse.
+- **Données** : course, montant en francs CFA entiers, mode de paiement, référence de transaction de l'opérateur, statut et révisions du paiement ; montant remboursé, motif, mode, auteur ; reçu (numéro, date, envois par SMS) ; remise de caisse (nombre de courses en espèces, montant attendu, montant déclaré, montant remis, écart, commentaire, valideur) ; liste des courses non payées.
+- **Données exclues** : aucune donnée de carte ni de compte mobile money n'est stockée, seulement la référence de transaction (dossier §8, L1-PAY-02, L1-PAY-04). Le champ libre d'un remboursement manuel doit l'interdire explicitement (#30).
+- **Destinataires internes** : passager (ses paiements et reçus) ; chauffeur (encaissements de ses services, ses remises) ; gestionnaire (remises à valider, courses non payées en vue minimale, #29) ; support et administrateur (remboursements) ; comptable de l'exploitant.
+- **Sous-traitants et destinataires externes** : Wave (lot 1), Orange Money (lot 2), qualification à faire (section 3) ; passerelle SMS (reçu) ; ABI ; OVHcloud.
+- **Transferts** : Europe (OVHcloud) ; pays de traitement des opérateurs de paiement et de la passerelle SMS (à vérifier).
+- **Conservation** :
+  - pièces comptables (reçus, encaissements, remboursements, remises validées) : durée légale de conservation des pièces comptables, **à vérifier par le comptable** (10 ans selon l'Acte uniforme OHADA relatif au droit comptable, à confirmer). Cette durée ne justifie pas de garder le trajet : les éléments comptables sont conservés sans départ ni arrivée au-delà de la durée de T2 ;
+  - corps bruts des notifications des opérateurs : **à décider**, proposition 90 jours, seuls les champs utiles restant ensuite ;
+  - courses non payées : liste bornée dans le temps, ancienneté à fixer (#29).
+- **Mesures de sécurité** : vérification de signature des notifications serveur et traitement idempotent (dossier §7) ; rapprochement de la notification avec la session de paiement, le montant dû et la devise, avec fenêtre d'horodatage (constat B4) ; secrets des opérateurs hors du dépôt ; environnements de test seulement jusqu'à la validation humaine ; double validation et plafond des remboursements manuels (#30) ; signalement d'un encaissement rejoué après validation de la remise (#35) ; journal d'audit des validations de caisse et des remboursements.
+- **Information des personnes** : politique de confidentialité de l'app passager ; reçu ; note d'information des chauffeurs (encaissements et écarts de caisse, #34).
+- **Points ouverts** : #12 (contrats et documentation des opérateurs), #29, #30, #31 (mentions légales du reçu : celles de l'exploitant), #35, B4.
+
+### T6 — SMS et notifications
+
+- **Finalités** : envoyer le code de connexion des passagers ; prévenir des étapes de course par notification push, avec SMS de secours si l'appareil n'est pas joignable (L1-NOT-01) ; informer le client d'une course opérateur ; envoyer le reçu par SMS ; envoyer un lien de partage ; proposer une course au chauffeur ; prévenir l'équipe d'astreinte (T7).
+- **Base légale envisagée** : exécution du contrat de transport (à vérifier). Tout message promotionnel, par exemple la diffusion d'un code promotionnel par SMS, est de la prospection : consentement préalable à recueillir et à vérifier avant la première campagne (#32).
+- **Personnes** : passagers, clients sans compte, destinataires d'un lien de partage, chauffeurs, personnel d'astreinte.
+- **Données** : numéro de téléphone, gabarit et texte du message (français ou wolof selon le profil), statut d'envoi, horodatage ; installations push : identifiant d'installation, jeton FCM, plateforme, version de l'app.
+- **Contenu minimal des messages** : reçu par SMS sans départ ni arrivée (recommandation de #31, reprise par le prototype, arbitrage formel attendu) ; SMS d'escalade sans nom ni numéro du passager (#59) ; gabarits fixes, pas de texte libre de l'opérateur (#29) ; notifications push sans adresse ni numéro.
+- **Destinataires internes** : aucun, hors support pour les incidents d'envoi (numéros masqués).
+- **Sous-traitants** : passerelle SMS (L0-H9, #18) ; Google FCM, et le service de notification d'Apple pour iOS (à vérifier) ; ABI ; OVHcloud.
+- **Transferts** : pays de la passerelle SMS et de FCM (à vérifier) ; Europe (OVHcloud).
+- **Conservation** : **à décider, pas d'issue ouverte**. Propositions : journal des envois (numéro masqué, gabarit, statut, horodatage) 3 mois, texte complet non conservé ; jetons FCM supprimés à la déconnexion, à la suppression du compte ou quand FCM les déclare invalides.
+- **Mesures de sécurité** : faux fournisseur en développement et en recette (L1-NOT-01, L1-PAY-04) ; clé de la passerelle hors du dépôt ; numéros masqués dans les journaux ; limitation de débit des routes qui déclenchent un SMS (constat C10) ; installation push liée à son jeton (R4).
+- **Information des personnes** : politique de confidentialité de l'app ; script de l'opérateur pour le client sans compte (R11).
+
+### T7 — Alertes de sécurité
+
+- **Finalités** : permettre au passager ou au chauffeur de demander de l'aide pendant une course ; transmettre l'alerte à l'opérateur avec la course, les personnes et la position ; prévenir l'équipe d'astreinte par SMS sans accusé de réception (L1-SAF-01).
+- **Base légale envisagée** : sauvegarde de l'intérêt vital ou de la sécurité des personnes, exécution du contrat de transport (à vérifier).
+- **Personnes** : passagers, chauffeurs, personnel d'astreinte (numéros des destinataires du SMS d'escalade, `SafetySettings.escalationPhoneNumbers`).
+- **Données** : course, véhicule, chauffeur, passager (nom d'affichage, numéro), position du déclenchement (téléphone du passager ou tablette), positions de la tablette pendant l'alerte, horodatages, accusé de réception, compte rendu de clôture.
+- **Données sensibles** : le compte rendu libre peut recevoir des informations de santé. Recommandation : compte rendu structuré (fausse alerte, incident résolu, intervention de secours, autre), texte libre facultatif avec la consigne « ne notez pas de détail médical » (#59). Si des données de santé restent possibles, le régime de la CDP pour les données sensibles est à vérifier.
+- **Destinataires internes** : opérateur (L1-SAF-01) ; gestionnaire, support et administrateur à restreindre (constat C4) ; équipe d'astreinte (SMS minimal) ; transmission éventuelle aux secours ou aux forces de l'ordre : procédure à écrire (à vérifier).
+- **Sous-traitants** : passerelle SMS, FCM, ABI, OVHcloud.
+- **Transferts** : Europe (OVHcloud) ; FCM et passerelle SMS (à vérifier).
+- **Conservation** : **à décider (#59)**. Proposition : alertes et comptes rendus 12 mois après la clôture ; positions de l'alerte conservées avec elle.
+- **Mesures de sécurité** : confirmation avant envoi ; diffusion limitée ; SMS d'escalade minimal (numéro d'alerte, tricycle, quartier, heure) ; journal d'audit des consultations.
+- **Information des personnes** : message affiché avant confirmation (« L'opérateur FIDJU recevra votre position et les informations de la course », prototype L0-05) ; politique de confidentialité ; note d'information des chauffeurs.
+
+### T8 — Support, réclamations, notation et signalements
+
+- **Finalités** : lot 1 : notation mutuelle après la course, signalement d'un problème par le passager ou d'un passager par le chauffeur (enregistré sans traitement par le support avant le lot 2, ADR 0013) ; remboursements (T5). Lot 2 : tickets de réclamation, objets perdus, historique client (dossier §3). Traitement des demandes d'accès et de suppression des personnes (dossier §8).
+- **Base légale envisagée** : exécution du contrat de transport ; pour la notation des chauffeurs, exécution du contrat de travail (évaluation de la qualité de service), à vérifier.
+- **Personnes** : passagers, chauffeurs.
+- **Données** : note de 1 à 5, commentaire libre (1 000 caractères au plus), auteur, personne notée, course ; signalement (description libre, 2 000 caractères au plus) ; échanges avec le support (lot 2).
+- **Notation des chauffeurs salariés** : c'est une évaluation du personnel. Le prototype affiche la note moyenne au passager ; recommandation : ne pas l'afficher, la réserver au gestionnaire (**à décider, #58**). La note d'information des chauffeurs en décrit la finalité, l'usage par l'employeur et la conservation.
+- **Destinataires internes** : support ; gestionnaire pour les notes et signalements concernant les chauffeurs ; chauffeur pour sa propre note (à décider).
+- **Sous-traitants** : ABI, OVHcloud.
+- **Transferts** : Europe (OVHcloud).
+- **Conservation** : **à décider (#58 pour la notation)**. Propositions : note moyenne calculée sur 12 mois glissants, notes et commentaires 12 mois ; signalements 12 mois après leur clôture ; tickets du lot 2 à fixer avec le module Support.
+- **Mesures de sécurité** : commentaires et signalements non visibles de la personne notée sans modération (à décider) ; consigne de ne pas saisir de donnée sensible ; contrôle d'accès par rôle.
+- **Information des personnes** : politique de confidentialité ; note d'information des chauffeurs.
+
+### T9 — Journaux techniques, journal d'audit et supervision
+
+- **Finalités** : sécurité des systèmes, diagnostic des incidents, disponibilité ; preuve des actions sensibles (journal d'audit) ; détection des abus (envoi massif de codes, essais de connexion).
+- **Base légale envisagée** : obligation de sécurité du responsable de traitement (à vérifier).
+- **Personnes** : tous les utilisateurs et le personnel.
+- **Données** :
+  - journaux applicatifs centralisés (Loki) et journaux d'accès du proxy : adresse IP, route, horodatage, identifiant de l'utilisateur ;
+  - métriques (Prometheus), en principe sans donnée personnelle ;
+  - événements de connexion et d'administration de Keycloak, à activer en recette et en production (R18) ;
+  - journal d'audit (dossier §8) : validation de caisse, modification de tarif, codes promotionnels, remboursements, correction de kilométrage, accès aux trajets d'un passager, consultation du dossier chauffeur ; journal des transitions de course ;
+  - plantages des apps (Crashlytics), si l'usage est confirmé.
+- **Règles** : jamais de numéro de téléphone complet, de jeton, de code SMS, de mot de passe, de numéro de pièce, ni de position précise d'un passager hors besoin ; pas de numéro ni de jeton dans les URL (constat C8).
+- **Destinataires internes** : ABI (exploitation technique), administrateur ; journal d'audit consultable par l'administrateur et, pour sa partie, par le gestionnaire.
+- **Sous-traitants** : ABI, OVHcloud, Google (Crashlytics).
+- **Transferts** : Europe (OVHcloud) ; Crashlytics (à vérifier).
+- **Conservation** : **à décider, pas d'issue ouverte**. Propositions : journaux applicatifs et du proxy 30 jours ; événements Keycloak 90 jours ; journal d'audit 12 mois, ou la durée de l'objet audité quand elle est plus longue (pièces comptables).
+- **Mesures de sécurité** : accès restreint et nominatif ; journaux sur le serveur de production, sans copie vers un poste ; durée de rétention configurée dans Loki et Keycloak.
+
+### T10 — Sauvegardes
+
+- **Finalités** : restaurer les données après un incident (sauvegarde quotidienne et restauration à un instant donné par pgBackRest, test de restauration mensuel, dossier §10).
+- **Base légale envisagée** : obligation de sécurité (à vérifier).
+- **Personnes et données** : copie de la base PostgreSQL (toutes les données des traitements T1 à T9), de la base Keycloak et des fichiers du dossier chauffeur (emplacement de stockage des fichiers à préciser par l'architecture).
+- **Lieu** : OVHcloud en Europe. Lieu de la copie hors site (même région ou autre région) **à décider** avec la commande du serveur (L0-H6, #15).
+- **Conservation** : **à décider, pas d'issue ouverte**. Proposition : 30 jours glissants. Conséquence à écrire dans la politique de confidentialité et dans la note d'information : une donnée supprimée ou purgée en base reste dans les sauvegardes jusqu'à la fin de leur rotation ; après une restauration, les suppressions et purges intervenues depuis la sauvegarde sont rejouées.
+- **Mesures de sécurité** : sauvegardes chiffrées, clé hors du serveur sauvegardé ; accès restreint ; test de restauration dans un environnement isolé, détruit après le test, jamais dans l'environnement de recette ni sur un poste de développement (R17).
+
+### T11 — Comptes et accès du personnel du back-office
+
+- **Finalités** : authentifier le personnel (opérateurs, gestionnaires de flotte, support, administrateurs) et contrôler ses droits ; tracer ses actions sensibles (T9).
+- **Base légale envisagée** : exécution du contrat de travail ou du contrat de prestation ; obligation de sécurité (à vérifier).
+- **Personnes** : personnel de l'exploitant ; personnel d'ABI qui détient un rôle d'administration.
+- **Données** : nom, prénom, adresse électronique, numéro de téléphone, rôles, secret du double facteur (Keycloak), sessions, journal d'audit.
+- **Destinataires internes** : administrateurs.
+- **Sous-traitants** : ABI, OVHcloud.
+- **Transferts** : Europe (OVHcloud).
+- **Conservation** : **à décider, pas d'issue ouverte**. Proposition : compte désactivé au départ de la personne, supprimé 12 mois après ; journal d'audit selon T9.
+- **Mesures de sécurité** : mot de passe et double facteur imposé par le flux de connexion pour les quatre rôles du back-office (#50) ; rôles limités par client (#50) ; console de compte fermée et connexion par adresse électronique désactivée (#51) ; secret du cœur et droits d'administration des comptes encadrés (#52).
+
+## 6. Droits des personnes
+
+- **Droits** : la loi n° 2008-12 reconnaît aux personnes des droits sur leurs données. La liste exacte (information, accès, opposition, rectification, suppression), les délais de réponse et la possibilité de saisir la CDP sont **à vérifier** par le juriste.
+- **Passagers** : exercice depuis l'app (accès et suppression du compte, constat B5, sans story à ce jour) ou auprès du support (dossier §8).
+- **Chauffeurs** : auprès du contact désigné par l'exploitant (note d'information).
+- **Clients sans compte, destinataires d'un lien de partage, personnel d'astreinte** : auprès du contact désigné ; modalités d'information à prévoir (script de l'opérateur, page du lien de partage).
+- **Procédure interne à rédiger** : réception de la demande, vérification de l'identité sans collecter de pièce supplémentaire si possible, délai, réponse, trace de la demande.
+
+## 7. Mesures de sécurité communes
+
+Reprises du dossier de conception (section 8) et des revues de conformité :
+
+- authentification centralisée par Keycloak ; contrôle d'accès par rôle déclaré sur chaque écran et chaque route ;
+- chiffrement en transit (TLS 1.2 minimum) et au repos (disques, sauvegardes) ;
+- aucune donnée de carte ni de compte mobile money ;
+- secrets hors du dépôt, posés par un humain ; environnements de test des opérateurs de paiement jusqu'à la validation humaine ;
+- tablettes en mode kiosque, verrouillage et effacement à distance, identité propre révocable ;
+- journal d'audit des actions sensibles ; journaux sans numéro complet, jeton ni position précise du passager ;
+- données fictives seulement en développement et en recette ;
+- revue de conformité des pull requests `validation-humaine` et accord écrit du product owner titulaire avant fusion (ADR 0008).
+
+## 8. Récapitulatif des durées de conservation
+
+| Données | État | Proposition (à valider par un juriste) | Suivi |
+| --- | --- | --- | --- |
+| Positions en service | À décider | Points bruts 3 mois, puis agrégats sans identifiant ; position liée à une course conservée avec la course | #17 (L0-H8) |
+| Positions hors service | À décider | 7 jours sans alerte ; points d'une alerte jusqu'à 30 jours après sa fermeture | #17, #23 |
+| Alertes de circulation hors service et notes du gestionnaire | À décider | Durée de l'alerte | #23 |
+| Pièces du dossier chauffeur | À décider | Pièces remplacées supprimées sous 30 jours ; après départ du chauffeur : durée fixée par le juriste | #25 |
+| Compte passager | À décider | Jusqu'à suppression, ou 24 mois sans connexion | Issue à ouvrir (avec B5) |
+| Courses et événements | À décider | 12 mois, puis anonymisation | Issue à ouvrir |
+| Pièces comptables | Durée légale | Durée légale des pièces comptables (10 ans selon l'Acte uniforme OHADA, à confirmer par le comptable), sans trajet | Issue à ouvrir |
+| Notifications brutes des opérateurs de paiement | À décider | 90 jours | Issue à ouvrir |
+| Alertes de sécurité et comptes rendus | À décider | 12 mois après clôture | #59 |
+| Notes, commentaires, signalements | À décider | 12 mois | #58 |
+| Journal des SMS et notifications | À décider | 3 mois, numéro masqué | Issue à ouvrir |
+| Journaux techniques | À décider | 30 jours (applicatifs, proxy), 90 jours (Keycloak) | Issue à ouvrir |
+| Journal d'audit | À décider | 12 mois, ou durée de l'objet audité | Issue à ouvrir |
+| Sauvegardes | À décider | 30 jours glissants | Issue à ouvrir, avec #15 |
+| Comptes du personnel | À décider | Suppression 12 mois après désactivation | Issue à ouvrir |
+
+Recommandation : regrouper les durées « issue à ouvrir » dans une seule issue `validation-humaine`, arbitrée en même temps que #17, pour que la déclaration à la CDP porte des durées fermes.
+
+## 9. Tenue du registre
+
+- Mettre à jour ce registre à chaque nouveau traitement, nouveau destinataire, nouveau sous-traitant, changement de pays d'hébergement ou de durée de conservation, et à chaque lot (le lot 2 ajoute Orange Money, les réservations, les tableaux de bord et le support).
+- Toute pull request `validation-humaine` qui modifie un traitement indique si le registre change.
+- Version validée : à dater et à faire approuver par le responsable de traitement.
