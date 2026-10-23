@@ -6,6 +6,8 @@ Source unique : `prototype/js/i18n.js`. Ce tableau en est extrait ; en cas de co
 
 Points de relecture signalés : emprunts au français (« tricycle », « code promo », « matricule », « gestionnaire », « remise », « planning », « rezo »), formules de politesse, tutoiement ou vouvoiement, et longueur des libellés de bouton.
 
+Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise, masquage du numéro encore à décider), à relire en priorité par un locuteur natif.
+
 ## Commun aux deux apps (8 textes)
 
 | Clé | Français | Wolof proposé | Relu |
@@ -82,7 +84,7 @@ Points de relecture signalés : emprunts au français (« tricycle », « code p
 | `p.suivi.partager` | Partager | Séddoo | [ ] |
 | `p.suivi.alerte` | Alerte | Alaarm | [ ] |
 | `p.suivi.apres` | à payer à l'arrivée | nga fey bu ngeen agsee | [ ] |
-| `p.suivi.appelToast` | Appel du chauffeur (numéro masqué, fictif) | Woote dawalkat bi (nimero bu nëbbu, bu dul dëgg) | [ ] |
+| `p.suivi.appelToast` | Appel du chauffeur (masquage du numéro : à décider ; appel fictif) | Woote dawalkat bi (nëbb nimero bi : dogaluñu ko ba tey ; woote bu dul dëgg) | [ ] nouveau |
 | `p.suivi.partageToast` | Lien de suivi envoyé par SMS au contact choisi | Lien bi yónnee nañu ko ci SMS | [ ] |
 | `p.suivi.partageFile` | Pas de réseau : le lien de suivi partira au retour du réseau | Amul rezo : lien bi dina dem bu rezo bi délloo | [ ] |
 | `p.alerte.titre` | Déclencher une alerte ? | Yónnee alaarm ? | [ ] |
@@ -137,7 +139,7 @@ Points de relecture signalés : emprunts au français (« tricycle », « code p
 | `p.hl.paiement` | Pas de réseau : payez en espèces au chauffeur. | Amul rezo : fey ci loxo, jox dawalkat bi. | [ ] |
 | `p.hl.recu` | Hors connexion. Votre reçu reste consultable. | Amul rezo. Mën ngaa xool sa kayitu fey. | [ ] |
 
-## App chauffeur (159 textes)
+## App chauffeur (161 textes)
 
 | Clé | Français | Wolof proposé | Relu |
 | --- | --- | --- | --- |
@@ -225,7 +227,7 @@ Points de relecture signalés : emprunts au français (« tricycle », « code p
 | `d.vers.prise` | Prise en charge | Fi ngay jël passaasé bi | [ ] |
 | `d.vers.passager` | Passager : {p} | Passaasé : {p} | [ ] |
 | `d.vers.appeler` | Appeler le passager | Woo passaasé bi | [ ] |
-| `d.vers.appelToast` | Appel du passager (numéro masqué, fictif) | Woote passaasé bi (nimero bu nëbbu, bu dul dëgg) | [ ] |
+| `d.vers.appelToast` | Appel du passager (masquage du numéro : à décider ; appel fictif) | Woote passaasé bi (nëbb nimero bi : dogaluñu ko ba tey ; woote bu dul dëgg) | [ ] nouveau |
 | `d.vers.arrive` | Je suis arrivé | Agsi naa | [ ] |
 | `d.vers.annuler` | Annuler la course | Neenal tukki bi | [ ] |
 | `d.nav.instr` | Dans 300 m, tournez à gauche | Ci 300 m, jaddal ci càmmoñ | [ ] |
@@ -285,6 +287,8 @@ Points de relecture signalés : emprunts au français (« tricycle », « code p
 | `d.rec.especes` | Payées en espèces | Fey ci loxo | [ ] |
 | `d.rec.especesVal` | {n} courses | {n} tukki | [ ] |
 | `d.rec.nonPayees` | Terminées non payées | Jeex te feyuñu | [ ] |
+| `d.rec.attendu` | Montant attendu de la remise | Xaalis bi ñu xaar ci remise bi | [ ] nouveau |
+| `d.rec.declare` | Déclaré aux encaissements : {m} | Li nga yégle ci fey yi : {m} | [ ] nouveau |
 | `d.rec.remiseAuto` | La remise de caisse est créée automatiquement à la fermeture. Vous n'avez aucun montant à saisir. | Remise bi dañu koy defar ci boppam bu ñu tëjee. Bindoo dara. | [ ] |
 | `d.rec.hl` | Hors réseau : la fermeture partira après les encaissements en attente, pour que la remise les inclue. | Amul rezo : tëj bi dina dem ginnaaw fey yi xaar, ngir remise bi boole leen. | [ ] |
 | `d.rec.fermer` | Fermer et me déconnecter | Tëj te génn | [ ] |
@@ -293,7 +297,7 @@ Points de relecture signalés : emprunts au français (« tricycle », « code p
 | `d.finr.texte` | Terminez la course en cours avant de fermer votre service. | Jeexal tukki bi nga nekk bala ngay tëj sa liggéey. | [ ] |
 | `d.finr.retour` | Revenir à la course | Dellu ci tukki bi | [ ] |
 | `d.finw.titre` | Paiement Wave en attente | Fey Wave mungiy xaar | [ ] |
-| `d.finw.texte` | Le paiement Wave de la course C-DEMO-1022 ({m}) n'est pas encore reçu. | Fey Wave bu tukki C-DEMO-1022 ({m}) agsiagul. | [ ] |
+| `d.finw.texte` | Le paiement Wave de la course {id} ({m}) n'est pas encore reçu. | Fey Wave bu tukki {id} ({m}) agsiagul. | [ ] nouveau |
 | `d.finw.laisser` | Fermer quand même (course non payée) | Tëj ba pare (tukki bu ñu feyul) | [ ] |
 | `d.ferme.titre` | Service fermé à {h} | Liggéey bi tëju na ci {h} | [ ] |
 | `d.ferme.remise` | Remise de caisse {id} créée automatiquement. | Remise {id} defar nañu ko ci boppam. | [ ] |
