@@ -2,6 +2,10 @@
 
 Objectif : faire rouler le pilote complet à Ziguinchor avec 3 tricycles. Les critères de sortie (G2) sont ceux de la section 11 du dossier de conception.
 
+Arbitrages du 23 octobre 2026 intégrés : ADR 0008 à 0012.
+
+Les stories P1 ajoutées par l'ADR 0012 (L1-PRC-02, L1-PAY-03, L1-PAY-04, L1-DRV-03, L1-DRV-04, L1-FLT-02) ne changent pas les critères de sortie G2 du lot 1.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -27,7 +31,7 @@ Questions ouvertes
 ### L1-ACC-02 — Comptes chauffeurs et back-office
 
 - Module : account
-- Agents : backend, backoffice
+- Agents : backend, backoffice, mobile
 - Priorité : P0
 - Validation humaine : oui
 
@@ -36,7 +40,20 @@ En tant qu'administrateur, je veux créer les comptes des chauffeurs et des util
 Critères d'acceptation
 - Les rôles opérateur, gestionnaire, support et administrateur existent dans Keycloak et sont vérifiés par l'API.
 - Le back-office exige mot de passe et double facteur.
-- Un chauffeur se connecte sur la tablette avec son identifiant ; un chauffeur désactivé ne peut plus se connecter.
+- Étant donné un chauffeur créé par l'administrateur dans Keycloak, avec son matricule comme identifiant et un mot de passe, quand il saisit identifiant et mot de passe sur la tablette, alors il est connecté. Aucun code SMS n'est demandé au chauffeur ; les passagers gardent la connexion par code SMS (L1-ACC-01) (ADR 0009).
+- Étant donné un identifiant ou un mot de passe erroné, quand le chauffeur valide, alors un message en français et en wolof indique l'échec sans préciser lequel des deux est faux ; au-delà du nombre de tentatives paramétré, la connexion est bloquée pendant la durée paramétrée.
+- Étant donné un chauffeur désactivé par l'administrateur, quand il tente de se connecter, alors la connexion est refusée.
+- Étant donné une tablette partagée entre les chauffeurs d'un même tricycle, quand le chauffeur ferme son service (L1-DRV-01), alors il est déconnecté et la tablette revient à l'écran de connexion : la session ne reste pas ouverte pour le chauffeur suivant.
+- Étant donné une session laissée ouverte sur la tablette, quand le délai d'expiration paramétré est écoulé, alors la session expire et la tablette revient à l'écran de connexion.
+- Étant donné une tablette sans réseau, quand le chauffeur tente de se connecter, alors un message clair indique l'absence de réseau.
+- Le délai d'expiration de session, le nombre de tentatives et la durée de blocage sont des paramètres d'administration ; aucune valeur n'est fixée dans le code.
+- Les mots de passe ne figurent jamais dans les journaux.
+
+Questions ouvertes
+- Délai d'expiration d'une session laissée ouverte, nombre de tentatives, durée du blocage, règles de mot de passe : à fixer avec la conformité.
+- Expiration pendant un service ouvert : proposition, la session n'expire pas tant qu'un service est ouvert, pour ne pas couper les courses ni l'envoi des positions. À confirmer par le product owner.
+- Déconnexion en fin de service : automatique à la fermeture du service (proposition ci-dessus) ou geste explicite du chauffeur. À confirmer à la validation des maquettes (L0-05).
+- Remise du mot de passe initial au chauffeur et changement obligatoire à la première connexion : à fixer avec l'architecte (question 17 du contrat d'API).
 
 ## Flotte et services
 
@@ -53,6 +70,33 @@ Critères d'acceptation
 - Un véhicule a une immatriculation, un modèle, une capacité et un statut ; une tablette a un IMEI, un numéro de SIM et un véhicule associé.
 - Une tablette ne peut être associée qu'à un seul véhicule à la fois.
 
+### L1-FLT-02 — Entretien des véhicules
+
+- Module : fleet
+- Agents : backend, backoffice, mobile
+- Priorité : P1
+- Validation humaine : non
+
+En tant que gestionnaire, je veux suivre le kilométrage et planifier les entretiens des tricycles afin de ne pas faire rouler un véhicule qui doit être entretenu (ADR 0012).
+
+Critères d'acceptation
+- Étant donné un chauffeur qui ouvre ou ferme son service (L1-DRV-01), quand il saisit le kilométrage sur la tablette, alors le relevé est enregistré sur le service et sur le véhicule.
+- Étant donné un kilométrage saisi inférieur au dernier relevé du véhicule, quand le chauffeur valide, alors la saisie est refusée avec un message ; seul le gestionnaire peut corriger un relevé au back-office, et la correction est journalisée (qui, quand, ancienne et nouvelle valeur).
+- Étant donné un véhicule, quand le gestionnaire planifie un entretien, alors il en fixe la nature et l'échéance, par seuil de kilométrage ou par date.
+- Étant donné un entretien planifié, quand le kilométrage du véhicule atteint le seuil ou que la date est atteinte, alors une alerte « entretien dû » apparaît au back-office avec le véhicule, la nature de l'entretien et l'échéance.
+- Étant donné un véhicule à entretenir, quand le gestionnaire le passe au statut `MAINTENANCE`, alors il n'est plus proposé au dispatch (L1-DSP-01) ni à l'attribution manuelle (L1-DSP-02).
+- Étant donné un véhicule avec une course en cours, quand le gestionnaire tente de le passer en `MAINTENANCE`, alors le changement est refusé jusqu'à la fin de la course.
+- Étant donné un entretien réalisé, quand le gestionnaire l'enregistre (date, kilométrage, nature, commentaire) et remet le véhicule au statut `ACTIVE`, alors l'entretien rejoint l'historique du véhicule, consultable au back-office.
+- Chaque changement de statut de véhicule est journalisé (qui, quand, ancien et nouveau statut).
+- Étant donné une tablette sans réseau, quand le chauffeur saisit le kilométrage, alors le relevé est mis en file avec l'ouverture ou la fermeture du service et renvoyé au retour du réseau, sans doublon.
+
+Questions ouvertes
+- Statuts de véhicule : `ACTIVE`, `MAINTENANCE`, `RETIRED` retenus de fait, sauf avis contraire du product owner.
+- Liste des entretiens types, seuils de kilométrage et intervalles de date : à fournir par le client.
+- Alerte anticipée avant l'échéance (en kilomètres ou en jours) : souhaitée ou non, et valeur à paramétrer.
+- Prise de service sur un véhicule au statut `MAINTENANCE` : refusée ou seulement signalée.
+- Coût de l'entretien à enregistrer : oui ou non.
+
 ### L1-DRV-01 — Prise et fin de service
 
 - Module : driver
@@ -64,8 +108,14 @@ En tant que chauffeur, je veux ouvrir et fermer mon service sur la tablette afin
 
 Critères d'acceptation
 - Étant donné un chauffeur connecté, quand il ouvre son service, alors l'heure, le véhicule et le kilométrage sont enregistrés et il passe « Disponible ».
-- Étant donné un service ouvert, quand il le ferme, alors le récapitulatif des courses et des espèces encaissées s'affiche.
+- Étant donné un service ouvert, quand il le ferme, alors l'heure et le kilométrage de fin sont enregistrés et le récapitulatif des courses et des espèces encaissées s'affiche.
+- Étant donné un service ouvert, quand le chauffeur le ferme, alors le système crée automatiquement la remise de caisse du service avec son montant attendu (L1-DRV-02, ADR 0011) ; le chauffeur ne saisit aucun montant de remise.
+- Étant donné un service fermé, quand la fermeture est confirmée, alors le chauffeur est déconnecté de la tablette (L1-ACC-02, ADR 0009).
 - Un service ne peut pas être fermé pendant une course en cours.
+- Étant donné des actions en file sur la tablette (encaissements, fin de course) pendant une coupure réseau, quand le chauffeur ferme son service, alors la fermeture est mise en file derrière elles et rejouée dans l'ordre au retour du réseau, de sorte que la remise de caisse inclut ces encaissements.
+
+Questions ouvertes
+- Fermeture du service pendant qu'un paiement Wave est en attente (L1-PAY-02) : refusée jusqu'au paiement ou à l'encaissement en espèces, ou autorisée avec la course laissée dans « Courses non payées ». À trancher par le product owner.
 
 ## Suivi des positions
 
@@ -76,13 +126,23 @@ Critères d'acceptation
 - Priorité : P0
 - Validation humaine : oui
 
-En tant que gestionnaire, je veux recevoir la position de chaque tricycle pendant le service afin de voir la flotte en direct.
+En tant que gestionnaire, je veux recevoir la position de chaque tricycle pendant le service, et une position espacée hors service pendant les heures d'ouverture, afin de voir la flotte en direct et de repérer un usage hors service (ADR 0010).
 
 Critères d'acceptation
-- Pendant un service, la tablette envoie sa position plus souvent en course qu'au repos ; hors service, elle n'envoie rien.
+- Étant donné un service ouvert, quand la tablette a une position, alors elle l'envoie à la cadence en service, plus souvent en course qu'au repos.
+- Étant donné un tricycle hors service pendant les heures d'ouverture de FIDJU, quand la tablette a une position, alors elle l'envoie à la cadence hors service paramétrée, plus espacée qu'en service.
+- Étant donné un tricycle en dehors des heures d'ouverture, alors la tablette n'envoie aucune position.
+- Les heures d'ouverture, les cadences en service (au repos, en course) et la cadence hors service sont des paramètres d'administration ; une modification s'applique aux tablettes sans réinstallation.
+- Chaque position est stockée dans l'hypertable TimescaleDB avec sa source et l'indication « en service » ou « hors service », pour permettre une durée de conservation distincte (L0-H8).
 - Pendant une coupure réseau, les positions sont gardées et renvoyées au retour, sans doublon.
-- Les positions sont stockées avec leur source dans l'hypertable TimescaleDB.
-- La position affichée au back-office a moins de 10 s de retard quand le réseau est disponible.
+- La position affichée au back-office a moins de 10 s de retard quand le réseau est disponible et que le tricycle est en service.
+- La collecte hors service n'est activée en production qu'après l'information écrite des chauffeurs (note d'information du dossier CDP, L0-07).
+
+Questions ouvertes
+- Heures d'ouverture de FIDJU, cadences en service et cadence hors service : valeurs à fixer par le product owner.
+- Durée de conservation des positions en service et hors service : à fixer avec la conformité (L0-H8).
+- Service ouvert en dehors des heures d'ouverture : la tablette envoie-t-elle les positions de service ? Proposition : oui, le service ouvert prime. À confirmer.
+- Authentification de la tablette pour l'envoi hors service, quand aucun chauffeur n'est connecté : à fixer par l'architecte.
 
 ### L1-TRK-02 — Alerte tablette silencieuse
 
@@ -102,13 +162,21 @@ Critères d'acceptation
 - Module : tracking
 - Agents : backend, backoffice
 - Priorité : P1
-- Validation humaine : non
+- Validation humaine : oui
 
-En tant que gestionnaire, je veux être alerté quand un tricycle sort de la zone de service afin de vérifier la situation.
+En tant que gestionnaire, je veux être alerté quand un tricycle sort de la zone de service ou se déplace hors service afin de vérifier la situation et d'appeler le chauffeur (ADR 0010).
 
 Critères d'acceptation
 - La zone de service est un polygone éditable au back-office.
 - Une sortie de zone pendant un service crée une alerte.
+- Étant donné un tricycle hors service pendant les heures d'ouverture, quand ses positions hors service (L1-TRK-01) montrent un déplacement supérieur au seuil paramétré, alors une alerte « circulation hors service » apparaît au gestionnaire avec le véhicule, la dernière position et le dernier service connu.
+- Le seuil de déplacement est un paramètre d'administration ; aucune valeur n'est fixée dans le code.
+- En dehors des heures d'ouverture, aucune position n'est reçue et aucune alerte de circulation hors service n'est créée.
+- Étant donné des positions hors service renvoyées en lot après une coupure réseau, quand elles sont traitées, alors l'alerte est créée avec l'heure réelle du déplacement, sans doublon.
+
+Questions ouvertes
+- Nature et valeur du seuil de déplacement (distance seule, ou distance sur une durée) : à fixer par le product owner.
+- Déplacements successifs d'un même véhicule : une alerte par déplacement, ou une seule alerte ouverte complétée jusqu'à son traitement.
 
 ## Commande et tarification
 
@@ -126,6 +194,35 @@ Critères d'acceptation
 - L'administrateur peut modifier le tarif au back-office ; la modification est journalisée (qui, quand, ancien et nouveau montant) et ne s'applique qu'aux courses créées ensuite.
 - La course garde le prix annoncé au moment de sa création, même si le tarif change ensuite.
 
+### L1-PRC-02 — Codes promotionnels
+
+- Module : pricing
+- Agents : backend, backoffice, mobile
+- Priorité : P1
+- Validation humaine : oui
+
+En tant que passager, je veux saisir un code promotionnel à la commande afin de payer moins ma course (ADR 0012).
+
+Critères d'acceptation
+- Étant donné un administrateur, quand il crée un code promotionnel, alors il en fixe le code, le type de réduction (montant en FCFA entiers ou pourcentage), la valeur, la période de validité, le nombre d'usages total et le nombre d'usages par passager ; la création et chaque modification sont journalisées (qui, quand, avant, après).
+- Étant donné un code valide, quand le passager le saisit sur l'écran prix et paiement, alors la réduction et le montant dû s'affichent avant qu'il commande.
+- Le prix annoncé reste le tarif en vigueur ; la réduction est portée à part sur la course (`discountXof`) ; le montant dû est le prix annoncé moins la réduction, en FCFA entiers, et n'est jamais négatif.
+- La réduction est figée sur la course à sa création, même si le code est modifié ou expire ensuite.
+- Étant donné un code inconnu, expiré, hors période, épuisé ou déjà utilisé le nombre de fois permis par ce passager, quand le passager le saisit, alors un message en français et en wolof en donne la raison et la commande reste possible sans réduction.
+- Étant donné deux passagers qui utilisent en même temps le dernier usage disponible d'un code, alors un seul obtient la réduction.
+- Chaque usage est journalisé (code, passager, course, réduction accordée).
+- Le montant dû sert au paiement en espèces (L1-PAY-01), au paiement Wave (L1-PAY-02), au reçu (L1-PAY-04) et au montant attendu de la remise de caisse (L1-DRV-02).
+- Étant donné une app sans réseau, quand le passager saisit un code, alors l'app indique que le code ne peut pas être vérifié et n'affiche aucune réduction.
+
+Questions ouvertes
+- Codes à créer pour le lancement, valeurs de réduction, périodes et nombres d'usages : à fournir par le client.
+- Règle d'arrondi d'une réduction en pourcentage en FCFA entiers : à fixer par le product owner.
+- Réduction égale au prix (course gratuite) : autorisée ou non ; si oui, traitement du paiement et de la caisse à préciser.
+- Un seul code par course, ou cumul possible.
+- Usage décompté à la commande ou au paiement ; usage rendu ou non si la course est annulée.
+- Code saisissable par l'opérateur (L1-RID-02) et sur une course hélée (L1-RID-03) : oui ou non.
+- Format du code (longueur, majuscules et minuscules).
+
 ### L1-RID-01 — Commande depuis l'app passager
 
 - Module : ride
@@ -138,6 +235,7 @@ En tant que passager, je veux choisir ma destination, voir le prix et commander 
 Critères d'acceptation
 - Le départ est ma position, modifiable sur la carte ; la destination se choisit par recherche, carte ou repère.
 - Le parcours compte au plus 3 écrans (destination, prix et paiement, suivi).
+- Le mode de paiement choisi sur l'écran prix et paiement est une intention : rien n'est débité à la commande (ADR 0008).
 - La commande crée une course au statut `DEMANDEE`, puis `RECHERCHE`.
 
 ### L1-RID-02 — Commande saisie par l'opérateur
@@ -211,6 +309,8 @@ Critères d'acceptation
 - Le passager voit la position du chauffeur, le temps d'arrivée estimé et les étapes Acceptée, Sur place, En course.
 - L'annulation est possible jusqu'à la prise en charge, par le passager, le chauffeur ou l'opérateur.
 - Le passager peut partager son trajet par lien SMS.
+- Étant donné une course qui passe à `TERMINEE`, alors le passager et le chauffeur voient le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; la course passe à `PAYEE` à l'encaissement en espèces (L1-PAY-01) ou à la confirmation du paiement mobile (L1-PAY-02).
+- Une course terminée et non payée reste au statut `TERMINEE` (ADR 0008).
 
 ## Paiement
 
@@ -224,26 +324,88 @@ Critères d'acceptation
 En tant que chauffeur, je veux enregistrer l'encaissement en espèces afin que la course passe au statut payé.
 
 Critères d'acceptation
-- À la fin de la course, le chauffeur confirme le montant encaissé ; un écart avec le prix annoncé exige un motif.
-- Le montant s'ajoute aux espèces à remettre du service.
+- Étant donné une course au statut `TERMINEE`, quand le chauffeur encaisse en espèces, alors la tablette lui propose le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; il confirme le montant encaissé et un écart avec le montant dû exige un motif.
+- Étant donné un encaissement confirmé, alors la course passe au statut `PAYEE`, mode espèces, et compte dans le montant attendu de la remise de caisse du service (L1-DRV-02).
+- Étant donné une course dont le paiement Wave a échoué, a été abandonné ou n'a pas abouti dans le délai paramétré, quand le chauffeur appuie sur « Encaisser en espèces », alors l'encaissement suit les mêmes règles (L1-PAY-02, ADR 0008).
+- Étant donné une tablette sans réseau, quand le chauffeur confirme l'encaissement, alors il est mis en file et rejoué au retour du réseau, sans doublon grâce à son identifiant client unique.
 
-### L1-PAY-02 — Paiement Wave
+### L1-PAY-02 — Paiement Wave après la course
 
 - Module : payment
-- Agents : backend, mobile, conformite
+- Agents : backend, mobile, backoffice, conformite
 - Priorité : P0
 - Validation humaine : oui
 
-En tant que passager, je veux payer ma course avec Wave depuis l'application afin de ne pas manipuler d'espèces.
+En tant que passager, je veux payer ma course avec Wave depuis l'application une fois arrivé afin de ne pas manipuler d'espèces (ADR 0008).
 
 Critères d'acceptation
+- Étant donné un passager qui commande, quand il choisit Wave, alors c'est une intention de paiement : rien n'est débité à la commande.
+- Étant donné une course avec Wave choisi, quand elle passe au statut `TERMINEE`, alors l'app passager affiche le montant dû (prix annoncé moins la réduction éventuelle) et propose de valider le paiement Wave ; la tablette affiche « Paiement Wave en attente » avec le bouton « Encaisser en espèces ».
+- Étant donné un paiement validé par le passager, quand la notification serveur de Wave confirme le paiement du montant dû, alors la course passe au statut `PAYEE`, mode Wave ; l'app et la tablette l'affichent en direct.
+- La notification serveur de Wave est vérifiée (signature) et traitée une seule fois, même reçue plusieurs fois ; une notification dont le montant diffère du montant dû ne fait pas passer la course à `PAYEE` et est journalisée.
+- Étant donné un paiement refusé, abandonné par le passager ou sans confirmation dans le délai paramétré, alors l'app invite le passager à payer en espèces au chauffeur et la tablette propose l'encaissement en espèces (L1-PAY-01).
+- Étant donné une course terminée et non payée, alors elle reste au statut `TERMINEE` et apparaît au back-office dans la liste « Courses non payées » (date, véhicule, chauffeur, montant dû, mode choisi, état du dernier paiement) ; elle en sort quand elle passe à `PAYEE`.
+- Étant donné une course déjà payée en espèces, quand une notification Wave de paiement réussi arrive ensuite, alors le paiement Wave est enregistré et la course est signalée au back-office pour remboursement (L1-PAY-03) ; elle n'est jamais ignorée.
+- Étant donné une tablette sans réseau pendant l'attente, alors elle garde l'affichage « Paiement Wave en attente » et l'encaissement en espèces reste possible, mis en file (L1-PAY-01).
+- Le délai d'attente du paiement est un paramètre d'administration ; aucune valeur n'est fixée dans le code.
 - Le paiement se fait en environnement de test Wave jusqu'à validation humaine du passage en production.
-- La notification serveur de Wave est vérifiée et traitée une seule fois, même reçue plusieurs fois.
-- Un paiement refusé ou abandonné laisse au passager le choix de payer en espèces.
 - Aucune donnée de compte Wave n'est stockée ; seule la référence de transaction.
 
 Questions ouvertes
-- Paiement avant ou après la course : à trancher par le product owner.
+- Délai d'attente du paiement Wave avant repli en espèces : valeur à fixer par le product owner.
+- Courses hélées et courses saisies par l'opérateur : paiement Wave possible ou espèces seulement (le passager n'a pas de course liée dans l'app). Proposition : espèces seulement au lot 1. À confirmer.
+- Passager sans réseau à l'arrivée : peut-il payer plus tard depuis « Mes courses », ou le repli en espèces est-il systématique.
+- Annulation de la demande de paiement Wave quand le chauffeur encaisse en espèces : possible ou non selon l'API marchande Wave (L0-H3).
+
+### L1-PAY-03 — Remboursement d'une course
+
+- Module : payment
+- Agents : backend, backoffice, conformite
+- Priorité : P1
+- Validation humaine : oui
+
+En tant qu'agent du support ou administrateur, je veux rembourser une course payée afin de corriger une erreur d'encaissement ou de régler une réclamation (ADR 0012).
+
+Critères d'acceptation
+- Étant donné une course au statut `PAYEE`, quand un utilisateur du rôle support ou administrateur la rembourse, alors un motif est obligatoire et le montant remboursé ne dépasse pas le montant payé ; tout autre rôle reçoit un refus.
+- Étant donné une course payée par Wave, quand l'API marchande Wave permet le remboursement, alors le remboursement lui est demandé et il est marqué effectué à la confirmation de Wave, avec la référence de transaction.
+- Étant donné un remboursement Wave refusé ou sans réponse, alors il est marqué en échec avec la cause, et une nouvelle tentative ne rembourse jamais deux fois (identifiant unique de la demande).
+- Étant donné une course payée par Wave, quand l'API marchande ne permet pas le remboursement, alors le remboursement est fait hors plateforme et tracé à la main (qui, quand, moyen, référence ou commentaire).
+- Étant donné une course payée en espèces, alors le remboursement est manuel et tracé (qui, quand, montant, commentaire).
+- La course garde son statut `PAYEE` ; le remboursement apparaît dans son historique et sur son reçu (L1-PAY-04).
+- Chaque remboursement entre au journal d'audit (qui, quand, course, montant, motif, mode, résultat).
+- Les remboursements Wave se font en environnement de test jusqu'à validation humaine du passage en production.
+
+Questions ouvertes
+- Remboursement par l'API marchande Wave : possible ou non, à confirmer avec la documentation Wave (L0-H3).
+- Remboursement partiel autorisé ou remboursement total seulement.
+- Plafond ou double validation au-delà d'un montant : souhaité ou non.
+- Information du passager (SMS ou notification) au remboursement.
+- Remboursement en espèces : qui remet l'argent au passager, et effet sur la caisse du service (L1-DRV-02).
+- Délai maximal après la course pour rembourser.
+
+### L1-PAY-04 — Reçu de paiement
+
+- Module : payment
+- Agents : backend, mobile, backoffice
+- Priorité : P1
+- Validation humaine : oui
+
+En tant que passager, je veux retrouver le reçu de ma course afin de garder une preuve de paiement (ADR 0012).
+
+Critères d'acceptation
+- Étant donné une course passée au statut `PAYEE`, quand le passager ouvre « Mes courses », alors il retrouve son reçu : date et heure (fuseau `Africa/Dakar`), départ, arrivée, prix annoncé, réduction, montant payé, mode de paiement, référence de transaction pour un paiement mobile.
+- Étant donné un reçu affiché, quand le passager demande l'envoi par SMS, alors le reçu part par SMS à son numéro, en français ou en wolof selon son profil.
+- Étant donné une course saisie par l'opérateur (L1-RID-02), quand elle passe à `PAYEE`, alors le reçu part par SMS au numéro saisi par l'opérateur.
+- Étant donné une course remboursée (L1-PAY-03), alors le reçu indique le remboursement (date, montant).
+- Le reçu ne contient aucune donnée de compte Wave ; seule la référence de transaction.
+- Étant donné une app sans réseau, quand le passager demande le reçu par SMS, alors la demande est mise en file et envoyée au retour du réseau, sans doublon ; un reçu déjà chargé reste consultable.
+- En développement et en recette, les SMS passent par un faux fournisseur.
+
+Questions ouvertes
+- Mentions obligatoires du reçu (raison sociale, NINEA de l'exploitant) et numérotation des reçus : à fixer avec le client.
+- Course hélée sans compte passager : reçu par SMS sur un numéro saisi par le chauffeur, ou pas de reçu.
+- Limite de renvois du reçu par SMS pour une même course.
 
 ## Chauffeurs et caisse
 
@@ -254,12 +416,66 @@ Questions ouvertes
 - Priorité : P0
 - Validation humaine : oui
 
-En tant que gestionnaire, je veux valider la remise des espèces en fin de service afin de contrôler les recettes.
+En tant que gestionnaire, je veux valider la remise des espèces en fin de service afin de contrôler les recettes (ADR 0011).
 
 Critères d'acceptation
-- Le montant attendu est calculé à partir des courses payées en espèces du service.
-- Le gestionnaire saisit le montant remis ; l'écart est calculé et un écart non nul exige un commentaire.
-- La validation est journalisée (qui, quand, montants).
+- Étant donné un service qui se ferme (L1-DRV-01), alors le système crée automatiquement sa remise de caisse, à valider ; ni le chauffeur ni le gestionnaire ne créent une remise à la main.
+- Le montant attendu est la somme des courses du service payées en espèces, chacune à son prix annoncé moins la réduction éventuelle (L1-PRC-02). Les courses terminées et non payées n'y entrent pas ; elles restent dans « Courses non payées » (L1-PAY-02).
+- Étant donné une remise à valider, quand le gestionnaire l'ouvre, alors il voit le service, le chauffeur, le véhicule, les courses payées en espèces, le montant attendu et les écarts déclarés à l'encaissement avec leur motif (L1-PAY-01).
+- Étant donné une remise à valider, quand le gestionnaire saisit le montant remis en FCFA entiers, alors l'écart (montant remis moins montant attendu) est calculé ; un écart non nul exige un commentaire avant validation.
+- La validation est journalisée (qui, quand, montant attendu, montant remis, écart, commentaire).
+- Le back-office liste les remises à valider.
+
+Questions ouvertes
+- Correction d'une remise après validation : interdite, ou possible par l'administrateur avec journalisation.
+- Remboursement en espèces (L1-PAY-03) d'une course déjà comptée dans une remise validée : effet sur la caisse à préciser.
+
+### L1-DRV-03 — Dossier chauffeur
+
+- Module : driver
+- Agents : backend, backoffice, conformite
+- Priorité : P1
+- Validation humaine : oui
+
+En tant que gestionnaire, je veux enregistrer les pièces de chaque chauffeur afin de vérifier qu'il est en règle pour conduire (ADR 0012).
+
+Critères d'acceptation
+- Étant donné un chauffeur, quand le gestionnaire complète son dossier, alors il enregistre la pièce d'identité, le permis avec sa date d'expiration et une photo.
+- Étant donné un permis dont l'expiration approche, quand le délai d'anticipation paramétré est atteint, alors une alerte apparaît au back-office avec le chauffeur et la date d'expiration.
+- L'accès au dossier est limité aux rôles autorisés ; tout autre rôle reçoit un refus.
+- Chaque consultation, ajout, remplacement ou suppression d'une pièce est journalisé (qui, quand, quelle pièce).
+- Les fichiers sont stockés chiffrés et ne sont jamais accessibles par un lien public.
+- Étant donné un envoi de fichier interrompu par le réseau, alors aucune pièce partielle n'est enregistrée et le gestionnaire est invité à recommencer.
+
+Questions ouvertes
+- Rôles autorisés à consulter le dossier : proposition, gestionnaire et administrateur. À confirmer avec la conformité.
+- Délai d'anticipation de l'alerte d'expiration du permis : valeur à fixer.
+- Permis expiré : prise de service bloquée ou seulement signalée.
+- Formats et taille maximale des fichiers.
+- Durée de conservation du dossier après le départ d'un chauffeur : à fixer avec la conformité (registre des traitements, L0-07).
+- Photo du chauffeur montrée au passager pendant la course : oui ou non.
+
+### L1-DRV-04 — Planning des services
+
+- Module : driver
+- Agents : backend, backoffice, mobile
+- Priorité : P1
+- Validation humaine : non
+
+En tant que gestionnaire, je veux planifier les services des chauffeurs afin d'organiser la présence des tricycles (ADR 0012).
+
+Critères d'acceptation
+- Étant donné un gestionnaire, quand il crée un créneau, alors il choisit le chauffeur, le véhicule, le début et la fin ; il peut modifier ou supprimer un créneau à venir.
+- Étant donné un créneau qui chevauche un autre créneau du même chauffeur ou du même véhicule, quand le gestionnaire l'enregistre, alors l'enregistrement est refusé avec un message.
+- Étant donné un chauffeur connecté sur la tablette, alors il voit son planning ; sans réseau, la tablette affiche la dernière version reçue avec sa date de mise à jour.
+- Étant donné un chauffeur qui ouvre un service sans créneau correspondant (autre véhicule, autre horaire au-delà de la tolérance paramétrée, ou aucun créneau), quand il valide, alors le service s'ouvre et le gestionnaire est averti au back-office de la prise de service hors planning.
+- Chaque création, modification ou suppression de créneau est journalisée (qui, quand, avant, après).
+
+Questions ouvertes
+- Tolérance entre l'heure prévue et l'heure réelle de prise de service : valeur à fixer.
+- Horizon du planning visible sur la tablette.
+- Information du chauffeur quand son planning change.
+- Créneau planifié en dehors des heures d'ouverture (ADR 0010) ou sur un véhicule au statut `MAINTENANCE` (L1-FLT-02) : refusé ou signalé.
 
 ## Sécurité
 
