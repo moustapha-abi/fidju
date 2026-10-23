@@ -58,7 +58,7 @@ La plateforme se découpe en douze modules ; les neuf premiers forment le MVP du
 | Module | Fonctions principales | Lot |
 | --- | --- | --- |
 | Comptes et identité | Inscription par numéro de téléphone et code SMS, profils, rôles, dossier chauffeur (pièce d'identité, permis, photo) | 1 |
-| Commande et tarification | Estimation du prix avant commande, course hélée démarrée par le chauffeur, forfait par zone ou calcul à la distance selon l'arbitrage retenu, codes promotionnels | 1 |
+| Commande et tarification | Prix affiché avant commande, course hélée démarrée par le chauffeur, tarif unique par course quels que soient le nombre de passagers et la distance (500 FCFA, modifiable par l'administrateur, voir ADR 0007), codes promotionnels | 1 |
 | Dispatch et attribution | Recherche des chauffeurs en service les plus proches, proposition, délai de réponse, bascule en dispatch manuel | 1 |
 | Suivi de course | Position du chauffeur en direct, temps d'arrivée estimé, partage du trajet par lien SMS | 1 |
 | Paiement | Espèces, Wave, Orange Money, reçu, remboursement | 1 |
@@ -124,8 +124,8 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Véhicule | Tricycle de la flotte | immatriculation, modèle, capacité en places, kilométrage, statut |
 | Tablette | Terminal fixé au tricycle | IMEI, modèle, numéro de SIM, véhicule associé, version de l'application |
 | Service | Période de travail d'un chauffeur sur un véhicule | chauffeur, véhicule, début, fin, kilométrage au début et à la fin |
-| Zone | Périmètre géographique | polygone, type (service, tarif, interdite) |
-| Tarif | Règle de prix | zone ou couple de zones, forfait, prix au km, majorations |
+| Zone | Périmètre géographique | polygone, type (service, interdite) |
+| Tarif | Prix unique d'une course, avec historique | montant en XOF, date d'effet, date de fin, auteur de la modification |
 | Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, prix final, statut, horodatages de chaque étape |
 | Événement de course | Journal des changements de statut | course, statut, acteur, horodatage, position |
 | Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut |
@@ -322,10 +322,10 @@ Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus
 | Suivi des véhicules | Tablette Android fixée au tricycle, avec sa carte SIM ; pas de boîtier GPS dédié |
 | Plateformes | App passager sur Android et iOS dès le pilote ; app chauffeur sur tablette Android |
 | Hébergement | Serveur cloud OVHcloud en Europe |
+| Tarification | Tarif unique de 500 FCFA par course |
 
 **Points à arbitrer avant le lancement du lot 1**
 
-- [ ] Tarification : forfait par zone ou prix au kilomètre
 - [ ] Comptes développeur Apple et Google Play au nom de FIDJU
 - [ ] Modèle de tablette et fixation
 - [ ] Opérateur des cartes SIM selon la couverture à Ziguinchor
