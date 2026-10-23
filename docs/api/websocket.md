@@ -66,9 +66,10 @@ Le serveur ne garantit pas l'ordre entre deux destinations différentes, ni entr
 **Règle de fusion, unique pour toutes les destinations et pour la resynchronisation (section 5)** : pour chaque course, le client conserve le dernier objet `Ride` appliqué et sa `revision`, notée R, quelle que soit sa provenance (réponse REST ou message).
 
 1. Un message dont `messageId` a déjà été traité est écarté.
-2. Un état de course reçu (message ci-dessus, ou `Ride` d'une réponse REST) dont `revision` est strictement supérieure à R remplace l'objet conservé, et R prend cette valeur. Pour `PAYMENT_STATUS_CHANGED`, l'objet `payment` est appliqué en même temps.
+2. Un état de course reçu (message ci-dessus, ou `Ride` d'une réponse REST) dont `revision` est strictement supérieure à R remplace l'objet conservé, et R prend cette valeur.
 3. Un état dont `revision` est inférieure ou égale à R est ignoré : il est plus ancien, ou identique à l'état déjà appliqué.
-4. Une position est appliquée si son `recordedAt` est plus récent que celui de la dernière position appliquée pour le même véhicule ou la même course.
+4. **Paiements : fusion séparée.** L'objet `data.payment` d'un `PAYMENT_STATUS_CHANGED` est fusionné indépendamment de la `revision` de la course, par paiement (`payment.id`) : il est appliqué si le client ne connaît pas encore ce paiement, ou si le paiement connu est `PENDING`. Un paiement dans un statut final (`SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`) n'est jamais remplacé : un paiement ne passe qu'une fois de `PENDING` à un statut final, et une nouvelle tentative crée un nouveau paiement. Ainsi, un message écarté par la règle 3 pour sa course met quand même à jour son paiement.
+5. Une position est appliquée si son `recordedAt` est plus récent que celui de la dernière position appliquée pour le même véhicule ou la même course.
 
 Comme chaque message de course porte l'objet `Ride` complet, une révision manquée (message perdu, vue filtrée) n'empêche pas de converger : l'état suivant reçu la remplace entièrement.
 
@@ -417,11 +418,11 @@ Une seule destination a une autorisation qui dépend du statut de la course : `/
 
    | Client | Appels REST après reconnexion |
    | --- | --- |
-   | App passager | `GET /api/v1/rides/{rideId}` pour la course suivie |
-   | App chauffeur | `GET /api/v1/driver/shifts/current`, `GET /api/v1/dispatch/offers/current`, `GET /api/v1/rides/{rideId}` pour la course en cours |
+   | App passager | `GET /api/v1/rides/{rideId}` pour la course suivie ; `GET /api/v1/rides/{rideId}/payments` si `paymentStatus` n'est pas nul |
+   | App chauffeur | `GET /api/v1/driver/shifts/current`, `GET /api/v1/dispatch/offers/current`, `GET /api/v1/rides/{rideId}` pour la course en cours ; `GET /api/v1/rides/{rideId}/payments` si `paymentStatus` n'est pas nul |
    | Back-office | `GET /api/v1/tracking/vehicles/positions/latest`, `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`, `GET /api/v1/dispatch/unassigned-rides`, liste des courses affichée |
 
-6. **Fusion** : les réponses REST et les messages reçus pendant et après la resynchronisation sont fusionnés par la règle unique de la section 2 (`revision` pour les courses, `recordedAt` pour les positions, `messageId` pour les doublons). Une réponse REST qui porte une `revision` inférieure ou égale à celle d'un message déjà appliqué est ignorée, et inversement.
+6. **Fusion** : les réponses REST et les messages reçus pendant et après la resynchronisation sont fusionnés par la règle unique de la section 2 (`revision` pour les courses, fusion par paiement pour les paiements, `recordedAt` pour les positions, `messageId` pour les doublons). Une réponse REST qui porte une `revision` inférieure ou égale à celle d'un message déjà appliqué est ignorée, et inversement.
 7. **Réabonnement, seconde étape (passager)** : une fois la fusion faite, le passager s'abonne à `/topic/rides/{rideId}/driver-position` seulement si l'état appliqué de la course est `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`. Sinon il ne s'y abonne pas et affiche l'état reçu (course terminée, payée ou annulée). Si un `RIDE_STATUS_CHANGED` fait ensuite entrer la course dans ces statuts, il s'abonne à ce moment.
 8. **Course terminée entre la relecture et l'abonnement** : si la course quitte ces statuts juste avant l'abonnement de l'étape 7, le serveur refuse l'abonnement et ferme la session (`ERROR` `message:FORBIDDEN`). Le client ne traite pas ce refus comme une perte d'autorisation de l'utilisateur : il reprend la reconnexion à l'étape 1, avec le délai croissant de l'étape 2 ; la relecture de l'étape 5 montre alors la course hors de ces statuts et l'étape 7 ne s'abonne pas. Après un nombre plafonné de refus consécutifs sur la même destination (valeur de configuration des applications), le client cesse de s'y abonner et suit la course par interrogation REST, comme lorsque le WebSocket est indisponible.
 9. **Actions en attente** : la reconnexion du WebSocket ne rejoue rien. Les actions mises en file sur l'appareil sont renvoyées par REST avec leur `Idempotency-Key` d'origine, indépendamment du WebSocket.
