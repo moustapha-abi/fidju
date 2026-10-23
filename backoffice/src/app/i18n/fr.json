@@ -1,0 +1,23 @@
+{
+  "app": {
+    "name": "FIDJU",
+    "area": "Back-office",
+    "context": "Pilote Ziguinchor",
+    "pageTitle": "{{page}} · {{app}}",
+    "skipToContent": "Aller au contenu principal"
+  },
+  "nav": {
+    "label": "Menu principal",
+    "fleet": "Flotte en direct",
+    "rides": "Courses",
+    "driversShifts": "Chauffeurs et services",
+    "cash": "Caisse",
+    "vehiclesTablets": "Véhicules et tablettes",
+    "pricingZones": "Tarifs et zones",
+    "support": "Support"
+  },
+  "comingSoon": {
+    "badge": "À venir",
+    "message": "Cet écran est en préparation. Il sera disponible dans une prochaine version du back-office."
+  }
+}

@@ -1,0 +1,35 @@
+<a class="skip-link" href="#contenu" (click)="skipToContent($event)">
+  {{ 'app.skipToContent' | translate }}
+</a>
+
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-name">{{ 'app.name' | translate }}</span>
+      <span class="brand-area">{{ 'app.area' | translate }}</span>
+    </div>
+
+    <nav class="nav" [attr.aria-label]="'nav.label' | translate">
+      <ul class="nav-list">
+        @for (item of navigation; track item.path) {
+          <li>
+            <a
+              class="nav-link"
+              [routerLink]="['/', item.path]"
+              routerLinkActive="is-active"
+              ariaCurrentWhenActive="page"
+            >
+              {{ item.labelKey | translate }}
+            </a>
+          </li>
+        }
+      </ul>
+    </nav>
+
+    <p class="context">{{ 'app.context' | translate }}</p>
+  </aside>
+
+  <main #main id="contenu" class="content" tabindex="-1">
+    <router-outlet />
+  </main>
+</div>
