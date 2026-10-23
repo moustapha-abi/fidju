@@ -54,6 +54,21 @@ Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande ex
 4. **Tests obligatoires** : pas de pull request sans test pour le code métier. La CI doit être verte.
 5. **Commits** au format Conventional Commits, message en français : `feat(dispatch): proposition au chauffeur le plus proche`.
 6. **Pas de travail spéculatif** : ne rien construire qui ne soit pas dans une story du lot en cours.
+7. **Revue Codex avant la relecture humaine** : voir la section suivante.
+
+## Boucle de revue avec Codex
+
+Codex relit les pull requests du dépôt (bot `chatgpt-codex-connector`, consignes dans `AGENTS.md`). L'agent qui porte la pull request mène la boucle :
+
+1. **Demander la revue** : après l'ouverture de la pull request et après chaque poussée de corrections, commenter `@codex review` sur la pull request. Un seul commentaire par commit de tête.
+2. **Traiter les remarques**, selon leur badge :
+   - P0 et P1 : corriger, obligatoirement ;
+   - P2 et P3 : corriger, ou répondre dans le fil en expliquant pourquoi la remarque est écartée.
+3. **Répondre dans chaque fil** : commit correctif ou motif du refus, puis résoudre le fil traité.
+4. **Relancer** `@codex review` après les corrections. Trois tours au plus : au-delà, ou en cas de désaccord persistant, l'écrire dans la pull request et laisser trancher le product owner.
+5. **Fin de boucle** : la pull request est prête pour la relecture humaine quand aucune remarque P0 ou P1 n'est ouverte et que chaque fil a une réponse. Si Codex ne répond pas, l'indiquer dans la pull request et ne pas attendre.
+
+Les agents ne demandent pas à Codex de modifier la pull request (`@codex address that feedback` ou équivalent) : la correction reste à l'agent responsable du dossier. Une revue Codex ne remplace ni la relecture humaine, ni la revue de l'agent `conformite`.
 
 ## Points de contrôle humains : ce qu'aucun agent ne fait
 
