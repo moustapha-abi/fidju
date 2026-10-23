@@ -67,6 +67,25 @@ QUARTIERS_REFERENCE = (
     "Boudody", "Grand-Dakar", "Alwar", "Kandialang", "Djiringho", "Château d'eau",
     "Soucoupapaye", "Diabir", "Coboda", "Cobitène", "Kadior",
 )
+# Graphies concurrentes connues : l'orthographe des noms locaux varie d'une
+# source à l'autre.
+VARIANTES_QUARTIERS = {
+    "Kenya": ("Kénia", "Kenia"),
+    "Diéfaye": ("Djefaye", "Djéfaye", "Diefaye", "Djiéfaye"),
+    "Colobane": ("Kolobane",),
+    "Cobitène": ("Kobitène",),
+    "Djiringho": ("Djiringo", "Diringho"),
+    "Soucoupapaye": ("Soukoupapaye",),
+    "Lyndiane": ("Lydiane", "Lindiane"),
+    "Djibock": ("Djibok",),
+    "Diabir": ("Djabir",),
+    "Grand-Dakar": ("Grand Dakar",),
+}
+# Bâtiments d'habitation : jamais retenus comme repères (données personnelles).
+BATIMENTS_HABITATION = {
+    "house", "residential", "apartments", "detached", "semidetached_house",
+    "terrace", "hut", "bungalow", "farm", "dormitory",
+}
 
 CATEGORIES = (
     "aeroport", "transport", "marche", "sante", "pharmacie", "enseignement",
@@ -192,6 +211,20 @@ def requete_lieux(zone: dict) -> str:
 out tags geom;"""
 
 
+def requete_hors_limite(zone: dict) -> str | None:
+    """Lieux habités situés dans l'emprise attendue mais hors de la limite OSM."""
+    if zone["methode"] != "limite_administrative":
+        return None
+    preambule, f = filtre_zone(zone)
+    e = EMPRISE_ATTENDUE
+    types = "|".join(TYPES_LIEUX_HABITES)
+    return f"""[out:json][timeout:90];
+{preambule}nwr["place"~"^({types})$"]({e['sud']},{e['ouest']},{e['nord']},{e['est']})->.r;
+nwr["place"~"^({types})$"]{f}->.z;
+(.r; - .z;);
+out tags center;"""
+
+
 def requete_reperes(zone: dict) -> str:
     preambule, f = filtre_zone(zone)
     return f"""[out:json][timeout:180];
@@ -310,6 +343,12 @@ def surface_rectangle(element: dict) -> float:
 # --------------------------------------------------------------------------
 # Choix de l'emprise
 # --------------------------------------------------------------------------
+
+def nettoyer(texte: str) -> str:
+    """Retire les caractères invisibles (trait d'union conditionnel, etc.) d'un nom."""
+    texte = re.sub("[­​‌‍⁠﻿]", "", texte or "")
+    return re.sub(r"\s+", " ", texte).strip()
+
 
 def normaliser(texte: str) -> str:
     sans_accents = unicodedata.normalize("NFKD", texte or "")
@@ -444,6 +483,10 @@ def categorie(tags: dict) -> tuple[str, str] | None:
     if tags.get("highway") and tags.get("bridge") and normaliser(tags.get("name", "")).startswith("pont"):
         return "pont", "bridge=" + tags["bridge"]
     if tags.get("name"):
+        if tags.get("building") in BATIMENTS_HABITATION and not any(
+            k in tags for k in ("amenity", "shop", "tourism", "leisure", "office", "historic", "man_made", "craft")
+        ):
+            return None
         for cle in ("amenity", "shop", "tourism", "leisure", "office", "historic", "man_made",
                     "landuse", "building", "craft", "club"):
             if cle in tags:
@@ -520,7 +563,7 @@ def extraire_quartiers(elements_lieux: list[dict], zone: dict) -> tuple[list[dic
             source, type_lieu = "place", tags.get("place", "")
         lieux.append({
             "id_osm": id_osm(el),
-            "nom": tags.get("name", ""),
+            "nom": nettoyer(tags.get("name", "")),
             "type": type_lieu,
             "source": source,
             "geometrie": "surface" if est_surface(el) else ("point" if el["type"] == "node" else "ligne"),
@@ -545,7 +588,7 @@ def analyser_voies(elements_voies: list[dict]) -> tuple[dict, list[dict], list[d
         type_voie = tags.get("highway", "")
         if not type_voie:
             continue
-        nom = tags.get("name", "").strip()
+        nom = nettoyer(tags.get("name", ""))
         lg = longueur_m(el.get("geometry") or [])
         stat = par_type.setdefault(type_voie, {
             "troncons_avec_nom": 0, "troncons_sans_nom": 0, "km_avec_nom": 0.0, "km_sans_nom": 0.0,
@@ -600,7 +643,7 @@ def construire_reperes(elements: list[dict], localisateur: Localisateur) -> tupl
         if cat is None:
             continue
         nom_cat, cle = cat
-        nom = tags.get("name", "").strip()
+        nom = nettoyer(tags.get("name", ""))
         comptes_cat[nom_cat]["total"] += 1
         cc = comptes_cles.setdefault(cle, {"categorie": nom_cat, "total": 0, "avec_nom": 0})
         cc["total"] += 1
@@ -629,27 +672,58 @@ def construire_reperes(elements: list[dict], localisateur: Localisateur) -> tupl
     return reperes, comptes_cat, comptes_cles
 
 
-def comparer_reference(quartiers: list[dict], rues: list[dict], reperes: list[dict]) -> list[dict]:
-    resultat = []
-    noms_lieux = []
-    for q in quartiers:
-        variantes = [q["nom"]] + [q["etiquettes"].get(k, "") for k in ("alt_name", "old_name", "name:fr", "name:wo", "official_name")]
-        noms_lieux.append((q, {normaliser(v) for v in variantes if v}))
+def _correspond(cles: set[str], variantes: set[str]) -> bool:
+    return any(
+        cle == v or (len(cle) >= 5 and cle in v) or (len(v) >= 5 and v in cle)
+        for cle in cles for v in variantes
+    )
+
+
+def _variantes_lieu(q: dict) -> set[str]:
+    noms = [q["nom"]] + [q["etiquettes"].get(k, "") for k in
+                         ("alt_name", "old_name", "name:fr", "name:wo", "official_name")]
+    return {normaliser(v) for v in noms if v}
+
+
+def comparer_reference(quartiers: list[dict], rues: list[dict], reperes: list[dict],
+                       hors_limite: list[dict] | None = None) -> dict:
+    """Compare les lieux OSM à la liste de référence des quartiers (à confirmer localement)."""
+    hors_limite = hors_limite or []
+    lieux = [(q, _variantes_lieu(q)) for q in quartiers]
+    lieux_hors = [(q, _variantes_lieu(q)) for q in hors_limite]
     autres_noms = [normaliser(r["nom"]) for r in rues] + [normaliser(r["nom"]) for r in reperes]
+    resultats = []
+    rattaches = set()
     for ref in QUARTIERS_REFERENCE:
-        cle = normaliser(ref)
-        trouves = sorted(
-            {f"{q['nom']} ({q['type']}, {q['id_osm']})" for q, variantes in noms_lieux
-             if any(cle == v or (len(cle) >= 5 and cle in v) or (len(v) >= 5 and v in cle) for v in variantes)}
-        )
-        mentions = sum(1 for n in autres_noms if len(cle) >= 4 and cle in n)
-        resultat.append({
+        cles = {normaliser(ref)} | {normaliser(v) for v in VARIANTES_QUARTIERS.get(ref, ())}
+        dedans = [q for q, v in lieux if _correspond(cles, v)]
+        dehors = [q for q, v in lieux_hors if _correspond(cles, v)]
+        rattaches.update(q["id_osm"] for q in dedans)
+        mentions = sum(1 for n in autres_noms if any(len(c) >= 4 and c in n for c in cles))
+        if dedans:
+            statut = "trouve"
+        elif dehors:
+            statut = "trouve_hors_limite"
+        elif mentions:
+            statut = "mentionne"
+        else:
+            statut = "absent"
+        resultats.append({
             "quartier_reference": ref,
-            "statut": "trouve" if trouves else ("mentionne" if mentions else "absent"),
-            "objets_osm": trouves,
+            "statut": statut,
+            "objets_osm": sorted(f"{q['nom']} ({q['type']}, {q['id_osm']})" for q in dedans + dehors),
             "mentions_dans_autres_noms": mentions,
         })
-    return resultat
+    hors_reference = sorted(
+        (f"{q['nom']} ({q['type']}, {q['id_osm']})" for q in quartiers
+         if q["id_osm"] not in rattaches and q["source"] == "place"),
+        key=normaliser,
+    )
+    return {
+        "avertissement": "Liste de référence à confirmer localement.",
+        "resultats": resultats,
+        "lieux_osm_hors_reference": hors_reference,
+    }
 
 
 def date_donnees(*reponses: dict) -> str:
@@ -658,10 +732,12 @@ def date_donnees(*reponses: dict) -> str:
     return min(horodatages)[:10] if horodatages else ""
 
 
-def analyser(rep_limites: dict, rep_lieux: dict, rep_reperes: dict, rep_voies: dict, zone: dict) -> dict:
-    """Assemble le jeu de données final à partir des quatre réponses Overpass."""
+def analyser(rep_limites: dict, rep_lieux: dict, rep_reperes: dict, rep_voies: dict, zone: dict,
+             rep_hors_limite: dict | None = None) -> dict:
+    """Assemble le jeu de données final à partir des réponses Overpass."""
     elements_lieux = rep_lieux.get("elements", [])
     quartiers, places = extraire_quartiers(elements_lieux, zone)
+    hors_limite, _ = extraire_quartiers((rep_hors_limite or {}).get("elements", []), zone)
     localisateur = Localisateur(quartiers, elements_lieux)
     par_type, rues, reperes_voies, batiments = analyser_voies(rep_voies.get("elements", []))
     reperes, comptes_cat, comptes_cles = construire_reperes(
@@ -711,11 +787,9 @@ def analyser(rep_limites: dict, rep_lieux: dict, rep_reperes: dict, rep_voies: d
         },
         "emprise": zone,
         "comptages": comptages,
-        "comparaison_quartiers_reference": {
-            "avertissement": "Liste de référence à confirmer localement.",
-            "resultats": comparer_reference(quartiers, rues, reperes),
-        },
+        "comparaison_quartiers_reference": comparer_reference(quartiers, rues, reperes, hors_limite),
         "quartiers": quartiers,
+        "lieux_hors_limite_dans_emprise_attendue": hors_limite,
         "voies_nommees": rues,
         "reperes": reperes,
     }
@@ -778,6 +852,13 @@ def resume_markdown(d: dict) -> str:
     for r in d["comparaison_quartiers_reference"]["resultats"]:
         l.append(f"| {r['quartier_reference']} | {r['statut']} | {'; '.join(r['objets_osm'])} |")
     l.append("")
+    autres = d["comparaison_quartiers_reference"]["lieux_osm_hors_reference"]
+    l.append(f"Lieux OSM absents de la liste de référence : {'; '.join(autres) or 'aucun'}.")
+    l.append("")
+    dehors = d["lieux_hors_limite_dans_emprise_attendue"]
+    l.append("Lieux habités de l'emprise attendue hors de la limite OSM : "
+             + ("; ".join(f"{q['nom']} ({q['type']}, {q['id_osm']})" for q in dehors) or "aucun") + ".")
+    l.append("")
     return "\n".join(l)
 
 
@@ -796,21 +877,25 @@ def principal(argv=None) -> int:
     def journal(msg):
         print(msg, flush=True)
 
-    journal("1/4 Limites administratives contenant le centre-ville")
+    journal("1/5 Limites administratives contenant le centre-ville")
     rep_limites = interroger(requete_limites(), journal=journal)
     zone = choisir_zone(rep_limites.get("elements", []), force)
     journal(f"   emprise : {zone['methode']} {zone.get('limite') or zone['rectangle']}")
     time.sleep(PAUSE_ENTRE_REQUETES_S)
-    journal("2/4 Quartiers et lieux habités")
+    journal("2/5 Quartiers et lieux habités")
     rep_lieux = interroger(requete_lieux(zone), journal=journal)
     time.sleep(PAUSE_ENTRE_REQUETES_S)
-    journal("3/4 Repères")
+    journal("3/5 Lieux habités de l'emprise attendue situés hors de la limite OSM")
+    requete = requete_hors_limite(zone)
+    rep_hors = interroger(requete, journal=journal) if requete else {}
+    time.sleep(PAUSE_ENTRE_REQUETES_S)
+    journal("4/5 Repères")
     rep_reperes = interroger(requete_reperes(zone), journal=journal)
     time.sleep(PAUSE_ENTRE_REQUETES_S)
-    journal("4/4 Voies et bâtiments")
+    journal("5/5 Voies et bâtiments")
     rep_voies = interroger(requete_voies(zone), journal=journal)
 
-    donnees = analyser(rep_limites, rep_lieux, rep_reperes, rep_voies, zone)
+    donnees = analyser(rep_limites, rep_lieux, rep_reperes, rep_voies, zone, rep_hors)
     sortie = Path(args.sortie)
     sortie.mkdir(parents=True, exist_ok=True)
     ecrire_json(donnees, sortie / "osm-ziguinchor.json")

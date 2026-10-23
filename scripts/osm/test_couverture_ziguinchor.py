@@ -155,6 +155,15 @@ class TestCategories(unittest.TestCase):
         self.assertIsNone(c.categorie({"shop": "bakery"}))
         self.assertIsNone(c.categorie({"highway": "residential", "name": "Rue 1"}))
 
+    def test_habitations_exclues(self):
+        self.assertIsNone(c.categorie({"building": "house", "name": "Maison d'une famille"}))
+        self.assertEqual(c.categorie({"building": "yes", "name": "Préfecture"})[0], "autre")
+        self.assertEqual(c.categorie({"building": "house", "tourism": "guest_house", "name": "Auberge"})[0], "hotel")
+
+    def test_nettoyage_des_noms(self):
+        self.assertEqual(c.nettoyer("Pont Émile Ba­diane "), "Pont Émile Badiane")
+        self.assertEqual(c.nettoyer("Rue  du​ Commerce"), "Rue du Commerce")
+
 
 class TestAnalyse(unittest.TestCase):
     def setUp(self):
@@ -194,6 +203,26 @@ class TestAnalyse(unittest.TestCase):
         self.assertEqual(res["Tilène"]["statut"], "trouve")
         self.assertEqual(res["Kandé"]["statut"], "trouve")
         self.assertEqual(res["Peyrissac"]["statut"], "absent")
+
+    def test_variantes_hors_limite_et_hors_reference(self):
+        lieux, reperes, voies = jeu_de_donnees()
+        lieux["elements"].append(
+            {"type": "node", "id": 14, "lat": 12.545, "lon": -16.274, "tags": {"place": "neighbourhood", "name": "Kénia"}})
+        lieux["elements"].append(
+            {"type": "node", "id": 15, "lat": 12.566, "lon": -16.283, "tags": {"place": "neighbourhood", "name": "Diassi"}})
+        hors = {"elements": [
+            {"type": "node", "id": 16, "lat": 12.60, "lon": -16.32, "tags": {"place": "village", "name": "Diabir"}}]}
+        d = c.analyser({}, lieux, reperes, voies, self.zone, hors)
+        comp = d["comparaison_quartiers_reference"]
+        res = {r["quartier_reference"]: r for r in comp["resultats"]}
+        self.assertEqual(res["Kenya"]["statut"], "trouve")
+        self.assertEqual(res["Diabir"]["statut"], "trouve_hors_limite")
+        self.assertEqual(comp["lieux_osm_hors_reference"], ["Diassi (neighbourhood, node/15)"])
+        self.assertEqual([q["nom"] for q in d["lieux_hors_limite_dans_emprise_attendue"]], ["Diabir"])
+
+    def test_requete_hors_limite(self):
+        self.assertIn("(.r; - .z;);", c.requete_hors_limite(self.zone))
+        self.assertIsNone(c.requete_hors_limite(c.choisir_zone([])))
 
     def test_sorties_stables(self):
         lieux, reperes, voies = jeu_de_donnees()
