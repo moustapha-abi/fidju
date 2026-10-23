@@ -1,0 +1,154 @@
+# FIDJU — Note d'information des chauffeurs sur la géolocalisation
+
+Équipe FIDJU, conformité et sécurité · brouillon du 23 octobre 2026 · story L0-07 (issue #62)
+
+## À l'attention de l'équipe (ne fait pas partie de la note remise)
+
+- **Statut** : brouillon. À valider par le product owner titulaire et relire par un juriste avant toute remise. Les passages entre crochets `[…]` attendent une décision ou une information ; ils renvoient à leur issue.
+- **Quand la remettre** : à chaque chauffeur, contre accusé de réception, avant son premier service réel, et dans tous les cas **avant l'activation de la collecte hors service** (ADR 0011, L1-TRK-01). Aussi avant tout test sur le terrain avec un vrai chauffeur.
+- **Comment** : document écrit, en français et en wolof, accompagné d'une présentation orale en wolof par une personne de FIDJU, avec un temps pour les questions (revue de la PR #54, R27). Le besoin en diola ou en mandinka est à vérifier sur le terrain (ADR 0002) : prévoir au moins une explication orale dans la langue du chauffeur.
+- **Version wolof** : emplacement prévu `docs/conformite/information-chauffeurs-wo.md`. Elle n'est pas rédigée ici : elle doit être traduite à partir de la version française validée, puis relue par un locuteur natif, idéalement de Ziguinchor. La traduction suit la version française ; toute modification de la note française entraîne celle de la version wolof.
+- **Sources** : ADR 0001, 0003, 0010, 0011, 0012, 0013 ; dossier de conception, sections 2 et 8 ; L1-TRK-01, L1-TRK-03, L1-DRV-01 à L1-DRV-04, L1-SAF-01, L1-SAF-02 ; issues #17, #23 (rappel C27), #24, #25, #34, #56, #58 ; `registre-traitements.md` (T3, T4, T5, T8).
+- **Accusé de réception, pas consentement** : le chauffeur signe qu'il a reçu et compris la note. On ne lui demande pas son accord, qui ne serait pas libre dans une relation de travail (à vérifier par le juriste).
+- **Repère juridique** : la délibération n° 2020-00491/CDP porte sur la géolocalisation des véhicules des salariés. Son contenu exact (finalités admises, information des salariés, collecte hors temps de travail) est à vérifier avant de valider cette note.
+
+---
+
+# Votre tablette et la position de votre tricycle
+
+**Note d'information remise aux chauffeurs de FIDJU**
+
+[Nom de l'exploitant de FIDJU], votre employeur, vous remet cette note avant que vous commenciez à conduire un tricycle FIDJU. Elle explique ce que la tablette de votre tricycle enregistre, quand, pourquoi, qui le voit et combien de temps. Lisez-la ; posez vos questions à [nom ou fonction du contact] avant de signer.
+
+## 1. La tablette du tricycle
+
+Chaque tricycle FIDJU porte une tablette fixée, avec sa carte SIM. Elle sert à deux choses :
+
+- elle fait tourner l'application FIDJU des chauffeurs : courses, navigation, encaissements, planning ;
+- elle donne la position du tricycle, comme un traceur GPS.
+
+La tablette appartient au tricycle, pas à vous. Plusieurs chauffeurs peuvent conduire le même tricycle. Quand vous vous connectez avec votre matricule et votre mot de passe, la tablette sait que c'est vous qui conduisez. À la fin de votre service, vous êtes déconnecté.
+
+**Votre téléphone personnel n'est jamais suivi.** FIDJU ne vous demande pas d'installer d'application sur votre téléphone.
+
+## 2. Pendant votre service
+
+Votre service commence quand vous l'ouvrez sur la tablette et se termine quand vous le fermez.
+
+**Ce qui est enregistré**
+
+- la position du tricycle, souvent : plus souvent pendant une course qu'à l'arrêt ;
+- avec chaque position : l'heure, la vitesse, la direction et la précision du GPS ;
+- l'heure d'ouverture et de fermeture de votre service, le tricycle utilisé, le kilométrage que vous saisissez au début et à la fin ;
+- vos courses : départ, arrivée, heure, prix, mode de paiement ;
+- vos encaissements en espèces et la remise de caisse en fin de service.
+
+**Pourquoi**
+
+- vous proposer les courses les plus proches de vous ;
+- montrer au passager où vous êtes, pendant sa course seulement ;
+- permettre à l'opérateur et au gestionnaire de voir où sont les tricycles en service ;
+- prévenir le gestionnaire si la tablette ne donne plus de nouvelles, ou si le tricycle sort de la zone de service ;
+- vous porter secours, ou porter secours à un passager, si une alerte est déclenchée.
+- [Rapprocher les trajets du tricycle et les courses enregistrées, pour repérer des courses faites sans l'application : finalité à confirmer, #23. À retirer si elle n'est pas retenue.]
+
+**Qui voit**
+
+- l'opérateur et le gestionnaire de flotte : la position des tricycles en service, sur la carte ;
+- le passager : la position de votre tricycle, de l'acceptation de sa course jusqu'à son arrivée, avec votre prénom et le tricycle ;
+- le prestataire technique de FIDJU, Africa Blue Interaction, seulement pour réparer ou maintenir le système.
+
+## 3. Hors service, pendant les heures d'ouverture de FIDJU
+
+> Hors service, pendant les heures d'ouverture, la tablette envoie sa position de temps en temps pour repérer un déplacement du tricycle. Seul le gestionnaire de flotte est averti, en cas de déplacement. En dehors des heures d'ouverture, rien n'est envoyé. Détails : note d'information remise par FIDJU.
+
+Ce rappel est prévu sur l'écran de connexion de la tablette. La présente note en donne le détail.
+
+En pratique :
+
+- les heures d'ouverture de FIDJU sont : [heures d'ouverture, à fixer] ;
+- hors service, le tricycle reste au dépôt de FIDJU : [adresse du dépôt, à définir, #23] ;
+- la tablette envoie alors une position environ toutes les [cadence hors service, à fixer] ;
+- ces positions **ne sont pas affichées sur la carte**. Personne ne suit le tricycle en direct quand vous n'êtes pas en service ;
+- le déplacement se mesure depuis l'endroit où se trouvait le tricycle à la fermeture de son dernier service. Si cet endroit n'est pas connu, il se mesure depuis la première position envoyée hors service pendant les heures d'ouverture ;
+- si le tricycle s'éloigne de ce point de plus de [seuil de déplacement, à fixer], le gestionnaire de flotte reçoit une alerte. Une position trop imprécise ne déclenche pas d'alerte. L'opérateur, le support et les passagers ne voient pas cette alerte ;
+- il n'y a qu'une alerte à la fois par tricycle. Elle se ferme automatiquement à l'ouverture d'un service sur ce tricycle ;
+- l'alerte indique le tricycle, sa position et le dernier chauffeur qui l'a conduit en service. **Ce n'est pas une preuve que vous avez déplacé le tricycle** : une autre personne a pu le faire ;
+- le gestionnaire peut vous appeler pour comprendre ce qui se passe. Il vous pose des questions sur le tricycle, pas sur votre vie privée. Vous pouvez toujours donner votre explication. [Aucune sanction n'est prise sur la seule base de l'alerte : engagement à confirmer par l'employeur.]
+
+**Pourquoi** : protéger le tricycle (vol, usage non prévu) et les recettes de FIDJU.
+
+## 4. En dehors des heures d'ouverture
+
+Quand aucun service n'est ouvert, **la tablette n'envoie rien.** Aucune position n'est enregistrée, ni sur le serveur, ni pour une alerte.
+
+[Service encore ouvert après la fermeture de FIDJU : le cas n'est pas encore tranché (question ouverte de L1-TRK-01, et fermeture automatique d'un service oublié, #24). Compléter ce paragraphe selon la décision.]
+
+## 5. Ce que FIDJU ne fait pas
+
+- FIDJU ne suit pas votre téléphone personnel.
+- FIDJU ne reçoit aucune position hors service en dehors des heures d'ouverture.
+- FIDJU n'affiche pas en direct la position d'un tricycle hors service.
+- La tablette n'enregistre ni le son ni l'image, et FIDJU n'écoute pas les appels. [À confirmer avec le réglage de la gestion des tablettes, #13.]
+- La tablette ne peut pas couper le moteur du tricycle.
+- [La vitesse enregistrée ne sert pas à noter votre conduite : à confirmer par l'employeur, #23.]
+- Les passagers voient votre prénom et le tricycle, pas votre nom de famille. Ils ne voient pas votre numéro de téléphone personnel : le numéro qu'ils peuvent appeler pendant la course est [celui de la carte SIM de la tablette, à confirmer, #56]. [Votre note moyenne ne leur est pas montrée : selon la décision de #58.]
+
+## 6. Les autres informations sur vous
+
+| Information | Pourquoi | Qui la voit |
+| --- | --- | --- |
+| Nom, prénom, matricule | Vous identifier, vous connecter à la tablette | Gestionnaire, administrateur |
+| Mot de passe | Vous connecter | Personne : il n'est ni affiché ni enregistré en clair |
+| Permis de conduire (numéro, dates, copie) et photo | Vérifier que vous pouvez conduire ; alerte avant l'expiration du permis | Gestionnaire, administrateur |
+| Pièce d'identité (numéro, dates, copie) | Vous identifier | Gestionnaire, administrateur |
+
+[Dossier chauffeur : le tableau suit l'ADR 0013. La conformité propose de vérifier la pièce d'identité sans en garder la copie et de retirer à l'administrateur l'accès aux fichiers (#25). Ces changements demanderaient une nouvelle décision ; mettre le tableau à jour si elle est prise.]
+| Planning de vos services | Organiser la présence des tricycles | Vous, le gestionnaire |
+| Prise de service en dehors de votre planning | Prévenir le gestionnaire (retard, autre tricycle) | Le gestionnaire seulement |
+| Kilométrage saisi | Suivre l'entretien du tricycle | Gestionnaire |
+| Encaissements, écarts déclarés, remise de caisse | Contrôler les recettes en espèces | Vous, le gestionnaire, l'administrateur, le comptable |
+| Notes et commentaires des passagers | Suivre la qualité du service | Le gestionnaire. [Montrée ou non au passager : décision attendue, #58] |
+| Alertes de sécurité que vous déclenchez | Vous porter secours | Opérateur, équipe d'astreinte |
+
+Les appels entre vous et les passagers passent par la tablette : [règle du numéro du passager et du journal d'appels, décision attendue, #56]. Ne notez jamais le numéro d'un passager.
+
+## 7. Combien de temps
+
+| Information | Durée de conservation |
+| --- | --- |
+| Positions pendant le service | [à fixer, #17] |
+| Positions hors service | [à fixer, plus courte que celle des positions en service, #17] |
+| Alertes de circulation hors service | [à fixer, #23] |
+| Permis, photo, pièce d'identité | Pendant votre emploi ; après votre départ : [à fixer, #25]. Une pièce remplacée est supprimée [délai à fixer]. |
+| Notes et commentaires des passagers | [à fixer, #58] |
+| Encaissements et remises de caisse | Durée légale de conservation des documents comptables [à préciser par le comptable] |
+
+Passé ces durées, les informations sont supprimées automatiquement. Les copies de sauvegarde s'effacent à leur tour après [durée de rotation des sauvegardes, à fixer].
+
+## 8. Où sont gardées ces informations
+
+Sur un serveur de la société OVHcloud, situé en Europe [pays et ville, à confirmer]. Les échanges entre la tablette et le serveur sont chiffrés, le serveur et ses sauvegardes aussi. Ces traitements sont déclarés à la Commission de protection des Données Personnelles (CDP) : [référence du récépissé ou de l'autorisation, à compléter après le dépôt].
+
+## 9. Vos droits
+
+La loi sénégalaise n° 2008-12 sur la protection des données à caractère personnel vous donne des droits sur les informations qui vous concernent [liste exacte à vérifier par le juriste]. Vous pouvez notamment :
+
+- demander à voir les informations que FIDJU garde sur vous, y compris les positions liées à vos services ;
+- demander de corriger une information fausse ;
+- poser une question sur l'usage de ces informations ;
+- vous adresser à la CDP si vous pensez que vos droits ne sont pas respectés.
+
+**Contact** : [nom ou fonction], [téléphone], [adresse]. Vous pouvez aussi venir en parler directement au dépôt.
+
+## 10. Accusé de réception
+
+Je, soussigné(e) [nom et prénom], chauffeur de FIDJU, matricule [matricule], reconnais avoir reçu cette note, en français et en wolof, et en avoir reçu l'explication orale. J'ai pu poser mes questions.
+
+Fait à Ziguinchor, le [date].
+
+Signature du chauffeur :
+
+Signature du représentant de [nom de l'exploitant de FIDJU] :
+
+Un exemplaire signé est remis au chauffeur, un autre est gardé par l'employeur.
