@@ -399,9 +399,11 @@ Type `PAYMENT_STATUS_CHANGED` :
 | Cas | Effet sur le paiement | Message |
 | --- | --- | --- |
 | Confirmation tardive par le fournisseur d'un paiement Wave `CANCELLED` (le chauffeur a encaissé en espèces entre-temps) ou `EXPIRED` | Passe à `SUCCEEDED`, mis en rapprochement pour le support (L1-PAY-02) | `PAYMENT_STATUS_CHANGED`, avec `data.payment` à jour |
-| Remboursement réussi (L1-PAY-03) | `refundedAmountXof` mis à jour, statut inchangé (`SUCCEEDED`) | Aucun message au lot 1 : l'état se relit par `getPayment` ou `listRidePayments`, fusionné par la règle 4 |
+| Demande de remboursement fournisseur créée (`PENDING`, L1-PAY-03) | `pendingRefundAmountXof` augmenté du montant réservé, statut inchangé (`SUCCEEDED`) | Aucun message au lot 1 : l'état se relit par `getPayment` ou `listRidePayments`, fusionné par la règle 4 |
+| Remboursement fournisseur abouti ou échoué | Réussi : montant réservé transféré de `pendingRefundAmountXof` vers `refundedAmountXof` ; échoué : réservation libérée | Aucun message au lot 1, même relecture |
+| Remboursement manuel (immédiatement réussi) | `refundedAmountXof` mis à jour, statut inchangé (`SUCCEEDED`) | Aucun message au lot 1, même relecture |
 
-Exemple, pour une autre course payée en espèces pendant que le paiement Wave était en attente : le paiement Wave est créé `PENDING` (révision 1), puis annulé par l'encaissement en espèces (`CANCELLED`, révision 2) ; la confirmation tardive de Wave le passe `SUCCEEDED` (révision 3), et le remboursement par le support porte `refundedAmountXof` à 500 (révision 4). Un client qui connaît la révision 2 applique la 3 puis la 4 ; une réponse REST en retard qui porte encore la révision 2 ou 3 est ignorée. Le dernier paiement de la course reste l'encaissement en espèces : la confirmation tardive ne modifie pas la course, `data.revision` est sa révision courante et `data.ride` est ignoré par la règle 3, tandis que `data.payment` est appliqué par la règle 4.
+Exemple, pour une autre course payée en espèces pendant que le paiement Wave était en attente : le paiement Wave est créé `PENDING` (révision 1), puis annulé par l'encaissement en espèces (`CANCELLED`, révision 2) ; la confirmation tardive de Wave le passe `SUCCEEDED` (révision 3), et le remboursement manuel saisi par le support porte `refundedAmountXof` à 500 (révision 4). Un client qui connaît la révision 2 applique la 3 puis la 4 ; une réponse REST en retard qui porte encore la révision 2 ou 3 est ignorée. Le dernier paiement de la course reste l'encaissement en espèces : la confirmation tardive ne modifie pas la course, `data.revision` est sa révision courante et `data.ride` est ignoré par la règle 3, tandis que `data.payment` est appliqué par la règle 4.
 
 ```json
 {
