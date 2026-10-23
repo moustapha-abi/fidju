@@ -15,6 +15,8 @@
   "permanentLockout": false,
   "failureFactor": 10,
   "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
   "internationalizationEnabled": true,
   "supportedLocales": ["fr"],
   "defaultLocale": "fr",
@@ -52,6 +54,16 @@
       {
         "name": "TABLET",
         "description": "Identité propre d'une tablette embarquée, compte de service (ADR 0011). Positions hors service et configuration d'envoi seulement."
+      },
+      {
+        "name": "default-roles-fidju",
+        "description": "Rôles attribués à tout compte. Sans offline_access : aucun jeton de renouvellement hors ligne (ADR 0010, tablette partagée).",
+        "composite": true,
+        "composites": {
+          "client": {
+            "account": ["view-profile", "manage-account"]
+          }
+        }
       }
     ]
   },
@@ -86,6 +98,8 @@
       "serviceAccountsEnabled": false,
       "frontchannelLogout": false,
       "fullScopeAllowed": true,
+      "defaultClientScopes": ["acr", "basic", "email", "profile", "roles", "web-origins"],
+      "optionalClientScopes": [],
       "protocolMappers": [
         {
           "name": "audience-fidju-backend",
@@ -114,6 +128,8 @@
       "serviceAccountsEnabled": false,
       "frontchannelLogout": false,
       "fullScopeAllowed": true,
+      "defaultClientScopes": ["acr", "basic", "email", "profile", "roles", "web-origins"],
+      "optionalClientScopes": [],
       "redirectUris": ["sn.fidju.chauffeur:/*"],
       "attributes": {
         "pkce.code.challenge.method": "S256",
@@ -147,6 +163,8 @@
       "serviceAccountsEnabled": false,
       "frontchannelLogout": true,
       "fullScopeAllowed": true,
+      "defaultClientScopes": ["acr", "basic", "email", "profile", "roles", "web-origins"],
+      "optionalClientScopes": [],
       "rootUrl": "http://localhost:4200",
       "baseUrl": "/",
       "redirectUris": ["http://localhost:4200/*"],
@@ -273,6 +291,8 @@
       "serviceAccountsEnabled": false,
       "frontchannelLogout": false,
       "fullScopeAllowed": true,
+      "defaultClientScopes": ["acr", "basic", "email", "profile", "roles", "web-origins"],
+      "optionalClientScopes": [],
       "protocolMappers": [
         {
           "name": "audience-fidju-backend",

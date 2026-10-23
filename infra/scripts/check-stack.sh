@@ -130,12 +130,33 @@ for entry in "${users[@]}"; do
     ko "$username : pas de jeton"
     continue
   fi
-  if jwt_payload "$token" | jq -e --arg r "$role" '(.realm_access.roles | index($r)) and ((.aud | if type == "array" then . else [.] end) | index("fidju-backend"))' >/dev/null; then
-    ok "$username : jeton avec le rôle $role et l'audience fidju-backend"
+  if jwt_payload "$token" | jq -e --arg r "$role" '(.realm_access.roles | index($r)) and ((.aud | if type == "array" then . else [.] end) | index("fidju-backend")) and ((.realm_access.roles | index("offline_access")) | not)' >/dev/null; then
+    ok "$username : jeton avec le rôle $role et l'audience fidju-backend, sans offline_access"
   else
-    ko "$username : rôle $role ou audience fidju-backend absent du jeton"
+    ko "$username : rôle $role ou audience fidju-backend absent du jeton, ou rôle offline_access présent"
   fi
 done
+
+# Aucun jeton de renouvellement hors ligne (ADR 0010, tablette partagée) : la portée
+# offline_access est refusée.
+response="$(http -d grant_type=password -d client_id=fidju-dev-cli -d username=fdj-0001 \
+  --data-urlencode "password=${FIDJU_KC_TEST_USERS_PASSWORD}" --data-urlencode 'scope=openid offline_access' "$token_url")"
+if printf '%s' "$response" | jq -e '.error == "invalid_scope"' >/dev/null 2>&1; then
+  ok "portée offline_access refusée : pas de jeton hors ligne"
+else
+  ko "portée offline_access non refusée (réponse : $(printf '%s' "$response" | jq -c '{error, jeton_de_renouvellement: (.refresh_token != null)}' 2>/dev/null))"
+fi
+
+# Rotation des jetons de renouvellement : un jeton sert une fois, sa réutilisation est refusée.
+refresh_token="$(http -d grant_type=password -d client_id=fidju-dev-cli -d username=fdj-0001 \
+  --data-urlencode "password=${FIDJU_KC_TEST_USERS_PASSWORD}" "$token_url" | jq -r '.refresh_token // empty' 2>/dev/null)"
+first_use="$(http -d grant_type=refresh_token -d client_id=fidju-dev-cli --data-urlencode "refresh_token=${refresh_token}" "$token_url" | jq -r 'if .access_token then "jeton" else .error end' 2>/dev/null)"
+second_use="$(http -d grant_type=refresh_token -d client_id=fidju-dev-cli --data-urlencode "refresh_token=${refresh_token}" "$token_url" | jq -r 'if .access_token then "jeton" else .error end' 2>/dev/null)"
+if [ -n "$refresh_token" ] && [ "$first_use" = "jeton" ] && [ "$second_use" = "invalid_grant" ]; then
+  ok "rotation des jetons de renouvellement : premier usage accepté, réutilisation refusée"
+else
+  ko "rotation des jetons de renouvellement absente (premier usage : ${first_use:-rien}, réutilisation : ${second_use:-rien})"
+fi
 
 for n in 1 2 3; do
   secret_var="FIDJU_KC_TABLET_${n}_SECRET"
