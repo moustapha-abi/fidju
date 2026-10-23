@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: fidju-core
+
+server:
+  port: ${PORT:8080}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Seule la route de santé est exposée ; aucune autre route Actuator n'est publiée.
+        include: health
+  endpoint:
+    health:
+      # Sondes /actuator/health/liveness et /actuator/health/readiness pour les conteneurs.
+      probes:
+        enabled: true
+      show-details: never
