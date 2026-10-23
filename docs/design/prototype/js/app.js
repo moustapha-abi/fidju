@@ -1,0 +1,320 @@
+/* FIDJU — prototype L0-05 : moteur du prototype (accueil, lecture des parcours, panneau de pilotage).
+   JavaScript classique, sans module ni dépendance : fonctionne ouvert en local (file://). */
+(function () {
+  var APP = {
+    tel: { nom: 'App passager · téléphone', w: 390, h: 844 },
+    tab: { nom: 'App chauffeur · tablette paysage', w: 1180, h: 820 },
+    bo: { nom: 'Back-office · navigateur', w: 1280, h: 800 }
+  };
+  var STATUTS = ['DEMANDEE', 'RECHERCHE', 'DISPATCH_OPERATEUR', 'ACCEPTEE', 'SUR_PLACE', 'EN_COURSE', 'TERMINEE', 'PAYEE', 'ANNULEE'];
+  var S = { pid: null, step: null, hist: [], lang: 'fr', online: true, d: {}, zoom: 'auto', dernier: null };
+  var racine = document.getElementById('racine');
+
+  function trouve(pid) { return window.PARCOURS.filter(function (p) { return p.id === pid; })[0]; }
+  function esc(s) { return ui.esc(s); }
+
+  /* Textes d'interface : fichier i18n.js (fr et wo) */
+  function t(cle, vars) {
+    var dico = window.I18N[S.lang] || {};
+    var s = dico[cle];
+    if (s == null) s = window.I18N.fr[cle];
+    if (s == null) { console.error('Texte manquant : ' + cle); s = cle; }
+    if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+    return s;
+  }
+  function ctx(etape) { return { t: t, lang: S.lang, online: S.online, heure: etape && etape.heure }; }
+  /* Effet d'une étape, d'un événement ou d'une variante : valeurs à poser, ou fonction qui modifie l'état */
+  function assigne(cible, src) {
+    if (typeof src === 'function') return src(cible);
+    if (src) for (var k in src) cible[k] = src[k];
+  }
+  /* Événement système de l'étape, éventuellement soumis à une condition sur l'état (si) */
+  function evtDe(e) { return e && e.evt && (!e.evt.si || e.evt.si(S.d)) ? e.evt : null; }
+
+  /* ---------- Navigation ---------- */
+  function demarre(pid) {
+    var p = trouve(pid); if (!p) return accueil();
+    S.pid = pid; S.d = p.init(); S.hist = []; S.online = true; S.step = null; S.dernier = null;
+    va(p.chemin[0], true);
+  }
+  function va(id, sansHist) {
+    var p = trouve(S.pid);
+    if (id === 'fin') { if (S.step && S.step !== 'fin') S.hist.push(S.step); S.step = 'fin'; majHash(); return rendu(); }
+    var e = p.etapes[id];
+    if (!e) { toast(t('proto.autreParcours')); return; }
+    if (S.step && !sansHist && S.step !== 'fin') S.hist.push(S.step);
+    S.step = id; S.dernier = id;
+    assigne(S.d, e.set);
+    majHash(); rendu();
+  }
+  function precedent() {
+    if (!S.hist.length) return;
+    S.step = S.hist.pop(); if (S.step !== 'fin') S.dernier = S.step;
+    majHash(); rendu();
+  }
+  function accueil() { S.pid = null; S.step = null; majHash(); rendu(); }
+
+  var hashInterne = false;
+  function majHash() {
+    var h = S.pid ? '#' + S.pid + '/' + S.step : '#accueil';
+    if (location.hash !== h) { hashInterne = true; location.hash = h; }
+  }
+  window.addEventListener('hashchange', function () {
+    if (hashInterne) { hashInterne = false; return; }
+    lireHash();
+  });
+  function lireHash() {
+    var m = /^#(p[1-7])(?:\/([\w-]+))?$/.exec(location.hash);
+    if (!m) { S.pid = null; return rendu(); }
+    if (S.pid !== m[1]) { S.pid = m[1]; var p = trouve(m[1]); S.d = p.init(); S.hist = []; S.online = true; }
+    var p2 = trouve(m[1]);
+    var id = m[2] && (p2.etapes[m[2]] || m[2] === 'fin') ? m[2] : p2.chemin[0];
+    S.step = id; if (id !== 'fin') { S.dernier = id; assigne(S.d, p2.etapes[id].set); } else if (!S.dernier) S.dernier = p2.chemin[p2.chemin.length - 1];
+    rendu();
+  }
+
+  /* ---------- Actions déclenchées depuis les écrans (data-act) ---------- */
+  function val(id) { var el = document.getElementById(id); return el ? el.value : ''; }
+  /* Montant remis : FCFA entiers positifs ou nuls, espaces de séparation admis */
+  function lireRemis() {
+    var s = val('remis').replace(/[\s\u00a0\u202f]/g, '');
+    /* Message affiché après le rendu qui suit l'action, sinon il serait effacé */
+    if (!/^\d+$/.test(s)) { setTimeout(function () { toast('Saisissez un montant en FCFA entiers'); }, 0); return null; }
+    return parseInt(s, 10);
+  }
+  function duCourse(d) { return d.origine === 'app' ? ui.du(d) : 500; }
+  var ACTS = {
+    dest: function (v, d) { d.dest = v; d.promo = null; d.promoSaisie = false; d.promoErreur = null; },
+    'promo-ouvrir': function (v, d) { d.promoSaisie = true; d.promoErreur = null; },
+    'promo-appliquer': function (v, d) {
+      var code = val('code-promo').trim().toUpperCase();
+      d.promoValeur = code;
+      if (!S.online) { d.promoErreur = 'p.prix.promoHl'; return false; }
+      if (code === 'BIENVENUE') { d.promo = 'BIENVENUE'; d.promoSaisie = false; d.promoErreur = null; }
+      else d.promoErreur = code ? 'p.prix.promoInconnu' : 'p.prix.promoVide';
+      return false;
+    },
+    'promo-retirer': function (v, d) { d.promo = null; d.promoSaisie = false; },
+    paiement: function (v, d) { d.paiement = v; },
+    note: function (v, d) { d.note = +v; },
+    connexion: function (v, d) { d.loginErreur = false; d.deconnecte = false; },
+    check: function (v, d) { d.checks = d.checks || {}; d.checks[v] = !d.checks[v]; },
+    checkTout: function (v, d) { d.checks = { 0: true, 1: true, 2: true, 3: true }; },
+    km: function (v, d) {
+      var cle = S.step === 'km-fin' ? 'kmFin' : 'km';
+      var s = d[cle] || '';
+      if (v === 'eff') s = s.slice(0, -1); else if (s.length < 7) s = (s === '0' ? '' : s) + v;
+      d[cle] = s; d.kmErreur = false;
+    },
+    kmValider: function (v, d) {
+      var n = parseInt(d.km || '0', 10);
+      if (!n || n < 12480) { d.kmErreur = true; return false; }
+      d.kmErreur = false; d.serviceOuvert = true;
+      return d.horsPlanning ? 'hors-planning' : (d.kmSuite || 'dispo');
+    },
+    kmFinValider: function (v, d) {
+      var n = parseInt(d.kmFin || '0', 10);
+      if (!n || n < 12486) { d.kmErreur = true; return false; }
+      d.kmErreur = false; return 'recap';
+    },
+    helee: function (v, d) { d.heleeDest = null; },
+    heleeDest: function (v, d) { d.heleeDest = v; },
+    terminer: function () {},
+    /* Encaissement en espèces : la course du service passe à PAYEE, mode espèces, avec le montant
+       déclaré ; les compteurs, le récapitulatif et la remise se recalculent à partir du service. */
+    encaisser: function (v, d) {
+      var du = duCourse(d), m = du - (d.ecart ? 100 : 0);
+      d.montantPaye = m; d.modeFinal = 'especes';
+      d.service = d.service || [];
+      var r = ui.course(d, d.courseId);
+      if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
+      r.du = du; r.recu = m; r.mode = 'especes'; r.statut = 'PAYEE'; r.motif = d.ecart ? d.motif : null;
+      if (!S.online) d.file = (d.file || 0) + 1;
+      d.ecart = false; d.motif = null;
+    },
+    ecart: function (v, d) { d.ecart = true; d.motif = null; return false; },
+    motif: function (v, d) { d.motif = +v; return false; },
+    optionB: function (v, d) { d.optionB = true; },
+    fermerService: function (v, d) { if (!S.online) d.file = (d.file || 0) + 1; },
+    deconnecter: function () {},
+    viaDispatch: function (v, d) { d.viaDispatch = true; },
+    alerteAck: function (v, d) { d.alerteAck = true; },
+    remis: function (v, d) {
+      var n = lireRemis();
+      if (n == null) return false;
+      d.montantRemis = n; d.commErreur = false; d.commentaire = val('comm');
+      return false;
+    },
+    /* La validation relit le champ « Montant remis » : un calcul d'écart antérieur ne fait pas foi */
+    validerRemise: function (v, d) {
+      var n = lireRemis();
+      if (n == null) return false;
+      var comm = val('comm');
+      d.montantRemis = n; d.commentaire = comm;
+      if (n !== ui.totaux(d).attendu && !comm.trim()) { d.commErreur = true; return false; }
+      d.commErreur = false; d.remiseValidee = true; return 'bo-remise-validee';
+    },
+    noop: function () { return false; }
+  };
+
+  document.addEventListener('click', function (ev) {
+    var el = ev.target.closest('button, [data-go], [data-act], [data-toast], [data-lang], [data-net]');
+    if (!el || el.disabled) return;
+    if (el.hasAttribute('data-lang')) { S.lang = el.getAttribute('data-lang'); return rendu(); }
+    if (el.hasAttribute('data-net')) { S.online = !S.online; return rendu(); }
+    if (el.hasAttribute('data-demarre')) { return demarre(el.getAttribute('data-demarre')); }
+    if (el.hasAttribute('data-accueil')) { return accueil(); }
+    if (el.hasAttribute('data-precedent')) { return precedent(); }
+    if (el.hasAttribute('data-zoom')) { S.zoom = S.zoom === 'auto' ? '100' : 'auto'; return rendu(); }
+    if (el.hasAttribute('data-variante')) {
+      var e = trouve(S.pid).etapes[S.step];
+      var vr = e.variantes[+el.getAttribute('data-variante')];
+      assigne(S.d, vr.set);
+      if (vr.net === false) S.online = false;
+      return va(vr.go);
+    }
+    if (el.hasAttribute('data-evt')) {
+      var ev = evtDe(trouve(S.pid).etapes[S.step]);
+      if (!ev) return;
+      assigne(S.d, ev.set);
+      return va(ev.go);
+    }
+    if (el.hasAttribute('data-toast')) { toast(el.getAttribute('data-toast')); return; }
+    var suite = el.getAttribute('data-go');
+    if (el.hasAttribute('data-act')) {
+      var f = ACTS[el.getAttribute('data-act')];
+      if (!f) { console.error('Action inconnue : ' + el.getAttribute('data-act')); return; }
+      var r = f(el.getAttribute('data-v'), S.d);
+      if (r === false) return rendu();
+      if (typeof r === 'string') suite = r;
+    }
+    if (suite) va(suite); else if (el.hasAttribute('data-act')) rendu();
+  });
+
+  function toast(msg) {
+    var z = document.querySelector('.appareil .toast') || document.querySelector('.toast-page');
+    if (!z) return;
+    z.textContent = msg; z.classList.add('vu');
+    clearTimeout(toast.h); toast.h = setTimeout(function () { z.classList.remove('vu'); }, 2600);
+  }
+
+  /* ---------- Rendu ---------- */
+  function rendu() {
+    if (!S.pid) { racine.innerHTML = pageAccueil(); document.title = 'FIDJU — prototype des parcours'; window.scrollTo(0, 0); return; }
+    racine.innerHTML = pageLecteur();
+    var p = trouve(S.pid);
+    document.title = 'FIDJU — Parcours ' + p.num + ' · ' + p.titre;
+    echelle();
+  }
+
+  function couverture(p) {
+    var refs = {};
+    Object.keys(p.etapes).forEach(function (k) { var r = p.etapes[k].ref; if (r) refs[r] = true; });
+    return refs;
+  }
+
+  function pageAccueil() {
+    var P = window.PARCOURS;
+    var cartes = P.map(function (p) {
+      var apps = p.appareils.map(function (a) { return '<span class="puce-app">' + ic(a === 'tel' ? 'mobile' : (a === 'tab' ? 'tablette' : 'carte'), 16) + { tel: 'Passager', tab: 'Chauffeur', bo: 'Back-office' }[a] + '</span>'; }).join('');
+      return '<article class="carte-parcours"><div class="cp-tete"><span class="cp-num">' + p.num + '</span><div><h3>' + p.titre + '</h3><small>' + p.acteur + '</small></div></div>' +
+        '<p>' + p.resume + '</p><div class="cp-apps">' + apps + '</div>' +
+        '<div class="cp-err"><b>Cas à tester</b><ul>' + p.erreurs.map(function (e) { return '<li>' + e + '</li>'; }).join('') + '</ul></div>' +
+        '<button type="button" class="btn btn-p cp-btn" data-demarre="' + p.id + '">Jouer le parcours ' + p.num + ic('suivant', 20) + '</button></article>';
+    }).join('');
+    var refs = window.PARCOURS_REF;
+    var matrice = '<table class="matrice"><thead><tr><th>Parcours</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<th>' + i + '. ' + refs[i] + '</th>'; }).join('') + '<th>Écrans complémentaires</th></tr></thead><tbody>' +
+      P.map(function (p) {
+        var c = couverture(p);
+        var compl = Object.keys(p.etapes).filter(function (k) { return !p.etapes[k].ref; }).length;
+        return '<tr><th>' + p.num + '. ' + p.titre + '</th>' + [1, 2, 3, 4, 5].map(function (i) { return '<td>' + (c[i] ? '<span class="oui" aria-label="oui">' + ic('valide', 18) + '</span>' : '<span class="non" aria-label="non">—</span>') + '</td>'; }).join('') + '<td>' + (compl || '—') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    return '<div class="page-accueil">' +
+      '<header class="pa-tete"><div class="pa-titre"><span class="marque">FIDJU</span><div><h1>Prototype cliquable des parcours</h1><p>Lot 0 · story L0-05 · Africa Blue Interaction · version du 23 octobre 2026</p></div></div>' +
+      '<span class="pa-etat">' + ic('info', 18) + 'À valider par écrit par le product owner</span></header>' +
+      '<section class="pa-intro"><p>Les cinq écrans de référence de <code>docs/conception/maquettes.md</code> sont déclinés pour les sept parcours clés de la section 2 du dossier de conception, cas d\'erreur compris. Chaque parcours se joue au clic, dans des cadres aux dimensions réelles : téléphone 390 × 844, tablette paysage 1180 × 820, back-office 1280 × 800. Le panneau de droite donne le statut de course, les événements système à déclencher, les cas d\'erreur et la bascule réseau.</p>' +
+      '<ul class="pa-reperes"><li>' + ic('langue', 18) + 'Bascule FR · WO sur les apps passager et chauffeur ; textes wolof à relire par un locuteur natif</li><li>' + ic('carte', 18) + 'Plan schématique de Ziguinchor, non à l\'échelle</li><li>' + ic('cadenas', 18) + 'Données fictives uniquement (noms « DÉMO », numéros 77 000 00 xx, plaques DEMO-ZG-xx)</li></ul></section>' +
+      '<h2 class="pa-h2">Les sept parcours clés</h2><div class="grille-parcours">' + cartes + '</div>' +
+      '<h2 class="pa-h2">Couverture des cinq écrans de référence</h2>' + matrice +
+      '<p class="pa-pied">Les décisions appliquées sont celles de <code>docs/decisions/</code> (0007 tarif unique, 0009 paiement après la course, 0010 connexion du chauffeur, 0011 positions hors service, 0012 remise de caisse automatique, 0013 fonctions ajoutées au lot 1). Les points ouverts sont listés dans <code>docs/design/README.md</code>.</p>' +
+      '<div class="toast-page" role="status"></div></div>';
+  }
+
+  function pageLecteur() {
+    var p = trouve(S.pid);
+    var fin = S.step === 'fin';
+    var id = fin ? S.dernier : S.step;
+    var e = p.etapes[id];
+    var app = APP[e.app];
+    var c = ctx(e);
+    var ecran = window.ECRANS[e.ecran];
+    var html = ecran ? ecran(c, S.d) : '<p>Écran manquant : ' + e.ecran + '</p>';
+    if (!ecran) console.error('Écran manquant : ' + e.ecran);
+    var idx = p.chemin.indexOf(id);
+
+    var appareil = '<div class="echelle" id="echelle" data-w="' + app.w + '" data-h="' + app.h + '">' +
+      (e.app === 'bo' ? '<div class="navigateur"><span class="nav-pts"><i></i><i></i><i></i></span><span class="nav-url">' + ic('cadenas', 14) + 'backoffice.fidju · prototype</span></div>' : '') +
+      '<div class="appareil app-' + e.app + (S.lang === 'wo' && e.app !== 'bo' ? ' wo' : '') + '" lang="' + (e.app === 'bo' ? 'fr' : S.lang) + '" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
+      '<div class="toast" role="status" aria-live="polite"></div></div></div>';
+
+    var finCarte = fin ? '<div class="fin-voile"><div class="fin-carte">' + '<span class="icone-ronde vert">' + ic('valide', 30) + '</span><h2>Parcours ' + p.num + ' terminé</h2><p>' + p.titre + ' : joué de bout en bout.</p>' +
+      '<div class="fin-btns"><button type="button" class="btn btn-s" data-demarre="' + p.id + '">' + ic('actualiser', 20) + 'Rejouer</button>' +
+      (p.num < 7 ? '<button type="button" class="btn btn-p" data-demarre="p' + (p.num + 1) + '">Parcours ' + (p.num + 1) + ic('suivant', 20) + '</button>' : '') +
+      '<button type="button" class="btn btn-n" data-accueil>' + ic('accueil', 20) + 'Accueil du prototype</button></div></div></div>' : '';
+
+    var statut = e.statut && e.statut !== '—' ? e.statut : null;
+    var cheminHtml = '<ol class="chemin">' + p.chemin.map(function (k, i) {
+      var cl = k === id ? 'on' : (idx > -1 && i < idx ? 'fait' : '');
+      return '<li class="' + cl + '"><button type="button" data-go="' + k + '"><span>' + (i + 1) + '</span>' + p.etapes[k].titre + '</button></li>';
+    }).join('') + '</ol>';
+    var variantes = (e.variantes || []).map(function (v, i) {
+      return '<button type="button" class="var' + (v.erreur ? ' err' : '') + '" data-variante="' + i + '">' + ic(v.erreur ? 'alerte' : 'suivant', 18) + '<span>' + v.label + (v.aide ? '<small>' + v.aide + '</small>' : '') + '</span></button>';
+    }).join('');
+    var estDernier = idx === p.chemin.length - 1;
+    var evt = evtDe(e);
+
+    var panneau = '<aside class="panneau">' +
+      '<div class="pn-bloc pn-etape"><small>' + (idx > -1 ? 'Étape ' + (idx + 1) + ' sur ' + p.chemin.length : 'Variante du parcours') + ' · ' + app.nom + '</small>' +
+      '<h2>' + e.titre + '</h2>' +
+      '<div class="pn-tags">' + (statut ? '<span class="tag-statut">' + statut + '</span>' : '<span class="tag-statut vide">Pas de course</span>') +
+      '<span class="tag-ref">' + (e.ref ? 'Écran de référence ' + e.ref + ' · ' + window.PARCOURS_REF[e.ref] : 'Écran complémentaire') + '</span></div>' +
+      '<p>' + e.note + '</p>' +
+      (!S.online && e.hl ? '<p class="pn-hl">' + ic('horsreseau', 18) + '<span>' + e.hl + '</span></p>' : '') +
+      (fin ? '' : (evt ? '<button type="button" class="btn btn-n pn-evt" data-evt>' + ic('actualiser', 20) + '<span>' + evt.label + '</span></button>' : '') +
+        (estDernier ? '<button type="button" class="btn btn-p pn-evt" data-go="fin">' + ic('valide', 20) + 'Terminer le parcours</button>' : '') +
+        (!evt && !estDernier ? '<p class="pn-aide">' + ic('info', 16) + 'Continuez en touchant l\'écran.</p>' : '')) +
+      '</div>' +
+      (variantes ? '<div class="pn-bloc"><h3>Cas à tester ici</h3>' + variantes + '</div>' : '') +
+      '<div class="pn-bloc pn-reglages"><h3>Simulation</h3>' +
+      '<button type="button" class="interrupteur' + (S.online ? ' on' : '') + '" data-net role="switch" aria-checked="' + S.online + '">' + ic(S.online ? 'reseau' : 'horsreseau', 18) + '<span>Réseau mobile : <b>' + (S.online ? 'connecté' : 'coupé') + '</b></span><i></i></button>' +
+      (e.app !== 'bo' ? '<div class="pn-langue"><span>Langue de l\'app</span>' + ui.langue(c) + '</div>' + (S.lang === 'wo' ? '<p class="pn-wo">' + ic('info', 16) + 'Wolof : textes proposés, à relire par un locuteur natif.</p>' : '') : '<p class="pn-aide">Back-office en français uniquement.</p>') +
+      '</div>' +
+      '<div class="pn-bloc"><h3>Chemin principal</h3>' + cheminHtml + '</div>' +
+      '</aside>';
+
+    return '<div class="lecteur">' +
+      '<header class="lect-tete"><button type="button" class="btn-lien" data-accueil>' + ic('retour', 20) + 'Accueil du prototype</button>' +
+      '<div class="lect-titre"><span class="cp-num petit">' + p.num + '</span><b>' + p.titre + '</b><span class="lect-dim">' + app.nom + ' · ' + app.w + ' × ' + app.h + '</span></div>' +
+      '<div class="lect-act"><button type="button" class="btn-lien" data-precedent ' + (S.hist.length ? '' : 'disabled') + '>' + ic('retour', 18) + 'Étape précédente</button>' +
+      '<button type="button" class="btn-lien" data-demarre="' + p.id + '">' + ic('actualiser', 18) + 'Recommencer</button>' +
+      '<button type="button" class="btn-lien" data-zoom>' + ic('cible', 18) + (S.zoom === 'auto' ? 'Taille réelle' : 'Ajuster à la fenêtre') + '</button></div></header>' +
+      '<div class="lect-corps"><div class="scene" id="scene">' + appareil + finCarte + '</div>' + panneau + '</div></div>';
+  }
+
+  function echelle() {
+    var sc = document.getElementById('scene'), ech = document.getElementById('echelle');
+    if (!sc || !ech) return;
+    var w = +ech.getAttribute('data-w'), h = +ech.getAttribute('data-h') + (ech.querySelector('.navigateur') ? 34 : 0);
+    var bord = 48;
+    var k = S.zoom === '100' ? 1 : Math.min(1, (sc.clientWidth - bord) / (w + 32), (sc.clientHeight - bord) / (h + 32));
+    ech.style.transform = 'scale(' + k + ')';
+    ech.style.width = w + 'px';
+    ech.style.marginBottom = (h * (k - 1)) + 'px';
+    ech.style.marginRight = (w * (k - 1)) + 'px';
+    sc.classList.toggle('reel', S.zoom === '100');
+  }
+  window.addEventListener('resize', echelle);
+
+  window.FIDJU = { etat: S, t: t, STATUTS: STATUTS };
+  lireHash();
+})();

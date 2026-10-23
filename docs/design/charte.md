@@ -1,0 +1,214 @@
+# Charte des applications FIDJU
+
+Version du 23 octobre 2026 · équipe design ABI · story L0-05 · à valider par le product owner
+
+Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (tablette fixée au tricycle) et au back-office. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
+
+Le logo FIDJU n'est pas encore fourni : le prototype affiche le nom « FIDJU » en texte, en gras, à la place du logo. La charte sera recalée sur le logo quand il sera disponible (point ouvert de la section 12 du dossier de conception).
+
+## 1. Principes
+
+- **Lisible en plein soleil.** Grands contrastes, textes épais, aplats francs, pas de gris clair pour une information utile. Sur la tablette, le panneau d'actions est noir et les actions principales sont jaunes.
+- **Un geste, une action.** Une action principale par écran, en jaune, en bas ou en tête du panneau. La course hélée démarre en un seul geste.
+- **Repères locaux d'abord.** Marché, gare routière, hôpital, pharmacie : le repère passe avant l'adresse.
+- **Le réseau peut tomber à tout moment.** Chaque écran prévoit son état hors ligne : ce qui reste visible, ce qui est mis en file, ce qui est impossible et quoi faire à la place.
+- **Le prix est connu et fixe.** Le tarif unique (500 FCFA, ADR 0007) et le montant dû sont toujours écrits en gros, en francs CFA entiers.
+- **Pas d'emoji.** Une icône au trait, toujours accompagnée d'un libellé.
+
+## 2. Couleurs
+
+### Couleurs de la marque
+
+| Jeton | Valeur | Usage |
+| --- | --- | --- |
+| `--jaune` | `#F6C21C` | Action principale, marqueurs des tricycles, onglet actif, mise en avant |
+| `--noir` | `#141414` | Texte, bandeaux d'état, panneau de la tablette, menu du back-office |
+| `--vert` | `#1B7A2E` | Disponible, succès, arrivée, paiement reçu |
+| `--rouge` | `#B42318` | Alerte de sécurité et erreurs uniquement |
+| `--carte` | `#EEF0E6` | Fond de carte |
+
+### Couleurs d'appui (proposées, à valider)
+
+| Jeton | Valeur | Usage |
+| --- | --- | --- |
+| `--blanc` | `#FFFFFF` | Fonds des volets, cartes, champs actifs |
+| `--gris-50` | `#F4F5F0` | Fond des champs, encarts neutres |
+| `--gris-100` / `--gris-200` / `--gris-300` | `#EEF0E6` / `#E2E4DB` / `#D6D9CF` | Séparateurs, bordures, contours de boutons secondaires |
+| `--gris-600` | `#5A5D55` | Texte secondaire sur fond clair |
+| `--gris-800` | `#2E302B` | Texte courant long sur fond clair |
+| `--noir-2` / `--noir-3` | `#262626` / `#3A3A3A` | Cartes et touches sur le panneau noir de la tablette |
+| `--gris-sur-noir` | `#B9BCB3` | Texte secondaire sur fond noir |
+| `--texte-sur-noir` | `#D9DBD3` | Texte courant sur fond noir |
+| `--jaune-clair` | `#FEF3CD` | Encart prix, avertissement, ligne mise en avant |
+| `--vert-clair` | `#E6F2E8` | Message de succès, badge « Disponible » |
+| `--rouge-clair` | `#FCE9E7` | Message d'erreur, paiement refusé |
+| `--vert-sur-noir` | `#4CC26A` | Indicateur « Disponible » sur fond noir (élément graphique) |
+| `--rouge-sur-noir` | `#FF8A7A` | Erreur et écart négatif sur fond noir |
+
+### Contrastes vérifiés (WCAG 2.1)
+
+Rapports calculés avec la formule de luminance relative de WCAG 2.1. Seuils AA : 4,5 pour le texte courant, 3 pour le grand texte (24 px, ou 18,7 px en gras) et pour les éléments graphiques utiles.
+
+| Texte | Fond | Rapport | Verdict | Où |
+| --- | --- | --- | --- | --- |
+| Noir `#141414` | Blanc | 18,42 | AA et AAA | Texte courant |
+| Noir `#141414` | Jaune `#F6C21C` | 11,10 | AA et AAA | Boutons principaux, onglet actif |
+| Blanc | Noir `#141414` | 18,42 | AA et AAA | Bandeaux d'état, panneau tablette |
+| Jaune `#F6C21C` | Noir `#141414` | 11,10 | AA et AAA | Nom FIDJU, statut de course dans le prototype |
+| Blanc | Vert `#1B7A2E` | 5,43 | AA | Pastille « Disponible », bandeau de succès |
+| Vert `#1B7A2E` | Blanc | 5,43 | AA | Textes de succès |
+| Vert `#1B7A2E` | Vert clair `#E6F2E8` | 4,71 | AA | Messages et badges de succès |
+| Blanc | Rouge `#B42318` | 6,57 | AA | Bouton Alerte, bandeau d'alerte, écran « Alerte envoyée » |
+| Rouge `#B42318` | Blanc | 6,57 | AA | Texte d'erreur |
+| Rouge `#B42318` | Rouge clair `#FCE9E7` | 5,62 | AA | Messages d'erreur |
+| Gris `#5A5D55` | Blanc | 6,71 | AA | Texte secondaire |
+| Gris `#5A5D55` | `#F4F5F0` | 6,12 | AA | Texte secondaire dans les champs |
+| Gris `#5A5D55` | Fond de carte `#EEF0E6` | 5,83 | AA | Libellés sur la carte |
+| `#6A6D64` | Fond de carte `#EEF0E6` | 4,58 | AA | Noms de quartiers sur la carte |
+| `#2E302B` | Blanc | 13,34 | AA et AAA | Texte long |
+| `#B9BCB3` | Noir `#141414` | 9,57 | AA et AAA | Texte secondaire tablette |
+| `#B9BCB3` | `#262626` | 7,86 | AA et AAA | Libellés des compteurs |
+| `#D9DBD3` | Noir `#141414` | 13,18 | AA et AAA | Texte courant tablette |
+| Blanc | `#262626` | 15,13 | AA et AAA | Cartes du panneau tablette |
+| `#FF8A7A` | `#262626` | 6,61 | AA | Écart négatif, erreur sur fond noir |
+| `#6E5200` | Jaune clair `#FEF3CD` | 6,59 | AA | Badge « À valider », note wolof |
+| Noir `#141414` | Jaune clair `#FEF3CD` | 16,59 | AA et AAA | Encart prix |
+
+**Associations interdites pour du texte**
+
+| Texte | Fond | Rapport | Règle |
+| --- | --- | --- | --- |
+| Jaune `#F6C21C` | Blanc | 1,66 | Le jaune n'est jamais une couleur de texte sur fond clair. Il sert de fond, avec un texte noir. |
+| Vert `#1B7A2E` | Noir `#141414` | 3,39 | Pas de texte vert sur noir : utiliser une pastille verte avec texte blanc, ou `#4CC26A`. Acceptable comme élément graphique (seuil 3). |
+| Rouge `#B42318` | Noir `#141414` | 2,80 | Pas de texte rouge sur noir : utiliser `#FF8A7A`. Le bouton Alerte rouge du panneau noir reste identifiable par son libellé blanc (6,57) ; un liseré clair est envisageable si le contrôle d'accessibilité le demande. |
+
+## 3. Typographie
+
+- **Police** : Outfit, graisses 400 à 800. Repli : Inter, puis la police système (`system-ui`, Roboto sur Android, SF Pro sur iOS). Le prototype ne charge aucune police depuis Internet : il s'affiche en Outfit si elle est installée sur le poste, sinon dans la police de repli.
+- **Chiffres** : montants, heures et kilométrages en chiffres tabulaires quand ils sont alignés ou changent en direct.
+- **Montants** : francs CFA entiers, séparateur des milliers par une espace insécable, unité « FCFA » après une espace insécable (`1 900 FCFA`). Jamais de décimale.
+- **Heures** : format 24 h, fuseau `Africa/Dakar` (`10:42`, `23/10/2026 · 10:42`).
+
+| Rôle | Téléphone | Tablette | Back-office |
+| --- | --- | --- | --- |
+| Montant mis en avant | 36 px, 800 | 42 à 52 px, 800 | 24 px, 800 |
+| Titre d'écran | 24 à 26 px, 800 | 26 px, 800 | 22 px, 800 |
+| Bandeau d'état | 19 px, 700 | 17 à 23 px, 700 | 15 px, 700 |
+| Bouton principal | 18 px, 700 | 21 à 24 px, 700 | 15 px, 700 |
+| Texte courant | 15 à 16,5 px, 400 à 600 | 16,5 à 17 px | 13,5 à 14,5 px |
+| Texte secondaire (minimum) | 12,5 px, 600 | 14 px | 12 px |
+
+**Tailles adaptables** : les apps Flutter respectent le réglage de taille de texte du système. Les écrans doivent rester utilisables à 130 % : libellés sur deux lignes autorisés, volets défilants, aucun texte tronqué sur une action.
+
+## 4. Espacements, rayons et zones tactiles
+
+- **Grille de 4 px** : 4, 8, 10, 12, 14, 16, 20, 24, 32.
+- **Marges latérales** : 16 à 20 px sur téléphone, 24 px sur le panneau de la tablette et le contenu du back-office.
+- **Rayons** : 12 px (champs et petits boutons du back-office), 14 à 16 px (champs, raccourcis, cartes compactes), 18 px (boutons principaux, cartes), 22 à 24 px (cartes de course, dialogues), 28 px (volet bas du téléphone), cercle pour les avatars, marqueurs et pastilles.
+- **Zones tactiles** : 48 dp au minimum partout ; sur la tablette, 64 dp au minimum, 72 dp pour les actions principales et 96 dp pour les gestes clés (course hélée, terminer la course, encaisser).
+- **Hauteur des boutons principaux** : 60 px sur téléphone, 72 px sur tablette (96 px pour les gestes clés), 48 px dans le back-office.
+
+## 5. Composants
+
+### Boutons
+
+| Variante | Rendu | Usage |
+| --- | --- | --- |
+| Principal | Fond jaune, texte noir 700 | Une seule action principale par écran : commander, accepter, encaisser, valider |
+| Secondaire | Fond blanc, contour noir de 2 px | Annuler, refuser, choix alternatif |
+| Sombre | Fond noir, texte blanc | Action neutre forte (appliquer un code, calculer un écart) |
+| Danger | Fond rouge, texte blanc | Alerte de sécurité uniquement |
+| Sur fond noir | Fond blanc ou contour blanc | Actions secondaires du panneau de la tablette |
+| Lien | Texte souligné 600, zone tactile de 48 × 48 px minimum | Actions mineures (modifier, retirer, annuler la course) |
+| Désactivé | Fond gris, texte gris foncé | Action impossible : toujours accompagnée d'un message qui dit pourquoi |
+
+### Champs
+
+Hauteur 56 px (téléphone), 64 px (tablette), 48 px (back-office). Icône à gauche, libellé au-dessus du champ, fond `#F4F5F0`, contour noir quand le champ est actif, contour rouge et message rouge en cas d'erreur. Les identifiants et mots de passe de la tablette ne sont jamais préremplis en production ; le prototype affiche des valeurs fictives.
+
+### Cartes et encarts
+
+- **Offre** (téléphone) : fond jaune clair, contour jaune, icône du tricycle sur pavé jaune, « 3 places · Prix fixé avant le départ », montant à droite. Avec un code promo : prix barré, montant dû en gros.
+- **Montant dû** : libellé, montant en très gros, détail prix et réduction en dessous.
+- **Nouvelle course** (tablette) : carte blanche sur panneau noir, origine (app passager ou opérateur), barre de temps restant jaune, départ et arrivée, montant dû et mode de paiement, Refuser et Accepter côte à côte.
+- **Paiement** (tablette) : carte blanche (en attente), rouge clair (refusé) ou vert clair (payé), titre de 23 px avec icône, montant de 42 px.
+- **Récapitulatif** : liste à deux colonnes, libellé à gauche, valeur en gras à droite.
+
+### Bandeaux d'état
+
+| Bandeau | Rendu | Exemple |
+| --- | --- | --- |
+| Statut de course (téléphone) | Noir plein écran en haut, icône jaune, texte blanc 19 px | « Votre chauffeur arrive dans 4 min » |
+| Hors ligne | Noir, icône jaune « hors réseau », texte blanc | « Hors connexion. Vos actions seront envoyées au retour du réseau. » |
+| Succès | Vert plein ou vert clair | « Course payée, merci ! », « Remise validée » |
+| Avertissement | Jaune clair, contour jaune | « 1 demande sans chauffeur » |
+| Alerte de sécurité | Rouge plein, texte blanc, bouton blanc « Accuser réception » | Back-office, dès réception |
+
+### Navigation
+
+- **Téléphone** : barre basse de 84 px, quatre onglets Accueil, Mes courses, Paiement, Compte ; icône et libellé, onglet actif sur pastille jaune.
+- **Tablette** : pas de navigation par onglets (mode kiosque) ; en-tête du panneau avec avatar, nom, tricycle, bascule FR · WO ; pastille de statut ; bouton « Fermer mon service ».
+- **Back-office** : menu latéral noir de 232 px (Flotte en direct, Courses, Chauffeurs et services, Caisse, Véhicules et tablettes, Tarifs et zones, Support), élément actif jaune, compteur en pastille (rouge si urgent). Les détails s'ouvrent dans un volet latéral de 460 px.
+
+### Pastilles de statut (tablette)
+
+| Statut affiché | Couleur | Statut de course |
+| --- | --- | --- |
+| Hors service, Fin de service | Gris foncé | aucun |
+| Disponible | Vert, texte blanc | aucun |
+| Vers le passager, Sur place, En course, En course · hélée | Jaune, texte noir | `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` |
+| Course terminée | Blanc, texte noir | `TERMINEE` |
+| Payée | Vert, texte blanc | `PAYEE` |
+| Alerte envoyée | Rouge, texte blanc | alerte en cours |
+
+Côté passager, les étapes Acceptée, Sur place et En course forment un indicateur à trois pastilles : vert coché (fait), jaune cerclé de noir (en cours), blanc (à venir).
+
+### Autres composants
+
+- **Bascule de langue FR · WO** : deux boutons de 48 × 48 px chacun (zone tactile entière, rectangulaire), dans une pastille de 48 px de haut ; la langue active est marquée par une pastille intérieure de 40 px, noire sur fond clair (jaune sur fond noir). Présente sur l'app passager et l'app chauffeur.
+- **Dialogue de confirmation** : voile noir à 55 %, carte blanche, icône dans un cercle, titre, conséquence en une phrase, action confirmée en couleur, « Annuler » en secondaire. Obligatoire avant une alerte.
+- **Message éphémère** : pastille noire, texte blanc, 2,5 s, au-dessus de la barre de navigation.
+- **Pavé numérique** (tablette) : touches de 52 px minimum sur fond `#262626`, chiffres de 28 px, touche d'effacement.
+
+## 6. Icônes
+
+Trait de 2 px, grille de 24 px, extrémités arrondies, couleur héritée du texte. Toujours accompagnées d'un libellé visible (ou d'un libellé accessible pour l'avatar du compte). Pas d'emoji, pas de logo de marque tierce dans le prototype : Wave et Orange Money sont écrits en toutes lettres ; leurs logos officiels pourront être ajoutés selon leurs règles d'usage.
+
+Jeu utilisé dans le prototype (`prototype/js/icones.js`) : recherche, repère, position, accueil, courses, portefeuille, compte, téléphone, partager, alerte, fermer, retour, suivant, validé, horloge, espèces, mobile, tricycle, hors réseau, réseau, étoile, SMS, carte, personnes, caisse, tablette, tarif, support, plus, déconnexion, compteur, calendrier, contrôle, bouclier, actualiser, info, navigation, drapeau, marché, gare, hôpital, maison, cadenas, file d'attente, rappel, note, cible, attente, langue.
+
+## 7. Carte
+
+- Fond `#EEF0E6`, routes blanches bordées de gris, îlots bâtis légèrement plus foncés, fleuve et marigot en bleu-vert pâle.
+- Zone de service : contour vert en pointillé, remplissage vert à 5 %.
+- Tricycle : disque jaune cerclé de noir, avec son numéro (back-office) ou l'icône du tricycle (apps) ; pastille d'état en haut à droite (vert disponible, noir en course, rouge alerte, gris tablette silencieuse) ; marqueur grisé si la position est ancienne (hors ligne).
+- Passager : point noir cerclé de blanc avec halo. Départ : épingle noire. Arrivée : épingle verte.
+- Trajet : trait noir de 6 px ; approche du chauffeur en pointillé.
+- Repères : étiquette blanche avec icône et nom.
+- Le prototype utilise un plan schématique de Ziguinchor, non à l'échelle. Les apps utiliseront les tuiles OpenStreetMap (couverture vérifiée au lot 0, story L0-06), avec la même légende.
+
+## 8. États
+
+| État | Règle | Exemples dans le prototype |
+| --- | --- | --- |
+| Chargement | Anneau jaune animé, phrase qui dit ce qui se passe | Recherche d'un chauffeur, validation dans Wave, paiement Wave en attente, déconnexion |
+| Attente longue | Icône dans un cercle jaune clair, explication, solution de repli | Aucun chauffeur : relais opérateur et bouton « Appeler FIDJU » |
+| Vide | Icône verte, phrase courte et rassurante | « Aucune demande en attente », « Aucune alerte ouverte » |
+| Erreur | Fond rouge clair, texte rouge, cause en clair, action possible ; jamais de code technique | Code promo invalide, identifiant ou mot de passe incorrect (sans dire lequel), kilométrage inférieur au dernier relevé, écart de caisse sans commentaire |
+| Paiement refusé | Carte rouge clair, aucun débit, repli en espèces proposé aussitôt | Paiement Wave refusé (téléphone et tablette) |
+| Hors ligne | Bandeau noir à icône jaune, ce qui est en file et combien, dernière donnée affichée avec son âge, actions impossibles désactivées avec leur raison | Suivi avec dernière position grisée, encaissement mis en file, fermeture de service en file, planning « reçu le 23/10 à 06:12 » |
+| Succès | Vert, icône validé, récapitulatif de ce qui a été enregistré | Course payée, service fermé et remise créée, remise validée |
+| Alerte | Rouge plein, confirmation préalable, consignes et appel en un geste | Alerte passager, alerte chauffeur, réception au back-office |
+
+## 9. Ton et libellés
+
+- Phrases courtes, au présent, qui disent quoi faire : « Payez 500 FCFA en espèces au chauffeur. »
+- Vouvoiement dans l'app passager ; formulation directe sur la tablette (« Je suis arrivé », « Je suis disponible »).
+- Les textes d'interface vivent dans les fichiers de traduction `fr` et `wo` ; les textes wolof du prototype sont des propositions à relire par un locuteur natif (`docs/design/textes-wolof.md`).
+
+## 10. Points de la charte à valider
+
+- Couleurs d'appui (gris, teintes claires, vert et rouge sur noir) ajoutées aux quatre couleurs de la marque.
+- Logo FIDJU, et adaptation de la charte à ce logo.
+- Échelle typographique, en particulier la taille minimale de 14 px sur la tablette.
+- Liseré clair autour du bouton Alerte sur fond noir (contraste de l'élément graphique 2,80).
+- Affichage des logos Wave et Orange Money.

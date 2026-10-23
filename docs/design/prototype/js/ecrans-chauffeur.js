@@ -1,0 +1,365 @@
+/* FIDJU — prototype L0-05 : écrans de l'app chauffeur (tablette paysage 1180 × 820).
+   Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
+(function () {
+  var E = window.ECRANS = window.ECRANS || {};
+  var W = window.carte.W;
+  var MW = 700, MH = 792;
+
+  function hl(c, d) {
+    if (c.online) return '';
+    var n = d.file || 0;
+    return '<div class="tab-hl" role="status">' + ic('horsreseau', 26) + '<span><b>' + c.t('d.hl.titre') + '</b>' +
+      (n ? c.t('d.hl.file', { n: n }) : c.t('d.hl.rien')) + '</span></div>';
+  }
+
+  /* Compteurs du jour, calculés à partir des courses du service : espèces encaissées (montants déclarés) */
+  function compteurs(c, d) {
+    var t = ui.totaux(d);
+    return '<div class="compteurs">' +
+      '<div><small>' + c.t('d.cpt.courses') + '</small><b>' + t.courses + '</b></div>' +
+      '<div><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(t.declare) + '</b></div></div>';
+  }
+  /* Montant attendu de la remise (ADR 0012), et montant déclaré s'il diffère */
+  function attendu(c, t, classe) {
+    return '<div class="paie-montant ' + (classe || '') + '"><small>' + c.t('d.rec.attendu') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
+      (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') + '</div>';
+  }
+
+  function statut(c, cle, ton) {
+    return '<span class="statut-pill ' + ton + '"><span class="statut-pt"></span>' + c.t(cle) + '</span>';
+  }
+
+  function panneau(c, d, o) {
+    return '<aside class="tab-panneau">' +
+      '<header class="tab-tete"><span class="avatar grand">MD</span><div class="tab-qui"><b>Modou DÉMO</b><span>' + (o.teteCle ? c.t(o.teteCle, { n: '02' }) : o.avantService ? c.t('d.tete.avant', { n: '02' }) : c.t('d.tete.service', { n: '02', h: d.debut || '07:04' })) + '</span></div>' +
+      ui.langue(c, true) + '</header>' +
+      '<div class="tab-statut">' + (o.statut || '') + (o.menu ? '<button type="button" class="btn-menu" data-go="' + o.menu + '">' + ic('deconnexion', 22) + '<span>' + c.t('d.fermerService') + '</span></button>' : '') + '</div>' +
+      '<div class="tab-corps">' + o.corps + '</div>' +
+      (o.sansCompteurs ? '' : compteurs(c, d)) + '</aside>';
+  }
+
+  function ecran(c, d, mapHtml, panneauHtml, superpose) {
+    return ui.barreTab(c) + '<div class="tab-grille"><div class="tab-carte">' + mapHtml + hl(c, d) + (superpose || '') + '</div>' + panneauHtml + '</div>';
+  }
+
+  function carteTab(o) { o.w = MW; o.h = MH; return carte(o); }
+  /* Cadrage de la carte de la tablette autour d'un point, zoom lisible */
+  function vt(x, y, z) { return window.carte.centre(x, y, z || 1.3, MW, MH, MW / 2, MH / 2); }
+
+  function navCarte(c, txt, sous) {
+    return '<div class="nav-carte"><span class="nav-carte-ic">' + ic('navigation', 30) + '</span><div><b>' + txt + '</b><span>' + sous + '</span></div></div>';
+  }
+
+  /* Connexion chauffeur par identifiant (matricule) et mot de passe — ADR 0010 */
+  E.c_connexion = function (c, d) {
+    var msg = '';
+    if (!c.online) msg = '<p class="msg msg-hl grand">' + ic('horsreseau', 24) + '<span>' + c.t('d.cnx.hl') + '</span></p>';
+    else if (d.loginErreur) msg = '<p class="msg msg-err grand" role="alert">' + ic('info', 24) + '<span>' + c.t('d.cnx.erreur') + '</span></p>';
+    else if (d.deconnecte) msg = '<p class="msg msg-ok grand" role="status">' + ic('valide', 24) + '<span>' + c.t('d.cnx.deconnecte') + '</span></p>';
+    return ui.barreTab(c) + '<div class="tab-cnx">' +
+      '<div class="cnx-g"><span class="marque marque-jaune">FIDJU</span>' +
+      '<div class="cnx-heure"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div>' +
+      '<div class="cnx-vehicule">' + ic('tricycle', 30) + '<div><b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + ' · ' + c.t('d.cnx.tablette') + ' DEMO-TAB-' + (d.tri || '02') + '</span></div></div>' +
+      '<div class="cnx-hs">' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></div></div>' +
+      '<div class="cnx-d"><div class="cnx-d-tete">' + ui.langue(c) + '</div>' +
+      '<h1>' + c.t('d.cnx.titre') + '</h1><p class="texte">' + c.t('d.cnx.sous') + '</p>' +
+      '<label class="lbl" for="ident">' + c.t('d.cnx.ident') + '</label><label class="champ tab' + (d.loginErreur ? ' err' : '') + '">' + ic('compte', 24) + '<input id="ident" type="text" value="DEMO-002" autocomplete="off"></label>' +
+      '<label class="lbl" for="mdp">' + c.t('d.cnx.mdp') + '</label><label class="champ tab' + (d.loginErreur ? ' err' : '') + '">' + ic('cadenas', 24) + '<input id="mdp" type="password" value="exemple-fictif"><button type="button" class="lien" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.cnx.afficher') + '</button></label>' +
+      msg +
+      '<button type="button" class="btn btn-p tab-btn" ' + (c.online ? 'data-act="connexion" data-go="planning"' : 'disabled') + '>' + c.t('d.cnx.btn') + '</button>' +
+      '<p class="aide">' + c.t('d.cnx.oubli') + '</p></div></div>';
+  };
+
+  /* Planning du chauffeur — L1-DRV-04 */
+  E.c_planning = function (c, d) {
+    var lignes = [
+      ['d.pl.auj', '07:00 – 15:00', 'd.pl.ceTricycle', true],
+      ['d.pl.dem', '07:00 – 15:00', 'd.pl.ceTricycle', false],
+      ['d.pl.sam', '', 'd.pl.repos', false]
+    ];
+    var corps = '<h2 class="tab-h2">' + c.t('d.pl.titre') + '</h2>' +
+      (c.online ? '' : '<p class="msg msg-hl sombre">' + ic('horloge', 20) + '<span>' + c.t('d.pl.hl') + '</span></p>') +
+      '<ul class="planning">' + lignes.map(function (l) {
+        return '<li class="' + (l[3] ? 'on' : '') + '"><span class="pl-j">' + c.t(l[0]) + '</span><b>' + (l[1] || '—') + '</b><span>' + c.t(l[2], { n: '02' }) + '</span></li>';
+      }).join('') + '</ul>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="controle">' + c.t('d.pl.commencer') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="connexion">' + c.t('d.pl.pasMoi') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02' }], reperes: ['marche'] }),
+      panneau(c, d, { statut: statut(c, 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, avantService: true }),
+      '<div class="carte-legende">' + ic('repere', 22) + '<span>' + c.t('d.pl.position') + '</span></div>');
+  };
+
+  /* Contrôle rapide du véhicule (parcours 4) */
+  E.c_controle = function (c, d) {
+    var items = ['d.ctl.pneus', 'd.ctl.feux', 'd.ctl.proprete', 'd.ctl.tablette'];
+    d.checks = d.checks || {};
+    var corps = '<h2 class="tab-h2">' + c.t('d.ctl.titre') + '</h2><p class="texte clair">' + c.t('d.ctl.sous') + '</p>' +
+      '<ul class="controles">' + items.map(function (k, i) {
+        var on = !!d.checks[i];
+        return '<li><button type="button" class="ctl' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" data-act="check" data-v="' + i + '"><span class="ctl-case">' + (on ? ic('valide', 22) : '') + '</span>' + c.t(k) + '</button></li>';
+      }).join('') + '</ul>' +
+      '<button type="button" class="btn btn-p tab-btn" data-act="checkTout" data-go="km-debut">' + c.t('d.ctl.ok') + '</button>' +
+      '<button type="button" class="lien clair centre-bloc" data-toast="' + ui.esc(c.t('d.ctl.signalToast')) + '">' + c.t('d.ctl.signaler') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02' }], reperes: ['marche'] }),
+      panneau(c, d, { statut: statut(c, 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, avantService: true }));
+  };
+
+  /* Relevé du kilométrage (prise et fin de service) — L1-FLT-02 */
+  function clavier(cible) {
+    var t = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'eff', '0', 'ok'];
+    return '<div class="clavier">' + t.map(function (k) {
+      if (k === 'ok') return '<span></span>';
+      return '<button type="button" data-act="km" data-v="' + k + '" aria-label="' + (k === 'eff' ? 'Effacer' : k) + '">' + (k === 'eff' ? ic('retour', 26) : k) + '</button>';
+    }).join('') + '</div>';
+  }
+  function ecranKm(c, d, fin) {
+    var val = fin ? (d.kmFin || '') : (d.km || '');
+    var dernier = fin ? '12 486' : '12 480';
+    var err = d.kmErreur ? '<p class="msg msg-err sombre" role="alert">' + ic('info', 22) + '<span>' + c.t('d.km.erreur', { km: dernier }) + '</span></p>' : '';
+    var corps = '<h2 class="tab-h2">' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '</h2>' +
+      '<p class="texte clair">' + c.t('d.km.dernier', { km: dernier }) + '</p>' +
+      '<div class="km-aff' + (d.kmErreur ? ' err' : '') + '"><b>' + (val ? Number(val).toLocaleString('fr-FR').replace(/[\s\u202f]/g, '\u00a0') : '<span class="ph">0</span>') + '</b><span>km</span></div>' + err +
+      clavier() +
+      '<button type="button" class="btn btn-p tab-btn" data-act="' + (fin ? 'kmFinValider' : 'kmValider') + '">' + c.t('d.km.valider') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02' }], reperes: ['marche'] }),
+      panneau(c, d, { statut: statut(c, fin ? 'd.st.fin' : 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, avantService: !fin }),
+      '<div class="carte-legende">' + ic('compteur', 22) + '<span>' + c.t('d.km.aide') + '</span></div>');
+  }
+  E.c_km_debut = function (c, d) { return ecranKm(c, d, false); };
+  E.c_km_fin = function (c, d) { return ecranKm(c, d, true); };
+
+  /* Prise de service hors planning — signalée au gestionnaire */
+  E.c_hors_planning = function (c, d) {
+    var corps = '<div class="carte-avert"><span class="icone-ronde jaune">' + ic('calendrier', 30) + '</span>' +
+      '<h2 class="tab-h2">' + c.t('d.hp.titre') + '</h2><p class="texte clair">' + c.t('d.hp.texte') + '</p></div>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="dispo">' + c.t('d.hp.ouvrir') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="planning">' + c.t('commun.annuler') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02' }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, avantService: true }));
+  };
+
+  /* Écran 4 (repos) — Disponible, en attente d'une course */
+  E.c_dispo = function (c, d) {
+    var corps = (d.serviceOuvert ? '<p class="msg msg-ok sombre">' + ic('valide', 22) + '<span>' + c.t('d.dispo.ouvert', { h: d.debut || '07:04' }) + '</span></p>' : '') +
+      '<div class="attente-radar"><span class="radar"></span><div><b>' + c.t('d.dispo.attente') + '</b><span>' + c.t('d.dispo.sous') + '</span></div></div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="helee" data-go="helee">' + ic('tricycle', 34) + c.t('d.helee.btn') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }], reperes: ['marche', 'hopital'] }),
+      panneau(c, d, { statut: statut(c, 'd.st.dispo', 'vert'), corps: corps, menu: 'km-fin' }));
+  };
+
+  /* Écran 4 — Course proposée */
+  E.c_offre = function (c, d) {
+    var operateur = d.origine === 'operateur';
+    var depart = operateur ? c.t('d.lieu.gare') : c.t('p.departLieu');
+    var arrivee = operateur ? c.t('p.rep.hopital') : (E.destNom ? E.destNom(c, d) : 'Marché Saint-Maur');
+    var mode = operateur ? c.t('p.pay.especes') : (d.paiement === 'especes' ? c.t('p.pay.especes') : 'Wave');
+    var corps = '<div class="offre-carte">' +
+      '<div class="offre-tete"><b>' + c.t('d.offre.titre') + '</b><span class="origine">' + c.t(operateur ? 'd.origine.op' : 'd.origine.app') + '</span></div>' +
+      '<div class="minuteur"><span class="minuteur-barre"></span></div><p class="minuteur-txt">' + ic('horloge', 18) + c.t('d.offre.temps', { s: 15 }) + '</p>' +
+      '<div class="trajet tab"><div class="trajet-l"><span class="pt noir"></span><div><small>' + c.t('p.depart') + '</small><b>' + depart + '</b><span>' + c.t('d.offre.dist', { km: operateur ? '1,9' : '1,2', min: operateur ? 6 : 4 }) + '</span></div></div>' +
+      '<div class="trajet-l"><span class="pt vert"></span><div><small>' + c.t('p.arrivee') + '</small><b>' + arrivee + '</b></div></div></div>' +
+      '<div class="offre-pied"><div><small>' + c.t('d.offre.prix') + '</small><b>' + ui.fcfa(operateur ? 500 : ui.du(d)) + '</b>' + (d.promo && !operateur ? '<span>' + c.t('d.offre.promo') + '</span>' : '') + '</div>' +
+      '<div><small>' + c.t('d.offre.paiement') + '</small><b>' + mode + '</b><span>' + c.t('d.offre.apres') + '</span></div></div>' +
+      '<div class="rangee-btn"><button type="button" class="btn btn-s tab-btn" data-go="' + (d.refusVers || 'offre-refusee') + '">' + c.t('d.offre.refuser') + '</button>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="vers">' + c.t('d.offre.accepter') + '</button></div></div>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" disabled>' + ic('tricycle', 26) + c.t('d.helee.btn') + '</button>';
+    var tr = operateur ? 'approcheGare' : 'approche';
+    var pdep = operateur ? W.gare : W.moi;
+    return ecran(c, d, carteTab({ vue: operateur ? [520, 360, 380, 430] : [380, 300, 400, 452], trajets: [{ p: tr }], depart: { p: pdep }, tricycles: [{ x: 700, y: 455, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.dispo', 'vert'), corps: corps }),
+      '<div class="carte-legende">' + ic('repere', 22) + '<span>' + c.t('d.offre.legende') + '</span></div>');
+  };
+
+  E.c_offre_refusee = function (c, d) {
+    var corps = '<p class="msg msg-info sombre">' + ic('info', 22) + '<span>' + c.t('d.offre.refusee') + '</span></p>' +
+      '<div class="attente-radar"><span class="radar"></span><div><b>' + c.t('d.dispo.attente') + '</b><span>' + c.t('d.dispo.sous') + '</span></div></div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="c-offre">' + c.t('d.offre.revoir') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 700, y: 455, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.dispo', 'vert'), corps: corps }));
+  };
+
+  /* ACCEPTEE — vers le point de prise en charge */
+  E.c_vers = function (c, d) {
+    var operateur = d.origine === 'operateur';
+    var corps = '<div class="bloc-course"><small>' + c.t('d.vers.prise') + '</small><b class="gros">' + (operateur ? c.t('d.lieu.gare') : c.t('p.departLieu')) + '</b>' +
+      '<span>' + c.t('d.vers.passager', { p: operateur ? 'Client démo' : 'Awa' }) + '</span></div>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-toast="' + ui.esc(c.t('d.vers.appelToast')) + '">' + ic('telephone', 26) + c.t('d.vers.appeler') + '</button>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="surplace">' + c.t('d.vers.arrive') + '</button>' +
+      '<button type="button" class="lien clair centre-bloc" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.vers.annuler') + '</button>';
+    var tr = operateur ? 'approcheGare' : 'approche';
+    return ecran(c, d, carteTab({ vue: operateur ? [520, 360, 380, 430] : [380, 300, 400, 452], trajets: [{ p: tr }], depart: { p: operateur ? W.gare : W.moi }, tricycles: [{ x: 700, y: 455, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.vers', 'jaune'), corps: corps }),
+      navCarte(c, c.t('d.nav.instr'), c.t('d.nav.reste', { km: operateur ? '1,9' : '1,2', min: operateur ? 6 : 4 })));
+  };
+
+  /* SUR_PLACE */
+  E.c_surplace = function (c, d) {
+    var operateur = d.origine === 'operateur';
+    var corps = '<div class="bloc-course"><small>' + c.t('d.sp.titre') + '</small><b class="gros">' + c.t('d.sp.monte') + '</b><span>' + c.t('d.sp.sous') + '</span></div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encourse">' + ic('navigation', 30) + c.t('d.sp.demarrer') + '</button>' +
+      '<button type="button" class="lien clair centre-bloc" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.sp.absent') + '</button>';
+    var p = operateur ? W.gare : W.moi;
+    return ecran(c, d, carteTab({ vue: vt(p[0], p[1]), depart: { p: p }, tricycles: [{ x: p[0] + 14, y: p[1] - 4, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.surplace', 'jaune'), corps: corps }));
+  };
+
+  /* EN_COURSE (app ou opérateur) */
+  E.c_encourse = function (c, d) {
+    var operateur = d.origine === 'operateur';
+    var arrivee = operateur ? c.t('p.rep.hopital') : (E.destNom ? E.destNom(c, d) : 'Marché Saint-Maur');
+    var corps = '<div class="bloc-course"><small>' + c.t('p.arrivee') + '</small><b class="gros">' + arrivee + '</b><span>' + c.t('d.ec.prix', { m: ui.fcfa(operateur ? 500 : ui.du(d)) }) + '</span></div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
+      '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
+    var tr = operateur ? 'gareHopital' : 'moiMarche';
+    return ecran(c, d, carteTab({ vue: operateur ? [380, 200, 480, 543] : [400, 300, 300, 340], trajets: [{ p: tr }], arrivee: { p: operateur ? W.hopital : W.marche }, tricycles: [{ x: operateur ? 700 : 545, y: operateur ? 660 : 468, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.encourse', 'jaune'), corps: corps }),
+      navCarte(c, c.t('d.nav.instr2'), c.t('d.nav.reste', { km: operateur ? '2,6' : '0,9', min: operateur ? 8 : 3 })));
+  };
+
+  /* Course hélée : démarrée en un geste, statut EN_COURSE, départ à la position actuelle */
+  E.c_helee = function (c, d) {
+    var destTxt = d.heleeDest ? c.t('p.rep.' + d.heleeDest) : null;
+    var corps = '<p class="msg msg-ok sombre">' + ic('valide', 22) + '<span>' + c.t('d.helee.demarree', { h: '10:12' }) + '</span></p>' +
+      '<div class="bloc-course"><small>' + c.t('p.depart') + '</small><b>' + c.t('d.helee.depart') + '</b>' +
+      '<small class="esp">' + c.t('p.arrivee') + '</small>' +
+      (destTxt ? '<b>' + destTxt + '</b>' : '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="helee-dest">' + ic('plus', 24) + c.t('d.helee.ajouterDest') + '</button>') +
+      '<span>' + c.t('d.helee.prixFixe', { m: ui.fcfa(500) }) + '</span></div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="terminer" data-go="paiement">' + ic('drapeau', 30) + c.t('d.ec.terminer') + '</button>' +
+      '<button type="button" class="btn btn-d tab-btn2" data-go="c-alerte">' + ic('alerte', 26) + c.t('d.ec.alerte') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 700), trajets: [{ p: 'helee', ep: 6 }], depart: { p: [560, 640] }, tricycles: [{ x: 560, y: 760, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.encourseHelee', 'jaune'), corps: corps }));
+  };
+
+  E.c_helee_dest = function (c, d) {
+    var choix = ['marche', 'gare', 'hopital'].map(function (k) {
+      return '<button type="button" class="ctl" data-act="heleeDest" data-v="' + k + '" data-go="helee">' + ic(k === 'marche' ? 'marche' : (k === 'gare' ? 'gare' : 'hopital'), 24) + c.t('p.rep.' + k) + '</button>';
+    }).join('');
+    var corps = '<h2 class="tab-h2">' + c.t('d.helee.destTitre') + '</h2><p class="texte clair">' + c.t('d.helee.destSous') + '</p>' +
+      '<div class="controles">' + choix + '</div>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="helee">' + c.t('d.helee.plusTard') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 700), trajets: [{ p: 'helee', ep: 6 }], depart: { p: [560, 640] }, tricycles: [{ x: 560, y: 760, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.encourseHelee', 'jaune'), corps: corps }));
+  };
+
+  /* TERMINEE — paiement après la course (ADR 0009) */
+  E.c_paiement = function (c, d) {
+    var du = d.origine === 'app' ? ui.du(d) : 500;
+    var corps;
+    if (d.origine === 'app' && d.paiement !== 'especes' && !d.waveRefuse) {
+      corps = '<div class="paie-carte attente"><div class="paie-tete">' + ui.spinner(36, true) + '<b>' + c.t('d.pay.waveAttente') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
+        '<p>' + c.t('d.pay.waveTexte') + '</p><p class="petit">' + ic('horloge', 18) + c.t('d.pay.delai') + '</p></div>' +
+        '<button type="button" class="btn btn-blanc tab-btn" data-go="encaisser">' + ic('especes', 28) + c.t('d.pay.encaisserEsp') + '</button>';
+    } else if (d.waveRefuse) {
+      corps = '<div class="paie-carte refus"><div class="paie-tete">' + ic('fermer', 30) + '<b>' + c.t('d.pay.waveRefuse') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div><p>' + c.t('d.pay.refusTexte') + '</p></div>' +
+        '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>';
+    } else {
+      corps = '<div class="paie-carte"><div class="paie-tete">' + ic('especes', 30) + '<b>' + c.t('d.pay.especesTitre') + '</b></div>' +
+        '<div class="paie-montant"><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
+        (d.origine === 'helee' ? '<p>' + c.t('d.pay.heleeEsp') + '</p>' : '') + '</div>' +
+        '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="encaisser">' + ic('especes', 30) + c.t('d.pay.encaisserMontant', { m: ui.fcfa(du) }) + '</button>';
+    }
+    var p = d.origine === 'operateur' ? W.hopital : (d.origine === 'helee' ? [420, 745] : W.marche);
+    return ecran(c, d, carteTab({ vue: vt(p[0], p[1]), arrivee: { p: p }, tricycles: [{ x: p[0] - 18, y: p[1] + 8, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.terminee', 'blanc'), corps: corps }));
+  };
+
+  /* Encaissement en espèces : montant dû proposé, écart = motif obligatoire (L1-PAY-01) */
+  E.c_encaisser = function (c, d) {
+    var du = d.origine === 'app' ? ui.du(d) : 500;
+    var corps;
+    if (!d.ecart) {
+      corps = '<h2 class="tab-h2">' + c.t('d.enc.titre') + '</h2>' +
+        '<div class="paie-montant grand"><small>' + c.t('d.enc.propose') + '</small><b>' + ui.fcfa(du) + '</b></div>' +
+        '<button type="button" class="btn btn-p tab-btn tres-grand" data-act="encaisser" data-go="paye">' + ic('valide', 30) + c.t('d.enc.confirmer', { m: ui.fcfa(du) }) + '</button>' +
+        '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="ecart">' + c.t('d.enc.different') + '</button>';
+    } else {
+      var motifs = ['d.enc.m1', 'd.enc.m2', 'd.enc.m3'];
+      corps = '<h2 class="tab-h2">' + c.t('d.enc.titre') + '</h2>' +
+        '<div class="ecart-ligne"><div><small>' + c.t('d.pay.du') + '</small><b>' + ui.fcfa(du) + '</b></div><div><small>' + c.t('d.enc.recu') + '</small><b>' + ui.fcfa(du - 100) + '</b></div><div class="neg"><small>' + c.t('d.enc.ecart') + '</small><b>−' + ui.fcfa(100) + '</b></div></div>' +
+        '<p class="texte clair">' + c.t('d.enc.motifObl') + '</p>' +
+        '<div class="motifs">' + motifs.map(function (m, i) {
+          return '<button type="button" class="ctl' + (d.motif === i ? ' on' : '') + '" role="radio" aria-checked="' + (d.motif === i) + '" data-act="motif" data-v="' + i + '"><span class="ctl-case rond">' + (d.motif === i ? ic('valide', 20) : '') + '</span>' + c.t(m) + '</button>';
+        }).join('') + '</div>' +
+        '<button type="button" class="btn btn-p tab-btn" ' + (d.motif != null ? 'data-act="encaisser" data-go="paye"' : 'disabled') + '>' + c.t('d.enc.confirmer', { m: ui.fcfa(du - 100) }) + '</button>';
+    }
+    return ecran(c, d, carteTab({ vue: vt(600, 470), tricycles: [{ x: 600, y: 470, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.terminee', 'blanc'), corps: corps }));
+  };
+
+  /* PAYEE */
+  E.c_paye = function (c, d) {
+    var mode = d.modeFinal === 'wave' ? 'Wave' : c.t('p.pay.especes');
+    var corps = '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
+      '<div class="paie-montant"><small>' + mode + '</small><b>' + ui.fcfa(d.montantPaye || 500) + '</b></div>' +
+      (c.online ? '' : '<p>' + c.t('d.paye.file') + '</p>') + '</div>' +
+      '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="' + (d.apresPaye || 'fin') + '">' + c.t('d.paye.retour') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(600, 470), tricycles: [{ x: 600, y: 470, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, c.online ? 'd.st.payee' : 'd.st.payeeFile', 'vert'), corps: corps }));
+  };
+
+  /* Alerte du chauffeur pendant la course (parcours 6, variante) */
+  E.c_alerte = function (c, d) {
+    var base = d.origine === 'helee' ? E.c_helee(c, d) : E.c_encourse(c, d);
+    return base + '<div class="voile"></div><div class="dialogue tab" role="alertdialog" aria-labelledby="dlg-c">' +
+      '<div class="icone-ronde rouge">' + ic('alerte', 34) + '</div><h2 id="dlg-c">' + c.t('d.al.titre') + '</h2><p>' + c.t('d.al.texte') + '</p>' +
+      '<div class="rangee-btn"><button type="button" class="btn btn-s tab-btn" data-go="' + (d.origine === 'helee' ? 'helee' : 'encourse') + '">' + c.t('commun.annuler') + '</button>' +
+      '<button type="button" class="btn btn-d tab-btn" data-go="c-alerte-envoyee">' + c.t('d.al.oui') + '</button></div></div>';
+  };
+  E.c_alerte_envoyee = function (c, d) {
+    var corps = '<div class="paie-carte refus"><div class="paie-tete">' + ic(c.online ? 'bouclier' : 'horsreseau', 30) + '<b>' + c.t(c.online ? 'd.al.envoyee' : 'd.al.hl') + '</b></div><p>' + c.t(c.online ? 'd.al.envoyeeTexte' : 'd.al.hlTexte') + '</p></div>' +
+      '<button type="button" class="btn btn-blanc tab-btn" data-toast="' + ui.esc(c.t('p.alerte.appelToast')) + '">' + ic('telephone', 26) + c.t('p.alerte.appeler') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="encourse">' + c.t('d.al.retour') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(500, 535), tricycles: [{ x: 500, y: 535, n: '02', grand: true, halo: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.alerte', 'rouge'), corps: corps }));
+  };
+
+  /* Fin de service — récapitulatif, remise créée par le système (ADR 0012) */
+  E.c_recap = function (c, d) {
+    var t = ui.totaux(d);
+    var corps = '<h2 class="tab-h2">' + c.t('d.rec.titre') + '</h2>' +
+      '<dl class="recap">' +
+      '<div><dt>' + c.t('d.rec.horaire') + '</dt><dd>07:04 – 15:02</dd></div>' +
+      '<div><dt>' + c.t('d.rec.km') + '</dt><dd>12\u00a0480 → ' + (d.kmFin ? Number(d.kmFin).toLocaleString('fr-FR').replace(/[\s\u202f]/g, '\u00a0') : '12\u00a0538') + '</dd></div>' +
+      '<div><dt>' + c.t('d.rec.courses') + '</dt><dd>' + c.t('d.rec.coursesVal', { n: t.courses, h: t.helees }) + '</dd></div>' +
+      '<div><dt>' + c.t('d.rec.especes') + '</dt><dd>' + c.t('d.rec.especesVal', { n: t.nbEspeces }) + '</dd></div>' +
+      '<div><dt>Wave</dt><dd>' + t.wave + '</dd></div>' +
+      '<div><dt>' + c.t('d.rec.nonPayees') + '</dt><dd>' + t.nonPayees + '</dd></div></dl>' +
+      attendu(c, t, 'grand jaune') +
+      '<p class="texte clair petit">' + ic('info', 18) + c.t('d.rec.remiseAuto') + '</p>' +
+      (c.online ? '' : '<p class="msg msg-hl sombre">' + ic('file', 20) + '<span>' + c.t('d.rec.hl') + '</span></p>') +
+      '<button type="button" class="btn btn-p tab-btn" data-act="fermerService" data-go="ferme">' + ic('deconnexion', 28) + c.t('d.rec.fermer') + '</button>' +
+      '<button type="button" class="lien clair centre-bloc" data-go="dispo">' + c.t('d.rec.continuer') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.fin', 'gris'), corps: corps, sansCompteurs: true }));
+  };
+
+  E.c_fin_refusee = function (c, d) {
+    var corps = '<div class="carte-avert"><span class="icone-ronde jaune">' + ic('info', 30) + '</span><h2 class="tab-h2">' + c.t('d.finr.titre') + '</h2><p class="texte clair">' + c.t('d.finr.texte') + '</p></div>' +
+      '<button type="button" class="btn btn-p tab-btn" data-go="dispo">' + c.t('d.finr.retour') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 545, y: 468, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.encourse', 'jaune'), corps: corps }));
+  };
+
+  /* Fin de service avec paiement Wave en attente : deux options soumises au product owner */
+  E.c_fin_wave = function (c, d) {
+    var r = ui.course(d, d.courseId) || { id: d.courseId, du: ui.du(d) };
+    var corps = '<div class="carte-avert"><span class="icone-ronde jaune">' + ic('attente', 30) + '</span><h2 class="tab-h2">' + c.t('d.finw.titre') + '</h2><p class="texte clair">' + c.t('d.finw.texte', { id: r.id, m: ui.fcfa(r.du) }) + '</p></div>' +
+      '<button type="button" class="btn btn-blanc tab-btn" data-go="encaisser-fin">' + ic('especes', 28) + c.t('d.pay.encaisserEsp') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="optionB" data-go="recap">' + c.t('d.finw.laisser') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.fin', 'gris'), corps: corps, sansCompteurs: true }));
+  };
+
+  E.c_ferme = function (c, d) {
+    var corps = '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.ferme.titre', { h: '15:02' }) + '</b></div>' +
+      '<p>' + c.t('d.ferme.remise', { id: 'REM-DEMO-0042' }) + '</p>' +
+      attendu(c, ui.totaux(d)) +
+      '<p>' + c.t('d.ferme.remettre') + '</p></div>' +
+      '<div class="attente-ligne clair">' + ui.spinner(30, true) + '<span>' + c.t('d.ferme.deconnexion') + '</span></div>' +
+      '<button type="button" class="btn btn-p tab-btn" data-act="deconnecter" data-go="connexion">' + c.t('d.ferme.ok') + '</button>';
+    return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }] }),
+      panneau(c, d, { statut: statut(c, 'd.st.horsService', 'gris'), corps: corps, sansCompteurs: true, teteCle: 'd.tete.ferme' }));
+  };
+})();

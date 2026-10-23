@@ -1,0 +1,96 @@
+/* FIDJU — prototype L0-05 : éléments d'interface partagés par les écrans. */
+(function () {
+  var ui = {};
+
+  ui.fcfa = function (n) {
+    return n.toLocaleString('fr-FR').replace(/[\s\u202f\u00a0]/g, '\u00a0') + '\u00a0FCFA';
+  };
+  ui.esc = function (s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  };
+  /* Montant dû : prix annoncé moins la réduction éventuelle (ADR 0007, ADR 0013) */
+  ui.prix = function (d) { return 500; };
+  ui.reduction = function (d) { return d.promo ? 100 : 0; };
+  ui.du = function (d) { return ui.prix(d) - ui.reduction(d); };
+
+  /* Totaux du service en cours, calculés à partir de ses courses (d.service).
+     Montant attendu de la remise (ADR 0012) : somme des courses du service payées en espèces,
+     chacune à son montant dû (prix annoncé moins la réduction). Le déclaré est la somme
+     des montants confirmés par le chauffeur à chaque encaissement. */
+  ui.totaux = function (d) {
+    var t = { courses: 0, helees: 0, nbEspeces: 0, attendu: 0, declare: 0, wave: 0, nonPayees: 0, especes: [], impayees: [] };
+    (d.service || []).forEach(function (r) {
+      t.courses++;
+      if (r.origine === 'helee') t.helees++;
+      if (r.statut === 'PAYEE' && r.mode === 'especes') {
+        t.nbEspeces++; t.attendu += r.du; t.declare += (r.recu != null ? r.recu : r.du); t.especes.push(r);
+      } else if (r.statut === 'PAYEE') t.wave++;
+      else { t.nonPayees++; t.impayees.push(r); }
+    });
+    return t;
+  };
+  ui.course = function (d, id) {
+    return (d.service || []).filter(function (r) { return r.id === id; })[0] || null;
+  };
+
+  function batterie(clair) {
+    var c = clair ? '#FFFFFF' : '#141414';
+    return '<svg width="26" height="13" viewBox="0 0 26 13" aria-hidden="true"><rect x="0.75" y="0.75" width="21.5" height="11.5" rx="3" fill="none" stroke="' + c + '" stroke-opacity=".45" stroke-width="1.5"/><rect x="2.5" y="2.5" width="15" height="8" rx="1.6" fill="' + c + '"/><rect x="23.5" y="4" width="2" height="5" rx="1" fill="' + c + '" fill-opacity=".45"/></svg>';
+  }
+  function signal(clair, actif) {
+    var c = clair ? '#FFFFFF' : '#141414';
+    var s = '<svg width="18" height="12" viewBox="0 0 18 12" aria-hidden="true">';
+    for (var i = 0; i < 4; i++) {
+      s += '<rect x="' + (i * 4.6) + '" y="' + (9 - i * 3) + '" width="3.2" height="' + (3 + i * 3) + '" rx="1" fill="' + c + '" fill-opacity="' + (actif || i === 0 ? 1 : 0.25) + '"/>';
+    }
+    return s + '</svg>';
+  }
+
+  /* Barre d'état du téléphone (superposée en haut de l'écran) */
+  ui.barreTel = function (c, clair) {
+    return '<div class="barre-tel' + (clair === 'carte' ? ' sur-carte' : (clair ? ' clair' : '')) + '"><span class="heure">' + (c.heure || '10:24') + '</span><span class="encoche"></span><span class="ind">' +
+      signal(clair === true, c.online) + (c.online ? '<b class="reseau-txt">4G</b>' : '<b class="reseau-txt">—</b>') + batterie(clair === true) + '</span></div>';
+  };
+  /* Barre d'état de la tablette Android */
+  ui.barreTab = function (c) {
+    return '<div class="barre-tab"><span>' + (c.heure || '10:24') + '</span><span class="ind">' + signal(true, c.online) +
+      (c.online ? '<b>4G</b>' : '<b>' + c.t('commun.sansReseau') + '</b>') + batterie(true) + '<b>100 %</b></span></div>';
+  };
+
+  /* Bascule de langue : chaque bouton fait 48 × 48 px (zone tactile minimale) */
+  ui.langue = function (c, sombre) {
+    return '<div class="langue' + (sombre ? ' sombre' : '') + '" role="group" aria-label="' + c.t('commun.langue') + '">' +
+      '<button type="button" data-lang="fr" class="' + (c.lang === 'fr' ? 'on' : '') + '" aria-pressed="' + (c.lang === 'fr') + '">FR</button>' +
+      '<span aria-hidden="true">·</span>' +
+      '<button type="button" data-lang="wo" class="' + (c.lang === 'wo' ? 'on' : '') + '" aria-pressed="' + (c.lang === 'wo') + '">WO</button></div>';
+  };
+
+  /* Bandeau d'état hors ligne (noir, texte blanc, icône jaune) */
+  ui.horsLigne = function (c, cle, vars) {
+    if (c.online) return '';
+    return '<div class="bandeau-hl" role="status">' + ic('horsreseau', 22) + '<span>' + c.t(cle || 'commun.horsLigne', vars) + '</span></div>';
+  };
+
+  ui.nav = function (c, actif) {
+    var items = [['accueil', 'p.nav.accueil'], ['courses', 'p.nav.courses'], ['portefeuille', 'p.nav.paiement'], ['compte', 'p.nav.compte']];
+    return '<nav class="nav-tel">' + items.map(function (it) {
+      return '<button type="button" class="' + (it[0] === actif ? 'on' : '') + '" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' +
+        '<span class="nav-ic">' + ic(it[0], 24) + '</span><span>' + c.t(it[1]) + '</span></button>';
+    }).join('') + '</nav>';
+  };
+
+  ui.spinner = function (taille, sombre) {
+    return '<span class="spinner' + (sombre ? ' sombre' : '') + '" style="width:' + taille + 'px;height:' + taille + 'px" aria-hidden="true"></span>';
+  };
+
+  ui.etoiles = function (n, act) {
+    var s = '<div class="etoiles" role="radiogroup">';
+    for (var i = 1; i <= 5; i++) {
+      s += '<button type="button" role="radio" aria-checked="' + (i === n) + '" aria-label="' + i + ' / 5" class="' + (i <= n ? 'on' : '') + '" data-act="' + act + '" data-v="' + i + '">' +
+        ic('etoile', 34) + '</button>';
+    }
+    return s + '</div>';
+  };
+
+  window.ui = ui;
+})();
