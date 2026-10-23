@@ -15,8 +15,19 @@ Validation de sortie (G1) : maquettes validées par le product owner, contrat d'
 | L0-H5 | Choisir l'opérateur des cartes SIM selon la couverture à Ziguinchor | Technicien terrain |
 | L0-H6 | Commander le serveur cloud OVHcloud (recette puis production) | ABI |
 | L0-H7 | Vérifier les autorisations des tricycles passagers auprès de la commune | Client |
-| L0-H8 | Fixer la durée de conservation des positions GPS | Product owner |
+| L0-H8 | Fixer la durée de conservation des positions GPS, en service et hors service ; celle des positions hors service peut être plus courte (ADR 0010) | Product owner, conformité |
 | L0-H9 | Choisir le fournisseur de la passerelle SMS | ABI |
+
+## Arbitrages rendus
+
+- L0-H1, tarification : tarif unique de 500 FCFA par course (ADR 0007, 21 octobre 2026).
+- Paiement mobile déclenché après la course, repli en espèces en cas d'échec ou de délai dépassé (ADR 0008, 23 octobre 2026).
+- Connexion du chauffeur sur la tablette par identifiant (matricule) et mot de passe, sans code SMS (ADR 0009, 23 octobre 2026).
+- Position espacée hors service pendant les heures d'ouverture, rien en dehors ; alerte « circulation hors service » (ADR 0010, 23 octobre 2026).
+- Remise de caisse créée par le système à la fermeture du service (ADR 0011, 23 octobre 2026).
+- Codes promotionnels, remboursement, reçu, dossier chauffeur, planning des services et entretien des véhicules ajoutés au lot 1 en P1 (ADR 0012, 23 octobre 2026).
+
+Restent ouverts : statuts de véhicule (`ACTIVE`, `MAINTENANCE`, `RETIRED` retenus de fait par L1-FLT-02, sauf avis contraire du product owner) et notation par le chauffeur (L1-SAF-02).
 
 ## Stories
 
