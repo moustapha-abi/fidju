@@ -35,3 +35,4 @@ backoffice/.angular/
 
 # Réglages locaux
 .claude/settings.local.json
+.claude/worktrees/

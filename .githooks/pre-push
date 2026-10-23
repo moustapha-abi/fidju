@@ -1,0 +1,18 @@
+#!/bin/sh
+# FIDJU — refuse toute poussée directe vers la branche main.
+# Les changements passent par une branche et une pull request relue.
+# Installation : ./scripts/install-hooks.sh
+
+protected="refs/heads/main"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "$protected" ]; then
+    echo ""
+    echo "Poussée vers main refusée."
+    echo "Créez une branche (lot<N>/<module>-<sujet>), poussez-la, puis ouvrez une pull request."
+    echo ""
+    exit 1
+  fi
+done
+
+exit 0
