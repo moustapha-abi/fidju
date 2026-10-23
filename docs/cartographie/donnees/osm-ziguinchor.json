@@ -265,8 +265,8 @@
         "avec_nom": 1
       },
       "autre": {
-        "total": 269,
-        "avec_nom": 269
+        "total": 264,
+        "avec_nom": 264
       }
     },
     "reperes_par_cle_osm": {
@@ -540,17 +540,7 @@
         "total": 1,
         "avec_nom": 1
       },
-      "building=apartments": {
-        "categorie": "autre",
-        "total": 1,
-        "avec_nom": 1
-      },
       "building=commercial": {
-        "categorie": "autre",
-        "total": 1,
-        "avec_nom": 1
-      },
-      "building=dormitory": {
         "categorie": "autre",
         "total": 1,
         "avec_nom": 1
@@ -559,11 +549,6 @@
         "categorie": "autre",
         "total": 11,
         "avec_nom": 11
-      },
-      "building=house": {
-        "categorie": "autre",
-        "total": 1,
-        "avec_nom": 1
       },
       "building=industrial": {
         "categorie": "autre",
@@ -579,11 +564,6 @@
         "categorie": "autre",
         "total": 6,
         "avec_nom": 6
-      },
-      "building=residential": {
-        "categorie": "autre",
-        "total": 2,
-        "avec_nom": 2
       },
       "building=school": {
         "categorie": "autre",
@@ -796,7 +776,7 @@
         "avec_nom": 3
       }
     },
-    "reperes_nommes": 506,
+    "reperes_nommes": 501,
     "adresses": {
       "objets_avec_rue": 21,
       "objets_avec_numero": 2,
@@ -849,7 +829,7 @@
         "objets_osm": [
           "Lyndiane (neighbourhood, node/2281028644)"
         ],
-        "mentions_dans_autres_noms": 1
+        "mentions_dans_autres_noms": 2
       },
       {
         "quartier_reference": "Kandé",
@@ -896,14 +876,17 @@
         "quartier_reference": "Colobane",
         "statut": "trouve",
         "objets_osm": [
-          "Colobane (neighbourhood, node/2277279938)"
+          "Colobane (neighbourhood, node/2277279938)",
+          "Kolobane (neighbourhood, node/2386189369)"
         ],
         "mentions_dans_autres_noms": 3
       },
       {
         "quartier_reference": "Kenya",
-        "statut": "absent",
-        "objets_osm": [],
+        "statut": "trouve",
+        "objets_osm": [
+          "Kénia (neighbourhood, node/2277292901)"
+        ],
         "mentions_dans_autres_noms": 0
       },
       {
@@ -914,8 +897,10 @@
       },
       {
         "quartier_reference": "Diéfaye",
-        "statut": "absent",
-        "objets_osm": [],
+        "statut": "trouve",
+        "objets_osm": [
+          "Djefaye (neighbourhood, node/2277311461)"
+        ],
         "mentions_dans_autres_noms": 0
       },
       {
@@ -971,8 +956,10 @@
       },
       {
         "quartier_reference": "Diabir",
-        "statut": "absent",
-        "objets_osm": [],
+        "statut": "trouve_hors_limite",
+        "objets_osm": [
+          "Diabir (neighbourhood, node/2276765336)"
+        ],
         "mentions_dans_autres_noms": 0
       },
       {
@@ -997,6 +984,14 @@
         "objets_osm": [],
         "mentions_dans_autres_noms": 2
       }
+    ],
+    "lieux_osm_hors_reference": [
+      "Cafétaria (locality, way/386601840)",
+      "Diassi (neighbourhood, node/2386189299)",
+      "Djibanar Kanssaoudi (neighbourhood, node/2386189308)",
+      "Kansahoudi (neighbourhood, node/2277305578)",
+      "Kantène (neighbourhood, node/12483861529)",
+      "Tidele (neighbourhood, node/2386189408)"
     ]
   },
   "quartiers": [
@@ -1327,6 +1322,88 @@
       "etiquettes": {}
     }
   ],
+  "lieux_hors_limite_dans_emprise_attendue": [
+    {
+      "id_osm": "node/2386189235",
+      "nom": "Bainouk",
+      "type": "village",
+      "source": "place",
+      "geometrie": "point",
+      "lat": 12.549965,
+      "lon": -16.296641,
+      "etiquettes": {}
+    },
+    {
+      "id_osm": "node/2386189254",
+      "nom": "Bernal",
+      "type": "hamlet",
+      "source": "place",
+      "geometrie": "point",
+      "lat": 12.546571,
+      "lon": -16.317118,
+      "etiquettes": {}
+    },
+    {
+      "id_osm": "node/3389724946",
+      "nom": "Boutoute",
+      "type": "village",
+      "source": "place",
+      "geometrie": "point",
+      "lat": 12.560584,
+      "lon": -16.231318,
+      "etiquettes": {}
+    },
+    {
+      "id_osm": "node/2276765336",
+      "nom": "Diabir",
+      "type": "neighbourhood",
+      "source": "place",
+      "geometrie": "point",
+      "lat": 12.551184,
+      "lon": -16.297167,
+      "etiquettes": {}
+    },
+    {
+      "id_osm": "node/2386189309",
+      "nom": "Djibelor",
+      "type": "hamlet",
+      "source": "place",
+      "geometrie": "point",
+      "lat": 12.556015,
+      "lon": -16.321408,
+      "etiquettes": {}
+    },
+    {
+      "id_osm": "node/3389678400",
+      "nom": "Djifanghor",
+      "type": "village",
+      "source": "place",
+      "geometrie": "point",
+      "lat": 12.571856,
+      "lon": -16.210682,
+      "etiquettes": {}
+    },
+    {
+      "id_osm": "node/2386189326",
+      "nom": "Foulakounda",
+      "type": "hamlet",
+      "source": "place",
+      "geometrie": "point",
+      "lat": 12.535854,
+      "lon": -16.298548,
+      "etiquettes": {}
+    },
+    {
+      "id_osm": "node/2386189394",
+      "nom": "Petikan",
+      "type": "village",
+      "source": "place",
+      "geometrie": "point",
+      "lat": 12.526389,
+      "lon": -16.288056,
+      "etiquettes": {}
+    }
+  ],
   "voies_nommees": [
     {
       "nom": "Avenue Djiniabo Bassene",
@@ -1523,7 +1600,7 @@
       "lon": -16.2893
     },
     {
-      "nom": "Pont Émile Ba­diane",
+      "nom": "Pont Émile Badiane",
       "types": [
         "trunk"
       ],
@@ -4540,7 +4617,7 @@
     },
     {
       "id_osm": "way/26094820",
-      "nom": "Pont Émile Ba­diane",
+      "nom": "Pont Émile Badiane",
       "categorie": "pont",
       "categorie_osm": "bridge=yes",
       "quartier": "Goumel",
@@ -6561,19 +6638,6 @@
       "etiquettes": {}
     },
     {
-      "id_osm": "way/219103637",
-      "nom": "Nawutraan Bureau d'Etudes Topo",
-      "categorie": "autre",
-      "categorie_osm": "building=apartments",
-      "quartier": "Tidele",
-      "quartier_methode": "plus_proche",
-      "lat": 12.562351,
-      "lon": -16.266767,
-      "etiquettes": {
-        "addr:street": "Néma"
-      }
-    },
-    {
       "id_osm": "node/7134298858",
       "nom": "Nema bar",
       "categorie": "autre",
@@ -6663,17 +6727,6 @@
       "quartier_methode": "plus_proche",
       "lat": 12.585473,
       "lon": -16.272942,
-      "etiquettes": {}
-    },
-    {
-      "id_osm": "way/201942745",
-      "nom": "Pavillon C",
-      "categorie": "autre",
-      "categorie_osm": "building=dormitory",
-      "quartier": "Cafétaria",
-      "quartier_methode": "plus_proche",
-      "lat": 12.549284,
-      "lon": -16.285997,
       "etiquettes": {}
     },
     {
@@ -6922,17 +6975,6 @@
       "quartier_methode": "plus_proche",
       "lat": 12.56027,
       "lon": -16.281751,
-      "etiquettes": {}
-    },
-    {
-      "id_osm": "way/204010637",
-      "nom": "Résidence universitaire féminine des soeurs Piaristes",
-      "categorie": "autre",
-      "categorie_osm": "building=residential",
-      "quartier": "Cafétaria",
-      "quartier_methode": "plus_proche",
-      "lat": 12.545167,
-      "lon": -16.284063,
       "etiquettes": {}
     },
     {
@@ -7259,17 +7301,6 @@
       "etiquettes": {}
     },
     {
-      "id_osm": "way/207165299",
-      "nom": "SN HLM",
-      "categorie": "autre",
-      "categorie_osm": "building=residential",
-      "quartier": "Diassi",
-      "quartier_methode": "plus_proche",
-      "lat": 12.562266,
-      "lon": -16.283619,
-      "etiquettes": {}
-    },
-    {
       "id_osm": "node/2280863770",
       "nom": "SODEZI",
       "categorie": "autre",
@@ -7489,17 +7520,6 @@
       "quartier_methode": "plus_proche",
       "lat": 12.559057,
       "lon": -16.276998,
-      "etiquettes": {}
-    },
-    {
-      "id_osm": "node/3812692623",
-      "nom": "Wa Kër Dominique Ndiaye",
-      "categorie": "autre",
-      "categorie_osm": "building=house",
-      "quartier": "Santhiaba",
-      "quartier_methode": "plus_proche",
-      "lat": 12.579011,
-      "lon": -16.270579,
       "etiquettes": {}
     },
     {
