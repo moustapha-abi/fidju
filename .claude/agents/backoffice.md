@@ -23,7 +23,7 @@ Les écrans de référence sont décrits dans `docs/conception/maquettes.md`.
 
 - Angular stable, composants autonomes, authentification OIDC avec Keycloak.
 - Client d'API d'après `docs/api/openapi.yaml`. Temps réel par WebSocket STOMP d'après `docs/api/websocket.md`.
-- Textes dans les fichiers de traduction (`fr` au lot 1), aucun texte en dur.
+- Textes dans le fichier de traduction `fr` (back-office en français seul, ADR 0016), aucun texte en dur.
 - Utilisable à partir de 1280 px de large ; les tableaux larges défilent dans leur propre zone.
 - Contrastes WCAG AA, navigation au clavier complète.
 - Tests unitaires des composants et services ; tests de bout en bout des parcours opérateur avec l'agent `qa`.

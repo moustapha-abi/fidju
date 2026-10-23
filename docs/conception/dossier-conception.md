@@ -257,7 +257,7 @@ Valeurs de départ proposées pour le pilote, recalibrées sur les mesures terra
 | Téléphones passagers | Android 8 et plus (2 Go de RAM) et iOS 15 et plus, application de moins de 30 Mo |
 | Consommation de données | mode économe par défaut : tuiles mises en cache, positions groupées hors course |
 | Réseau dégradé | actions mises en file sur l'appareil et rejouées au retour du réseau ; SMS de secours pour les statuts critiques |
-| Langues | français et wolof ; besoin en diola ou en mandinka à vérifier sur le terrain à Ziguinchor |
+| Langues | français et wolof pour les apps passager et chauffeur ; français seul pour le back-office (ADR 0016) ; besoin en diola ou en mandinka à vérifier sur le terrain à Ziguinchor |
 | Accessibilité | zones tactiles d'au moins 48 dp, contrastes conformes WCAG AA, commande en 3 écrans maximum, course hélée démarrée en un geste |
 | Dimensionnement | pilote : 3 tricycles, moins d'une position par seconde au total ; architecture prévue pour monter à 500 véhicules sans refonte |
 | Rétention et compression | compression TimescaleDB des positions après 7 jours, purge selon la durée de conservation retenue |
