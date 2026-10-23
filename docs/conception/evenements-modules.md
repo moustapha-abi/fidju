@@ -1,0 +1,313 @@
+# Frontières des modules et événements publics — lot 1
+
+- Statut : proposé, à valider avec la story L0-02 (issue #20)
+- Date : 23 octobre 2026
+- Sources : `docs/conception/dossier-conception.md` (sections 4 à 6), ADR 0006 et ADR 0009 à 0013, contrat `docs/api/openapi.yaml` 2.0.0 et `docs/api/websocket.md`, stories de `docs/backlog/lot-1.md`
+- Décisions liées : [ADR 0014](../decisions/0014-gestion-etat-flutter.md), [ADR 0015](../decisions/0015-identifiants-et-fuseaux.md)
+
+Ce document fixe, pour les dix modules Spring Modulith du cœur (`sn.fidju.<module>`), ce que chacun expose aux autres : son API publique, les événements qu'il publie et les modules dont il a le droit de dépendre. Il ne couvre que ce que les stories du lot 1 consomment réellement, y compris les stories P1 ajoutées par l'ADR 0013. Un événement sans consommateur au lot 1 n'est pas publié.
+
+## 1. Règles communes
+
+1. **API publique** : les types du paquet racine du module (`sn.fidju.ride`, …) sont son API ; tout sous-paquet est interne. Un module n'importe jamais le sous-paquet d'un autre ; `ApplicationModules.verify()` le contrôle en CI (ADR 0006).
+2. **Dépendances sans cycle** : chaque module déclare ses dépendances autorisées (`@ApplicationModule(allowedDependencies = …)` dans `package-info.java`), conformément au tableau de la section 2. Écouter l'événement d'un module, c'est en dépendre.
+3. **Besoin d'un module bas envers un module haut** : le module bas définit une interface fournisseur (SPI) dans son paquet racine ; le module haut l'implémente. Exemple : `driver` a besoin du nombre de courses d'un service, `ride` lui fournit par `ShiftRideStatistics`.
+4. **Appel ou événement** :
+   - **appel de l'API publique** quand l'appelant a besoin du résultat ou quand la règle doit tenir dans la même transaction (attribution d'une course, passage à `PAYEE`, relevé de kilométrage à la prise de service, recalcul de la remise de caisse) ;
+   - **événement** pour une réaction qui peut suivre (lancer l'attribution, envoyer une notification, créer une alerte).
+5. **Livraison des événements** : par défaut `@ApplicationModuleListener` (après validation de la transaction, asynchrone, enregistré dans le registre de publications de Spring Modulith en base, rejoué en cas d'échec). La seule exception est marquée « synchrone » (écouteur `@EventListener` exécuté dans la transaction de l'émetteur) dans les tableaux. Il n'existe pas d'événement « après validation, non enregistré » : Spring Modulith inscrit au registre de publications tout écouteur transactionnel (`@ApplicationModuleListener` comme `@TransactionalEventListener`). Une donnée qui ne doit pas entrer dans le registre (code SMS, position) ne passe donc **jamais** par un événement : elle passe par un appel direct ou par une SPI (règle 3), appelée après validation de la transaction si besoin (voir `VehiclePositionObserver`, section 3.4).
+6. **Forme d'un événement** : `record` Java immuable, nom en anglais au passé (`RideStatusChanged`), identifiants UUID et `occurredAt` (`Instant`, UTC, ADR 0015). Pas de donnée personnelle superflue : ni numéro de téléphone, ni code SMS, ni nom, ni numéro ou date d'une pièce du dossier chauffeur. Le consommateur relit ce qu'il lui faut par l'API publique de l'émetteur.
+7. **Consommateurs idempotents** : un événement peut être livré deux fois (rejeu du registre). Chaque consommateur se protège par une clé métier (par exemple `rideId` + `version` pour `RideStatusChanged`).
+8. **Temps réel** : chaque module publie lui-même les messages STOMP de ses destinations (section 4), à partir de son propre état, par un composant technique partagé qui pose l'enveloppe (`type`, `messageId`, `sentAt`). Les messages STOMP ne sont pas des événements entre modules.
+9. **Paquet technique partagé** `sn.fidju.shared` : générateur d'identifiants, horloge, fuseau métier (ADR 0015), type point WGS84, idempotence HTTP, enveloppe STOMP. Aucune règle métier.
+10. **Fournisseurs externes** : chaque adaptateur vit dans le module qui l'utilise, derrière une interface de ce module, avec un faux fournisseur pour le développement, la recette et les tests.
+    - Le cœur **refuse de démarrer** si un faux fournisseur de paiement (Wave, y compris pour les remboursements) ou de SMS est actif sous le profil de production. Un test de démarrage le vérifie.
+    - Le faux fournisseur SMS n'écrit **jamais** le code de connexion (journal, fichier, réponse) hors du poste de développement : en recette comme ailleurs, le code n'apparaît dans aucune sortie.
+11. **Conservation du registre de publications** : les publications terminées sont supprimées dès leur complétion (mode de complétion par suppression de Spring Modulith, `spring.modulith.events.completion-mode=delete`) ; aucun historique des événements livrés n'est gardé en base. Les publications en échec restent au registre pour être rejouées et sont supervisées : toute publication en échec remonte dans la supervision d'exploitation. Seule la durée maximale de conservation d'une publication en échec reste à arbitrer (section 5, question 5).
+12. **Mots de passe** : le cœur ne voit jamais le mot de passe d'un chauffeur (ADR 0010) ; aucun module ne le reçoit, ne le transmet ni ne le journalise.
+
+## 2. Dépendances autorisées
+
+`A → B` : A appelle l'API publique de B, écoute ses événements ou implémente une de ses SPI.
+
+| Module | Dépend de | Fournisseurs externes |
+| --- | --- | --- |
+| `account` | aucun | Keycloak (administration) |
+| `fleet` | aucun | aucun |
+| `driver` | `account`, `fleet` | aucun |
+| `tracking` | `account`, `fleet`, `driver` | OSRM |
+| `pricing` | `tracking` | aucun |
+| `ride` | `account`, `fleet`, `driver`, `tracking`, `pricing` | Nominatim ou Photon |
+| `dispatch` | `ride`, `driver`, `tracking` | aucun |
+| `payment` | `ride`, `driver` | Wave, paiements et remboursements (Orange Money au lot 2) |
+| `notification` | `account`, `ride`, `dispatch`, `payment` | FCM, passerelle SMS |
+| `safety` | `account`, `driver`, `ride`, `tracking`, `notification` | aucun |
+
+`notification → payment` est nouveau (reçu par SMS, L1-PAY-04). Il ne crée pas de cycle : `payment` ne dépend pas de `notification`.
+
+```mermaid
+flowchart BT
+  account
+  fleet
+  driver --> account
+  driver --> fleet
+  tracking --> account
+  tracking --> fleet
+  tracking --> driver
+  pricing --> tracking
+  ride --> account
+  ride --> fleet
+  ride --> driver
+  ride --> tracking
+  ride --> pricing
+  dispatch --> ride
+  dispatch --> driver
+  dispatch --> tracking
+  payment --> ride
+  payment --> driver
+  notification --> account
+  notification --> ride
+  notification --> dispatch
+  notification --> payment
+  safety --> account
+  safety --> driver
+  safety --> ride
+  safety --> tracking
+  safety --> notification
+```
+
+Flux des événements publics du lot 1 (émetteur → consommateur, trait plein). Le trait pointillé n'est **pas** un événement : c'est l'appel par `tracking` de la SPI `VehiclePositionObserver`, implémentée par `ride`, après validation de la transaction (section 3.4) ; il n'entre pas dans le registre de publications.
+
+```mermaid
+flowchart LR
+  account -- UserCreated --> driver
+  fleet -- MaintenanceDueChanged --> tracking
+  driver -- ShiftOpened --> tracking
+  driver -- DriverLicenseExpiryChanged --> tracking
+  tracking -.->|"SPI VehiclePositionObserver, appel après validation, pas un événement"| ride
+  ride -- RideStatusChanged --> dispatch
+  ride -- RideStatusChanged --> notification
+  ride -- RideStatusChanged --> payment
+  ride -- RidePaymentMethodChanged --> payment
+  ride -- RideShareLinkSmsRequested --> notification
+  dispatch -- DispatchOfferMade --> notification
+  payment -- RideReceiptSmsRequested --> notification
+```
+
+## 3. Modules
+
+### 3.1 `account` — comptes et identité
+
+- **API publique** : `UserDirectory` (utilisateur par identifiant : téléphone, prénom, nom, langue, rôles, compte actif ; profil chauffeur saisi à la création : matricule et numéro de permis). Le matricule est aussi le nom d'utilisateur Keycloak du chauffeur (ADR 0010) : `account` en garantit l'unicité (`EMPLOYEE_NUMBER_ALREADY_EXISTS`) et répercute sa modification dans Keycloak. La langue du profil (`User.language`) est la seule source de la langue des notifications.
+- **SPI définies** :
+  - `OtpSender` : envoi du code SMS de connexion, implémentée par `notification`. Le code passe par un appel direct, jamais par un événement, pour ne pas finir dans le registre de publications. Le code SMS est réservé aux passagers (ADR 0010) : `account` n'appelle `OtpSender` que pour un numéro inconnu ou rattaché à un compte `PASSENGER`, et renvoie la même réponse dans tous les cas. Aucun module ne fait passer le mot de passe d'un chauffeur : la tablette s'authentifie directement auprès de Keycloak.
+  - `AccountDeactivationGuard` : refus de désactiver un chauffeur en course (`409 RIDE_IN_PROGRESS`), implémentée par `driver`.
+  - `PassengerRatingProvider` : note moyenne du passager, implémentée par `safety`.
+- **Identité `TABLET`** : ce n'est pas un utilisateur (ADR 0011). `account` ne la crée pas et ne publie rien pour elle ; le rattachement d'un jeton `TABLET` à une tablette relève de `fleet` (section 3.2).
+- **Événements publiés** :
+
+| Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
+| --- | --- | --- | --- | --- |
+| `UserCreated` | `userId`, `roles`, `occurredAt` | `createUser`, ou premier `verifyOtp` d'un passager | `driver` : crée le profil chauffeur si le rôle `DRIVER` est présent | synchrone |
+
+`UserCreated` ne porte pas le profil chauffeur (`DriverProfile` : matricule, numéro de permis) : le numéro de permis est une donnée personnelle directe. `driver` relit le profil par `UserDirectory`, dans la même transaction, à la réception de l'événement.
+
+### 3.2 `fleet` — véhicules, tablettes, kilométrage, entretien
+
+- **API publique** :
+  - `VehicleDirectory` : véhicule (statut `ACTIVE`, `MAINTENANCE` ou `RETIRED`, immatriculation, numéro de flotte, capacité) ; tablette associée et véhicule d'une tablette ; tablette correspondant à une identité `TABLET` (le rattachement dépend du mécanisme d'authentification de l'appareil, question 22 de `docs/api/README.md`) ;
+  - `OdometerReadings` (L1-FLT-02) : enregistrement d'un relevé de prise ou de fin de service, appelé par `driver` dans la transaction de `openShift` et `closeShift` (refus `ODOMETER_INVALID` sous le dernier relevé valide) ; relevé valide d'un service, qui tient compte des corrections (`correctOdometerReading`). `driver` ne recopie pas le kilométrage : il le relit ici, si bien qu'une correction n'a pas à lui être notifiée.
+- **SPI définies** : `VehicleShiftGuard` (service ouvert sur un véhicule, pour refuser le passage à `MAINTENANCE` ou `RETIRED` par `409 VEHICLE_IN_SHIFT`), implémentée par `driver`. L'ouverture d'un service et le changement de statut du véhicule verrouillent la même ligne de véhicule, pour qu'un service ne s'ouvre pas sur un véhicule qui passe en entretien.
+- **Événements publiés** :
+
+| Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
+| --- | --- | --- | --- | --- |
+| `MaintenanceDueChanged` | `maintenancePlanId`, `vehicleId`, `dueStatus`, `occurredAt` | réévaluation d'une échéance d'entretien : relevé de kilométrage (y compris de prise ou de fin de service et de correction), entretien enregistré, plan modifié ou désactivé, passage d'une date d'échéance (jour du fuseau `Africa/Dakar`, ADR 0015) | `tracking` : crée l'alerte `MAINTENANCE_DUE` à l'entrée dans le préavis, la ferme à sa sortie | après validation, enregistré |
+
+`tracking` relit l'échéance (`dueOdometerKm`, `dueDate`) par une lecture du plan dans `fleet`. Le registre des alertes vit dans `tracking`, qui dépend de `fleet` : `fleet` ne peut donc pas l'appeler sans cycle, d'où l'événement.
+
+### 3.3 `driver` — chauffeurs, services, caisse, dossier, planning
+
+- **API publique** :
+  - `ShiftQueries` : service ouvert d'un chauffeur (identifiant, véhicule, début), services ouverts ; service d'un véhicule à un instant donné (classement des positions par `tracking`) ; dernier service fermé d'un véhicule (chauffeur, heure de fermeture), pour le point de référence et le chauffeur de l'alerte `OFF_DUTY_MOVEMENT` ;
+  - `DriverAvailability` : disponibilité (`OFF_DUTY`, `AVAILABLE`, `ON_RIDE`) et course en cours ; chauffeurs disponibles avec leur véhicule, limités aux véhicules `ACTIVE` (L1-FLT-02) ; `markOnRide(driverId, rideId)` et `markAvailable(driverId)`, appelées par `ride` dans la transaction de la transition ;
+  - `DriverDirectory` : prénom, nom, matricule, numéro de contact ;
+  - `CashHandovers` (ADR 0012) : appelée par `payment` dans la transaction de `recordCashPayment` ; refuse l'encaissement si la remise du service est validée (`409 CASH_HANDOVER_ALREADY_VALIDATED`), sinon recalcule son montant attendu ; la remise est verrouillée pendant l'opération, comme pendant `validateCashHandover` ;
+  - `DriverLicenseStatus` (L1-DRV-03) : date d'expiration d'un permis, et rien d'autre du dossier, pour l'alerte `DRIVER_LICENSE_EXPIRING`.
+- **SPI définies** :
+  - `ShiftRideStatistics` (courses d'un service par origine, courses annulées, courses `TERMINEE` sans paiement réussi), implémentée par `ride` ;
+  - `ShiftCollections` (ADR 0012), implémentée par `payment` : pour un service, nombre de courses payées en espèces, somme de leurs montants dus (`amountDueXof`, prix annoncé moins la réduction promotionnelle), somme des montants déclarés par le chauffeur à l'encaissement, total des paiements mobiles réussis. C'est la base de `CashHandover.expectedAmountXof`, `declaredAmountXof` et du récapitulatif de service ;
+  - `DriverRatingProvider` (note moyenne), implémentée par `safety`.
+- **Implémente** : `AccountDeactivationGuard` (`account`), `VehicleShiftGuard` (`fleet`).
+- **Remise de caisse** (ADR 0012) : créée par `driver` dans la transaction de `closeShift`, une par service fermé, même à montant attendu nul. Ni le chauffeur ni le gestionnaire ne la créent.
+- **Dossier chauffeur** (L1-DRV-03) et **planning** (L1-DRV-04) : internes au module. Aucun autre module ne lit les pièces ni leurs fichiers ; seule la date d'expiration du permis sort, par `DriverLicenseStatus`.
+- **Événements consommés** : `UserCreated`.
+- **Événements publiés** :
+
+| Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
+| --- | --- | --- | --- | --- |
+| `ShiftOpened` | `shiftId`, `driverId`, `vehicleId`, `plannedShiftId`, `offSchedule`, `occurredAt` | `openShift` | `tracking` : crée l'alerte `OFF_SCHEDULE_SHIFT` si `offSchedule` (L1-DRV-04) ; ferme l'alerte `OFF_DUTY_MOVEMENT` ouverte du véhicule (ADR 0011) | après validation, enregistré |
+| `DriverLicenseExpiryChanged` | `driverId`, `driverDocumentId`, `inNotice`, `occurredAt` | enregistrement ou modification d'un permis, passage du préavis `licenseExpiryNoticeDays` (jour du fuseau `Africa/Dakar`) | `tracking` : crée l'alerte `DRIVER_LICENSE_EXPIRING`, ou la ferme quand le permis sort du préavis | après validation, enregistré |
+
+Ni le numéro du permis ni sa date d'expiration ne figurent dans `DriverLicenseExpiryChanged` : `tracking` relit la date par `DriverLicenseStatus`. Les autres modules lisent l'état d'un service ou d'un chauffeur par l'API au moment voulu (classement des positions, tablette silencieuse, recherche de candidats).
+
+### 3.4 `tracking` — positions, zones, alertes
+
+- **API publique** :
+  - `PositionQueries` : dernière position **en service** par véhicule, véhicules dans un rayon autour d'un point (PostGIS) ; les positions hors service n'en sortent jamais (ADR 0011) ;
+  - `ServiceZones` : appartenance d'un point à la zone de service ;
+  - `RoutingService` : temps d'arrivée et distance d'itinéraire entre deux points (adaptateur OSRM et faux fournisseur), utilisé par `dispatch` et `ride` ;
+  - `AlertRegistry` : création d'une alerte (dont `SAFETY` pour `safety`), statut d'une alerte, enregistrement de l'escalade par SMS.
+- **SPI définies** :
+
+| SPI | Données transmises | Déclencheur | Implémentée par | Appel |
+| --- | --- | --- | --- | --- |
+| `VehiclePositionObserver` | `VehiclePositionUpdate` : `vehicleId`, `shiftId`, `recordedAt`, `point`, `headingDegrees` | lot de positions reçu, point **en service** le plus récent s'il est plus récent que le dernier connu (même règle que `VEHICLE_POSITION`) | `ride` : `DRIVER_POSITION` et temps d'arrivée estimé | par `tracking`, **après validation** de la transaction qui enregistre le lot, **hors registre de publications** |
+
+- **Événements consommés** : `MaintenanceDueChanged`, `ShiftOpened`, `DriverLicenseExpiryChanged`.
+- **Événements publiés** : aucun au lot 1.
+
+La transmission de la position à `ride` n'est **pas un événement** : un écouteur `@ApplicationModuleListener` ou `@TransactionalEventListener` serait inscrit au registre de publications, qui garderait en base une position de personne. Règles :
+
+- `tracking` définit `VehiclePositionObserver` et le type `VehiclePositionUpdate` dans son paquet racine ; `ride` l'implémente. La dépendance reste `ride → tracking` (section 2) : aucun cycle.
+- `tracking` appelle les implémentations depuis un `TransactionSynchronization.afterCommit` qu'il enregistre lui-même dans la transaction d'enregistrement du lot ; jamais par `ApplicationEventPublisher`, pour cette donnée, sous aucune forme.
+- **Seuls les points en service** sont transmis (`shiftId` non nul), qu'ils arrivent sous un jeton `DRIVER` ou sous un jeton `TABLET` rattaché par le serveur à un service du véhicule. Un point hors service n'est jamais transmis à `ride` ni à aucun autre module.
+- Un échec de `ride` est intercepté par `tracking` : il n'annule pas l'enregistrement du lot et n'est pas rejoué, la position suivante remplace la position perdue.
+- **Pas de journalisation du point** : ni `tracking` ni `ride` ne journalisent `VehiclePositionUpdate` ni ses coordonnées, à aucun niveau, y compris dans les messages d'erreur. Le `toString` par défaut d'un `record` exposant la position, `VehiclePositionUpdate` le redéfinit pour ne montrer que `vehicleId` et `recordedAt`.
+- **Tests exigés** : après l'enregistrement d'un lot de positions, aucune ligne n'est ajoutée au registre de publications de Spring Modulith ; l'implémentation de `ride` est appelée après validation, et pas en cas d'annulation de la transaction ; un lot qui ne contient que des points hors service ne l'appelle pas ; `toString` de `VehiclePositionUpdate` ne contient pas les coordonnées.
+
+**Positions hors service** (ADR 0011) : traitées entièrement dans `tracking`, sans événement ni SPI.
+
+- **Classement** : chaque point d'un lot `TABLET` est rattaché au service du véhicule ouvert à son heure de mesure (`ShiftQueries`), ou classé hors service s'il tombe dans les heures d'ouverture, ou rejeté (`OUTSIDE_OPERATING_HOURS`) et non conservé. Les heures d'ouverture sont évaluées dans le fuseau `Africa/Dakar` (ADR 0015). La tablette est identifiée par `VehicleDirectory`.
+- **Détection de la circulation hors service** : règle du tag `tracking` du contrat. Le point de référence et le chauffeur du dernier service viennent de `ShiftQueries` ; le seuil et les heures d'ouverture, de `TrackingSettings`. Une seule alerte `OFF_DUTY_MOVEMENT` ouverte par véhicule ; elle est fermée à la réception de `ShiftOpened`.
+- **Minimisation** : un point hors service n'alimente ni `VEHICLE_POSITION`, ni `PositionQueries`, ni `VehiclePositionObserver`. Il n'est visible qu'à travers l'alerte `OFF_DUTY_MOVEMENT`, publiée sur la seule destination `/topic/alerts/driver-activity` (section 4).
+
+**Alertes** : `tracking` tient le registre de toutes les alertes, y compris celles dont la règle appartient à un autre module (`MAINTENANCE_DUE` pour `fleet`, `DRIVER_LICENSE_EXPIRING` et `OFF_SCHEDULE_SHIFT` pour `driver`, `SAFETY` pour `safety`). Il choisit la destination STOMP d'après le type (section 4) et filtre `listAlerts` et `getAlert` par rôle. Aucune alerte ne fait l'objet d'un événement public : aucun autre module ne réagit à leur création au lot 1 ; `safety` lit le statut de l'alerte quand le délai d'escalade expire.
+
+### 3.5 `pricing` — tarif unique et codes promotionnels
+
+- **API publique** :
+  - `FareQueries` : tarif en vigueur (ADR 0007) ;
+  - `PriceEstimates` : estimation valide ou expirée, prix annoncé, code promotionnel, réduction (`discountXof`) et montant dû, départ et arrivée ; lue par `ride` à la création d'une course ;
+  - `PromoCodeRedemptions` (L1-PRC-02) : `redeem(…)` enregistre l'usage du code dans la transaction de création de la course, avec contrôle atomique des usages restants (deux passagers ne prennent pas le même dernier usage) ; `release(rideId)` libère l'usage dans la transaction d'annulation. Les deux sont appelées par `ride`.
+- **Événements publiés** : aucun au lot 1. Une modification de tarif ou de code promotionnel est journalisée dans le module ; `ride` lit le tarif et la réduction à chaque création de course, et les fige sur la course (ADR 0013).
+
+`pricing` n'écoute pas `RideStatusChanged` pour libérer un usage : `ride → pricing` existe déjà, l'inverse créerait un cycle.
+
+### 3.6 `ride` — courses et cycle de statuts
+
+- **API publique** :
+  - `RideQueries` : état d'une course (statut, origine, passager, chauffeur, véhicule, service, prix annoncé, réduction, montant dû, mode prévu, statut du dernier paiement, échéance du paiement mobile), course active d'un chauffeur ou d'un véhicule, courses `TERMINEE` sans paiement réussi avec leurs filtres (pour `listUnpaidRides`), données d'une course payée utiles au reçu, contact et langue du client (pour `notification`) ;
+  - `RideAssignment` : `assign(rideId, driverId, vehicleId, shiftId, actor)` (`RECHERCHE` ou `DISPATCH_OPERATEUR` → `ACCEPTEE`), `handOverToOperator(rideId)` (`RECHERCHE` → `DISPATCH_OPERATEUR`) ;
+  - `RidePaymentUpdates` : `applyPaymentStatus(rideId, payment)`, appelée par `payment` dans sa transaction. La course retient son dernier paiement, fixé à chaque nouvelle tentative. Si le paiement est ce dernier paiement, `paymentStatus` et la révision de la course avancent. Un paiement réussi sur une course `TERMINEE` fixe le prix final et la fait passer à `PAYEE`. Sur une course déjà `PAYEE` (confirmation tardive d'un paiement Wave annulé par un encaissement en espèces, ADR 0009), la course ne change pas ;
+  - `RideShareLinks` : destinataire et adresse d'un lien de partage à envoyer par SMS.
+- **SPI définies** : `MobilePaymentTimeoutPolicy` (délai d'attente du paiement mobile, `PaymentSettings.mobilePaymentTimeoutSeconds`), implémentée par `payment`. `ride` la lit au passage à `TERMINEE` pour fixer `mobilePaymentDeadlineAt` ; le paramètre appartient à `payment`, et `ride` ne peut pas l'appeler directement sans cycle.
+- **Implémente** : `ShiftRideStatistics` (`driver`), `VehiclePositionObserver` (`tracking`, appelée après validation, hors registre de publications).
+- **Appels** : `PromoCodeRedemptions` à la création et à l'annulation (section 3.5).
+- **Événements consommés** : aucun au lot 1.
+- **Événements publiés** :
+
+| Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
+| --- | --- | --- | --- | --- |
+| `RideStatusChanged` | `rideId`, `version` (= `RideEvent.sequence`), `revision`, `origin`, `fromStatus`, `toStatus`, `actor` (`userId`, `role`, nul si système), `passengerId`, `driverId`, `vehicleId`, `shiftId`, `occurredAt` | chaque transition du cycle (section 6 du dossier), y compris la création et le passage direct à `PAYEE` d'une course à montant dû nul | `dispatch`, `notification`, `payment` | après validation, enregistré |
+| `RidePaymentMethodChanged` | `rideId`, `revision`, `previousMethod`, `newMethod`, `actor`, `occurredAt` | `changeRidePaymentMethod` | `payment` : annule le paiement mobile `PENDING` de la course | synchrone |
+| `RideShareLinkSmsRequested` | `rideId`, `shareLinkId`, `occurredAt` | `createRideShareLink` avec `recipientPhone` | `notification` : envoie le lien par SMS | après validation, enregistré |
+
+Un seul événement de statut, plutôt qu'un événement par transition : il reprend la ligne du journal des événements de course et le message `RIDE_STATUS_CHANGED`, et chaque consommateur filtre sur `toStatus`. Les changements hors statut (`RIDE_UPDATED`) n'ont pas de consommateur interne au lot 1.
+
+**Paiement après la course** (ADR 0009) : rien n'est débité à la commande, aucun paiement ne peut exister avant `TERMINEE` (`409 PAYMENT_NOT_ALLOWED_IN_STATUS`), et une annulation n'a donc aucun effet sur `payment`. Au passage à `TERMINEE`, `ride` fixe l'échéance du paiement mobile et publie `PAYMENT_AWAITED`. À l'échéance, une tâche planifiée de `ride` publie `PAYMENT_TIMEOUT` une seule fois par course, sans modifier la course ni sa révision.
+
+### 3.7 `dispatch` — attribution
+
+- **API publique** : aucune utilisée par un autre module au lot 1.
+- **Événements consommés** : `RideStatusChanged` vers `RECHERCHE` (lance la recherche : candidats de `driver` sur véhicule `ACTIVE`, positions en service de `tracking`, classement par `RoutingService`) et vers `ANNULEE` (retire la proposition en attente).
+- **Événements publiés** :
+
+| Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
+| --- | --- | --- | --- | --- |
+| `DispatchOfferMade` | `offerId`, `rideId`, `driverId`, `attempt`, `expiresAt`, `occurredAt` | nouvelle proposition au chauffeur | `notification` : push à la tablette | après validation, enregistré |
+
+- Acceptation (`acceptDispatchOffer`), bascule faute de candidat et attribution manuelle (`assignRideManually`) passent par `RideAssignment`. Le push au chauffeur sur attribution manuelle découle de `RideStatusChanged` (`DISPATCH_OPERATEUR` → `ACCEPTEE`).
+
+### 3.8 `payment` — encaissements, remboursements, reçus
+
+- **API publique** : `ReceiptQueries` (contenu d'un reçu à envoyer par SMS), utilisée par `notification`.
+- **Implémente** : `ShiftCollections` (`driver`), `MobilePaymentTimeoutPolicy` (`ride`).
+- **Appels** : `RidePaymentUpdates` (`ride`), `CashHandovers` (`driver`), `RideQueries` (montant dû, course non payée, données du reçu), `ShiftQueries` (service fermé, pour les courses en espèces non encaissées de `listUnpaidRides`).
+- **Événements consommés** :
+  - `RidePaymentMethodChanged` ;
+  - `RideStatusChanged` vers `PAYEE` : crée le reçu de la course (L1-PAY-04), de façon idempotente par `rideId` ; pour une course d'origine `OPERATEUR`, demande aussi l'envoi du reçu par SMS. Si `getRideReceipt` est appelée avant le traitement de l'événement, le reçu est créé de la même façon.
+- **Événements publiés** :
+
+| Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
+| --- | --- | --- | --- | --- |
+| `RideReceiptSmsRequested` | `receiptId`, `rideId`, `dispatchId`, `occurredAt` | `sendRideReceiptSms`, ou passage à `PAYEE` d'une course `OPERATEUR` | `notification` : envoie le reçu par SMS au numéro de la course | après validation, enregistré |
+
+- **Passage à `PAYEE`** : la course est mise à jour par `RidePaymentUpdates` dans la même transaction que le paiement, car `recordCashPayment` et la notification de paiement réussi exigent le passage immédiat à `PAYEE`. Un encaissement en espèces annule, dans la même transaction, le paiement mobile encore `PENDING` de la course.
+- **Encaissement et caisse** (ADR 0012) : `recordCashPayment` appelle `CashHandovers` dans sa transaction ; un encaissement rejoué pendant que la remise attend sa validation la recalcule, après validation il est refusé et la course reste non payée.
+- **Confirmation tardive** (ADR 0009) : un succès Wave reçu pour un paiement `CANCELLED` ou `EXPIRED` n'est jamais ignoré. Le paiement passe `SUCCEEDED`, sa `revision` avance, il est mis en rapprochement pour le support, et `RidePaymentUpdates` est appelée pour publier `PAYMENT_STATUS_CHANGED` ; la course déjà `PAYEE` ne change pas.
+- **Remboursements** (L1-PAY-03) : internes au module. La réservation du montant (`pendingRefundAmountXof`) et le contrôle du montant encore remboursable forment une seule opération sur la ligne du paiement, verrouillée : deux demandes simultanées ne dépassent jamais le montant payé. Remboursement total seulement en attendant l'arbitrage (question 30 de `docs/api/README.md`). Un remboursement ne change ni la course (`PAYEE`) ni la remise de caisse, et ne publie aucun événement au lot 1.
+- **Webhooks Wave** : le traitement de `receiveWaveWebhook` suit la réserve B4 de [la revue du contrat](../conformite/revue-contrat-api-v1.md), rappelée par [la revue de la PR #22](../conformite/revue-pr-22-arbitrages.md) : rapprochement de l'événement avec le paiement (identifiant de session, montant égal à `amountXof`, c'est-à-dire au montant dû de la course, devise XOF), fenêtre d'horodatage contre le rejeu, unicité de l'identifiant d'événement garantie dans la transaction qui met à jour le paiement. Une notification dont le montant diffère du montant dû ne fait pas passer la course à `PAYEE` et est journalisée (L1-PAY-02). Les notifications de résultat d'un remboursement passent par la même route et suivent les mêmes règles.
+- Adaptateur `MobileMoneyProvider` : paiement et, si l'API marchande Wave le permet (question 26 de `docs/api/README.md`), remboursement ; Wave et faux fournisseur au lot 1 ; Orange Money au lot 2.
+
+### 3.9 `safety` — alerte, notation, signalement
+
+- **API publique** : aucune utilisée par un autre module au lot 1.
+- **Implémente** : `PassengerRatingProvider` (`account`), `DriverRatingProvider` (`driver`).
+- **Appels** : `RideQueries` (course active, personnes, véhicule), `AlertRegistry` (création de l'alerte `SAFETY`, statut à l'échéance, escalade enregistrée), `NotificationSender` (SMS d'escalade vers les numéros de `SafetySettings`).
+- **Événements publiés** : aucun au lot 1. Le signalement d'un passager par le chauffeur (`reportRideIssue`) est enregistré sans traitement par le support avant le lot 2 (ADR 0013).
+
+### 3.10 `notification` — push et SMS
+
+- **API publique** : `NotificationSender` (envoi d'un SMS à partir d'un gabarit, utilisé par `safety`).
+- **Implémente** : `OtpSender` (`account`), pour les seuls passagers (section 3.1).
+- **Événements consommés** :
+  - `RideStatusChanged` : push au passager pour `ACCEPTEE`, `SUR_PLACE` et `TERMINEE`, SMS pour `ACCEPTEE` et `SUR_PLACE` si l'appareil n'est pas joignable (L1-NOT-01) ; SMS au client d'une course `OPERATEUR` (L1-RID-02) ; passager et chauffeur attribué informés sur `ANNULEE` (`cancelRide`) ; push au chauffeur sur `DISPATCH_OPERATEUR` → `ACCEPTEE` (`assignRideManually`) ;
+  - `DispatchOfferMade` : push au chauffeur ;
+  - `RideShareLinkSmsRequested` : SMS du lien de partage ;
+  - `RideReceiptSmsRequested` : SMS du reçu, au seul numéro de la course (compte du passager ou numéro saisi par l'opérateur), contenu lu par `ReceiptQueries` (section 5, question 7).
+- Langue : profil de l'utilisateur (`UserDirectory`), ou `customerLanguage` de la course pour un client sans compte (`RideQueries`).
+- **Événements publiés** : aucun au lot 1.
+- Adaptateurs FCM et passerelle SMS, avec faux fournisseur en développement et en recette (L1-NOT-01, L1-PAY-04).
+
+## 4. Messages STOMP par module émetteur
+
+| Type de message (`websocket.md`) | Destinations | Module émetteur |
+| --- | --- | --- |
+| `VEHICLE_POSITION` | `/topic/fleet/positions` | `tracking`, points en service seulement |
+| `ALERT_RAISED`, `ALERT_UPDATED` | `/topic/alerts` (`TABLET_SILENT`, `OUT_OF_ZONE`, `SAFETY`, `MAINTENANCE_DUE`) | `tracking` (y compris les alertes créées pour `safety` et `fleet`) |
+| `ALERT_RAISED`, `ALERT_UPDATED` | `/topic/alerts/driver-records` (`DRIVER_LICENSE_EXPIRING`) | `tracking`, pour `driver` |
+| `ALERT_RAISED`, `ALERT_UPDATED` | `/topic/alerts/driver-activity` (`OFF_DUTY_MOVEMENT`, `OFF_SCHEDULE_SHIFT`) | `tracking` (règle propre ou pour `driver`) |
+| `RIDE_STATUS_CHANGED`, `RIDE_UPDATED` | `/topic/fleet/rides`, `/topic/rides/{rideId}/status` | `ride` |
+| `PAYMENT_AWAITED` | `/topic/rides/{rideId}/status` | `ride`, au passage à `TERMINEE` (même `revision` que le `RIDE_STATUS_CHANGED` qu'il suit) |
+| `PAYMENT_STATUS_CHANGED`, `PAYMENT_RECEIVED` | `/topic/rides/{rideId}/status` | `ride`, à l'appel de `RidePaymentUpdates` (le message porte l'objet `Ride` et sa `revision`, et l'objet `Payment` et sa propre `revision`) |
+| `PAYMENT_TIMEOUT` | `/topic/rides/{rideId}/status`, `/topic/fleet/rides` | `ride`, à l'échéance `mobilePaymentDeadlineAt` |
+| `DRIVER_POSITION` | `/topic/rides/{rideId}/driver-position` | `ride`, à l'appel de `VehiclePositionObserver` |
+| `DISPATCH_OFFER`, `DISPATCH_OFFER_CLOSED`, `RIDE_ASSIGNED` | `/user/queue/dispatch/offers` | `dispatch` |
+
+Un jeton `TABLET` n'ouvre aucune session WebSocket (`websocket.md`, section 1) : aucun module ne publie vers l'identité de la tablette.
+
+## 5. Questions ouvertes
+
+Levées par les arbitrages du 23 octobre : le paiement Wave en attente à l'annulation et le succès Wave tardif (ADR 0009 : aucun paiement avant `TERMINEE` ; un succès tardif passe `SUCCEEDED` et part en rapprochement), et la circulation hors service (ADR 0011 : détection interne à `tracking`, section 3.4).
+
+1. **SMS au client d'une course saisie par l'opérateur** : L1-RID-02 parle des « étapes clés » sans les énumérer ; L1-NOT-01 fixe push pour Acceptée, Sur place, Terminée et SMS pour Acceptée, Sur place. Liste des étapes envoyées par SMS à confirmer par le product owner.
+2. **Push de proposition au chauffeur** : `websocket.md` (3.6) prévoit le push « si la tablette n'est pas connectée au WebSocket ». Le cœur ne suit pas la présence des sessions STOMP : push systématique ou suivi de présence, à trancher.
+3. **Alerte « tablette silencieuse » ouverte à la fermeture du service** : fermée automatiquement ou laissée au gestionnaire ? Non écrit (L1-TRK-02 ne prévoit que le retour des positions, et `acknowledgeAlert` ne cite que ce cas de fermeture). Liée à la question 8 de `docs/api/README.md` (service resté ouvert) : une fermeture forcée ou automatique du service, si elle est décidée, devra suivre le même chemin que `closeShift` (remise de caisse, relevé de kilométrage).
+4. **Langue des SMS d'escalade de sécurité** : les destinataires sont des numéros configurés, sans profil ni langue.
+5. **Durée de conservation des publications en échec** : le principe est fixé (section 1, règle 11 : publications terminées supprimées à la complétion, échecs supervisés). Reste la durée maximale pendant laquelle une publication en échec est gardée au registre avant purge. À arbitrer par le product owner avec la conformité, en même temps que la durée de conservation des positions (L0-H8).
+6. **Fermeture du service pendant un paiement Wave en attente** (question ouverte de L1-DRV-01) : refusée jusqu'au paiement ou à l'encaissement, ou autorisée avec la course laissée dans « Courses non payées ». À trancher par le product owner. Si elle est refusée, `ShiftRideStatistics` devra aussi donner les courses du service en attente de paiement mobile.
+7. **Contenu du SMS de reçu** (L1-PAY-04, revue de la PR #22, constat C15 et question 6) : avec ou sans départ et arrivée. `ReceiptQueries` n'exposera à `notification` que les champs retenus. À arbitrer par le product owner.
+
+## 6. Points à signaler
+
+1. **Nombre de modules** : le dossier (section 3) décrit douze modules fonctionnels, dont neuf au lot 1 ; `CLAUDE.md` et `backend/README.md` fixent dix modules Spring Modulith. Ce document suit les dix modules techniques ; la correspondance entre les deux découpages n'est écrite nulle part.
+2. **Propriétaire des zones** : `backend/README.md` attribue les zones à `pricing` (« Zones, tarifs, estimation ») ; le contrat les place dans `tracking`, et l'ADR 0007 supprime les zones tarifaires. Ce document suit le contrat ; le README reste à aligner par l'agent `backend`.
+3. **Géofences et alertes** : le dossier (section 3) les range dans « Flotte et suivi » ; le contrat et `backend/README.md` les placent dans `tracking`, `fleet` ne gardant que véhicules et tablettes. Ce document suit le contrat. Avec le contrat 2.0.0, `fleet` porte aussi le kilométrage et l'entretien, et le registre de `tracking` reçoit les alertes de `fleet` et `driver` (section 3.4).
+4. **Langue** : le contrat porte la langue à la fois dans le profil (`User.language`, module `account`) et dans les préférences de notification (tag `notification`), en précisant que c'est « la langue du profil ». Ce document en fait une seule donnée, détenue par `account`.
+5. **OSRM dans `tracking`** : le dossier cite OSRM pour l'attribution (`dispatch`), mais `ride` en a aussi besoin pour le temps d'arrivée affiché au passager. Placer l'adaptateur dans `dispatch` créerait un cycle (`dispatch` → `ride` → `dispatch`) ; il est donc proposé dans `tracking`.
+6. **Paiement mis en rapprochement** : le contrat (`receiveWaveWebhook`, `PaymentStatus`) met en rapprochement pour le support un succès Wave tardif, et L1-PAY-02 exige que la course soit « signalée au back-office pour remboursement ». Aucun champ de `Payment` ni aucune route ne permet au back-office de retrouver ces paiements. Ce document garde le marquage interne à `payment` ; son exposition relève d'une évolution du contrat, à proposer par l'architecte.
+7. **Remboursement en espèces et caisse** : le contrat (`createRefund`) fixe qu'un remboursement ne modifie pas la remise de caisse, alors que L1-PAY-03 et L1-DRV-02 laissent la question ouverte, comme la revue de conformité (C19). Ce document suit le contrat (aucun appel de `payment` vers `CashHandovers` pour un remboursement), sans trancher.
+8. **Numéro de permis en deux endroits** : le profil chauffeur de `account` (`DriverProfile.licenseNumber`, obligatoire à la création) et la pièce « permis » du dossier de `driver` (`DriverDocument.documentNumber`, L1-DRV-03) portent chacun un numéro de permis, sans règle qui les relie. La source de vérité est à désigner par le product owner, avec la conformité (minimisation).
+9. **Véhicule en entretien** : L1-FLT-02 refuse le passage en `MAINTENANCE` « jusqu'à la fin de la course » et laisse ouverte la prise de service sur un véhicule `MAINTENANCE` (« refusée ou seulement signalée ») ; le contrat refuse le passage pendant tout service ouvert (`VEHICLE_IN_SHIFT`) et refuse la prise de service (`VEHICLE_NOT_AVAILABLE`). Ce document suit le contrat (`VehicleShiftGuard`, section 3.2) ; l'écart reste à confirmer par le product owner.
+10. **Activation de la collecte hors service** : L1-TRK-01 n'autorise la collecte des positions hors service en production qu'après l'information écrite des chauffeurs ; le contrat 2.0.0 (`getTabletReportingConfig`, `TrackingSettings`) n'a aucun réglage pour l'activer ou la désactiver. L'ADR 0014 (point 6) suppose ce réglage ; son ajout au contrat relève d'une évolution à proposer par l'architecte.
