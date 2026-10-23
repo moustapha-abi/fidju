@@ -1,0 +1,128 @@
+# Environnement de développement FIDJU (story L0-03).
+#
+# Démarrage, depuis le dossier infra/ :   docker compose up
+# Documentation complète : infra/README.md
+#
+# Toutes les variables viennent de `.env.example` (valeurs de développement publiques),
+# surchargées par `.env` s'il existe (ignoré par git). Ports publiés sur 127.0.0.1 seulement.
+# Images épinglées par version exacte, jamais `latest`.
+
+name: fidju
+
+x-env-files: &env-files
+  env_file:
+    - path: .env.example
+      required: true
+    - path: .env
+      required: false
+
+services:
+  # PostgreSQL 17 avec TimescaleDB 2.30.2 et PostGIS 3 (image timescaledb-ha, qui contient les deux).
+  postgres:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2
+    <<: *env-files
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: fidju
+      # Réglages déterministes en développement : pas d'ajustement automatique à la mémoire du poste.
+      NO_TS_TUNE: "true"
+    command: ["postgres", "-c", "timescaledb.telemetry_level=off"]
+    ports:
+      - "127.0.0.1:${FIDJU_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/home/postgres/pgdata
+      - ./postgres/initdb/100-fidju.sh:/docker-entrypoint-initdb.d/100-fidju.sh:ro
+    healthcheck:
+      # -h 127.0.0.1 : n'est vrai qu'une fois le serveur définitif démarré (le serveur temporaire
+      # de l'initialisation n'écoute que sur le socket local).
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "fidju"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  # Keycloak 26.7.5, royaume de test `fidju` importé au démarrage (ignoré s'il existe déjà).
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.7.5
+    <<: *env-files
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_HEALTH_ENABLED: "true"
+      # Émetteur des jetons fixe (http://localhost:8180/realms/fidju), que l'appel vienne du poste
+      # ou d'un autre conteneur ; les conteneurs joignent Keycloak par http://keycloak:8080.
+      KC_HOSTNAME: http://localhost:${FIDJU_KEYCLOAK_PORT:-8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports:
+      - "127.0.0.1:${FIDJU_KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ./keycloak/realm-fidju.json:/opt/keycloak/data/import/realm-fidju.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # Pas de curl dans l'image : requête HTTP écrite à la main sur le port de gestion (9000).
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+
+  # Téléchargement de l'extrait OSM Sénégal et Gambie (Geofabrik), une seule fois.
+  osrm-download:
+    image: curlimages/curl:8.22.0
+    <<: *env-files
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/scripts/download.sh"]
+    volumes:
+      - ${FIDJU_OSRM_DATA:-osrm-data}:/data
+      - ./osrm/download.sh:/scripts/download.sh:ro
+    restart: "no"
+
+  # Préparation des données de routage avec le profil tricycle (extract, partition, customize).
+  osrm-prepare:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    entrypoint: ["/bin/sh", "/scripts/prepare.sh"]
+    volumes:
+      - ${FIDJU_OSRM_DATA:-osrm-data}:/data
+      - ./osrm/prepare.sh:/scripts/prepare.sh:ro
+      - ./osrm/tricycle.lua:/profiles/tricycle.lua:ro
+    depends_on:
+      osrm-download:
+        condition: service_completed_successfully
+    restart: "no"
+
+  # Serveur d'itinéraires OSRM (http://localhost:5000).
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    command: ["osrm-routed", "--algorithm", "mld", "/data/routing/fidju.osrm"]
+    ports:
+      - "127.0.0.1:${FIDJU_OSRM_PORT:-5000}:5000"
+    volumes:
+      - ${FIDJU_OSRM_DATA:-osrm-data}:/data:ro
+      - ./osrm/healthcheck.sh:/scripts/healthcheck.sh:ro
+    depends_on:
+      osrm-prepare:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/scripts/healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  osrm-data:

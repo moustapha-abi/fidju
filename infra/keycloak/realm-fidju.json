@@ -1,0 +1,417 @@
+{
+  "realm": "fidju",
+  "displayName": "FIDJU (développement)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "accessTokenLifespan": 300,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr"],
+  "defaultLocale": "fr",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "roles": {
+    "realm": [
+      {
+        "name": "PASSENGER",
+        "description": "Passager. Compte créé par le cœur à la première connexion par code SMS."
+      },
+      {
+        "name": "DRIVER",
+        "description": "Chauffeur salarié. Connexion sur la tablette par matricule et mot de passe (ADR 0010)."
+      },
+      {
+        "name": "OPERATOR",
+        "description": "Opérateur d'exploitation (back-office)."
+      },
+      {
+        "name": "FLEET_MANAGER",
+        "description": "Gestionnaire de flotte (back-office)."
+      },
+      {
+        "name": "SUPPORT",
+        "description": "Support client (back-office)."
+      },
+      {
+        "name": "ADMIN",
+        "description": "Administrateur (back-office)."
+      },
+      {
+        "name": "TABLET",
+        "description": "Identité propre d'une tablette embarquée, compte de service (ADR 0011). Positions hors service et configuration d'envoi seulement."
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "fidju-backend",
+      "name": "Cœur FIDJU",
+      "description": "Client confidentiel du cœur Spring Boot : gestion des comptes (création, désactivation) et, plus tard, obtention des jetons des passagers après vérification du code SMS.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FIDJU_KC_BACKEND_CLIENT_SECRET}",
+      "bearerOnly": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true
+    },
+    {
+      "clientId": "fidju-passenger-app",
+      "name": "App passager",
+      "description": "Client public de l'app passager. Les jetons sont obtenus par le cœur après vérification du code SMS (mécanisme à fixer par ADR) ; l'app ne fait que les renouveler et se déconnecter.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "protocolMappers": [
+        {
+          "name": "audience-fidju-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fidju-backend",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "fidju-driver-app",
+      "name": "App chauffeur (tablette)",
+      "description": "Client public de l'app chauffeur. Connexion par matricule et mot de passe, flux par code d'autorisation avec PKCE (ADR 0010). Durées de session de la tablette à fixer sur ce client.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "redirectUris": ["sn.fidju.chauffeur:/*"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "sn.fidju.chauffeur:/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-fidju-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fidju-backend",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "fidju-backoffice",
+      "name": "Back-office",
+      "description": "Client public du back-office Angular, flux par code d'autorisation avec PKCE. Double facteur prévu (politique TOTP du royaume), non exigé en développement.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "rootUrl": "http://localhost:4200",
+      "baseUrl": "/",
+      "redirectUris": ["http://localhost:4200/*"],
+      "webOrigins": ["http://localhost:4200"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-fidju-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fidju-backend",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "fidju-tablette-dev-1",
+      "name": "Tablette de test 1",
+      "description": "Compte de service de la tablette de test 1 (rôle TABLET, flux client credentials). En recette et en production, un compte par tablette, provisionné par la gestion des tablettes (MDM) ; mécanisme définitif à acter (ADR 0011).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FIDJU_KC_TABLET_1_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "protocolMappers": [
+        {
+          "name": "audience-fidju-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fidju-backend",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "fidju-tablette-dev-2",
+      "name": "Tablette de test 2",
+      "description": "Compte de service de la tablette de test 2 (rôle TABLET, flux client credentials).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FIDJU_KC_TABLET_2_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "protocolMappers": [
+        {
+          "name": "audience-fidju-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fidju-backend",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "fidju-tablette-dev-3",
+      "name": "Tablette de test 3",
+      "description": "Compte de service de la tablette de test 3 (rôle TABLET, flux client credentials).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${FIDJU_KC_TABLET_3_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "protocolMappers": [
+        {
+          "name": "audience-fidju-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fidju-backend",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "fidju-dev-cli",
+      "name": "Outils de développement",
+      "description": "DÉVELOPPEMENT UNIQUEMENT, absent de la recette et de la production. Client public avec flux par mot de passe, pour obtenir en ligne de commande le jeton de n'importe quel compte de test (tests de l'API, vérification de la CI).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": true,
+      "protocolMappers": [
+        {
+          "name": "audience-fidju-backend",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "fidju-backend",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "passager-test",
+      "enabled": true,
+      "email": "passager-test@fidju.test",
+      "emailVerified": true,
+      "firstName": "Passager",
+      "lastName": "Test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${FIDJU_KC_TEST_USERS_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["default-roles-fidju", "PASSENGER"]
+    },
+    {
+      "username": "fdj-0001",
+      "enabled": true,
+      "email": "fdj-0001@fidju.test",
+      "emailVerified": true,
+      "firstName": "Chauffeur",
+      "lastName": "Test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${FIDJU_KC_TEST_USERS_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["default-roles-fidju", "DRIVER"]
+    },
+    {
+      "username": "operateur-test",
+      "enabled": true,
+      "email": "operateur-test@fidju.test",
+      "emailVerified": true,
+      "firstName": "Opérateur",
+      "lastName": "Test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${FIDJU_KC_TEST_USERS_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["default-roles-fidju", "OPERATOR"]
+    },
+    {
+      "username": "gestionnaire-test",
+      "enabled": true,
+      "email": "gestionnaire-test@fidju.test",
+      "emailVerified": true,
+      "firstName": "Gestionnaire",
+      "lastName": "Test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${FIDJU_KC_TEST_USERS_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["default-roles-fidju", "FLEET_MANAGER"]
+    },
+    {
+      "username": "support-test",
+      "enabled": true,
+      "email": "support-test@fidju.test",
+      "emailVerified": true,
+      "firstName": "Support",
+      "lastName": "Test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${FIDJU_KC_TEST_USERS_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["default-roles-fidju", "SUPPORT"]
+    },
+    {
+      "username": "admin-test",
+      "enabled": true,
+      "email": "admin-test@fidju.test",
+      "emailVerified": true,
+      "firstName": "Admin",
+      "lastName": "Test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${FIDJU_KC_TEST_USERS_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["default-roles-fidju", "ADMIN"]
+    },
+    {
+      "username": "service-account-fidju-backend",
+      "enabled": true,
+      "serviceAccountClientId": "fidju-backend",
+      "realmRoles": ["default-roles-fidju"],
+      "clientRoles": {
+        "realm-management": ["manage-users", "view-users", "query-users"]
+      }
+    },
+    {
+      "username": "service-account-fidju-tablette-dev-1",
+      "enabled": true,
+      "serviceAccountClientId": "fidju-tablette-dev-1",
+      "realmRoles": ["default-roles-fidju", "TABLET"]
+    },
+    {
+      "username": "service-account-fidju-tablette-dev-2",
+      "enabled": true,
+      "serviceAccountClientId": "fidju-tablette-dev-2",
+      "realmRoles": ["default-roles-fidju", "TABLET"]
+    },
+    {
+      "username": "service-account-fidju-tablette-dev-3",
+      "enabled": true,
+      "serviceAccountClientId": "fidju-tablette-dev-3",
+      "realmRoles": ["default-roles-fidju", "TABLET"]
+    }
+  ]
+}
