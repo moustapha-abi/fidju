@@ -25,7 +25,7 @@ concurrency:
 env:
   # Version exacte de Flutter (canal stable). La changer ici et dans
   # mobile/README.md en même temps.
-  FLUTTER_VERSION: "3.47.8"
+  FLUTTER_VERSION: "3.47.7"
 
 jobs:
   verifier:

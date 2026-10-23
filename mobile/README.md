@@ -12,7 +12,7 @@ Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de ré
 
 ## Prérequis
 
-- **Flutter 3.47.8**, canal stable (Dart 3.13). C'est la version épinglée dans la CI ; utiliser la même en local (`flutter --version`). Avec FVM : `fvm use 3.47.8`.
+- **Flutter 3.47.7**, canal stable (Dart 3.13.5). C'est la version épinglée dans la CI ; utiliser la même en local (`flutter --version`). Avec FVM : `fvm use 3.47.7`.
 - **Android** : Android Studio (SDK Android, un émulateur), JDK 17.
 - **iOS** (app passager seulement) : un Mac avec Xcode et CocoaPods.
 - Vérifier l'installation : `flutter doctor`.
