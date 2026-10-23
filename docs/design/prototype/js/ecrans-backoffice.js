@@ -5,19 +5,24 @@
   var W = window.carte.W;
   var f = function (n) { return ui.fcfa(n); };
 
+  /* Le menu « Caisse » et les remises de caisse sont réservés au gestionnaire de flotte
+     et à l'administrateur (ADR 0012) : l'opérateur d'exploitation ne les voit pas. */
   var MENU = [
     ['flotte', 'carte', 'Flotte en direct'],
     ['courses', 'courses', 'Courses'],
     ['chauffeurs', 'personnes', 'Chauffeurs et services'],
-    ['caisse', 'caisse', 'Caisse'],
+    ['caisse', 'caisse', 'Caisse', 'gestion'],
     ['vehicules', 'tablette', 'Véhicules et tablettes'],
     ['tarifs', 'tarif', 'Tarifs et zones'],
     ['support', 'support', 'Support']
   ];
 
+  var OPERATEUR = 'Opérateur d\'exploitation';
+  function voitCaisse(role) { return /^(Gestionnaire de flotte|Administrateur)/.test(role || OPERATEUR); }
+
   function cadre(c, o) {
-    var role = o.role || 'Opérateur d\'exploitation';
-    var menu = MENU.map(function (m) {
+    var role = o.role || OPERATEUR;
+    var menu = MENU.filter(function (m) { return m[3] !== 'gestion' || voitCaisse(role); }).map(function (m) {
       var badge = (o.badges || {})[m[0]];
       return '<li><button type="button" class="' + (m[0] === (o.actif || 'flotte') ? 'on' : '') + '"' + (o.liens && o.liens[m[0]] ? ' data-go="' + o.liens[m[0]] + '"' : ' data-toast="Écran non prototypé à ce stade"') + '>' +
         ic(m[1], 22) + '<span>' + m[2] + '</span>' + (badge ? '<em class="' + (badge.rouge ? 'rouge' : '') + '">' + badge.n + '</em>' : '') + '</button></li>';
@@ -94,7 +99,7 @@
       (o.colHaut || '') +
       '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>Véhicules</h2><span class="compte">3</span></div><ul class="vehs">' + vehs.map(vehicule).join('') + '</ul></section>' +
       (o.colBas !== undefined ? o.colBas : sansChauffeur(o.sc)) +
-      '</div></div>' + (o.bas !== undefined ? o.bas : (o.bandeau ? '' : remises(c, d)));
+      '</div></div>' + (o.bas !== undefined ? o.bas : (o.bandeau || !voitCaisse(o.role) ? '' : remises(c, d)));
     return cadre(c, {
       titre: o.titre || 'Flotte en direct', contenu: contenu, boutonCreer: o.creer !== null, tiroir: o.tiroir, bandeau: o.bandeau, actif: o.actif, creer: o.creer,
       role: o.role, nom: o.nom, initiales: o.initiales, badges: o.badges, sousTitre: o.sousTitre, liens: o.liens
@@ -141,7 +146,8 @@
     if (etat === 'payee') {
       tl.push(['SUR_PLACE', '10:32', 'fait'], ['EN_COURSE', '10:33', 'fait'], ['TERMINEE', '10:41', 'fait'], ['PAYEE', '10:42 · espèces · 500 FCFA', 'cours']);
       smsL.push(['10:32', 'FIDJU : votre tricycle 02 est arrivé.']);
-      smsL.push(['10:42', 'FIDJU : reçu C-DEMO-1025. Gare routière → Hôpital régional, 500 FCFA payés en espèces le 23/10/2026 à 10:42. Merci.']);
+      /* Reçu par SMS au contenu minimal (issue #31) : numéro de reçu, date, montant et mode, sans trajet */
+      smsL.push(['10:42', 'FIDJU : reçu C-DEMO-1025, 500 FCFA payés en espèces le 23/10/2026 à 10:42. Merci.']);
     }
     var titre = { recherche: 'Recherche d\'un tricycle…', acceptee: 'Tricycle 02 en route', dispatch: 'Tricycle 02 en route', payee: 'Course payée' }[etat];
     return '<div class="tiroir-tete"><div><h2>Course C-DEMO-1025 <span class="badge gris">Opérateur</span></h2><small>Gare routière → Hôpital régional · client 77 000 00 12</small></div><button type="button" class="fermer" data-go="bo-flotte" aria-label="Fermer">' + ic('fermer', 22) + '</button></div>' +

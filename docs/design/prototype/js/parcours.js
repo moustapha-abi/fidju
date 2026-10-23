@@ -99,7 +99,7 @@
     chemin: ['bo-flotte', 'bo-creer', 'bo-course-recherche', 'c-offre', 'vers', 'paiement', 'encaisser', 'paye', 'bo-course-payee'],
     etapes: {
       'bo-flotte': { app: 'bo', ecran: 'bo_flotte', ref: 5, titre: 'Flotte en direct', heure: '10:24',
-        note: 'Menu latéral, carte avec la zone de service et les 3 tricycles, liste des véhicules (dont une tablette silencieuse avec Appeler), demandes sans chauffeur, remises de caisse à valider.' },
+        note: 'Menu latéral, carte avec la zone de service et les 3 tricycles, liste des véhicules (dont une tablette silencieuse avec Appeler), demandes sans chauffeur. Les remises de caisse ne sont pas montrées à l\'opérateur : elles sont réservées au gestionnaire de flotte et à l\'administrateur (ADR 0012).' },
       'bo-creer': { app: 'bo', ecran: 'bo_creer', ref: 5, statut: '—', titre: 'Créer une course pour un client', heure: '10:24',
         note: 'Téléphone, départ et destination par repère ; le tarif unique en vigueur est affiché avant validation (L1-RID-02). Paiement : espèces seulement au lot 1, proposition à confirmer.' },
       'bo-course-recherche': { app: 'bo', ecran: 'bo_course_recherche', ref: 5, statut: 'RECHERCHE', titre: 'Course créée, recherche', heure: '10:24',
@@ -125,7 +125,7 @@
         hl: 'Sans réseau : l\'encaissement est mis en file et rejoué au retour du réseau, sans doublon.' },
       'paye': { app: 'tab', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Tablette : course payée', heure: '10:42', note: 'Course payée en espèces.' },
       'bo-course-payee': { app: 'bo', ecran: 'bo_course_payee', ref: 5, statut: 'PAYEE', titre: 'Course payée, reçu par SMS', heure: '10:42',
-        note: 'Le reçu part par SMS au numéro saisi par l\'opérateur (L1-PAY-04).' }
+        note: 'Le reçu part par SMS au numéro saisi par l\'opérateur (L1-PAY-04) : numéro de reçu, date, montant et mode, sans départ ni arrivée. Contenu des SMS en attente de l\'arbitrage de l\'issue #31.' }
     }
   });
 
