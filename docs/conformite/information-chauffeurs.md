@@ -62,7 +62,7 @@ Votre service commence quand vous l'ouvrez sur la tablette et se termine quand v
 
 > Hors service, pendant les heures d'ouverture, la tablette envoie sa position de temps en temps pour repérer un déplacement du tricycle. Seul le gestionnaire de flotte est averti, en cas de déplacement. En dehors des heures d'ouverture, rien n'est envoyé. Détails : note d'information remise par FIDJU.
 
-Ce rappel est affiché sur l'écran de connexion de la tablette. La présente note en donne le détail.
+Ce rappel est prévu sur l'écran de connexion de la tablette. La présente note en donne le détail.
 
 En pratique :
 
@@ -70,7 +70,9 @@ En pratique :
 - hors service, le tricycle reste au dépôt de FIDJU : [adresse du dépôt, à définir, #23] ;
 - la tablette envoie alors une position environ toutes les [cadence hors service, à fixer] ;
 - ces positions **ne sont pas affichées sur la carte**. Personne ne suit le tricycle en direct quand vous n'êtes pas en service ;
-- si le tricycle s'éloigne du dépôt de plus de [seuil de déplacement, à fixer], le gestionnaire de flotte reçoit une alerte. L'opérateur, le support et les passagers ne la voient pas ;
+- le déplacement se mesure depuis l'endroit où se trouvait le tricycle à la fermeture de son dernier service. Si cet endroit n'est pas connu, il se mesure depuis la première position envoyée hors service pendant les heures d'ouverture ;
+- si le tricycle s'éloigne de ce point de plus de [seuil de déplacement, à fixer], le gestionnaire de flotte reçoit une alerte. Une position trop imprécise ne déclenche pas d'alerte. L'opérateur, le support et les passagers ne voient pas cette alerte ;
+- il n'y a qu'une alerte à la fois par tricycle. Elle se ferme automatiquement à l'ouverture d'un service sur ce tricycle ;
 - l'alerte indique le tricycle, sa position et le dernier chauffeur qui l'a conduit en service. **Ce n'est pas une preuve que vous avez déplacé le tricycle** : une autre personne a pu le faire ;
 - le gestionnaire peut vous appeler pour comprendre ce qui se passe. Il vous pose des questions sur le tricycle, pas sur votre vie privée. Vous pouvez toujours donner votre explication. [Aucune sanction n'est prise sur la seule base de l'alerte : engagement à confirmer par l'employeur.]
 
@@ -78,12 +80,14 @@ En pratique :
 
 ## 4. En dehors des heures d'ouverture
 
-**La tablette n'envoie rien.** Aucune position n'est enregistrée, ni sur le serveur, ni pour une alerte.
+Quand aucun service n'est ouvert, **la tablette n'envoie rien.** Aucune position n'est enregistrée, ni sur le serveur, ni pour une alerte.
+
+[Service encore ouvert après la fermeture de FIDJU : le cas n'est pas encore tranché (question ouverte de L1-TRK-01, et fermeture automatique d'un service oublié, #24). Compléter ce paragraphe selon la décision.]
 
 ## 5. Ce que FIDJU ne fait pas
 
 - FIDJU ne suit pas votre téléphone personnel.
-- FIDJU ne reçoit aucune position en dehors des heures d'ouverture.
+- FIDJU ne reçoit aucune position hors service en dehors des heures d'ouverture.
 - FIDJU n'affiche pas en direct la position d'un tricycle hors service.
 - La tablette n'enregistre ni le son ni l'image, et FIDJU n'écoute pas les appels. [À confirmer avec le réglage de la gestion des tablettes, #13.]
 - La tablette ne peut pas couper le moteur du tricycle.
@@ -96,8 +100,10 @@ En pratique :
 | --- | --- | --- |
 | Nom, prénom, matricule | Vous identifier, vous connecter à la tablette | Gestionnaire, administrateur |
 | Mot de passe | Vous connecter | Personne : il n'est ni affiché ni enregistré en clair |
-| Permis de conduire (numéro, dates, copie) et photo | Vérifier que vous pouvez conduire ; alerte avant l'expiration du permis | Gestionnaire [et administrateur, à décider, #25] |
-| [Pièce d'identité : vérifiée sans copie, ou copie gardée, décision attendue, #25] | Vous identifier | Gestionnaire |
+| Permis de conduire (numéro, dates, copie) et photo | Vérifier que vous pouvez conduire ; alerte avant l'expiration du permis | Gestionnaire, administrateur |
+| Pièce d'identité (numéro, dates, copie) | Vous identifier | Gestionnaire, administrateur |
+
+[Dossier chauffeur : le tableau suit l'ADR 0013. La conformité propose de vérifier la pièce d'identité sans en garder la copie et de retirer à l'administrateur l'accès aux fichiers (#25). Ces changements demanderaient une nouvelle décision ; mettre le tableau à jour si elle est prise.]
 | Planning de vos services | Organiser la présence des tricycles | Vous, le gestionnaire |
 | Prise de service en dehors de votre planning | Prévenir le gestionnaire (retard, autre tricycle) | Le gestionnaire seulement |
 | Kilométrage saisi | Suivre l'entretien du tricycle | Gestionnaire |
