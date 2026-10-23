@@ -1,0 +1,20 @@
+{
+  "@@locale": "wo",
+  "@@x-relecture": "Textes wolof provisoires : à relire par un locuteur natif avant toute diffusion.",
+  "appTitle": "FIDJU Dawalkat",
+  "@appTitle": {
+    "description": "À relire par un locuteur natif. Traduction de « FIDJU Chauffeur » (dawalkat : conducteur)."
+  },
+  "homeTagline": "Tablette bu tricycle bi",
+  "@homeTagline": {
+    "description": "À relire par un locuteur natif. Traduction de « Tablette du tricycle »."
+  },
+  "homeStatus": "Ñu ngi waajal appli bi",
+  "@homeStatus": {
+    "description": "À relire par un locuteur natif. Traduction de « Application en préparation »."
+  },
+  "currentLanguage": "Làkk : wolof",
+  "@currentLanguage": {
+    "description": "À relire par un locuteur natif. Traduction de « Langue : français », adaptée au wolof."
+  }
+}
