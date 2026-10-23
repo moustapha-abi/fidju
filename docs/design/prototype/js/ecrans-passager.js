@@ -1,0 +1,291 @@
+/* FIDJU — prototype L0-05 : écrans de l'app passager (téléphone 390 × 844).
+   Tous les textes passent par c.t() (fichier i18n.js, français et wolof). */
+(function () {
+  var E = window.ECRANS = window.ECRANS || {};
+  var W = window.carte.W;
+
+  var DEST = {
+    marche: { p: W.marche, cle: null, nom: 'Marché Saint-Maur', zone: 'p.zone.escale', tr: 'moiMarche' },
+    gare: { p: W.gare, cle: 'p.rep.gare', zone: 'p.zone.kande', tr: 'moiGare' },
+    hopital: { p: W.hopital, cle: 'p.rep.hopital', zone: 'p.zone.escale', tr: 'moiHopital' },
+    maison: { p: W.maison, cle: 'p.rep.maison', zone: 'p.zone.nema', tr: 'moiMaison' }
+  };
+  function dest(d) { return DEST[d.dest] || DEST.marche; }
+  function destNom(c, d) { var x = dest(d); return x.cle ? c.t(x.cle) : x.nom; }
+  /* Cadre de carte englobant un tracé, au ratio du conteneur */
+  function cadre(points, w, h, marge) {
+    var xs = points.map(function (p) { return p[0]; }), ys = points.map(function (p) { return p[1]; });
+    var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
+    var vw = (x1 - x0) + marge * 2, vh = (y1 - y0) + marge * 2;
+    if (vw / vh < w / h) vw = vh * w / h; else vh = vw * h / w;
+    return [(x0 + x1) / 2 - vw / 2, (y0 + y1) / 2 - vh / 2, vw, vh];
+  }
+  E.destNom = destNom;
+
+  function entete(c, opts) {
+    opts = opts || {};
+    return '<div class="p-entete">' +
+      (opts.retour ? '<button type="button" class="pastille" data-go="' + opts.retour + '">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button>'
+        : '<span class="marque" aria-label="FIDJU">FIDJU</span>') +
+      '<span class="p-entete-d">' + ui.langue(c) +
+      (opts.retour ? '' : '<button type="button" class="avatar-btn" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '" aria-label="' + c.t('p.nav.compte') + '">AD</button>') +
+      '</span></div>';
+  }
+
+  function recapTrajet(c, d) {
+    return '<div class="trajet">' +
+      '<div class="trajet-l"><span class="pt noir"></span><div><small>' + c.t('p.depart') + '</small><b>' + c.t('p.maPosition') + '</b><span>' + c.t('p.departLieu') + '</span></div></div>' +
+      '<div class="trajet-l"><span class="pt vert"></span><div><small>' + c.t('p.arrivee') + '</small><b>' + destNom(c, d) + '</b><span>' + c.t(dest(d).zone) + '</span></div></div>' +
+      '</div>';
+  }
+
+  function modeLib(c, d) {
+    return d.paiement === 'especes' ? c.t('p.pay.especes') : (d.paiement === 'om' ? 'Orange Money' : 'Wave');
+  }
+
+  /* Écran 1 — Accueil */
+  E.p_accueil = function (c, d) {
+    var tri = [{ x: 650, y: 430 }, { x: 560, y: 560 }, { x: 380, y: 600 }];
+    return carte({ w: 390, h: 844, vue: window.carte.centre(470, 487, 0.66, 390, 844, 175, 265), moi: {}, tricycles: tri, reperes: ['marche<'] }) +
+      ui.barreTel(c, 'carte') + entete(c) +
+      '<div class="p-bandeau-dispo"><span class="point-vert"></span>' + c.t('p.accueil.dispo', { n: 3 }) + '</div>' +
+      ui.horsLigne(c, 'p.hl.accueil') +
+      '<section class="volet volet-accueil">' +
+      '<span class="poignee"></span>' +
+      '<h1 class="titre-volet">' + c.t('p.accueil.titre') + '</h1>' +
+      '<button type="button" class="champ" data-go="recherche-dest">' + ic('recherche', 22) + '<span class="ph">' + c.t('p.accueil.champ') + '</span></button>' +
+      '<button type="button" class="ligne-depart" data-toast="' + ui.esc(c.t('p.accueil.ajuster')) + '">' + ic('position', 22) + '<span><small>' + c.t('p.depart') + '</small><b>' + c.t('p.maPosition') + ' · ' + c.t('p.departLieu') + '</b></span><em>' + c.t('commun.modifier') + '</em></button>' +
+      '<div class="reperes">' +
+      '<button type="button" class="repere" data-act="dest" data-v="marche" data-go="prix">' + ic('marche', 20) + '<span>Marché Saint-Maur</span></button>' +
+      '<button type="button" class="repere" data-act="dest" data-v="gare" data-go="prix">' + ic('gare', 20) + '<span>' + c.t('p.rep.gare') + '</span></button>' +
+      '<button type="button" class="repere" data-act="dest" data-v="hopital" data-go="prix">' + ic('hopital', 20) + '<span>' + c.t('p.rep.hopital') + '</span></button>' +
+      '<button type="button" class="repere" data-act="dest" data-v="maison" data-go="prix">' + ic('maison', 20) + '<span>' + c.t('p.rep.maison') + '</span></button>' +
+      '</div></section>' + ui.nav(c, 'accueil');
+  };
+
+  /* Écran 1 (variante) — recherche d'une destination */
+  E.p_recherche_dest = function (c, d) {
+    var res = [
+      ['marche', 'Marché Saint-Maur', 'p.res.marche', 'marche'],
+      ['hopital', c.t('p.rep.hopital'), 'p.res.hopital', 'hopital'],
+      ['gare', c.t('p.rep.gare'), 'p.res.gare', 'gare']
+    ];
+    return ui.barreTel(c) +
+      '<div class="p-plein">' +
+      '<div class="p-entete statique"><button type="button" class="pastille" data-go="accueil">' + ic('retour', 22) + '<span>' + c.t('commun.retour') + '</span></button><span class="p-entete-d">' + ui.langue(c) + '</span></div>' +
+      ui.horsLigne(c, 'p.hl.recherche') +
+      '<h1 class="titre-page">' + c.t('p.accueil.titre') + '</h1>' +
+      '<label class="champ actif">' + ic('recherche', 22) + '<input type="text" value="Marché" aria-label="' + c.t('p.accueil.champ') + '"></label>' +
+      '<ul class="resultats">' + res.map(function (r) {
+        return '<li><button type="button" data-act="dest" data-v="' + r[3] + '" data-go="prix"><span class="res-ic">' + ic(r[0], 22) + '</span><span><b>' + r[1] + '</b><small>' + c.t(r[2]) + '</small></span>' + ic('suivant', 20) + '</button></li>';
+      }).join('') + '</ul>' +
+      '<button type="button" class="btn btn-s" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + ic('carte', 22) + c.t('p.res.carte') + '</button>' +
+      '<p class="aide">' + c.t('p.res.aide') + '</p>' +
+      '</div>';
+  };
+
+  /* Écran 2 — Prix et paiement */
+  E.p_prix = function (c, d) {
+    var promo = '';
+    if (d.promo) {
+      promo = '<div class="promo-ok">' + ic('tarif', 20) + '<span>' + c.t('p.prix.promoOk', { code: d.promo }) + '</span><b>−' + ui.fcfa(ui.reduction(d)) + '</b>' +
+        '<button type="button" class="lien" data-act="promo-retirer">' + c.t('commun.retirer') + '</button></div>';
+    } else if (d.promoSaisie) {
+      promo = '<div class="promo-saisie"><label class="champ petit">' + ic('tarif', 20) + '<input id="code-promo" type="text" value="' + ui.esc(d.promoValeur || 'BIENVENUE') + '" aria-label="' + c.t('p.prix.promoAjout') + '"></label>' +
+        '<button type="button" class="btn btn-n btn-court" data-act="promo-appliquer">' + c.t('commun.appliquer') + '</button></div>';
+      if (d.promoErreur) promo += '<p class="msg msg-err" role="alert">' + ic('info', 20) + '<span>' + c.t(d.promoErreur) + '</span></p>';
+    } else {
+      promo = '<button type="button" class="lien-ligne" data-act="promo-ouvrir">' + ic('tarif', 20) + '<span>' + c.t('p.prix.promoAjout') + '</span>' + ic('plus', 20) + '</button>';
+    }
+    var modes = [['wave', 'mobile', 'Wave', ''], ['om', 'mobile', 'Orange Money', c.t('p.pay.lot2')], ['especes', 'especes', c.t('p.pay.especes'), '']];
+    var choix = '<div class="modes" role="radiogroup" aria-label="' + c.t('p.prix.payTitre') + '">' + modes.map(function (m) {
+      var inactif = m[0] === 'om';
+      return '<button type="button" role="radio" aria-checked="' + (d.paiement === m[0]) + '" class="mode' + (d.paiement === m[0] ? ' on' : '') + (inactif ? ' inactif' : '') + '"' +
+        (inactif ? ' disabled' : ' data-act="paiement" data-v="' + m[0] + '"') + '>' + ic(m[1], 24) + '<b>' + m[2] + '</b>' + (m[3] ? '<small>' + m[3] + '</small>' : '') +
+        (d.paiement === m[0] ? '<span class="coche">' + ic('valide', 14) + '</span>' : '') + '</button>';
+    }).join('') + '</div>';
+
+    var bouton = c.online
+      ? '<button type="button" class="btn btn-p" data-go="recherche">' + c.t('p.prix.commander') + '</button>'
+      : '<button type="button" class="btn btn-p" disabled>' + c.t('p.prix.commander') + '</button><p class="msg msg-hl">' + c.t('p.hl.commande') + '</p>';
+
+    var tr = window.carte.trajets[dest(d).tr];
+    var bp = cadre(tr, 390, 120, 40);
+    return carte({ w: 390, h: 844, vue: window.carte.centre(bp[0] + bp[2] / 2, bp[1] + bp[3] / 2, 390 / bp[2], 390, 844, 195, 172), trajets: [{ p: tr }], moi: {}, arrivee: { p: dest(d).p } }) +
+      ui.barreTel(c, 'carte') + entete(c, { retour: 'accueil' }) +
+      ui.horsLigne(c, 'p.hl.prix') +
+      '<section class="volet volet-prix"><div class="volet-defile">' +
+      recapTrajet(c, d) +
+      '<div class="offre"><span class="offre-ic">' + ic('tricycle', 30) + '</span><div><b>' + c.t('p.prix.offre') + '</b><span>' + c.t('p.prix.places') + '</span><small>' + c.t('p.prix.fixe') + '</small></div>' +
+      '<div class="offre-prix">' + (d.promo ? '<s>' + ui.fcfa(500) + '</s>' : '') + '<b>' + ui.fcfa(ui.du(d)) + '</b>' + (d.promo ? '<small>' + c.t('p.prix.du') + '</small>' : '') + '</div></div>' +
+      promo +
+      '<h2 class="sous-titre">' + c.t('p.prix.payTitre') + '</h2>' + choix +
+      '<p class="aide">' + ic('info', 18) + c.t('p.prix.intention') + '</p>' +
+      '</div><div class="volet-pied">' + bouton + '</div></section>';
+  };
+
+  /* RECHERCHE — après la commande */
+  E.p_recherche = function (c, d) {
+    return carte({ w: 390, h: 844, vue: [300, 300, 340, 735], moi: {}, cercle: W.moi, tricycles: [{ x: 700, y: 455 }, { x: 395, y: 372 }] }) +
+      ui.barreTel(c, 'carte') + entete(c) + ui.horsLigne(c, 'p.hl.suivi') +
+      '<section class="volet volet-court">' +
+      '<div class="attente-ligne">' + ui.spinner(44) + '<div><h1 class="titre-volet">' + c.t('p.rech.titre') + '</h1><p>' + c.t('p.rech.texte') + '</p></div></div>' +
+      '<div class="recap-mini">' + ic('drapeau', 20) + '<span>' + destNom(c, d) + '</span><b>' + ui.fcfa(ui.du(d)) + ' · ' + modeLib(c, d) + '</b></div>' +
+      '<button type="button" class="btn btn-s" data-go="annulee">' + c.t('p.rech.annuler') + '</button>' +
+      '</section>';
+  };
+
+  /* DISPATCH_OPERATEUR — aucun chauffeur disponible */
+  E.p_aucun = function (c, d) {
+    return carte({ w: 390, h: 844, vue: [300, 300, 340, 735], moi: {}, tricycles: [] }) +
+      ui.barreTel(c, 'carte') + entete(c) + ui.horsLigne(c, 'p.hl.suivi') +
+      '<section class="volet volet-court">' +
+      '<div class="icone-ronde jaune">' + ic('attente', 30) + '</div>' +
+      '<h1 class="titre-volet">' + c.t('p.aucun.titre') + '</h1>' +
+      '<p class="texte">' + c.t('p.aucun.texte') + '</p>' +
+      '<div class="recap-mini">' + ic('drapeau', 20) + '<span>' + destNom(c, d) + '</span><b>' + ui.fcfa(ui.du(d)) + ' · ' + modeLib(c, d) + '</b></div>' +
+      '<div class="rangee-btn"><button type="button" class="btn btn-s" data-toast="' + ui.esc(c.t('p.aucun.appel')) + '">' + ic('telephone', 22) + c.t('p.aucun.appeler') + '</button>' +
+      '<button type="button" class="btn btn-s" data-go="annulee">' + c.t('commun.annuler') + '</button></div>' +
+      '</section>';
+  };
+
+  /* ANNULEE */
+  E.p_annulee = function (c, d) {
+    return ui.barreTel(c) + '<div class="p-plein centre">' +
+      '<div class="icone-ronde gris">' + ic('fermer', 30) + '</div>' +
+      '<h1 class="titre-page">' + c.t('p.annul.titre') + '</h1><p class="texte">' + c.t('p.annul.texte') + '</p>' +
+      '<button type="button" class="btn btn-p" data-go="accueil">' + c.t('p.retourAccueil') + '</button></div>';
+  };
+
+  /* Écran 3 — Suivi du chauffeur (ACCEPTEE, SUR_PLACE, EN_COURSE) */
+  E.p_suivi = function (c, d, etape) {
+    etape = etape || 'acceptee';
+    var titre = { acceptee: c.t('p.suivi.arrive', { min: 4 }), surplace: c.t('p.suivi.surplace'), encourse: c.t('p.suivi.encourse', { dest: destNom(c, d), h: '10:41' }) }[etape];
+    var idx = { acceptee: 0, surplace: 1, encourse: 2 }[etape];
+    var etapes = ['p.suivi.e1', 'p.suivi.e2', 'p.suivi.e3'].map(function (k, i) {
+      return '<li class="' + (i < idx ? 'fait' : (i === idx ? 'cours' : '')) + '"><span class="pastille-etape">' + (i < idx ? ic('valide', 14) : (i + 1)) + '</span>' + c.t(k) + '</li>';
+    }).join('');
+    var tri, trajets, vue;
+    var C = window.carte.centre;
+    if (etape === 'acceptee') { tri = [{ x: 620, y: 466, halo: true, fantome: !c.online }]; trajets = [{ p: [[620, 466], [560, 470], [470, 487]], tirets: true }]; vue = C(545, 476, 1.45, 390, 844, 195, 310); }
+    else if (etape === 'surplace') { tri = [{ x: 490, y: 484, fantome: !c.online }]; trajets = []; vue = C(475, 486, 1.6, 390, 844, 195, 310); }
+    else {
+      var trc = window.carte.trajets[dest(d).tr]; tri = [{ x: trc[1][0], y: trc[1][1], fantome: !c.online }]; trajets = [{ p: trc.slice(1) }];
+      var bb = cadre(trc, 390, 330, 50); vue = C(bb[0] + bb[2] / 2, bb[1] + bb[3] / 2, 390 / bb[2], 390, 844, 195, 312);
+    }
+    var moi = etape === 'encourse' ? null : {};
+    return carte({ w: 390, h: 844, vue: vue, moi: moi, tricycles: tri, trajets: trajets, arrivee: etape === 'encourse' ? { p: dest(d).p } : null }) +
+      ui.barreTel(c, true) +
+      '<div class="bandeau-noir"><div class="bn-l">' + ic(etape === 'encourse' ? 'navigation' : 'horloge', 26) + '<b>' + titre + '</b></div>' + ui.langue(c, true) + '</div>' +
+      ui.horsLigne(c, 'p.hl.suiviPos') +
+      '<section class="volet volet-suivi">' +
+      '<ol class="etapes">' + etapes + '</ol>' +
+      '<div class="chauffeur"><span class="avatar">MD</span><div><b>Modou</b><span>' + c.t('p.suivi.tricycle', { n: '02' }) + ' · DEMO-ZG-02</span></div><span class="note-ch">' + ic('etoile', 16) + ' 4,8</span></div>' +
+      '<div class="actions3">' +
+      '<button type="button" class="act" data-toast="' + ui.esc(c.t('p.suivi.appelToast')) + '">' + ic('telephone', 24) + '<span>' + c.t('p.suivi.appeler') + '</span></button>' +
+      '<button type="button" class="act" data-toast="' + ui.esc(c.online ? c.t('p.suivi.partageToast') : c.t('p.suivi.partageFile')) + '">' + ic('partager', 24) + '<span>' + c.t('p.suivi.partager') + '</span></button>' +
+      '<button type="button" class="act rouge" data-go="alerte-confirm">' + ic('alerte', 24) + '<span>' + c.t('p.suivi.alerte') + '</span></button>' +
+      '</div>' +
+      '<div class="pied-suivi"><span>' + ic(d.paiement === 'especes' ? 'especes' : 'mobile', 20) + '<span><b>' + ui.fcfa(ui.du(d)) + '</b> · ' + modeLib(c, d) + ' · ' + c.t('p.suivi.apres') + '</span></span>' +
+      (etape !== 'encourse' ? '<button type="button" class="lien" data-go="annulee">' + c.t('commun.annuler') + '</button>' : '') + '</div>' +
+      '</section>';
+  };
+  E.p_suivi_acceptee = function (c, d) { return E.p_suivi(c, d, 'acceptee'); };
+  E.p_suivi_surplace = function (c, d) { return E.p_suivi(c, d, 'surplace'); };
+  E.p_suivi_encourse = function (c, d) { return E.p_suivi(c, d, 'encourse'); };
+
+  /* Alerte — confirmation (fenêtre par-dessus le suivi) */
+  E.p_alerte_confirm = function (c, d) {
+    return E.p_suivi(c, d, 'encourse') +
+      '<div class="voile"></div><div class="dialogue" role="alertdialog" aria-labelledby="dlg-t">' +
+      '<div class="icone-ronde rouge">' + ic('alerte', 30) + '</div>' +
+      '<h2 id="dlg-t">' + c.t('p.alerte.titre') + '</h2><p>' + c.t('p.alerte.texte') + '</p>' +
+      '<button type="button" class="btn btn-d" data-go="alerte-envoyee">' + c.t('p.alerte.oui') + '</button>' +
+      '<button type="button" class="btn btn-s" data-go="suivi-encourse">' + c.t('commun.annuler') + '</button></div>';
+  };
+
+  E.p_alerte_envoyee = function (c, d) {
+    var hl = !c.online;
+    return ui.barreTel(c, true) + '<div class="p-plein alerte-plein">' +
+      '<div class="icone-ronde blanc">' + ic(hl ? 'horsreseau' : 'bouclier', 32) + '</div>' +
+      '<h1>' + c.t(hl ? 'p.alerte.hlTitre' : 'p.alerte.envoyee') + '</h1>' +
+      '<p>' + c.t(hl ? 'p.alerte.hlTexte' : 'p.alerte.envoyeeTexte') + '</p>' +
+      '<div class="alerte-info">' + ic('repere', 20) + '<span>' + c.t('p.alerte.position') + '</span></div>' +
+      '<button type="button" class="btn btn-blanc" data-toast="' + ui.esc(c.t('p.alerte.appelToast')) + '">' + ic('telephone', 22) + c.t('p.alerte.appeler') + '</button>' +
+      '<button type="button" class="btn btn-contour-blanc" data-go="suivi-encourse">' + c.t('p.alerte.retour') + '</button></div>';
+  };
+
+  /* TERMINEE — arrivée et paiement après la course (ADR 0009) */
+  E.p_arrivee = function (c, d) {
+    var corps;
+    if (d.paiement === 'especes') {
+      corps = '<div class="msg msg-info">' + ic('especes', 22) + '<span>' + c.t('p.arr.especes', { m: ui.fcfa(ui.du(d)) }) + '</span></div>' +
+        '<div class="attente-ligne petit">' + ui.spinner(28) + '<p>' + c.t('p.arr.chauffeurConfirme') + '</p></div>';
+    } else {
+      corps = (c.online
+        ? '<button type="button" class="btn btn-p" data-go="wave-attente">' + c.t('p.arr.payerWave', { m: ui.fcfa(ui.du(d)) }) + '</button>'
+        : '<button type="button" class="btn btn-p" disabled>' + c.t('p.arr.payerWave', { m: ui.fcfa(ui.du(d)) }) + '</button><p class="msg msg-hl">' + c.t('p.hl.paiement') + '</p>') +
+        '<button type="button" class="btn btn-s" data-go="especes-attente">' + c.t('p.arr.payerEspeces') + '</button>';
+    }
+    var pa = dest(d).p;
+    return carte({ w: 390, h: 844, vue: window.carte.centre(pa[0], pa[1], 1.7, 390, 844, 195, 250), arrivee: { p: pa }, tricycles: [{ x: pa[0] - 16, y: pa[1] + 6 }] }) +
+      ui.barreTel(c, 'carte') + entete(c) + ui.horsLigne(c, 'p.hl.suivi') +
+      '<section class="volet volet-arrivee">' +
+      '<div class="succes-ligne">' + ic('drapeau', 24) + '<div><h1 class="titre-volet">' + c.t('p.arr.titre') + '</h1><span>' + destNom(c, d) + ' · 10:41</span></div></div>' +
+      '<div class="montant-du"><span>' + c.t('p.arr.du') + '</span><b>' + ui.fcfa(ui.du(d)) + '</b>' +
+      (d.promo ? '<small>' + c.t('p.arr.detail', { p: ui.fcfa(500), r: ui.fcfa(ui.reduction(d)) }) + '</small>' : '<small>' + c.t('p.prix.fixe') + '</small>') + '</div>' +
+      corps + '</section>';
+  };
+
+  E.p_wave_attente = function (c, d) {
+    return ui.barreTel(c) + '<div class="p-plein centre">' +
+      '<div class="attente-grand">' + ui.spinner(64) + '</div>' +
+      '<h1 class="titre-page">' + c.t('p.wave.titre') + '</h1>' +
+      '<p class="texte">' + c.t('p.wave.texte', { m: ui.fcfa(ui.du(d)) }) + '</p>' +
+      '<div class="msg msg-info">' + ic('horloge', 20) + '<span>' + c.t('p.wave.delai') + '</span></div>' +
+      '<button type="button" class="btn btn-s" data-go="especes-attente">' + c.t('p.wave.annuler') + '</button></div>';
+  };
+
+  E.p_wave_refuse = function (c, d) {
+    return ui.barreTel(c) + '<div class="p-plein centre">' +
+      '<div class="icone-ronde rouge">' + ic('fermer', 30) + '</div>' +
+      '<h1 class="titre-page">' + c.t('p.wref.titre') + '</h1>' +
+      '<p class="texte">' + c.t('p.wref.texte') + '</p>' +
+      '<div class="montant-du compact"><span>' + c.t('p.wref.payez') + '</span><b>' + ui.fcfa(ui.du(d)) + '</b><small>' + c.t('p.wref.especes') + '</small></div>' +
+      '<div class="attente-ligne petit">' + ui.spinner(28) + '<p>' + c.t('p.arr.chauffeurConfirme') + '</p></div>' +
+      '<button type="button" class="btn btn-s" data-go="wave-attente">' + c.t('p.wref.reessayer') + '</button></div>';
+  };
+
+  E.p_especes_attente = function (c, d) {
+    return ui.barreTel(c) + '<div class="p-plein centre">' +
+      '<div class="icone-ronde jaune">' + ic('especes', 30) + '</div>' +
+      '<h1 class="titre-page">' + c.t('p.esp.titre', { m: ui.fcfa(ui.du(d)) }) + '</h1>' +
+      '<p class="texte">' + c.t('p.esp.texte') + '</p>' +
+      '<div class="attente-ligne petit">' + ui.spinner(28) + '<p>' + c.t('p.arr.chauffeurConfirme') + '</p></div></div>';
+  };
+
+  /* PAYEE — reçu et notation */
+  E.p_recu = function (c, d) {
+    var ref = d.paiement === 'especes' || d.modeFinal === 'especes' ? '—' : 'TEST-WAVE-000123';
+    var mode = d.modeFinal === 'especes' ? c.t('p.pay.especes') : modeLib(c, d);
+    var lignes = [
+      [c.t('p.recu.date'), '23/10/2026 · 10:42'],
+      [c.t('p.depart'), c.t('p.departLieu')],
+      [c.t('p.arrivee'), destNom(c, d)],
+      [c.t('p.recu.prix'), ui.fcfa(500)]
+    ];
+    if (d.promo) lignes.push([c.t('p.recu.reduc', { code: d.promo }), '−' + ui.fcfa(100)]);
+    lignes.push([c.t('p.recu.mode'), mode]);
+    lignes.push([c.t('p.recu.ref'), ref]);
+    return ui.barreTel(c) + '<div class="p-plein recu-page">' +
+      '<div class="p-entete statique"><span class="marque">FIDJU</span><span class="p-entete-d">' + ui.langue(c) + '</span></div>' +
+      ui.horsLigne(c, 'p.hl.recu') +
+      '<div class="succes-bandeau">' + ic('valide', 26) + '<div><b>' + c.t('p.recu.titre') + '</b><span>' + c.t('p.recu.sous') + '</span></div></div>' +
+      '<div class="recu"><div class="recu-tete"><span>' + c.t('p.recu.recu') + ' · C-DEMO-1024</span><b>' + ui.fcfa(ui.du(d)) + '</b></div>' +
+      '<dl>' + lignes.map(function (l) { return '<div><dt>' + l[0] + '</dt><dd>' + l[1] + '</dd></div>'; }).join('') + '</dl>' +
+      '<button type="button" class="lien-ligne" data-toast="' + ui.esc(c.online ? c.t('p.recu.smsToast') : c.t('p.recu.smsFile')) + '">' + ic('sms', 20) + '<span>' + c.t('p.recu.sms') + '</span>' + ic('suivant', 20) + '</button></div>' +
+      '<h2 class="sous-titre centre">' + c.t('p.note.titre') + '</h2>' + ui.etoiles(d.note || 0, 'note') +
+      '<label class="champ zone">' + '<textarea rows="2" placeholder="' + ui.esc(c.t('p.note.comm')) + '" aria-label="' + ui.esc(c.t('p.note.comm')) + '"></textarea></label>' +
+      '<button type="button" class="btn btn-p" data-go="fin">' + c.t('p.note.envoyer') + '</button></div>';
+  };
+})();

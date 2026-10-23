@@ -1,0 +1,261 @@
+/* FIDJU — prototype L0-05 : les sept parcours clés du dossier de conception (section 2).
+   Chaque parcours décrit ses étapes : appareil, écran, statut de course, écran de référence
+   (1 à 5, voir docs/conception/maquettes.md), événement système et cas d'erreur à jouer. */
+(function () {
+  var REF = {
+    1: 'Accueil (passager)',
+    2: 'Prix et paiement (passager)',
+    3: 'Suivi du chauffeur (passager)',
+    4: 'Course proposée (chauffeur)',
+    5: 'Flotte en direct (back-office)'
+  };
+
+  var P = [];
+
+  /* ---------- Parcours 1 : commande par le passager ---------- */
+  P.push({
+    id: 'p1', num: 1, titre: 'Commande par le passager', acteur: 'Passager', appareils: ['tel', 'tab'],
+    resume: 'Départ détecté, destination par repère, code promo, prix et montant dû, intention de paiement, attribution, suivi, paiement Wave après la course, reçu et notation.',
+    erreurs: ['Aucun chauffeur', 'Paiement Wave refusé', 'Code promo invalide', 'Perte de réseau'],
+    init: function () { return { dest: 'marche', paiement: 'wave', promo: null, origine: 'app', courses: 3, especes: 1400, apresPaye: 'recu' }; },
+    chemin: ['accueil', 'prix', 'recherche', 'c-offre', 'vers', 'suivi-surplace', 'suivi-encourse', 'arrivee', 'wave-attente', 'recu'],
+    etapes: {
+      'accueil': { app: 'tel', ecran: 'p_accueil', ref: 1, titre: 'Accueil : où allez-vous ?', heure: '10:24',
+        note: 'La position de départ est détectée. Le passager choisit une destination par repère (Marché Saint-Maur), par la recherche ou sur la carte.',
+        hl: 'Sans réseau : la carte et les repères restent affichés (tuiles en cache), la disponibilité des tricycles n\'est plus garantie.' },
+      'recherche-dest': { app: 'tel', ecran: 'p_recherche_dest', ref: 1, titre: 'Recherche d\'une destination', heure: '10:24',
+        note: 'Recherche par quartier, repère ou adresse. Les repères locaux sont proposés en premier.' },
+      'prix': { app: 'tel', ecran: 'p_prix', ref: 2, titre: 'Prix et paiement', heure: '10:24',
+        note: 'Tarif unique 500 FCFA (ADR 0007). Code BIENVENUE : réduction de 100 FCFA portée à part, montant dû 400 FCFA (ADR 0013). Le mode choisi est une intention : rien n\'est débité (ADR 0009). Orange Money est grisé : prévu au lot 2.',
+        hl: 'Sans réseau : le code ne peut pas être vérifié et la commande est impossible ; l\'app propose d\'appeler FIDJU.',
+        variantes: [{ label: 'Saisir un code promo invalide', go: 'prix', set: { promo: null, promoSaisie: true, promoValeur: 'FIDJU2025', promoErreur: null }, aide: 'Puis appuyez sur « Appliquer ».' }] },
+      'recherche': { app: 'tel', ecran: 'p_recherche', ref: 3, statut: 'RECHERCHE', titre: 'Recherche d\'un chauffeur', heure: '10:25',
+        note: 'La course passe à DEMANDEE puis RECHERCHE. Elle est proposée au tricycle le plus proche en temps d\'arrivée.',
+        evt: { label: 'Le tricycle 02 reçoit la proposition', go: 'c-offre' },
+        variantes: [{ label: 'Aucun chauffeur disponible', go: 'aucun', erreur: true }] },
+      'aucun': { app: 'tel', ecran: 'p_aucun', ref: 3, statut: 'DISPATCH_OPERATEUR', titre: 'Aucun chauffeur : relais opérateur', heure: '10:26',
+        note: 'Faute de candidat, la course bascule chez l\'opérateur, qui l\'attribue à la main ou rappelle le client (L1-DSP-02). Le côté back-office se joue dans le parcours 2.',
+        evt: { label: 'L\'opérateur attribue le tricycle 02', go: 'vers' } },
+      'c-offre': { app: 'tab', ecran: 'c_offre', ref: 4, statut: 'RECHERCHE', titre: 'Le chauffeur reçoit la course', heure: '10:25',
+        note: 'Tablette du tricycle 02 : départ, arrivée, montant dû, mode de paiement et barre de temps restant. Accepter fait passer la course à ACCEPTEE.' },
+      'vers': { app: 'tel', ecran: 'p_suivi_acceptee', ref: 3, statut: 'ACCEPTEE', titre: 'Suivi : le chauffeur arrive', heure: '10:25',
+        note: 'Bandeau noir avec le temps d\'arrivée, étapes Acceptée, Sur place, En course, chauffeur, boutons Appeler, Partager (lien SMS) et Alerte. Annulation possible jusqu\'à la prise en charge.',
+        hl: 'Sans réseau : la dernière position reste affichée en grisé avec son âge ; le partage est mis en file.',
+        evt: { label: 'Le chauffeur arrive au point de départ', go: 'suivi-surplace' },
+        variantes: [{ label: 'Perte de réseau pendant le suivi', net: false, go: 'vers', erreur: true }] },
+      'suivi-surplace': { app: 'tel', ecran: 'p_suivi_surplace', ref: 3, statut: 'SUR_PLACE', titre: 'Suivi : chauffeur sur place', heure: '10:29',
+        note: 'Le chauffeur a signalé son arrivée. Le passager reçoit une notification (SMS de secours si l\'app n\'est pas joignable).',
+        evt: { label: 'Le passager monte, la course démarre', go: 'suivi-encourse' } },
+      'suivi-encourse': { app: 'tel', ecran: 'p_suivi_encourse', ref: 3, statut: 'EN_COURSE', titre: 'Suivi : en course', heure: '10:31',
+        note: 'Trajet vers la destination. L\'annulation n\'est plus proposée après la prise en charge.',
+        evt: { label: 'Arrivée : le chauffeur termine la course', go: 'arrivee' } },
+      'annulee': { app: 'tel', ecran: 'p_annulee', statut: 'ANNULEE', titre: 'Course annulée', heure: '10:26',
+        note: 'Annulation avant la prise en charge : aucun remboursement, rien n\'ayant été débité (ADR 0009).' },
+      'arrivee': { app: 'tel', ecran: 'p_arrivee', ref: 3, statut: 'TERMINEE', titre: 'Arrivée : montant dû', heure: '10:41',
+        note: 'La course passe à TERMINEE : le passager voit le montant dû et valide le paiement Wave. Il peut aussi payer en espèces au chauffeur.',
+        hl: 'Sans réseau : le paiement Wave est impossible, l\'app invite à payer en espèces au chauffeur.' },
+      'wave-attente': { app: 'tel', ecran: 'p_wave_attente', ref: 3, statut: 'TERMINEE', titre: 'Paiement Wave en cours', heure: '10:41',
+        note: 'Le passager confirme dans Wave. La notification serveur de Wave fait passer la course à PAYEE. Délai d\'attente : paramètre à fixer.',
+        evt: { label: 'Wave confirme le paiement', go: 'recu', set: { modeFinal: 'wave' } },
+        variantes: [{ label: 'Paiement Wave refusé', go: 'wave-refuse', erreur: true }] },
+      'wave-refuse': { app: 'tel', ecran: 'p_wave_refuse', ref: 3, statut: 'TERMINEE', titre: 'Paiement refusé : repli espèces', heure: '10:42',
+        note: 'Paiement refusé, abandonné ou délai dépassé : l\'app invite à payer en espèces ; la tablette propose « Encaisser en espèces » (ADR 0009).',
+        evt: { label: 'Voir la tablette du chauffeur', go: 'paiement', set: { waveRefuse: true } } },
+      'especes-attente': { app: 'tel', ecran: 'p_especes_attente', ref: 3, statut: 'TERMINEE', titre: 'Paiement en espèces', heure: '10:42',
+        note: 'Le passager paie en espèces ; le chauffeur confirme l\'encaissement sur la tablette.',
+        evt: { label: 'Voir la tablette du chauffeur', go: 'paiement', set: { paiement: 'especes' } } },
+      'paiement': { app: 'tab', ecran: 'c_paiement', ref: 4, statut: 'TERMINEE', titre: 'Tablette : encaissement', heure: '10:42',
+        note: 'Pendant l\'attente Wave, la tablette affiche « Paiement Wave en attente » et le bouton « Encaisser en espèces ». Après un refus, l\'encaissement en espèces est proposé directement.' },
+      'encaisser': { app: 'tab', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Tablette : confirmer l\'encaissement', heure: '10:42',
+        note: 'La tablette propose le montant dû ; un écart exige un motif (L1-PAY-01).' },
+      'paye': { app: 'tab', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Tablette : course payée', heure: '10:42',
+        note: 'La course passe à PAYEE, mode espèces. Elle compte dans le montant attendu de la remise de caisse.',
+        evt: { label: 'Voir le reçu du passager', go: 'recu', set: { modeFinal: 'especes' } } },
+      'recu': { app: 'tel', ecran: 'p_recu', ref: 3, statut: 'PAYEE', titre: 'Reçu et notation', heure: '10:42',
+        note: 'Reçu (date au fuseau Africa/Dakar, prix annoncé, réduction, mode, référence de transaction fictive), envoi par SMS, note de 1 à 5 et commentaire facultatif.' }
+    }
+  });
+
+  /* ---------- Parcours 2 : commande par l'opérateur ---------- */
+  P.push({
+    id: 'p2', num: 2, titre: 'Commande par l\'opérateur', acteur: 'Opérateur d\'exploitation', appareils: ['bo', 'tab'],
+    resume: 'Un client sans smartphone appelle : l\'opérateur saisit téléphone, départ et destination, voit le tarif unique, et la course suit le même cycle avec SMS au client.',
+    erreurs: ['Aucun chauffeur : attribution manuelle', 'Perte de réseau (tablette)'],
+    init: function () { return { origine: 'operateur', paiement: 'especes', courses: 3, especes: 1400, apresPaye: 'bo-course-payee', apresAttrib: 'vers' }; },
+    chemin: ['bo-flotte', 'bo-creer', 'bo-course-recherche', 'c-offre', 'vers', 'paiement', 'encaisser', 'paye', 'bo-course-payee'],
+    etapes: {
+      'bo-flotte': { app: 'bo', ecran: 'bo_flotte', ref: 5, titre: 'Flotte en direct', heure: '10:24',
+        note: 'Menu latéral, carte avec la zone de service et les 3 tricycles, liste des véhicules (dont une tablette silencieuse avec Appeler), demandes sans chauffeur, remises de caisse à valider.' },
+      'bo-creer': { app: 'bo', ecran: 'bo_creer', ref: 5, statut: '—', titre: 'Créer une course pour un client', heure: '10:24',
+        note: 'Téléphone, départ et destination par repère ; le tarif unique en vigueur est affiché avant validation (L1-RID-02). Paiement : espèces seulement au lot 1, proposition à confirmer.' },
+      'bo-course-recherche': { app: 'bo', ecran: 'bo_course_recherche', ref: 5, statut: 'RECHERCHE', titre: 'Course créée, recherche', heure: '10:24',
+        note: 'La course suit le même cycle que depuis l\'app.',
+        evt: { label: 'Le tricycle 02 reçoit la proposition', go: 'c-offre' },
+        variantes: [{ label: 'Aucun tricycle n\'accepte', go: 'bo-sans-chauffeur', erreur: true }] },
+      'bo-sans-chauffeur': { app: 'bo', ecran: 'bo_sans_chauffeur', ref: 5, statut: 'DISPATCH_OPERATEUR', titre: 'Demande sans chauffeur', heure: '10:26',
+        note: 'La course passe à DISPATCH_OPERATEUR et apparaît dans « Demandes sans chauffeur » : attribuer, rappeler le client ou annuler en l\'informant.' },
+      'bo-attribuer': { app: 'bo', ecran: 'bo_attribuer', ref: 5, statut: 'DISPATCH_OPERATEUR', titre: 'Attribution manuelle', heure: '10:26',
+        note: 'L\'opérateur choisit un tricycle en service sur un véhicule actif et prévient le client par SMS.' },
+      'c-offre': { app: 'tab', ecran: 'c_offre', ref: 4, statut: 'RECHERCHE', titre: 'Le chauffeur reçoit la course', heure: '10:25',
+        note: 'L\'origine « Opérateur » est affichée ; paiement en espèces.' },
+      'offre-refusee': { app: 'tab', ecran: 'c_offre_refusee', ref: 4, statut: 'RECHERCHE', titre: 'Course refusée', heure: '10:25',
+        note: 'Le refus fait passer la proposition au tricycle suivant ; à défaut, au dispatch opérateur.' },
+      'vers': { app: 'bo', ecran: 'bo_course_acceptee', ref: 5, statut: 'ACCEPTEE', titre: 'Suivi de la course et SMS', heure: '10:26',
+        note: 'Le back-office suit la course en direct ; le client reçoit les étapes clés par SMS (L1-RID-02).',
+        evt: { label: 'Prise en charge, course, arrivée', go: 'paiement' } },
+      'paiement': { app: 'tab', ecran: 'c_paiement', ref: 4, statut: 'TERMINEE', titre: 'Tablette : encaissement', heure: '10:41',
+        note: 'Course terminée : encaissement du tarif en espèces.' },
+      'encaisser': { app: 'tab', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Tablette : confirmer l\'encaissement', heure: '10:42',
+        note: 'Montant dû proposé ; un écart exige un motif.',
+        hl: 'Sans réseau : l\'encaissement est mis en file et rejoué au retour du réseau, sans doublon.' },
+      'paye': { app: 'tab', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Tablette : course payée', heure: '10:42', note: 'Course payée en espèces.' },
+      'bo-course-payee': { app: 'bo', ecran: 'bo_course_payee', ref: 5, statut: 'PAYEE', titre: 'Course payée, reçu par SMS', heure: '10:42',
+        note: 'Le reçu part par SMS au numéro saisi par l\'opérateur (L1-PAY-04).' }
+    }
+  });
+
+  /* ---------- Parcours 3 : course hélée ---------- */
+  P.push({
+    id: 'p3', num: 3, titre: 'Course hélée', acteur: 'Chauffeur', appareils: ['tab', 'bo'],
+    resume: 'Un passager arrête le tricycle dans la rue : la course démarre en un geste, au tarif en vigueur, et s\'encaisse en espèces depuis la tablette.',
+    erreurs: ['Montant encaissé différent', 'Perte de réseau pendant la course'],
+    init: function () { return { origine: 'helee', paiement: 'especes', courses: 4, especes: 1900, apresPaye: 'dispo-apres', debut: '07:04' }; },
+    chemin: ['dispo', 'helee', 'paiement', 'encaisser', 'paye', 'dispo-apres'],
+    etapes: {
+      'dispo': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'Disponible', heure: '10:12',
+        note: 'Gros bouton « Course hélée : démarrer », compteurs « Courses du jour » et « Espèces à remettre ».' },
+      'helee': { app: 'tab', ecran: 'c_helee', ref: 4, statut: 'EN_COURSE', titre: 'Course hélée démarrée', heure: '10:12',
+        note: 'Un seul geste crée la course au statut EN_COURSE, origine « hélée », départ à la position actuelle, prix 500 FCFA. La destination se saisit pendant ou à la fin, sans effet sur le prix.',
+        hl: 'Sans réseau : la course est créée sur la tablette et envoyée au retour du réseau.',
+        variantes: [{ label: 'Voir la course au back-office', go: 'bo-helee' }, { label: 'Perte de réseau pendant la course', net: false, go: 'helee', erreur: true }] },
+      'helee-dest': { app: 'tab', ecran: 'c_helee_dest', ref: 4, statut: 'EN_COURSE', titre: 'Destination (facultative)', heure: '10:14', note: 'Choix rapide par repère.' },
+      'bo-helee': { app: 'bo', ecran: 'bo_helee', ref: 5, statut: 'EN_COURSE', titre: 'La course hélée au back-office', heure: '10:13',
+        note: 'La course apparaît en direct au back-office (L1-RID-03).', evt: { label: 'Revenir à la tablette', go: 'helee' } },
+      'paiement': { app: 'tab', ecran: 'c_paiement', ref: 4, statut: 'TERMINEE', titre: 'Course terminée', heure: '10:20',
+        note: 'Course hélée : encaissement en espèces (proposition L1-PAY-02, à confirmer).' },
+      'encaisser': { app: 'tab', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Encaissement', heure: '10:20',
+        note: 'Le montant dû est proposé. « Le montant est différent » montre l\'écart et le motif obligatoire.',
+        hl: 'Sans réseau : l\'encaissement est enregistré sur la tablette et rejoué au retour du réseau.' },
+      'paye': { app: 'tab', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Course payée', heure: '10:20', note: 'Les compteurs du jour sont mis à jour.' },
+      'dispo-apres': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'De nouveau disponible', heure: '10:21', note: 'Retour au statut Disponible, compteurs à jour.' }
+    }
+  });
+
+  /* ---------- Parcours 4 : prise de service ---------- */
+  P.push({
+    id: 'p4', num: 4, titre: 'Prise de service du chauffeur', acteur: 'Chauffeur', appareils: ['tab'],
+    resume: 'Connexion par matricule et mot de passe, planning, contrôle rapide du véhicule, kilométrage, passage au statut Disponible.',
+    erreurs: ['Identifiant ou mot de passe incorrect', 'Kilométrage inférieur au dernier relevé', 'Prise de service hors planning', 'Perte de réseau'],
+    init: function () { return { km: '12486', courses: 0, especes: 0, kmSuite: 'dispo', debut: '07:04' }; },
+    chemin: ['connexion', 'planning', 'controle', 'km-debut', 'dispo'],
+    etapes: {
+      'connexion': { app: 'tab', ecran: 'c_connexion', titre: 'Connexion chauffeur', heure: '07:02',
+        note: 'Identifiant (matricule) et mot de passe créés par l\'administrateur ; pas de code SMS (ADR 0010). Un échec ne dit pas lequel des deux est faux.',
+        hl: 'Sans réseau : un message clair indique que la connexion demande le réseau.',
+        variantes: [{ label: 'Identifiant ou mot de passe incorrect', go: 'connexion', set: { loginErreur: true }, erreur: true }] },
+      'planning': { app: 'tab', ecran: 'c_planning', titre: 'Planning du chauffeur', heure: '07:03',
+        note: 'Le chauffeur voit son planning (L1-DRV-04). Sans réseau : dernière version reçue, avec sa date.' },
+      'controle': { app: 'tab', ecran: 'c_controle', titre: 'Contrôle rapide du véhicule', heure: '07:03',
+        note: 'Contrôle prévu au parcours 4 du dossier ; liste des points proposée, à valider par le product owner (aucune story ne la détaille).' },
+      'km-debut': { app: 'tab', ecran: 'c_km_debut', titre: 'Relevé du kilométrage', heure: '07:04',
+        note: 'Pavé numérique à grosses touches. Un relevé inférieur au dernier est refusé (L1-FLT-02).',
+        variantes: [{ label: 'Kilométrage inférieur au dernier relevé', go: 'km-debut', set: { km: '12400', kmErreur: false }, erreur: true, aide: 'Puis appuyez sur « Valider le kilométrage ».' },
+          { label: 'Prise de service hors planning', go: 'km-debut', set: { horsPlanning: true }, aide: 'Puis validez le kilométrage.' }] },
+      'hors-planning': { app: 'tab', ecran: 'c_hors_planning', titre: 'Hors planning : signalement', heure: '07:04',
+        note: 'Le service s\'ouvre et le gestionnaire est averti au back-office (alerte « prise de service hors planning »).' },
+      'dispo': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'Service ouvert, disponible', heure: '07:04', set: { serviceOuvert: true },
+        note: 'Début de service horodaté, rattaché au créneau planifié. Le chauffeur passe « Disponible ».' }
+    }
+  });
+
+  /* ---------- Parcours 5 : fin de service ---------- */
+  P.push({
+    id: 'p5', num: 5, titre: 'Fin de service du chauffeur', acteur: 'Chauffeur, gestionnaire de flotte', appareils: ['tab', 'bo'],
+    resume: 'Kilométrage de fin, récapitulatif des courses et des espèces, remise de caisse créée par le système, déconnexion, puis validation de la remise par le gestionnaire.',
+    erreurs: ['Course en cours', 'Paiement Wave en attente (question ouverte)', 'Écart de caisse sans commentaire', 'Perte de réseau'],
+    init: function () { return { courses: 6, especes: 1900, kmFin: '12538', kmSuite: 'recap', apresPaye: 'recap', origine: 'app', paiement: 'wave', debut: '07:04' }; },
+    chemin: ['dispo', 'km-fin', 'recap', 'ferme', 'connexion', 'bo-caisse', 'bo-remise', 'bo-remise-validee'],
+    etapes: {
+      'dispo': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'Fin de journée', heure: '15:00',
+        note: 'Le chauffeur ouvre « Fermer mon service » en haut du panneau.',
+        variantes: [{ label: 'Une course est en cours', go: 'fin-refusee', erreur: true }, { label: 'Un paiement Wave est en attente', go: 'fin-wave', erreur: true }] },
+      'fin-refusee': { app: 'tab', ecran: 'c_fin_refusee', ref: 4, statut: 'EN_COURSE', titre: 'Fermeture refusée', heure: '15:00',
+        note: 'Un service ne peut pas être fermé pendant une course en cours (L1-DRV-01).' },
+      'fin-wave': { app: 'tab', ecran: 'c_fin_wave', ref: 4, statut: 'TERMINEE', titre: 'Paiement Wave en attente', heure: '15:00',
+        note: 'Question ouverte L1-DRV-01. Option A : fermeture refusée tant que le paiement n\'est pas reçu ou encaissé (seul le bouton « Encaisser en espèces » existe). Option B : le bouton « Fermer quand même » laisse la course dans « Courses non payées ». À trancher par le product owner.' },
+      'encaisser-fin': { app: 'tab', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Encaisser avant de fermer', heure: '15:01', note: 'Encaissement en espèces de la course en attente.' },
+      'paye': { app: 'tab', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Course payée', heure: '15:01', note: 'La course est payée ; retour à la fermeture du service.' },
+      'km-fin': { app: 'tab', ecran: 'c_km_fin', titre: 'Kilométrage de fin', heure: '15:01', note: 'Relevé de fin de service, contrôlé comme le relevé de début.' },
+      'recap': { app: 'tab', ecran: 'c_recap', titre: 'Récapitulatif du service', heure: '15:02',
+        note: 'Courses, espèces à remettre (1 900 FCFA). Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012).',
+        hl: 'Sans réseau : la fermeture est mise en file derrière les encaissements en attente, pour que la remise les inclue (L1-DRV-01).' },
+      'ferme': { app: 'tab', ecran: 'c_ferme', titre: 'Service fermé, déconnexion', heure: '15:02',
+        note: 'Remise REM-DEMO-0042 créée ; la tablette déconnecte le chauffeur (ADR 0010). Déconnexion automatique proposée, à confirmer (question L1-ACC-02).' },
+      'connexion': { app: 'tab', ecran: 'c_connexion', titre: 'Retour à l\'écran de connexion', heure: '15:03', set: { deconnecte: true },
+        note: 'La tablette partagée revient à l\'écran de connexion pour le chauffeur suivant.',
+        evt: { label: 'Le gestionnaire ouvre la caisse', go: 'bo-caisse' } },
+      'bo-caisse': { app: 'bo', ecran: 'bo_caisse', titre: 'Caisse : remises à valider', heure: '15:20',
+        note: 'La remise du service apparaît d\'elle-même dans la liste à valider.' },
+      'bo-remise': { app: 'bo', ecran: 'bo_remise', titre: 'Valider la remise', heure: '15:20',
+        note: 'Courses payées en espèces et montant attendu. Le gestionnaire saisit le montant remis : un écart non nul exige un commentaire (ADR 0012). Essayez 1800.' },
+      'bo-remise-validee': { app: 'bo', ecran: 'bo_remise_validee', titre: 'Remise validée', heure: '15:21', note: 'Validation journalisée (qui, quand, attendu, remis, écart, commentaire).' },
+      'bo-non-payees': { app: 'bo', ecran: 'bo_non_payees', statut: 'TERMINEE', titre: 'Courses non payées', heure: '15:20', note: 'Liste « Courses non payées » (ADR 0009) : date, véhicule, chauffeur, montant dû, mode choisi, état du dernier paiement.' }
+    }
+  });
+
+  /* ---------- Parcours 6 : incident ---------- */
+  P.push({
+    id: 'p6', num: 6, titre: 'Incident : bouton d\'alerte', acteur: 'Passager ou chauffeur, opérateur', appareils: ['tel', 'tab', 'bo'],
+    resume: 'Le passager (ou le chauffeur) déclenche l\'alerte après confirmation ; l\'opérateur la reçoit avec la course, les personnes et la position.',
+    erreurs: ['Alerte sans réseau', 'Alerte du chauffeur'],
+    init: function () { return { dest: 'marche', paiement: 'wave', origine: 'app', courses: 3, especes: 1400 }; },
+    chemin: ['suivi-encourse', 'alerte-confirm', 'alerte-envoyee', 'bo-alerte', 'bo-alerte-ack'],
+    etapes: {
+      'suivi-encourse': { app: 'tel', ecran: 'p_suivi_encourse', ref: 3, statut: 'EN_COURSE', titre: 'Pendant la course', heure: '10:33',
+        note: 'Le bouton Alerte, rouge, est toujours visible dans le suivi.',
+        variantes: [{ label: 'Alerte déclenchée par le chauffeur', go: 'encourse' }] },
+      'alerte-confirm': { app: 'tel', ecran: 'p_alerte_confirm', ref: 3, statut: 'EN_COURSE', titre: 'Confirmation de l\'alerte', heure: '10:33',
+        note: 'Une confirmation évite les déclenchements accidentels (L1-SAF-01).' },
+      'alerte-envoyee': { app: 'tel', ecran: 'p_alerte_envoyee', ref: 3, statut: 'EN_COURSE', titre: 'Alerte envoyée', heure: '10:33',
+        note: 'Le passager est rassuré et peut appeler l\'opérateur.',
+        hl: 'Sans réseau (proposition) : l\'alerte part au retour du réseau et l\'app propose l\'appel téléphonique à l\'opérateur, qui ne demande pas de données.',
+        evt: { label: 'L\'opérateur reçoit l\'alerte', go: 'bo-alerte' },
+        variantes: [{ label: 'Alerte sans réseau', net: false, go: 'alerte-envoyee', erreur: true }] },
+      'encourse': { app: 'tab', ecran: 'c_encourse', ref: 4, statut: 'EN_COURSE', titre: 'Tablette en course', heure: '10:33', note: 'Le chauffeur dispose aussi d\'un bouton Alerte pendant la course.' },
+      'c-alerte': { app: 'tab', ecran: 'c_alerte', ref: 4, statut: 'EN_COURSE', titre: 'Chauffeur : confirmation', heure: '10:33', note: 'Même règle de confirmation.' },
+      'c-alerte-envoyee': { app: 'tab', ecran: 'c_alerte_envoyee', ref: 4, statut: 'EN_COURSE', titre: 'Chauffeur : alerte envoyée', heure: '10:33',
+        note: 'L\'alerte part avec la position de la tablette.', evt: { label: 'L\'opérateur reçoit l\'alerte', go: 'bo-alerte', set: { alerteChauffeur: true } } },
+      'bo-alerte': { app: 'bo', ecran: 'bo_alerte', ref: 5, statut: 'EN_COURSE', titre: 'Alerte reçue au back-office', heure: '10:33',
+        note: 'Bandeau rouge immédiat avec la course, les personnes et la position ; un SMS part si personne n\'accuse réception (délai à fixer).' },
+      'bo-alerte-ack': { app: 'bo', ecran: 'bo_alerte_ack', ref: 5, statut: 'EN_COURSE', titre: 'Prise en charge de l\'alerte', heure: '10:34',
+        note: 'L\'opérateur appelle le passager et le chauffeur, puis clôt l\'alerte avec un compte rendu.' }
+    }
+  });
+
+  /* ---------- Parcours 7 : usage hors service ---------- */
+  P.push({
+    id: 'p7', num: 7, titre: 'Usage hors service', acteur: 'Gestionnaire de flotte', appareils: ['tab', 'bo'],
+    resume: 'Hors service, pendant les heures d\'ouverture, la tablette envoie une position espacée ; un déplacement au-delà du seuil alerte le gestionnaire, qui appelle le chauffeur.',
+    erreurs: ['En dehors des heures d\'ouverture : aucune position'],
+    init: function () { return { tri: '03' }; },
+    chemin: ['c-hs', 'bo-hs', 'bo-hs-detail', 'bo-hs-ferme'],
+    etapes: {
+      'c-hs': { app: 'tab', ecran: 'c_connexion', titre: 'Tablette hors service', heure: '18:52',
+        note: 'Aucun chauffeur connecté. La tablette informe de la collecte espacée (proposition de transparence, à valider avec la conformité).',
+        evt: { label: '18:52 : le tricycle 03 se déplace hors service', go: 'bo-hs' } },
+      'bo-hs': { app: 'bo', ecran: 'bo_hs', ref: 5, titre: 'Alerte circulation hors service', heure: '18:53',
+        note: 'Le tricycle hors service n\'apparaît pas en direct sur la carte (ADR 0011) ; seule l\'alerte le montre, au gestionnaire uniquement.',
+        variantes: [{ label: 'En dehors des heures d\'ouverture', go: 'bo-hs-nuit' }] },
+      'bo-hs-detail': { app: 'bo', ecran: 'bo_hs_detail', ref: 5, titre: 'Détail de l\'alerte', heure: '18:55',
+        note: 'Point de référence (fin du dernier service), dernière position, dernier service connu ; le gestionnaire appelle le chauffeur et note l\'échange.',
+        evt: { label: '19:04 : un service s\'ouvre sur le tricycle 03', go: 'bo-hs-ferme' } },
+      'bo-hs-ferme': { app: 'bo', ecran: 'bo_hs_ferme', ref: 5, titre: 'Alerte fermée automatiquement', heure: '19:05',
+        note: 'L\'ouverture d\'un service sur le véhicule ferme l\'alerte.' },
+      'bo-hs-nuit': { app: 'bo', ecran: 'bo_hs_nuit', ref: 5, titre: 'Hors des heures d\'ouverture', heure: '23:40',
+        note: 'En dehors des heures d\'ouverture, la tablette n\'envoie aucune position : aucune alerte possible.' }
+    }
+  });
+
+  window.PARCOURS = P;
+  window.PARCOURS_REF = REF;
+})();
