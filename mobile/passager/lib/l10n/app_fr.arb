@@ -1,0 +1,19 @@
+{
+  "@@locale": "fr",
+  "appTitle": "FIDJU",
+  "@appTitle": {
+    "description": "Nom de l'application, affiché comme titre de l'écran d'accueil et de la fenêtre."
+  },
+  "homeTagline": "Le tricycle à petit prix, à Ziguinchor",
+  "@homeTagline": {
+    "description": "Accroche sous le titre de l'écran d'accueil."
+  },
+  "homeStatus": "Application en préparation",
+  "@homeStatus": {
+    "description": "Pastille d'état de l'écran d'accueil provisoire, avant les fonctions du lot 1."
+  },
+  "currentLanguage": "Langue : français",
+  "@currentLanguage": {
+    "description": "Rappel de la langue affichée."
+  }
+}
