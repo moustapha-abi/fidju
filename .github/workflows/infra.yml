@@ -1,0 +1,87 @@
+name: Infra
+
+# Vérifie l'environnement de développement (infra/docker-compose.yml) sur chaque pull request
+# qui touche l'infrastructure : configuration valide, images épinglées, pile démarrée,
+# chaque service contrôlé par infra/scripts/check-stack.sh.
+
+on:
+  pull_request:
+    paths:
+      - 'infra/**'
+      - '.github/workflows/infra.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pile-dev:
+    name: Pile de développement
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: infra
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Contrôler les fichiers
+        run: |
+          jq empty keycloak/realm-fidju.json
+          shellcheck -x scripts/*.sh osrm/*.sh postgres/initdb/*.sh
+
+      - name: Valider la configuration docker compose
+        run: |
+          docker compose version
+          docker compose config --quiet
+          images="$(docker compose config --images | sort -u)"
+          printf '%s\n' "$images"
+          if printf '%s\n' "$images" | grep -E ':latest$' || printf '%s\n' "$images" | grep -v -E ':[^/:]+$'; then
+            echo "Image sans version exacte (étiquette absente ou latest)." >&2
+            exit 1
+          fi
+
+      - name: Préparer le cache de l'extrait OSM
+        run: |
+          echo "FIDJU_OSRM_DATA=${RUNNER_TEMP}/osrm-data" >> "$GITHUB_ENV"
+          echo "OSM_EXTRACT_WEEK=$(date -u +%G-%V)" >> "$GITHUB_ENV"
+          mkdir -p "${RUNNER_TEMP}/osrm-data/extract"
+
+      # L'extrait Geofabrik est gardé une semaine entre deux exécutions, pour ne pas le
+      # retélécharger à chaque pull request. Les données de routage, elles, sont recalculées :
+      # la préparation fait partie de ce qui est vérifié.
+      - name: Restaurer l'extrait OSM
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/osrm-data/extract
+          key: osm-extract-senegal-${{ env.OSM_EXTRACT_WEEK }}
+
+      - name: Tirer les images
+        timeout-minutes: 15
+        run: docker compose pull --quiet
+
+      - name: Démarrer la pile
+        # Bloque jusqu'à la fin du téléchargement et de la préparation OSRM.
+        timeout-minutes: 35
+        run: docker compose up -d
+
+      - name: Vérifier les services
+        timeout-minutes: 15
+        env:
+          FIDJU_CHECK_TIMEOUT: '600'
+        run: scripts/check-stack.sh
+
+      - name: Journaux des services
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --timestamps --tail 300
+
+      - name: Arrêter la pile
+        if: always()
+        run: docker compose down -v --remove-orphans
