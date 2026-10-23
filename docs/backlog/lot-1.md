@@ -51,7 +51,7 @@ Critères d'acceptation
 
 Questions ouvertes
 - Délai d'expiration d'une session laissée ouverte, nombre de tentatives, durée du blocage, règles de mot de passe : à fixer avec la conformité.
-- Expiration pendant un service ouvert : proposition, la session n'expire pas tant qu'un service est ouvert, pour ne pas couper les courses ni l'envoi des positions. À confirmer par le product owner.
+- Expiration pendant un service ouvert : la session expire selon l'ADR 0010, même pendant un service, pour que la tablette partagée ne reste pas au nom d'un chauffeur absent ; l'envoi des positions continue sous l'identité de la tablette (rôle `TABLET`). Recommandation de la conformité (revue de la PR #22, issue #24) : verrouillage après une période d'inactivité hors course, durée maximale de session, fermeture automatique du service en fin de créneau. Valeurs à fixer par le product owner.
 - Déconnexion en fin de service : automatique à la fermeture du service (proposition ci-dessus) ou geste explicite du chauffeur. À confirmer à la validation des maquettes (L0-05).
 - Remise du mot de passe initial au chauffeur et changement obligatoire à la première connexion : à fixer avec l'architecte (question 17 du contrat d'API).
 
