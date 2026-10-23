@@ -8,25 +8,21 @@ import {
 import { Observable, of } from 'rxjs';
 
 import fr from './fr.json';
-import wo from './wo.json';
 
-/** Langues de l'interface. Le français est la langue de référence. */
-export const SUPPORTED_LANGUAGES = ['fr', 'wo'] as const;
-export type Language = (typeof SUPPORTED_LANGUAGES)[number];
+/**
+ * Le back-office est en français seul (ADR 0016). Une autre langue demanderait
+ * une nouvelle décision ; elle s'ajouterait ici par un fichier de traduction.
+ */
+export const DEFAULT_LANGUAGE = 'fr';
 
-export const DEFAULT_LANGUAGE: Language = 'fr';
-
-/** Fichiers de traduction, embarqués dans le paquet : aucun appel réseau au démarrage. */
-export const TRANSLATIONS: Readonly<Record<Language, TranslationObject>> = { fr, wo };
-
-function isLanguage(lang: string): lang is Language {
-  return (SUPPORTED_LANGUAGES as readonly string[]).includes(lang);
-}
+/** Fichier de traduction, embarqué dans le paquet : aucun appel réseau au démarrage. */
+export const TRANSLATIONS: TranslationObject = fr;
 
 @Injectable()
 export class BundledTranslateLoader implements TranslateLoader {
-  getTranslation(lang: string): Observable<TranslationObject> {
-    return of(TRANSLATIONS[isLanguage(lang) ? lang : DEFAULT_LANGUAGE]);
+  /** Toute langue demandée reçoit les textes français. */
+  getTranslation(): Observable<TranslationObject> {
+    return of(TRANSLATIONS);
   }
 }
 
