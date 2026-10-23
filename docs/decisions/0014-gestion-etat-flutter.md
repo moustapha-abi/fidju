@@ -1,4 +1,4 @@
-# 0009 — Gestion d'état des apps Flutter : Riverpod
+# 0014 — Gestion d'état des apps Flutter : Riverpod
 
 - Statut : proposée
 - Date : 23 octobre 2026
@@ -36,7 +36,7 @@ Options comparées :
    - les dépendances techniques (client d'API, client STOMP, base locale, horloge) sont des providers simples, remplaçables en test ;
    - les widgets ne font que lire l'état (`ref.watch`) et appeler les méthodes des notifiers ; aucun appel réseau dans un widget.
 3. **Couches** dans chaque app : `data` (client d'API généré depuis `openapi.yaml`, client STOMP, base locale) → `domain` (notifiers, règles de fusion) → `ui` (écrans). Les providers sont la seule colle entre couches.
-4. **File locale et renvoi** : une file d'actions persistée en SQLite (paquet `drift`), commune aux deux apps dans `mobile/shared/`. Chaque action est enregistrée avec son `Idempotency-Key` (UUID généré une fois, voir ADR 0010) **avant** l'envoi, puis renvoyée telle quelle jusqu'à une réponse définitive (2xx ou 4xx mémorisée par le serveur). Un notifier expose l'état de la file (actions en attente, en échec) à l'interface.
+4. **File locale et renvoi** : une file d'actions persistée en SQLite (paquet `drift`), commune aux deux apps dans `mobile/shared/`. Chaque action est enregistrée avec son `Idempotency-Key` (UUID généré une fois, voir ADR 0015) **avant** l'envoi, puis renvoyée telle quelle jusqu'à une réponse définitive (2xx ou 4xx mémorisée par le serveur). Un notifier expose l'état de la file (actions en attente, en échec) à l'interface.
    - **Authentification hors file** : `requestOtp`, `verifyOtp` et toute autre route d'authentification (y compris le renouvellement des jetons auprès de Keycloak) ne passent **jamais** par la file persistée. Leur `Idempotency-Key` est gardée en mémoire seulement, le temps des renvois de la même tentative ; ni le numéro de téléphone, ni le code SMS, ni la réponse ne sont écrits dans la base locale.
    - **Jetons** : les jetons Keycloak (accès et renouvellement) sont stockés dans l'Android Keystore et le trousseau iOS (Keychain) par `flutter_secure_storage`, jamais dans `drift` ni dans un fichier de préférences.
 5. **Fusion REST + STOMP** : un seul notifier par course applique la règle de `websocket.md` section 2 ; il est écrit une fois dans `mobile/shared/` et testé à part.

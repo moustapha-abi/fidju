@@ -3,7 +3,7 @@
 - Statut : proposé, à valider avec la story L0-02 (issue #20)
 - Date : 23 octobre 2026
 - Sources : `docs/conception/dossier-conception.md` (sections 4 à 6), ADR 0006, contrat `docs/api/openapi.yaml` 1.1.0 et `docs/api/websocket.md`, stories de `docs/backlog/lot-1.md`
-- Décisions liées : [ADR 0009](../decisions/0009-gestion-etat-flutter.md), [ADR 0010](../decisions/0010-identifiants-et-fuseaux.md)
+- Décisions liées : [ADR 0014](../decisions/0014-gestion-etat-flutter.md), [ADR 0015](../decisions/0015-identifiants-et-fuseaux.md)
 
 Ce document fixe, pour les dix modules Spring Modulith du cœur (`sn.fidju.<module>`), ce que chacun expose aux autres : son API publique, les événements qu'il publie et les modules dont il a le droit de dépendre. Il ne couvre que ce que les stories du lot 1 consomment réellement. Un événement sans consommateur au lot 1 n'est pas publié.
 
@@ -16,7 +16,7 @@ Ce document fixe, pour les dix modules Spring Modulith du cœur (`sn.fidju.<modu
    - **appel de l'API publique** quand l'appelant a besoin du résultat ou quand la règle doit tenir dans la même transaction (attribution d'une course, passage à `PAYEE`) ;
    - **événement** pour une réaction qui peut suivre (lancer l'attribution, envoyer une notification).
 5. **Livraison des événements** : par défaut `@ApplicationModuleListener` (après validation de la transaction, asynchrone, enregistré dans le registre de publications de Spring Modulith en base, rejoué en cas d'échec). La seule exception est marquée « synchrone » (écouteur `@EventListener` exécuté dans la transaction de l'émetteur) dans les tableaux. Il n'existe pas d'événement « après validation, non enregistré » : Spring Modulith inscrit au registre de publications tout écouteur transactionnel (`@ApplicationModuleListener` comme `@TransactionalEventListener`). Une donnée qui ne doit pas entrer dans le registre (code SMS, position) ne passe donc **jamais** par un événement : elle passe par un appel direct ou par une SPI (règle 3), appelée après validation de la transaction si besoin (voir `VehiclePositionObserver`, section 3.4).
-6. **Forme d'un événement** : `record` Java immuable, nom en anglais au passé (`RideStatusChanged`), identifiants UUID et `occurredAt` (`Instant`, UTC, ADR 0010). Pas de donnée personnelle superflue : ni numéro de téléphone, ni code SMS, ni nom. Le consommateur relit ce qu'il lui faut par l'API publique de l'émetteur.
+6. **Forme d'un événement** : `record` Java immuable, nom en anglais au passé (`RideStatusChanged`), identifiants UUID et `occurredAt` (`Instant`, UTC, ADR 0015). Pas de donnée personnelle superflue : ni numéro de téléphone, ni code SMS, ni nom. Le consommateur relit ce qu'il lui faut par l'API publique de l'émetteur.
 7. **Consommateurs idempotents** : un événement peut être livré deux fois (rejeu du registre). Chaque consommateur se protège par une clé métier (par exemple `rideId` + `version` pour `RideStatusChanged`).
 8. **Temps réel** : chaque module publie lui-même les messages STOMP de ses destinations (section 4), à partir de son propre état, par un composant technique partagé qui pose l'enveloppe (`type`, `messageId`, `sentAt`). Les messages STOMP ne sont pas des événements entre modules.
 9. **Paquet technique partagé** `sn.fidju.shared` : générateur d'identifiants, horloge, type point WGS84, idempotence HTTP, enveloppe STOMP. Aucune règle métier.

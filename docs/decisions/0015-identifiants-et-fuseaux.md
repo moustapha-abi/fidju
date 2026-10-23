@@ -1,4 +1,4 @@
-# 0010 — Format des identifiants et gestion des fuseaux horaires
+# 0015 — Format des identifiants et gestion des fuseaux horaires
 
 - Statut : proposée
 - Date : 23 octobre 2026
@@ -6,7 +6,7 @@
 
 ## Contexte
 
-Le contrat d'API v1 déclare les identifiants de ressources en `format: uuid` et renvoie le format définitif à l'ADR de la story L0-02 (`docs/api/openapi.yaml`, conventions ; question ouverte 18 de `docs/api/README.md`). Il fixe déjà :
+Le contrat d'API v1 déclare les identifiants de ressources en `format: uuid` et renvoie le format définitif à l'ADR de la story L0-02 (`docs/api/openapi.yaml`, conventions ; question ouverte 24 de `docs/api/README.md`). Il fixe déjà :
 
 - `Idempotency-Key` : UUID généré par le client une fois par action métier et conservé lors des renvois ;
 - `installationId` : UUID généré par l'app au premier lancement ;
@@ -48,7 +48,7 @@ Le contrat d'API v1 déclare les identifiants de ressources en `format: uuid` et
 
 ## Conséquences
 
-- La question ouverte 18 de `docs/api/README.md` est levée sans modifier le contrat : `format: uuid` reste valable pour UUID v4 et v7.
+- La question ouverte 24 de `docs/api/README.md` est levée sans modifier le contrat : `format: uuid` reste valable pour UUID v4 et v7.
 - La story L0-04 ajoute au squelette back-end `IdGenerator`, le `Clock` injecté et la configuration UTC (JVM, JDBC, Jackson), et au squelette `infra/` la variable `TZ=UTC` des conteneurs.
 - Migrations Flyway : clés `uuid` sans valeur par défaut, instants en `timestamptz`. Une revue refuse `timestamp` sans fuseau, `serial` et `bigserial` pour une clé.
 - Tests : génération d'UUID v7 croissants, troncature à la milliseconde, rejet d'une date sans fuseau, affichage en `Africa/Dakar` avec un appareil réglé sur un autre fuseau.
