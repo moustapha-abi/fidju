@@ -11,8 +11,8 @@ Ce dossier contient le contrat d'API v1, qui couvre les stories du lot 1 (`docs/
 
 - **Ouvrir le fichier** dans un afficheur OpenAPI, par exemple `npx @redocly/cli preview-docs docs/api/openapi.yaml`, ou l'importer dans Swagger Editor. La description générale (`info.description`) pose les conventions communes : montants, dates, points, rôles, idempotence, erreurs, pagination.
 - **Un tag par module** Spring Modulith : `account`, `fleet`, `driver`, `tracking`, `pricing`, `ride`, `dispatch`, `payment`, `safety`, `notification`. La description du tag `ride` contient le tableau des transitions de statut et l'opération qui porte chacune.
-- **Rôles** : l'extension `x-roles` de chaque opération liste les rôles autorisés. Une liste vide signale une route publique (connexion par SMS, lien de partage, notifications des fournisseurs de paiement).
-- **Idempotence** : les opérations appelées depuis les apps mobiles exigent l'en-tête `Idempotency-Key` (paramètre `IdempotencyKeyRequired`) ; les autres l'acceptent (`IdempotencyKeyOptional`).
+- **Rôles** : l'extension `x-roles` de chaque opération liste les rôles autorisés. Une liste vide signale une route publique (connexion par SMS, lien de partage, notifications des fournisseurs de paiement). Le rôle `TABLET` n'est pas un utilisateur : c'est l'identité propre de la tablette, qui envoie les positions hors service quand aucun chauffeur n'est connecté (ADR 0011).
+- **Idempotence** : les opérations appelées depuis les apps mobiles et la tablette exigent l'en-tête `Idempotency-Key` (paramètre `IdempotencyKeyRequired`) ; les autres l'acceptent (`IdempotencyKeyOptional`).
 - **Erreurs** : format `Problem` (RFC 9457) avec un `code` métier ; la liste des codes et leur statut HTTP est dans la description du schéma `ErrorCode`.
 - **Génération de clients** : les identifiants (`operationId`, schémas, champs) sont en anglais et stables ; ils servent de noms aux méthodes et classes générées.
 
@@ -20,13 +20,24 @@ Ce dossier contient le contrat d'API v1, qui couvre les stories du lot 1 (`docs/
 
 | Parcours | Opérations principales |
 | --- | --- |
-| 1. Commande par le passager | `requestOtp`, `verifyOtp`, `searchPlaces`, `createPriceEstimate`, `createPassengerRide`, `getRide`, `initiateMobileMoneyPayment`, `rateRide` ; WebSocket `/topic/rides/{rideId}/…` |
+| 1. Commande par le passager | `requestOtp`, `verifyOtp`, `searchPlaces`, `createPriceEstimate` (avec code promotionnel), `createPassengerRide`, `getRide`, puis après la course `initiateMobileMoneyPayment` (ADR 0009), `getRideReceipt`, `rateRide` ; WebSocket `/topic/rides/{rideId}/…` |
 | 2. Commande par l'opérateur | `createPriceEstimate`, `createOperatorRide`, `listUnassignedRides`, `assignRideManually`, `cancelRide` |
 | 3. Course hélée | `createHailedRide`, `setRideDropoff`, `completeRide`, `recordCashPayment` |
-| 4. Prise de service | `getCurrentShift`, `openShift`, `submitPositions` |
-| 5. Fin de service | `closeShift`, `getShiftSummary`, `createCashHandover`, `validateCashHandover` |
+| 4. Prise de service | Connexion Keycloak par identifiant et mot de passe (ADR 0010), `listMyPlannedShifts`, `getCurrentShift`, `openShift`, `getTabletReportingConfig`, `submitPositions` |
+| 5. Fin de service | `closeShift` (crée la remise de caisse, ADR 0012), `getShiftSummary`, `getCashHandover`, `validateCashHandover`, `listUnpaidRides` |
 | 6. Incident | `triggerSafetyAlert`, `acknowledgeAlert` ; WebSocket `/topic/alerts` |
-| 7. Usage hors service | `createZone`, `listAlerts` (sortie de zone pendant un service) ; voir la question ouverte 12 |
+| 7. Usage hors service | `submitPositions` sous l'identité `TABLET`, `updateTrackingSettings` (heures d'ouverture, cadence et seuil), `listAlerts` (`OFF_DUTY_MOVEMENT`, `OUT_OF_ZONE`), `acknowledgeAlert`, `createZone` (ADR 0011) |
+
+### Fonctions ajoutées au lot 1 (ADR 0013)
+
+| Story | Opérations principales |
+| --- | --- |
+| L1-PRC-02 — Codes promotionnels | `listPromoCodes`, `createPromoCode`, `getPromoCode`, `updatePromoCode`, `listPromoCodeRedemptions` ; `promoCode` dans `createPriceEstimate` ; `discountXof` et `amountDueXof` sur la course |
+| L1-PAY-03 — Remboursement | `createRefund`, `listRefunds`, `getRefund` |
+| L1-PAY-04 — Reçu | `getRideReceipt`, `sendRideReceiptSms` |
+| L1-DRV-03 — Dossier chauffeur | `listDriverDocuments`, `uploadDriverDocument`, `getDriverDocument`, `updateDriverDocument`, `deleteDriverDocument`, `downloadDriverDocumentFile`, `getDriverSettings`, `updateDriverSettings` ; alerte `DRIVER_LICENSE_EXPIRING` |
+| L1-DRV-04 — Planning des services | `listPlannedShifts`, `createPlannedShift`, `getPlannedShift`, `updatePlannedShift`, `cancelPlannedShift`, `listMyPlannedShifts` ; alerte `OFF_SCHEDULE_SHIFT` |
+| L1-FLT-02 — Entretien des véhicules | `listOdometerReadings`, `recordOdometerReading`, `listMaintenancePlans`, `createMaintenancePlan`, `getMaintenancePlan`, `updateMaintenancePlan`, `listMaintenanceRecords`, `recordMaintenance` ; statut `MAINTENANCE` ; alerte `MAINTENANCE_DUE` |
 
 ## Vérifier le contrat
 
@@ -46,45 +57,72 @@ Les deux commandes doivent passer sans erreur avant toute fusion.
    - Correctif (`1.0.x`) : description, exemple, faute, sans effet sur les échanges.
    - Mineure (`1.x.0`) : ajout compatible — nouvelle route, nouveau champ facultatif en entrée, nouveau champ en sortie (y compris toujours présent et déclaré dans `required` d'un schéma de réponse, comme `Ride.revision` en 1.1.0), nouvelle valeur d'énumération en sortie, nouveau code d'erreur, nouveau type de message WebSocket. Les clients ignorent les champs, valeurs et types inconnus.
    - Majeure : suppression ou renommage d'une route, d'un champ ou d'une valeur, champ d'entrée rendu obligatoire, champ de sortie existant rendu facultatif ou nullable, changement de type ou de sens. Elle crée un nouveau préfixe (`/api/v2`) ; l'ancienne version reste servie le temps que les apps installées soient mises à jour.
+   - Avant la première mise en service : tant qu'aucun serveur n'expose le contrat et qu'aucune app n'est installée chez un utilisateur, une version majeure garde le préfixe `/api/v1`, car il n'existe aucune ancienne version à servir. Le numéro `info.version` change quand même, pour signaler la rupture aux équipes qui génèrent des clients. Cette tolérance prend fin à la première mise en recette ; « contrat v1 » désigne le préfixe `/api/v1`, pas le numéro `info.version`.
 3. **Identifiants figés.** Un `operationId`, un nom de schéma ou de champ publié ne change pas sans version majeure.
 4. **Pas de route spéculative.** Une route n'entre dans le contrat que si une story du lot en cours la demande. Les éléments du lot 2 déjà modélisés (Orange Money) sont signalés comme tels dans leur description.
 5. **Questions ouvertes.** Un paramètre métier non arbitré n'est jamais figé dans le contrat : il devient un paramètre d'administration ou de configuration, et il est listé ci-dessous jusqu'à sa décision.
 6. **Sujets sensibles.** Une pull request qui touche à l'authentification, au paiement, aux données personnelles ou aux positions porte le label `validation-humaine`.
 
+## Historique des versions
+
+| Version | Pull request | Changements |
+| --- | --- | --- |
+| 1.0.0 | #2 | Contrat initial du lot 1 |
+| 1.1.0 | #9 | Ajout de `Ride.revision`, règle de fusion unique et ordre de reconnexion du WebSocket |
+| 2.0.0 | Arbitrages du 23 octobre | Version majeure, sous le préfixe `/api/v1` (aucune version encore servie) : retrait de `createCashHandover` et du schéma `CashHandoverCreate`, retrait des codes d'erreur `SHIFT_NOT_CLOSED` et `CASH_HANDOVER_ALREADY_EXISTS` (ADR 0012) ; `operatingHours`, `offDutyMovementThresholdMeters` et `reportingIntervals.offDutySeconds` obligatoires en entrée de `updateTrackingSettings` (ADR 0011). Ajouts compatibles : routes et champs des ADR 0009 à 0013, rôle `TABLET`, messages `PAYMENT_AWAITED`, `PAYMENT_TIMEOUT`, `PAYMENT_RECEIVED`, destination `/topic/alerts/driver-records` |
+
 ## Questions ouvertes du contrat
 
 Valeurs et règles absentes des documents de référence. Le contrat les rend configurables ou les laisse ouvertes ; aucune valeur par défaut n'y est fixée.
 
-Question tranchée : la règle de tarif (L0-H1) est fixée par l'ADR 0007, tarif unique de 500 FCFA par course quels que soient le nombre de passagers et la distance dans la zone de service. Le montant reste un paramètre d'administration (`updateFare`, historique par `listFareHistory`).
+**Questions tranchées**
+
+| Question | Décision |
+| --- | --- |
+| Règle de tarif (L0-H1) | ADR 0007 : tarif unique de 500 FCFA par course, paramètre d'administration (`updateFare`, historique par `listFareHistory`) |
+| Moment du paiement mobile (L1-PAY-02) | ADR 0009 : paiement après la course, seulement sur une course `TERMINEE` ; repli en espèces après échec ou délai ; liste des courses non payées |
+| Connexion du chauffeur sur la tablette | ADR 0010 : identifiant (matricule) et mot de passe dans Keycloak, pas de code SMS ; déconnexion en fin de service, expiration de session |
+| Circulation hors service | ADR 0011 : position espacée hors service pendant les heures d'ouverture, rien en dehors ; alerte `OFF_DUTY_MOVEMENT` détectée sur seuil de déplacement |
+| Création de la remise de caisse | ADR 0012 : créée par le système à la fermeture du service ; validation par le gestionnaire |
+| Fonctions du dossier (section 3) sans story au lot 1 | ADR 0013 : codes promotionnels, remboursement, reçu, dossier chauffeur, planning, entretien ajoutés en P1 ; traitement des signalements par le support au lot 2 |
 
 **Arbitrages produit**
 
-1. **Moment du paiement mobile** (L1-PAY-02) : avant ou après la course. Les statuts de course qui autorisent `initiateMobileMoneyPayment` sont une configuration serveur.
-2. **Statuts de véhicule** : `ACTIVE`, `MAINTENANCE`, `RETIRED` sont proposés, à valider.
-3. **Création de la remise de caisse** : par le chauffeur depuis la tablette à la fin du service, par le gestionnaire, ou automatiquement à la fermeture du service. Le contrat autorise le chauffeur et le gestionnaire à la créer.
-4. **Notation par le chauffeur** : le dossier prévoit une notation mutuelle, la story L1-SAF-02 parle d'un signalement du passager par le chauffeur. Le contrat permet les deux (`rateRide` et `reportRideIssue` pour le chauffeur).
-5. **Langues** au-delà du français et du wolof (diola, mandinka) : l'énumération `Language` s'étendra par version mineure.
+1. **Statuts de véhicule** : `ACTIVE`, `MAINTENANCE`, `RETIRED` sont retenus de fait par L1-FLT-02 (ADR 0013), sauf avis contraire du product owner.
+2. **Notation par le chauffeur** : le dossier prévoit une notation mutuelle, la story L1-SAF-02 parle d'un signalement du passager par le chauffeur. Le contrat permet les deux (`rateRide` et `reportRideIssue` pour le chauffeur).
+3. **Langues** au-delà du français et du wolof (diola, mandinka) : l'énumération `Language` s'étendra par version mineure.
+4. **Réduction promotionnelle** : une réduction égale au prix annoncé rend la course gratuite (le contrat la fait passer directement à `PAYEE`, sans paiement) ; une réduction en pourcentage est arrondie au franc inférieur. Les deux règles sont à confirmer.
+5. **Suivi des courses non payées** : relance du passager, paiement Wave encore accepté après le délai d'attente (le contrat l'accepte tant que la course est `TERMINEE`), encaissement en espèces rejoué après la validation de la remise de caisse (le contrat le refuse et la course reste non payée).
+6. **Paiement Wave d'une course commandée par l'opérateur** : un client sans app ne peut pas valider de paiement Wave au lot 1 ; il paie en espèces après le délai d'attente. Un lien de paiement envoyé par SMS serait une nouvelle story.
+7. **Permis expiré** : le contrat crée une alerte mais ne bloque pas la prise de service. Bloquer l'ouverture d'un service avec un permis expiré reste à décider.
+8. **Service resté ouvert** après une session expirée ou une déconnexion oubliée : aucune route ne permet au gestionnaire de fermer le service d'un chauffeur au lot 1.
+9. **Chauffeur également passager** : le numéro d'un compte chauffeur ne peut pas servir à la connexion passager par code SMS ; un chauffeur qui veut utiliser l'app passager doit employer un autre numéro.
 
 **Paramètres à fixer (configuration ou administration)**
 
-6. **Code SMS** (L1-ACC-01) : longueur, durée de validité, délai avant renvoi, nombre de tentatives, durée du blocage, limites de demandes par numéro. À fixer avec la conformité.
-7. **Attribution** (L1-DSP-01) : valeurs de départ du rayon, du délai de réponse et du nombre de tentatives (`DispatchSettings`), calibrées pendant le pilote.
-8. **Suivi** (L1-TRK-01, L1-TRK-02) : cadences d'envoi au repos et en course, délai de la tablette silencieuse, taille maximale d'un lot (`TrackingSettings`).
-9. **Alerte de sécurité** (L1-SAF-01) : délai sans accusé de réception avant le SMS d'escalade et numéros destinataires (`SafetySettings`).
-10. **Durées de validité** : estimation de prix, lien de partage du trajet (et son expiration à la fin de la course), conservation des clés d'idempotence, session de paiement Wave.
-11. **WebSocket** : battements de cœur STOMP, délais de reconnexion des applications.
+10. **Code SMS** (L1-ACC-01) : longueur, durée de validité, délai avant renvoi, nombre de tentatives, durée du blocage, limites de demandes par numéro. À fixer avec la conformité.
+11. **Attribution** (L1-DSP-01) : valeurs de départ du rayon, du délai de réponse et du nombre de tentatives (`DispatchSettings`), calibrées pendant le pilote.
+12. **Suivi** (L1-TRK-01 à L1-TRK-03, ADR 0011) : cadences d'envoi au repos, en course et hors service, heures d'ouverture de FIDJU, seuil de déplacement de l'alerte de circulation hors service, délai de la tablette silencieuse, taille maximale d'un lot (`TrackingSettings`).
+13. **Alerte de sécurité** (L1-SAF-01) : délai sans accusé de réception avant le SMS d'escalade et numéros destinataires (`SafetySettings`).
+14. **Paiement** (ADR 0009) : délai d'attente du paiement mobile après la fin de la course (`PaymentSettings.mobilePaymentTimeoutSeconds`).
+15. **Chauffeurs** (L1-DRV-03, L1-DRV-04) : préavis de l'alerte d'expiration du permis et tolérance de prise de service par rapport au planning (`DriverSettings`) ; taille maximale des pièces du dossier (configuration serveur).
+16. **Session de la tablette** (ADR 0010) : durée maximale et durée d'inactivité de la session Keycloak des chauffeurs.
+17. **Durées de validité** : estimation de prix, lien de partage du trajet (et son expiration à la fin de la course), conservation des clés d'idempotence, session de paiement Wave.
+18. **Durées de conservation** : positions en service, positions hors service (qui peut être plus courte, ADR 0011), pièces du dossier chauffeur. À fixer avec la conformité et à reporter dans la déclaration CDP.
+19. **WebSocket** : battements de cœur STOMP, délais de reconnexion des applications.
 
 **Écarts et contradictions à trancher**
 
-12. **Circulation hors service** : le parcours 7 et le module flotte prévoient une alerte de circulation hors service, mais L1-TRK-01 impose que la tablette n'envoie rien hors service, et L1-TRK-03 ne couvre que la sortie de zone pendant un service. Le type d'alerte `OFF_DUTY_MOVEMENT` est réservé, sans source de détection au lot 1.
-13. **Connexion du chauffeur sur la tablette** : code SMS selon la section 8 du dossier, « identifiant » selon L1-ACC-02. Le contrat laisse le mode d'authentification à Keycloak et ne crée pas de route dédiée.
-14. **Éléments du dossier (section 3) absents des stories du lot 1**, donc hors du contrat v1 : codes promotionnels, remboursement, reçu de paiement, dossier chauffeur (pièce d'identité, photo), planning des services, entretien des véhicules, traitement des signalements par le support. Le contrat v1 garde le numéro de permis et le matricule du chauffeur.
-15. **Zones interdites** : le type de zone `FORBIDDEN` existe dans le modèle de données (section 5) mais aucune story n'en définit le traitement.
+20. **Zones interdites** : le type de zone `FORBIDDEN` existe dans le modèle de données (section 5) mais aucune story n'en définit le traitement.
 
 **Choix techniques à acter**
 
-16. **Émission des jetons après le code SMS** : mécanisme Keycloak (échange de jeton ou authentificateur dédié), à fixer par ADR. Le cœur ne signe jamais de jeton.
-17. **Remise des identifiants initiaux** des comptes back-office et chauffeurs (courriel d'action Keycloak, mot de passe temporaire).
-18. **Format des identifiants** : UUID v7 ou équivalent, décidé par l'ADR de la story L0-02 ; le contrat déclare seulement `format: uuid`.
-19. **Signatures des fournisseurs de paiement** : format exact de l'en-tête `Wave-Signature` et mécanisme Orange Money (lot 2), à confirmer avec leur documentation marchande (L0-H3).
-20. **Adresses des serveurs** de recette et de production, et adresse de base des liens de partage.
+21. **Émission des jetons après le code SMS** : mécanisme Keycloak (échange de jeton ou authentificateur dédié), à fixer par ADR. Le cœur ne signe jamais de jeton.
+22. **Identité de la tablette** (rôle `TABLET`, ADR 0011) : compte de service Keycloak propre à chaque tablette, provisionné par la gestion des tablettes (MDM). Mode d'authentification (secret ou clé signée), rotation et révocation en cas de vol, à fixer par ADR.
+23. **Remise des identifiants initiaux** : mot de passe initial des chauffeurs (mot de passe temporaire, changement à la première connexion sur la tablette) et des comptes back-office (courriel d'action Keycloak, mot de passe temporaire).
+24. **Format des identifiants** : UUID v7 ou équivalent, décidé par l'ADR de la story L0-02 ; le contrat déclare seulement `format: uuid`.
+25. **Signatures des fournisseurs de paiement** : format exact de l'en-tête `Wave-Signature` et mécanisme Orange Money (lot 2), à confirmer avec leur documentation marchande (L0-H3).
+26. **Remboursement Wave par l'API marchande** (L1-PAY-03) : existence, format et notification du résultat à confirmer avec la documentation Wave (L0-H3). Sans confirmation, seul le remboursement manuel tracé (`mode: MANUAL`) est disponible.
+27. **Stockage des pièces du dossier chauffeur** : volume chiffré du serveur ou base de données, et liste des formats acceptés (JPEG, PNG, PDF dans le contrat).
+28. **Reçu** : format du numéro de reçu et mentions légales de l'émetteur (raison sociale, NINEA de l'exploitant FIDJU).
+29. **Adresses des serveurs** de recette et de production, et adresse de base des liens de partage.

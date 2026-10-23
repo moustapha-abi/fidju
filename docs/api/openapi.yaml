@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 1.1.0
-  summary: Contrat d'API v1 du lot 1 (MVP pilote de Ziguinchor).
+  version: 2.0.0
+  summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
     identifier: LicenseRef-FIDJU-Proprietaire
@@ -17,7 +17,8 @@ info:
     - **Identifiants** : chemins, schémas et champs en anglais ; descriptions en français.
       Les identifiants de ressources sont des UUID (format définitif fixé par l'ADR de la story L0-02).
     - **Montants** : entiers `int64` en francs CFA (XOF), sans décimale, nommés `…Xof`
-      (`amountXof`, `priceXof`, `announcedPriceXof`…). Aucun type flottant pour l'argent.
+      (`amountXof`, `priceXof`, `announcedPriceXof`, `discountXof`, `amountDueXof`…). Aucun type
+      flottant pour l'argent.
     - **Dates** : chaînes `date-time` (RFC 3339) en UTC, suffixe `Z`. L'affichage dans le fuseau
       `Africa/Dakar` est l'affaire des clients.
     - **Points** : objet `{ "lat": …, "lng": … }` en WGS84 (SRID 4326). Attention : les polygones
@@ -28,8 +29,13 @@ info:
 
     Jetons OIDC émis par Keycloak, présentés en `Authorization: Bearer <jwt>`. Chaque opération
     porte l'extension `x-roles` : liste des rôles autorisés parmi `PASSENGER`, `DRIVER`, `OPERATOR`,
-    `FLEET_MANAGER`, `SUPPORT`, `ADMIN`. Une liste vide signifie une route publique (sans jeton),
-    protégée autrement (limitation de débit, signature du fournisseur ou jeton de partage).
+    `FLEET_MANAGER`, `SUPPORT`, `ADMIN` et `TABLET`. Une liste vide signifie une route publique (sans
+    jeton), protégée autrement (limitation de débit, signature du fournisseur ou jeton de partage).
+
+    `TABLET` n'est pas un utilisateur : c'est l'identité propre de chaque tablette embarquée, un compte
+    de service Keycloak provisionné par la gestion des tablettes (MDM), qui sert uniquement à envoyer
+    les positions hors service et à lire la configuration d'envoi, quand aucun chauffeur n'est
+    connecté (ADR 0011). Le mécanisme exact d'authentification de l'appareil est une question ouverte.
     Quand un rôle n'accède qu'à ses propres données (passager, chauffeur), la description de
     l'opération le précise ; l'accès à une ressource d'autrui renvoie `404 RESOURCE_NOT_FOUND`
     pour ne pas révéler son existence.
@@ -42,8 +48,8 @@ info:
     Toute requête de modification (`POST`, `PUT`, `PATCH`, `DELETE`) accepte l'en-tête
     `Idempotency-Key` : un UUID généré par le client **une fois par action métier** et conservé
     tel quel lors des renvois (file locale en réseau dégradé). Il est **obligatoire** sur les
-    opérations appelées depuis les apps mobiles (rôles `PASSENGER` ou `DRIVER`), facultatif mais
-    recommandé ailleurs.
+    opérations appelées depuis les apps mobiles et la tablette (rôles `PASSENGER`, `DRIVER` ou
+    `TABLET`), facultatif mais recommandé ailleurs.
 
     Comportement du serveur, la clé étant rattachée à l'appelant (utilisateur authentifié, ou numéro
     de téléphone pour les routes publiques de connexion) :
@@ -87,9 +93,10 @@ tags:
   - name: account
     description: |
       Comptes et identité. Connexion des passagers par code SMS échangé contre des jetons
-      Keycloak ; création des comptes chauffeurs et back-office par l'administrateur.
+      Keycloak ; connexion des chauffeurs par identifiant et mot de passe auprès de Keycloak
+      (ADR 0010) ; création des comptes chauffeurs et back-office par l'administrateur.
 
-      **Flux de connexion du passager**
+      **Flux de connexion du passager** (réservé au rôle `PASSENGER`)
 
       1. L'app envoie le numéro à `POST /api/v1/auth/otp/requests`. Le cœur génère un code à usage
          unique, n'en garde qu'une empreinte et l'envoie par la passerelle SMS. Le code ne figure
@@ -103,20 +110,76 @@ tags:
          (`grant_type=refresh_token`) avec le client public de l'app passager ; la déconnexion
          par le point de fin de session Keycloak. Le cœur n'expose pas ces routes.
 
-      **Chauffeurs et back-office** : comptes créés par l'administrateur (`/api/v1/admin/users`).
-      Ils s'authentifient directement auprès de Keycloak (flux OIDC standard) : mot de passe et
-      double facteur pour le back-office ; pour la tablette, le mode de connexion du chauffeur
-      est une question ouverte (code SMS selon le dossier, identifiant selon L1-ACC-02).
+      Le code SMS ne sert qu'aux passagers. Aucun code n'est envoyé à un numéro rattaché à un compte
+      chauffeur ou back-office (la réponse de `requestOtp` reste identique, pour ne rien révéler),
+      et `verifyOtp` ne délivre jamais de jeton à un compte qui porte un autre rôle que `PASSENGER`.
+
+      **Flux de connexion du chauffeur sur la tablette** (ADR 0010)
+
+      1. Le chauffeur saisit son identifiant (son matricule, `driverProfile.employeeNumber`, qui est
+         son nom d'utilisateur Keycloak) et son mot de passe dans l'app chauffeur. L'app
+         s'authentifie directement auprès de Keycloak (flux OIDC standard, client public de l'app
+         chauffeur) et obtient des jetons portant le rôle `DRIVER`. Le cœur n'expose aucune route de
+         connexion pour les chauffeurs et ne voit jamais leur mot de passe. Pas de code SMS.
+      2. Le compte et le mot de passe sont créés par l'administrateur dans Keycloak (`createUser`
+         crée le compte ; la remise du mot de passe initial est une question ouverte).
+      3. **Fin de service** : la déconnexion est obligatoire, la tablette étant partagée entre les
+         chauffeurs d'un même tricycle. Après `closeShift`, l'app met fin à la session par le point
+         de fin de session Keycloak et revient à l'écran de connexion.
+      4. **Expiration de session** : une session laissée ouverte expire selon la durée maximale et
+         la durée d'inactivité réglées dans Keycloak sur le client de l'app chauffeur (valeurs à
+         fixer, question ouverte). Le renouvellement devient alors impossible ; l'API répond
+         `401 UNAUTHENTICATED` et l'app revient à l'écran de connexion. L'expiration ne ferme pas
+         le service : le chauffeur le retrouve par `getCurrentShift` après sa reconnexion.
+      5. Un chauffeur désactivé (`deactivateUser`) voit ses sessions révoquées et ses jetons refusés
+         (`403 ACCOUNT_DISABLED`).
+
+      **Back-office** : comptes créés par l'administrateur (`/api/v1/admin/users`), authentification
+      directe auprès de Keycloak (flux OIDC standard) par mot de passe et double facteur.
   - name: fleet
-    description: Véhicules (tricycles) et tablettes embarquées, association tablette-véhicule. Pas de suppression physique ; un véhicule sorti de la flotte passe au statut `RETIRED`.
+    description: |
+      Véhicules (tricycles) et tablettes embarquées, association tablette-véhicule, relevés de
+      kilométrage, plans d'entretien et entretiens réalisés (L1-FLT-02). Pas de suppression physique ;
+      un véhicule sorti de la flotte passe au statut `RETIRED`. Un véhicule en entretien passe au
+      statut `MAINTENANCE` : aucun service ne peut s'ouvrir dessus et il n'est plus proposé au
+      dispatch. Le module crée les alertes `MAINTENANCE_DUE` (entretien dû).
   - name: driver
-    description: Chauffeurs salariés, services (prise et fin), récapitulatif de service et remises de caisse.
+    description: |
+      Chauffeurs salariés, services (prise et fin), récapitulatif de service, remises de caisse
+      créées par le système à la fermeture du service (ADR 0012), dossier chauffeur (L1-DRV-03) et
+      planning des services (L1-DRV-04). Le module crée les alertes `DRIVER_LICENSE_EXPIRING`
+      (permis bientôt expiré) et `OFF_SCHEDULE_SHIFT` (prise de service hors planning).
   - name: tracking
     description: |
       Positions GPS envoyées par la tablette (seule source au pilote), dernière position par véhicule,
-      zones (polygones GeoJSON) et alertes à traiter au back-office (tablette silencieuse, sortie de zone,
-      alerte de sécurité). Les alertes de sécurité sont créées par le module `safety` et apparaissent
-      dans la même liste.
+      zones (polygones GeoJSON) et alertes à traiter au back-office. Les alertes créées par les
+      modules `safety` (alerte de sécurité), `driver` et `fleet` apparaissent dans la même liste.
+
+      **Positions en service et hors service** (ADR 0011)
+
+      - Pendant un service, la tablette envoie ses positions aux cadences `idleSeconds` et
+        `onRideSeconds`, sous l'identité du chauffeur (`DRIVER`).
+      - Hors service mais pendant les heures d'ouverture (`operatingHours`), elle envoie une position
+        espacée, à la cadence `offDutySeconds`, sous sa propre identité (`TABLET`).
+      - En dehors des heures d'ouverture, elle n'envoie rien ; un point hors service mesuré en dehors
+        des heures d'ouverture est rejeté.
+      - Les positions hors service ne sont ni diffusées en direct ni renvoyées par les routes de
+        dernière position : elles servent uniquement à détecter la circulation hors service.
+
+      **Détection de la circulation hors service** (alerte `OFF_DUTY_MOVEMENT`)
+
+      1. Seules comptent les positions hors service (aucun service ouvert sur le véhicule à l'heure
+         du point) mesurées pendant les heures d'ouverture.
+      2. Point de référence : dernière position du véhicule à la fermeture de son dernier service ;
+         à défaut, première position hors service de la plage d'ouverture en cours.
+      3. Un point situé à plus de `offDutyMovementThresholdMeters` du point de référence (distance
+         géodésique) crée une alerte `OFF_DUTY_MOVEMENT`, avec le véhicule, la position et le
+         chauffeur du dernier service. Un point dont la précision (`accuracyMeters`) est supérieure
+         au seuil n'est pas pris en compte.
+      4. Une seule alerte `OFF_DUTY_MOVEMENT` ouverte (`OPEN` ou `ACKNOWLEDGED`) par véhicule : les
+         points suivants mettent à jour sa position, sans nouvelle alerte.
+      5. L'alerte passe `RESOLVED` à l'ouverture d'un service sur le véhicule ; le point de référence
+         est recalculé à la fermeture de ce service.
   - name: pricing
     description: |
       Tarif unique de la course (ADR 0007) : un seul montant par course, quels que soient le nombre
@@ -124,6 +187,19 @@ tags:
       au kilomètre, ni majoration. Valeur initiale 500 XOF. Le montant est un paramètre
       d'administration : sa modification est journalisée, conservée dans l'historique et ne
       s'applique qu'aux courses créées ensuite. Une course garde le prix annoncé à sa création.
+
+      **Codes promotionnels** (L1-PRC-02, ADR 0013) : l'administrateur crée des codes (réduction en
+      francs CFA entiers ou en pourcentage, période de validité, nombre d'usages total et par
+      passager). Le passager, ou l'opérateur pour le client qui appelle, saisit le code au moment de
+      l'estimation : la réduction s'affiche avant la commande. Le prix annoncé reste le tarif en
+      vigueur ; la réduction est portée à part.
+
+      - `discountXof` : réduction, au plus égale au prix annoncé. Pour une réduction en pourcentage,
+        `prix annoncé × pourcentage / 100`, arrondi au franc inférieur.
+      - `amountDueXof` : montant dû = `announcedPriceXof - discountXof`. C'est le montant demandé
+        au paiement mobile, attendu à l'encaissement en espèces et compté dans la caisse attendue.
+      - L'usage est enregistré à la création de la course (journal `listPromoCodeRedemptions`) et
+        libéré si la course est annulée. Pas de code sur une course hélée.
   - name: ride
     description: |
       Courses : création (app passager, opérateur, course hélée), consultation, transitions,
@@ -146,14 +222,18 @@ tags:
       | `ACCEPTEE` → `SUR_PLACE` | `markRideArrived` | chauffeur |
       | `SUR_PLACE` → `EN_COURSE` | `startRide` | chauffeur |
       | `EN_COURSE` → `TERMINEE` | `completeRide` | chauffeur |
-      | `TERMINEE` → `PAYEE` | paiement réussi (module payment) | système |
+      | `TERMINEE` → `PAYEE` | paiement réussi (module payment) : notification du fournisseur après `initiateMobileMoneyPayment`, ou `recordCashPayment` ; directement à la fin de course si le montant dû est nul | système, chauffeur |
       | → `ANNULEE` | `cancelRide` | passager, chauffeur, opérateur |
 
       Accepter et refuser sont portés par la réponse à la proposition de course (module dispatch),
       qui identifie la proposition et son délai. Chaque transition écrit un événement de course et
       publie un message WebSocket.
   - name: dispatch
-    description: Proposition de course au chauffeur et réponse, file des demandes sans chauffeur, attribution manuelle par l'opérateur, paramètres d'attribution.
+    description: |
+      Proposition de course au chauffeur et réponse, file des demandes sans chauffeur, attribution
+      manuelle par l'opérateur, paramètres d'attribution. Seuls les chauffeurs en service sur un
+      véhicule au statut `ACTIVE` sont candidats ; un véhicule `MAINTENANCE` ou `RETIRED` n'est
+      jamais proposé (L1-FLT-02).
   - name: payment
     description: |
       Encaissement espèces par le chauffeur, paiement Wave depuis l'app passager, notifications
@@ -163,9 +243,30 @@ tags:
       (ou un faux fournisseur) est utilisé.
 
       Le statut du paiement est distinct du statut de la course : la course passe à `PAYEE` quand
-      elle est `TERMINEE` et qu'un paiement est `SUCCEEDED`. Le moment du paiement mobile (avant ou
-      après la course) n'est pas arbitré (question ouverte de L1-PAY-02) : les statuts de course
-      autorisant l'initiation sont un paramètre de configuration serveur.
+      elle est `TERMINEE` et qu'un paiement est `SUCCEEDED`.
+
+      **Cycle du paiement après la course** (ADR 0009)
+
+      1. **Commande** : le mode choisi (`paymentMethod`) est une intention ; rien n'est débité.
+      2. **Fin de course** : à `TERMINEE`, le paiement est attendu. La course porte le montant dû
+         (`amountDueXof`) et, pour un mode mobile, l'échéance du délai d'attente
+         (`mobilePaymentDeadlineAt` = heure de fin de course + `mobilePaymentTimeoutSeconds`). Le
+         message `PAYMENT_AWAITED` part vers l'app passager et la tablette, qui affiche « Paiement
+         Wave en attente » avec le bouton « Encaisser en espèces ».
+      3. **Paiement mobile** : le passager valide le paiement (`initiateMobileMoneyPayment`,
+         uniquement sur une course `TERMINEE`) ; la notification serveur du fournisseur le passe
+         `SUCCEEDED` et la course `PAYEE` (message `PAYMENT_RECEIVED`).
+      4. **Repli en espèces** : si le paiement échoue, est abandonné ou n'aboutit pas avant
+         l'échéance (message `PAYMENT_TIMEOUT`), le chauffeur encaisse en espèces
+         (`recordCashPayment`). L'encaissement reste possible à tout moment pendant l'attente ; il
+         annule le paiement mobile encore `PENDING`.
+      5. **Course non payée** : une course terminée sans paiement réussi reste `TERMINEE` et figure
+         dans la liste « Courses non payées » du back-office (`listUnpaidRides`).
+      6. **Après paiement** : reçu (`getRideReceipt`, `sendRideReceiptSms`, L1-PAY-04) et, si
+         besoin, remboursement par le support ou l'administrateur (`createRefund`, L1-PAY-03).
+
+      Si le montant dû est nul (réduction égale au prix annoncé), la course passe directement de
+      `TERMINEE` à `PAYEE` à la fin de la course, sans paiement.
   - name: safety
     description: Alerte de sécurité pendant une course (passager ou chauffeur), notation mutuelle et signalement après la course.
   - name: notification
@@ -178,9 +279,11 @@ paths:
       operationId: requestOtp
       summary: Demander un code de connexion par SMS
       description: |
-        Génère un code à usage unique pour le numéro et l'envoie par SMS. Réponse identique que le
-        compte existe ou non. Durée de validité du code, délai avant renvoi et limites de demandes
-        sont des paramètres de configuration serveur (question ouverte de L1-ACC-01).
+        Génère un code à usage unique pour le numéro et l'envoie par SMS. Réservé aux passagers :
+        aucun code n'est envoyé à un numéro rattaché à un compte chauffeur ou back-office (ADR 0010).
+        Réponse identique que le compte existe ou non, et quel que soit son rôle. Durée de validité
+        du code, délai avant renvoi et limites de demandes sont des paramètres de configuration
+        serveur (question ouverte de L1-ACC-01).
       security: []
       x-roles: []
       parameters:
@@ -215,7 +318,8 @@ paths:
         Vérifie le code. En cas de succès, crée le compte passager s'il n'existait pas et renvoie les
         jetons émis par Keycloak. Après un nombre de tentatives erronées paramétré, la saisie est
         bloquée temporairement (`429 OTP_LOCKED`, en-tête `Retry-After`). Un compte désactivé reçoit
-        `403 ACCOUNT_DISABLED`.
+        `403 ACCOUNT_DISABLED`. Ne délivre jamais de jeton à un compte qui porte un autre rôle que
+        `PASSENGER` : les chauffeurs se connectent par identifiant et mot de passe (ADR 0010).
       security: []
       x-roles: []
       parameters:
@@ -332,8 +436,11 @@ paths:
       summary: Créer un compte chauffeur ou back-office
       description: |
         Crée l'utilisateur dans Keycloak avec ses rôles, et son profil chauffeur si le rôle `DRIVER`
-        est demandé (`driverProfile` alors obligatoire). La remise des identifiants initiaux est
-        gérée par Keycloak (question ouverte). Action journalisée.
+        est demandé (`driverProfile` alors obligatoire). Pour un chauffeur, le matricule
+        (`driverProfile.employeeNumber`) devient son identifiant de connexion Keycloak (ADR 0010) ;
+        il est unique (`409 EMPLOYEE_NUMBER_ALREADY_EXISTS`). Le mot de passe initial est défini
+        dans Keycloak, sans transiter par le cœur (modalités de remise : question ouverte). Action
+        journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -385,7 +492,10 @@ paths:
       tags: [account]
       operationId: updateUser
       summary: Modifier un compte (identité, rôles, profil chauffeur)
-      description: Seuls les champs présents sont modifiés. Action journalisée.
+      description: |
+        Seuls les champs présents sont modifiés. Modifier le matricule d'un chauffeur change son
+        identifiant de connexion (`409 EMPLOYEE_NUMBER_ALREADY_EXISTS` s'il est déjà pris). Action
+        journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -550,7 +660,12 @@ paths:
       tags: [fleet]
       operationId: updateVehicle
       summary: Modifier un véhicule
-      description: Seuls les champs présents sont modifiés. Le passage à `RETIRED` est refusé pendant un service ouvert sur ce véhicule (`409 VEHICLE_IN_SHIFT`).
+      description: |
+        Seuls les champs présents sont modifiés. Le passage à `MAINTENANCE` ou à `RETIRED` est refusé
+        pendant un service ouvert sur ce véhicule (`409 VEHICLE_IN_SHIFT`). Un véhicule
+        `MAINTENANCE` ne peut pas recevoir de service (`409 VEHICLE_NOT_AVAILABLE` à `openShift`) et
+        n'est plus proposé au dispatch ; il revient en service par le passage à `ACTIVE`. Changement
+        de statut journalisé.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -746,6 +861,289 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/v1/vehicles/{vehicleId}/odometer-readings:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+    get:
+      tags: [fleet]
+      operationId: listOdometerReadings
+      summary: Historique des relevés de kilométrage d'un véhicule
+      description: |
+        Relevés pris à chaque prise et fin de service (`openShift`, `closeShift`), à chaque entretien
+        réalisé et à la main par le gestionnaire. Tri par date de relevé décroissante.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de relevés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OdometerReadingPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [fleet]
+      operationId: recordOdometerReading
+      summary: Saisir un relevé de kilométrage
+      description: |
+        Relevé manuel du gestionnaire (contrôle, correction d'un oubli). Le kilométrage ne peut être
+        inférieur au dernier relevé (`422 ODOMETER_INVALID`). Met à jour `Vehicle.odometerKm` et
+        réévalue les échéances d'entretien du véhicule. Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OdometerReadingCreate'
+      responses:
+        '201':
+          description: Relevé enregistré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OdometerReading'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/maintenance-plans:
+    get:
+      tags: [fleet]
+      operationId: listMaintenancePlans
+      summary: Lister les plans d'entretien
+      description: |
+        Plans d'entretien de la flotte, avec leur prochaine échéance et leur état. Tri par échéance
+        la plus proche (kilométrage restant ou date).
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: vehicleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: dueStatus
+          in: query
+          required: false
+          description: Un ou plusieurs états d'échéance.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/MaintenanceDueStatus'
+        - name: active
+          in: query
+          required: false
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Page de plans d'entretien.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenancePlanPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [fleet]
+      operationId: createMaintenancePlan
+      summary: Planifier un entretien
+      description: |
+        Planifie un entretien d'un véhicule par seuil de kilométrage (`dueOdometerKm`), par date
+        (`dueDate`), ou les deux (la première échéance atteinte compte). Le plan peut être périodique
+        (`intervalKm`, `intervalDays`) : à chaque entretien réalisé, l'échéance suivante est
+        recalculée. Le préavis (`noticeKm`, `noticeDays`) fixe quand l'alerte `MAINTENANCE_DUE` est
+        créée ; sans préavis, elle l'est à l'échéance. Véhicule `RETIRED` :
+        `409 VEHICLE_NOT_AVAILABLE`. Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenancePlanCreate'
+      responses:
+        '201':
+          description: Plan créé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenancePlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/maintenance-plans/{maintenancePlanId}:
+    parameters:
+      - $ref: '#/components/parameters/MaintenancePlanId'
+    get:
+      tags: [fleet]
+      operationId: getMaintenancePlan
+      summary: Consulter un plan d'entretien
+      x-roles: [FLEET_MANAGER, ADMIN]
+      responses:
+        '200':
+          description: Plan d'entretien.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenancePlan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [fleet]
+      operationId: updateMaintenancePlan
+      summary: Modifier ou désactiver un plan d'entretien
+      description: |
+        Seuls les champs présents sont modifiés. `active: false` désactive le plan et ferme son
+        alerte `MAINTENANCE_DUE` éventuelle (`RESOLVED`). Le véhicule d'un plan ne change pas.
+        Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenancePlanUpdate'
+      responses:
+        '200':
+          description: Plan modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenancePlan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/maintenance-records:
+    get:
+      tags: [fleet]
+      operationId: listMaintenanceRecords
+      summary: Historique des entretiens réalisés
+      description: Tri par date de réalisation décroissante.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: vehicleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: maintenancePlanId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page d'entretiens réalisés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceRecordPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [fleet]
+      operationId: recordMaintenance
+      summary: Enregistrer un entretien réalisé
+      description: |
+        Enregistre l'entretien et son kilométrage, qui devient un relevé de kilométrage (même règle
+        que `recordOdometerReading`, `422 ODOMETER_INVALID`). S'il se rattache à un plan, l'échéance
+        suivante est recalculée (plan périodique) ou le plan passe `COMPLETED`, et l'alerte
+        `MAINTENANCE_DUE` du plan passe `RESOLVED`. Plan inactif, terminé ou d'un autre véhicule :
+        `409 MAINTENANCE_PLAN_NOT_APPLICABLE`. Le statut du véhicule ne change pas : le
+        gestionnaire le repasse `ACTIVE` par `updateVehicle`. Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenanceRecordCreate'
+      responses:
+        '201':
+          description: Entretien enregistré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceRecord'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
 
   # ---------------------------------------------------------------- driver
   /api/v1/drivers:
@@ -783,10 +1181,17 @@ paths:
       summary: Ouvrir son service
       description: |
         Le chauffeur connecté ouvre un service sur le véhicule porteur de la tablette. L'heure
-        d'ouverture, le véhicule et le kilométrage sont enregistrés ; le chauffeur passe `AVAILABLE`
-        et la tablette commence à envoyer ses positions. Erreurs : `SHIFT_ALREADY_OPEN` (le chauffeur
-        a déjà un service ouvert), `VEHICLE_IN_SHIFT` (véhicule déjà en service),
-        `VEHICLE_NOT_AVAILABLE` (véhicule non `ACTIVE`).
+        d'ouverture, le véhicule et le kilométrage sont enregistrés (relevé de kilométrage) ; le
+        chauffeur passe `AVAILABLE` et la tablette envoie ses positions à la cadence du service.
+        Erreurs : `SHIFT_ALREADY_OPEN` (le chauffeur a déjà un service ouvert), `VEHICLE_IN_SHIFT`
+        (véhicule déjà en service), `VEHICLE_NOT_AVAILABLE` (véhicule non `ACTIVE`, par exemple en
+        `MAINTENANCE`), `ODOMETER_INVALID` (kilométrage inférieur au dernier relevé du véhicule).
+
+        **Planning** (L1-DRV-04) : le service est rattaché au créneau planifié du chauffeur sur ce
+        véhicule qui couvre l'heure d'ouverture, à la tolérance `plannedShiftToleranceMinutes` près
+        (`getDriverSettings`). Sans créneau correspondant, le service s'ouvre quand même
+        (`offSchedule: true`) et une alerte `OFF_SCHEDULE_SHIFT` est créée pour le gestionnaire.
+        L'ouverture ferme l'alerte `OFF_DUTY_MOVEMENT` éventuelle du véhicule.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -843,9 +1248,18 @@ paths:
       operationId: closeShift
       summary: Fermer son service
       description: |
-        Enregistre l'heure et le kilométrage de fin, passe le chauffeur `OFF_DUTY` et renvoie le
-        récapitulatif. Refusé si une course est en cours (`409 RIDE_IN_PROGRESS`, statuts `ACCEPTEE`,
-        `SUR_PLACE` ou `EN_COURSE`). Le chauffeur ne ferme que son propre service.
+        Enregistre l'heure et le kilométrage de fin (relevé de kilométrage), passe le chauffeur
+        `OFF_DUTY` et renvoie le récapitulatif. Refusé si une course est en cours
+        (`409 RIDE_IN_PROGRESS`, statuts `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`). Le chauffeur ne
+        ferme que son propre service.
+
+        **Remise de caisse** (ADR 0012) : la fermeture crée automatiquement la remise de caisse du
+        service, au statut `PENDING_VALIDATION`, même si aucune course n'a été payée en espèces. Son
+        identifiant est renvoyé dans `cashHandoverId`. Personne ne crée de remise à la main.
+
+        **Déconnexion** (ADR 0010) : après la réponse, l'app met fin à la session Keycloak du
+        chauffeur. La tablette passe ensuite à l'envoi espacé des positions hors service, sous sa
+        propre identité, pendant les heures d'ouverture (ADR 0011).
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -946,7 +1360,9 @@ paths:
       tags: [driver]
       operationId: listCashHandovers
       summary: Lister les remises de caisse
-      description: Tri par date de création décroissante. Le chauffeur ne voit que les siennes.
+      description: |
+        Remises créées par le système à la fermeture de chaque service (ADR 0012). Tri par date de
+        création décroissante. Le chauffeur ne voit que les siennes.
       x-roles: [DRIVER, FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -975,41 +1391,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-    post:
-      tags: [driver]
-      operationId: createCashHandover
-      summary: Créer la remise de caisse d'un service
-      description: |
-        Crée la remise de caisse d'un service fermé, au statut `PENDING_VALIDATION`. Le montant
-        attendu est calculé par le serveur à partir des courses du service payées en espèces.
-        Une seule remise par service (`409 CASH_HANDOVER_ALREADY_EXISTS`) ; service non fermé :
-        `409 SHIFT_NOT_CLOSED`. Le chauffeur ne crée que celle de ses services.
-      x-roles: [DRIVER, FLEET_MANAGER]
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyRequired'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CashHandoverCreate'
-      responses:
-        '201':
-          description: Remise de caisse créée.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CashHandover'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
   /api/v1/cash-handovers/{cashHandoverId}:
     parameters:
       - $ref: '#/components/parameters/CashHandoverId'
@@ -1039,10 +1420,10 @@ paths:
       operationId: validateCashHandover
       summary: Valider une remise de caisse
       description: |
-        Le gestionnaire saisit le montant remis. L'écart (`receivedAmountXof - expectedAmountXof`)
-        est calculé par le serveur ; un écart non nul exige un commentaire
-        (`422 DISCREPANCY_COMMENT_REQUIRED`). Validation journalisée (qui, quand, montants) ;
-        une remise validée ne se revalide pas (`409 CASH_HANDOVER_ALREADY_VALIDATED`).
+        Le gestionnaire saisit le montant effectivement remis. L'écart
+        (`receivedAmountXof - expectedAmountXof`) est calculé par le serveur ; un écart non nul exige
+        un commentaire (`422 DISCREPANCY_COMMENT_REQUIRED`). Validation journalisée (qui, quand,
+        montants) ; une remise validée ne se revalide pas (`409 CASH_HANDOVER_ALREADY_VALIDATED`).
       x-roles: [FLEET_MANAGER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1071,6 +1452,431 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/drivers/{driverId}/documents:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+    get:
+      tags: [driver]
+      operationId: listDriverDocuments
+      summary: Lister les pièces du dossier d'un chauffeur
+      description: |
+        Dossier chauffeur (L1-DRV-03) : pièce d'identité, permis de conduire, photo. Données
+        personnelles : accès réservé au gestionnaire de flotte et à l'administrateur, chaque
+        consultation est journalisée. Renvoie les métadonnées, pas les fichiers. Tri par type puis
+        par date de téléversement décroissante.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DriverDocumentType'
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DriverDocumentStatus'
+      responses:
+        '200':
+          description: Page de pièces.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverDocumentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [driver]
+      operationId: uploadDriverDocument
+      summary: Téléverser une pièce du dossier chauffeur
+      description: |
+        Enregistre une pièce et son fichier. Une nouvelle pièce d'un type remplace la pièce en cours
+        de ce type, qui passe `REPLACED`. Le permis exige une date d'expiration
+        (`422 DOCUMENT_EXPIRY_REQUIRED`). Formats acceptés : JPEG, PNG, PDF ; la taille maximale est
+        un paramètre de configuration serveur (`422 DOCUMENT_FILE_INVALID`). Le fichier est stocké
+        chiffré, jamais dans le dépôt ni dans les journaux. Un nouveau permis dont l'expiration sort
+        du préavis ferme l'alerte `DRIVER_LICENSE_EXPIRING` du chauffeur (`RESOLVED`). Action
+        journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DriverDocumentUpload'
+            encoding:
+              file:
+                contentType: image/jpeg, image/png, application/pdf
+      responses:
+        '201':
+          description: Pièce enregistrée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverDocument'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/drivers/{driverId}/documents/{documentId}:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [driver]
+      operationId: getDriverDocument
+      summary: Consulter les métadonnées d'une pièce
+      description: Consultation journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      responses:
+        '200':
+          description: Pièce.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverDocument'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [driver]
+      operationId: updateDriverDocument
+      summary: Corriger les métadonnées d'une pièce
+      description: |
+        Numéro, date de délivrance, date d'expiration. Le fichier ne se remplace pas : téléverser
+        une nouvelle pièce. Le permis garde une date d'expiration (`422 DOCUMENT_EXPIRY_REQUIRED`).
+        Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverDocumentUpdate'
+      responses:
+        '200':
+          description: Pièce modifiée.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverDocument'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+    delete:
+      tags: [driver]
+      operationId: deleteDriverDocument
+      summary: Supprimer une pièce et son fichier
+      description: |
+        Suppression définitive (exercice d'un droit, départ du chauffeur, fin de la durée de
+        conservation). Action journalisée ; le journal ne garde ni le fichier ni son contenu.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '204':
+          description: Pièce supprimée.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/drivers/{driverId}/documents/{documentId}/file:
+    parameters:
+      - $ref: '#/components/parameters/DriverId'
+      - $ref: '#/components/parameters/DocumentId'
+    get:
+      tags: [driver]
+      operationId: downloadDriverDocumentFile
+      summary: Télécharger le fichier d'une pièce
+      description: Téléchargement journalisé (qui, quand, quelle pièce). Réponse non mise en cache (en-tête `Cache-Control` à `no-store`).
+      x-roles: [FLEET_MANAGER, ADMIN]
+      responses:
+        '200':
+          description: Fichier de la pièce.
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                contentMediaType: image/jpeg
+            image/png:
+              schema:
+                type: string
+                contentMediaType: image/png
+            application/pdf:
+              schema:
+                type: string
+                contentMediaType: application/pdf
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/planned-shifts:
+    get:
+      tags: [driver]
+      operationId: listPlannedShifts
+      summary: Consulter le planning des services
+      description: Créneaux planifiés (L1-DRV-04), tri par début de créneau croissant.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: driverId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: vehicleId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PlannedShiftStatus'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de créneaux.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlannedShiftPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [driver]
+      operationId: createPlannedShift
+      summary: Planifier un service
+      description: |
+        Planifie un créneau pour un chauffeur sur un véhicule. Un chauffeur ou un véhicule ne peut
+        pas avoir deux créneaux qui se chevauchent (`409 PLANNED_SHIFT_CONFLICT`). Chauffeur
+        désactivé ou véhicule `RETIRED` : `409 DRIVER_NOT_AVAILABLE` ou `409 VEHICLE_NOT_AVAILABLE`.
+        Le chauffeur voit le créneau dans son planning (`listMyPlannedShifts`). Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlannedShiftCreate'
+      responses:
+        '201':
+          description: Créneau planifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlannedShift'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/planned-shifts/{plannedShiftId}:
+    parameters:
+      - $ref: '#/components/parameters/PlannedShiftId'
+    get:
+      tags: [driver]
+      operationId: getPlannedShift
+      summary: Consulter un créneau planifié
+      x-roles: [FLEET_MANAGER, ADMIN]
+      responses:
+        '200':
+          description: Créneau.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlannedShift'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [driver]
+      operationId: updatePlannedShift
+      summary: Modifier un créneau planifié
+      description: |
+        Seuls les champs présents sont modifiés. Créneau annulé ou déjà rattaché à un service
+        ouvert : `409 PLANNED_SHIFT_NOT_EDITABLE` ; chevauchement : `409 PLANNED_SHIFT_CONFLICT`.
+        Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlannedShiftUpdate'
+      responses:
+        '200':
+          description: Créneau modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlannedShift'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/planned-shifts/{plannedShiftId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/PlannedShiftId'
+    post:
+      tags: [driver]
+      operationId: cancelPlannedShift
+      summary: Annuler un créneau planifié
+      description: |
+        Le créneau passe `CANCELLED`. Créneau déjà rattaché à un service :
+        `409 PLANNED_SHIFT_NOT_EDITABLE`. Action journalisée.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: Créneau annulé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlannedShift'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/driver/planned-shifts:
+    get:
+      tags: [driver]
+      operationId: listMyPlannedShifts
+      summary: Consulter son planning sur la tablette
+      description: |
+        Créneaux du chauffeur connecté, tri par début de créneau croissant. Sans `from`, la liste
+        commence à l'heure courante. Les créneaux annulés ne sont pas renvoyés.
+      x-roles: [DRIVER]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de créneaux du chauffeur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlannedShiftPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/driver/settings:
+    get:
+      tags: [driver]
+      operationId: getDriverSettings
+      summary: Consulter les paramètres du module chauffeurs
+      x-roles: [FLEET_MANAGER, ADMIN]
+      responses:
+        '200':
+          description: Paramètres en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [driver]
+      operationId: updateDriverSettings
+      summary: Modifier les paramètres du module chauffeurs
+      description: Préavis d'expiration du permis et tolérance de prise de service par rapport au planning. Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DriverSettings'
+      responses:
+        '200':
+          description: Paramètres enregistrés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DriverSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # ---------------------------------------------------------------- tracking
   /api/v1/tracking/positions:
@@ -1079,13 +1885,25 @@ paths:
       operationId: submitPositions
       summary: Envoyer un lot de positions depuis la tablette
       description: |
-        La tablette envoie un lot de points horodatés pendant un service, y compris les points gardés
-        pendant une coupure réseau. Chaque point est dédoublonné par (véhicule, source, `recordedAt`) :
-        un point déjà reçu est compté comme doublon, sans erreur. Les points hors de la période du
-        service sont rejetés individuellement. Hors service, la tablette n'envoie rien.
-        La taille maximale d'un lot et les cadences d'envoi sont des paramètres
-        (`getTrackingSettings`) ; la réponse rappelle les cadences en vigueur.
-      x-roles: [DRIVER]
+        La tablette envoie un lot de points horodatés, y compris les points gardés pendant une
+        coupure réseau. Chaque point est dédoublonné par (véhicule, source, `recordedAt`) : un point
+        déjà reçu est compté comme doublon, sans erreur.
+
+        - **En service**, sous l'identité du chauffeur (`DRIVER`) : `shiftId` est obligatoire et
+          désigne un service du chauffeur ; les points hors de la période de ce service sont rejetés
+          individuellement (`OUTSIDE_SHIFT_PERIOD`).
+        - **Hors service**, sous l'identité de la tablette (`TABLET`, ADR 0011) : le véhicule est
+          celui associé à la tablette (`409 TABLET_NOT_ASSOCIATED` sinon) et `shiftId` est
+          facultatif. Le serveur classe chaque point : un point mesuré pendant un service du véhicule
+          est rattaché à ce service ; un autre point mesuré pendant les heures d'ouverture est
+          enregistré comme position hors service ; un point hors service mesuré en dehors des heures
+          d'ouverture est rejeté (`OUTSIDE_OPERATING_HOURS`) et n'est pas conservé.
+
+        Les positions hors service ne sont pas diffusées en direct ; elles alimentent la détection
+        de la circulation hors service (règle dans la description du tag `tracking`). La taille
+        maximale d'un lot, les cadences et les heures d'ouverture sont des paramètres
+        (`getTrackingSettings`) ; la réponse rappelle ceux qui s'appliquent à la tablette.
+      x-roles: [DRIVER, TABLET]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
       requestBody:
@@ -1113,12 +1931,37 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/tracking/reporting-config:
+    get:
+      tags: [tracking]
+      operationId: getTabletReportingConfig
+      summary: Configuration d'envoi des positions pour la tablette
+      description: |
+        Cadences d'envoi (en service, en course, hors service), heures d'ouverture et taille maximale
+        d'un lot. La tablette la lit au démarrage, à chaque connexion d'un chauffeur et
+        périodiquement, pour savoir quand envoyer et quand se taire, même en dehors des heures
+        d'ouverture. Avec le rôle `TABLET`, `vehicleId` est le véhicule associé à la tablette.
+      x-roles: [DRIVER, TABLET]
+      responses:
+        '200':
+          description: Configuration en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TabletReportingConfig'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/tracking/vehicles/positions/latest:
     get:
       tags: [tracking]
       operationId: listLatestVehiclePositions
       summary: Dernière position et état de chaque véhicule
-      description: Vue « Flotte en direct » du back-office, mise à jour ensuite par WebSocket. Tri par immatriculation.
+      description: |
+        Vue « Flotte en direct » du back-office, mise à jour ensuite par WebSocket. Tri par
+        immatriculation. La dernière position renvoyée est la dernière position en service : les
+        positions hors service n'y figurent pas (ADR 0011).
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -1143,6 +1986,7 @@ paths:
       tags: [tracking]
       operationId: getLatestVehiclePosition
       summary: Dernière position et état d'un véhicule
+      description: Dernière position en service ; les positions hors service n'y figurent pas (ADR 0011).
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
@@ -1162,7 +2006,9 @@ paths:
       tags: [tracking]
       operationId: listAlerts
       summary: Lister les alertes
-      description: Tri par date de création décroissante.
+      description: |
+        Tri par date de création décroissante. Les alertes `DRIVER_LICENSE_EXPIRING` touchent au
+        dossier chauffeur : elles ne sont renvoyées qu'aux rôles `FLEET_MANAGER` et `ADMIN`.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -1212,6 +2058,7 @@ paths:
       tags: [tracking]
       operationId: getAlert
       summary: Consulter une alerte
+      description: Une alerte `DRIVER_LICENSE_EXPIRING` n'est visible que des rôles `FLEET_MANAGER` et `ADMIN` (`404` pour les autres).
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
@@ -1236,8 +2083,13 @@ paths:
       description: |
         Passe l'alerte `OPEN` à `ACKNOWLEDGED` et journalise qui et quand. Pour une alerte de
         sécurité, l'accusé de réception arrête l'escalade par SMS. Déjà accusée :
-        `409 ALERT_ALREADY_ACKNOWLEDGED`. Une alerte « tablette silencieuse » se ferme seule
-        (`RESOLVED`) au retour des positions.
+        `409 ALERT_ALREADY_ACKNOWLEDGED`. Les alertes `DRIVER_LICENSE_EXPIRING` ne sont accusées que
+        par `FLEET_MANAGER` ou `ADMIN`.
+
+        Fermetures automatiques (`RESOLVED`) : `TABLET_SILENT` au retour des positions ;
+        `OFF_DUTY_MOVEMENT` à l'ouverture d'un service sur le véhicule ; `MAINTENANCE_DUE` à
+        l'enregistrement de l'entretien ou à la désactivation du plan ; `DRIVER_LICENSE_EXPIRING` à
+        l'enregistrement d'un permis dont l'expiration sort du préavis.
       x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1398,7 +2250,11 @@ paths:
       tags: [tracking]
       operationId: updateTrackingSettings
       summary: Modifier les paramètres de suivi
-      description: Cadences d'envoi, délai de la tablette silencieuse, taille maximale d'un lot. Action journalisée.
+      description: |
+        Cadences d'envoi (en service, en course, hors service), heures d'ouverture, seuil de
+        déplacement de l'alerte de circulation hors service, délai de la tablette silencieuse,
+        taille maximale d'un lot. S'appliquent aux tablettes dès leur prochain envoi ou leur
+        prochaine lecture de `getTabletReportingConfig`. Action journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1458,6 +2314,15 @@ paths:
         (configuration serveur) ; son identifiant est repris à la création de la course pour que le
         prix annoncé soit celui affiché. Elle devient caduque à la fin de sa validité ou dès que le
         tarif est modifié (`422 ESTIMATE_EXPIRED` à la création de la course).
+
+        **Code promotionnel** (L1-PRC-02) : le passager, ou l'opérateur pour le client qui appelle,
+        peut saisir `promoCode`. Le code est vérifié (actif, dans sa période de validité, usages
+        restants au total et pour ce passager) et l'estimation renvoie la réduction (`discountXof`)
+        et le montant dû (`amountDueXof`), affichés avant la commande ; `priceXof` reste le tarif en
+        vigueur. Pour l'opérateur, `customerPhone` est alors obligatoire (limite par passager).
+        Erreurs : `422 PROMO_CODE_INVALID` (inconnu, inactif ou hors période),
+        `422 PROMO_CODE_EXHAUSTED`, `422 PROMO_CODE_PASSENGER_LIMIT_REACHED`. Le chauffeur (course
+        hélée) ne peut pas saisir de code. Sans code, `discountXof` vaut 0.
       x-roles: [PASSENGER, OPERATOR, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -1545,6 +2410,164 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/promo-codes:
+    get:
+      tags: [pricing]
+      operationId: listPromoCodes
+      summary: Lister les codes promotionnels
+      description: Tri par date de création décroissante.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: active
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - name: code
+          in: query
+          required: false
+          description: Recherche exacte du code (insensible à la casse).
+          schema:
+            type: string
+            maxLength: 30
+      responses:
+        '200':
+          description: Page de codes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCodePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [pricing]
+      operationId: createPromoCode
+      summary: Créer un code promotionnel
+      description: |
+        Réduction en francs CFA entiers (`discountAmountXof`) ou en pourcentage (`discountPercent`),
+        l'un ou l'autre ; période de validité ; nombre d'usages total et par passager (absents :
+        sans limite). Les valeurs sont choisies par l'administrateur ; le contrat n'en fixe aucune.
+        Code déjà utilisé par un autre code promotionnel : `409 PROMO_CODE_ALREADY_EXISTS`. Action
+        journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoCodeCreate'
+      responses:
+        '201':
+          description: Code créé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/promo-codes/{promoCodeId}:
+    parameters:
+      - $ref: '#/components/parameters/PromoCodeId'
+    get:
+      tags: [pricing]
+      operationId: getPromoCode
+      summary: Consulter un code promotionnel
+      x-roles: [ADMIN]
+      responses:
+        '200':
+          description: Code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCode'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [pricing]
+      operationId: updatePromoCode
+      summary: Modifier, activer ou désactiver un code promotionnel
+      description: |
+        Seuls les champs présents sont modifiés. `active: false` désactive le code pour les
+        estimations et commandes suivantes ; les courses déjà créées gardent leur réduction. La
+        réduction (montant ou pourcentage) ne change plus après le premier usage
+        (`409 PROMO_CODE_NOT_EDITABLE`). Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoCodeUpdate'
+      responses:
+        '200':
+          description: Code modifié.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCode'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/admin/promo-codes/{promoCodeId}/redemptions:
+    parameters:
+      - $ref: '#/components/parameters/PromoCodeId'
+    get:
+      tags: [pricing]
+      operationId: listPromoCodeRedemptions
+      summary: Journal des usages d'un code promotionnel
+      description: |
+        Un usage par course : enregistré à la création de la course (`APPLIED`), libéré si elle est
+        annulée (`RELEASED`). Tri par date décroissante.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page d'usages.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoCodeRedemptionPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   # ---------------------------------------------------------------- ride
   /api/v1/places/landmarks:
@@ -1680,9 +2703,12 @@ paths:
       summary: Commander une course depuis l'app passager
       description: |
         Crée une course d'origine `APP` au statut `DEMANDEE` à partir d'une estimation valide ;
-        elle passe aussitôt à `RECHERCHE` et l'attribution automatique démarre. Le prix annoncé est
-        celui de l'estimation. Erreurs : `ESTIMATE_EXPIRED`, `PAYMENT_PROVIDER_NOT_AVAILABLE`
-        (Orange Money au lot 1).
+        elle passe aussitôt à `RECHERCHE` et l'attribution automatique démarre. Le prix annoncé, la
+        réduction et le montant dû sont ceux de l'estimation ; l'usage du code promotionnel est
+        alors enregistré, après une nouvelle vérification de ses usages restants. Le mode de
+        paiement est une intention : rien n'est débité à la commande, le paiement mobile se fait
+        après la course (ADR 0009). Erreurs : `ESTIMATE_EXPIRED`, `PAYMENT_PROVIDER_NOT_AVAILABLE`
+        (Orange Money au lot 1), `PROMO_CODE_EXHAUSTED`, `PROMO_CODE_PASSENGER_LIMIT_REACHED`.
       x-roles: [PASSENGER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -1718,8 +2744,11 @@ paths:
       summary: Créer une course pour un client qui appelle
       description: |
         Crée une course d'origine `OPERATEUR` pour le numéro du client, à partir d'une estimation
-        affichée à l'opérateur avant validation. Elle suit le même cycle qu'une course de l'app ;
-        le client reçoit les étapes clés par SMS dans la langue indiquée.
+        affichée à l'opérateur avant validation, avec son éventuel code promotionnel (l'estimation
+        doit avoir été demandée pour le même `customerPhone`). Elle suit le même cycle qu'une course
+        de l'app ; le client reçoit les étapes clés par SMS dans la langue indiquée, puis son reçu
+        par SMS après paiement (L1-PAY-04). Erreurs : `ESTIMATE_EXPIRED`, `PROMO_CODE_EXHAUSTED`,
+        `PROMO_CODE_PASSENGER_LIMIT_REACHED`.
       x-roles: [OPERATOR]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1929,8 +2958,10 @@ paths:
       summary: Terminer la course
       description: |
         `EN_COURSE` → `TERMINEE`. Pour une course hélée sans destination, `dropoff` est obligatoire
-        (`422 DROPOFF_REQUIRED`) ; le prix annoncé reste celui fixé à la création. Si un paiement mobile a déjà réussi, la
-        course passe aussitôt à `PAYEE`.
+        (`422 DROPOFF_REQUIRED`) ; le prix annoncé reste celui fixé à la création. Le paiement
+        s'ouvre alors (ADR 0009) : pour un mode mobile, `mobilePaymentDeadlineAt` est fixé et le
+        message `PAYMENT_AWAITED` part vers l'app passager et la tablette. Si le montant dû est nul,
+        la course passe aussitôt à `PAYEE`.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -1970,7 +3001,9 @@ paths:
         → `ANNULEE`, depuis `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE` ou `SUR_PLACE`
         (sinon `409 RIDE_NOT_CANCELLABLE`). Le passager annule ses courses, le chauffeur celles qui
         lui sont attribuées, l'opérateur toutes ; le motif est obligatoire. Le passager est informé
-        (push, ou SMS pour une course saisie par l'opérateur), le chauffeur attribué aussi.
+        (push, ou SMS pour une course saisie par l'opérateur), le chauffeur attribué aussi. Rien
+        n'ayant été débité (paiement après la course, ADR 0009), l'annulation n'entraîne aucun
+        remboursement ; l'usage d'un code promotionnel est libéré.
       x-roles: [PASSENGER, DRIVER, OPERATOR]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -2005,9 +3038,10 @@ paths:
       operationId: changeRidePaymentMethod
       summary: Changer le mode de paiement prévu
       description: |
-        Permet notamment de passer en espèces après un paiement Wave refusé ou abandonné. Un paiement
-        mobile `PENDING` de la course est alors annulé. Refusé si un paiement a déjà réussi
-        (`409 PAYMENT_ALREADY_COMPLETED`) ou si la course est `PAYEE` ou `ANNULEE`.
+        Modifie l'intention de paiement, avant ou après la fin de la course. Permet notamment au
+        passager de passer en espèces après un paiement Wave refusé, abandonné ou non abouti dans le
+        délai. Un paiement mobile `PENDING` de la course est alors annulé. Refusé si un paiement a
+        déjà réussi (`409 PAYMENT_ALREADY_COMPLETED`) ou si la course est `PAYEE` ou `ANNULEE`.
       x-roles: [PASSENGER, OPERATOR]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -2343,12 +3377,16 @@ paths:
       operationId: recordCashPayment
       summary: Enregistrer un encaissement en espèces
       description: |
-        Le chauffeur attribué confirme le montant encaissé d'une course `TERMINEE`. Si le montant
-        diffère du prix annoncé, `discrepancyReason` est obligatoire
+        Le chauffeur attribué confirme le montant encaissé d'une course `TERMINEE`, quel que soit le
+        mode prévu à la commande : c'est aussi le repli après un paiement mobile échoué, abandonné
+        ou non abouti dans le délai (bouton « Encaisser en espèces », ADR 0009). Si le montant
+        diffère du montant dû (`amountDueXof`), `discrepancyReason` est obligatoire
         (`422 CASH_DISCREPANCY_REASON_REQUIRED`). Le paiement est `SUCCEEDED`, la course passe
-        `PAYEE`, son prix final prend la valeur encaissée et le montant s'ajoute aux espèces à
-        remettre du service. Un paiement mobile `PENDING` de la course est annulé ; un paiement déjà
-        réussi : `409 PAYMENT_ALREADY_COMPLETED`.
+        `PAYEE` et son prix final prend la valeur encaissée ; la course entre dans la caisse attendue
+        du service pour son montant dû (ADR 0012). Un paiement mobile `PENDING` de la course est
+        annulé ; un paiement déjà réussi : `409 PAYMENT_ALREADY_COMPLETED`. Encaissement rejoué
+        après la validation de la remise de caisse du service : `409 CASH_HANDOVER_ALREADY_VALIDATED`
+        (la course reste dans la liste des courses non payées).
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -2383,13 +3421,16 @@ paths:
       operationId: initiateMobileMoneyPayment
       summary: Initier un paiement Wave (Orange Money au lot 2)
       description: |
-        Le passager initie le paiement de sa course. Le montant est le prix annoncé, fixé par le
-        serveur. Pour Wave, le cœur crée une session de paiement chez le fournisseur et renvoie
-        `checkoutUrl`, que l'app ouvre ; le résultat arrive par la notification serveur du
-        fournisseur, puis par WebSocket et `getPayment`. `ORANGE_MONEY` est modélisé mais relève du
-        lot 2 : au lot 1 il renvoie `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. Erreurs :
-        `PAYMENT_NOT_ALLOWED_IN_STATUS`, `PAYMENT_IN_PROGRESS`, `PAYMENT_ALREADY_COMPLETED`,
-        `502 PAYMENT_PROVIDER_ERROR`.
+        Le passager valide le paiement de sa course après la course (ADR 0009) : l'initiation n'est
+        possible que sur une course `TERMINEE` (`409 PAYMENT_NOT_ALLOWED_IN_STATUS` pour tout autre
+        statut). Le montant est le montant dû (`amountDueXof` : prix annoncé moins la réduction),
+        fixé par le serveur. Pour Wave, le cœur crée une session de paiement chez le fournisseur et
+        renvoie `checkoutUrl`, que l'app ouvre ; le résultat arrive par la notification serveur du
+        fournisseur, puis par WebSocket (`PAYMENT_STATUS_CHANGED`, `PAYMENT_RECEIVED`) et
+        `getPayment`. L'initiation reste possible après l'échéance du délai d'attente tant que la
+        course est `TERMINEE`. `ORANGE_MONEY` est modélisé mais relève du lot 2 : au lot 1 il renvoie
+        `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. Erreurs : `PAYMENT_NOT_ALLOWED_IN_STATUS`,
+        `PAYMENT_IN_PROGRESS`, `PAYMENT_ALREADY_COMPLETED`, `502 PAYMENT_PROVIDER_ERROR`.
       x-roles: [PASSENGER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -2428,7 +3469,7 @@ paths:
       operationId: getPayment
       summary: Consulter le statut d'un paiement
       description: Le passager et le chauffeur ne voient que les paiements de leurs courses.
-      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
           description: Paiement.
@@ -2450,7 +3491,7 @@ paths:
       operationId: listRidePayments
       summary: Lister les paiements d'une course
       description: Tentatives successives (échouées, annulées, réussie), par date de création croissante.
-      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
+      x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -2480,7 +3521,8 @@ paths:
         l'événement de façon idempotente : un événement déjà reçu (même identifiant d'événement Wave)
         renvoie `200` sans nouveau traitement. Le corps reçu est journalisé sans donnée sensible.
         Un succès reçu pour un paiement déjà annulé (passage en espèces) est marqué pour
-        rapprochement par le support.
+        rapprochement par le support, qui peut le rembourser (`createRefund`). Si l'API marchande
+        Wave notifie le résultat d'un remboursement, il est traité par cette même route.
       security:
         - waveSignature: []
       x-roles: []
@@ -2530,6 +3572,278 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/v1/payments/unpaid-rides:
+    get:
+      tags: [payment]
+      operationId: listUnpaidRides
+      summary: Courses non payées
+      description: |
+        Liste « Courses non payées » du back-office (ADR 0009) : courses `TERMINEE` sans paiement
+        réussi, avec leur dernière tentative de paiement et l'état du délai d'attente. Tri par
+        heure de fin de course croissante (les plus anciennes d'abord). Une course en sort dès
+        qu'elle passe `PAYEE`.
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: overdue
+          in: query
+          required: false
+          description: '`true` : seulement les courses dont le délai d''attente du paiement est dépassé ; `false` : seulement celles encore dans le délai.'
+          schema:
+            type: boolean
+        - name: driverId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: shiftId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: paymentMethod
+          in: query
+          required: false
+          description: Mode de paiement prévu à la commande.
+          schema:
+            $ref: '#/components/schemas/PaymentMethod'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de courses non payées.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnpaidRidePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/payment/settings:
+    get:
+      tags: [payment]
+      operationId: getPaymentSettings
+      summary: Consulter les paramètres de paiement
+      x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Paramètres en vigueur.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      tags: [payment]
+      operationId: updatePaymentSettings
+      summary: Modifier les paramètres de paiement
+      description: |
+        Délai d'attente du paiement mobile après la fin de la course (ADR 0009). S'applique aux
+        courses qui passent `TERMINEE` après la modification. Action journalisée.
+      x-roles: [ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentSettings'
+      responses:
+        '200':
+          description: Paramètres enregistrés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/payments/{paymentId}/refunds:
+    parameters:
+      - $ref: '#/components/parameters/PaymentId'
+    post:
+      tags: [payment]
+      operationId: createRefund
+      summary: Rembourser un paiement
+      description: |
+        Remboursement d'une course payée, ou d'un paiement mobile réussi après un passage en espèces
+        (L1-PAY-03). Le paiement doit être `SUCCEEDED` (`409 REFUND_NOT_ALLOWED`) ; le montant ne
+        dépasse pas le reste remboursable (`422 REFUND_AMOUNT_EXCEEDED`). Motif obligatoire.
+
+        - `mode: PROVIDER` : remboursement par l'API marchande, pour un paiement Wave, si
+          l'adaptateur Wave le permet (à confirmer avec la documentation Wave, action L0-H3 ; sinon
+          `422 REFUND_PROVIDER_NOT_SUPPORTED`). Le remboursement est `PENDING` jusqu'au retour du
+          fournisseur, puis `SUCCEEDED` ou `FAILED`.
+        - `mode: MANUAL` : remboursement fait hors de la plateforme (espèces rendues, transfert),
+          tracé par `manualDetails`, obligatoire (`422 REFUND_DETAILS_REQUIRED`). Il est
+          `SUCCEEDED` dès sa saisie.
+
+        La course reste `PAYEE` ; le paiement porte le montant remboursé. Un remboursement ne
+        modifie pas la remise de caisse du service. Action journalisée (auteur, motif, montant).
+      x-roles: [SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundCreate'
+      responses:
+        '201':
+          description: Remboursement enregistré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /api/v1/refunds:
+    get:
+      tags: [payment]
+      operationId: listRefunds
+      summary: Lister les remboursements
+      description: Tri par date de création décroissante.
+      x-roles: [SUPPORT, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: rideId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RefundStatus'
+        - $ref: '#/components/parameters/From'
+        - $ref: '#/components/parameters/To'
+      responses:
+        '200':
+          description: Page de remboursements.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefundPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/refunds/{refundId}:
+    parameters:
+      - $ref: '#/components/parameters/RefundId'
+    get:
+      tags: [payment]
+      operationId: getRefund
+      summary: Consulter un remboursement
+      x-roles: [SUPPORT, ADMIN]
+      responses:
+        '200':
+          description: Remboursement.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Refund'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/rides/{rideId}/receipt:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    get:
+      tags: [payment]
+      operationId: getRideReceipt
+      summary: Consulter le reçu d'une course payée
+      description: |
+        Reçu de « Mes courses » (L1-PAY-04) : date, départ, arrivée, prix annoncé, réduction,
+        montant payé, mode de paiement, référence de transaction. Le passager ne voit que les reçus
+        de ses courses. Course non `PAYEE` : `409 RIDE_NOT_PAID`.
+      x-roles: [PASSENGER, OPERATOR, SUPPORT]
+      responses:
+        '200':
+          description: Reçu.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/rides/{rideId}/receipt/sms:
+    parameters:
+      - $ref: '#/components/parameters/RideId'
+    post:
+      tags: [payment]
+      operationId: sendRideReceiptSms
+      summary: Recevoir le reçu par SMS
+      description: |
+        Envoie le reçu par SMS, dans la langue du passager, au numéro de la course uniquement (compte
+        du passager ou numéro du client saisi par l'opérateur) : aucun autre destinataire. Le reçu
+        d'une course commandée par l'opérateur part automatiquement par SMS au passage à `PAYEE` ;
+        cette route sert au renvoi. Course non `PAYEE` : `409 RIDE_NOT_PAID` ; course sans numéro
+        (course hélée) : `422 RECEIPT_RECIPIENT_UNKNOWN`. Envois limités (`429 RATE_LIMITED`).
+      x-roles: [PASSENGER, OPERATOR, SUPPORT]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      responses:
+        '202':
+          description: Envoi du SMS demandé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptSmsDispatch'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
 
   # ---------------------------------------------------------------- safety
   /api/v1/safety/alerts:
@@ -2929,6 +4243,49 @@ components:
       schema:
         type: string
         format: uuid
+    RefundId:
+      name: refundId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PromoCodeId:
+      name: promoCodeId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DriverId:
+      name: driverId
+      in: path
+      required: true
+      description: Identifiant de l'utilisateur chauffeur.
+      schema:
+        type: string
+        format: uuid
+    DocumentId:
+      name: documentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PlannedShiftId:
+      name: plannedShiftId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    MaintenancePlanId:
+      name: maintenancePlanId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
 
   responses:
     BadRequest:
@@ -3070,25 +4427,35 @@ components:
         | `OTP_LOCKED` | 429 | Saisie bloquée après trop d'erreurs |
         | `OTP_RESEND_TOO_SOON` | 429 | Nouveau code demandé trop tôt |
         | `USER_ALREADY_EXISTS` | 409 | Numéro ou courriel déjà utilisé |
+        | `EMPLOYEE_NUMBER_ALREADY_EXISTS` | 409 | Matricule (identifiant de connexion du chauffeur) déjà utilisé |
         | `DRIVER_PROFILE_REQUIRED` | 422 | Rôle `DRIVER` sans profil chauffeur |
         | `VEHICLE_PLATE_ALREADY_EXISTS` | 409 | Immatriculation déjà enregistrée |
         | `TABLET_IMEI_ALREADY_EXISTS` | 409 | IMEI déjà enregistré |
         | `TABLET_ALREADY_ASSOCIATED` | 409 | Tablette déjà associée à un autre véhicule |
+        | `TABLET_NOT_ASSOCIATED` | 409 | Tablette associée à aucun véhicule |
         | `VEHICLE_IN_SHIFT` | 409 | Véhicule en service |
-        | `VEHICLE_NOT_AVAILABLE` | 409 | Véhicule non `ACTIVE` |
+        | `VEHICLE_NOT_AVAILABLE` | 409 | Véhicule non `ACTIVE` (en entretien ou sorti de la flotte) |
+        | `MAINTENANCE_PLAN_NOT_APPLICABLE` | 409 | Plan d'entretien inactif, terminé ou d'un autre véhicule |
         | `SHIFT_ALREADY_OPEN` | 409 | Le chauffeur a déjà un service ouvert |
         | `NO_OPEN_SHIFT` | 409 | Action qui exige un service ouvert |
-        | `SHIFT_NOT_CLOSED` | 409 | Service encore ouvert |
         | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au précédent |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
-        | `CASH_HANDOVER_ALREADY_EXISTS` | 409 | Remise déjà créée pour ce service |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
+        | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
+        | `DOCUMENT_EXPIRY_REQUIRED` | 422 | Permis sans date d'expiration |
+        | `PLANNED_SHIFT_CONFLICT` | 409 | Créneau qui chevauche un autre créneau du chauffeur ou du véhicule |
+        | `PLANNED_SHIFT_NOT_EDITABLE` | 409 | Créneau annulé ou déjà rattaché à un service |
         | `POSITION_BATCH_TOO_LARGE` | 422 | Lot de positions au-delà de la taille paramétrée |
         | `ALERT_ALREADY_ACKNOWLEDGED` | 409 | Alerte déjà accusée |
         | `ZONE_GEOMETRY_INVALID` | 422 | Polygone invalide |
         | `OUTSIDE_SERVICE_AREA` | 422 | Départ ou arrivée hors zone de service |
         | `ESTIMATE_EXPIRED` | 422 | Estimation de prix expirée ou antérieure à une modification du tarif |
+        | `PROMO_CODE_INVALID` | 422 | Code promotionnel inconnu, inactif ou hors de sa période de validité |
+        | `PROMO_CODE_EXHAUSTED` | 422 | Nombre total d'usages du code atteint |
+        | `PROMO_CODE_PASSENGER_LIMIT_REACHED` | 422 | Nombre d'usages du code atteint pour ce passager |
+        | `PROMO_CODE_ALREADY_EXISTS` | 409 | Code promotionnel déjà existant |
+        | `PROMO_CODE_NOT_EDITABLE` | 409 | Réduction d'un code déjà utilisé |
         | `INVALID_RIDE_TRANSITION` | 409 | Transition interdite depuis le statut courant |
         | `RIDE_NOT_CANCELLABLE` | 409 | Course déjà prise en charge ou close |
         | `RIDE_NOT_ACTIVE` | 409 | Course close ou pas encore attribuée |
@@ -3105,6 +4472,12 @@ components:
         | `PAYMENT_PROVIDER_NOT_AVAILABLE` | 422 | Moyen de paiement non ouvert (Orange Money au lot 1) |
         | `CASH_DISCREPANCY_REASON_REQUIRED` | 422 | Montant encaissé différent du prix annoncé sans motif |
         | `PAYMENT_PROVIDER_ERROR` | 502 | Erreur du fournisseur de paiement |
+        | `RIDE_NOT_PAID` | 409 | Course pas encore payée (reçu indisponible) |
+        | `RECEIPT_RECIPIENT_UNKNOWN` | 422 | Course sans numéro de téléphone pour l'envoi du reçu |
+        | `REFUND_NOT_ALLOWED` | 409 | Paiement non réussi, rien à rembourser |
+        | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà du reste remboursable |
+        | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement |
+        | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
         | `RATE_LIMITED` | 429 | Trop de requêtes |
       enum:
@@ -3125,25 +4498,35 @@ components:
         - OTP_LOCKED
         - OTP_RESEND_TOO_SOON
         - USER_ALREADY_EXISTS
+        - EMPLOYEE_NUMBER_ALREADY_EXISTS
         - DRIVER_PROFILE_REQUIRED
         - VEHICLE_PLATE_ALREADY_EXISTS
         - TABLET_IMEI_ALREADY_EXISTS
         - TABLET_ALREADY_ASSOCIATED
+        - TABLET_NOT_ASSOCIATED
         - VEHICLE_IN_SHIFT
         - VEHICLE_NOT_AVAILABLE
+        - MAINTENANCE_PLAN_NOT_APPLICABLE
         - SHIFT_ALREADY_OPEN
         - NO_OPEN_SHIFT
-        - SHIFT_NOT_CLOSED
         - ODOMETER_INVALID
         - RIDE_IN_PROGRESS
-        - CASH_HANDOVER_ALREADY_EXISTS
         - CASH_HANDOVER_ALREADY_VALIDATED
         - DISCREPANCY_COMMENT_REQUIRED
+        - DOCUMENT_FILE_INVALID
+        - DOCUMENT_EXPIRY_REQUIRED
+        - PLANNED_SHIFT_CONFLICT
+        - PLANNED_SHIFT_NOT_EDITABLE
         - POSITION_BATCH_TOO_LARGE
         - ALERT_ALREADY_ACKNOWLEDGED
         - ZONE_GEOMETRY_INVALID
         - OUTSIDE_SERVICE_AREA
         - ESTIMATE_EXPIRED
+        - PROMO_CODE_INVALID
+        - PROMO_CODE_EXHAUSTED
+        - PROMO_CODE_PASSENGER_LIMIT_REACHED
+        - PROMO_CODE_ALREADY_EXISTS
+        - PROMO_CODE_NOT_EDITABLE
         - INVALID_RIDE_TRANSITION
         - RIDE_NOT_CANCELLABLE
         - RIDE_NOT_ACTIVE
@@ -3160,6 +4543,12 @@ components:
         - PAYMENT_PROVIDER_NOT_AVAILABLE
         - CASH_DISCREPANCY_REASON_REQUIRED
         - PAYMENT_PROVIDER_ERROR
+        - RIDE_NOT_PAID
+        - RECEIPT_RECIPIENT_UNKNOWN
+        - REFUND_NOT_ALLOWED
+        - REFUND_AMOUNT_EXCEEDED
+        - REFUND_PROVIDER_NOT_SUPPORTED
+        - REFUND_DETAILS_REQUIRED
         - RATING_ALREADY_SUBMITTED
         - RATE_LIMITED
     Point:
@@ -3490,8 +4879,10 @@ components:
     VehicleStatus:
       type: string
       description: |
-        `ACTIVE` : utilisable en service ; `MAINTENANCE` : immobilisé temporairement ;
-        `RETIRED` : sorti de la flotte. Valeurs proposées, à valider (question ouverte).
+        `ACTIVE` : utilisable en service et proposé au dispatch ; `MAINTENANCE` : en entretien,
+        aucun service ne s'ouvre dessus et il n'est plus proposé au dispatch ; `RETIRED` : sorti de
+        la flotte. Valeurs retenues de fait par L1-FLT-02 (ADR 0013), sauf avis contraire du product
+        owner.
       enum: [ACTIVE, MAINTENANCE, RETIRED]
     Vehicle:
       type: object
@@ -3673,6 +5064,271 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/Tablet'
+    OdometerReadingSource:
+      type: string
+      description: '`SHIFT_START` et `SHIFT_END` : relevés de prise et de fin de service ; `MAINTENANCE` : relevé d''un entretien réalisé ; `MANUAL` : saisie du gestionnaire.'
+      enum: [SHIFT_START, SHIFT_END, MAINTENANCE, MANUAL]
+    OdometerReading:
+      type: object
+      required: [id, vehicleId, odometerKm, source, recordedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        vehicleId:
+          type: string
+          format: uuid
+        odometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+        source:
+          $ref: '#/components/schemas/OdometerReadingSource'
+        shiftId:
+          type: [string, 'null']
+          format: uuid
+          description: Service d'origine, pour `SHIFT_START` et `SHIFT_END`.
+        maintenanceRecordId:
+          type: [string, 'null']
+          format: uuid
+          description: Entretien d'origine, pour `MAINTENANCE`.
+        note:
+          type: [string, 'null']
+        recordedBy:
+          oneOf:
+            - $ref: '#/components/schemas/Actor'
+            - type: 'null'
+        recordedAt:
+          type: string
+          format: date-time
+    OdometerReadingCreate:
+      type: object
+      required: [odometerKm]
+      properties:
+        odometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+        note:
+          type: string
+          maxLength: 500
+        recordedAt:
+          type: string
+          format: date-time
+          description: Heure du relevé ; par défaut, l'heure de réception.
+    OdometerReadingPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/OdometerReading'
+    MaintenanceDueStatus:
+      type: string
+      description: |
+        `UPCOMING` : échéance pas encore dans le préavis ; `DUE_SOON` : dans le préavis (alerte
+        `MAINTENANCE_DUE` ouverte) ; `OVERDUE` : échéance dépassée ; `COMPLETED` : plan non
+        périodique réalisé ; `INACTIVE` : plan désactivé.
+      enum: [UPCOMING, DUE_SOON, OVERDUE, COMPLETED, INACTIVE]
+    MaintenancePlan:
+      type: object
+      required: [id, vehicleId, label, dueStatus, active, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        vehicleId:
+          type: string
+          format: uuid
+        label:
+          type: string
+          description: Nature de l'entretien (par exemple vidange, freins).
+        dueOdometerKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Prochaine échéance par kilométrage.
+        dueDate:
+          type: [string, 'null']
+          format: date
+          description: Prochaine échéance par date (jour du fuseau `Africa/Dakar`).
+        intervalKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          description: Périodicité en kilomètres ; absente pour un entretien ponctuel.
+        intervalDays:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          description: Périodicité en jours ; absente pour un entretien ponctuel.
+        noticeKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Préavis en kilomètres avant `dueOdometerKm`, pour l'alerte `MAINTENANCE_DUE`.
+        noticeDays:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+          description: Préavis en jours avant `dueDate`, pour l'alerte `MAINTENANCE_DUE`.
+        remainingKm:
+          type: [integer, 'null']
+          format: int64
+          description: Kilomètres restants avant l'échéance (négatif si dépassée), d'après le dernier relevé.
+        dueStatus:
+          $ref: '#/components/schemas/MaintenanceDueStatus'
+        active:
+          type: boolean
+        lastMaintenanceRecordId:
+          type: [string, 'null']
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+    MaintenancePlanCreate:
+      type: object
+      required: [vehicleId, label]
+      anyOf:
+        - required: [dueOdometerKm]
+        - required: [dueDate]
+      description: Au moins une échéance, par kilométrage (`dueOdometerKm`) ou par date (`dueDate`).
+      properties:
+        vehicleId:
+          type: string
+          format: uuid
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+        dueOdometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+        dueDate:
+          type: string
+          format: date
+        intervalKm:
+          type: integer
+          format: int64
+          minimum: 1
+        intervalDays:
+          type: integer
+          format: int32
+          minimum: 1
+        noticeKm:
+          type: integer
+          format: int64
+          minimum: 0
+        noticeDays:
+          type: integer
+          format: int32
+          minimum: 0
+    MaintenancePlanUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 100
+        dueOdometerKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        dueDate:
+          type: [string, 'null']
+          format: date
+        intervalKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+        intervalDays:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+        noticeKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+        noticeDays:
+          type: [integer, 'null']
+          format: int32
+          minimum: 0
+        active:
+          type: boolean
+    MaintenancePlanPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintenancePlan'
+    MaintenanceRecord:
+      type: object
+      required: [id, vehicleId, performedAt, odometerKm, description, recordedBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        vehicleId:
+          type: string
+          format: uuid
+        maintenancePlanId:
+          type: [string, 'null']
+          format: uuid
+          description: Plan d'entretien concerné ; absent pour un entretien non planifié (réparation).
+        performedAt:
+          type: string
+          format: date-time
+        odometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+        description:
+          type: string
+        recordedBy:
+          $ref: '#/components/schemas/Actor'
+        createdAt:
+          type: string
+          format: date-time
+    MaintenanceRecordCreate:
+      type: object
+      required: [vehicleId, performedAt, odometerKm, description]
+      properties:
+        vehicleId:
+          type: string
+          format: uuid
+        maintenancePlanId:
+          type: string
+          format: uuid
+        performedAt:
+          type: string
+          format: date-time
+        odometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    MaintenanceRecordPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/MaintenanceRecord'
 
     # ------------------------------------------------------------ driver
     DriverAvailability:
@@ -3750,6 +5406,13 @@ components:
           type: [integer, 'null']
           format: int64
           minimum: 0
+        plannedShiftId:
+          type: [string, 'null']
+          format: uuid
+          description: Créneau planifié auquel le service est rattaché (L1-DRV-04).
+        offSchedule:
+          type: boolean
+          description: Vrai si le service a été ouvert hors planning (alerte `OFF_SCHEDULE_SHIFT`).
     ShiftOpen:
       type: object
       required: [vehicleId, startOdometerKm]
@@ -3813,7 +5476,9 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Espèces encaissées pendant le service (montant à remettre).
+          description: |
+            Espèces à remettre : somme des montants dus (`amountDueXof`) des courses du service payées
+            en espèces, comme `CashHandover.expectedAmountXof` (ADR 0012).
         mobileMoneyCollectedXof:
           type: integer
           format: int64
@@ -3823,7 +5488,11 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: Courses `TERMINEE` sans paiement réussi.
+          description: Courses `TERMINEE` sans paiement réussi (elles figurent dans `listUnpaidRides`).
+        cashHandoverId:
+          type: [string, 'null']
+          format: uuid
+          description: Remise de caisse créée par le système à la fermeture du service (ADR 0012) ; `null` tant que le service est ouvert.
     ShiftPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -3839,7 +5508,8 @@ components:
       enum: [PENDING_VALIDATION, VALIDATED]
     CashHandover:
       type: object
-      required: [id, shiftId, driverId, status, expectedAmountXof, createdAt]
+      description: Remise de caisse d'un service, créée par le système à la fermeture du service (ADR 0012). Une par service fermé.
+      required: [id, shiftId, driverId, status, cashRideCount, expectedAmountXof, declaredAmountXof, createdAt]
       properties:
         id:
           type: string
@@ -3852,11 +5522,24 @@ components:
           format: uuid
         status:
           $ref: '#/components/schemas/CashHandoverStatus'
+        cashRideCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Nombre de courses du service payées en espèces.
         expectedAmountXof:
           type: integer
           format: int64
           minimum: 0
-          description: Somme des encaissements espèces du service, calculée par le serveur.
+          description: |
+            Montant attendu, calculé par le serveur : somme, pour chaque course du service payée en
+            espèces, du prix annoncé moins la réduction promotionnelle (`amountDueXof`). Recalculé
+            tant que la remise est `PENDING_VALIDATION` (encaissement rejoué après une coupure).
+        declaredAmountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Somme des montants déclarés par le chauffeur à chaque encaissement (`recordCashPayment`), pour information ; l'écart avec le montant attendu vient des motifs d'écart saisis.
         receivedAmountXof:
           type: [integer, 'null']
           format: int64
@@ -3878,13 +5561,6 @@ components:
         createdAt:
           type: string
           format: date-time
-    CashHandoverCreate:
-      type: object
-      required: [shiftId]
-      properties:
-        shiftId:
-          type: string
-          format: uuid
     CashHandoverValidation:
       type: object
       required: [receivedAmountXof]
@@ -3907,6 +5583,200 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/CashHandover'
+    DriverDocumentType:
+      type: string
+      description: '`ID_CARD` : pièce d''identité ; `DRIVING_LICENSE` : permis de conduire (date d''expiration obligatoire) ; `PHOTO` : photo du chauffeur.'
+      enum: [ID_CARD, DRIVING_LICENSE, PHOTO]
+    DriverDocumentStatus:
+      type: string
+      description: '`CURRENT` : pièce en vigueur de son type ; `REPLACED` : remplacée par une pièce plus récente du même type.'
+      enum: [CURRENT, REPLACED]
+    DriverDocument:
+      type: object
+      description: Métadonnées d'une pièce du dossier chauffeur (L1-DRV-03). Données personnelles, accès restreint.
+      required: [id, driverId, type, status, contentType, sizeBytes, uploadedBy, uploadedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        type:
+          $ref: '#/components/schemas/DriverDocumentType'
+        status:
+          $ref: '#/components/schemas/DriverDocumentStatus'
+        documentNumber:
+          type: [string, 'null']
+          description: Numéro de la pièce (permis, pièce d'identité).
+        issuedOn:
+          type: [string, 'null']
+          format: date
+        expiresOn:
+          type: [string, 'null']
+          format: date
+          description: Date d'expiration ; obligatoire pour le permis.
+        contentType:
+          type: string
+          enum: [image/jpeg, image/png, application/pdf]
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+        uploadedBy:
+          $ref: '#/components/schemas/Actor'
+        uploadedAt:
+          type: string
+          format: date-time
+    DriverDocumentUpload:
+      type: object
+      description: Corps `multipart/form-data` du téléversement.
+      required: [type, file]
+      properties:
+        type:
+          $ref: '#/components/schemas/DriverDocumentType'
+        documentNumber:
+          type: string
+          maxLength: 50
+        issuedOn:
+          type: string
+          format: date
+        expiresOn:
+          type: string
+          format: date
+          description: Obligatoire pour `DRIVING_LICENSE`.
+        file:
+          type: string
+          contentMediaType: application/octet-stream
+          description: Fichier JPEG, PNG ou PDF ; taille maximale fixée par la configuration serveur.
+    DriverDocumentUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        documentNumber:
+          type: [string, 'null']
+          maxLength: 50
+        issuedOn:
+          type: [string, 'null']
+          format: date
+        expiresOn:
+          type: [string, 'null']
+          format: date
+    DriverDocumentPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/DriverDocument'
+    PlannedShiftStatus:
+      type: string
+      description: '`PLANNED` : à venir ou en cours sans service ouvert ; `STARTED` : un service y est rattaché ; `CANCELLED` : annulé ; `MISSED` : créneau passé sans service rattaché.'
+      enum: [PLANNED, STARTED, CANCELLED, MISSED]
+    PlannedShift:
+      type: object
+      description: Créneau du planning des services (L1-DRV-04).
+      required: [id, driverId, vehicle, startsAt, endsAt, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        driverId:
+          type: string
+          format: uuid
+        driverName:
+          type: [string, 'null']
+          description: Prénom et nom, pour l'affichage du planning.
+        vehicle:
+          $ref: '#/components/schemas/VehicleSummary'
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        status:
+          $ref: '#/components/schemas/PlannedShiftStatus'
+        shiftId:
+          type: [string, 'null']
+          format: uuid
+          description: Service ouvert sur ce créneau.
+        note:
+          type: [string, 'null']
+        createdBy:
+          oneOf:
+            - $ref: '#/components/schemas/Actor'
+            - type: 'null'
+        createdAt:
+          type: string
+          format: date-time
+    PlannedShiftCreate:
+      type: object
+      required: [driverId, vehicleId, startsAt, endsAt]
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        vehicleId:
+          type: string
+          format: uuid
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+          description: Postérieure à `startsAt`.
+        note:
+          type: string
+          maxLength: 500
+    PlannedShiftUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        driverId:
+          type: string
+          format: uuid
+        vehicleId:
+          type: string
+          format: uuid
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        note:
+          type: [string, 'null']
+          maxLength: 500
+    PlannedShiftPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PlannedShift'
+    DriverSettings:
+      type: object
+      description: Paramètres du module chauffeurs ; aucune valeur par défaut n'est fixée par le contrat.
+      required: [licenseExpiryNoticeDays, plannedShiftToleranceMinutes]
+      properties:
+        licenseExpiryNoticeDays:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Nombre de jours avant l'expiration du permis à partir duquel l'alerte `DRIVER_LICENSE_EXPIRING` est créée.
+        plannedShiftToleranceMinutes:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Écart admis entre l'ouverture du service et le créneau planifié avant de considérer la prise de service comme hors planning.
 
     # ------------------------------------------------------------ tracking
     PositionSource:
@@ -3942,12 +5812,16 @@ components:
           description: Précision horizontale estimée.
     PositionBatch:
       type: object
-      required: [shiftId, points]
+      required: [points]
       properties:
         shiftId:
-          type: string
+          type: [string, 'null']
           format: uuid
-          description: Service pendant lequel les points ont été mesurés (il peut être fermé depuis, pour les points renvoyés après une coupure).
+          description: |
+            Service pendant lequel les points ont été mesurés (il peut être fermé depuis, pour les
+            points renvoyés après une coupure). Obligatoire avec un jeton `DRIVER`. Facultatif avec
+            un jeton `TABLET` : sans lui, le serveur rattache chaque point à un service du véhicule
+            ou le classe hors service selon son heure de mesure (ADR 0011).
         points:
           type: array
           minItems: 1
@@ -3956,12 +5830,18 @@ components:
             $ref: '#/components/schemas/PositionPoint'
     PositionBatchResult:
       type: object
-      required: [acceptedCount, duplicateCount, rejected, reportingIntervals]
+      required: [acceptedCount, offDutyCount, duplicateCount, rejected, reportingIntervals, operatingHours]
       properties:
         acceptedCount:
           type: integer
           format: int32
           minimum: 0
+          description: Points enregistrés, en service et hors service.
+        offDutyCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Parmi les points enregistrés, ceux classés hors service.
         duplicateCount:
           type: integer
           format: int32
@@ -3979,12 +5859,15 @@ components:
                 description: Position du point dans le lot envoyé.
               reason:
                 type: string
-                enum: [OUTSIDE_SHIFT_PERIOD, INVALID_POINT, TIMESTAMP_IN_FUTURE, SOURCE_NOT_ALLOWED]
+                description: '`OUTSIDE_SHIFT_PERIOD` : point hors de la période du service indiqué ; `OUTSIDE_OPERATING_HOURS` : point hors service mesuré en dehors des heures d''ouverture (non conservé).'
+                enum: [OUTSIDE_SHIFT_PERIOD, OUTSIDE_OPERATING_HOURS, INVALID_POINT, TIMESTAMP_IN_FUTURE, SOURCE_NOT_ALLOWED]
         reportingIntervals:
           $ref: '#/components/schemas/ReportingIntervals'
+        operatingHours:
+          $ref: '#/components/schemas/OperatingHours'
     ReportingIntervals:
       type: object
-      required: [idleSeconds, onRideSeconds]
+      required: [idleSeconds, onRideSeconds, offDutySeconds]
       properties:
         idleSeconds:
           type: integer
@@ -3996,13 +5879,80 @@ components:
           format: int32
           minimum: 1
           description: Cadence d'envoi en course (plus fréquente).
+        offDutySeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Cadence espacée d'envoi hors service, pendant les heures d'ouverture uniquement (ADR 0011).
+    DayOfWeek:
+      type: string
+      enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
+    LocalTime:
+      type: string
+      description: Heure locale `HH:MM` (24 h).
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    OperatingHoursSlot:
+      type: object
+      required: [daysOfWeek, opensAt, closesAt]
+      properties:
+        daysOfWeek:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/DayOfWeek'
+        opensAt:
+          $ref: '#/components/schemas/LocalTime'
+        closesAt:
+          $ref: '#/components/schemas/LocalTime'
+          description: Heure de fermeture ; antérieure à `opensAt` pour une plage qui passe minuit (rattachée au jour d'ouverture).
+    OperatingHours:
+      type: object
+      description: |
+        Heures d'ouverture de FIDJU (ADR 0011), en heure locale du fuseau `Africa/Dakar`. Hors
+        service, la tablette n'envoie de position que pendant ces plages. Paramètre
+        d'administration ; aucune valeur n'est fixée par le contrat.
+      required: [timeZone, slots]
+      properties:
+        timeZone:
+          type: string
+          const: Africa/Dakar
+        slots:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OperatingHoursSlot'
+    TabletReportingConfig:
+      type: object
+      description: Configuration d'envoi des positions lue par la tablette.
+      required: [reportingIntervals, operatingHours, maxBatchSize]
+      properties:
+        vehicleId:
+          type: [string, 'null']
+          format: uuid
+          description: Véhicule associé à la tablette (rôle `TABLET`) ou au service ouvert du chauffeur.
+        reportingIntervals:
+          $ref: '#/components/schemas/ReportingIntervals'
+        operatingHours:
+          $ref: '#/components/schemas/OperatingHours'
+        maxBatchSize:
+          type: integer
+          format: int32
+          minimum: 1
     TrackingSettings:
       type: object
       description: Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
-      required: [reportingIntervals, silentTabletThresholdSeconds, maxBatchSize]
+      required: [reportingIntervals, operatingHours, offDutyMovementThresholdMeters, silentTabletThresholdSeconds, maxBatchSize]
       properties:
         reportingIntervals:
           $ref: '#/components/schemas/ReportingIntervals'
+        operatingHours:
+          $ref: '#/components/schemas/OperatingHours'
+        offDutyMovementThresholdMeters:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Seuil de déplacement hors service, par rapport au point de référence, au-delà duquel l'alerte `OFF_DUTY_MOVEMENT` est créée (règle dans la description du tag `tracking`).
         silentTabletThresholdSeconds:
           type: integer
           format: int32
@@ -4055,14 +6005,19 @@ components:
     AlertType:
       type: string
       description: |
-        `TABLET_SILENT` : tablette sans position pendant un service ; `OUT_OF_ZONE` : sortie de la zone
-        de service pendant un service ; `OFF_DUTY_MOVEMENT` : circulation hors service (non détectable
-        au pilote, la tablette n'émettant pas hors service ; réservé) ; `SAFETY` : alerte de sécurité
-        déclenchée par un passager ou un chauffeur.
-      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY]
+        | Type | Signification | Module |
+        | --- | --- | --- |
+        | `TABLET_SILENT` | Tablette sans position pendant un service | `tracking` |
+        | `OUT_OF_ZONE` | Sortie de la zone de service pendant un service | `tracking` |
+        | `OFF_DUTY_MOVEMENT` | Circulation hors service pendant les heures d'ouverture, détectée sur les positions hors service (règle dans la description du tag `tracking`, ADR 0011) | `tracking` |
+        | `SAFETY` | Alerte de sécurité déclenchée par un passager ou un chauffeur | `safety` |
+        | `MAINTENANCE_DUE` | Entretien dû : échéance d'un plan d'entretien atteinte ou dans son préavis | `fleet` |
+        | `DRIVER_LICENSE_EXPIRING` | Permis du chauffeur expiré ou expirant dans le préavis `licenseExpiryNoticeDays` ; visible de `FLEET_MANAGER` et `ADMIN` seulement | `driver` |
+        | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning | `driver` |
+      enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT]
     AlertStatus:
       type: string
-      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement (retour des positions).'
+      description: '`OPEN` : à traiter ; `ACKNOWLEDGED` : prise en charge ; `RESOLVED` : close automatiquement (voir `acknowledgeAlert` pour les cas de fermeture).'
       enum: [OPEN, ACKNOWLEDGED, RESOLVED]
     Alert:
       type: object
@@ -4093,7 +6048,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
-          description: Position au déclenchement, ou dernière position connue pour une tablette silencieuse.
+          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service.
         positionRecordedAt:
           type: [string, 'null']
           format: date-time
@@ -4126,6 +6081,23 @@ components:
           type: [string, 'null']
           format: date-time
           description: Heure d'envoi du SMS d'escalade, pour une alerte `SAFETY` non accusée à temps.
+        maintenancePlanId:
+          type: [string, 'null']
+          format: uuid
+          description: Plan d'entretien concerné, pour une alerte `MAINTENANCE_DUE`.
+        driverDocumentId:
+          type: [string, 'null']
+          format: uuid
+          description: Permis concerné, pour une alerte `DRIVER_LICENSE_EXPIRING`.
+        dueOdometerKm:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Échéance par kilométrage, pour une alerte `MAINTENANCE_DUE`.
+        dueDate:
+          type: [string, 'null']
+          format: date
+          description: Échéance d'entretien (`MAINTENANCE_DUE`) ou date d'expiration du permis (`DRIVER_LICENSE_EXPIRING`).
     AlertAcknowledgement:
       type: object
       properties:
@@ -4253,16 +6225,24 @@ components:
           description: Nouveau prix d'une course en francs CFA entiers.
     PriceEstimateRequest:
       type: object
-      description: Départ et arrivée, utilisés uniquement pour vérifier la zone de service.
+      description: Départ et arrivée, utilisés uniquement pour vérifier la zone de service ; code promotionnel facultatif.
       required: [pickup, dropoff]
       properties:
         pickup:
           $ref: '#/components/schemas/Point'
         dropoff:
           $ref: '#/components/schemas/Point'
+        promoCode:
+          type: string
+          minLength: 1
+          maxLength: 30
+          description: Code promotionnel saisi par le passager ou l'opérateur (insensible à la casse).
+        customerPhone:
+          $ref: '#/components/schemas/PhoneNumber'
+          description: Numéro du client qui appelle ; obligatoire pour l'opérateur quand `promoCode` est fourni.
     PriceEstimate:
       type: object
-      required: [id, priceXof, currency, fareId, pickup, dropoff, expiresAt]
+      required: [id, priceXof, currency, fareId, discountXof, amountDueXof, pickup, dropoff, expiresAt]
       properties:
         id:
           type: string
@@ -4280,6 +6260,19 @@ components:
           type: string
           format: uuid
           description: Version du tarif appliquée (`Fare.id`).
+        promoCode:
+          type: [string, 'null']
+          description: Code promotionnel appliqué, normalisé en majuscules.
+        discountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Réduction du code promotionnel, au plus égale à `priceXof` ; 0 sans code.
+        amountDueXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant dû, `priceXof - discountXof`, affiché avant la commande.
         pickup:
           $ref: '#/components/schemas/Point'
         dropoff:
@@ -4303,6 +6296,209 @@ components:
           type: string
           format: date-time
           description: Fin de validité de l'estimation (durée paramétrée côté serveur) ; une modification du tarif la rend caduque plus tôt.
+    PromoDiscountType:
+      type: string
+      description: '`FIXED_AMOUNT` : réduction en francs CFA entiers ; `PERCENTAGE` : pourcentage du prix annoncé, arrondi au franc inférieur.'
+      enum: [FIXED_AMOUNT, PERCENTAGE]
+    PromoCode:
+      type: object
+      description: Code promotionnel (L1-PRC-02). Toutes les valeurs sont choisies par l'administrateur.
+      required: [id, code, discountType, validFrom, active, usageCount, createdBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+          description: Code saisi par le passager, normalisé en majuscules.
+        description:
+          type: [string, 'null']
+          description: Libellé interne (campagne, partenaire).
+        discountType:
+          $ref: '#/components/schemas/PromoDiscountType'
+        discountAmountXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 1
+          description: Réduction en francs CFA entiers, pour `FIXED_AMOUNT`.
+        discountPercent:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          maximum: 100
+          description: Pourcentage de réduction, pour `PERCENTAGE`.
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type: [string, 'null']
+          format: date-time
+          description: Fin de validité, exclue ; `null` sans date de fin.
+        maxTotalUses:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          description: Nombre d'usages total ; `null` sans limite.
+        maxUsesPerPassenger:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+          description: Nombre d'usages par passager (compte ou numéro de téléphone) ; `null` sans limite.
+        usageCount:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Usages en cours (`APPLIED`), hors usages libérés par une annulation.
+        active:
+          type: boolean
+        createdBy:
+          $ref: '#/components/schemas/Actor'
+        createdAt:
+          type: string
+          format: date-time
+    PromoCodeCreate:
+      type: object
+      required: [code, discountType, validFrom]
+      oneOf:
+        - required: [discountAmountXof]
+          properties:
+            discountType:
+              const: FIXED_AMOUNT
+        - required: [discountPercent]
+          properties:
+            discountType:
+              const: PERCENTAGE
+      description: '`discountAmountXof` pour `FIXED_AMOUNT`, `discountPercent` pour `PERCENTAGE`.'
+      properties:
+        code:
+          type: string
+          pattern: '^[A-Za-z0-9-]{1,30}$'
+          description: Lettres, chiffres et tirets ; enregistré en majuscules.
+        description:
+          type: string
+          maxLength: 200
+        discountType:
+          $ref: '#/components/schemas/PromoDiscountType'
+        discountAmountXof:
+          type: integer
+          format: int64
+          minimum: 1
+        discountPercent:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type: string
+          format: date-time
+          description: Postérieure à `validFrom`.
+        maxTotalUses:
+          type: integer
+          format: int32
+          minimum: 1
+        maxUsesPerPassenger:
+          type: integer
+          format: int32
+          minimum: 1
+        active:
+          type: boolean
+          description: Actif dès la création si absent.
+    PromoCodeUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        description:
+          type: [string, 'null']
+          maxLength: 200
+        discountAmountXof:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Modifiable tant que le code n'a jamais été utilisé.
+        discountPercent:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 100
+          description: Modifiable tant que le code n'a jamais été utilisé.
+        validFrom:
+          type: string
+          format: date-time
+        validUntil:
+          type: [string, 'null']
+          format: date-time
+        maxTotalUses:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+        maxUsesPerPassenger:
+          type: [integer, 'null']
+          format: int32
+          minimum: 1
+        active:
+          type: boolean
+    PromoCodePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PromoCode'
+    PromoCodeRedemptionStatus:
+      type: string
+      description: '`APPLIED` : réduction appliquée à la course ; `RELEASED` : usage libéré par l''annulation de la course.'
+      enum: [APPLIED, RELEASED]
+    PromoCodeRedemption:
+      type: object
+      description: Usage journalisé d'un code promotionnel.
+      required: [id, promoCodeId, rideId, discountXof, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        promoCodeId:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        passenger:
+          oneOf:
+            - $ref: '#/components/schemas/PassengerSummary'
+            - type: 'null'
+        appliedBy:
+          oneOf:
+            - $ref: '#/components/schemas/Actor'
+            - type: 'null'
+          description: Passager (app) ou opérateur qui a saisi le code.
+        discountXof:
+          type: integer
+          format: int64
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/PromoCodeRedemptionStatus'
+        createdAt:
+          type: string
+          format: date-time
+        releasedAt:
+          type: [string, 'null']
+          format: date-time
+    PromoCodeRedemptionPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/PromoCodeRedemption'
 
     # ------------------------------------------------------------ ride
     RideStatus:
@@ -4412,7 +6608,7 @@ components:
           format: date-time
     Ride:
       type: object
-      required: [id, origin, status, version, revision, pickup, announcedPriceXof, paymentMethod, createdAt]
+      required: [id, origin, status, version, revision, pickup, announcedPriceXof, discountXof, amountDueXof, paymentMethod, createdAt]
       properties:
         id:
           type: string
@@ -4477,7 +6673,20 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Prix annoncé, fixé à la création de la course avec le tarif en vigueur (ADR 0007), y compris pour une course hélée ; conservé tel quel si le tarif change ensuite.
+          description: Prix annoncé, fixé à la création de la course avec le tarif en vigueur (ADR 0007), y compris pour une course hélée ; conservé tel quel si le tarif change ensuite. Une réduction promotionnelle ne le modifie pas.
+        promoCode:
+          type: [string, 'null']
+          description: Code promotionnel appliqué à la commande (L1-PRC-02).
+        discountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Réduction du code promotionnel, fixée à la création de la course ; 0 sans code.
+        amountDueXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant dû, `announcedPriceXof - discountXof` ; montant du paiement mobile et montant attendu en espèces.
         finalPriceXof:
           type: [integer, 'null']
           format: int64
@@ -4485,11 +6694,19 @@ components:
           description: Prix effectivement payé, fixé au paiement réussi.
         paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
+          description: Mode de paiement prévu. C'est une intention, rien n'est débité à la commande ; le paiement a lieu après la course (ADR 0009).
         paymentStatus:
           oneOf:
             - $ref: '#/components/schemas/PaymentStatus'
             - type: 'null'
           description: Statut du dernier paiement de la course.
+        mobilePaymentDeadlineAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Échéance du délai d'attente du paiement mobile : heure de fin de course plus
+            `mobilePaymentTimeoutSeconds` (`getPaymentSettings`). Renseignée au passage à `TERMINEE`
+            pour un mode mobile ; `null` sinon. Au-delà, la tablette invite à encaisser en espèces.
         pickupEtaSeconds:
           type: [integer, 'null']
           format: int32
@@ -4537,13 +6754,14 @@ components:
         priceEstimateId:
           type: string
           format: uuid
-          description: Estimation valide ; le prix annoncé en est repris.
+          description: Estimation valide ; le prix annoncé, le code promotionnel, la réduction et le montant dû en sont repris.
         pickup:
           $ref: '#/components/schemas/Place'
         dropoff:
           $ref: '#/components/schemas/Place'
         paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
+          description: Intention de paiement ; rien n'est débité à la commande (ADR 0009).
     OperatorRideCreate:
       type: object
       required: [priceEstimateId, customerPhone, pickup, dropoff]
@@ -4551,6 +6769,7 @@ components:
         priceEstimateId:
           type: string
           format: uuid
+          description: Estimation valide, avec son éventuel code promotionnel.
         customerPhone:
           $ref: '#/components/schemas/PhoneNumber'
         customerName:
@@ -4760,6 +6979,11 @@ components:
           type: [integer, 'null']
           format: int64
           minimum: 0
+        amountDueXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Montant dû après réduction promotionnelle.
         paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
         pickupEtaSeconds:
@@ -4842,12 +7066,22 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Montant payé ou demandé.
+          description: Montant payé ou demandé (pour un paiement mobile, le montant dû de la course).
         announcedPriceXof:
           type: [integer, 'null']
           format: int64
           minimum: 0
           description: Prix annoncé de la course, pour comparaison.
+        amountDueXof:
+          type: [integer, 'null']
+          format: int64
+          minimum: 0
+          description: Montant dû de la course (prix annoncé moins la réduction), pour comparaison.
+        refundedAmountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Total des remboursements réussis de ce paiement (L1-PAY-03) ; 0 sans remboursement.
         discrepancyReason:
           type: [string, 'null']
           description: Motif d'écart (espèces).
@@ -4901,7 +7135,7 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: Obligatoire si `amountXof` diffère du prix annoncé.
+          description: Obligatoire si `amountXof` diffère du montant dû (`Ride.amountDueXof`).
         occurredAt:
           type: string
           format: date-time
@@ -4928,6 +7162,198 @@ components:
         duplicate:
           type: boolean
           description: Vrai si l'événement avait déjà été traité.
+    PaymentSettings:
+      type: object
+      description: Paramètres de paiement (ADR 0009) ; aucune valeur par défaut n'est fixée par le contrat.
+      required: [mobilePaymentTimeoutSeconds]
+      properties:
+        mobilePaymentTimeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |
+            Délai d'attente du paiement mobile, compté à partir du passage de la course à `TERMINEE`.
+            Au-delà, sans paiement réussi, le message `PAYMENT_TIMEOUT` invite le chauffeur à
+            encaisser en espèces et la course est signalée en retard dans `listUnpaidRides`.
+    UnpaidRide:
+      type: object
+      description: Course terminée sans paiement réussi.
+      required: [ride, overdue]
+      properties:
+        ride:
+          $ref: '#/components/schemas/Ride'
+        lastPayment:
+          oneOf:
+            - $ref: '#/components/schemas/Payment'
+            - type: 'null'
+          description: Dernière tentative de paiement, s'il y en a une.
+        overdue:
+          type: boolean
+          description: Vrai si le délai d'attente du paiement est dépassé (`ride.mobilePaymentDeadlineAt` passée), ou pour une course en espèces non encaissée à la fermeture du service.
+    UnpaidRidePage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/UnpaidRide'
+    RefundMode:
+      type: string
+      description: '`PROVIDER` : par l''API marchande du fournisseur (Wave, si elle le permet) ; `MANUAL` : opération faite hors de la plateforme et tracée.'
+      enum: [PROVIDER, MANUAL]
+    RefundStatus:
+      type: string
+      description: '`PENDING` : en attente du fournisseur ; `SUCCEEDED` : remboursé ; `FAILED` : refusé par le fournisseur.'
+      enum: [PENDING, SUCCEEDED, FAILED]
+    Refund:
+      type: object
+      description: Remboursement d'un paiement (L1-PAY-03), journalisé.
+      required: [id, paymentId, rideId, method, mode, status, amountXof, reason, requestedBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        paymentId:
+          type: string
+          format: uuid
+        rideId:
+          type: string
+          format: uuid
+        method:
+          $ref: '#/components/schemas/PaymentMethod'
+        mode:
+          $ref: '#/components/schemas/RefundMode'
+        status:
+          $ref: '#/components/schemas/RefundStatus'
+        amountXof:
+          type: integer
+          format: int64
+          minimum: 1
+        reason:
+          type: string
+          description: Motif du remboursement.
+        manualDetails:
+          type: [string, 'null']
+          description: Description de l'opération manuelle (comment, par qui, référence éventuelle).
+        providerReference:
+          type: [string, 'null']
+          description: Référence du remboursement chez le fournisseur.
+        failureReason:
+          type: [string, 'null']
+        requestedBy:
+          $ref: '#/components/schemas/Actor'
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+    RefundCreate:
+      type: object
+      required: [amountXof, reason, mode]
+      properties:
+        amountXof:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Montant à rembourser, au plus le reste remboursable du paiement.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Motif obligatoire.
+        mode:
+          $ref: '#/components/schemas/RefundMode'
+        manualDetails:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          description: Obligatoire pour `MANUAL`.
+    RefundPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Refund'
+    Receipt:
+      type: object
+      description: Reçu d'une course payée (L1-PAY-04). Les mentions légales de l'émetteur restent à fournir (question ouverte).
+      required: [receiptNumber, rideId, issuedAt, paidAt, announcedPriceXof, discountXof, amountPaidXof, currency, paymentMethod]
+      properties:
+        receiptNumber:
+          type: string
+          description: Numéro unique attribué par le serveur (format à fixer).
+        rideId:
+          type: string
+          format: uuid
+        issuedAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+        paidAt:
+          type: string
+          format: date-time
+        pickupLabel:
+          type: [string, 'null']
+          description: Départ.
+        dropoffLabel:
+          type: [string, 'null']
+          description: Arrivée.
+        announcedPriceXof:
+          type: integer
+          format: int64
+          minimum: 0
+        promoCode:
+          type: [string, 'null']
+        discountXof:
+          type: integer
+          format: int64
+          minimum: 0
+        amountPaidXof:
+          type: integer
+          format: int64
+          minimum: 0
+        refundedAmountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant remboursé depuis le paiement ; 0 sans remboursement.
+        currency:
+          type: string
+          const: XOF
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        providerReference:
+          type: [string, 'null']
+          description: Référence de transaction du fournisseur, pour un paiement mobile.
+        vehicle:
+          oneOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+            - type: 'null'
+        driverFirstName:
+          type: [string, 'null']
+    ReceiptSmsDispatch:
+      type: object
+      required: [smsRequested, recipientPhoneMasked]
+      properties:
+        smsRequested:
+          type: boolean
+          const: true
+        recipientPhoneMasked:
+          type: string
+          description: Numéro destinataire masqué (par exemple `+221 77 *** ** 67`).
 
     # ------------------------------------------------------------ safety
     SafetyAlertCreate:

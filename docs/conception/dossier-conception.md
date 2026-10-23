@@ -1,6 +1,6 @@
 # FIDJU — Dossier de conception technique
 
-Africa Blue Interaction · version du 21 octobre 2026 · Moustapha, product owner
+Africa Blue Interaction · version du 23 octobre 2026 · Moustapha, product owner
 
 > Document de référence de l'équipe. Toute évolution de périmètre, d'architecture ou de modèle de données passe par une mise à jour de ce fichier ou par une décision dans `docs/decisions/`.
 
@@ -43,28 +43,28 @@ Six profils utilisent la plateforme ; le passager et le chauffeur passent par mo
 
 **Parcours clés à concevoir en priorité**
 
-1. Commande par le passager : position de départ détectée, destination choisie sur la carte ou par repère, prix affiché, confirmation, attribution, suivi du chauffeur, paiement, notation.
+1. Commande par le passager : position de départ détectée, destination choisie sur la carte ou par repère, code promotionnel éventuel, prix et montant dû affichés, choix du mode de paiement (simple intention), confirmation, attribution, suivi du chauffeur, paiement après la course, reçu, notation.
 2. Commande par l'opérateur : un client appelle, l'opérateur saisit départ et destination et la course suit le même cycle. Ce canal est indispensable pour les passagers sans smartphone.
 3. Course hélée : un passager arrête le tricycle dans la rue, le chauffeur démarre la course en un geste sur la tablette pour que le prix, le trajet et l'encaissement soient tracés. Avec 3 tricycles, ce sera probablement le premier canal du pilote.
-4. Prise de service du chauffeur : connexion sur la tablette, contrôle rapide du véhicule, passage en statut disponible ; le début de service est horodaté.
-5. Fin de service du chauffeur : récapitulatif des courses et des espèces encaissées, remise de caisse au gestionnaire, qui la valide dans le back-office.
+4. Prise de service du chauffeur : connexion sur la tablette avec son identifiant (matricule) et son mot de passe, consultation de son planning, contrôle rapide du véhicule et relevé du kilométrage, passage en statut disponible ; le début de service est horodaté et rattaché au créneau planifié. Une prise de service hors planning reste possible, mais elle est signalée au gestionnaire.
+5. Fin de service du chauffeur : relevé du kilométrage, récapitulatif des courses et des espèces à remettre ; le système crée la remise de caisse, puis la tablette déconnecte le chauffeur. Le gestionnaire saisit le montant remis et valide la remise dans le back-office.
 6. Incident : bouton d'alerte passager ou chauffeur, l'opérateur reçoit l'alerte avec la position.
-7. Usage hors service : tricycle qui roule hors des horaires de service ou sort de la zone, alerte au gestionnaire, qui appelle le chauffeur.
+7. Usage hors service : hors service mais pendant les heures d'ouverture, la tablette envoie une position espacée ; un tricycle qui se déplace au-delà du seuil paramétré, ou qui sort de la zone pendant un service, déclenche une alerte au gestionnaire, qui appelle le chauffeur. En dehors des heures d'ouverture, la tablette n'envoie aucune position.
 
 ## 3. Exigences fonctionnelles par module
 
-La plateforme se découpe en douze modules ; les neuf premiers forment le MVP du pilote (lot 1), les trois derniers arrivent au lot 2.
+La plateforme se découpe en douze modules ; les neuf premiers forment le MVP du pilote (lot 1), les trois derniers arrivent au lot 2. Les codes promotionnels, le reçu, le remboursement, le dossier chauffeur, le planning et l'entretien ont leur story au lot 1, en priorité P1 (ADR 0013).
 
 | Module | Fonctions principales | Lot |
 | --- | --- | --- |
-| Comptes et identité | Inscription par numéro de téléphone et code SMS, profils, rôles, dossier chauffeur (pièce d'identité, permis, photo) | 1 |
-| Commande et tarification | Prix affiché avant commande, course hélée démarrée par le chauffeur, tarif unique par course quels que soient le nombre de passagers et la distance (500 FCFA, modifiable par l'administrateur, voir ADR 0007), codes promotionnels | 1 |
+| Comptes et identité | Inscription et connexion des passagers par numéro de téléphone et code SMS, connexion des chauffeurs par identifiant et mot de passe (voir ADR 0010), profils, rôles | 1 |
+| Commande et tarification | Prix affiché avant commande, course hélée démarrée par le chauffeur, tarif unique par course quels que soient le nombre de passagers et la distance (500 FCFA, modifiable par l'administrateur, voir ADR 0007), codes promotionnels (réduction portée à part, le prix annoncé reste le tarif en vigueur, voir ADR 0013) | 1 |
 | Dispatch et attribution | Recherche des chauffeurs en service les plus proches, proposition, délai de réponse, bascule en dispatch manuel | 1 |
 | Suivi de course | Position du chauffeur en direct, temps d'arrivée estimé, partage du trajet par lien SMS | 1 |
-| Paiement | Espèces, Wave, Orange Money, reçu, remboursement | 1 |
-| Chauffeurs et caisse | Planning et pointage des services, courses réalisées, remise de caisse journalière, suivi des écarts | 1 |
-| Flotte et suivi | Fiche véhicule, tablette associée (IMEI, numéro de SIM), kilométrage, géofences, alertes (tablette silencieuse, sortie de zone, circulation hors service) | 1 |
-| Sécurité | Bouton d'alerte, partage de trajet, notation mutuelle, signalements | 1 |
+| Paiement | Espèces, Wave, Orange Money ; paiement mobile après la course avec repli en espèces et liste des courses non payées (voir ADR 0009) ; reçu ; remboursement | 1 |
+| Chauffeurs et caisse | Dossier chauffeur (pièce d'identité, permis avec date d'expiration, photo) et alerte avant expiration du permis, planning et pointage des services, courses réalisées, remise de caisse créée par le système à la fin du service (voir ADR 0012), suivi des écarts | 1 |
+| Flotte et suivi | Fiche véhicule, tablette associée (IMEI, numéro de SIM), kilométrage relevé à chaque prise et fin de service, entretiens planifiés par seuil ou par date et historique, véhicule en entretien exclu du dispatch, géofences, positions hors service espacées pendant les heures d'ouverture (voir ADR 0011), alertes (tablette silencieuse, sortie de zone, circulation hors service, entretien dû) | 1 |
+| Sécurité | Bouton d'alerte, partage de trajet, notation mutuelle, signalements (enregistrés au lot 1, traités par le support au lot 2) | 1 |
 | Notifications | Push, SMS de secours, gabarits de messages en français et en wolof | 1 |
 | Réservations | Courses planifiées, trajets récurrents | 2 |
 | Pilotage | Tableaux de bord : courses, temps d'attente, taux d'acceptation, taux d'utilisation de la flotte, encaissements | 2 |
@@ -120,20 +120,29 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | --- | --- | --- |
 | Utilisateur | Toute personne qui se connecte | id Keycloak, téléphone, nom, langue, rôles |
 | Passager | Profil client | utilisateur, note moyenne, moyens de paiement préférés |
-| Chauffeur | Salarié de FIDJU | utilisateur, matricule, permis, statut de service, note moyenne |
-| Véhicule | Tricycle de la flotte | immatriculation, modèle, capacité en places, kilométrage, statut |
+| Chauffeur | Salarié de FIDJU | utilisateur, matricule (identifiant de connexion), permis, statut de service, note moyenne |
+| Pièce du dossier chauffeur | Pièce enregistrée par le gestionnaire (données personnelles, accès restreint) | chauffeur, type (pièce d'identité, permis, photo), numéro, date de délivrance, date d'expiration (obligatoire pour le permis), fichier chiffré, statut (en vigueur, remplacée), auteur |
+| Véhicule | Tricycle de la flotte | immatriculation, modèle, capacité en places, kilométrage, statut (actif, en entretien, retiré) |
 | Tablette | Terminal fixé au tricycle | IMEI, modèle, numéro de SIM, véhicule associé, version de l'application |
-| Service | Période de travail d'un chauffeur sur un véhicule | chauffeur, véhicule, début, fin, kilométrage au début et à la fin |
+| Créneau planifié | Service prévu au planning | chauffeur, véhicule, début, fin, statut (prévu, commencé, annulé, manqué), service rattaché, auteur |
+| Service | Période de travail d'un chauffeur sur un véhicule | chauffeur, véhicule, début, fin, kilométrage au début et à la fin, créneau planifié, indicateur hors planning |
+| Relevé de kilométrage | Kilométrage d'un véhicule à un instant | véhicule, kilométrage, origine (prise de service, fin de service, entretien, saisie du gestionnaire), service ou entretien d'origine, horodatage |
+| Plan d'entretien | Entretien à prévoir | véhicule, nature, échéance par kilométrage ou par date, périodicité, préavis, état de l'échéance |
+| Entretien réalisé | Historique des entretiens | véhicule, plan d'entretien, date, kilométrage, description, auteur |
 | Zone | Périmètre géographique | polygone, type (service, interdite) |
 | Tarif | Prix unique d'une course, avec historique | montant en XOF, date d'effet, date de fin, auteur de la modification |
-| Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, prix final, statut, horodatages de chaque étape |
+| Code promotionnel | Réduction créée par l'administrateur | code, type de réduction (montant en XOF ou pourcentage), valeur, période de validité, nombre d'usages total et par passager, actif, auteur |
+| Usage de code promotionnel | Journal des réductions appliquées | code, course, passager, réduction en XOF, statut (appliqué, libéré par une annulation), horodatages |
+| Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, code promotionnel, réduction, montant dû, prix final, mode de paiement prévu (intention), échéance du paiement mobile, statut, horodatages de chaque étape |
 | Événement de course | Journal des changements de statut | course, statut, acteur, horodatage, position |
-| Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut |
-| Remise de caisse | Dépôt des espèces en fin de service | service, montant attendu, montant remis, écart, valideur |
-| Position | Point GPS horodaté (hypertable) | source (tablette, boîtier plus tard), véhicule, horodatage, point, vitesse, cap, précision |
-| Alerte | Événement à traiter | type (sortie de zone, alerte passager, tablette silencieuse, hors service), véhicule, course, statut |
+| Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut, montant remboursé |
+| Remboursement | Remboursement d'un paiement par le support ou l'administrateur | paiement, montant, mode (API du fournisseur ou manuel), motif, description de l'opération manuelle, référence du fournisseur, statut, auteur |
+| Reçu | Justificatif d'une course payée | course, numéro de reçu, date d'émission, envois par SMS |
+| Remise de caisse | Dépôt des espèces en fin de service, créée par le système à la fermeture du service | service, nombre de courses payées en espèces, montant attendu (somme des montants dus), montant déclaré par le chauffeur, montant remis, écart, commentaire, valideur |
+| Position | Point GPS horodaté (hypertable) | source (tablette, boîtier plus tard), véhicule, service (absent hors service), catégorie (en service ou hors service), horodatage, point, vitesse, cap, précision |
+| Alerte | Événement à traiter | type (sortie de zone, alerte de sécurité, tablette silencieuse, circulation hors service, entretien dû, permis bientôt expiré, prise de service hors planning), véhicule, chauffeur, course, service, statut |
 
-Les prix sont stockés en francs CFA entiers (XOF, sans décimale). Chaque course garde le prix annoncé au passager, distinct du prix final, pour tracer tout écart.
+Les prix sont stockés en francs CFA entiers (XOF, sans décimale). Chaque course garde le prix annoncé au passager (le tarif en vigueur à sa création), la réduction promotionnelle et le montant dû (prix annoncé moins réduction), distincts du prix final, pour tracer tout écart. La catégorie des positions permet une durée de conservation propre aux positions hors service.
 
 ## 6. Flux temps réel
 
@@ -149,7 +158,7 @@ stateDiagram-v2
   ACCEPTEE --> SUR_PLACE
   SUR_PLACE --> EN_COURSE
   EN_COURSE --> TERMINEE
-  TERMINEE --> PAYEE : espèces, Wave ou Orange Money
+  TERMINEE --> PAYEE : paiement après la course (Wave, Orange Money ou espèces)
   DEMANDEE --> ANNULEE
   RECHERCHE --> ANNULEE
   ACCEPTEE --> ANNULEE
@@ -158,7 +167,16 @@ stateDiagram-v2
   ANNULEE --> [*]
 ```
 
-Une course reste annulable (par le passager, le chauffeur ou l'opérateur) jusqu'à la prise en charge. Une course sans chauffeur ne se perd pas : elle bascule chez l'opérateur, qui l'attribue à la main. Une course hélée démarre directement au statut `EN_COURSE`.
+Une course reste annulable (par le passager, le chauffeur ou l'opérateur) jusqu'à la prise en charge. Une course sans chauffeur ne se perd pas : elle bascule chez l'opérateur, qui l'attribue à la main. Une course hélée démarre directement au statut `EN_COURSE`. Seuls les chauffeurs en service sur un véhicule actif sont proposés : un véhicule en entretien sort du dispatch.
+
+**Cycle du paiement après la course** (ADR 0009)
+
+1. À la commande, le passager choisit son mode de paiement : c'est une intention, rien n'est débité. Une annulation n'entraîne donc aucun remboursement.
+2. Au passage à `TERMINEE`, le paiement est attendu pour le montant dû. La tablette affiche « Paiement Wave en attente » avec le bouton « Encaisser en espèces » ; l'app passager propose de payer.
+3. Le passager valide le paiement Wave depuis l'app ; la notification serveur du fournisseur fait passer la course à `PAYEE`.
+4. Si le paiement échoue, est abandonné ou n'aboutit pas dans le délai paramétré, le chauffeur encaisse en espèces depuis la tablette. L'encaissement en espèces annule un paiement mobile resté en attente.
+5. Une course terminée et non payée reste `TERMINEE` et figure dans la liste « Courses non payées » du back-office.
+6. Après paiement, le passager retrouve son reçu dans « Mes courses » et peut le recevoir par SMS ; le support ou l'administrateur peut rembourser, avec un motif journalisé.
 
 **Attribution d'une course**
 
@@ -171,8 +189,10 @@ Rayon, délai de réponse et nombre de tentatives sont des paramètres d'adminis
 
 **Positions GPS**
 
-- **Une seule source : la tablette du tricycle.** Elle reste allumée et connectée pendant tout le service, alimentée en permanence par le véhicule.
-- Envoi plus fréquent en course qu'au repos, pour économiser data et batterie ; les positions sont gardées sur la tablette pendant une coupure réseau et renvoyées au retour.
+- **Une seule source : la tablette du tricycle.** Elle reste allumée et connectée, alimentée en permanence par le véhicule.
+- Pendant un service : envoi plus fréquent en course qu'au repos, pour économiser data et batterie ; les positions sont gardées sur la tablette pendant une coupure réseau et renvoyées au retour.
+- Hors service, pendant les heures d'ouverture de FIDJU : position espacée, envoyée sous l'identité propre de la tablette puisqu'aucun chauffeur n'est connecté (ADR 0011). En dehors des heures d'ouverture : aucun envoi. Heures d'ouverture et cadence hors service sont des paramètres d'administration.
+- Les positions hors service ne sont pas affichées en direct : elles servent seulement à l'alerte « circulation hors service », déclenchée quand le tricycle s'éloigne de sa position de fin de service au-delà d'un seuil paramétré. L'ouverture d'un service ferme l'alerte.
 - Une tablette qui n'émet plus pendant un service déclenche une alerte « tablette silencieuse » au gestionnaire.
 - Les positions sont stockées avec leur source : un boîtier GPS ajouté plus tard alimentera la même table sans changement de modèle.
 
@@ -198,9 +218,11 @@ La plateforme géolocalise des personnes en continu : la protection des données
 
 **Accès et identité**
 
-- Authentification centralisée par Keycloak (OIDC) ; connexion par code SMS pour passagers et chauffeurs, mot de passe et double facteur pour le back-office.
+- Authentification centralisée par Keycloak (OIDC) : code SMS pour les passagers ; identifiant (matricule) et mot de passe pour les chauffeurs, créés par l'administrateur dans Keycloak, sans code SMS (ADR 0010) ; mot de passe et double facteur pour le back-office.
+- Tablette partagée entre les chauffeurs d'un tricycle : déconnexion obligatoire en fin de service, expiration d'une session laissée ouverte après un délai paramétrable.
+- Identité propre de chaque tablette (compte de service Keycloak provisionné par la gestion des tablettes) pour l'envoi des positions hors service, sans accès aux données des courses ; secret hors du dépôt, révocable en cas de vol.
 - Contrôle d'accès par rôle : chaque écran et chaque API déclare les rôles autorisés.
-- Journal d'audit des actions sensibles : validation de caisse, modification de tarif, remboursement, accès aux trajets d'un passager.
+- Journal d'audit des actions sensibles : validation de caisse, modification de tarif, création et modification des codes promotionnels, remboursement, accès aux trajets d'un passager, consultation et téléchargement du dossier chauffeur.
 
 **Chiffrement**
 
@@ -216,9 +238,10 @@ La plateforme géolocalise des personnes en continu : la protection des données
 **Données personnelles**
 
 - Déclaration du traitement auprès de la Commission de protection des données personnelles (CDP), au titre de la loi n° 2008-12. Elle couvre la géolocalisation des passagers et des chauffeurs, et le transfert des données vers un serveur OVHcloud situé en Europe.
-- Chauffeurs salariés : géolocalisation limitée aux heures de service, information écrite de chaque chauffeur avant le démarrage.
+- Chauffeurs salariés (ADR 0011) : positions fréquentes pendant le service ; hors service, position espacée pendant les heures d'ouverture uniquement, utilisée seulement pour l'alerte de circulation hors service et jamais affichée en direct ; aucune position en dehors des heures d'ouverture. Chaque chauffeur est informé par écrit de ces deux collectes avant le démarrage (note d'information, dossier CDP).
+- Dossier chauffeur (pièce d'identité, permis, photo) : accès réservé au gestionnaire de flotte et à l'administrateur, fichiers chiffrés, consultations journalisées.
 - Minimisation : le chauffeur ne voit le numéro du passager que pendant la course ; l'historique de trajet n'est visible que du passager et du support habilité.
-- Durée de conservation des positions à fixer (point ouvert en section 12), avec purge automatique par la politique de rétention TimescaleDB.
+- Durées de conservation à fixer avec la conformité (point ouvert en section 12) : positions en service, positions hors service (durée qui peut être plus courte), pièces du dossier chauffeur ; purge automatique des positions par la politique de rétention TimescaleDB.
 - Droits d'accès et de suppression exercés depuis l'app ou auprès du support.
 
 ## 9. Exigences non fonctionnelles
@@ -323,6 +346,11 @@ Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus
 | Plateformes | App passager sur Android et iOS dès le pilote ; app chauffeur sur tablette Android |
 | Hébergement | Serveur cloud OVHcloud en Europe |
 | Tarification | Tarif unique de 500 FCFA par course |
+| Paiement après la course | Mode de paiement choisi à la commande comme simple intention ; paiement mobile après la course, repli en espèces après échec ou délai, liste des courses non payées (ADR 0009) |
+| Connexion des chauffeurs | Identifiant (matricule) et mot de passe dans Keycloak, sans code SMS ; déconnexion en fin de service et expiration de session (ADR 0010) |
+| Positions hors service | Position espacée hors service pendant les heures d'ouverture, aucune en dehors ; alerte de circulation hors service ; information écrite des chauffeurs (ADR 0011) |
+| Remise de caisse | Créée automatiquement par le système à la fermeture du service, validée par le gestionnaire (ADR 0012) |
+| Fonctions ajoutées au lot 1 | Codes promotionnels, remboursement, reçu, dossier chauffeur, planning des services, entretien des véhicules, en priorité P1 ; traitement des signalements au lot 2 (ADR 0013) |
 
 **Points à arbitrer avant le lancement du lot 1**
 
@@ -330,5 +358,6 @@ Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus
 - [ ] Modèle de tablette et fixation
 - [ ] Opérateur des cartes SIM selon la couverture à Ziguinchor
 - [ ] Langues de l'interface au-delà du français et du wolof
-- [ ] Durée de conservation des positions GPS
+- [ ] Durées de conservation des positions GPS en service et hors service, et des pièces du dossier chauffeur
 - [ ] Charte des applications à partir du logo FIDJU (jaune, noir, vert)
+- [ ] Valeurs des paramètres d'exploitation : délai d'attente du paiement mobile, heures d'ouverture, cadence des positions hors service, seuil de déplacement hors service, préavis d'expiration du permis, durée de session de la tablette
