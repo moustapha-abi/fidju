@@ -3613,9 +3613,10 @@ paths:
         Un succès reçu pour un paiement déjà annulé (passage en espèces) ou expiré n'est jamais
         ignoré : le paiement passe `SUCCEEDED`, sa `revision` avance, et il est marqué pour
         rapprochement par le support, qui peut le rembourser (`createRefund`). Si l'API marchande
-        Wave notifie le résultat d'un remboursement, il est traité par cette même route ; un
-        remboursement réussi met à jour `refundedAmountXof` et fait avancer la `revision` du
-        paiement.
+        Wave notifie le résultat d'un remboursement, il est traité par cette même route : un
+        remboursement réussi fait passer son montant de `pendingRefundAmountXof` à
+        `refundedAmountXof`, un remboursement refusé libère sa réservation
+        (`pendingRefundAmountXof` diminue) ; dans les deux cas la `revision` du paiement avance.
       security:
         - waveSignature: []
       x-roles: []
@@ -3774,15 +3775,38 @@ paths:
       description: |
         Remboursement d'une course payée, ou d'un paiement mobile réussi après un passage en espèces
         (L1-PAY-03). Le paiement doit être `SUCCEEDED` (`409 REFUND_NOT_ALLOWED`) ; le montant ne
-        dépasse pas le reste remboursable (`422 REFUND_AMOUNT_EXCEEDED`). Motif obligatoire.
+        dépasse jamais le montant encore remboursable. Motif obligatoire.
+
+        **Montant encore remboursable.** Un remboursement `PENDING` réserve son montant dès sa
+        création, avant le retour du fournisseur :
+
+        montant encore remboursable = `Payment.amountXof` − `Payment.refundedAmountXof`
+        (remboursements réussis) − `Payment.pendingRefundAmountXof` (remboursements en attente).
+
+        Toute nouvelle demande, `PROVIDER` ou `MANUAL`, quelle que soit sa clé d'idempotence, est
+        refusée si son montant dépasse ce reste :
+        - `422 REFUND_AMOUNT_EXCEEDED` si le montant dépasse ce qui reste après les seuls
+          remboursements réussis (paiement déjà remboursé) ;
+        - sinon `409 REFUND_PENDING` : c'est la réservation d'un remboursement en attente qui
+          rendrait la demande excédentaire. La demande pourra être refaite si ce remboursement
+          passe `FAILED`.
+
+        Le contrôle du reste et la création de la réservation forment une seule opération
+        atomique sur le paiement : deux demandes simultanées ne peuvent pas réussir toutes les
+        deux au-delà du montant payé. La réservation dure jusqu'au passage du remboursement à
+        `SUCCEEDED` (son montant passe dans `refundedAmountXof`) ou à `FAILED`, y compris faute de
+        réponse du fournisseur (elle est alors libérée). Chaque création ou levée de réservation
+        fait avancer `Payment.revision`. Une requête rejouée avec la même clé d'idempotence
+        renvoie le remboursement déjà créé, sans nouvelle réservation.
 
         **Remboursement total seulement, en attendant l'arbitrage.** Le remboursement partiel est
         une question ouverte de L1-PAY-03, à trancher par le product owner. Le champ `amountXof`
         reste prévu pour l'accueillir, mais tant que la question n'est pas tranchée seul le
         remboursement total est accepté : `amountXof` doit être égal au montant payé
         (`Payment.amountXof`). Tout autre montant est refusé (`422 REFUND_PARTIAL_NOT_ALLOWED`). Un
-        paiement déjà remboursé ne peut plus l'être (`422 REFUND_AMOUNT_EXCEEDED`) ; après un
-        remboursement `FAILED`, une nouvelle demande du montant total reste possible.
+        paiement déjà remboursé ne peut plus l'être (`422 REFUND_AMOUNT_EXCEEDED`) ; tant qu'un
+        remboursement est `PENDING`, aucune autre demande n'est acceptée (`409 REFUND_PENDING`) ;
+        après un remboursement `FAILED`, une nouvelle demande du montant total reste possible.
 
         - `mode: PROVIDER` : remboursement par l'API marchande, pour un paiement Wave, si
           l'adaptateur Wave le permet (à confirmer avec la documentation Wave, action L0-H3 ; sinon
@@ -3890,8 +3914,9 @@ paths:
       summary: Consulter le reçu d'une course payée
       description: |
         Reçu de « Mes courses » (L1-PAY-04) : date, départ, arrivée, prix annoncé, réduction,
-        montant payé, mode de paiement, référence de transaction. Le passager ne voit que les reçus
-        de ses courses. Course non `PAYEE` : `409 RIDE_NOT_PAID`.
+        montant payé, mode de paiement, référence de transaction et, pour une course remboursée,
+        la date et le montant de chaque remboursement réussi (`refunds`). Le passager ne voit que
+        les reçus de ses courses. Course non `PAYEE` : `409 RIDE_NOT_PAID`.
       x-roles: [PASSENGER, OPERATOR, SUPPORT]
       responses:
         '200':
@@ -4584,7 +4609,8 @@ components:
         | `RIDE_NOT_PAID` | 409 | Course pas encore payée (reçu indisponible) |
         | `RECEIPT_RECIPIENT_UNKNOWN` | 422 | Course sans numéro de téléphone pour l'envoi du reçu |
         | `REFUND_NOT_ALLOWED` | 409 | Paiement non réussi, rien à rembourser |
-        | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà du reste remboursable |
+        | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà de ce qui reste après les remboursements réussis |
+        | `REFUND_PENDING` | 409 | Un remboursement en attente du fournisseur réserve déjà le montant ; nouvelle demande possible s'il échoue |
         | `REFUND_PARTIAL_NOT_ALLOWED` | 422 | Remboursement partiel non ouvert : seul le remboursement total est accepté tant que le product owner n'a pas tranché (L1-PAY-03) |
         | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
@@ -4658,6 +4684,7 @@ components:
         - RECEIPT_RECIPIENT_UNKNOWN
         - REFUND_NOT_ALLOWED
         - REFUND_AMOUNT_EXCEEDED
+        - REFUND_PENDING
         - REFUND_PARTIAL_NOT_ALLOWED
         - REFUND_PROVIDER_NOT_SUPPORTED
         - REFUND_DETAILS_REQUIRED
@@ -7224,7 +7251,8 @@ components:
         Un paiement passe de `PENDING` à l'un des autres statuts. Ensuite, seule une confirmation
         tardive du fournisseur fait passer un paiement mobile `CANCELLED` ou `EXPIRED` à
         `SUCCEEDED` ; il est alors mis en rapprochement pour le support, qui peut le rembourser.
-        Un paiement `SUCCEEDED` reste modifiable par ses remboursements (`refundedAmountXof`).
+        Un paiement `SUCCEEDED` reste modifiable par ses remboursements (`refundedAmountXof`,
+        `pendingRefundAmountXof`).
         Chaque modification fait avancer `Payment.revision`. Une nouvelle tentative crée un
         nouveau paiement.
       enum: [PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED]
@@ -7256,8 +7284,9 @@ components:
             à sa création : jamais une séquence globale. Il augmente strictement à chaque
             modification enregistrée du paiement, quel que soit son statut : changement de statut,
             y compris la confirmation tardive par le fournisseur d'un paiement déjà `CANCELLED` ou
-            `EXPIRED` (passage à `SUCCEEDED` et mise en rapprochement), et remboursement réussi qui
-            modifie `refundedAmountXof`. Il est indépendant de `Ride.revision`.
+            `EXPIRED` (passage à `SUCCEEDED` et mise en rapprochement), remboursement demandé, réussi
+            ou refusé qui modifie `pendingRefundAmountXof` ou `refundedAmountXof`. Il est
+            indépendant de `Ride.revision`.
             Le client ne compare que l'ordre : un état de paiement remplace l'état connu du même
             paiement si sa `revision` est strictement supérieure, sinon il est ignoré (règle de
             fusion de `docs/api/websocket.md`, section 2, règle 4). Le statut seul ne suffit pas à
@@ -7281,7 +7310,19 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Total des remboursements réussis de ce paiement (L1-PAY-03) ; 0 sans remboursement.
+          description: |
+            Total des remboursements réussis de ce paiement (L1-PAY-03) ; 0 sans remboursement. Les
+            remboursements en attente n'y entrent qu'à leur réussite.
+        pendingRefundAmountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          readOnly: true
+          description: |
+            Total des remboursements `PENDING` de ce paiement, réservé jusqu'au retour du
+            fournisseur (L1-PAY-03). Absent ou 0 : aucun remboursement en attente. Le montant encore
+            remboursable vaut `amountXof` − `refundedAmountXof` − `pendingRefundAmountXof` ; une
+            demande qui le dépasse est refusée (`createRefund`).
         discrepancyReason:
           type: [string, 'null']
           description: Motif d'écart (espèces).
@@ -7406,7 +7447,7 @@ components:
       enum: [PROVIDER, MANUAL]
     RefundStatus:
       type: string
-      description: '`PENDING` : en attente du fournisseur ; `SUCCEEDED` : remboursé ; `FAILED` : refusé par le fournisseur.'
+      description: '`PENDING` : en attente du fournisseur, montant réservé (`Payment.pendingRefundAmountXof`) ; `SUCCEEDED` : remboursé ; `FAILED` : refusé par le fournisseur ou sans réponse, réservation libérée.'
       enum: [PENDING, SUCCEEDED, FAILED]
     Refund:
       type: object
@@ -7488,7 +7529,7 @@ components:
     Receipt:
       type: object
       description: Reçu d'une course payée (L1-PAY-04). Les mentions légales de l'émetteur restent à fournir (question ouverte).
-      required: [receiptNumber, rideId, issuedAt, paidAt, announcedPriceXof, discountXof, amountPaidXof, currency, paymentMethod]
+      required: [receiptNumber, rideId, issuedAt, paidAt, announcedPriceXof, discountXof, amountPaidXof, refunds, currency, paymentMethod]
       properties:
         receiptNumber:
           type: string
@@ -7532,7 +7573,14 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Montant remboursé depuis le paiement ; 0 sans remboursement.
+          description: Montant remboursé depuis le paiement ; 0 sans remboursement. Égal à la somme de `refunds[].amountXof`.
+        refunds:
+          type: array
+          description: |
+            Remboursements réussis du paiement (L1-PAY-03), par date croissante ; liste vide sans
+            remboursement. Les remboursements en attente ou refusés n'y figurent pas.
+          items:
+            $ref: '#/components/schemas/ReceiptRefund'
         currency:
           type: string
           const: XOF
@@ -7547,6 +7595,22 @@ components:
             - type: 'null'
         driverFirstName:
           type: [string, 'null']
+    ReceiptRefund:
+      type: object
+      description: |
+        Remboursement réussi, tel qu'il figure sur le reçu (L1-PAY-04) : montant et date seulement.
+        Par minimisation, ni motif, ni mode, ni détail de l'opération manuelle, ni auteur.
+      required: [amountXof, refundedAt]
+      properties:
+        amountXof:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Montant remboursé.
+        refundedAt:
+          type: string
+          format: date-time
+          description: Date du remboursement en UTC (`Refund.completedAt`), affichée dans le fuseau `Africa/Dakar`.
     ReceiptSmsDispatch:
       type: object
       required: [smsRequested, recipientPhoneMasked]
