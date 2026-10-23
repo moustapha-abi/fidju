@@ -29,6 +29,7 @@ Si deux sources se contredisent, s'arrêter et le signaler dans l'issue concern�
 | `backoffice/` | Back-office Angular, carte MapLibre | `backoffice` |
 | `infra/` | Docker, docker compose, CI, déploiement OVHcloud, supervision | `devops` |
 | `docs/` | Conception, décisions, backlog, API, rapports | `product-owner`, `architecte` |
+| `docs/design/` | Charte, maquettes détaillées, prototype cliquable | `design` |
 | `tests/e2e/` | Scénarios de bout en bout (à créer) | `qa` |
 
 Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande explicitement.
@@ -45,6 +46,7 @@ Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande ex
 | QA | `.claude/agents/qa.md` | Tests automatisés, scénarios bout en bout, recette des lots |
 | DevOps | `.claude/agents/devops.md` | Conteneurs, CI, environnements, sauvegardes, supervision |
 | Conformité et sécurité | `.claude/agents/conformite.md` | Revue sécurité, données personnelles, CDP, règles des stores |
+| Design UX/UI | `.claude/agents/design.md` | Maquettes, prototype cliquable, charte des applications, relecture des écrans |
 
 ## Mise en route d'un poste
 
@@ -113,7 +115,7 @@ Toute pull request qui touche au **paiement**, à l'**authentification**, aux **
 - **Statuts de course** : `DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`, `TERMINEE`, `PAYEE`, `ANNULEE`. Toute transition est journalisée.
 - **Mobile** : Flutter stable, une base de code par app, composants partagés dans `mobile/shared/` si besoin. Fonctionnement en réseau dégradé obligatoire : file locale et renvoi.
 - **Back-office** : Angular, MapLibre GL, interface utilisable à partir de 1280 px de large.
-- **Charte** : jaune `#F6C21C`, noir `#141414`, vert `#1B7A2E`, police Outfit. Les maquettes de référence sont décrites dans `docs/conception/maquettes.md`.
+- **Charte** : jaune `#F6C21C`, noir `#141414`, vert `#1B7A2E`, police Outfit. Les maquettes de référence sont décrites dans `docs/conception/maquettes.md` ; la charte détaillée et le prototype sont tenus par l'agent `design` dans `docs/design/`.
 - **Accessibilité** : zones tactiles d'au moins 48 dp, contrastes WCAG AA.
 
 ## Rapports
