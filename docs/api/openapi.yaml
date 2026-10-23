@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 1.0.0
+  version: 1.1.0
   summary: Contrat d'API v1 du lot 1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -4412,7 +4412,7 @@ components:
           format: date-time
     Ride:
       type: object
-      required: [id, origin, status, version, pickup, announcedPriceXof, paymentMethod, createdAt]
+      required: [id, origin, status, version, revision, pickup, announcedPriceXof, paymentMethod, createdAt]
       properties:
         id:
           type: string
@@ -4425,7 +4425,24 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Numéro du dernier événement de course ; permet d'écarter un message WebSocket plus ancien que l'état connu.
+          description: |
+            Numéro du dernier événement de course (transition de statut), égal à `RideEvent.sequence`
+            de cet événement. Il n'augmente pas lors d'une modification hors statut : il ne sert pas
+            à ordonner les états de la course (voir `revision`).
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            Numéro de révision de la course, jeton d'ordre commun à l'API REST et au WebSocket.
+            Il augmente strictement à chaque modification enregistrée de la course, transition de
+            statut ou non (destination, mode de paiement, statut de paiement, temps d'arrivée estimé,
+            attribution, annulation…). Il est le même quelle que soit la vue servie (minimisation).
+            C'est un compteur propre à chaque course, qui part de 1 à sa création : jamais une
+            séquence globale, qui révélerait le volume d'activité de la plateforme.
+            Le client ne compare que l'ordre : la valeur peut sauter des nombres. Un état reçu dont
+            `revision` est inférieure ou égale à celle déjà appliquée est ignoré (règle de fusion
+            de `docs/api/websocket.md`, section 2). Ajouté en 1.1.0.
         passenger:
           oneOf:
             - $ref: '#/components/schemas/PassengerSummary'
