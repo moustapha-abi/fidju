@@ -26,18 +26,18 @@ Ce dossier contient le contrat d'API v1, qui couvre les stories du lot 1 (`docs/
 | 4. Prise de service | Connexion Keycloak par identifiant et mot de passe (ADR 0010), `listMyPlannedShifts`, `getCurrentShift`, `openShift`, `getTabletReportingConfig`, `submitPositions` |
 | 5. Fin de service | `closeShift` (crée la remise de caisse, ADR 0012), `getShiftSummary`, `getCashHandover`, `validateCashHandover`, `listUnpaidRides` |
 | 6. Incident | `triggerSafetyAlert`, `acknowledgeAlert` ; WebSocket `/topic/alerts` |
-| 7. Usage hors service | `submitPositions` sous l'identité `TABLET`, `updateTrackingSettings` (heures d'ouverture, cadence et seuil), `listAlerts` (`OFF_DUTY_MOVEMENT`, `OUT_OF_ZONE`), `acknowledgeAlert`, `createZone` (ADR 0011) |
+| 7. Usage hors service | `submitPositions` sous l'identité `TABLET`, `updateTrackingSettings` (heures d'ouverture, cadence et seuil), `listAlerts` (`OFF_DUTY_MOVEMENT`, réservée au gestionnaire de flotte ; `OUT_OF_ZONE`), `acknowledgeAlert`, `createZone` (ADR 0011) ; WebSocket `/topic/alerts/driver-activity` |
 
 ### Fonctions ajoutées au lot 1 (ADR 0013)
 
 | Story | Opérations principales |
 | --- | --- |
 | L1-PRC-02 — Codes promotionnels | `listPromoCodes`, `createPromoCode`, `getPromoCode`, `updatePromoCode`, `listPromoCodeRedemptions` ; `promoCode` dans `createPriceEstimate` ; `discountXof` et `amountDueXof` sur la course |
-| L1-PAY-03 — Remboursement | `createRefund`, `listRefunds`, `getRefund` |
+| L1-PAY-03 — Remboursement | `createRefund` (remboursement total seulement, en attendant l'arbitrage de la question 30), `listRefunds`, `getRefund` |
 | L1-PAY-04 — Reçu | `getRideReceipt`, `sendRideReceiptSms` |
 | L1-DRV-03 — Dossier chauffeur | `listDriverDocuments`, `uploadDriverDocument`, `getDriverDocument`, `updateDriverDocument`, `deleteDriverDocument`, `downloadDriverDocumentFile`, `getDriverSettings`, `updateDriverSettings` ; alerte `DRIVER_LICENSE_EXPIRING` |
-| L1-DRV-04 — Planning des services | `listPlannedShifts`, `createPlannedShift`, `getPlannedShift`, `updatePlannedShift`, `cancelPlannedShift`, `listMyPlannedShifts` ; alerte `OFF_SCHEDULE_SHIFT` |
-| L1-FLT-02 — Entretien des véhicules | `listOdometerReadings`, `recordOdometerReading`, `listMaintenancePlans`, `createMaintenancePlan`, `getMaintenancePlan`, `updateMaintenancePlan`, `listMaintenanceRecords`, `recordMaintenance` ; statut `MAINTENANCE` ; alerte `MAINTENANCE_DUE` |
+| L1-DRV-04 — Planning des services | `listPlannedShifts`, `createPlannedShift`, `getPlannedShift`, `updatePlannedShift`, `cancelPlannedShift`, `listMyPlannedShifts` ; alerte `OFF_SCHEDULE_SHIFT` (gestionnaire de flotte seulement, `/topic/alerts/driver-activity`) |
+| L1-FLT-02 — Entretien des véhicules | `listOdometerReadings`, `recordOdometerReading`, `correctOdometerReading`, `listMaintenancePlans`, `createMaintenancePlan`, `getMaintenancePlan`, `updateMaintenancePlan`, `listMaintenanceRecords`, `recordMaintenance` ; statut `MAINTENANCE` ; alerte `MAINTENANCE_DUE` |
 
 ## Vérifier le contrat
 
@@ -69,7 +69,7 @@ Les deux commandes doivent passer sans erreur avant toute fusion.
 | --- | --- | --- |
 | 1.0.0 | #2 | Contrat initial du lot 1 |
 | 1.1.0 | #9 | Ajout de `Ride.revision`, règle de fusion unique et ordre de reconnexion du WebSocket |
-| 2.0.0 | Arbitrages du 23 octobre | Version majeure, sous le préfixe `/api/v1` (aucune version encore servie) : retrait de `createCashHandover` et du schéma `CashHandoverCreate`, retrait des codes d'erreur `SHIFT_NOT_CLOSED` et `CASH_HANDOVER_ALREADY_EXISTS` (ADR 0012) ; `operatingHours`, `offDutyMovementThresholdMeters` et `reportingIntervals.offDutySeconds` obligatoires en entrée de `updateTrackingSettings` (ADR 0011). Ajouts compatibles : routes et champs des ADR 0009 à 0013, rôle `TABLET`, messages `PAYMENT_AWAITED`, `PAYMENT_TIMEOUT`, `PAYMENT_RECEIVED`, destination `/topic/alerts/driver-records` |
+| 2.0.0 | Arbitrages du 23 octobre | Version majeure, sous le préfixe `/api/v1` (aucune version encore servie) : retrait de `createCashHandover` et du schéma `CashHandoverCreate`, retrait des codes d'erreur `SHIFT_NOT_CLOSED` et `CASH_HANDOVER_ALREADY_EXISTS` (ADR 0012) ; `operatingHours`, `offDutyMovementThresholdMeters` et `reportingIntervals.offDutySeconds` obligatoires en entrée de `updateTrackingSettings` (ADR 0011). Ajouts compatibles : routes et champs des ADR 0009 à 0013, rôle `TABLET`, messages `PAYMENT_AWAITED`, `PAYMENT_TIMEOUT`, `PAYMENT_RECEIVED`, destination `/topic/alerts/driver-records`. Corrections de la revue (même PR) : correction journalisée d'un relevé de kilométrage par le gestionnaire (`correctOdometerReading`, statut `OdometerReadingStatus`, origine `CORRECTION`, code `ODOMETER_READING_ALREADY_INVALIDATED`), contrôle des relevés par rapport au dernier relevé valide ; `Payment.revision` (ordre propre à chaque paiement) et règle de fusion des paiements réécrite dans `websocket.md` ; alertes `OFF_DUTY_MOVEMENT` et `OFF_SCHEDULE_SHIFT` réservées à `FLEET_MANAGER` (destination `/topic/alerts/driver-activity`, filtrage de `listAlerts` et `getAlert`, ADR 0011) ; remboursement total seulement en attendant l'arbitrage du remboursement partiel (code `REFUND_PARTIAL_NOT_ALLOWED`) |
 
 ## Questions ouvertes du contrat
 
@@ -126,3 +126,8 @@ Valeurs et règles absentes des documents de référence. Le contrat les rend co
 27. **Stockage des pièces du dossier chauffeur** : volume chiffré du serveur ou base de données, et liste des formats acceptés (JPEG, PNG, PDF dans le contrat).
 28. **Reçu** : format du numéro de reçu et mentions légales de l'émetteur (raison sociale, NINEA de l'exploitant FIDJU).
 29. **Adresses des serveurs** de recette et de production, et adresse de base des liens de partage.
+
+**Arbitrages produit ajoutés à la revue de la PR #22**
+
+30. **Remboursement partiel** (question ouverte de L1-PAY-03) : autorisé ou remboursement total seulement. Le contrat garde le montant dans `RefundCreate.amountXof`, mais en attendant l'arbitrage du product owner `createRefund` n'accepte que le remboursement total du montant payé (`422 REFUND_PARTIAL_NOT_ALLOWED` sinon). Recommandation de la conformité : remboursement total seulement au lot 1.
+31. **Destinataires des alertes de contrôle de l'activité** : le contrat suit l'ADR 0011, qui adresse l'alerte de circulation hors service au gestionnaire, et le parcours 4 du dossier, où la prise de service hors planning est signalée au gestionnaire ; `OFF_DUTY_MOVEMENT` et `OFF_SCHEDULE_SHIFT` ne sont donc visibles que de `FLEET_MANAGER`, ni de `ADMIN`, ni de `OPERATOR`, ni de `SUPPORT`. Les ouvrir à l'administrateur, comme le suggère la revue de conformité, demanderait une décision du product owner (nouvelle ADR pour la circulation hors service).

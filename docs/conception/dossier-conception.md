@@ -126,7 +126,7 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Tablette | Terminal fixé au tricycle | IMEI, modèle, numéro de SIM, véhicule associé, version de l'application |
 | Créneau planifié | Service prévu au planning | chauffeur, véhicule, début, fin, statut (prévu, commencé, annulé, manqué), service rattaché, auteur |
 | Service | Période de travail d'un chauffeur sur un véhicule | chauffeur, véhicule, début, fin, kilométrage au début et à la fin, créneau planifié, indicateur hors planning |
-| Relevé de kilométrage | Kilométrage d'un véhicule à un instant | véhicule, kilométrage, origine (prise de service, fin de service, entretien, saisie du gestionnaire), service ou entretien d'origine, horodatage |
+| Relevé de kilométrage | Kilométrage d'un véhicule à un instant | véhicule, kilométrage, origine (prise de service, fin de service, entretien, saisie du gestionnaire, correction), service ou entretien d'origine, statut (valide, invalidé), relevé corrigé, motif, auteur et date de l'invalidation, relevé de remplacement, horodatage |
 | Plan d'entretien | Entretien à prévoir | véhicule, nature, échéance par kilométrage ou par date, périodicité, préavis, état de l'échéance |
 | Entretien réalisé | Historique des entretiens | véhicule, plan d'entretien, date, kilométrage, description, auteur |
 | Zone | Périmètre géographique | polygone, type (service, interdite) |
@@ -135,7 +135,7 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Usage de code promotionnel | Journal des réductions appliquées | code, course, passager, réduction en XOF, statut (appliqué, libéré par une annulation), horodatages |
 | Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, code promotionnel, réduction, montant dû, prix final, mode de paiement prévu (intention), échéance du paiement mobile, statut, horodatages de chaque étape |
 | Événement de course | Journal des changements de statut | course, statut, acteur, horodatage, position |
-| Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut, montant remboursé |
+| Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut, montant remboursé, révision (compteur propre au paiement, qui ordonne ses états) |
 | Remboursement | Remboursement d'un paiement par le support ou l'administrateur | paiement, montant, mode (API du fournisseur ou manuel), motif, description de l'opération manuelle, référence du fournisseur, statut, auteur |
 | Reçu | Justificatif d'une course payée | course, numéro de reçu, date d'émission, envois par SMS |
 | Remise de caisse | Dépôt des espèces en fin de service, créée par le système à la fermeture du service | service, nombre de courses payées en espèces, montant attendu (somme des montants dus), montant déclaré par le chauffeur, montant remis, écart, commentaire, valideur |
@@ -222,7 +222,7 @@ La plateforme géolocalise des personnes en continu : la protection des données
 - Tablette partagée entre les chauffeurs d'un tricycle : déconnexion obligatoire en fin de service, expiration d'une session laissée ouverte après un délai paramétrable.
 - Identité propre de chaque tablette (compte de service Keycloak provisionné par la gestion des tablettes) pour l'envoi des positions hors service, sans accès aux données des courses ; secret hors du dépôt, révocable en cas de vol.
 - Contrôle d'accès par rôle : chaque écran et chaque API déclare les rôles autorisés.
-- Journal d'audit des actions sensibles : validation de caisse, modification de tarif, création et modification des codes promotionnels, remboursement, accès aux trajets d'un passager, consultation et téléchargement du dossier chauffeur.
+- Journal d'audit des actions sensibles : validation de caisse, modification de tarif, création et modification des codes promotionnels, remboursement, correction d'un relevé de kilométrage, accès aux trajets d'un passager, consultation et téléchargement du dossier chauffeur.
 
 **Chiffrement**
 
@@ -238,7 +238,7 @@ La plateforme géolocalise des personnes en continu : la protection des données
 **Données personnelles**
 
 - Déclaration du traitement auprès de la Commission de protection des données personnelles (CDP), au titre de la loi n° 2008-12. Elle couvre la géolocalisation des passagers et des chauffeurs, et le transfert des données vers un serveur OVHcloud situé en Europe.
-- Chauffeurs salariés (ADR 0011) : positions fréquentes pendant le service ; hors service, position espacée pendant les heures d'ouverture uniquement, utilisée seulement pour l'alerte de circulation hors service et jamais affichée en direct ; aucune position en dehors des heures d'ouverture. Chaque chauffeur est informé par écrit de ces deux collectes avant le démarrage (note d'information, dossier CDP).
+- Chauffeurs salariés (ADR 0011) : positions fréquentes pendant le service ; hors service, position espacée pendant les heures d'ouverture uniquement, utilisée seulement pour l'alerte de circulation hors service et jamais affichée en direct ; aucune position en dehors des heures d'ouverture. L'alerte de circulation hors service et l'alerte de prise de service hors planning ne sont visibles que du gestionnaire de flotte. Chaque chauffeur est informé par écrit de ces deux collectes avant le démarrage (note d'information, dossier CDP).
 - Dossier chauffeur (pièce d'identité, permis, photo) : accès réservé au gestionnaire de flotte et à l'administrateur, fichiers chiffrés, consultations journalisées.
 - Minimisation : le chauffeur ne voit le numéro du passager que pendant la course ; l'historique de trajet n'est visible que du passager et du support habilité.
 - Durées de conservation à fixer avec la conformité (point ouvert en section 12) : positions en service, positions hors service (durée qui peut être plus courte), pièces du dossier chauffeur ; purge automatique des positions par la politique de rétention TimescaleDB.

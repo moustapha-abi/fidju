@@ -139,7 +139,8 @@ tags:
   - name: fleet
     description: |
       Véhicules (tricycles) et tablettes embarquées, association tablette-véhicule, relevés de
-      kilométrage, plans d'entretien et entretiens réalisés (L1-FLT-02). Pas de suppression physique ;
+      kilométrage et leur correction journalisée par le gestionnaire, plans d'entretien et
+      entretiens réalisés (L1-FLT-02). Pas de suppression physique ;
       un véhicule sorti de la flotte passe au statut `RETIRED`. Un véhicule en entretien passe au
       statut `MAINTENANCE` : aucun service ne peut s'ouvrir dessus et il n'est plus proposé au
       dispatch. Le module crée les alertes `MAINTENANCE_DUE` (entretien dû).
@@ -148,7 +149,8 @@ tags:
       Chauffeurs salariés, services (prise et fin), récapitulatif de service, remises de caisse
       créées par le système à la fermeture du service (ADR 0012), dossier chauffeur (L1-DRV-03) et
       planning des services (L1-DRV-04). Le module crée les alertes `DRIVER_LICENSE_EXPIRING`
-      (permis bientôt expiré) et `OFF_SCHEDULE_SHIFT` (prise de service hors planning).
+      (permis bientôt expiré, visible de `FLEET_MANAGER` et `ADMIN`) et `OFF_SCHEDULE_SHIFT` (prise
+      de service hors planning, visible de `FLEET_MANAGER` seulement).
   - name: tracking
     description: |
       Positions GPS envoyées par la tablette (seule source au pilote), dernière position par véhicule,
@@ -165,6 +167,10 @@ tags:
         des heures d'ouverture est rejeté.
       - Les positions hors service ne sont ni diffusées en direct ni renvoyées par les routes de
         dernière position : elles servent uniquement à détecter la circulation hors service.
+      - L'alerte `OFF_DUTY_MOVEMENT` et sa position ne sont visibles que du gestionnaire de flotte
+        (`FLEET_MANAGER`), seul destinataire prévu par l'ADR 0011 : filtrées de `listAlerts` et
+        `getAlert` pour les autres rôles, diffusées sur la seule destination WebSocket
+        `/topic/alerts/driver-activity`.
 
       **Détection de la circulation hors service** (alerte `OFF_DUTY_MOVEMENT`)
 
@@ -870,7 +876,9 @@ paths:
       summary: Historique des relevés de kilométrage d'un véhicule
       description: |
         Relevés pris à chaque prise et fin de service (`openShift`, `closeShift`), à chaque entretien
-        réalisé et à la main par le gestionnaire. Tri par date de relevé décroissante.
+        réalisé, à la main par le gestionnaire et par correction (`correctOdometerReading`). Les
+        relevés invalidés par une correction restent dans l'historique (`status: INVALIDATED`, avec
+        le motif et le relevé de remplacement). Tri par date de relevé décroissante.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -897,9 +905,12 @@ paths:
       operationId: recordOdometerReading
       summary: Saisir un relevé de kilométrage
       description: |
-        Relevé manuel du gestionnaire (contrôle, correction d'un oubli). Le kilométrage ne peut être
-        inférieur au dernier relevé (`422 ODOMETER_INVALID`). Met à jour `Vehicle.odometerKm` et
-        réévalue les échéances d'entretien du véhicule. Action journalisée.
+        Relevé manuel du gestionnaire (contrôle, relevé oublié). Le kilométrage ne peut être
+        inférieur au dernier relevé valide du véhicule, c'est-à-dire le plus récent relevé non
+        invalidé par une correction (`422 ODOMETER_INVALID`). Un relevé erroné, notamment trop
+        élevé, ne se rattrape pas par un relevé ordinaire : il se corrige par
+        `correctOdometerReading`. Met à jour `Vehicle.odometerKm` et réévalue les échéances
+        d'entretien du véhicule. Action journalisée.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -924,6 +935,69 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+  /api/v1/vehicles/{vehicleId}/odometer-readings/{odometerReadingId}/correction:
+    parameters:
+      - $ref: '#/components/parameters/VehicleId'
+      - $ref: '#/components/parameters/OdometerReadingId'
+    post:
+      tags: [fleet]
+      operationId: correctOdometerReading
+      summary: Corriger un relevé de kilométrage erroné
+      description: |
+        Correction d'un relevé erroné par le gestionnaire de flotte (L1-FLT-02), distincte du relevé
+        ordinaire (`recordOdometerReading`) : c'est la seule opération qui peut abaisser le
+        kilométrage d'un véhicule. Exemple : un kilométrage trop élevé saisi à une prise de service
+        ferait refuser toutes les prises de service suivantes (`ODOMETER_INVALID`) ; sa correction
+        les débloque.
+
+        - **Relevé visé** : relevé du véhicule, de toute origine, au statut `VALID`. Relevé d'un autre
+          véhicule : `404 RESOURCE_NOT_FOUND` ; relevé déjà invalidé :
+          `409 ODOMETER_READING_ALREADY_INVALIDATED`.
+        - **Motif** (`reason`) obligatoire.
+        - **Remplacement** : le relevé visé passe `INVALIDATED` (motif, auteur et heure dans
+          `invalidation`) et un relevé de remplacement est créé (`source: CORRECTION`,
+          `correctsReadingId`), à la même heure de relevé et rattaché au même service ou entretien.
+          La nouvelle valeur doit rester comprise entre le relevé valide qui précède et le relevé
+          valide qui suit le relevé visé (`422 ODOMETER_INVALID`). Plusieurs relevés erronés
+          successifs se corrigent du plus ancien au plus récent.
+        - **Effets** : `Vehicle.odometerKm` prend la valeur du dernier relevé valide. Un relevé de
+          prise ou de fin de service corrigé met à jour `startOdometerKm` ou `endOdometerKm` du
+          service, y compris d'un service encore ouvert ; un relevé d'entretien corrigé met à jour
+          `MaintenanceRecord.odometerKm`. Les échéances d'entretien du véhicule sont réévaluées :
+          échéance suivante des plans périodiques recalculée, `dueStatus` mis à jour, alerte
+          `MAINTENANCE_DUE` créée si l'échéance entre dans le préavis, ou fermée (`RESOLVED`) si
+          elle n'y est plus.
+        - **Traçabilité** : rien n'est supprimé ; le relevé invalidé reste dans l'historique
+          (`listOdometerReadings`). Action journalisée : auteur, heure, relevé visé, ancienne et
+          nouvelle valeur, motif.
+      x-roles: [FLEET_MANAGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OdometerReadingCorrectionCreate'
+      responses:
+        '201':
+          description: Relevé invalidé et relevé de remplacement enregistré.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OdometerReadingCorrection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/maintenance-plans:
@@ -1111,7 +1185,7 @@ paths:
       summary: Enregistrer un entretien réalisé
       description: |
         Enregistre l'entretien et son kilométrage, qui devient un relevé de kilométrage (même règle
-        que `recordOdometerReading`, `422 ODOMETER_INVALID`). S'il se rattache à un plan, l'échéance
+        que `recordOdometerReading` : pas inférieur au dernier relevé valide, `422 ODOMETER_INVALID`). S'il se rattache à un plan, l'échéance
         suivante est recalculée (plan périodique) ou le plan passe `COMPLETED`, et l'alerte
         `MAINTENANCE_DUE` du plan passe `RESOLVED`. Plan inactif, terminé ou d'un autre véhicule :
         `409 MAINTENANCE_PLAN_NOT_APPLICABLE`. Le statut du véhicule ne change pas : le
@@ -1185,7 +1259,9 @@ paths:
         chauffeur passe `AVAILABLE` et la tablette envoie ses positions à la cadence du service.
         Erreurs : `SHIFT_ALREADY_OPEN` (le chauffeur a déjà un service ouvert), `VEHICLE_IN_SHIFT`
         (véhicule déjà en service), `VEHICLE_NOT_AVAILABLE` (véhicule non `ACTIVE`, par exemple en
-        `MAINTENANCE`), `ODOMETER_INVALID` (kilométrage inférieur au dernier relevé du véhicule).
+        `MAINTENANCE`), `ODOMETER_INVALID` (kilométrage inférieur au dernier relevé valide du
+        véhicule, c'est-à-dire le plus récent relevé non invalidé par `correctOdometerReading` ; un
+        relevé erroné se corrige au back-office par le gestionnaire, pas depuis la tablette).
 
         **Planning** (L1-DRV-04) : le service est rattaché au créneau planifié du chauffeur sur ce
         véhicule qui couvre l'heure d'ouverture, à la tolérance `plannedShiftToleranceMinutes` près
@@ -2007,8 +2083,17 @@ paths:
       operationId: listAlerts
       summary: Lister les alertes
       description: |
-        Tri par date de création décroissante. Les alertes `DRIVER_LICENSE_EXPIRING` touchent au
-        dossier chauffeur : elles ne sont renvoyées qu'aux rôles `FLEET_MANAGER` et `ADMIN`.
+        Tri par date de création décroissante. Certaines alertes ne sont renvoyées qu'à des rôles
+        restreints ; pour les autres rôles, elles sont filtrées de la liste, y compris quand le
+        paramètre `type` les demande explicitement (la page ne les contient pas, sans erreur) :
+
+        - `DRIVER_LICENSE_EXPIRING` touche au dossier chauffeur : `FLEET_MANAGER` et `ADMIN`
+          seulement.
+        - `OFF_DUTY_MOVEMENT` (circulation hors service, avec la position hors service du véhicule et
+          le chauffeur de son dernier service) et `OFF_SCHEDULE_SHIFT` (prise de service hors
+          planning) touchent au contrôle de l'activité des chauffeurs salariés : `FLEET_MANAGER`
+          seulement. L'ADR 0011 adresse l'alerte de circulation hors service au gestionnaire, et
+          le parcours 4 du dossier lui signale la prise de service hors planning.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -2058,7 +2143,11 @@ paths:
       tags: [tracking]
       operationId: getAlert
       summary: Consulter une alerte
-      description: Une alerte `DRIVER_LICENSE_EXPIRING` n'est visible que des rôles `FLEET_MANAGER` et `ADMIN` (`404` pour les autres).
+      description: |
+        Mêmes restrictions que `listAlerts` : une alerte `DRIVER_LICENSE_EXPIRING` n'est visible que
+        des rôles `FLEET_MANAGER` et `ADMIN` ; une alerte `OFF_DUTY_MOVEMENT` ou `OFF_SCHEDULE_SHIFT`
+        n'est visible que du rôle `FLEET_MANAGER` (ADR 0011). Pour les autres rôles :
+        `404 RESOURCE_NOT_FOUND`, pour ne pas révéler son existence.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
@@ -2084,7 +2173,8 @@ paths:
         Passe l'alerte `OPEN` à `ACKNOWLEDGED` et journalise qui et quand. Pour une alerte de
         sécurité, l'accusé de réception arrête l'escalade par SMS. Déjà accusée :
         `409 ALERT_ALREADY_ACKNOWLEDGED`. Les alertes `DRIVER_LICENSE_EXPIRING` ne sont accusées que
-        par `FLEET_MANAGER` ou `ADMIN`.
+        par `FLEET_MANAGER` ou `ADMIN`, les alertes `OFF_DUTY_MOVEMENT` et `OFF_SCHEDULE_SHIFT` que
+        par `FLEET_MANAGER` ; pour les autres rôles, `404 RESOURCE_NOT_FOUND` (comme `getAlert`).
 
         Fermetures automatiques (`RESOLVED`) : `TABLET_SILENT` au retour des positions ;
         `OFF_DUTY_MOVEMENT` à l'ouverture d'un service sur le véhicule ; `MAINTENANCE_DUE` à
@@ -3520,9 +3610,12 @@ paths:
         brut avec le secret de webhook (lu dans l'environnement, jamais dans le dépôt), puis traite
         l'événement de façon idempotente : un événement déjà reçu (même identifiant d'événement Wave)
         renvoie `200` sans nouveau traitement. Le corps reçu est journalisé sans donnée sensible.
-        Un succès reçu pour un paiement déjà annulé (passage en espèces) est marqué pour
+        Un succès reçu pour un paiement déjà annulé (passage en espèces) ou expiré n'est jamais
+        ignoré : le paiement passe `SUCCEEDED`, sa `revision` avance, et il est marqué pour
         rapprochement par le support, qui peut le rembourser (`createRefund`). Si l'API marchande
-        Wave notifie le résultat d'un remboursement, il est traité par cette même route.
+        Wave notifie le résultat d'un remboursement, il est traité par cette même route ; un
+        remboursement réussi met à jour `refundedAmountXof` et fait avancer la `revision` du
+        paiement.
       security:
         - waveSignature: []
       x-roles: []
@@ -3682,6 +3775,14 @@ paths:
         Remboursement d'une course payée, ou d'un paiement mobile réussi après un passage en espèces
         (L1-PAY-03). Le paiement doit être `SUCCEEDED` (`409 REFUND_NOT_ALLOWED`) ; le montant ne
         dépasse pas le reste remboursable (`422 REFUND_AMOUNT_EXCEEDED`). Motif obligatoire.
+
+        **Remboursement total seulement, en attendant l'arbitrage.** Le remboursement partiel est
+        une question ouverte de L1-PAY-03, à trancher par le product owner. Le champ `amountXof`
+        reste prévu pour l'accueillir, mais tant que la question n'est pas tranchée seul le
+        remboursement total est accepté : `amountXof` doit être égal au montant payé
+        (`Payment.amountXof`). Tout autre montant est refusé (`422 REFUND_PARTIAL_NOT_ALLOWED`). Un
+        paiement déjà remboursé ne peut plus l'être (`422 REFUND_AMOUNT_EXCEEDED`) ; après un
+        remboursement `FAILED`, une nouvelle demande du montant total reste possible.
 
         - `mode: PROVIDER` : remboursement par l'API marchande, pour un paiement Wave, si
           l'adaptateur Wave le permet (à confirmer avec la documentation Wave, action L0-H3 ; sinon
@@ -4286,6 +4387,13 @@ components:
       schema:
         type: string
         format: uuid
+    OdometerReadingId:
+      name: odometerReadingId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
 
   responses:
     BadRequest:
@@ -4438,7 +4546,8 @@ components:
         | `MAINTENANCE_PLAN_NOT_APPLICABLE` | 409 | Plan d'entretien inactif, terminé ou d'un autre véhicule |
         | `SHIFT_ALREADY_OPEN` | 409 | Le chauffeur a déjà un service ouvert |
         | `NO_OPEN_SHIFT` | 409 | Action qui exige un service ouvert |
-        | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au précédent |
+        | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au dernier relevé valide, ou valeur corrigée hors de l'intervalle des relevés valides voisins |
+        | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
@@ -4476,6 +4585,7 @@ components:
         | `RECEIPT_RECIPIENT_UNKNOWN` | 422 | Course sans numéro de téléphone pour l'envoi du reçu |
         | `REFUND_NOT_ALLOWED` | 409 | Paiement non réussi, rien à rembourser |
         | `REFUND_AMOUNT_EXCEEDED` | 422 | Montant au-delà du reste remboursable |
+        | `REFUND_PARTIAL_NOT_ALLOWED` | 422 | Remboursement partiel non ouvert : seul le remboursement total est accepté tant que le product owner n'a pas tranché (L1-PAY-03) |
         | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
@@ -4510,6 +4620,7 @@ components:
         - SHIFT_ALREADY_OPEN
         - NO_OPEN_SHIFT
         - ODOMETER_INVALID
+        - ODOMETER_READING_ALREADY_INVALIDATED
         - RIDE_IN_PROGRESS
         - CASH_HANDOVER_ALREADY_VALIDATED
         - DISCREPANCY_COMMENT_REQUIRED
@@ -4547,6 +4658,7 @@ components:
         - RECEIPT_RECIPIENT_UNKNOWN
         - REFUND_NOT_ALLOWED
         - REFUND_AMOUNT_EXCEEDED
+        - REFUND_PARTIAL_NOT_ALLOWED
         - REFUND_PROVIDER_NOT_SUPPORTED
         - REFUND_DETAILS_REQUIRED
         - RATING_ALREADY_SUBMITTED
@@ -5066,11 +5178,32 @@ components:
                 $ref: '#/components/schemas/Tablet'
     OdometerReadingSource:
       type: string
-      description: '`SHIFT_START` et `SHIFT_END` : relevés de prise et de fin de service ; `MAINTENANCE` : relevé d''un entretien réalisé ; `MANUAL` : saisie du gestionnaire.'
-      enum: [SHIFT_START, SHIFT_END, MAINTENANCE, MANUAL]
+      description: '`SHIFT_START` et `SHIFT_END` : relevés de prise et de fin de service ; `MAINTENANCE` : relevé d''un entretien réalisé ; `MANUAL` : saisie du gestionnaire ; `CORRECTION` : relevé de remplacement créé par `correctOdometerReading`.'
+      enum: [SHIFT_START, SHIFT_END, MAINTENANCE, MANUAL, CORRECTION]
+    OdometerReadingStatus:
+      type: string
+      description: '`VALID` : relevé pris en compte (kilométrage du véhicule, contrôle des relevés suivants, échéances d''entretien) ; `INVALIDATED` : relevé erroné, invalidé par `correctOdometerReading`, conservé dans l''historique mais ignoré par tous les contrôles.'
+      enum: [VALID, INVALIDATED]
+    OdometerReadingInvalidation:
+      type: object
+      description: Correction qui a invalidé le relevé (L1-FLT-02).
+      required: [reason, invalidatedBy, invalidatedAt, replacementReadingId]
+      properties:
+        reason:
+          type: string
+          description: Motif saisi par le gestionnaire.
+        invalidatedBy:
+          $ref: '#/components/schemas/Actor'
+        invalidatedAt:
+          type: string
+          format: date-time
+        replacementReadingId:
+          type: string
+          format: uuid
+          description: Relevé de remplacement, d'origine `CORRECTION`.
     OdometerReading:
       type: object
-      required: [id, vehicleId, odometerKm, source, recordedAt]
+      required: [id, vehicleId, odometerKm, source, status, recordedAt]
       properties:
         id:
           type: string
@@ -5084,14 +5217,25 @@ components:
           minimum: 0
         source:
           $ref: '#/components/schemas/OdometerReadingSource'
+        status:
+          $ref: '#/components/schemas/OdometerReadingStatus'
         shiftId:
           type: [string, 'null']
           format: uuid
-          description: Service d'origine, pour `SHIFT_START` et `SHIFT_END`.
+          description: Service d'origine, pour `SHIFT_START` et `SHIFT_END`, ou pour le remplacement d'un tel relevé.
         maintenanceRecordId:
           type: [string, 'null']
           format: uuid
-          description: Entretien d'origine, pour `MAINTENANCE`.
+          description: Entretien d'origine, pour `MAINTENANCE`, ou pour le remplacement d'un tel relevé.
+        correctsReadingId:
+          type: [string, 'null']
+          format: uuid
+          description: Relevé invalidé que ce relevé remplace, pour `CORRECTION`.
+        invalidation:
+          oneOf:
+            - $ref: '#/components/schemas/OdometerReadingInvalidation'
+            - type: 'null'
+          description: Renseigné quand le relevé est `INVALIDATED`.
         note:
           type: [string, 'null']
         recordedBy:
@@ -5101,6 +5245,34 @@ components:
         recordedAt:
           type: string
           format: date-time
+    OdometerReadingCorrectionCreate:
+      type: object
+      required: [odometerKm, reason]
+      properties:
+        odometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Kilométrage correct, compris entre le relevé valide qui précède et celui qui suit le relevé corrigé.
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Motif obligatoire de la correction.
+    OdometerReadingCorrection:
+      type: object
+      description: Résultat d'une correction de relevé (`correctOdometerReading`).
+      required: [invalidatedReading, replacementReading, vehicleOdometerKm]
+      properties:
+        invalidatedReading:
+          $ref: '#/components/schemas/OdometerReading'
+        replacementReading:
+          $ref: '#/components/schemas/OdometerReading'
+        vehicleOdometerKm:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Kilométrage du véhicule après la correction (dernier relevé valide).
     OdometerReadingCreate:
       type: object
       required: [odometerKm]
@@ -5402,10 +5574,12 @@ components:
           type: integer
           format: int64
           minimum: 0
+          description: Kilométrage de prise de service ; valeur corrigée si le relevé a été corrigé (`correctOdometerReading`), le relevé d'origine restant dans l'historique.
         endOdometerKm:
           type: [integer, 'null']
           format: int64
           minimum: 0
+          description: Kilométrage de fin de service ; valeur corrigée si le relevé a été corrigé.
         plannedShiftId:
           type: [string, 'null']
           format: uuid
@@ -5437,7 +5611,7 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Ne peut être inférieur au kilométrage de début (`422 ODOMETER_INVALID`).
+          description: Ne peut être inférieur au kilométrage de début du service, valeur corrigée le cas échéant (`422 ODOMETER_INVALID`).
         occurredAt:
           type: string
           format: date-time
@@ -6009,11 +6183,11 @@ components:
         | --- | --- | --- |
         | `TABLET_SILENT` | Tablette sans position pendant un service | `tracking` |
         | `OUT_OF_ZONE` | Sortie de la zone de service pendant un service | `tracking` |
-        | `OFF_DUTY_MOVEMENT` | Circulation hors service pendant les heures d'ouverture, détectée sur les positions hors service (règle dans la description du tag `tracking`, ADR 0011) | `tracking` |
+        | `OFF_DUTY_MOVEMENT` | Circulation hors service pendant les heures d'ouverture, détectée sur les positions hors service (règle dans la description du tag `tracking`, ADR 0011) ; visible de `FLEET_MANAGER` seulement | `tracking` |
         | `SAFETY` | Alerte de sécurité déclenchée par un passager ou un chauffeur | `safety` |
         | `MAINTENANCE_DUE` | Entretien dû : échéance d'un plan d'entretien atteinte ou dans son préavis | `fleet` |
         | `DRIVER_LICENSE_EXPIRING` | Permis du chauffeur expiré ou expirant dans le préavis `licenseExpiryNoticeDays` ; visible de `FLEET_MANAGER` et `ADMIN` seulement | `driver` |
-        | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning | `driver` |
+        | `OFF_SCHEDULE_SHIFT` | Prise de service hors planning ; visible de `FLEET_MANAGER` seulement | `driver` |
       enum: [TABLET_SILENT, OUT_OF_ZONE, OFF_DUTY_MOVEMENT, SAFETY, MAINTENANCE_DUE, DRIVER_LICENSE_EXPIRING, OFF_SCHEDULE_SHIFT]
     AlertStatus:
       type: string
@@ -6048,7 +6222,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
-          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service.
+          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement).
         positionRecordedAt:
           type: [string, 'null']
           format: date-time
@@ -7042,7 +7216,17 @@ components:
     # ------------------------------------------------------------ payment
     PaymentStatus:
       type: string
-      description: '`PENDING` : en attente du fournisseur ; `SUCCEEDED` : réussi ; `FAILED` : refusé ; `CANCELLED` : abandonné ou remplacé par un autre mode ; `EXPIRED` : session du fournisseur expirée.'
+      description: |
+        `PENDING` : en attente du fournisseur ; `SUCCEEDED` : réussi ; `FAILED` : refusé ;
+        `CANCELLED` : abandonné ou remplacé par un autre mode ; `EXPIRED` : session du fournisseur
+        expirée.
+
+        Un paiement passe de `PENDING` à l'un des autres statuts. Ensuite, seule une confirmation
+        tardive du fournisseur fait passer un paiement mobile `CANCELLED` ou `EXPIRED` à
+        `SUCCEEDED` ; il est alors mis en rapprochement pour le support, qui peut le rembourser.
+        Un paiement `SUCCEEDED` reste modifiable par ses remboursements (`refundedAmountXof`).
+        Chaque modification fait avancer `Payment.revision`. Une nouvelle tentative crée un
+        nouveau paiement.
       enum: [PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED]
     MobileMoneyProvider:
       type: string
@@ -7050,7 +7234,7 @@ components:
       enum: [WAVE, ORANGE_MONEY]
     Payment:
       type: object
-      required: [id, rideId, method, status, amountXof, createdAt]
+      required: [id, rideId, method, status, revision, amountXof, refundedAmountXof, createdAt]
       properties:
         id:
           type: string
@@ -7062,6 +7246,22 @@ components:
           $ref: '#/components/schemas/PaymentMethod'
         status:
           $ref: '#/components/schemas/PaymentStatus'
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+          description: |
+            Numéro de révision du paiement, jeton d'ordre commun à l'API REST et au WebSocket, sur
+            le modèle de `Ride.revision`. C'est un compteur propre à chaque paiement, qui part de 1
+            à sa création : jamais une séquence globale. Il augmente strictement à chaque
+            modification enregistrée du paiement, quel que soit son statut : changement de statut,
+            y compris la confirmation tardive par le fournisseur d'un paiement déjà `CANCELLED` ou
+            `EXPIRED` (passage à `SUCCEEDED` et mise en rapprochement), et remboursement réussi qui
+            modifie `refundedAmountXof`. Il est indépendant de `Ride.revision`.
+            Le client ne compare que l'ordre : un état de paiement remplace l'état connu du même
+            paiement si sa `revision` est strictement supérieure, sinon il est ignoré (règle de
+            fusion de `docs/api/websocket.md`, section 2, règle 4). Le statut seul ne suffit pas à
+            ordonner : un paiement `SUCCEEDED` peut encore changer.
         amountXof:
           type: integer
           format: int64
@@ -7259,7 +7459,10 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Montant à rembourser, au plus le reste remboursable du paiement.
+          description: |
+            Montant à rembourser. En attendant l'arbitrage du product owner sur le remboursement
+            partiel (question ouverte de L1-PAY-03), il doit être égal au montant payé
+            (`Payment.amountXof`), sinon `422 REFUND_PARTIAL_NOT_ALLOWED`.
         reason:
           type: string
           minLength: 1

@@ -63,6 +63,7 @@ Le serveur ne garantit pas l'ordre entre deux destinations différentes, ni entr
 
 - **Courses : `revision`.** Chaque message qui porte l'état d'une course (`RIDE_STATUS_CHANGED`, `RIDE_UPDATED`, `PAYMENT_AWAITED`, `PAYMENT_STATUS_CHANGED`, `PAYMENT_TIMEOUT`, `PAYMENT_RECEIVED`, `RIDE_ASSIGNED`) contient `data.revision` et l'objet `data.ride` complet, dont `ride.revision` a la même valeur. `revision` est le champ `Ride.revision` du contrat OpenAPI : il augmente strictement à chaque modification enregistrée de la course, transition de statut ou non, et il est identique dans les réponses REST et dans les messages. La valeur peut sauter des nombres (un abonné ne reçoit pas forcément chaque révision) ; le client ne compare que l'ordre.
 - **`version` n'ordonne pas.** `version` (identique à `Ride.version` et à `RideEvent.sequence`) est le numéro du dernier événement de course : il n'augmente qu'aux transitions de statut et sert à relier un message au journal des événements (`GET /api/v1/rides/{rideId}/events`), pas à décider si un état est plus récent.
+- **Paiements : `payment.revision`.** Chaque objet `Payment` (champ `data.payment` de `PAYMENT_STATUS_CHANGED` et de `PAYMENT_RECEIVED`, ou réponse REST) porte `revision`, le champ `Payment.revision` du contrat OpenAPI : un compteur propre à chaque paiement, qui part de 1 à sa création et augmente strictement à chaque modification enregistrée du paiement (changement de statut, confirmation tardive d'un paiement `CANCELLED` ou `EXPIRED`, remboursement réussi). Il est indépendant de la `revision` de la course et identique dans les réponses REST et dans les messages. Comme pour les courses, le client ne compare que l'ordre.
 - **Positions : `recordedAt`.** Les messages `VEHICLE_POSITION` et `DRIVER_POSITION` sont ordonnés par l'heure d'enregistrement du point.
 
 **Règle de fusion, unique pour toutes les destinations et pour la resynchronisation (section 5)** : pour chaque course, le client conserve le dernier objet `Ride` appliqué et sa `revision`, notée R, quelle que soit sa provenance (réponse REST ou message).
@@ -70,10 +71,10 @@ Le serveur ne garantit pas l'ordre entre deux destinations différentes, ni entr
 1. Un message dont `messageId` a déjà été traité est écarté.
 2. Un état de course reçu (message ci-dessus, ou `Ride` d'une réponse REST) dont `revision` est strictement supérieure à R remplace l'objet conservé, et R prend cette valeur.
 3. Un état dont `revision` est inférieure ou égale à R est ignoré : il est plus ancien, ou identique à l'état déjà appliqué.
-4. **Paiements : fusion séparée.** L'objet `data.payment` d'un `PAYMENT_STATUS_CHANGED` ou d'un `PAYMENT_RECEIVED` est fusionné indépendamment de la `revision` de la course, par paiement (`payment.id`) : il est appliqué si le client ne connaît pas encore ce paiement, ou si le paiement connu est `PENDING`. Un paiement dans un statut final (`SUCCEEDED`, `FAILED`, `CANCELLED`, `EXPIRED`) n'est jamais remplacé : un paiement ne passe qu'une fois de `PENDING` à un statut final, et une nouvelle tentative crée un nouveau paiement. Ainsi, un message écarté par la règle 3 pour sa course met quand même à jour son paiement.
+4. **Paiements : fusion par `payment.revision`.** Pour chaque paiement (`payment.id`), le client conserve le dernier objet `Payment` appliqué et sa `revision`, notée P, quelle que soit sa provenance : `data.payment` d'un `PAYMENT_STATUS_CHANGED` ou d'un `PAYMENT_RECEIVED`, ou réponse REST (`getPayment`, `listRidePayments`, `initiateMobileMoneyPayment`, `recordCashPayment`, `lastPayment` de `listUnpaidRides`). Un état de paiement reçu remplace l'état connu si le client ne connaît pas encore ce paiement, ou si sa `revision` est strictement supérieure à P, et P prend cette valeur ; sinon il est ignoré. Le statut du paiement n'intervient pas : un paiement `SUCCEEDED` change encore quand il est remboursé (`refundedAmountXof`), et un paiement `CANCELLED` ou `EXPIRED` passe à `SUCCEEDED` sur une confirmation tardive du fournisseur (mise en rapprochement). Cette fusion est indépendante de la `revision` de la course : un message écarté par la règle 3 pour sa course met quand même à jour son paiement. Une nouvelle tentative crée un nouveau paiement, dont la `revision` repart de 1.
 5. Une position est appliquée si son `recordedAt` est plus récent que celui de la dernière position appliquée pour le même véhicule ou la même course.
 
-Comme chaque message de course porte l'objet `Ride` complet, une révision manquée (message perdu, vue filtrée) n'empêche pas de converger : l'état suivant reçu la remplace entièrement.
+Comme chaque message de course porte l'objet `Ride` complet, et chaque message de paiement l'objet `Payment` complet, une révision manquée (message perdu, vue filtrée) n'empêche pas de converger : l'état suivant reçu la remplace entièrement.
 
 ## 3. Destinations
 
@@ -88,6 +89,7 @@ Récapitulatif :
 | `/topic/rides/{rideId}/driver-position` | Passager de la course, back-office | `DRIVER_POSITION` |
 | `/user/queue/dispatch/offers` | Chauffeur destinataire | `DISPATCH_OFFER`, `DISPATCH_OFFER_CLOSED`, `RIDE_ASSIGNED` |
 | `/topic/alerts/driver-records` | Gestionnaire de flotte, administrateur | `ALERT_RAISED`, `ALERT_UPDATED` (alertes `DRIVER_LICENSE_EXPIRING`) |
+| `/topic/alerts/driver-activity` | Gestionnaire de flotte seulement | `ALERT_RAISED`, `ALERT_UPDATED` (alertes `OFF_DUTY_MOVEMENT` et `OFF_SCHEDULE_SHIFT`) |
 
 Rôles du back-office : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
 
@@ -95,7 +97,7 @@ Rôles du back-office : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
 
 - **Abonnés autorisés** : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
 - **Émission** : à chaque lot de positions reçu d'une tablette, un message par véhicule avec le point en service le plus récent du lot, seulement s'il est plus récent que la dernière position connue. Les points anciens renvoyés après une coupure réseau sont stockés mais pas diffusés comme position en direct.
-- **Positions hors service** (ADR 0011) : jamais publiées sur cette destination. Elles servent uniquement à détecter la circulation hors service et n'apparaissent au back-office qu'à travers l'alerte `OFF_DUTY_MOVEMENT` (section 3.3).
+- **Positions hors service** (ADR 0011) : jamais publiées sur cette destination. Elles servent uniquement à détecter la circulation hors service et n'apparaissent au back-office qu'à travers l'alerte `OFF_DUTY_MOVEMENT`, réservée au gestionnaire de flotte (section 3.8).
 - **Usage** : carte « Flotte en direct ». L'état initial se charge par `GET /api/v1/tracking/vehicles/positions/latest`.
 
 Type `VEHICLE_POSITION` :
@@ -176,9 +178,9 @@ Un `RIDE_UPDATED` ne change pas `version` (aucune transition de statut) mais fai
 ### 3.3 `/topic/alerts` — alertes pour le back-office
 
 - **Abonnés autorisés** : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
-- **Émission** : création d'une alerte (`ALERT_RAISED`) et tout changement de statut, de position ou d'escalade (`ALERT_UPDATED` : accusé de réception, fermeture automatique, SMS d'escalade envoyé, nouvelle position d'une circulation hors service).
-- **Types publiés** : `TABLET_SILENT`, `OUT_OF_ZONE`, `OFF_DUTY_MOVEMENT`, `SAFETY`, `MAINTENANCE_DUE`, `OFF_SCHEDULE_SHIFT`. Les alertes `DRIVER_LICENSE_EXPIRING`, qui touchent au dossier chauffeur, passent uniquement par `/topic/alerts/driver-records` (section 3.7).
-- **Usage** : bandeau d'alertes et signal sonore ou visuel du back-office. L'état initial se charge par `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`.
+- **Émission** : création d'une alerte (`ALERT_RAISED`) et tout changement de statut, de position ou d'escalade (`ALERT_UPDATED` : accusé de réception, fermeture automatique, SMS d'escalade envoyé).
+- **Types publiés** : `TABLET_SILENT`, `OUT_OF_ZONE`, `SAFETY`, `MAINTENANCE_DUE`. Les alertes réservées à certains rôles ne passent jamais par cette destination : `DRIVER_LICENSE_EXPIRING`, qui touche au dossier chauffeur, passe uniquement par `/topic/alerts/driver-records` (section 3.7) ; `OFF_DUTY_MOVEMENT` et `OFF_SCHEDULE_SHIFT`, qui touchent au contrôle de l'activité des chauffeurs salariés, passent uniquement par `/topic/alerts/driver-activity` (section 3.8).
+- **Usage** : bandeau d'alertes et signal sonore ou visuel du back-office. L'état initial se charge par `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`, qui ne renvoie à chaque rôle que les alertes qu'il peut voir.
 - Une alerte de sécurité (`SAFETY`) doit être accusée par `POST /api/v1/alerts/{alertId}/acknowledge` ; la réception du message WebSocket ne vaut pas accusé de réception.
 
 Type `ALERT_RAISED` (le même format sert à `ALERT_UPDATED`) :
@@ -213,39 +215,7 @@ Type `ALERT_RAISED` (le même format sert à `ALERT_UPDATED`) :
 
 `data.alert` est l'objet `Alert` du contrat OpenAPI. Pour une alerte `TABLET_SILENT`, `position` est la dernière position connue et `raisedBy` vaut `null`.
 
-**Circulation hors service** (`OFF_DUTY_MOVEMENT`, ADR 0011) : alerte créée par le serveur quand une position hors service, reçue pendant les heures d'ouverture, s'écarte du point de référence du véhicule de plus du seuil `offDutyMovementThresholdMeters` (règle complète dans la description du tag `tracking` du contrat). `driver` est le chauffeur du dernier service du véhicule, `shiftId` ce dernier service, `rideId` et `raisedBy` valent `null`. Tant que l'alerte est ouverte, chaque nouvelle position hors service du véhicule produit un `ALERT_UPDATED` avec `position` et `positionRecordedAt` à jour, sans nouvelle alerte ; l'ouverture d'un service sur le véhicule la ferme (`RESOLVED`).
-
-```json
-{
-  "type": "ALERT_RAISED",
-  "messageId": "0192b6f6-0c11-7a22-8b33-1d44e55f6a77",
-  "sentAt": "2026-10-21T19:42:08Z",
-  "data": {
-    "alert": {
-      "id": "0192b6f6-bbbb-7000-8000-00000000000b",
-      "type": "OFF_DUTY_MOVEMENT",
-      "status": "OPEN",
-      "vehicle": { "id": "0192b5a0-1111-7000-8000-000000000001", "plateNumber": "ZG-0000-A", "fleetNumber": "2" },
-      "driver": { "id": "0192b5a0-2222-7000-8000-000000000002", "firstName": "Prénom", "lastName": "Nom" },
-      "passenger": null,
-      "rideId": null,
-      "shiftId": "0192b6e0-3333-7000-8000-000000000003",
-      "position": { "lat": 12.5702, "lng": -16.2655 },
-      "positionRecordedAt": "2026-10-21T19:42:01Z",
-      "raisedBy": null,
-      "createdAt": "2026-10-21T19:42:07Z",
-      "acknowledgedAt": null,
-      "acknowledgedBy": null,
-      "resolvedAt": null,
-      "escalatedBySmsAt": null
-    }
-  }
-}
-```
-
-**Entretien dû** (`MAINTENANCE_DUE`, L1-FLT-02) : `vehicle`, `maintenancePlanId`, `dueOdometerKm` et `dueDate` décrivent l'échéance ; `driver`, `position` et `rideId` valent `null`. Fermée (`RESOLVED`) à l'enregistrement de l'entretien ou à la désactivation du plan.
-
-**Prise de service hors planning** (`OFF_SCHEDULE_SHIFT`, L1-DRV-04) : `vehicle`, `driver` et `shiftId` désignent le service ouvert sans créneau planifié correspondant. Elle se traite par accusé de réception.
+**Entretien dû** (`MAINTENANCE_DUE`, L1-FLT-02) : `vehicle`, `maintenancePlanId`, `dueOdometerKm` et `dueDate` décrivent l'échéance ; `driver`, `position` et `rideId` valent `null`. Fermée (`RESOLVED`) à l'enregistrement de l'entretien, à la désactivation du plan, ou quand une correction de kilométrage fait sortir l'échéance du préavis.
 
 Les valeurs des exemples (positions, heures) sont fictives.
 
@@ -316,7 +286,7 @@ Le mode choisi à la commande n'est qu'une intention : aucun message de paiement
 
 Pour une course en espèces, seuls `PAYMENT_AWAITED` (la tablette affiche le bouton d'encaissement avec le montant dû) puis `PAYMENT_RECEIVED` sont émis, sans `PAYMENT_TIMEOUT`. Si le montant dû est nul, la course passe directement à `PAYEE`, sans message de paiement.
 
-**Ordre et fusion.** Les messages `PAYMENT_AWAITED`, `PAYMENT_TIMEOUT` et `PAYMENT_RECEIVED` sont des messages de course au sens de la section 2 : ils portent `data.revision` et l'objet `data.ride` complet, dans la vue de l'abonné, et suivent la même règle de fusion que `RIDE_STATUS_CHANGED` ; l'objet `data.payment` de `PAYMENT_RECEIVED` suit la fusion par paiement (règle 4). Aucun d'eux ne s'ordonne par `version`. L'écran affiché se déduit de l'état de course appliqué (`status`, `amountDueXof`, `mobilePaymentDeadlineAt`, `paymentStatus`) et non du type du dernier message reçu : un message perdu, écarté ou reçu avant le `RIDE_STATUS_CHANGED` qui le précède ne fausse pas l'affichage, et la relecture REST de la section 5 suffit à le reconstituer.
+**Ordre et fusion.** Les messages `PAYMENT_AWAITED`, `PAYMENT_TIMEOUT` et `PAYMENT_RECEIVED` sont des messages de course au sens de la section 2 : ils portent `data.revision` et l'objet `data.ride` complet, dans la vue de l'abonné, et suivent la même règle de fusion que `RIDE_STATUS_CHANGED` ; l'objet `data.payment` de `PAYMENT_RECEIVED` suit la fusion par `payment.revision` (règle 4). Aucun d'eux ne s'ordonne par `version`. L'écran affiché se déduit de l'état de course appliqué (`status`, `amountDueXof`, `mobilePaymentDeadlineAt`, `paymentStatus`) et non du type du dernier message reçu : un message perdu, écarté ou reçu avant le `RIDE_STATUS_CHANGED` qui le précède ne fausse pas l'affichage, et la relecture REST de la section 5 suffit à le reconstituer.
 
 Type `PAYMENT_AWAITED` :
 
@@ -376,7 +346,9 @@ Type `PAYMENT_RECEIVED` :
       "rideId": "0192b6f0-7777-7000-8000-000000000007",
       "method": "CASH",
       "status": "SUCCEEDED",
+      "revision": 1,
       "amountXof": 500,
+      "refundedAmountXof": 0,
       "providerReference": null,
       "failureReason": null,
       "createdAt": "2026-10-21T09:40:30Z",
@@ -388,9 +360,9 @@ Type `PAYMENT_RECEIVED` :
 }
 ```
 
-`data.payment` est l'objet `Payment` réussi, sans `checkoutUrl` ; `data.revision` est la révision où ce paiement est enregistré (`ride.paymentStatus` à `SUCCEEDED`). Le passage à `PAYEE` qui suit porte une révision supérieure. Le reçu se lit ensuite par `GET /api/v1/rides/{rideId}/receipt` (L1-PAY-04).
+`data.payment` est l'objet `Payment` réussi, sans `checkoutUrl` ; `data.revision` est la révision de la course où ce paiement est enregistré (`ride.paymentStatus` à `SUCCEEDED`), et `data.payment.revision` la révision propre du paiement (ici 1 : un encaissement en espèces crée un paiement directement `SUCCEEDED`). Le passage à `PAYEE` qui suit porte une révision supérieure. Le reçu se lit ensuite par `GET /api/v1/rides/{rideId}/receipt` (L1-PAY-04).
 
-Les exemples de cette section suivent une même course : fin de course et paiement attendu (révision 7), paiement Wave initié (8) puis refusé (9, exemple `PAYMENT_STATUS_CHANGED` ci-dessous), délai dépassé sans nouvelle révision, encaissement en espèces par le chauffeur (10), puis passage à `PAYEE` (11). La valeur 500 est le tarif initial de l'ADR 0007 ; les heures, le délai et les numéros de révision sont fictifs.
+Les exemples de cette section suivent une même course : fin de course et paiement attendu (révision de course 7), paiement Wave initié (course 8, paiement Wave en révision 1, `PENDING`) puis refusé (course 9, paiement Wave en révision 2, `FAILED`, exemple `PAYMENT_STATUS_CHANGED` ci-dessous), délai dépassé sans nouvelle révision, encaissement en espèces par le chauffeur (course 10, paiement espèces en révision 1), puis passage à `PAYEE` (course 11). Les révisions de course et celles de chaque paiement sont des compteurs distincts. La valeur 500 est le tarif initial de l'ADR 0007 ; les heures, le délai et les numéros de révision sont fictifs.
 
 Type `PAYMENT_STATUS_CHANGED` :
 
@@ -407,7 +379,9 @@ Type `PAYMENT_STATUS_CHANGED` :
       "rideId": "0192b6f0-7777-7000-8000-000000000007",
       "method": "WAVE",
       "status": "FAILED",
-      "amountXof": 0,
+      "revision": 2,
+      "amountXof": 500,
+      "refundedAmountXof": 0,
       "providerReference": "référence-du-fournisseur",
       "failureReason": "Paiement refusé par le fournisseur",
       "createdAt": "2026-10-21T09:30:02Z",
@@ -418,7 +392,44 @@ Type `PAYMENT_STATUS_CHANGED` :
 }
 ```
 
-`data.payment` est l'objet `Payment` du contrat, sans `checkoutUrl`. Le changement de statut du paiement modifie `Ride.paymentStatus`, donc fait avancer `revision` ; `data.ride` est l'objet `Ride` après ce changement, dans la vue de l'abonné, et `data.revision` sa révision. Le message suit la règle de fusion de la section 2. Sur `FAILED`, `CANCELLED` ou `EXPIRED`, l'app passager propose de réessayer ou de passer en espèces (`PUT /api/v1/rides/{rideId}/payment-method`), et la tablette met en avant le bouton « Encaisser en espèces ». Le passage de la course à `PAYEE` fait l'objet d'un `RIDE_STATUS_CHANGED` distinct, précédé de `PAYMENT_RECEIVED`.
+`data.payment` est l'objet `Payment` du contrat, sans `checkoutUrl` ; `amountXof` est le montant dû de la course, demandé au fournisseur, même pour une tentative refusée. Le changement de statut fait avancer `payment.revision` (de 1, `PENDING`, à 2, `FAILED`, dans l'exemple). Quand il touche le dernier paiement de la course, il modifie aussi `Ride.paymentStatus`, donc fait avancer la `revision` de la course ; `data.ride` est l'objet `Ride` après ce changement, dans la vue de l'abonné, et `data.revision` sa révision. Le message suit la règle de fusion de la section 2 : règles 2 et 3 pour `data.ride`, règle 4 pour `data.payment`. Sur `FAILED`, `CANCELLED` ou `EXPIRED`, l'app passager propose de réessayer ou de passer en espèces (`PUT /api/v1/rides/{rideId}/payment-method`), et la tablette met en avant le bouton « Encaisser en espèces ». Le passage de la course à `PAYEE` fait l'objet d'un `RIDE_STATUS_CHANGED` distinct, précédé de `PAYMENT_RECEIVED`.
+
+**Paiement modifié après sa sortie de `PENDING`.** Un paiement peut encore changer après avoir quitté `PENDING`, et chaque modification fait avancer sa `revision` :
+
+| Cas | Effet sur le paiement | Message |
+| --- | --- | --- |
+| Confirmation tardive par le fournisseur d'un paiement Wave `CANCELLED` (le chauffeur a encaissé en espèces entre-temps) ou `EXPIRED` | Passe à `SUCCEEDED`, mis en rapprochement pour le support (L1-PAY-02) | `PAYMENT_STATUS_CHANGED`, avec `data.payment` à jour |
+| Remboursement réussi (L1-PAY-03) | `refundedAmountXof` mis à jour, statut inchangé (`SUCCEEDED`) | Aucun message au lot 1 : l'état se relit par `getPayment` ou `listRidePayments`, fusionné par la règle 4 |
+
+Exemple, pour une autre course payée en espèces pendant que le paiement Wave était en attente : le paiement Wave est créé `PENDING` (révision 1), puis annulé par l'encaissement en espèces (`CANCELLED`, révision 2) ; la confirmation tardive de Wave le passe `SUCCEEDED` (révision 3), et le remboursement par le support porte `refundedAmountXof` à 500 (révision 4). Un client qui connaît la révision 2 applique la 3 puis la 4 ; une réponse REST en retard qui porte encore la révision 2 ou 3 est ignorée. Le dernier paiement de la course reste l'encaissement en espèces : la confirmation tardive ne modifie pas la course, `data.revision` est sa révision courante et `data.ride` est ignoré par la règle 3, tandis que `data.payment` est appliqué par la règle 4.
+
+```json
+{
+  "type": "PAYMENT_STATUS_CHANGED",
+  "messageId": "0192b6f7-1e22-7b33-8c44-2e55f66a7b88",
+  "sentAt": "2026-10-21T11:02:15Z",
+  "data": {
+    "rideId": "0192b6f7-dddd-7000-8000-00000000000d",
+    "revision": 12,
+    "payment": {
+      "id": "0192b6f7-eeee-7000-8000-00000000000e",
+      "rideId": "0192b6f7-dddd-7000-8000-00000000000d",
+      "method": "WAVE",
+      "status": "SUCCEEDED",
+      "revision": 3,
+      "amountXof": 500,
+      "refundedAmountXof": 0,
+      "providerReference": "référence-du-fournisseur",
+      "failureReason": null,
+      "createdAt": "2026-10-21T10:51:40Z",
+      "completedAt": "2026-10-21T11:02:14Z"
+    },
+    "ride": { "...": "objet Ride complet, statut PAYEE, inchangé" }
+  }
+}
+```
+
+Les identifiants, heures et numéros de révision de cet exemple sont fictifs.
 
 ### 3.5 `/topic/rides/{rideId}/driver-position` — position du chauffeur pour le passager
 
@@ -528,6 +539,47 @@ Type `RIDE_ASSIGNED` :
 - **Contenu** : `driver`, `driverDocumentId` et `dueDate` (date d'expiration du permis) ; ni fichier, ni numéro de permis. `vehicle`, `position` et `rideId` valent `null`.
 - **Pourquoi une destination à part** : le courtier en mémoire ne filtre pas un même sujet selon le rôle de l'abonné. Le dossier chauffeur est réservé au gestionnaire de flotte et à l'administrateur ; ses alertes passent donc par une destination réservée à ces rôles.
 
+### 3.8 `/topic/alerts/driver-activity` — alertes sur l'activité des chauffeurs
+
+- **Abonnés autorisés** : `FLEET_MANAGER` seulement.
+- **Émission** : `ALERT_RAISED` et `ALERT_UPDATED` des seules alertes `OFF_DUTY_MOVEMENT` (L1-TRK-03) et `OFF_SCHEDULE_SHIFT` (L1-DRV-04), même format qu'en section 3.3. Ces alertes ne sont publiées sur aucune autre destination.
+- **Usage** : bandeau d'alertes du gestionnaire. L'état initial se charge par `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`, qui ne renvoie ces alertes qu'au rôle `FLEET_MANAGER` (`listAlerts` et `getAlert` les filtrent pour les autres rôles).
+- **Pourquoi le seul gestionnaire** : l'ADR 0011 prévoit une alerte de circulation hors service « au gestionnaire », et c'est la seule voie par laquelle des positions hors service sont visibles. La prise de service hors planning, signalée au gestionnaire selon le parcours 4 du dossier, relève du même contrôle de l'activité des chauffeurs salariés. Ni `OPERATOR`, ni `SUPPORT`, ni `ADMIN` ne les reçoivent ; le courtier en mémoire ne filtrant pas un sujet selon le rôle, elles ont leur propre destination, distincte de `/topic/alerts/driver-records`, ouverte à l'administrateur.
+
+**Circulation hors service** (`OFF_DUTY_MOVEMENT`, ADR 0011) : alerte créée par le serveur quand une position hors service, reçue pendant les heures d'ouverture, s'écarte du point de référence du véhicule de plus du seuil `offDutyMovementThresholdMeters` (règle complète dans la description du tag `tracking` du contrat). `driver` est le chauffeur du dernier service du véhicule, `shiftId` ce dernier service, `rideId` et `raisedBy` valent `null`. Tant que l'alerte est ouverte, chaque nouvelle position hors service du véhicule produit un `ALERT_UPDATED` avec `position` et `positionRecordedAt` à jour, sans nouvelle alerte ; l'ouverture d'un service sur le véhicule la ferme (`RESOLVED`).
+
+```json
+{
+  "type": "ALERT_RAISED",
+  "messageId": "0192b6f6-0c11-7a22-8b33-1d44e55f6a77",
+  "sentAt": "2026-10-21T19:42:08Z",
+  "data": {
+    "alert": {
+      "id": "0192b6f6-bbbb-7000-8000-00000000000b",
+      "type": "OFF_DUTY_MOVEMENT",
+      "status": "OPEN",
+      "vehicle": { "id": "0192b5a0-1111-7000-8000-000000000001", "plateNumber": "ZG-0000-A", "fleetNumber": "2" },
+      "driver": { "id": "0192b5a0-2222-7000-8000-000000000002", "firstName": "Prénom", "lastName": "Nom" },
+      "passenger": null,
+      "rideId": null,
+      "shiftId": "0192b6e0-3333-7000-8000-000000000003",
+      "position": { "lat": 12.5702, "lng": -16.2655 },
+      "positionRecordedAt": "2026-10-21T19:42:01Z",
+      "raisedBy": null,
+      "createdAt": "2026-10-21T19:42:07Z",
+      "acknowledgedAt": null,
+      "acknowledgedBy": null,
+      "resolvedAt": null,
+      "escalatedBySmsAt": null
+    }
+  }
+}
+```
+
+**Prise de service hors planning** (`OFF_SCHEDULE_SHIFT`, L1-DRV-04) : `vehicle`, `driver` et `shiftId` désignent le service ouvert sans créneau planifié correspondant ; `position` et `rideId` valent `null`. Elle se traite par accusé de réception du gestionnaire.
+
+Les valeurs de l'exemple (positions, heures) sont fictives.
+
 ## 4. Règles d'autorisation
 
 | Destination | `PASSENGER` | `DRIVER` | `OPERATOR` | `FLEET_MANAGER` | `SUPPORT` | `ADMIN` |
@@ -536,6 +588,7 @@ Type `RIDE_ASSIGNED` :
 | `/topic/fleet/rides` | non | non | oui | oui | oui | oui |
 | `/topic/alerts` | non | non | oui | oui | oui | oui |
 | `/topic/alerts/driver-records` | non | non | non | oui | non | oui |
+| `/topic/alerts/driver-activity` | non | non | non | oui | non | non |
 | `/topic/rides/{rideId}/status` | sa course | course attribuée | oui | oui | oui | non |
 | `/topic/rides/{rideId}/driver-position` | sa course, de `ACCEPTEE` à `EN_COURSE` | non | oui | oui | oui | non |
 | `/user/queue/dispatch/offers` | non | sa file | non | non | non | non |
@@ -567,7 +620,7 @@ Une seule destination a une autorisation qui dépend du statut de la course : `/
    | App chauffeur | `GET /api/v1/driver/shifts/current`, `GET /api/v1/dispatch/offers/current`, `GET /api/v1/rides/{rideId}` pour la course en cours ou en attente de paiement (`TERMINEE`, `mobilePaymentDeadlineAt` donne l'échéance) ; `GET /api/v1/rides/{rideId}/payments` si `paymentStatus` n'est pas nul |
    | Back-office | `GET /api/v1/tracking/vehicles/positions/latest`, `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`, `GET /api/v1/dispatch/unassigned-rides`, `GET /api/v1/payments/unpaid-rides`, liste des courses affichée |
 
-6. **Fusion** : les réponses REST et les messages reçus pendant et après la resynchronisation sont fusionnés par la règle unique de la section 2 (`revision` pour les courses, y compris les messages du cycle de paiement ; fusion par paiement pour les paiements ; `recordedAt` pour les positions ; `messageId` pour les doublons). Une réponse REST qui porte une `revision` inférieure ou égale à celle d'un message déjà appliqué est ignorée, et inversement. Un message du cycle de paiement perdu pendant la coupure n'a pas à être rejoué : l'écran de paiement se reconstitue à partir de la course relue (section 3.4).
+6. **Fusion** : les réponses REST et les messages reçus pendant et après la resynchronisation sont fusionnés par la règle unique de la section 2 (`revision` pour les courses, y compris les messages du cycle de paiement ; `payment.revision` pour les paiements, y compris les paiements relus par `GET /api/v1/rides/{rideId}/payments` ; `recordedAt` pour les positions ; `messageId` pour les doublons). Une réponse REST qui porte une `revision` inférieure ou égale à celle d'un message déjà appliqué est ignorée, et inversement. Un message du cycle de paiement perdu pendant la coupure n'a pas à être rejoué : l'écran de paiement se reconstitue à partir de la course relue (section 3.4).
 7. **Réabonnement, seconde étape (passager)** : une fois la fusion faite, le passager s'abonne à `/topic/rides/{rideId}/driver-position` seulement si l'état appliqué de la course est `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`. Sinon il ne s'y abonne pas et affiche l'état reçu (course terminée, payée ou annulée). Si un `RIDE_STATUS_CHANGED` fait ensuite entrer la course dans ces statuts, il s'abonne à ce moment.
 8. **Course terminée entre la relecture et l'abonnement** : si la course quitte ces statuts juste avant l'abonnement de l'étape 7, le serveur refuse l'abonnement et ferme la session (`ERROR` `message:FORBIDDEN`). Le client ne traite pas ce refus comme une perte d'autorisation de l'utilisateur : il reprend la reconnexion à l'étape 1, avec le délai croissant de l'étape 2 ; la relecture de l'étape 5 montre alors la course hors de ces statuts et l'étape 7 ne s'abonne pas. Après un nombre plafonné de refus consécutifs sur la même destination (valeur de configuration des applications), le client cesse de s'y abonner et suit la course par interrogation REST, comme lorsque le WebSocket est indisponible.
 9. **Actions en attente** : la reconnexion du WebSocket ne rejoue rien. Les actions mises en file sur l'appareil sont renvoyées par REST avec leur `Idempotency-Key` d'origine, indépendamment du WebSocket.
