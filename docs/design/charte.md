@@ -119,7 +119,7 @@ Rapports calculés avec la formule de luminance relative de WCAG 2.1. Seuils AA 
 | Sombre | Fond noir, texte blanc | Action neutre forte (appliquer un code, calculer un écart) |
 | Danger | Fond rouge, texte blanc | Alerte de sécurité uniquement |
 | Sur fond noir | Fond blanc ou contour blanc | Actions secondaires du panneau de la tablette |
-| Lien | Texte souligné 600, zone de 44 px minimum | Actions mineures (modifier, retirer, annuler la course) |
+| Lien | Texte souligné 600, zone tactile de 48 × 48 px minimum | Actions mineures (modifier, retirer, annuler la course) |
 | Désactivé | Fond gris, texte gris foncé | Action impossible : toujours accompagnée d'un message qui dit pourquoi |
 
 ### Champs
@@ -165,7 +165,7 @@ Côté passager, les étapes Acceptée, Sur place et En course forment un indica
 
 ### Autres composants
 
-- **Bascule de langue FR · WO** : pastille de 48 px, langue active en noir sur fond clair (jaune sur fond noir). Présente sur l'app passager et l'app chauffeur.
+- **Bascule de langue FR · WO** : deux boutons de 48 × 48 px chacun (zone tactile entière, rectangulaire), dans une pastille de 48 px de haut ; la langue active est marquée par une pastille intérieure de 40 px, noire sur fond clair (jaune sur fond noir). Présente sur l'app passager et l'app chauffeur.
 - **Dialogue de confirmation** : voile noir à 55 %, carte blanche, icône dans un cercle, titre, conséquence en une phrase, action confirmée en couleur, « Annuler » en secondaire. Obligatoire avant une alerte.
 - **Message éphémère** : pastille noire, texte blanc, 2,5 s, au-dessus de la barre de navigation.
 - **Pavé numérique** (tablette) : touches de 52 px minimum sur fond `#262626`, chiffres de 28 px, touche d'effacement.

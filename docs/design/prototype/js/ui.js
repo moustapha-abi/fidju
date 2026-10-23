@@ -57,6 +57,7 @@
       (c.online ? '<b>4G</b>' : '<b>' + c.t('commun.sansReseau') + '</b>') + batterie(true) + '<b>100 %</b></span></div>';
   };
 
+  /* Bascule de langue : chaque bouton fait 48 × 48 px (zone tactile minimale) */
   ui.langue = function (c, sombre) {
     return '<div class="langue' + (sombre ? ' sombre' : '') + '" role="group" aria-label="' + c.t('commun.langue') + '">' +
       '<button type="button" data-lang="fr" class="' + (c.lang === 'fr' ? 'on' : '') + '" aria-pressed="' + (c.lang === 'fr') + '">FR</button>' +
