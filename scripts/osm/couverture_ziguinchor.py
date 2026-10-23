@@ -58,6 +58,10 @@ EMPRISE_TOLERANCE = {"sud": 12.45, "ouest": -16.42, "nord": 12.70, "est": -16.12
 
 TYPES_QUARTIER = ("suburb", "quarter", "neighbourhood")
 TYPES_LIEUX_HABITES = TYPES_QUARTIER + ("village", "hamlet", "isolated_dwelling", "locality")
+# Types admis pour rattacher un repère à un quartier. Les quartiers
+# périphériques sont parfois saisis en place=village ou hamlet ; place=locality
+# (lieu-dit, souvent un simple bâtiment) et isolated_dwelling sont exclus.
+TYPES_RATTACHEMENT = TYPES_QUARTIER + ("village", "hamlet")
 RAYON_QUARTIER_PROCHE_M = 1000
 
 # Liste de référence des quartiers, à confirmer localement.
@@ -526,8 +530,7 @@ class Localisateur:
                 if segs:
                     rang = 0 if q["source"] == "limite_administrative" else 1
                     self.polygones.append((rang, surface_rectangle(el), q["nom"], segs))
-            elif q["type"] in TYPES_LIEUX_HABITES and q["type"] != "isolated_dwelling":
-                # Les quartiers périphériques sont parfois saisis en place=village.
+            elif q["type"] in TYPES_RATTACHEMENT:
                 self.points.append((q["nom"], q["lat"], q["lon"]))
         self.polygones.sort(key=lambda p: (p[0], p[1], p[2]))
 

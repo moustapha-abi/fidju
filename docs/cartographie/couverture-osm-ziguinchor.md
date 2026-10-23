@@ -28,7 +28,7 @@ Données : © les contributeurs d'OpenStreetMap, disponibles sous licence Open D
 
 **Traitements.**
 - Repères classés en catégories FIDJU selon leurs étiquettes OSM (voir le tableau plus bas). Les bâtiments d'habitation (building=house, residential, apartments, etc.) sont écartés, même nommés, pour ne pas retenir de données personnelles.
-- Quartier d'un repère : point de quartier OSM le plus proche, dans un rayon de 1 km. Aucun quartier n'ayant de contour dans OSM, ce rattachement est indicatif.
+- Quartier d'un repère : point de quartier OSM le plus proche, dans un rayon de 1 km. Seuls les types suburb, quarter, neighbourhood, village et hamlet sont admis ; les lieux-dits (place=locality) et les habitations isolées sont exclus, car ce sont souvent de simples bâtiments. Aucun quartier n'ayant de contour dans OSM, ce rattachement est indicatif.
 - Caractères invisibles retirés des noms (par exemple un trait d'union conditionnel dans « Pont Émile Badiane »).
 - Sorties triées et arrondies à 6 décimales : deux extractions des mêmes données OSM produisent des fichiers identiques.
 
@@ -130,7 +130,7 @@ Bilan : 20 quartiers de référence trouvés dans la commune, 1 trouvé juste à
 | Diassi | neighbourhood | Entre Néma et Boucotte |
 | Tidele | neighbourhood | Près de Tilène |
 | Kantène | neighbourhood | Au sud, saisi récemment dans OSM |
-| Cafétaria | locality | Bâtiment de l'université saisi à tort comme lieu-dit : à ignorer pour le rattachement aux quartiers |
+| Cafétaria | locality | Bâtiment de l'université saisi à tort comme lieu-dit ; exclu du rattachement des repères aux quartiers |
 
 ### Lieux juste hors de la limite OSM
 
@@ -211,4 +211,4 @@ python3 -m unittest discover -s scripts/osm -p 'test_*.py'
 python3 scripts/osm/couverture_ziguinchor.py --sortie docs/cartographie/donnees
 ```
 
-Sinon, pousser une modification de `scripts/osm/` sur la branche de la story : le workflow « Couverture OSM de Ziguinchor » lance l'extraction, publie le résumé et l'artefact `osm-ziguinchor`, et commite les données si elles ont changé. Une fois le workflow sur `main`, il peut aussi être lancé à la main depuis l'onglet Actions ; sur `main`, il publie seulement l'artefact, sans commit.
+Sinon, pousser une modification de `scripts/osm/` sur la branche de la story : le workflow « Couverture OSM de Ziguinchor » lance l'extraction, publie le résumé et l'artefact `osm-ziguinchor`, et commite les données si elles ont changé. Sur une pull request, seuls les tests du script tournent. Une fois le workflow sur `main`, il peut aussi être lancé à la main depuis l'onglet Actions ; il ne commite que sur une branche `lot0/cartographie-*` et, ailleurs, publie seulement l'artefact.

@@ -220,6 +220,33 @@ class TestAnalyse(unittest.TestCase):
         self.assertEqual(comp["lieux_osm_hors_reference"], ["Diassi (neighbourhood, node/15)"])
         self.assertEqual([q["nom"] for q in d["lieux_hors_limite_dans_emprise_attendue"]], ["Diabir"])
 
+    def test_lieu_dit_jamais_retenu_comme_quartier(self):
+        lieux, reperes, voies = jeu_de_donnees()
+        geom = carre(12.5495, -16.2845, 0.001)
+        # Bâtiment universitaire saisi à tort en place=locality, au plus près de deux repères.
+        lieux["elements"].append({"type": "way", "id": 17, "tags": {"place": "locality", "name": "Cafétaria"},
+                                  "geometry": geom, "bounds": bornes(geom)})
+        lieux["elements"].append({"type": "node", "id": 18, "lat": 12.5505, "lon": -16.2975,
+                                  "tags": {"place": "isolated_dwelling", "name": "Ferme"}})
+        reperes["elements"].append({"type": "node", "id": 25, "lat": 12.5500, "lon": -16.2840,
+                                    "tags": {"amenity": "university", "name": "Université"}})
+        reperes["elements"].append({"type": "node", "id": 26, "lat": 12.5470, "lon": -16.2870,
+                                    "tags": {"amenity": "library", "name": "Bibliothèque"}})
+        d = c.analyser({}, lieux, reperes, voies, self.zone)
+        self.assertIn("Cafétaria", [q["nom"] for q in d["quartiers"]])
+        quartiers_reperes = {r["quartier"] for r in d["reperes"]}
+        self.assertNotIn("Cafétaria", quartiers_reperes)
+        self.assertNotIn("Ferme", quartiers_reperes)
+        par_nom = {r["nom"]: r for r in d["reperes"]}
+        self.assertEqual((par_nom["Université"]["quartier"], par_nom["Université"]["quartier_methode"]), ("", ""))
+
+    def test_village_retenu_comme_quartier(self):
+        loc = c.Localisateur(
+            [{"id_osm": "node/1", "nom": "Kandé", "type": "village", "source": "place", "lat": 12.58, "lon": -16.30}],
+            [{"type": "node", "id": 1, "lat": 12.58, "lon": -16.30, "tags": {"place": "village"}}],
+        )
+        self.assertEqual(loc.quartier(12.581, -16.301), ("Kandé", "plus_proche"))
+
     def test_requete_hors_limite(self):
         self.assertIn("(.r; - .z;);", c.requete_hors_limite(self.zone))
         self.assertIsNone(c.requete_hors_limite(c.choisir_zone([])))
