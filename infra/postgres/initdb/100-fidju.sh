@@ -30,6 +30,8 @@ ALTER DATABASE :"app_db" OWNER TO fidju;
 
 CREATE ROLE keycloak LOGIN PASSWORD :'kc_password';
 CREATE DATABASE keycloak OWNER keycloak TEMPLATE template0 ENCODING 'UTF8';
+-- Seul son propriétaire se connecte à la base keycloak (le rôle fidju n'y a pas accès).
+REVOKE ALL ON DATABASE keycloak FROM PUBLIC;
 EOSQL
 
 "${psql_admin[@]}" --dbname "${POSTGRES_DB}" --set app_db="${POSTGRES_DB}" <<'EOSQL'
