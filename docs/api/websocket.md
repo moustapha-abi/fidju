@@ -401,6 +401,7 @@ Type `RIDE_ASSIGNED` :
 - Le serveur ne publie sur une destination de course qu'une vue conforme à la minimisation (section 8 du dossier) : jamais de numéro de téléphone hors de la période de course, jamais de position avant l'acceptation ni après la fin.
 - L'accès du support aux trajets d'un passager est journalisé, y compris par abonnement WebSocket.
 - Tout abonnement à une destination absente de ce document est refusé.
+- Le serveur limite le débit des trames `CONNECT` et `SUBSCRIBE` par utilisateur (valeurs de configuration du serveur) ; au-delà, il répond par une trame `ERROR` (`message:RATE_LIMITED`) et ferme la session. Le client applique alors le délai croissant de la section 5, étape 2.
 
 ## 5. Reconnexion
 
@@ -422,7 +423,7 @@ Une seule destination a une autorisation qui dépend du statut de la course : `/
 
 6. **Fusion** : les réponses REST et les messages reçus pendant et après la resynchronisation sont fusionnés par la règle unique de la section 2 (`revision` pour les courses, `recordedAt` pour les positions, `messageId` pour les doublons). Une réponse REST qui porte une `revision` inférieure ou égale à celle d'un message déjà appliqué est ignorée, et inversement.
 7. **Réabonnement, seconde étape (passager)** : une fois la fusion faite, le passager s'abonne à `/topic/rides/{rideId}/driver-position` seulement si l'état appliqué de la course est `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`. Sinon il ne s'y abonne pas et affiche l'état reçu (course terminée, payée ou annulée). Si un `RIDE_STATUS_CHANGED` fait ensuite entrer la course dans ces statuts, il s'abonne à ce moment.
-8. **Course terminée entre la relecture et l'abonnement** : si la course quitte ces statuts juste avant l'abonnement de l'étape 7, le serveur refuse l'abonnement et ferme la session (`ERROR` `message:FORBIDDEN`). Le client ne traite pas ce refus comme une perte d'autorisation de l'utilisateur : il reprend la reconnexion à l'étape 1 ; la relecture de l'étape 5 montre alors la course hors de ces statuts et l'étape 7 ne s'abonne pas.
+8. **Course terminée entre la relecture et l'abonnement** : si la course quitte ces statuts juste avant l'abonnement de l'étape 7, le serveur refuse l'abonnement et ferme la session (`ERROR` `message:FORBIDDEN`). Le client ne traite pas ce refus comme une perte d'autorisation de l'utilisateur : il reprend la reconnexion à l'étape 1, avec le délai croissant de l'étape 2 ; la relecture de l'étape 5 montre alors la course hors de ces statuts et l'étape 7 ne s'abonne pas. Après un nombre plafonné de refus consécutifs sur la même destination (valeur de configuration des applications), le client cesse de s'y abonner et suit la course par interrogation REST, comme lorsque le WebSocket est indisponible.
 9. **Actions en attente** : la reconnexion du WebSocket ne rejoue rien. Les actions mises en file sur l'appareil sont renvoyées par REST avec leur `Idempotency-Key` d'origine, indépendamment du WebSocket.
 
 Si le WebSocket reste indisponible, les applications continuent à fonctionner en interrogeant les mêmes routes REST à intervalle régulier ; les notifications push et les SMS de secours couvrent les étapes clés (story L1-NOT-01).
