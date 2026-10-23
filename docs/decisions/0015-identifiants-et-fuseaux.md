@@ -1,8 +1,8 @@
 # 0015 — Format des identifiants et gestion des fuseaux horaires
 
-- Statut : proposée
+- Statut : acceptée
 - Date : 23 octobre 2026
-- Décideur : à valider par Moustapha, product owner (issue #20)
+- Décideur : Moustapha, product owner (accord écrit du 23 octobre 2026, 20 h 38 UTC, sur la PR #21)
 
 ## Contexte
 

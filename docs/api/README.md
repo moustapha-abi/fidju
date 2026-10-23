@@ -107,7 +107,7 @@ Valeurs et règles absentes des documents de référence. Le contrat les rend co
 14. **Paiement** (ADR 0009) : délai d'attente du paiement mobile après la fin de la course (`PaymentSettings.mobilePaymentTimeoutSeconds`).
 15. **Chauffeurs** (L1-DRV-03, L1-DRV-04) : préavis de l'alerte d'expiration du permis et tolérance de prise de service par rapport au planning (`DriverSettings`) ; taille maximale des pièces du dossier (configuration serveur).
 16. **Session de la tablette** (ADR 0010) : durée maximale et durée d'inactivité de la session Keycloak des chauffeurs.
-17. **Durées de validité** : estimation de prix, lien de partage du trajet (et son expiration à la fin de la course), conservation des clés d'idempotence, session de paiement Wave.
+17. **Durées de validité** : estimation de prix, lien de partage du trajet (et son expiration à la fin de la course), conservation des clés d'idempotence (fixée à 72 heures, ADR 0014), session de paiement Wave.
 18. **Durées de conservation** : positions en service, positions hors service (qui peut être plus courte, ADR 0011), pièces du dossier chauffeur. À fixer avec la conformité et à reporter dans la déclaration CDP.
 19. **WebSocket** : battements de cœur STOMP, délais de reconnexion des applications.
 
