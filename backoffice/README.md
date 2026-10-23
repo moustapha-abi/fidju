@@ -52,17 +52,18 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 | `src/app/layout/navigation.ts` | Entrées du menu (chemin et clé de traduction) |
 | `src/app/app.routes.ts` | Une route par entrée du menu, page « À venir » chargée à la demande |
 | `src/app/pages/coming-soon/` | Page vide en attendant les écrans du lot 1 |
-| `src/app/i18n/` | Fichiers de traduction `fr.json` et `wo.json`, chargeur, titre des onglets |
+| `src/app/i18n/` | Fichier de traduction `fr.json`, chargeur, titre des onglets |
 | `src/styles.css` | Jetons de la charte (couleurs, police) et styles globaux |
 
-## Textes et langues
+## Textes et langue
 
-Aucun texte d'interface dans le code : chaque libellé est une clé de `src/app/i18n/fr.json`, affichée avec le tube `translate` (`@ngx-translate/core`). Les fichiers de traduction sont embarqués dans le paquet, sans appel réseau.
+Le back-office est en français seul (ADR 0016, `docs/decisions/0016-back-office-en-francais.md`). Aucun texte d'interface dans le code : chaque libellé est une clé de `src/app/i18n/fr.json`, affichée avec le tube `translate` (`@ngx-translate/core`). Le fichier de traduction est embarqué dans le paquet, sans appel réseau.
 
-- Le français est la langue de l'interface et la langue de repli.
-- `wo.json` a la même structure que `fr.json` ; un test vérifie que les deux fichiers ont les mêmes clés. Ses valeurs sont pour l'instant les textes français, en attendant la traduction en wolof validée par le product owner. Aucun sélecteur de langue n'est affiché.
+- Le français est la langue de l'interface et la langue de repli. Aucun sélecteur de langue n'est affiché.
+- Les tests vérifient que le français est chargé au démarrage, que chaque entrée du menu a sa clé et qu'aucun texte n'est vide.
+- Une autre langue demanderait une nouvelle décision ; elle s'ajouterait par un fichier de traduction, sans reprise des écrans.
 
-Pour ajouter un texte : créer la clé dans `fr.json` et `wo.json`, puis l'utiliser dans le gabarit (`{{ 'ma.cle' | translate }}`).
+Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le gabarit (`{{ 'ma.cle' | translate }}`).
 
 ## Charte et accessibilité
 
