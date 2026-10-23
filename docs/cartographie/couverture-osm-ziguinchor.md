@@ -28,7 +28,7 @@ Données : © les contributeurs d'OpenStreetMap, disponibles sous licence Open D
 
 **Traitements.**
 - Repères classés en catégories FIDJU selon leurs étiquettes OSM (voir le tableau plus bas). Les bâtiments d'habitation (building=house, residential, apartments, etc.) sont écartés, même nommés, pour ne pas retenir de données personnelles.
-- Quartier d'un repère : point de quartier OSM le plus proche, dans un rayon de 1 km. Seuls les types suburb, quarter, neighbourhood, village et hamlet sont admis ; les lieux-dits (place=locality) et les habitations isolées sont exclus, car ce sont souvent de simples bâtiments. Aucun quartier n'ayant de contour dans OSM, ce rattachement est indicatif.
+- Quartier d'un repère : point de quartier OSM le plus proche, dans un rayon de 1 km. Seuls les types suburb, quarter, neighbourhood, village et hamlet sont admis ; les lieux-dits (place=locality) et les habitations isolées sont exclus, car ce sont souvent de simples bâtiments. Aucun quartier n'ayant de contour dans OSM, ce rattachement est indicatif. 472 des 501 repères nommés reçoivent ainsi un quartier ; les 29 autres, presque tous sur le campus de l'Université Assane Seck, n'ont aucun point de quartier à moins d'1 km.
 - Caractères invisibles retirés des noms (par exemple un trait d'union conditionnel dans « Pont Émile Badiane »).
 - Sorties triées et arrondies à 6 décimales : deux extractions des mêmes données OSM produisent des fichiers identiques.
 
