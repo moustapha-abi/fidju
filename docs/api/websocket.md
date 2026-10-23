@@ -55,7 +55,22 @@ Chaque message a la même enveloppe :
 | `sentAt` | date-time UTC | Heure d'émission par le serveur. |
 | `data` | objet | Contenu propre au type. |
 
-Le serveur ne garantit pas l'ordre entre deux destinations différentes. Pour une course, l'ordre se reconstruit avec `version` (numéro du dernier événement de course, identique à `Ride.version` et `RideEvent.sequence`) : un `RIDE_STATUS_CHANGED` dont `version` est inférieure ou égale à celle déjà connue est ignoré (règle propre à `RIDE_UPDATED` en section 3.2).
+### Ordre des messages et règle de fusion
+
+Le serveur ne garantit pas l'ordre entre deux destinations différentes, ni entre un message WebSocket et une réponse REST. L'ordre se reconstruit ainsi :
+
+- **Courses : `revision`.** Chaque message qui porte l'état d'une course (`RIDE_STATUS_CHANGED`, `RIDE_UPDATED`, `PAYMENT_STATUS_CHANGED`, `RIDE_ASSIGNED`) contient `data.revision` et l'objet `data.ride` complet, dont `ride.revision` a la même valeur. `revision` est le champ `Ride.revision` du contrat OpenAPI : il augmente strictement à chaque modification enregistrée de la course, transition de statut ou non, et il est identique dans les réponses REST et dans les messages. La valeur peut sauter des nombres (un abonné ne reçoit pas forcément chaque révision) ; le client ne compare que l'ordre.
+- **`version` n'ordonne pas.** `version` (identique à `Ride.version` et à `RideEvent.sequence`) est le numéro du dernier événement de course : il n'augmente qu'aux transitions de statut et sert à relier un message au journal des événements (`GET /api/v1/rides/{rideId}/events`), pas à décider si un état est plus récent.
+- **Positions : `recordedAt`.** Les messages `VEHICLE_POSITION` et `DRIVER_POSITION` sont ordonnés par l'heure d'enregistrement du point.
+
+**Règle de fusion, unique pour toutes les destinations et pour la resynchronisation (section 5)** : pour chaque course, le client conserve le dernier objet `Ride` appliqué et sa `revision`, notée R, quelle que soit sa provenance (réponse REST ou message).
+
+1. Un message dont `messageId` a déjà été traité est écarté.
+2. Un état de course reçu (message ci-dessus, ou `Ride` d'une réponse REST) dont `revision` est strictement supérieure à R remplace l'objet conservé, et R prend cette valeur. Pour `PAYMENT_STATUS_CHANGED`, l'objet `payment` est appliqué en même temps.
+3. Un état dont `revision` est inférieure ou égale à R est ignoré : il est plus ancien, ou identique à l'état déjà appliqué.
+4. Une position est appliquée si son `recordedAt` est plus récent que celui de la dernière position appliquée pour le même véhicule ou la même course.
+
+Comme chaque message de course porte l'objet `Ride` complet, une révision manquée (message perdu, vue filtrée) n'empêche pas de converger : l'état suivant reçu la remplace entièrement.
 
 ## 3. Destinations
 
@@ -123,6 +138,7 @@ Type `RIDE_STATUS_CHANGED` (même format que sur `/topic/rides/{rideId}/status`)
   "data": {
     "rideId": "0192b6f0-4444-7000-8000-000000000004",
     "version": 1,
+    "revision": 1,
     "origin": "HELEE",
     "fromStatus": null,
     "toStatus": "EN_COURSE",
@@ -133,7 +149,7 @@ Type `RIDE_STATUS_CHANGED` (même format que sur `/topic/rides/{rideId}/status`)
 }
 ```
 
-Type `RIDE_UPDATED` : même enveloppe, `data` contient `rideId`, `version`, `changes` (liste des champs modifiés parmi `dropoff`, `paymentMethod`, `pickupEtaSeconds`) et `ride` (objet `Ride` complet). Le prix annoncé (`announcedPriceXof`) est fixé à la création de la course et ne change jamais (ADR 0007). Exemple : destination d'une course hélée renseignée par le chauffeur.
+Type `RIDE_UPDATED` : même enveloppe, `data` contient `rideId`, `version`, `revision`, `changes` (liste des champs modifiés parmi `dropoff`, `paymentMethod`, `pickupEtaSeconds`) et `ride` (objet `Ride` complet). Le prix annoncé (`announcedPriceXof`) est fixé à la création de la course et ne change jamais (ADR 0007). Exemple : destination d'une course hélée renseignée par le chauffeur.
 
 ```json
 {
@@ -143,13 +159,14 @@ Type `RIDE_UPDATED` : même enveloppe, `data` contient `rideId`, `version`, `cha
   "data": {
     "rideId": "0192b6f0-4444-7000-8000-000000000004",
     "version": 1,
+    "revision": 2,
     "changes": ["dropoff"],
     "ride": { "...": "objet Ride complet" }
   }
 }
 ```
 
-`version` n'augmente qu'avec une transition de statut (événement de course). Un `RIDE_UPDATED` porte la `version` courante de la course : le client l'applique si cette `version` est supérieure ou égale à celle qu'il connaît, et l'écarte seulement si elle est inférieure.
+Un `RIDE_UPDATED` ne change pas `version` (aucune transition de statut) mais fait toujours avancer `revision`. Il est appliqué ou écarté selon la règle de fusion de la section 2, sur `revision` uniquement, comme `RIDE_STATUS_CHANGED`.
 
 ### 3.3 `/topic/alerts` — alertes pour le back-office
 
@@ -210,6 +227,7 @@ Exemple `RIDE_STATUS_CHANGED` reçu par le passager :
   "data": {
     "rideId": "0192b6f0-7777-7000-8000-000000000007",
     "version": 3,
+    "revision": 4,
     "origin": "APP",
     "fromStatus": "RECHERCHE",
     "toStatus": "ACCEPTEE",
@@ -220,6 +238,7 @@ Exemple `RIDE_STATUS_CHANGED` reçu par le passager :
       "origin": "APP",
       "status": "ACCEPTEE",
       "version": 3,
+      "revision": 4,
       "driver": { "id": "0192b5a0-2222-7000-8000-000000000002", "firstName": "Prénom", "contactPhoneNumber": "+221770000001" },
       "vehicle": { "id": "0192b5a0-1111-7000-8000-000000000001", "plateNumber": "ZG-0000-A", "fleetNumber": "2" },
       "pickup": { "point": { "lat": 12.5600, "lng": -16.2700 }, "label": "Marché Saint-Maur", "landmarkId": null },
@@ -235,7 +254,7 @@ Exemple `RIDE_STATUS_CHANGED` reçu par le passager :
 }
 ```
 
-Les valeurs de l'exemple (prix, durées) sont fictives. Une annulation porte `toStatus: "ANNULEE"` et `ride.cancellation` (auteur, motif, statut de départ).
+Les valeurs de l'exemple (prix, durées, numéros de version et de révision) sont fictives : ici `revision` dépasse `version` parce qu'une modification hors statut a eu lieu avant l'acceptation. Une annulation porte `toStatus: "ANNULEE"` et `ride.cancellation` (auteur, motif, statut de départ).
 
 Type `PAYMENT_STATUS_CHANGED` :
 
@@ -246,6 +265,7 @@ Type `PAYMENT_STATUS_CHANGED` :
   "sentAt": "2026-10-21T09:31:12Z",
   "data": {
     "rideId": "0192b6f0-7777-7000-8000-000000000007",
+    "revision": 6,
     "payment": {
       "id": "0192b6f5-8888-7000-8000-000000000008",
       "rideId": "0192b6f0-7777-7000-8000-000000000007",
@@ -256,12 +276,13 @@ Type `PAYMENT_STATUS_CHANGED` :
       "failureReason": "Paiement refusé par le fournisseur",
       "createdAt": "2026-10-21T09:30:02Z",
       "completedAt": "2026-10-21T09:31:11Z"
-    }
+    },
+    "ride": { "...": "objet Ride complet, avec paymentStatus mis à jour" }
   }
 }
 ```
 
-`data.payment` est l'objet `Payment` du contrat, sans `checkoutUrl`. Sur `FAILED`, `CANCELLED` ou `EXPIRED`, l'app propose de réessayer ou de passer en espèces (`PUT /api/v1/rides/{rideId}/payment-method`). Le passage de la course à `PAYEE` fait l'objet d'un `RIDE_STATUS_CHANGED` distinct.
+`data.payment` est l'objet `Payment` du contrat, sans `checkoutUrl`. Le changement de statut du paiement modifie `Ride.paymentStatus`, donc fait avancer `revision` ; `data.ride` est l'objet `Ride` après ce changement, dans la vue de l'abonné, et `data.revision` sa révision. Le message suit la règle de fusion de la section 2. Sur `FAILED`, `CANCELLED` ou `EXPIRED`, l'app propose de réessayer ou de passer en espèces (`PUT /api/v1/rides/{rideId}/payment-method`). Le passage de la course à `PAYEE` fait l'objet d'un `RIDE_STATUS_CHANGED` distinct.
 
 ### 3.5 `/topic/rides/{rideId}/driver-position` — position du chauffeur pour le passager
 
@@ -270,6 +291,7 @@ Type `PAYMENT_STATUS_CHANGED` :
   - `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` : toute course.
 - **Émission** : à chaque position reçue du véhicule attribué, pendant les statuts `ACCEPTEE`, `SUR_PLACE` et `EN_COURSE` uniquement. Aucune position n'est publiée avant l'acceptation ni après la fin de la course.
 - **Fin** : quand la course quitte ces statuts, le serveur cesse de publier. Le client se désabonne de lui-même à réception de `RIDE_STATUS_CHANGED` vers `TERMINEE` ou `ANNULEE` ; tout nouvel abonnement du passager est alors refusé.
+- **Abonnement du passager** : comme son autorisation dépend du statut de la course, le passager ne s'abonne à cette destination qu'après avoir constaté, par l'état de course appliqué selon la section 2 (message `RIDE_STATUS_CHANGED` ou réponse REST), que la course est `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`. Après une reconnexion, il suit l'ordre de la section 5 ; un refus dû à une course terminée entre-temps se traite comme à l'étape 8 de la section 5.
 
 Type `DRIVER_POSITION` :
 
@@ -354,11 +376,14 @@ Type `RIDE_ASSIGNED` :
   "sentAt": "2026-10-21T09:12:40Z",
   "data": {
     "rideId": "0192b6f0-7777-7000-8000-000000000007",
+    "revision": 5,
     "assignedBy": { "userId": "0192b5a0-aaaa-7000-8000-00000000000a", "role": "OPERATOR" },
     "ride": { "...": "objet Ride complet, vu par le chauffeur" }
   }
 }
 ```
+
+`data.revision` est la révision de `data.ride` ; le message suit la règle de fusion de la section 2.
 
 ## 4. Règles d'autorisation
 
@@ -379,22 +404,26 @@ Type `RIDE_ASSIGNED` :
 
 ## 5. Reconnexion
 
-Le courtier en mémoire ne conserve aucun message : un message émis pendant une coupure est perdu pour le client. La règle est donc **se reconnecter, se réabonner, puis resynchroniser par REST**.
+Le courtier en mémoire ne conserve aucun message : un message émis pendant une coupure est perdu pour le client. La règle est donc **se reconnecter, se réabonner aux destinations dont l'autorisation ne dépend pas du statut d'une course, resynchroniser par REST, puis seulement s'abonner aux destinations qui en dépendent**.
+
+Une seule destination a une autorisation qui dépend du statut de la course : `/topic/rides/{rideId}/driver-position` pour le passager (section 3.5). Un abonnement refusé fermant toute la session (section 4), le passager ne s'y réabonne jamais avant d'avoir relu le statut de sa course.
 
 1. **Détection** : perte de la connexion ou absence de battement de cœur du serveur.
 2. **Nouvelle tentative** : délai croissant avec une part aléatoire, plafonné (valeurs de configuration des applications) ; tentative immédiate au retour du réseau signalé par le système.
 3. **Jeton** : si le jeton d'accès a expiré ou va expirer, le renouveler auprès de Keycloak avant d'envoyer `CONNECT`. Sur `ERROR` `TOKEN_EXPIRED`, renouveler puis reconnecter ; sur `UNAUTHENTICATED` après renouvellement, renvoyer l'utilisateur à l'écran de connexion.
-4. **Réabonnement** : le client se réabonne à toutes ses destinations ; le serveur ne garde aucun abonnement d'une session à l'autre.
-5. **Resynchronisation**, après les abonnements pour ne rien manquer entre les deux :
+4. **Réabonnement, première étape** : le client se réabonne à toutes ses destinations **sauf** `/topic/rides/{rideId}/driver-position` côté passager ; le serveur ne garde aucun abonnement d'une session à l'autre. Le passager se réabonne donc d'abord à `/topic/rides/{rideId}/status`, qui reste autorisé quel que soit le statut de sa course. Le chauffeur et le back-office se réabonnent à toutes leurs destinations, aucune ne dépendant du statut d'une course pour eux.
+5. **Resynchronisation**, après ces abonnements pour ne rien manquer entre les deux :
 
    | Client | Appels REST après reconnexion |
    | --- | --- |
-   | App passager | `GET /api/v1/rides/{rideId}` pour la course active ; si elle n'est plus active, désabonnement |
+   | App passager | `GET /api/v1/rides/{rideId}` pour la course suivie |
    | App chauffeur | `GET /api/v1/driver/shifts/current`, `GET /api/v1/dispatch/offers/current`, `GET /api/v1/rides/{rideId}` pour la course en cours |
    | Back-office | `GET /api/v1/tracking/vehicles/positions/latest`, `GET /api/v1/alerts?status=OPEN&status=ACKNOWLEDGED`, `GET /api/v1/dispatch/unassigned-rides`, liste des courses affichée |
 
-6. **Fusion** : un message WebSocket reçu pendant la resynchronisation n'est appliqué que si sa `version` (courses) ou son `recordedAt` (positions) est plus récent que l'état chargé. Les doublons sont écartés par `messageId`.
-7. **Actions en attente** : la reconnexion du WebSocket ne rejoue rien. Les actions mises en file sur l'appareil sont renvoyées par REST avec leur `Idempotency-Key` d'origine, indépendamment du WebSocket.
+6. **Fusion** : les réponses REST et les messages reçus pendant et après la resynchronisation sont fusionnés par la règle unique de la section 2 (`revision` pour les courses, `recordedAt` pour les positions, `messageId` pour les doublons). Une réponse REST qui porte une `revision` inférieure ou égale à celle d'un message déjà appliqué est ignorée, et inversement.
+7. **Réabonnement, seconde étape (passager)** : une fois la fusion faite, le passager s'abonne à `/topic/rides/{rideId}/driver-position` seulement si l'état appliqué de la course est `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`. Sinon il ne s'y abonne pas et affiche l'état reçu (course terminée, payée ou annulée). Si un `RIDE_STATUS_CHANGED` fait ensuite entrer la course dans ces statuts, il s'abonne à ce moment.
+8. **Course terminée entre la relecture et l'abonnement** : si la course quitte ces statuts juste avant l'abonnement de l'étape 7, le serveur refuse l'abonnement et ferme la session (`ERROR` `message:FORBIDDEN`). Le client ne traite pas ce refus comme une perte d'autorisation de l'utilisateur : il reprend la reconnexion à l'étape 1 ; la relecture de l'étape 5 montre alors la course hors de ces statuts et l'étape 7 ne s'abonne pas.
+9. **Actions en attente** : la reconnexion du WebSocket ne rejoue rien. Les actions mises en file sur l'appareil sont renvoyées par REST avec leur `Idempotency-Key` d'origine, indépendamment du WebSocket.
 
 Si le WebSocket reste indisponible, les applications continuent à fonctionner en interrogeant les mêmes routes REST à intervalle régulier ; les notifications push et les SMS de secours couvrent les étapes clés (story L1-NOT-01).
 
