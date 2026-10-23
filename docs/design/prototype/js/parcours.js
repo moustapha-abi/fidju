@@ -12,12 +12,21 @@
 
   var P = [];
 
+  /* Courses fictives du service en cours : la source des compteurs de la tablette,
+     du récapitulatif de fin de service et de la remise de caisse (ADR 0012). */
+  function course(id, h, origine, du, mode, statut) {
+    return { id: id, h: h, origine: origine, du: du, recu: mode === 'especes' ? du : null, mode: mode, statut: statut || 'PAYEE', promo: du < 500 ? 'BIENVENUE' : null };
+  }
+  function matinee() {
+    return [course('C-DEMO-1012', '07:31', 'helee', 500, 'especes'), course('C-DEMO-1015', '08:47', 'app', 500, 'especes'), course('C-DEMO-1018', '09:20', 'app', 400, 'especes')];
+  }
+
   /* ---------- Parcours 1 : commande par le passager ---------- */
   P.push({
     id: 'p1', num: 1, titre: 'Commande par le passager', acteur: 'Passager', appareils: ['tel', 'tab'],
     resume: 'Départ détecté, destination par repère, code promo, prix et montant dû, intention de paiement, attribution, suivi, paiement Wave après la course, reçu et notation.',
-    erreurs: ['Aucun chauffeur', 'Paiement Wave refusé', 'Code promo invalide', 'Perte de réseau'],
-    init: function () { return { dest: 'marche', paiement: 'wave', promo: null, origine: 'app', courses: 3, especes: 1400, apresPaye: 'recu' }; },
+    erreurs: ['Aucun chauffeur', 'Course refusée par le chauffeur', 'Paiement Wave refusé', 'Paiement en espèces choisi à la commande', 'Code promo invalide', 'Perte de réseau'],
+    init: function () { return { dest: 'marche', paiement: 'wave', promo: null, origine: 'app', service: matinee(), courseId: 'C-DEMO-1024', apresPaye: 'recu' }; },
     chemin: ['accueil', 'prix', 'recherche', 'c-offre', 'vers', 'suivi-surplace', 'suivi-encourse', 'arrivee', 'wave-attente', 'recu'],
     etapes: {
       'accueil': { app: 'tel', ecran: 'p_accueil', ref: 1, titre: 'Accueil : où allez-vous ?', heure: '10:24',
@@ -80,8 +89,8 @@
   P.push({
     id: 'p2', num: 2, titre: 'Commande par l\'opérateur', acteur: 'Opérateur d\'exploitation', appareils: ['bo', 'tab'],
     resume: 'Un client sans smartphone appelle : l\'opérateur saisit téléphone, départ et destination, voit le tarif unique, et la course suit le même cycle avec SMS au client.',
-    erreurs: ['Aucun chauffeur : attribution manuelle', 'Perte de réseau (tablette)'],
-    init: function () { return { origine: 'operateur', paiement: 'especes', courses: 3, especes: 1400, apresPaye: 'bo-course-payee', apresAttrib: 'vers' }; },
+    erreurs: ['Aucun chauffeur : attribution manuelle', 'Course refusée par le chauffeur', 'Perte de réseau (tablette)'],
+    init: function () { return { origine: 'operateur', paiement: 'especes', service: matinee(), courseId: 'C-DEMO-1025', apresPaye: 'bo-course-payee', apresAttrib: 'vers' }; },
     chemin: ['bo-flotte', 'bo-creer', 'bo-course-recherche', 'c-offre', 'vers', 'paiement', 'encaisser', 'paye', 'bo-course-payee'],
     etapes: {
       'bo-flotte': { app: 'bo', ecran: 'bo_flotte', ref: 5, titre: 'Flotte en direct', heure: '10:24',
@@ -119,7 +128,7 @@
     id: 'p3', num: 3, titre: 'Course hélée', acteur: 'Chauffeur', appareils: ['tab', 'bo'],
     resume: 'Un passager arrête le tricycle dans la rue : la course démarre en un geste, au tarif en vigueur, et s\'encaisse en espèces depuis la tablette.',
     erreurs: ['Montant encaissé différent', 'Perte de réseau pendant la course'],
-    init: function () { return { origine: 'helee', paiement: 'especes', courses: 4, especes: 1900, apresPaye: 'dispo-apres', debut: '07:04' }; },
+    init: function () { return { origine: 'helee', paiement: 'especes', service: matinee().concat([course('C-DEMO-1026', '09:58', 'helee', 500, 'especes')]), courseId: 'C-DEMO-1030', apresPaye: 'dispo-apres', debut: '07:04' }; },
     chemin: ['dispo', 'helee', 'paiement', 'encaisser', 'paye', 'dispo-apres'],
     etapes: {
       'dispo': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'Disponible', heure: '10:12',
@@ -146,7 +155,7 @@
     id: 'p4', num: 4, titre: 'Prise de service du chauffeur', acteur: 'Chauffeur', appareils: ['tab'],
     resume: 'Connexion par matricule et mot de passe, planning, contrôle rapide du véhicule, kilométrage, passage au statut Disponible.',
     erreurs: ['Identifiant ou mot de passe incorrect', 'Kilométrage inférieur au dernier relevé', 'Prise de service hors planning', 'Perte de réseau'],
-    init: function () { return { km: '12486', courses: 0, especes: 0, kmSuite: 'dispo', debut: '07:04' }; },
+    init: function () { return { km: '12486', service: [], kmSuite: 'dispo', debut: '07:04' }; },
     chemin: ['connexion', 'planning', 'controle', 'km-debut', 'dispo'],
     etapes: {
       'connexion': { app: 'tab', ecran: 'c_connexion', titre: 'Connexion chauffeur', heure: '07:02',
@@ -173,21 +182,30 @@
     id: 'p5', num: 5, titre: 'Fin de service du chauffeur', acteur: 'Chauffeur, gestionnaire de flotte', appareils: ['tab', 'bo'],
     resume: 'Kilométrage de fin, récapitulatif des courses et des espèces, remise de caisse créée par le système, déconnexion, puis validation de la remise par le gestionnaire.',
     erreurs: ['Course en cours', 'Paiement Wave en attente (question ouverte)', 'Écart de caisse sans commentaire', 'Perte de réseau'],
-    init: function () { return { courses: 6, especes: 1900, kmFin: '12538', kmSuite: 'recap', apresPaye: 'recap', origine: 'app', paiement: 'wave', debut: '07:04' }; },
+    init: function () {
+      return { service: [
+        course('C-DEMO-1012', '07:31', 'helee', 500, 'especes'), course('C-DEMO-1015', '08:47', 'app', 500, 'especes'),
+        course('C-DEMO-1016', '09:05', 'app', 500, 'wave'), course('C-DEMO-1018', '09:20', 'app', 400, 'especes'),
+        course('C-DEMO-1020', '11:10', 'app', 500, 'wave'), course('C-DEMO-1021', '13:05', 'helee', 500, 'especes'),
+        course('C-DEMO-1022', '14:48', 'app', 500, 'wave')
+      ], courseId: 'C-DEMO-1022', kmFin: '12538', kmSuite: 'recap', apresPaye: 'recap', origine: 'app', paiement: 'wave', debut: '07:04' };
+    },
     chemin: ['dispo', 'km-fin', 'recap', 'ferme', 'connexion', 'bo-caisse', 'bo-remise', 'bo-remise-validee'],
     etapes: {
       'dispo': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'Fin de journée', heure: '15:00',
         note: 'Le chauffeur ouvre « Fermer mon service » en haut du panneau.',
-        variantes: [{ label: 'Une course est en cours', go: 'fin-refusee', erreur: true }, { label: 'Un paiement Wave est en attente', go: 'fin-wave', erreur: true }] },
+        variantes: [{ label: 'Une course est en cours', go: 'fin-refusee', erreur: true },
+          { label: 'Un paiement Wave est en attente', go: 'fin-wave', erreur: true, aide: 'Course C-DEMO-1022 : encaissez-la en espèces ou fermez quand même.',
+            set: function (d) { var r = ui.course(d, 'C-DEMO-1022'); r.mode = 'wave'; r.statut = 'TERMINEE'; r.recu = null; d.optionB = false; } }] },
       'fin-refusee': { app: 'tab', ecran: 'c_fin_refusee', ref: 4, statut: 'EN_COURSE', titre: 'Fermeture refusée', heure: '15:00',
         note: 'Un service ne peut pas être fermé pendant une course en cours (L1-DRV-01).' },
       'fin-wave': { app: 'tab', ecran: 'c_fin_wave', ref: 4, statut: 'TERMINEE', titre: 'Paiement Wave en attente', heure: '15:00',
         note: 'Question ouverte L1-DRV-01. Option A : fermeture refusée tant que le paiement n\'est pas reçu ou encaissé (seul le bouton « Encaisser en espèces » existe). Option B : le bouton « Fermer quand même » laisse la course dans « Courses non payées ». À trancher par le product owner.' },
       'encaisser-fin': { app: 'tab', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Encaisser avant de fermer', heure: '15:01', note: 'Encaissement en espèces de la course en attente.' },
-      'paye': { app: 'tab', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Course payée', heure: '15:01', note: 'La course est payée ; retour à la fermeture du service.' },
+      'paye': { app: 'tab', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Course payée', heure: '15:01', note: 'La course est payée en espèces : elle entre dans le montant attendu de la remise ; retour à la fermeture du service.' },
       'km-fin': { app: 'tab', ecran: 'c_km_fin', titre: 'Kilométrage de fin', heure: '15:01', note: 'Relevé de fin de service, contrôlé comme le relevé de début.' },
       'recap': { app: 'tab', ecran: 'c_recap', titre: 'Récapitulatif du service', heure: '15:02',
-        note: 'Courses, espèces à remettre (1 900 FCFA). Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012).',
+        note: 'Courses du service et montant attendu de la remise, calculé à partir des courses payées en espèces : 1 900 FCFA, ou 2 400 FCFA si la course Wave en attente a été encaissée en espèces. Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012).',
         hl: 'Sans réseau : la fermeture est mise en file derrière les encaissements en attente, pour que la remise les inclue (L1-DRV-01).' },
       'ferme': { app: 'tab', ecran: 'c_ferme', titre: 'Service fermé, déconnexion', heure: '15:02',
         note: 'Remise REM-DEMO-0042 créée ; la tablette déconnecte le chauffeur (ADR 0010). Déconnexion automatique proposée, à confirmer (question L1-ACC-02).' },
@@ -197,9 +215,9 @@
       'bo-caisse': { app: 'bo', ecran: 'bo_caisse', titre: 'Caisse : remises à valider', heure: '15:20',
         note: 'La remise du service apparaît d\'elle-même dans la liste à valider.' },
       'bo-remise': { app: 'bo', ecran: 'bo_remise', titre: 'Valider la remise', heure: '15:20',
-        note: 'Courses payées en espèces et montant attendu. Le gestionnaire saisit le montant remis : un écart non nul exige un commentaire (ADR 0012). Essayez 1800.' },
+        note: 'Courses payées en espèces du service et montant attendu, recalculés à partir des encaissements. Le gestionnaire saisit le montant remis : un écart non nul exige un commentaire (ADR 0012). Essayez 1800.' },
       'bo-remise-validee': { app: 'bo', ecran: 'bo_remise_validee', titre: 'Remise validée', heure: '15:21', note: 'Validation journalisée (qui, quand, attendu, remis, écart, commentaire).' },
-      'bo-non-payees': { app: 'bo', ecran: 'bo_non_payees', statut: 'TERMINEE', titre: 'Courses non payées', heure: '15:20', note: 'Liste « Courses non payées » (ADR 0009) : date, véhicule, chauffeur, montant dû, mode choisi, état du dernier paiement.' }
+      'bo-non-payees': { app: 'bo', ecran: 'bo_non_payees', statut: 'TERMINEE', titre: 'Courses non payées', heure: '15:20', note: 'Liste « Courses non payées » (ADR 0009) : date, véhicule, chauffeur, montant dû, mode choisi, état du dernier paiement. Elle n\'est remplie que si le service a été fermé avec un paiement Wave en attente (option B).' }
     }
   });
 
@@ -208,7 +226,7 @@
     id: 'p6', num: 6, titre: 'Incident : bouton d\'alerte', acteur: 'Passager ou chauffeur, opérateur', appareils: ['tel', 'tab', 'bo'],
     resume: 'Le passager (ou le chauffeur) déclenche l\'alerte après confirmation ; l\'opérateur la reçoit avec la course, les personnes et la position.',
     erreurs: ['Alerte sans réseau', 'Alerte du chauffeur'],
-    init: function () { return { dest: 'marche', paiement: 'wave', origine: 'app', courses: 3, especes: 1400 }; },
+    init: function () { return { dest: 'marche', paiement: 'wave', origine: 'app', service: matinee(), courseId: 'C-DEMO-1024' }; },
     chemin: ['suivi-encourse', 'alerte-confirm', 'alerte-envoyee', 'bo-alerte', 'bo-alerte-ack'],
     etapes: {
       'suivi-encourse': { app: 'tel', ecran: 'p_suivi_encourse', ref: 3, statut: 'EN_COURSE', titre: 'Pendant la course', heure: '10:33',

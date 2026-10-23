@@ -466,6 +466,7 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .tab-corps > .paie-montant { color: var(--blanc); padding: 4px 0; }
 .tab-corps > .paie-montant small { color: var(--gris-sur-noir); }
 .paie-montant.grand b { font-size: 52px; }
+.paie-montant > span { display: block; margin-top: 4px; font-size: 15px; font-weight: 600; }
 .paie-montant.jaune { background: var(--jaune); color: var(--noir); border-radius: 18px; padding: 12px 18px; }
 .paie-montant.jaune small { color: var(--noir); }
 .paie-montant.jaune b { font-size: 40px; }

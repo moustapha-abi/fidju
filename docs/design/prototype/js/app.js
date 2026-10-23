@@ -23,7 +23,13 @@
     return s;
   }
   function ctx(etape) { return { t: t, lang: S.lang, online: S.online, heure: etape && etape.heure }; }
-  function assigne(cible, src) { if (src) for (var k in src) cible[k] = src[k]; }
+  /* Effet d'une étape, d'un événement ou d'une variante : valeurs à poser, ou fonction qui modifie l'état */
+  function assigne(cible, src) {
+    if (typeof src === 'function') return src(cible);
+    if (src) for (var k in src) cible[k] = src[k];
+  }
+  /* Événement système de l'étape, éventuellement soumis à une condition sur l'état (si) */
+  function evtDe(e) { return e && e.evt && (!e.evt.si || e.evt.si(S.d)) ? e.evt : null; }
 
   /* ---------- Navigation ---------- */
   function demarre(pid) {
@@ -107,10 +113,15 @@
     helee: function (v, d) { d.heleeDest = null; },
     heleeDest: function (v, d) { d.heleeDest = v; },
     terminer: function () {},
+    /* Encaissement en espèces : la course du service passe à PAYEE, mode espèces, avec le montant
+       déclaré ; les compteurs, le récapitulatif et la remise se recalculent à partir du service. */
     encaisser: function (v, d) {
-      var m = duCourse(d) - (d.ecart ? 100 : 0);
+      var du = duCourse(d), m = du - (d.ecart ? 100 : 0);
       d.montantPaye = m; d.modeFinal = 'especes';
-      d.courses = (d.courses || 0) + 1; d.especes = (d.especes || 0) + m;
+      d.service = d.service || [];
+      var r = ui.course(d, d.courseId);
+      if (!r) { r = { id: d.courseId, h: S.step && trouve(S.pid).etapes[S.step].heure, origine: d.origine, du: du }; d.service.push(r); }
+      r.du = du; r.recu = m; r.mode = 'especes'; r.statut = 'PAYEE'; r.motif = d.ecart ? d.motif : null;
       if (!S.online) d.file = (d.file || 0) + 1;
       d.ecart = false; d.motif = null;
     },
@@ -130,7 +141,7 @@
     validerRemise: function (v, d) {
       var comm = val('comm');
       d.commentaire = comm;
-      if (d.montantRemis !== 1900 && !comm.trim()) { d.commErreur = true; return false; }
+      if (d.montantRemis !== ui.totaux(d).attendu && !comm.trim()) { d.commErreur = true; return false; }
       d.remiseValidee = true; return 'bo-remise-validee';
     },
     noop: function () { return false; }

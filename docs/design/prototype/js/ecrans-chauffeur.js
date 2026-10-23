@@ -12,10 +12,17 @@
       (n ? c.t('d.hl.file', { n: n }) : c.t('d.hl.rien')) + '</span></div>';
   }
 
+  /* Compteurs du jour, calculés à partir des courses du service : espèces encaissées (montants déclarés) */
   function compteurs(c, d) {
+    var t = ui.totaux(d);
     return '<div class="compteurs">' +
-      '<div><small>' + c.t('d.cpt.courses') + '</small><b>' + (d.courses || 0) + '</b></div>' +
-      '<div><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(d.especes || 0) + '</b></div></div>';
+      '<div><small>' + c.t('d.cpt.courses') + '</small><b>' + t.courses + '</b></div>' +
+      '<div><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(t.declare) + '</b></div></div>';
+  }
+  /* Montant attendu de la remise (ADR 0012), et montant déclaré s'il diffère */
+  function attendu(c, t, classe) {
+    return '<div class="paie-montant ' + (classe || '') + '"><small>' + c.t('d.rec.attendu') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
+      (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') + '</div>';
   }
 
   function statut(c, cle, ton) {
@@ -310,15 +317,16 @@
 
   /* Fin de service — récapitulatif, remise créée par le système (ADR 0012) */
   E.c_recap = function (c, d) {
+    var t = ui.totaux(d);
     var corps = '<h2 class="tab-h2">' + c.t('d.rec.titre') + '</h2>' +
       '<dl class="recap">' +
       '<div><dt>' + c.t('d.rec.horaire') + '</dt><dd>07:04 – 15:02</dd></div>' +
       '<div><dt>' + c.t('d.rec.km') + '</dt><dd>12\u00a0480 → ' + (d.kmFin ? Number(d.kmFin).toLocaleString('fr-FR').replace(/[\s\u202f]/g, '\u00a0') : '12\u00a0538') + '</dd></div>' +
-      '<div><dt>' + c.t('d.rec.courses') + '</dt><dd>' + c.t('d.rec.coursesVal', { n: 6, h: 3 }) + '</dd></div>' +
-      '<div><dt>' + c.t('d.rec.especes') + '</dt><dd>' + c.t('d.rec.especesVal', { n: 4 }) + '</dd></div>' +
-      '<div><dt>Wave</dt><dd>2</dd></div>' +
-      '<div><dt>' + c.t('d.rec.nonPayees') + '</dt><dd>' + (d.optionB ? '1' : '0') + '</dd></div></dl>' +
-      '<div class="paie-montant grand jaune"><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(1900) + '</b></div>' +
+      '<div><dt>' + c.t('d.rec.courses') + '</dt><dd>' + c.t('d.rec.coursesVal', { n: t.courses, h: t.helees }) + '</dd></div>' +
+      '<div><dt>' + c.t('d.rec.especes') + '</dt><dd>' + c.t('d.rec.especesVal', { n: t.nbEspeces }) + '</dd></div>' +
+      '<div><dt>Wave</dt><dd>' + t.wave + '</dd></div>' +
+      '<div><dt>' + c.t('d.rec.nonPayees') + '</dt><dd>' + t.nonPayees + '</dd></div></dl>' +
+      attendu(c, t, 'grand jaune') +
       '<p class="texte clair petit">' + ic('info', 18) + c.t('d.rec.remiseAuto') + '</p>' +
       (c.online ? '' : '<p class="msg msg-hl sombre">' + ic('file', 20) + '<span>' + c.t('d.rec.hl') + '</span></p>') +
       '<button type="button" class="btn btn-p tab-btn" data-act="fermerService" data-go="ferme">' + ic('deconnexion', 28) + c.t('d.rec.fermer') + '</button>' +
@@ -336,7 +344,8 @@
 
   /* Fin de service avec paiement Wave en attente : deux options soumises au product owner */
   E.c_fin_wave = function (c, d) {
-    var corps = '<div class="carte-avert"><span class="icone-ronde jaune">' + ic('attente', 30) + '</span><h2 class="tab-h2">' + c.t('d.finw.titre') + '</h2><p class="texte clair">' + c.t('d.finw.texte', { m: ui.fcfa(500) }) + '</p></div>' +
+    var r = ui.course(d, d.courseId) || { id: d.courseId, du: ui.du(d) };
+    var corps = '<div class="carte-avert"><span class="icone-ronde jaune">' + ic('attente', 30) + '</span><h2 class="tab-h2">' + c.t('d.finw.titre') + '</h2><p class="texte clair">' + c.t('d.finw.texte', { id: r.id, m: ui.fcfa(r.du) }) + '</p></div>' +
       '<button type="button" class="btn btn-blanc tab-btn" data-go="encaisser-fin">' + ic('especes', 28) + c.t('d.pay.encaisserEsp') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc tab-btn2" data-act="optionB" data-go="recap">' + c.t('d.finw.laisser') + '</button>';
     return ecran(c, d, carteTab({ vue: vt(560, 470), tricycles: [{ x: 560, y: 470, n: '02', grand: true }] }),
@@ -346,7 +355,7 @@
   E.c_ferme = function (c, d) {
     var corps = '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.ferme.titre', { h: '15:02' }) + '</b></div>' +
       '<p>' + c.t('d.ferme.remise', { id: 'REM-DEMO-0042' }) + '</p>' +
-      '<div class="paie-montant"><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(1900) + '</b></div>' +
+      attendu(c, ui.totaux(d)) +
       '<p>' + c.t('d.ferme.remettre') + '</p></div>' +
       '<div class="attente-ligne clair">' + ui.spinner(30, true) + '<span>' + c.t('d.ferme.deconnexion') + '</span></div>' +
       '<button type="button" class="btn btn-p tab-btn" data-act="deconnecter" data-go="connexion">' + c.t('d.ferme.ok') + '</button>';

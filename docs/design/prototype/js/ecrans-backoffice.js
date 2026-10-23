@@ -47,13 +47,15 @@
     return '<div class="bo-legende"><span><i class="lp vert"></i>Disponible</span><span><i class="lp noir"></i>En course</span><span><i class="lp rouge"></i>Alerte</span><span><i class="lp gris"></i>Tablette silencieuse</span><span><i class="lz"></i>Zone de service</span></div>';
   }
 
+  /* Tableau des remises : la ligne du service de Modou DÉMO est calculée à partir de ses courses */
   function remises(c, d, opts) {
     opts = opts || {};
+    var t = ui.totaux(d);
     var lignes = [
       ['22/10 · 07:02 – 15:05', 'Lamine DÉMO', '01', 5, 2400, 'a'],
       ['22/10 · 15:10 – 21:00', 'Pape DÉMO', '03', 3, 1500, 'a']
     ];
-    if (opts.avecModou) lignes.unshift(['23/10 · 07:04 – 15:02', 'Modou DÉMO', '02', 4, 1900, d.remiseValidee ? 'v' : 'a', true]);
+    if (opts.avecModou) lignes.unshift(['23/10 · 07:04 – 15:02', 'Modou DÉMO', '02', t.nbEspeces, t.attendu, d.remiseValidee ? 'v' : 'a', true]);
     return '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>Remises de caisse à valider</h2><span class="compte">' + lignes.filter(function (l) { return l[5] === 'a'; }).length + '</span>' +
       '<small>Créées par le système à la fermeture de chaque service</small></div>' +
       '<table class="bo-table"><thead><tr><th>Service</th><th>Chauffeur</th><th>Tricycle</th><th class="num">Courses en espèces</th><th class="num">Montant attendu</th><th>Statut</th><th></th></tr></thead><tbody>' +
@@ -232,21 +234,29 @@
   E.bo_caisse = function (c, d) {
     return cadre(c, {
       titre: 'Caisse', actif: 'caisse', role: 'Gestionnaire de flotte', nom: 'Gestionnaire démo', initiales: 'GD', sousTitre: 'Jeudi 23 octobre 2026 · 15:20', boutonCreer: false, enDirect: false,
-      liens: { courses: 'bo-non-payees' }, badges: { caisse: { n: 3 }, courses: d.optionB ? { n: 1, rouge: true } : null },
+      liens: { courses: 'bo-non-payees' }, badges: { caisse: { n: 3 }, courses: ui.totaux(d).nonPayees ? { n: ui.totaux(d).nonPayees, rouge: true } : null },
       contenu: '<div class="bo-onglets"><span class="on">Remises à valider</span><span>Remises validées</span><span>Écarts</span></div>' + remises(c, d, { avecModou: true, go: 'bo-remise' }),
       tiroir: null
     });
   };
+  var ORIGINE = { helee: 'Hélée', app: 'App', operateur: 'Opérateur' };
+  function pluriel(n, un, plusieurs) { return n + ' ' + (n > 1 ? plusieurs : un); }
   E.bo_remise = function (c, d) {
+    var t = ui.totaux(d);
     var remis = d.montantRemis;
-    var ecart = remis != null ? remis - 1900 : null;
-    var courses = [['C-DEMO-1012', '07:31', 'Hélée', 500, ''], ['C-DEMO-1015', '08:47', 'App', 500, ''], ['C-DEMO-1019', '10:42', 'App', 400, 'Réduction BIENVENUE −100'], ['C-DEMO-1021', '13:05', 'Hélée', 500, '']];
+    var ecart = remis != null ? remis - t.attendu : null;
+    var courses = t.especes.map(function (r) {
+      var notes = [];
+      if (r.promo) notes.push('Réduction ' + r.promo + ' −' + f(500 - r.du));
+      if (r.recu != null && r.recu !== r.du) notes.push('Déclaré ' + f(r.recu) + ' à l\'encaissement, motif enregistré');
+      return [r.id, r.h, ORIGINE[r.origine] || r.origine, r.du, notes.join(' · ')];
+    });
     var tiroir = '<div class="tiroir-tete"><div><h2>Remise REM-DEMO-0042</h2><small>Modou DÉMO · Tricycle 02 · service du 23/10, 07:04 – 15:02</small></div><button type="button" class="fermer" data-go="bo-caisse" aria-label="Fermer">' + ic('fermer', 22) + '</button></div>' +
       '<div class="tiroir-corps">' +
       '<table class="bo-table compacte"><thead><tr><th>Course</th><th>Heure</th><th>Origine</th><th class="num">Montant dû</th></tr></thead><tbody>' +
       courses.map(function (r) { return '<tr><td>' + r[0] + (r[4] ? '<small class="sous">' + r[4] + '</small>' : '') + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td><td class="num">' + f(r[3]) + '</td></tr>'; }).join('') +
-      '</tbody><tfoot><tr><td colspan="3">Montant attendu (4 courses payées en espèces)</td><td class="num"><b>' + f(1900) + '</b></td></tr><tr><td colspan="3">Somme déclarée par le chauffeur à l\'encaissement</td><td class="num">' + f(1900) + '</td></tr></tfoot></table>' +
-      (d.optionB ? '<p class="msg msg-info">' + ic('info', 18) + '<span>1 course terminée non payée (C-DEMO-1022, Wave en attente) : hors du montant attendu, elle figure dans « Courses non payées ».</span></p>' : '') +
+      '</tbody><tfoot><tr><td colspan="3">Montant attendu (' + pluriel(t.nbEspeces, 'course payée', 'courses payées') + ' en espèces)</td><td class="num"><b>' + f(t.attendu) + '</b></td></tr><tr><td colspan="3">Somme déclarée par le chauffeur à l\'encaissement</td><td class="num">' + f(t.declare) + '</td></tr></tfoot></table>' +
+      (t.nonPayees ? '<p class="msg msg-info">' + ic('info', 18) + '<span>' + pluriel(t.nonPayees, 'course terminée non payée', 'courses terminées non payées') + ' (' + t.impayees.map(function (r) { return r.id + ', Wave en attente'; }).join(' ; ') + ') : hors du montant attendu, ' + (t.nonPayees > 1 ? 'elles figurent' : 'elle figure') + ' dans « Courses non payées ».</span></p>' : '') +
       '<label class="lbl" for="remis">Montant remis (FCFA entiers)</label>' +
       '<div class="montant-saisie"><label class="champ champ-bo">' + ic('especes', 20) + '<input id="remis" type="text" inputmode="numeric" value="' + (remis != null ? remis : '') + '" placeholder="Saisir le montant compté"></label>' +
       '<button type="button" class="btn btn-n bo-mini" data-act="remis">Calculer l\'écart</button></div>' +
@@ -261,8 +271,10 @@
     });
   };
   E.bo_remise_validee = function (c, d) {
-    var ecart = (d.montantRemis || 1900) - 1900;
-    var bandeau = '<div class="bo-bandeau vert">' + ic('valide', 22) + '<b>Remise REM-DEMO-0042 validée</b><span>15:21 · Gestionnaire démo · attendu ' + f(1900) + ' · remis ' + f(d.montantRemis || 1900) + ' · écart ' + (ecart < 0 ? '−' : '') + f(Math.abs(ecart)) + (ecart ? ' · commentaire enregistré' : '') + ' · validation journalisée</span></div>';
+    var att = ui.totaux(d).attendu;
+    var remis = d.montantRemis != null ? d.montantRemis : att;
+    var ecart = remis - att;
+    var bandeau = '<div class="bo-bandeau vert">' + ic('valide', 22) + '<b>Remise REM-DEMO-0042 validée</b><span>15:21 · Gestionnaire démo · attendu ' + f(att) + ' · remis ' + f(remis) + ' · écart ' + (ecart > 0 ? '+' : '') + (ecart < 0 ? '−' : '') + f(Math.abs(ecart)) + (ecart ? ' · commentaire enregistré' : '') + ' · validation journalisée</span></div>';
     return cadre(c, {
       titre: 'Caisse', actif: 'caisse', role: 'Gestionnaire de flotte', nom: 'Gestionnaire démo', initiales: 'GD', sousTitre: 'Jeudi 23 octobre 2026 · 15:21', boutonCreer: false, enDirect: false,
       badges: { caisse: { n: 2 } }, bandeau: bandeau, liens: { courses: 'bo-non-payees' },
@@ -273,14 +285,15 @@
 
   /* Courses non payées (ADR 0009) */
   E.bo_non_payees = function (c, d) {
-    var lignes = [['23/10 · 14:48', '02', 'Modou DÉMO', 'C-DEMO-1022', 500, 'Wave', 'En attente, délai dépassé']];
+    var lignes = ui.totaux(d).impayees.map(function (r) { return ['23/10 · ' + r.h, '02', 'Modou DÉMO', r.id, r.du, 'Wave', 'En attente, délai dépassé']; });
     return cadre(c, {
       titre: 'Courses non payées', actif: 'courses', role: 'Gestionnaire de flotte', nom: 'Gestionnaire démo', initiales: 'GD', sousTitre: 'Jeudi 23 octobre 2026 · 15:20', boutonCreer: false, enDirect: false,
-      liens: { caisse: 'bo-caisse' }, badges: { courses: { n: 1, rouge: true }, caisse: { n: 3 } },
+      liens: { caisse: 'bo-caisse' }, badges: { courses: lignes.length ? { n: lignes.length, rouge: true } : null, caisse: { n: 3 } },
       contenu: '<div class="bo-onglets"><span>Toutes les courses</span><span class="on">Non payées</span></div>' +
-        '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>Courses terminées non payées</h2><span class="compte rouge">1</span><small>Statut TERMINEE · elles sortent de la liste au passage à PAYEE</small></div>' +
+        '<section class="bo-carte-bloc"><div class="bloc-tete"><h2>Courses terminées non payées</h2><span class="compte' + (lignes.length ? ' rouge' : '') + '">' + lignes.length + '</span><small>Statut TERMINEE · elles sortent de la liste au passage à PAYEE</small></div>' +
         '<table class="bo-table"><thead><tr><th>Date</th><th>Tricycle</th><th>Chauffeur</th><th>Course</th><th class="num">Montant dû</th><th>Mode choisi</th><th>Dernier paiement</th></tr></thead><tbody>' +
-        lignes.map(function (l) { return '<tr><td>' + l[0] + '</td><td>' + l[1] + '</td><td>' + l[2] + '</td><td>' + l[3] + '</td><td class="num"><b>' + f(l[4]) + '</b></td><td>' + l[5] + '</td><td><span class="badge jaune">' + l[6] + '</span></td></tr>'; }).join('') +
+        (lignes.length ? lignes.map(function (l) { return '<tr><td>' + l[0] + '</td><td>' + l[1] + '</td><td>' + l[2] + '</td><td>' + l[3] + '</td><td class="num"><b>' + f(l[4]) + '</b></td><td>' + l[5] + '</td><td><span class="badge jaune">' + l[6] + '</span></td></tr>'; }).join('')
+          : '<tr><td colspan="7"><p class="vide">' + ic('valide', 20) + 'Aucune course terminée non payée</p></td></tr>') +
         '</tbody></table></section>' +
         '<div class="fin-bo"><button type="button" class="btn btn-s bo-btn" data-go="bo-caisse">' + ic('retour', 20) + 'Retour à la caisse</button></div>'
     });

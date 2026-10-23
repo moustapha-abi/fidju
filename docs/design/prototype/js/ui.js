@@ -13,6 +13,26 @@
   ui.reduction = function (d) { return d.promo ? 100 : 0; };
   ui.du = function (d) { return ui.prix(d) - ui.reduction(d); };
 
+  /* Totaux du service en cours, calculés à partir de ses courses (d.service).
+     Montant attendu de la remise (ADR 0012) : somme des courses du service payées en espèces,
+     chacune à son montant dû (prix annoncé moins la réduction). Le déclaré est la somme
+     des montants confirmés par le chauffeur à chaque encaissement. */
+  ui.totaux = function (d) {
+    var t = { courses: 0, helees: 0, nbEspeces: 0, attendu: 0, declare: 0, wave: 0, nonPayees: 0, especes: [], impayees: [] };
+    (d.service || []).forEach(function (r) {
+      t.courses++;
+      if (r.origine === 'helee') t.helees++;
+      if (r.statut === 'PAYEE' && r.mode === 'especes') {
+        t.nbEspeces++; t.attendu += r.du; t.declare += (r.recu != null ? r.recu : r.du); t.especes.push(r);
+      } else if (r.statut === 'PAYEE') t.wave++;
+      else { t.nonPayees++; t.impayees.push(r); }
+    });
+    return t;
+  };
+  ui.course = function (d, id) {
+    return (d.service || []).filter(function (r) { return r.id === id; })[0] || null;
+  };
+
   function batterie(clair) {
     var c = clair ? '#FFFFFF' : '#141414';
     return '<svg width="26" height="13" viewBox="0 0 26 13" aria-hidden="true"><rect x="0.75" y="0.75" width="21.5" height="11.5" rx="3" fill="none" stroke="' + c + '" stroke-opacity=".45" stroke-width="1.5"/><rect x="2.5" y="2.5" width="15" height="8" rx="1.6" fill="' + c + '"/><rect x="23.5" y="4" width="2" height="5" rx="1" fill="' + c + '" fill-opacity=".45"/></svg>';
