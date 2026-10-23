@@ -75,6 +75,13 @@
 
   /* ---------- Actions déclenchées depuis les écrans (data-act) ---------- */
   function val(id) { var el = document.getElementById(id); return el ? el.value : ''; }
+  /* Montant remis : FCFA entiers positifs ou nuls, espaces de séparation admis */
+  function lireRemis() {
+    var s = val('remis').replace(/[\s\u00a0\u202f]/g, '');
+    /* Message affiché après le rendu qui suit l'action, sinon il serait effacé */
+    if (!/^\d+$/.test(s)) { setTimeout(function () { toast('Saisissez un montant en FCFA entiers'); }, 0); return null; }
+    return parseInt(s, 10);
+  }
   function duCourse(d) { return d.origine === 'app' ? ui.du(d) : 500; }
   var ACTS = {
     dest: function (v, d) { d.dest = v; d.promo = null; d.promoSaisie = false; d.promoErreur = null; },
@@ -133,16 +140,19 @@
     viaDispatch: function (v, d) { d.viaDispatch = true; },
     alerteAck: function (v, d) { d.alerteAck = true; },
     remis: function (v, d) {
-      var n = parseInt(val('remis').replace(/[^\d]/g, ''), 10);
-      if (isNaN(n)) { toast('Saisissez un montant en FCFA entiers'); return false; }
+      var n = lireRemis();
+      if (n == null) return false;
       d.montantRemis = n; d.commErreur = false; d.commentaire = val('comm');
       return false;
     },
+    /* La validation relit le champ « Montant remis » : un calcul d'écart antérieur ne fait pas foi */
     validerRemise: function (v, d) {
+      var n = lireRemis();
+      if (n == null) return false;
       var comm = val('comm');
-      d.commentaire = comm;
-      if (d.montantRemis !== ui.totaux(d).attendu && !comm.trim()) { d.commErreur = true; return false; }
-      d.remiseValidee = true; return 'bo-remise-validee';
+      d.montantRemis = n; d.commentaire = comm;
+      if (n !== ui.totaux(d).attendu && !comm.trim()) { d.commErreur = true; return false; }
+      d.commErreur = false; d.remiseValidee = true; return 'bo-remise-validee';
     },
     noop: function () { return false; }
   };
