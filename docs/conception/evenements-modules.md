@@ -15,12 +15,15 @@ Ce document fixe, pour les dix modules Spring Modulith du cœur (`sn.fidju.<modu
 4. **Appel ou événement** :
    - **appel de l'API publique** quand l'appelant a besoin du résultat ou quand la règle doit tenir dans la même transaction (attribution d'une course, passage à `PAYEE`) ;
    - **événement** pour une réaction qui peut suivre (lancer l'attribution, envoyer une notification).
-5. **Livraison des événements** : par défaut `@ApplicationModuleListener` (après validation de la transaction, asynchrone, enregistré dans le registre de publications de Spring Modulith en base, rejoué en cas d'échec). Les exceptions sont marquées « synchrone » (même transaction) ou « non enregistré » dans les tableaux.
+5. **Livraison des événements** : par défaut `@ApplicationModuleListener` (après validation de la transaction, asynchrone, enregistré dans le registre de publications de Spring Modulith en base, rejoué en cas d'échec). La seule exception est marquée « synchrone » (écouteur `@EventListener` exécuté dans la transaction de l'émetteur) dans les tableaux. Il n'existe pas d'événement « après validation, non enregistré » : Spring Modulith inscrit au registre de publications tout écouteur transactionnel (`@ApplicationModuleListener` comme `@TransactionalEventListener`). Une donnée qui ne doit pas entrer dans le registre (code SMS, position) ne passe donc **jamais** par un événement : elle passe par un appel direct ou par une SPI (règle 3), appelée après validation de la transaction si besoin (voir `VehiclePositionObserver`, section 3.4).
 6. **Forme d'un événement** : `record` Java immuable, nom en anglais au passé (`RideStatusChanged`), identifiants UUID et `occurredAt` (`Instant`, UTC, ADR 0010). Pas de donnée personnelle superflue : ni numéro de téléphone, ni code SMS, ni nom. Le consommateur relit ce qu'il lui faut par l'API publique de l'émetteur.
 7. **Consommateurs idempotents** : un événement peut être livré deux fois (rejeu du registre). Chaque consommateur se protège par une clé métier (par exemple `rideId` + `version` pour `RideStatusChanged`).
 8. **Temps réel** : chaque module publie lui-même les messages STOMP de ses destinations (section 4), à partir de son propre état, par un composant technique partagé qui pose l'enveloppe (`type`, `messageId`, `sentAt`). Les messages STOMP ne sont pas des événements entre modules.
 9. **Paquet technique partagé** `sn.fidju.shared` : générateur d'identifiants, horloge, type point WGS84, idempotence HTTP, enveloppe STOMP. Aucune règle métier.
 10. **Fournisseurs externes** : chaque adaptateur vit dans le module qui l'utilise, derrière une interface de ce module, avec un faux fournisseur pour le développement, la recette et les tests.
+    - Le cœur **refuse de démarrer** si un faux fournisseur de paiement (Wave) ou de SMS est actif sous le profil de production. Un test de démarrage le vérifie.
+    - Le faux fournisseur SMS n'écrit **jamais** le code de connexion (journal, fichier, réponse) hors du poste de développement : en recette comme ailleurs, le code n'apparaît dans aucune sortie.
+11. **Conservation du registre de publications** : les publications terminées sont supprimées dès leur complétion (mode de complétion par suppression de Spring Modulith, `spring.modulith.events.completion-mode=delete`) ; aucun historique des événements livrés n'est gardé en base. Les publications en échec restent au registre pour être rejouées et sont supervisées : toute publication en échec remonte dans la supervision d'exploitation. Seule la durée maximale de conservation d'une publication en échec reste à arbitrer (section 5, question 7).
 
 ## 2. Dépendances autorisées
 
@@ -69,12 +72,12 @@ flowchart BT
   safety --> notification
 ```
 
-Flux des événements publics du lot 1 (émetteur → consommateur) :
+Flux des événements publics du lot 1 (émetteur → consommateur, trait plein). Le trait pointillé n'est **pas** un événement : c'est l'appel par `tracking` de la SPI `VehiclePositionObserver`, implémentée par `ride`, après validation de la transaction (section 3.4) ; il n'entre pas dans le registre de publications.
 
 ```mermaid
 flowchart LR
   account -- UserCreated --> driver
-  tracking -- VehiclePositionUpdated --> ride
+  tracking -.->|"SPI VehiclePositionObserver, appel après validation, pas un événement"| ride
   ride -- RideStatusChanged --> dispatch
   ride -- RideStatusChanged --> notification
   ride -- RidePaymentMethodChanged --> payment
@@ -86,7 +89,7 @@ flowchart LR
 
 ### 3.1 `account` — comptes et identité
 
-- **API publique** : `UserDirectory` (utilisateur par identifiant : téléphone, prénom, nom, langue, rôles, compte actif). La langue du profil (`User.language`) est la seule source de la langue des notifications.
+- **API publique** : `UserDirectory` (utilisateur par identifiant : téléphone, prénom, nom, langue, rôles, compte actif ; profil chauffeur saisi à la création : matricule et numéro de permis). La langue du profil (`User.language`) est la seule source de la langue des notifications.
 - **SPI définies** :
   - `OtpSender` : envoi du code SMS de connexion, implémentée par `notification`. Le code passe par un appel direct, jamais par un événement, pour ne pas finir dans le registre de publications.
   - `AccountDeactivationGuard` : refus de désactiver un chauffeur en course (`409 RIDE_IN_PROGRESS`), implémentée par `driver`.
@@ -95,7 +98,9 @@ flowchart LR
 
 | Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
 | --- | --- | --- | --- | --- |
-| `UserCreated` | `userId`, `roles`, `driverProfile` (si rôle `DRIVER`), `occurredAt` | `createUser`, ou premier `verifyOtp` d'un passager | `driver` : crée le profil chauffeur | synchrone |
+| `UserCreated` | `userId`, `roles`, `occurredAt` | `createUser`, ou premier `verifyOtp` d'un passager | `driver` : crée le profil chauffeur si le rôle `DRIVER` est présent | synchrone |
+
+`UserCreated` ne porte pas le profil chauffeur (`DriverProfile` : matricule, numéro de permis) : le numéro de permis est une donnée personnelle directe. `driver` relit le profil par `UserDirectory`, dans la même transaction, à la réception de l'événement.
 
 ### 3.2 `fleet` — véhicules et tablettes
 
@@ -120,13 +125,21 @@ flowchart LR
   - `ServiceZones` : appartenance d'un point à la zone de service ;
   - `RoutingService` : temps d'arrivée et distance d'itinéraire entre deux points (adaptateur OSRM et faux fournisseur), utilisé par `dispatch` et `ride` ;
   - `AlertRegistry` : création d'une alerte (dont `SAFETY` pour `safety`), statut d'une alerte, enregistrement de l'escalade par SMS.
-- **Événements publiés** :
+- **SPI définies** :
 
-| Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
+| SPI | Données transmises | Déclencheur | Implémentée par | Appel |
 | --- | --- | --- | --- | --- |
-| `VehiclePositionUpdated` | `vehicleId`, `shiftId`, `recordedAt`, `point`, `headingDegrees`, `occurredAt` | lot de positions reçu, point le plus récent s'il est plus récent que le dernier connu (même règle que `VEHICLE_POSITION`) | `ride` : `DRIVER_POSITION` et temps d'arrivée estimé | après validation, **non enregistré** |
+| `VehiclePositionObserver` | `VehiclePositionUpdate` : `vehicleId`, `shiftId`, `recordedAt`, `point`, `headingDegrees` | lot de positions reçu, point le plus récent s'il est plus récent que le dernier connu (même règle que `VEHICLE_POSITION`) | `ride` : `DRIVER_POSITION` et temps d'arrivée estimé | par `tracking`, **après validation** de la transaction qui enregistre le lot, **hors registre de publications** |
 
-`VehiclePositionUpdated` n'entre pas dans le registre de publications : il porte une position de personne, et la position suivante remplace une position perdue.
+- **Événements publiés** : aucun au lot 1.
+
+La transmission de la position à `ride` n'est **pas un événement** : un écouteur `@ApplicationModuleListener` ou `@TransactionalEventListener` serait inscrit au registre de publications, qui garderait en base une position de personne. Règles :
+
+- `tracking` définit `VehiclePositionObserver` et le type `VehiclePositionUpdate` dans son paquet racine ; `ride` l'implémente. La dépendance reste `ride → tracking` (section 2) : aucun cycle.
+- `tracking` appelle les implémentations depuis un `TransactionSynchronization.afterCommit` qu'il enregistre lui-même dans la transaction d'enregistrement du lot ; jamais par `ApplicationEventPublisher`, pour cette donnée, sous aucune forme.
+- Un échec de `ride` est intercepté par `tracking` : il n'annule pas l'enregistrement du lot et n'est pas rejoué, la position suivante remplace la position perdue.
+- **Pas de journalisation du point** : ni `tracking` ni `ride` ne journalisent `VehiclePositionUpdate` ni ses coordonnées, à aucun niveau, y compris dans les messages d'erreur. Le `toString` par défaut d'un `record` exposant la position, `VehiclePositionUpdate` le redéfinit pour ne montrer que `vehicleId` et `recordedAt`.
+- **Tests exigés** : après l'enregistrement d'un lot de positions, aucune ligne n'est ajoutée au registre de publications de Spring Modulith ; l'implémentation de `ride` est appelée après validation, et pas en cas d'annulation de la transaction ; `toString` de `VehiclePositionUpdate` ne contient pas les coordonnées.
 
 - Les alertes (`TABLET_SILENT`, `OUT_OF_ZONE`, `SAFETY`) ne font pas l'objet d'un événement public : aucun autre module ne réagit à leur création au lot 1 ; `safety` lit le statut de l'alerte quand le délai d'escalade expire.
 
@@ -142,8 +155,8 @@ flowchart LR
   - `RideAssignment` : `assign(rideId, driverId, vehicleId, shiftId, actor)` (`RECHERCHE` ou `DISPATCH_OPERATEUR` → `ACCEPTEE`), `handOverToOperator(rideId)` (`RECHERCHE` → `DISPATCH_OPERATEUR`) ;
   - `RidePaymentUpdates` : `applyPaymentStatus(rideId, payment)` met à jour `paymentStatus` et la révision, fixe le prix final et passe la course `TERMINEE` à `PAYEE` sur un paiement réussi, dans la transaction de `payment` ;
   - `RideShareLinks` : destinataire et adresse d'un lien de partage à envoyer par SMS.
-- **Implémente** : `ShiftRideStatistics` (`driver`).
-- **Événements consommés** : `VehiclePositionUpdated`.
+- **Implémente** : `ShiftRideStatistics` (`driver`), `VehiclePositionObserver` (`tracking`, appelée après validation, hors registre de publications).
+- **Événements consommés** : aucun au lot 1.
 - **Événements publiés** :
 
 | Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
@@ -172,6 +185,7 @@ Un seul événement de statut, plutôt qu'un événement par transition : il rep
 - **Implémente** : `ShiftCollections` (`driver`).
 - **Événements consommés** : `RidePaymentMethodChanged`.
 - **Événements publiés** : aucun au lot 1. La course est mise à jour par `RidePaymentUpdates` dans la même transaction que le paiement, car `recordCashPayment` et `completeRide` exigent le passage immédiat à `PAYEE`. Les notifications de Wave sont dédoublonnées par l'identifiant d'événement du fournisseur.
+- **Webhooks Wave** : le traitement de `receiveWaveWebhook` suit la réserve B4 de [la revue du contrat](../conformite/revue-contrat-api-v1.md) : rapprochement de l'événement avec le paiement (identifiant de session, montant égal à `amountXof`, devise XOF), fenêtre d'horodatage contre le rejeu, unicité de l'identifiant d'événement garantie dans la transaction qui met à jour le paiement, et statut final d'un paiement jamais remplacé par un événement ultérieur.
 - Adaptateur `MobileMoneyProvider` : Wave et faux fournisseur au lot 1 ; Orange Money au lot 2.
 
 ### 3.9 `safety` — alerte, notation, signalement
@@ -201,18 +215,18 @@ Un seul événement de statut, plutôt qu'un événement par transition : il rep
 | `ALERT_RAISED`, `ALERT_UPDATED` | `/topic/alerts` | `tracking` (y compris les alertes `SAFETY` créées pour `safety`) |
 | `RIDE_STATUS_CHANGED`, `RIDE_UPDATED` | `/topic/fleet/rides`, `/topic/rides/{rideId}/status` | `ride` |
 | `PAYMENT_STATUS_CHANGED` | `/topic/rides/{rideId}/status` | `ride`, à l'appel de `RidePaymentUpdates` (le message porte l'objet `Ride` et sa `revision`) |
-| `DRIVER_POSITION` | `/topic/rides/{rideId}/driver-position` | `ride`, sur `VehiclePositionUpdated` |
+| `DRIVER_POSITION` | `/topic/rides/{rideId}/driver-position` | `ride`, à l'appel de `VehiclePositionObserver` |
 | `DISPATCH_OFFER`, `DISPATCH_OFFER_CLOSED`, `RIDE_ASSIGNED` | `/user/queue/dispatch/offers` | `dispatch` |
 
 ## 5. Questions ouvertes
 
-1. **Paiement mobile en attente à l'annulation** : aucune source ne dit ce que devient un paiement Wave `PENDING` quand la course passe `ANNULEE`. Si une règle est fixée, `payment` consommera `RideStatusChanged`. Lié au moment du paiement mobile (question 1 de `docs/api/README.md`).
+1. **Paiement mobile en attente à l'annulation** : aucune source ne dit ce que devient un paiement Wave `PENDING` quand la course passe `ANNULEE`. Si une règle est fixée, `payment` consommera `RideStatusChanged`. Lié au moment du paiement mobile (question 1 de `docs/api/README.md`). Même question pour un **succès Wave tardif** : une notification de paiement réussi qui arrive après le passage de la course en espèces (`changeRidePaymentMethod`, `recordCashPayment`) ou après son annulation expose à un double encaissement ou à un encaissement sans course. Traitement (remboursement, rapprochement manuel, alerte) à décider par le product owner.
 2. **SMS au client d'une course saisie par l'opérateur** : L1-RID-02 parle des « étapes clés » sans les énumérer ; L1-NOT-01 fixe push pour Acceptée, Sur place, Terminée et SMS pour Acceptée, Sur place. Liste des étapes envoyées par SMS à confirmer par le product owner.
 3. **Push de proposition au chauffeur** : `websocket.md` (3.6) prévoit le push « si la tablette n'est pas connectée au WebSocket ». Le cœur ne suit pas la présence des sessions STOMP : push systématique ou suivi de présence, à trancher.
 4. **Alerte « tablette silencieuse » ouverte à la fermeture du service** : fermée automatiquement ou laissée au gestionnaire ? Non écrit (L1-TRK-02 ne prévoit que le retour des positions).
 5. **Circulation hors service** : aucun événement ni détecteur au lot 1 (question 12 de `docs/api/README.md`).
 6. **Langue des SMS d'escalade de sécurité** : les destinataires sont des numéros configurés, sans profil ni langue.
-7. **Conservation du registre de publications** : les événements livrés restent en base jusqu'à leur purge. Durée à fixer avec la conformité, en même temps que la durée de conservation des positions (L0-H8).
+7. **Durée de conservation des publications en échec** : le principe est fixé (section 1, règle 11 : publications terminées supprimées à la complétion, échecs supervisés). Reste la durée maximale pendant laquelle une publication en échec est gardée au registre avant purge. À arbitrer par le product owner avec la conformité, en même temps que la durée de conservation des positions (L0-H8).
 
 ## 6. Points à signaler
 
