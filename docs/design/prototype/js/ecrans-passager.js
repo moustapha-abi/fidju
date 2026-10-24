@@ -216,7 +216,7 @@
       '<div class="icone-ronde blanc">' + ic(hl ? 'horsreseau' : 'bouclier', 32) + '</div>' +
       '<h1>' + c.t(hl ? 'p.alerte.hlTitre' : 'p.alerte.envoyee') + '</h1>' +
       '<p>' + c.t(hl ? 'p.alerte.hlTexte' : 'p.alerte.envoyeeTexte') + '</p>' +
-      '<div class="alerte-info">' + ic('repere', 20) + '<span>' + c.t('p.alerte.position') + '</span></div>' +
+      '<div class="alerte-info">' + ic('repere', 20) + '<span>' + c.t(hl ? 'p.alerte.positionFile' : 'p.alerte.position') + '</span></div>' +
       '<button type="button" class="btn btn-blanc" data-toast="' + ui.esc(c.t('p.alerte.appelToast')) + '">' + ic('telephone', 22) + c.t('p.alerte.appeler') + '</button>' +
       '<button type="button" class="btn btn-contour-blanc" data-go="' + alerteDepuis(d) + '">' + c.t('p.alerte.retour') + '</button></div>';
   };
