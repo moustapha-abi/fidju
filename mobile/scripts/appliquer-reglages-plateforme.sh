@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# FIDJU — applique aux dossiers de plateforme générés par `flutter create` les
+# réglages volontaires des apps (issue #55). C'est la seule liste des écarts
+# admis entre les dossiers committés et le modèle de Flutter : la CI la rejoue
+# sur une génération neuve avant de comparer (verifier-dossiers-plateforme.sh).
+#
+# Usage : appliquer-reglages-plateforme.sh <dossier de l'app> <passager|chauffeur>
+# Le script est idempotent et échoue si un réglage ne trouve pas sa place
+# (modèle de Flutter changé) : l'adapter alors à la main.
+set -euo pipefail
+
+if [ "$#" -ne 2 ]; then
+  echo "Usage : $0 <dossier de l'app> <passager|chauffeur>" >&2
+  exit 2
+fi
+
+dir="$1"
+app="$2"
+
+# Remplace un motif (perl, multiligne) puis vérifie que le résultat attendu est présent.
+remplacer() {
+  local fichier="$1" motif="$2" remplacement="$3" attendu="$4"
+  perl -0pi -e "s#${motif}#${remplacement}#" "$fichier"
+  if ! perl -0ne "exit(m{${attendu}} ? 0 : 1)" "$fichier"; then
+    echo "Réglage non appliqué dans $fichier : motif « ${motif} » introuvable." >&2
+    exit 1
+  fi
+}
+
+# Android : version minimale (passager Android 8, chauffeur Android 10).
+case "$app" in
+  passager) min_sdk=26 ;;
+  chauffeur) min_sdk=29 ;;
+  *)
+    echo "App inconnue : $app" >&2
+    exit 2
+    ;;
+esac
+remplacer "$dir/android/app/build.gradle.kts" \
+  'minSdk = flutter\.minSdkVersion' \
+  "minSdk = ${min_sdk}" \
+  "minSdk = ${min_sdk}\\n"
+
+# iOS (passager) : le modèle de Flutter 3.47.7 fixe déjà iOS 15.0 minimum
+# (IPHONEOS_DEPLOYMENT_TARGET) ; on le vérifie. Langues déclarées : fr, wo.
+if [ "$app" = passager ]; then
+  pbxproj="$dir/ios/Runner.xcodeproj/project.pbxproj"
+  if grep -q 'IPHONEOS_DEPLOYMENT_TARGET' "$pbxproj" \
+    && grep 'IPHONEOS_DEPLOYMENT_TARGET' "$pbxproj" | grep -qv 'IPHONEOS_DEPLOYMENT_TARGET = 15\.0;'; then
+    echo "IPHONEOS_DEPLOYMENT_TARGET différent de 15.0 dans $pbxproj." >&2
+    exit 1
+  fi
+
+  remplacer "$dir/ios/Runner/Info.plist" \
+    '(<key>CFBundleDevelopmentRegion</key>\n\t<string>)\$\(DEVELOPMENT_LANGUAGE\)(</string>\n)' \
+    '${1}fr${2}\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t\t<string>wo</string>\n\t</array>\n' \
+    '<key>CFBundleDevelopmentRegion</key>\n\t<string>fr</string>\n\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t\t<string>wo</string>\n\t</array>\n'
+fi
