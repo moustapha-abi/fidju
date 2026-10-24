@@ -73,18 +73,15 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-          pub-cache: false
+          pub-cache: true
 
       - name: Version de Flutter
         run: flutter --version
 
+      # Versions figées par pubspec.lock : échec si le fichier manque ou
+      # ne correspond plus à pubspec.yaml.
       - name: Dépendances
-        run: |
-          if git ls-files --error-unmatch pubspec.lock >/dev/null 2>&1; then
-            flutter pub get --enforce-lockfile
-          else
-            flutter pub get
-          fi
+        run: flutter pub get --enforce-lockfile
 
       - name: Génération des traductions (fr, wo)
         if: matrix.l10n
@@ -111,12 +108,14 @@ jobs:
 
       # pubspec.lock fige les versions des dépendances : il doit être dans le
       # dépôt et `flutter pub get` ne doit pas le modifier. En cas d'écart, son
-      # contenu complet est affiché pour pouvoir le committer tel quel.
+      # contenu complet est affiché pour pouvoir le committer tel quel. Lancée
+      # même si une étape précédente a échoué (--enforce-lockfile compris).
       - name: Vérifier pubspec.lock
         if: ${{ !cancelled() }}
         env:
           PACKAGE: ${{ matrix.package }}
         run: |
+          flutter pub get
           probleme=""
           if ! git ls-files --error-unmatch pubspec.lock >/dev/null 2>&1; then
             probleme="pubspec.lock absent du dépôt pour mobile/$PACKAGE"
@@ -168,7 +167,7 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-          pub-cache: false
+          pub-cache: true
 
       - name: Versions de Flutter et de Xcode
         run: |
@@ -176,12 +175,7 @@ jobs:
           xcodebuild -version
 
       - name: Dépendances
-        run: |
-          if git ls-files --error-unmatch pubspec.lock >/dev/null 2>&1; then
-            flutter pub get --enforce-lockfile
-          else
-            flutter pub get
-          fi
+        run: flutter pub get --enforce-lockfile
 
       - name: Génération des traductions (fr, wo)
         run: flutter gen-l10n
