@@ -129,6 +129,7 @@ window.I18N = {
     'p.recu.reduc': 'Réduction ({code})',
     'p.recu.mode': 'Paiement',
     'p.recu.ref': 'Référence',
+    'p.recu.paye': 'Montant payé',
     'p.recu.sms': 'Recevoir le reçu par SMS',
     'p.recu.smsToast': 'Reçu envoyé par SMS au 77 000 00 01 (numéro fictif)',
     'p.recu.smsFile': 'Pas de réseau : le reçu partira par SMS au retour du réseau',
@@ -288,6 +289,7 @@ window.I18N = {
     'd.paye.titre': 'Course payée',
     'd.paye.file': 'Enregistré sur la tablette : envoi au retour du réseau.',
     'd.paye.retour': 'Je suis disponible',
+    'd.paye.ecart': 'Montant dû {du} · écart −{e}, motif enregistré',
 
     'd.al.titre': 'Déclencher une alerte ?',
     'd.al.texte': 'L\'opérateur recevra votre position et les informations de la course.',
@@ -453,6 +455,7 @@ window.I18N = {
     'p.recu.reduc': 'Wàññi ({code})',
     'p.recu.mode': 'Fey',
     'p.recu.ref': 'Referaans',
+    'p.recu.paye': 'Li nga fey',
     'p.recu.sms': 'Jot kayitu fey bi ci SMS',
     'p.recu.smsToast': 'Kayitu fey bi yónnee nañu ko ci SMS ci 77 000 00 01 (nimero bu dul dëgg)',
     'p.recu.smsFile': 'Amul rezo : SMS bi dina dem bu rezo bi délloo',
@@ -612,6 +615,7 @@ window.I18N = {
     'd.paye.titre': 'Tukki bi fey nañu ko',
     'd.paye.file': 'Denc nañu ko ci tablet bi : dina dem bu rezo bi délloo.',
     'd.paye.retour': 'Pare naa',
+    'd.paye.ecart': 'Li mu war a fey {du} · wuute −{e}, lu ko waral denc nañu ko',
 
     'd.al.titre': 'Yónnee alaarm ?',
     'd.al.texte': 'Operatër bi dina jot fi nga nekk ak xibaaru tukki bi.',

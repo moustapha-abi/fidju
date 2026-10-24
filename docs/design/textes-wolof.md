@@ -6,7 +6,7 @@ Source unique : `prototype/js/i18n.js`. Ce tableau en est extrait ; en cas de co
 
 Points de relecture signalés : emprunts au français (« tricycle », « code promo », « matricule », « gestionnaire », « remise », « planning », « rezo »), formules de politesse, tutoiement ou vouvoiement, et longueur des libellés de bouton.
 
-Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise, masquage du numéro encore à décider), à relire en priorité par un locuteur natif.
+Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise, masquage du numéro encore à décider) et l'issue #60 (montant payé sur le reçu, écart rappelé sur la tablette), à relire en priorité par un locuteur natif.
 
 ## Commun aux deux apps (8 textes)
 
@@ -21,7 +21,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `commun.retour` | Retour | Dellu | [ ] |
 | `commun.sansReseau` | Pas de réseau | Amul rezo | [ ] |
 
-## App passager (113 textes)
+## App passager (114 textes)
 
 | Clé | Français | Wolof proposé | Relu |
 | --- | --- | --- | --- |
@@ -124,6 +124,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `p.recu.reduc` | Réduction ({code}) | Wàññi ({code}) | [ ] |
 | `p.recu.mode` | Paiement | Fey | [ ] |
 | `p.recu.ref` | Référence | Referaans | [ ] |
+| `p.recu.paye` | Montant payé | Li nga fey | [ ] nouveau |
 | `p.recu.sms` | Recevoir le reçu par SMS | Jot kayitu fey bi ci SMS | [ ] |
 | `p.recu.smsToast` | Reçu envoyé par SMS au 77 000 00 01 (numéro fictif) | Kayitu fey bi yónnee nañu ko ci SMS ci 77 000 00 01 (nimero bu dul dëgg) | [ ] |
 | `p.recu.smsFile` | Pas de réseau : le reçu partira par SMS au retour du réseau | Amul rezo : SMS bi dina dem bu rezo bi délloo | [ ] |
@@ -139,7 +140,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `p.hl.paiement` | Pas de réseau : payez en espèces au chauffeur. | Amul rezo : fey ci loxo, jox dawalkat bi. | [ ] |
 | `p.hl.recu` | Hors connexion. Votre reçu reste consultable. | Amul rezo. Mën ngaa xool sa kayitu fey. | [ ] |
 
-## App chauffeur (161 textes)
+## App chauffeur (162 textes)
 
 | Clé | Français | Wolof proposé | Relu |
 | --- | --- | --- | --- |
@@ -271,6 +272,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `d.paye.titre` | Course payée | Tukki bi fey nañu ko | [ ] |
 | `d.paye.file` | Enregistré sur la tablette : envoi au retour du réseau. | Denc nañu ko ci tablet bi : dina dem bu rezo bi délloo. | [ ] |
 | `d.paye.retour` | Je suis disponible | Pare naa | [ ] |
+| `d.paye.ecart` | Montant dû {du} · écart −{e}, motif enregistré | Li mu war a fey {du} · wuute −{e}, lu ko waral denc nañu ko | [ ] nouveau |
 | `d.al.titre` | Déclencher une alerte ? | Yónnee alaarm ? | [ ] |
 | `d.al.texte` | L'opérateur recevra votre position et les informations de la course. | Operatër bi dina jot fi nga nekk ak xibaaru tukki bi. | [ ] |
 | `d.al.oui` | Envoyer l'alerte | Yónnee alaarm bi | [ ] |
