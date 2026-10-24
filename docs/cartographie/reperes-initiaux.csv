@@ -1,0 +1,61 @@
+nom,quartier,categorie,lat,lon,source,id_osm,a_valider
+Gare routière de Ziguinchor,Goumel,transport,12.583667,-16.261920,OpenStreetMap,way/201956120,oui
+Gare maritime de Ziguinchor (embarcadère),Escale,transport,12.588188,-16.268231,OpenStreetMap,node/3792858197,oui
+Aéroport de Ziguinchor,Kansahoudi,aeroport,12.556528,-16.283219,OpenStreetMap,relation/5568071,oui
+Garage Banjul,Goumel,transport,12.584031,-16.261746,OpenStreetMap,node/9066592217,oui
+Gare Dakar Dem Dikk,Boucotte Centre,transport,12.563085,-16.277882,OpenStreetMap,node/12497804607,oui
+Clandos pour Mpack,Tidele,transport,12.562151,-16.266262,OpenStreetMap,node/11314874569,oui
+Ancien Daral,Belfort,transport,12.573076,-16.265593,OpenStreetMap,node/2282313123,oui
+Rond-point Jean-Paul II,Escale,rond_point,12.583606,-16.271516,OpenStreetMap,way/201951619,oui
+Rond-point Aline Sitoé Diatta,Santhiaba,rond_point,12.581655,-16.264089,OpenStreetMap,way/201918678,oui
+Rond-point Boucotte Sindiang,Boucotte Nord,rond_point,12.577528,-16.277938,OpenStreetMap,way/202837300,oui
+Rond-point de Kandé,Kandé Sibe,rond_point,12.572963,-16.259411,OpenStreetMap,way/376125249,oui
+Pont Émile Badiane,Goumel,pont,12.589501,-16.262657,OpenStreetMap,way/26094820,oui
+Marché Saint-Maur,Boucotte Est,marche,12.574136,-16.275688,OpenStreetMap,way/202829042,oui
+Marché de l'Escale,Escale,marche,12.587418,-16.270515,OpenStreetMap,way/375959498,oui
+Marché de Tilène,Tilène,marche,12.568070,-16.264653,OpenStreetMap,way/202696034,oui
+Marché de Kandé (Banéto),Kandé Sibe,marche,12.571705,-16.260358,OpenStreetMap,way/218903454,oui
+Marché de Colobane,Colobane,marche,12.574867,-16.288965,OpenStreetMap,way/218988185,oui
+Marché Mancagne,Boucotte Est,marche,12.573309,-16.277118,OpenStreetMap,way/219030049,oui
+Marché Maracana,Colobane,marche,12.572591,-16.292293,OpenStreetMap,way/219002368,oui
+Marché de l'Ancien Bac,Boudody,marche,12.588395,-16.273649,OpenStreetMap,way/202569168,oui
+Hôpital régional de Ziguinchor,Kansahoudi,sante,12.558029,-16.282382,OpenStreetMap,way/207157394,oui
+Hôpital de la Paix,Boucotte Est,sante,12.568842,-16.276392,OpenStreetMap,relation/5605265,oui
+Dispensaire municipal Colette Senghor,Boucotte Ouest,sante,12.573203,-16.278813,OpenStreetMap,node/2282324029,oui
+Poste de santé de Kandé,Kandé Sibe,sante,12.575196,-16.263186,OpenStreetMap,way/218871313,oui
+Poste de santé de Colobane,Colobane,sante,12.575424,-16.293201,OpenStreetMap,node/2281924235,oui
+Poste de santé de Santhiaba Ouest,Santhiaba,sante,12.580412,-16.269387,OpenStreetMap,way/202518637,oui
+Poste de santé Santa Yalla,Soucoupapaye,sante,12.574321,-16.285661,OpenStreetMap,node/2281953640,oui
+Pharmacie du Rond-Point,Escale,pharmacie,12.583167,-16.271545,OpenStreetMap,node/2125319404,oui
+Pharmacie de la Paix,Boucotte Centre,pharmacie,12.569716,-16.277477,OpenStreetMap,node/2974391433,oui
+Pharmacie du Stade,Kandé Sibe,pharmacie,12.577343,-16.257362,OpenStreetMap,node/2280851237,oui
+Université Assane Seck de Ziguinchor,,enseignement,12.550067,-16.283748,OpenStreetMap,way/218915006,oui
+Université catholique de l'Afrique de l'Ouest,Santhiaba,enseignement,12.583049,-16.266978,OpenStreetMap,node/2280841003,oui
+Lycée Djignabo Bassène,Kansahoudi,enseignement,12.562069,-16.275360,OpenStreetMap,way/207163342,oui
+Lycée Peyrissac,Boucotte Ouest,enseignement,12.574910,-16.282723,OpenStreetMap,way/218988183,oui
+Lycée El Hadj Omar Lamine Badji,Djibock,enseignement,12.562219,-16.245771,OpenStreetMap,way/295028352,oui
+Collège Saint-Charles Lwanga,Cobitène,enseignement,12.578253,-16.285530,OpenStreetMap,relation/5606898,oui
+Alliance franco-sénégalaise,Boucotte Centre,culture,12.568208,-16.277541,OpenStreetMap,way/218495176,oui
+Centre culturel régional,Tidele,culture,12.565698,-16.267360,OpenStreetMap,way/202395408,oui
+Cathédrale Saint-Antoine-de-Padoue,Escale,culte,12.583200,-16.272264,OpenStreetMap,way/202565631,oui
+Église Saint-Benoît,Kansahoudi,culte,12.561166,-16.280211,OpenStreetMap,way/219023226,oui
+Mosquée de Santhiaba,Santhiaba,culte,12.581102,-16.269079,OpenStreetMap,way/202517422,oui
+Mosquée de Boucotte Centre,Boucotte Centre,culte,12.565598,-16.279460,OpenStreetMap,node/2162449747,oui
+Mosquée de Grand-Dakar,Boucotte Sud,culte,12.561112,-16.286738,OpenStreetMap,way/202650207,oui
+Mosquée de Kadior,Boucotte Est,culte,12.570188,-16.275312,OpenStreetMap,way/218493758,oui
+Mairie de Ziguinchor (Escale),Escale,administration,12.586398,-16.270876,OpenStreetMap,way/202567810,oui
+Mairie de Ziguinchor (Boucotte),Boucotte Centre,administration,12.566234,-16.279428,OpenStreetMap,node/2162469009,oui
+Gouvernance,Boudody,administration,12.586540,-16.273512,OpenStreetMap,way/202395523,oui
+Préfecture,Boudody,administration,12.584984,-16.274914,OpenStreetMap,way/202395525,oui
+La Poste,Escale,administration,12.586224,-16.272034,OpenStreetMap,node/2126152001,oui
+Commissariat urbain,Escale,administration,12.586019,-16.272895,OpenStreetMap,node/2274175277,oui
+Cour d'appel,Escale,administration,12.585096,-16.273073,OpenStreetMap,way/582879508,oui
+CBAO Escale,Escale,banque,12.585389,-16.271080,OpenStreetMap,node/2125393587,oui
+Station Total du rond-point Jean-Paul II,Escale,station_service,12.583511,-16.271143,OpenStreetMap,node/3777350089,oui
+Station Shell de Santhiaba,Santhiaba,station_service,12.583840,-16.262565,OpenStreetMap,node/6792135932,oui
+Hôtel Kadiandoumagne,Boudody,hotel,12.588484,-16.274516,OpenStreetMap,relation/5598616,oui
+Hôtel Sangamar,Goumel,hotel,12.587919,-16.253245,OpenStreetMap,relation/5607119,oui
+Stade Aline Sitoé Diatta,Djefaye,stade,12.579965,-16.258683,OpenStreetMap,way/201952213,oui
+Stade Jules François Bocandé,Kansahoudi,stade,12.560226,-16.275680,OpenStreetMap,way/376196724,oui
+Stade municipal,Escale,stade,12.583826,-16.269773,OpenStreetMap,way/202557145,oui
+Place des Naufragés,Escale,memorial,12.587851,-16.270312,OpenStreetMap,way/202680348,oui
