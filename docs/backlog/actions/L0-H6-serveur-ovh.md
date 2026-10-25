@@ -4,13 +4,35 @@
 - Dernier geste : Moustapha, product owner titulaire, pour ABI (commande et paiement)
 - Préparation : agent `devops`
 - Décision du product owner titulaire, 25 octobre 2026 :
-  - **recette** : OVHcloud VPS-2, datacenter de Gravelines, Ubuntu 24.04 LTS, commandé maintenant ;
+  - **recette** : OVHcloud VPS-2, datacenter de Gravelines, Ubuntu 24.04 LTS, commandé maintenant. **Remplacé le jour même par une instance Public Cloud d2-8**, la gamme VPS étant en rupture partout en Europe (voir « Serveur de recette en service » ci-dessous) ;
   - **production** : VPS-3, commandé plus tard, avant l'ouverture du pilote ;
   - **sauvegardes de la base** : OVHcloud Object Storage (S3), dans une autre région que le serveur ;
   - **domaine** : `fidju.sn`, avec `recette.fidju.sn` pour la recette.
 - Localisation : le dossier de conception et l'ADR 0004 préféraient Marseille, mais les VPS ne sont proposés qu'à Gravelines et à Strasbourg. Gravelines est retenu. L'ADR 0004 dit « de préférence » : ce choix ne la contredit pas.
 
 Cette fiche ne contient ni secret, ni mot de passe, ni adresse IP réelle. Les prix sont les **prix affichés, à vérifier à la commande**.
+
+## Serveur de recette en service
+
+Le VPS-2 n'a pas pu être commandé : la gamme VPS était en rupture de stock partout en Europe. Décision du product owner titulaire du 25 octobre 2026 : la recette tourne sur une instance OVHcloud Public Cloud, créée le même jour.
+
+| | Instance de recette |
+| --- | --- |
+| Produit | OVHcloud Public Cloud, instance d2-8 |
+| Ressources | 4 vCores, 8 Go de mémoire, disque de 50 Go (gabarit d2-8, à vérifier dans l'espace client) |
+| Localisation | Gravelines, région GRA11 (France) |
+| Système | Ubuntu 24.04 LTS, compte livré `ubuntu` |
+| Facturation | horaire. Le passage au forfait mensuel, s'il est proposé dans l'espace client, est à comparer |
+| Réseau | adresse IP publique de base de l'instance, transmise hors dépôt |
+| Sauvegarde de l'instance | sauvegarde automatisée, rotation de 7 copies, facturée au volume stocké (prix affiché à vérifier) |
+| Créée le | 25 octobre 2026 |
+
+Différences avec le VPS prévu :
+
+- La sauvegarde automatisée de l'instance est une fonction de Public Cloud. Elle ne passe pas par l'agent invité QEMU, dont dépend celle d'un VPS. Le script installe quand même l'agent : il est sans effet ici, et inoffensif.
+- Le disque est plus petit (50 Go au lieu de 75). L'estimation de la section 1, environ 30 Go, tient.
+- Le projet Public Cloud, que demande Object Storage (section 5, étape 1), existe déjà.
+- Le premier essai du script sur cette instance a révélé un défaut, corrigé depuis. Ubuntu 24.04 active SSH par socket (`ssh.socket`), et le dossier `/run/sshd` n'existe pas tant que sshd n'a pas tourné. Le script le crée désormais avant `sshd -t`, puis fait relire la configuration à sshd, socket ou non.
 
 ## Avancement
 
@@ -25,7 +47,7 @@ Préparation (agent) :
 Gestes humains :
 
 - [ ] Clé SSH générée par la personne d'ABI qui administrera le serveur, clé publique remise à Moustapha (section 2)
-- [ ] Commande et paiement du VPS-2 (section 3)
+- [x] Serveur de recette créé le 25 octobre 2026 : instance Public Cloud d2-8 à Gravelines, à la place du VPS-2 en rupture (voir « Serveur de recette en service »)
 - [ ] Adresse IPv4 et identifiant transmis hors dépôt (section 4)
 - [ ] Serveur préparé par le script, contrôle `--verifier` sans échec (section 6)
 - [ ] Enregistrement DNS `recette.fidju.sn` créé (section 7)
@@ -33,7 +55,9 @@ Gestes humains :
 
 ## 1. Offre et dimensionnement
 
-| | Recette | Production |
+Tableau établi pour la commande prévue. La recette tourne finalement sur une instance Public Cloud d2-8 (section « Serveur de recette en service ») ; l'estimation de la mémoire et du disque vaut pour elle.
+
+| | Recette (prévue) | Production |
 | --- | --- | --- |
 | Offre | VPS-2 | VPS-3 |
 | Processeur, mémoire, disque | 4 vCores, 8 Go, 75 Go NVMe | 6 vCores, 12 Go, 100 Go |
@@ -59,7 +83,7 @@ Estimation de la mémoire en recette (à mesurer après installation) :
 
 Disque en recette : environ 30 Go sur 75 (système, images Docker, données OSRM, base de recette, journaux et métriques à durée bornée).
 
-La sauvegarde automatisée incluse est une copie du serveur entier, gardée un jour. Elle dépanne après une fausse manœuvre sur le système. Elle ne remplace pas la sauvegarde de la base par pgBackRest, la seule qui permette une restauration à un instant donné (dossier §10).
+La sauvegarde automatisée du serveur est une copie du serveur entier : gardée un jour sur un VPS, sept copies en rotation sur l'instance de recette. Elle dépanne après une fausse manœuvre sur le système. Elle ne remplace pas la sauvegarde de la base par pgBackRest, la seule qui permette une restauration à un instant donné (dossier §10).
 
 Latence : Gravelines ajoute quelques dizaines de millisecondes par rapport à Marseille vers le Sénégal. C'est sans effet pour une application de ce type. Une mesure depuis Ziguinchor (commande `ping`) sera faite après la livraison.
 
@@ -86,6 +110,8 @@ ssh-keygen -t ed25519 -a 100 -C "prenom@fidju-recette" -f ~/.ssh/fidju_recette
 **Signal d'alerte** : un texte qui commence par `-----BEGIN OPENSSH PRIVATE KEY-----` est une clé privée. Ne pas la coller, ne pas la faire suivre. Si elle a été envoyée, son titulaire en génère une nouvelle.
 
 ## 3. La commande, écran par écran
+
+Marche à suivre pour un VPS : elle reste valable pour le VPS-3 de production, et pour la recette si elle passe un jour sur un VPS-2.
 
 Avant de commencer, vérifier que la double authentification est active sur le compte client OVHcloud d'ABI. Ce compte donne la main sur tous les serveurs.
 
@@ -141,7 +167,7 @@ En cas de blocage d'accès, le serveur reste joignable par la console KVM de l'e
 
 À faire **au moment de la production**. Chaque étape qui crée une ressource facturée ou un secret est un geste humain.
 
-1. **Projet Public Cloud** OVHcloud, rattaché au compte client : Object Storage en dépend. Sa création ouvre une facturation à l'usage, aux prix affichés à vérifier.
+1. **Projet Public Cloud** OVHcloud, rattaché au compte client : Object Storage en dépend. Il existe déjà, puisque l'instance de recette y a été créée le 25 octobre 2026. Garder un projet distinct pour la production est à décider avec la commande de production. La facturation est à l'usage, aux prix affichés à vérifier.
 2. **Conteneur S3, classe Standard, dans une autre région que le serveur** : recommandation **Strasbourg** (SBG). Deux raisons : environ 500 km séparent Strasbourg de Gravelines ; et la copie reste en France, ce qui n'ajoute aucun pays au dossier de transfert de la CDP. Nom proposé : `fidju-prod-pgbackrest`.
 3. **Chiffrement côté OVHcloud** (clés gérées par OVHcloud), si l'écran le propose à la création du conteneur : l'activer. Il s'ajoute au chiffrement de pgBackRest, il ne le remplace pas.
 4. **Utilisateur S3 dédié à pgBackRest**, avec des droits limités à ce conteneur. Sa clé d'accès et sa clé secrète sont créées dans l'espace client et rangées dans le coffre du serveur, jamais dans le dépôt.
@@ -172,6 +198,8 @@ Le script fait les opérations suivantes :
 
 Avant de fermer la session, ouvrir un second terminal et vérifier la connexion avec `ssh prenom@<adresse IPv4>`. Puis lancer le contrôle : `sudo bash preparer-serveur.sh --verifier`, qui ne doit afficher aucun échec.
 
+Redémarrage : si une mise à jour l'a demandé (fichier `/var/run/reboot-required`), le dernier message du script conseille de redémarrer et liste les paquets concernés. Lancer `sudo reboot` à un moment sans essai en cours, puis relancer le contrôle `--verifier`.
+
 ## 7. DNS de `recette.fidju.sn`
 
 À créer dans la zone DNS de `fidju.sn`, chez le bureau d'enregistrement ou l'hébergeur DNS du domaine (à confirmer : là où `fidju.sn` a été acquis, ADR 0017).
@@ -187,7 +215,7 @@ Avant de fermer la session, ouvrir un second terminal et vérifier la connexion 
 
 ## 8. Ce qui reste pour la production
 
-1. **Commander le VPS-3** avant l'ouverture du pilote : mêmes sections 2 à 4, mêmes options. Le prix est le prix affiché à relever à la commande.
+1. **Commander le VPS-3** avant l'ouverture du pilote : mêmes sections 2 à 4, mêmes options. Le prix est le prix affiché à relever à la commande. Si la gamme VPS est encore en rupture, une instance Public Cloud de taille équivalente est possible, comme pour la recette. Ce choix revient au product owner titulaire.
 2. **Titulaire du compte OVHcloud de production**, à trancher : ABI, ou Kanuuren SUARL comme pour les stores et le paiement (ADR 0017). Le titulaire signe l'accord de traitement des données avec OVHcloud et reçoit les factures.
 3. **Accord de traitement des données d'OVHcloud**, à récupérer dans l'espace client pour le registre (§3) et le dossier CDP.
 4. **Chiffrement des disques au repos.** Le dossier (§8) et le registre (§7) l'exigent. À notre connaissance, l'offre VPS ne propose pas d'option de chiffrement du disque (à vérifier). Choix à arbitrer avec l'architecte et l'agent `conformite`. Première option : un volume chiffré (LUKS) pour les données, à déverrouiller à la main après chaque redémarrage. Seconde option : chiffrement applicatif des fichiers sensibles (déjà prévu pour le dossier chauffeur) et sauvegardes chiffrées. La formulation du dossier CDP suivra le choix.

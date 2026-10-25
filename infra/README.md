@@ -189,7 +189,7 @@ docker compose up -d keycloak
 
 ## Serveur de recette
 
-Décision du product owner titulaire du 25 octobre 2026 (action L0-H6, issue #15) : VPS-2 OVHcloud (4 vCores, 8 Go, 75 Go NVMe) à Gravelines, Ubuntu 24.04 LTS, nom prévu `recette.fidju.sn`. La production sera un VPS-3, commandé avant l'ouverture du pilote ; les sauvegardes de la base iront dans OVHcloud Object Storage, dans une autre région que le serveur. Commande, clé SSH, transmission des accès, DNS et prérequis de la production : `docs/backlog/actions/L0-H6-serveur-ovh.md`.
+Décision du product owner titulaire du 25 octobre 2026 (action L0-H6, issue #15) : la recette tourne sur une **instance OVHcloud Public Cloud d2-8** à Gravelines (GRA11), Ubuntu 24.04 LTS, créée le 25 octobre 2026, nom prévu `recette.fidju.sn`. Le VPS-2 prévu d'abord était en rupture de stock. La production est prévue sur un VPS-3, commandé avant l'ouverture du pilote ; les sauvegardes de la base iront dans OVHcloud Object Storage, dans une autre région que le serveur. Commande, clé SSH, transmission des accès, DNS et prérequis de la production : `docs/backlog/actions/L0-H6-serveur-ovh.md`.
 
 Rien de ce qui identifie le serveur (adresse IP, accès) n'est écrit dans le dépôt : l'adresse et l'identifiant se transmettent hors dépôt, et aucun mot de passe ne circule.
 
@@ -219,11 +219,11 @@ sudo env FIDJU_ADMIN_USER=prenom bash preparer-serveur.sh --verifier
 | Paquets | Liste des paquets à jour, mises à jour en attente appliquées, outils installés (ufw, fail2ban, unattended-upgrades, qemu-guest-agent) |
 | Heure | Fuseau `Etc/UTC`, synchronisation NTP ; nom de la machine si `FIDJU_HOSTNAME` est donné |
 | Compte nominatif | `FIDJU_ADMIN_USER`, membre de `sudo`, sans mot de passe, clés SSH publiques installées (celles du compte `ubuntu` par défaut, c'est-à-dire la clé ajoutée à la commande) |
-| SSH | `/etc/ssh/sshd_config.d/00-fidju.conf` : connexion root refusée, mot de passe et saisie interactive refusés, clé seulement. Appliqué seulement si le compte nominatif a au moins une clé valide, et après `sshd -t` |
+| SSH | `/etc/ssh/sshd_config.d/00-fidju.conf` : connexion root refusée, mot de passe et saisie interactive refusés, clé seulement. Appliqué seulement si le compte nominatif a au moins une clé valide, et après `sshd -t`. Ubuntu 24.04 active SSH par socket (`ssh.socket`) : le script crée `/run/sshd`, absent tant que sshd n'a pas tourné, puis recharge `ssh.service` s'il tourne ; sinon sshd lira la nouvelle configuration à la prochaine connexion |
 | Pare-feu | ufw : entrées refusées par défaut, sauf 22, 80 et 443 en TCP ; toute autre règle est signalée |
 | fail2ban | Prison `sshd` (journal systemd) : 5 échecs en 10 minutes, bannissement d'une heure |
 | Mises à jour | unattended-upgrades, correctifs de sécurité d'Ubuntu seulement ; pas de redémarrage automatique par défaut |
-| Agent invité QEMU | Requis par la sauvegarde automatisée du VPS |
+| Agent invité QEMU | Installé et démarré si le canal virtio existe : utile à la sauvegarde automatisée d'un VPS, sans effet sur une instance Public Cloud (information seulement dans le contrôle) |
 | Docker | Docker Engine, buildx et plugin compose depuis `download.docker.com` (empreinte de la clé du dépôt vérifiée) ; journaux des conteneurs bornés (10 Mo, 5 fichiers) ; ports publiés sur `127.0.0.1` par défaut |
 | Fichier d'échange | `/swapfile` de 2 Go s'il n'existe aucun espace d'échange ; `vm.swappiness = 10` |
 
@@ -245,7 +245,7 @@ Points d'attention :
 
 - **Docker et le pare-feu.** Un port publié par Docker contourne ufw. Le script règle donc Docker pour publier par défaut sur `127.0.0.1` seulement (`"ip": "127.0.0.1"` dans `/etc/docker/daemon.json`). Dans le compose de recette, seul le frontal HTTPS publiera explicitement sur toutes les adresses (`0.0.0.0:80:80`, `0.0.0.0:443:443`) ; PostgreSQL, Keycloak, OSRM et le cœur ne publient rien vers l'extérieur.
 - **Mises à jour de Docker.** Le dépôt Docker n'est pas dans les origines des mises à jour automatiques : une nouvelle version de Docker s'installe par un geste volontaire (relancer le script, avec `FIDJU_DOCKER_VERSION` pour une version précise).
-- **Redémarrage.** Le script signale à la fin si une mise à jour demande un redémarrage (`sudo reboot`, à un moment sans essai en cours).
+- **Redémarrage.** Si une mise à jour l'a demandé (`/var/run/reboot-required`), le dernier message du script conseille un redémarrage et liste les paquets concernés : `sudo reboot`, à un moment sans essai en cours, puis `--verifier`.
 - **Compte `ubuntu`.** Il reste actif, avec sa clé, pour ne pas fermer l'accès de secours. Une fois l'accès nominatif vérifié par chacun, il peut être fermé : `sudo usermod --expiredate 1 ubuntu` (réouverture : `sudo usermod --expiredate '' ubuntu`).
 - **Ce que le script ne fait pas** : déployer la pile de recette, obtenir le certificat HTTPS, configurer pgBackRest ou la supervision. Ces étapes viendront avec leurs stories ; la configuration de développement de ce dossier ne s'y reprend pas telle quelle (voir l'avertissement en tête).
 

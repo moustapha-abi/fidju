@@ -15,10 +15,12 @@
 #   5. pare-feu ufw : entrées refusées sauf 22, 80 et 443 en TCP ;
 #   6. fail2ban sur SSH ;
 #   7. mises à jour de sécurité automatiques (unattended-upgrades) ;
-#   8. agent invité QEMU, requis par la sauvegarde automatisée du VPS ;
+#   8. agent invité QEMU (utile à la sauvegarde automatisée d'un VPS OVHcloud, sans effet
+#      sur une instance Public Cloud) ;
 #   9. Docker Engine et plugin compose, depuis le dépôt officiel de Docker ;
 #  10. fichier d'échange (swap) s'il n'y en a aucun ;
-#  11. contrôle final (le même que --verifier).
+#  11. contrôle final (le même que --verifier), puis rappel du redémarrage si une mise à jour
+#      le demande (/var/run/reboot-required).
 #
 # Paramètres (variables d'environnement, aucun secret) :
 #   FIDJU_ADMIN_USER              obligatoire : compte nominatif à créer (minuscules, ex. `prenom`)
@@ -228,6 +230,29 @@ step_admin_user() {
   fi
 }
 
+# Sous Ubuntu 24.04, SSH est activé par socket (ssh.socket) : le dossier de séparation des
+# privilèges /run/sshd n'existe pas tant que sshd n'a pas tourné, et `sshd -t` ou `sshd -T`
+# échouent sans lui. Dossier d'exécution, recréé à chaque démarrage : sans effet durable.
+ensure_sshd_rundir() {
+  install -d -m 0755 -o root -g root /run/sshd
+}
+
+# Fait prendre la nouvelle configuration à sshd, avec ou sans activation par socket. Le port et
+# les adresses d'écoute ne changent pas : ssh.socket n'a pas à être régénéré.
+reload_ssh() {
+  if systemctl is-active --quiet ssh.service; then
+    # sshd tourne (démarré par ssh.socket ou en service classique) : il relit sa configuration ;
+    # les sessions ouvertes sont conservées.
+    systemctl reload ssh.service || systemctl restart ssh.service
+  elif systemctl is-active --quiet ssh.socket; then
+    # Seul le socket écoute : sshd démarrera à la prochaine connexion et lira la nouvelle
+    # configuration. Rien à recharger.
+    log "   ssh.socket actif, sshd démarrera avec la nouvelle configuration à la prochaine connexion"
+  else
+    systemctl start ssh.socket 2>/dev/null || systemctl start ssh.service
+  fi
+}
+
 step_ssh() {
   log "4. SSH : clé seulement, pas de connexion root"
   local home keys
@@ -258,11 +283,12 @@ X11Forwarding no
 ClientAliveInterval 300
 ClientAliveCountMax 2
 EOF
+    ensure_sshd_rundir
     if ! sshd -t; then
       if [ -n "$backup" ]; then cp -p "$backup" "$sshd_dropin"; else rm -f "$sshd_dropin"; fi
       die "configuration SSH refusée par sshd -t : retour à l'état précédent."
     fi
-    systemctl try-reload-or-restart ssh.service
+    reload_ssh
     log "   configuration SSH appliquée. Avant de fermer cette session, vérifier dans un autre terminal : ssh $admin_user@<adresse>"
   fi
   [ -z "$backup" ] || rm -f "$backup"
@@ -321,10 +347,11 @@ EOF
 }
 
 step_guest_agent() {
-  log "8. Agent invité QEMU (sauvegarde automatisée du VPS)"
-  # Unité statique, démarrée par udev quand le canal virtio du VPS est présent.
+  log "8. Agent invité QEMU"
+  # Unité statique, démarrée par udev quand le canal virtio est présent. La sauvegarde automatisée
+  # d'un VPS OVHcloud en dépend ; celle d'une instance Public Cloud ne s'en sert pas. Inoffensif.
   systemctl start qemu-guest-agent.service 2>/dev/null ||
-    warn "qemu-guest-agent n'a pas démarré (canal virtio absent ?) : la sauvegarde automatisée OVHcloud en dépend."
+    log "   qemu-guest-agent inactif (canal virtio absent) : normal sur une instance Public Cloud ; à corriger seulement sur un VPS."
 }
 
 step_docker() {
@@ -429,6 +456,7 @@ verify() {
       failures=$((failures + 1))
     fi
   }
+  ensure_sshd_rundir
   sshd_effective="$(sshd -T 2>/dev/null || true)"
   check "SSH : connexion root refusée" 'grep -qx "permitrootlogin no" <<<"$sshd_effective"'
   check "SSH : mot de passe refusé" 'grep -qx "passwordauthentication no" <<<"$sshd_effective"'
@@ -446,7 +474,6 @@ verify() {
   check "mises à jour de sécurité automatiques" 'eval "$(apt-config shell uu APT::Periodic::Unattended-Upgrade)" && [ "${uu:-}" = 1 ] && systemctl is-enabled unattended-upgrades.service'
   check "fuseau UTC" '[ "$(timedatectl show -p Timezone --value)" = Etc/UTC ]'
   check "heure synchronisée (NTP actif)" '[ "$(timedatectl show -p NTP --value)" = yes ]'
-  check "agent invité QEMU actif" 'systemctl is-active qemu-guest-agent.service'
   check "Docker actif" 'systemctl is-active docker.service && docker info'
   check "plugin docker compose" 'docker compose version'
   check "Docker : ports publiés sur 127.0.0.1 par défaut" 'grep -q "\"ip\": \"127.0.0.1\"" "$docker_daemon_json"'
@@ -455,8 +482,11 @@ verify() {
   if command -v docker >/dev/null 2>&1; then
     log "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo '?'), $(docker compose version --short 2>/dev/null | sed 's/^/compose /')"
   fi
-  if [ -f /var/run/reboot-required ]; then
-    warn "un redémarrage est demandé par une mise à jour (sudo reboot, à un moment sans essai en cours)."
+  # Information seulement : l'agent ne sert qu'à la sauvegarde automatisée d'un VPS.
+  if systemctl is-active --quiet qemu-guest-agent.service 2>/dev/null; then
+    log "Agent invité QEMU actif."
+  else
+    log "Agent invité QEMU inactif : sans effet sur une instance Public Cloud ; requis seulement sur un VPS."
   fi
   if [ "$failures" -gt 0 ]; then
     printf '[preparer-serveur] %d point(s) en échec.\n' "$failures" >&2
@@ -477,10 +507,12 @@ main() {
     *) die "option inconnue : $1 (--verifier ou --help)" ;;
   esac
 
+  local rc=0
   if [ "$mode" = verifier ]; then
     [ "$(id -u)" -eq 0 ] || die "à lancer en root : sudo bash $0 --verifier"
-    verify
-    return
+    verify || rc=$?
+    reboot_notice
+    return "$rc"
   fi
 
   check_prerequisites
@@ -494,7 +526,20 @@ main() {
   step_guest_agent
   step_docker
   step_swap
-  verify
+  verify || rc=$?
+  reboot_notice
+  return "$rc"
+}
+
+# Dernier message affiché : rappel du redémarrage si une mise à jour l'a demandé.
+reboot_notice() {
+  if [ -f /var/run/reboot-required ]; then
+    warn "redémarrage conseillé : une mise à jour l'a demandé (/var/run/reboot-required)."
+    if [ -r /var/run/reboot-required.pkgs ]; then
+      warn "paquets concernés : $(sort -u /var/run/reboot-required.pkgs | tr '\n' ' ')"
+    fi
+    warn "lancer « sudo reboot » à un moment sans essai en cours, puis relancer le contrôle --verifier."
+  fi
 }
 
 # Chargé par `source` (essais des fonctions), le script ne lance rien.
