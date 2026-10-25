@@ -56,7 +56,7 @@ trap 'rm -rf "$travail"' EXIT
 
 echec() {
   echo "::error::$1"
-  echo "----- fin du journal de l'appareil (logcat) -----"
+  echo "----- journal de l'appareil (logcat, 400 dernières lignes) -----"
   "$adb" logcat -d -t 400 || true
   exit 1
 }
@@ -100,9 +100,16 @@ fi
 echo "Lancement de $activite"
 lancement="$("$adb" shell am start -W -n "$activite" | tr -d '\r')" || true
 echo "$lancement"
-if [[ "$lancement" != *"Status: ok"* ]]; then
-  echec "Lancement de $activite en échec."
-fi
+# « Status: timeout » : l'activité a démarré mais n'a pas signalé son premier
+# affichage dans le délai d'« am start -W » (premier rendu lent sous
+# l'émulateur logiciel). Ce n'est pas un échec : la boucle ci-dessous vérifie
+# que l'app tourne et attend son premier rendu.
+case "$lancement" in
+  *"Status: ok"*) ;;
+  *"Status: timeout"*)
+    echo "::warning::Lancement de $activite plus lent que le délai d'am start -W : attente du premier rendu." ;;
+  *) echec "Lancement de $activite en échec." ;;
+esac
 
 # Premier rendu : FlutterActivity appelle reportFullyDrawn() au premier rendu
 # de l'interface Flutter (Android 10 et plus), ce qui écrit « Fully drawn » dans
