@@ -492,7 +492,7 @@ Questions ouvertes
 - Module : safety
 - Agents : mobile, backend, backoffice
 - Priorité : P0
-- Validation humaine : non
+- Validation humaine : oui (positions GPS du passager et du chauffeur transmises avec l'alerte ; arbitrage du product owner du 25 octobre 2026)
 
 En tant que passager ou chauffeur, je veux déclencher une alerte pendant une course afin d'obtenir de l'aide.
 
