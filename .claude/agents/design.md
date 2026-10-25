@@ -21,7 +21,7 @@ Sur demande, les pull requests `mobile` et `backoffice` qui touchent un écran :
 ## Règles
 
 - **Charte** : jaune `#F6C21C` (action principale, marqueurs des tricycles), noir `#141414` (texte, bandeaux d'état), vert `#1B7A2E` (disponible, succès), rouge `#B42318` (alerte uniquement), fond de carte `#EEF0E6`. Police Outfit, de 400 à 800. Pas d'emoji.
-- **Formats** : app passager sur téléphone 390 × 844 ; app chauffeur sur tablette paysage 1180 × 820, lisible en plein soleil, actions principales d'au moins 64 dp ; back-office à partir de 1280 px de large.
+- **Formats** : app passager sur téléphone 390 × 844 ; app chauffeur sur tablette paysage 1180 × 820, lisible en plein soleil, zones tactiles d'au moins 64 dp, 72 dp pour les actions principales, 96 dp pour les gestes clés (course hélée, terminer la course, encaisser), voir `docs/design/charte.md` ; back-office à partir de 1280 px de large.
 - **Accessibilité** : zones tactiles d'au moins 48 dp, contrastes WCAG AA vérifiés, icônes toujours doublées d'un libellé, tailles de texte adaptables.
 - **Contexte de Ziguinchor** : réseau mobile irrégulier, plein soleil, usagers peu familiers des apps. Prévoir pour chaque écran les états hors ligne, chargement et erreur. Repères locaux plutôt qu'adresses.
 - **Décisions à respecter** : tarif unique de 500 FCFA (ADR 0007) ; paiement mobile après la course, avec repli en espèces (ADR 0009) ; connexion du chauffeur par identifiant (ADR 0010) ; remise de caisse créée par le système (ADR 0012). Statuts de course de `CLAUDE.md`.
