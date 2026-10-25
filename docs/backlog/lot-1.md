@@ -137,10 +137,14 @@ Critères d'acceptation
 - Pendant une coupure réseau, les positions sont gardées et renvoyées au retour, sans doublon.
 - La position affichée au back-office a moins de 10 s de retard quand le réseau est disponible et que le tricycle est en service.
 - La collecte hors service n'est activée en production qu'après l'information écrite des chauffeurs (note d'information du dossier CDP, L0-07).
+- Les positions sont purgées automatiquement par catégorie, selon l'ADR 0022 :
+  - en service : points bruts gardés 3 mois, puis remplacés par des agrégats sans identifiant de chauffeur ni de véhicule ;
+  - liées à une course : gardées avec la course ;
+  - hors service : gardées 7 jours, ou 30 jours après la fermeture de l'alerte `OFF_DUTY_MOVEMENT` qu'elles fondent.
+- Un test automatique couvre cette purge pour chaque catégorie.
 
 Questions ouvertes
 - Heures d'ouverture de FIDJU, cadences en service et cadence hors service : valeurs à fixer par le product owner.
-- Durée de conservation des positions en service et hors service : à fixer avec la conformité (L0-H8).
 - Service ouvert en dehors des heures d'ouverture : la tablette envoie-t-elle les positions de service ? Proposition : oui, le service ouvert prime. À confirmer.
 - Authentification de la tablette pour l'envoi hors service, quand aucun chauffeur n'est connecté : à fixer par l'architecte.
 
@@ -329,6 +333,9 @@ Critères d'acceptation
 - Étant donné une course dont le paiement Wave a échoué, a été abandonné ou n'a pas abouti dans le délai paramétré, quand le chauffeur appuie sur « Encaisser en espèces », alors l'encaissement suit les mêmes règles (L1-PAY-02, ADR 0009).
 - Étant donné une tablette sans réseau, quand le chauffeur confirme l'encaissement, alors il est mis en file et rejoué au retour du réseau, sans doublon grâce à son identifiant client unique.
 
+Questions ouvertes
+- Trop-perçu en espèces (montant encaissé supérieur au montant dû) : accepté ou refusé, et affichage sur la tablette et sur le reçu (ADR 0023). À trancher par le product owner.
+
 ### L1-PAY-02 — Paiement Wave après la course
 
 - Module : payment
@@ -398,6 +405,7 @@ Critères d'acceptation
 - Étant donné un reçu affiché, quand le passager demande l'envoi par SMS, alors le reçu part par SMS à son numéro, en français ou en wolof selon son profil.
 - Étant donné une course saisie par l'opérateur (L1-RID-02), quand elle passe à `PAYEE`, alors le reçu part par SMS au numéro saisi par l'opérateur.
 - Étant donné une course remboursée (L1-PAY-03), alors le reçu indique le remboursement (date, montant).
+- Étant donné un paiement en espèces dont le montant payé diffère du montant dû, alors le reçu ajoute une ligne « Montant dû ». Aucun libellé n'y suggère un solde à payer, et le motif de l'écart n'est pas montré au passager. Sans écart, le reçu n'a pas de ligne « Montant dû » (ADR 0023).
 - Le reçu ne contient aucune donnée de compte Wave ; seule la référence de transaction.
 - Étant donné une app sans réseau, quand le passager demande le reçu par SMS, alors la demande est mise en file et envoyée au retour du réseau, sans doublon ; un reçu déjà chargé reste consultable.
 - En développement et en recette, les SMS passent par un faux fournisseur.
@@ -489,6 +497,7 @@ Questions ouvertes
 En tant que passager ou chauffeur, je veux déclencher une alerte pendant une course afin d'obtenir de l'aide.
 
 Critères d'acceptation
+- Le passager peut déclencher l'alerte dans les états `ACCEPTEE`, `SUR_PLACE` et `EN_COURSE` (ADR 0024). Le chauffeur peut la déclencher pendant la course.
 - L'alerte demande une confirmation pour éviter les déclenchements accidentels.
 - L'opérateur la reçoit immédiatement avec la course, les personnes et la position ; un SMS part si le back-office n'accuse pas réception.
 
