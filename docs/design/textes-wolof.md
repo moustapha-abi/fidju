@@ -6,7 +6,7 @@ Source unique : `prototype/js/i18n.js`. Ce tableau en est extrait ; en cas de co
 
 Points de relecture signalés : emprunts au français (« tricycle », « code promo », « matricule », « gestionnaire », « remise », « planning », « rezo »), formules de politesse, tutoiement ou vouvoiement, et longueur des libellés de bouton.
 
-Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise, masquage du numéro encore à décider), à relire en priorité par un locuteur natif.
+Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise, masquage du numéro encore à décider) l'issue #60 (montant payé sur le reçu, écart rappelé sur la tablette) et la revue de conformité de la PR #67 (position annoncée à l'envoi d'une alerte sans réseau), à relire en priorité par un locuteur natif.
 
 ## Commun aux deux apps (8 textes)
 
@@ -21,7 +21,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `commun.retour` | Retour | Dellu | [ ] |
 | `commun.sansReseau` | Pas de réseau | Amul rezo | [ ] |
 
-## App passager (113 textes)
+## App passager (115 textes)
 
 | Clé | Français | Wolof proposé | Relu |
 | --- | --- | --- | --- |
@@ -95,6 +95,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `p.alerte.hlTitre` | Alerte en attente d'envoi | Alaarm bi mungiy xaar | [ ] |
 | `p.alerte.hlTexte` | Pas de réseau : l'alerte partira dès le retour du réseau. Appelez l'opérateur maintenant, l'appel ne demande pas de données. | Amul rezo : alaarm bi dina dem bu rezo bi délloo. Woo operatër bi léegi, woote bi soxlawul internet. | [ ] |
 | `p.alerte.position` | Votre position est partagée avec l'opérateur | Operatër bi gis na fi nga nekk | [ ] |
+| `p.alerte.positionFile` | Votre position partira avec l'alerte, au retour du réseau. | Fi nga nekk dina ànd ak alaarm bi, bu rezo bi délloo. | [ ] nouveau |
 | `p.alerte.appeler` | Appeler l'opérateur | Woo operatër bi | [ ] |
 | `p.alerte.appelToast` | Appel de l'opérateur FIDJU au 33 000 00 00 (numéro fictif) | Woote operatëru FIDJU ci 33 000 00 00 (nimero bu dul dëgg) | [ ] |
 | `p.alerte.retour` | Retour au suivi | Dellu ci topp gi | [ ] |
@@ -124,6 +125,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `p.recu.reduc` | Réduction ({code}) | Wàññi ({code}) | [ ] |
 | `p.recu.mode` | Paiement | Fey | [ ] |
 | `p.recu.ref` | Référence | Referaans | [ ] |
+| `p.recu.paye` | Montant payé | Li nga fey | [ ] nouveau |
 | `p.recu.sms` | Recevoir le reçu par SMS | Jot kayitu fey bi ci SMS | [ ] |
 | `p.recu.smsToast` | Reçu envoyé par SMS au 77 000 00 01 (numéro fictif) | Kayitu fey bi yónnee nañu ko ci SMS ci 77 000 00 01 (nimero bu dul dëgg) | [ ] |
 | `p.recu.smsFile` | Pas de réseau : le reçu partira par SMS au retour du réseau | Amul rezo : SMS bi dina dem bu rezo bi délloo | [ ] |
@@ -139,7 +141,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `p.hl.paiement` | Pas de réseau : payez en espèces au chauffeur. | Amul rezo : fey ci loxo, jox dawalkat bi. | [ ] |
 | `p.hl.recu` | Hors connexion. Votre reçu reste consultable. | Amul rezo. Mën ngaa xool sa kayitu fey. | [ ] |
 
-## App chauffeur (161 textes)
+## App chauffeur (162 textes)
 
 | Clé | Français | Wolof proposé | Relu |
 | --- | --- | --- | --- |
@@ -271,6 +273,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `d.paye.titre` | Course payée | Tukki bi fey nañu ko | [ ] |
 | `d.paye.file` | Enregistré sur la tablette : envoi au retour du réseau. | Denc nañu ko ci tablet bi : dina dem bu rezo bi délloo. | [ ] |
 | `d.paye.retour` | Je suis disponible | Pare naa | [ ] |
+| `d.paye.ecart` | Montant dû {du} · écart −{e}, motif enregistré | Li mu war a fey {du} · wuute −{e}, lu ko waral denc nañu ko | [ ] nouveau |
 | `d.al.titre` | Déclencher une alerte ? | Yónnee alaarm ? | [ ] |
 | `d.al.texte` | L'opérateur recevra votre position et les informations de la course. | Operatër bi dina jot fi nga nekk ak xibaaru tukki bi. | [ ] |
 | `d.al.oui` | Envoyer l'alerte | Yónnee alaarm bi | [ ] |

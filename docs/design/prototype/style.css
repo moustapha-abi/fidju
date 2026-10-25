@@ -331,7 +331,9 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .montant-du.compact { width: 100%; align-items: center; }
 .attente-grand { margin: 4px 0 8px; }
 
-.recu-page { gap: 12px; padding-top: 56px; }
+.recu-page { gap: 10px; padding-top: 56px; }
+/* Aucun bloc du reçu ne se tasse : la page défile si le reçu s'allonge (montant dû rappelé en cas d'écart) */
+.recu-page > * { flex-shrink: 0; }
 .succes-bandeau { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 18px; background: var(--vert); color: var(--blanc); }
 .succes-bandeau b { display: block; font-size: 18px; }
 .succes-bandeau span { display: block; font-size: 14px; }
@@ -340,9 +342,10 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .recu-tete span { font-size: 13.5px; color: var(--gris-600); font-weight: 600; }
 .recu-tete b { font-size: 21px; font-weight: 800; }
 .recu dl { margin: 8px 0 4px; }
-.recu dl div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 14px; }
+.recu dl div { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; font-size: 14px; }
 .recu dt { color: var(--gris-600); }
 .recu dd { margin: 0; font-weight: 600; text-align: right; }
+.recu .recu-paye { font-weight: 800; }
 .recu .lien-ligne { border-top: 1px solid var(--gris-100); }
 .etoiles { display: flex; justify-content: center; gap: 4px; }
 .etoiles button { width: 52px; height: 52px; display: flex; align-items: center; justify-content: center; color: var(--gris-400); border-radius: 12px; }

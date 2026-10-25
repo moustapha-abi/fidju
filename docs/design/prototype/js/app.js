@@ -22,7 +22,9 @@
     if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
     return s;
   }
-  function ctx(etape) { return { t: t, lang: S.lang, online: S.online, heure: etape && etape.heure }; }
+  /* Statut et heure d'une étape : valeur fixe, ou fonction de l'état (alerte ouverte depuis plusieurs étapes) */
+  function valeurEtape(v) { return typeof v === 'function' ? v(S.d) : v; }
+  function ctx(etape) { return { t: t, lang: S.lang, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
   /* Effet d'une étape, d'un événement ou d'une variante : valeurs à poser, ou fonction qui modifie l'état */
   function assigne(cible, src) {
     if (typeof src === 'function') return src(cible);
@@ -139,6 +141,8 @@
     deconnecter: function () {},
     viaDispatch: function (v, d) { d.viaDispatch = true; },
     alerteAck: function (v, d) { d.alerteAck = true; },
+    /* Étape du suivi d'où part l'alerte du passager : l'annulation et le retour y ramènent */
+    alerteDepuis: function (v, d) { d.alerteDepuis = v; },
     remis: function (v, d) {
       var n = lireRemis();
       if (n == null) return false;
@@ -262,7 +266,8 @@
       (p.num < 7 ? '<button type="button" class="btn btn-p" data-demarre="p' + (p.num + 1) + '">Parcours ' + (p.num + 1) + ic('suivant', 20) + '</button>' : '') +
       '<button type="button" class="btn btn-n" data-accueil>' + ic('accueil', 20) + 'Accueil du prototype</button></div></div></div>' : '';
 
-    var statut = e.statut && e.statut !== '—' ? e.statut : null;
+    var st = valeurEtape(e.statut);
+    var statut = st && st !== '—' ? st : null;
     var cheminHtml = '<ol class="chemin">' + p.chemin.map(function (k, i) {
       var cl = k === id ? 'on' : (idx > -1 && i < idx ? 'fait' : '');
       return '<li class="' + cl + '"><button type="button" data-go="' + k + '"><span>' + (i + 1) + '</span>' + p.etapes[k].titre + '</button></li>';

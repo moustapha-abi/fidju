@@ -184,24 +184,30 @@
       '<div class="actions3">' +
       '<button type="button" class="act" data-toast="' + ui.esc(c.t('p.suivi.appelToast')) + '">' + ic('telephone', 24) + '<span>' + c.t('p.suivi.appeler') + '</span></button>' +
       '<button type="button" class="act" data-toast="' + ui.esc(c.online ? c.t('p.suivi.partageToast') : c.t('p.suivi.partageFile')) + '">' + ic('partager', 24) + '<span>' + c.t('p.suivi.partager') + '</span></button>' +
-      '<button type="button" class="act rouge" data-go="alerte-confirm">' + ic('alerte', 24) + '<span>' + c.t('p.suivi.alerte') + '</span></button>' +
+      '<button type="button" class="act rouge" data-act="alerteDepuis" data-v="' + ETAPE_SUIVI[etape] + '" data-go="alerte-confirm">' + ic('alerte', 24) + '<span>' + c.t('p.suivi.alerte') + '</span></button>' +
       '</div>' +
       '<div class="pied-suivi"><span>' + ic(d.paiement === 'especes' ? 'especes' : 'mobile', 20) + '<span><b>' + ui.fcfa(ui.du(d)) + '</b> · ' + modeLib(c, d) + ' · ' + c.t('p.suivi.apres') + '</span></span>' +
       (etape !== 'encourse' ? '<button type="button" class="lien" data-go="annulee">' + c.t('commun.annuler') + '</button>' : '') + '</div>' +
       '</section>';
   };
+  /* Étape du parcours qui affiche chaque état du suivi : l'alerte y ramène après annulation ou envoi */
+  var ETAPE_SUIVI = { acceptee: 'vers', surplace: 'suivi-surplace', encourse: 'suivi-encourse' };
+  var SUIVI_ETAPE = { 'vers': 'acceptee', 'suivi-surplace': 'surplace', 'suivi-encourse': 'encourse' };
+  function alerteDepuis(d) { return SUIVI_ETAPE[d.alerteDepuis] ? d.alerteDepuis : 'suivi-encourse'; }
+  E.alerteDepuis = alerteDepuis;
   E.p_suivi_acceptee = function (c, d) { return E.p_suivi(c, d, 'acceptee'); };
   E.p_suivi_surplace = function (c, d) { return E.p_suivi(c, d, 'surplace'); };
   E.p_suivi_encourse = function (c, d) { return E.p_suivi(c, d, 'encourse'); };
 
   /* Alerte — confirmation (fenêtre par-dessus le suivi) */
   E.p_alerte_confirm = function (c, d) {
-    return E.p_suivi(c, d, 'encourse') +
+    var depuis = alerteDepuis(d);
+    return E.p_suivi(c, d, SUIVI_ETAPE[depuis]) +
       '<div class="voile"></div><div class="dialogue" role="alertdialog" aria-labelledby="dlg-t">' +
       '<div class="icone-ronde rouge">' + ic('alerte', 30) + '</div>' +
       '<h2 id="dlg-t">' + c.t('p.alerte.titre') + '</h2><p>' + c.t('p.alerte.texte') + '</p>' +
       '<button type="button" class="btn btn-d" data-go="alerte-envoyee">' + c.t('p.alerte.oui') + '</button>' +
-      '<button type="button" class="btn btn-s" data-go="suivi-encourse">' + c.t('commun.annuler') + '</button></div>';
+      '<button type="button" class="btn btn-s" data-go="' + depuis + '">' + c.t('commun.annuler') + '</button></div>';
   };
 
   E.p_alerte_envoyee = function (c, d) {
@@ -210,9 +216,9 @@
       '<div class="icone-ronde blanc">' + ic(hl ? 'horsreseau' : 'bouclier', 32) + '</div>' +
       '<h1>' + c.t(hl ? 'p.alerte.hlTitre' : 'p.alerte.envoyee') + '</h1>' +
       '<p>' + c.t(hl ? 'p.alerte.hlTexte' : 'p.alerte.envoyeeTexte') + '</p>' +
-      '<div class="alerte-info">' + ic('repere', 20) + '<span>' + c.t('p.alerte.position') + '</span></div>' +
+      '<div class="alerte-info">' + ic('repere', 20) + '<span>' + c.t(hl ? 'p.alerte.positionFile' : 'p.alerte.position') + '</span></div>' +
       '<button type="button" class="btn btn-blanc" data-toast="' + ui.esc(c.t('p.alerte.appelToast')) + '">' + ic('telephone', 22) + c.t('p.alerte.appeler') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc" data-go="suivi-encourse">' + c.t('p.alerte.retour') + '</button></div>';
+      '<button type="button" class="btn btn-contour-blanc" data-go="' + alerteDepuis(d) + '">' + c.t('p.alerte.retour') + '</button></div>';
   };
 
   /* TERMINEE — arrivée et paiement après la course (ADR 0009) */
@@ -264,24 +270,31 @@
       '<div class="attente-ligne petit">' + ui.spinner(28) + '<p>' + c.t('p.arr.chauffeurConfirme') + '</p></div></div>';
   };
 
-  /* PAYEE — reçu et notation */
+  /* PAYEE — reçu et notation (L1-PAY-04) : prix annoncé, réduction, montant payé, mode.
+     En espèces, le montant payé est celui que le chauffeur a confirmé à l'encaissement ;
+     s'il diffère du montant dû (écart avec motif, L1-PAY-01), le montant dû est rappelé. */
   E.p_recu = function (c, d) {
-    var ref = d.paiement === 'especes' || d.modeFinal === 'especes' ? '—' : 'TEST-WAVE-000123';
-    var mode = d.modeFinal === 'especes' ? c.t('p.pay.especes') : modeLib(c, d);
+    var especes = d.modeFinal === 'especes';
+    var ref = d.paiement === 'especes' || especes ? '—' : 'TEST-WAVE-000123';
+    var mode = especes ? c.t('p.pay.especes') : modeLib(c, d);
+    var du = ui.du(d);
+    var paye = especes && d.montantPaye != null ? d.montantPaye : du;
     var lignes = [
       [c.t('p.recu.date'), '23/10/2026 · 10:42'],
       [c.t('p.depart'), c.t('p.departLieu')],
       [c.t('p.arrivee'), destNom(c, d)],
-      [c.t('p.recu.prix'), ui.fcfa(500)]
+      [c.t('p.recu.prix'), ui.fcfa(ui.prix(d))]
     ];
-    if (d.promo) lignes.push([c.t('p.recu.reduc', { code: d.promo }), '−' + ui.fcfa(100)]);
+    if (d.promo) lignes.push([c.t('p.recu.reduc', { code: d.promo }), '−' + ui.fcfa(ui.reduction(d))]);
+    if (paye !== du) lignes.push([c.t('p.arr.du'), ui.fcfa(du)]);
+    lignes.push([c.t('p.recu.paye'), '<b class="recu-paye">' + ui.fcfa(paye) + '</b>']);
     lignes.push([c.t('p.recu.mode'), mode]);
     lignes.push([c.t('p.recu.ref'), ref]);
     return ui.barreTel(c) + '<div class="p-plein recu-page">' +
       '<div class="p-entete statique"><span class="marque">FIDJU</span><span class="p-entete-d">' + ui.langue(c) + '</span></div>' +
       ui.horsLigne(c, 'p.hl.recu') +
       '<div class="succes-bandeau">' + ic('valide', 26) + '<div><b>' + c.t('p.recu.titre') + '</b><span>' + c.t('p.recu.sous') + '</span></div></div>' +
-      '<div class="recu"><div class="recu-tete"><span>' + c.t('p.recu.recu') + ' · C-DEMO-1024</span><b>' + ui.fcfa(ui.du(d)) + '</b></div>' +
+      '<div class="recu"><div class="recu-tete"><span>' + c.t('p.recu.recu') + ' · C-DEMO-1024</span><b>' + ui.fcfa(paye) + '</b></div>' +
       '<dl>' + lignes.map(function (l) { return '<div><dt>' + l[0] + '</dt><dd>' + l[1] + '</dd></div>'; }).join('') + '</dl>' +
       '<button type="button" class="lien-ligne" data-toast="' + ui.esc(c.online ? c.t('p.recu.smsToast') : c.t('p.recu.smsFile')) + '">' + ic('sms', 20) + '<span>' + c.t('p.recu.sms') + '</span>' + ic('suivant', 20) + '</button></div>' +
       '<h2 class="sous-titre centre">' + c.t('p.note.titre') + '</h2>' + ui.etoiles(d.note || 0, 'note') +

@@ -288,11 +288,15 @@
       panneau(c, d, { statut: statut(c, 'd.st.terminee', 'blanc'), corps: corps }));
   };
 
-  /* PAYEE */
+  /* PAYEE — montant encaissé tel que confirmé par le chauffeur ; l'écart avec le montant dû est rappelé */
   E.c_paye = function (c, d) {
     var mode = d.modeFinal === 'wave' ? 'Wave' : c.t('p.pay.especes');
+    var r = ui.course(d, d.courseId);
+    var du = r ? r.du : (d.origine === 'app' ? ui.du(d) : 500);
+    var paye = r && r.recu != null ? r.recu : (d.montantPaye != null ? d.montantPaye : du);
     var corps = '<div class="paie-carte ok"><div class="paie-tete">' + ic('valide', 32) + '<b>' + c.t('d.paye.titre') + '</b></div>' +
-      '<div class="paie-montant"><small>' + mode + '</small><b>' + ui.fcfa(d.montantPaye || 500) + '</b></div>' +
+      '<div class="paie-montant"><small>' + mode + '</small><b>' + ui.fcfa(paye) + '</b>' +
+      (paye !== du ? '<span>' + c.t('d.paye.ecart', { du: ui.fcfa(du), e: ui.fcfa(du - paye) }) + '</span>' : '') + '</div>' +
       (c.online ? '' : '<p>' + c.t('d.paye.file') + '</p>') + '</div>' +
       '<button type="button" class="btn btn-p tab-btn tres-grand" data-go="' + (d.apresPaye || 'fin') + '">' + c.t('d.paye.retour') + '</button>';
     return ecran(c, d, carteTab({ vue: vt(600, 470), tricycles: [{ x: 600, y: 470, n: '02', grand: true }] }),
@@ -310,7 +314,7 @@
   E.c_alerte_envoyee = function (c, d) {
     var corps = '<div class="paie-carte refus"><div class="paie-tete">' + ic(c.online ? 'bouclier' : 'horsreseau', 30) + '<b>' + c.t(c.online ? 'd.al.envoyee' : 'd.al.hl') + '</b></div><p>' + c.t(c.online ? 'd.al.envoyeeTexte' : 'd.al.hlTexte') + '</p></div>' +
       '<button type="button" class="btn btn-blanc tab-btn" data-toast="' + ui.esc(c.t('p.alerte.appelToast')) + '">' + ic('telephone', 26) + c.t('p.alerte.appeler') + '</button>' +
-      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="encourse">' + c.t('d.al.retour') + '</button>';
+      '<button type="button" class="btn btn-contour-blanc tab-btn2" data-go="' + (d.origine === 'helee' ? 'helee' : 'encourse') + '">' + c.t('d.al.retour') + '</button>';
     return ecran(c, d, carteTab({ vue: vt(500, 535), tricycles: [{ x: 500, y: 535, n: '02', grand: true, halo: true }] }),
       panneau(c, d, { statut: statut(c, 'd.st.alerte', 'rouge'), corps: corps }));
   };
