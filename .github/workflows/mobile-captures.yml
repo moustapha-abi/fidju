@@ -1,0 +1,173 @@
+name: Mobile — captures d'écran
+
+# Captures de l'écran d'accueil des applications Flutter (issue #55) :
+# passager et chauffeur sur émulateur Android, passager sur simulateur iOS.
+# Artefact « captures-accueil » (passager-android.png, chauffeur-android.png,
+# passager-ios.png), conservé 14 jours. Ne signe rien et ne publie rien.
+#
+# Lancé à la main (workflow_dispatch), ou par une pull request qui modifie ce
+# workflow ou les scripts mobile/scripts/captures* : la tâche macOS compte
+# 10 fois sur le quota de minutes, elle ne tourne donc pas sur chaque pull
+# request mobile.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/mobile-captures.yml"
+      - "mobile/scripts/captures*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-captures-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Même version que .github/workflows/mobile.yml : les changer ensemble.
+  FLUTTER_VERSION: "3.47.7"
+  # Émulateurs : Android 14 (API 34), image google_apis x86_64 (accélérée par
+  # KVM sur les machines Linux de GitHub).
+  ANDROID_API_LEVEL: "34"
+
+jobs:
+  android:
+    name: captures Android (passager, chauffeur)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Recommandé par android-emulator-runner pour l'accélération matérielle.
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Installer Java 17 (compilation Android)
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Version de Flutter
+        run: flutter --version
+
+      - name: APK de débogage (passager, chauffeur)
+        run: |
+          for app in passager chauffeur; do
+            echo "::group::$app"
+            (
+              cd "mobile/$app"
+              flutter pub get --enforce-lockfile
+              flutter gen-l10n
+              flutter build apk --debug
+            )
+            echo "::endgroup::"
+          done
+
+      # Le paramètre « script » de l'action exécute chaque ligne à part : une
+      # seule ligne, qui appelle le script de capture.
+      - name: Capture passager (émulateur téléphone, portrait)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          avd-name: fidju-telephone
+          disable-animations: true
+          script: bash mobile/scripts/captures-android.sh sn.fidju.passager mobile/passager/build/app/outputs/flutter-apk/app-debug.apk captures/passager-android.png portrait
+
+      - name: Capture chauffeur (émulateur tablette, paysage)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.ANDROID_API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_c
+          avd-name: fidju-tablette
+          disable-animations: true
+          script: bash mobile/scripts/captures-android.sh sn.fidju.chauffeur mobile/chauffeur/build/app/outputs/flutter-apk/app-debug.apk captures/chauffeur-android.png paysage
+
+      - name: Publier les captures Android (artefact intermédiaire)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capture-partielle-android
+          path: captures/*.png
+          if-no-files-found: error
+          retention-days: 1
+
+  # Lancée seulement si les captures Android ont réussi (minute macOS
+  # décomptée 10 fois).
+  ios:
+    name: capture iOS (passager)
+    needs: android
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Versions de Flutter et de Xcode
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Compilation pour le simulateur iOS (débogage)
+        working-directory: mobile/passager
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+          flutter build ios --simulator --debug
+
+      - name: Capture passager (simulateur iPhone)
+        run: bash mobile/scripts/captures-ios.sh mobile/passager/build/ios/iphonesimulator/Runner.app captures/passager-ios.png
+
+      - name: Publier la capture iOS (artefact intermédiaire)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capture-partielle-ios
+          path: captures/passager-ios.png
+          if-no-files-found: error
+          retention-days: 1
+
+  # Réunit les captures dans l'artefact « captures-accueil ». Lancée aussi si
+  # la tâche iOS échoue, pour garder les captures Android.
+  assembler:
+    name: artefact captures-accueil
+    needs: [android, ios]
+    if: ${{ !cancelled() && needs.android.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Réunir les captures
+        uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: captures-accueil
+          pattern: capture-partielle-*
+          retention-days: 14

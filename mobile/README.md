@@ -43,7 +43,7 @@ Le workflow `.github/workflows/mobile.yml` vérifie :
 - **`pubspec.lock`** (les trois paquets) : présent dans le dépôt et inchangé par `flutter pub get` ; les dépendances sont installées avec `flutter pub get --enforce-lockfile` ;
 - **compilations** : APK de débogage des deux apps (Linux) et `flutter build ios --debug --no-codesign` pour le passager (macOS). Lancé à la main (`workflow_dispatch`), le workflow ne compile pour iOS que si l'entrée « ios » est cochée.
 
-En local, avec Flutter 3.47.7, depuis la racine du dépôt (contrôle du dernier commit) :
+En local, avec Flutter 3.47.7, depuis la racine du dépôt (dossiers complets : dernier commit ; contenu conforme : arbre de travail, modifications non committées comprises) :
 
 ```sh
 mobile/scripts/verifier-dossiers-plateforme.sh passager android,ios
@@ -112,6 +112,21 @@ flutter test
 Puis, pour une app : `flutter build apk --debug` ; pour le passager, sur Mac : `flutter build ios --debug --no-codesign`.
 
 Une modification de `pubspec.yaml` s'accompagne du `pubspec.lock` mis à jour par `flutter pub get`, committé dans la même pull request.
+
+## Captures d'écran
+
+Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil des apps, pour les pull requests qui modifient des écrans :
+
+| Fichier | App | Appareil |
+| --- | --- | --- |
+| `passager-android.png` | passager | émulateur Android 14, téléphone (`pixel_6`), portrait |
+| `chauffeur-android.png` | chauffeur | émulateur Android 14, tablette (`pixel_c`), paysage |
+| `passager-ios.png` | passager | simulateur iPhone du runtime iOS le plus récent de la machine macOS |
+
+- **Lancer** : onglet *Actions* du dépôt, workflow « Mobile — captures d'écran », bouton *Run workflow*, puis choisir la branche. Avec `gh` : `gh workflow run mobile-captures.yml --ref <branche>`. Il se lance aussi seul sur une pull request qui modifie ce workflow ou `mobile/scripts/captures*`, et pas sur les autres pull requests mobiles (la tâche macOS compte 10 fois sur le quota de minutes).
+- **Récupérer** : sur la page de l'exécution, section *Artifacts*, archive `captures-accueil` (les trois PNG), conservée 14 jours. Avec `gh` : `gh run download <identifiant de l'exécution> -n captures-accueil`. Les artefacts `capture-partielle-*` sont intermédiaires (1 jour). Si la tâche iOS échoue, `captures-accueil` contient quand même les captures Android.
+- **Langue** : français (langue de l'app sous Android, langue du simulateur sous iOS). Barre d'état figée à 12:00 quand l'appareil le permet.
+- La logique est dans `scripts/captures-android.sh` et `scripts/captures-ios.sh`, utilisables en local avec un émulateur ou un simulateur ouvert (usage en tête de chaque script). Les PNG sont contrôlés : non vides, signature PNG, orientation attendue.
 
 ## Traductions
 
