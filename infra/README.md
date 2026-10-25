@@ -224,7 +224,7 @@ sudo env FIDJU_ADMIN_USER=prenom bash preparer-serveur.sh --verifier
 | fail2ban | Prison `sshd` (journal systemd) : 5 échecs en 10 minutes, bannissement d'une heure |
 | Mises à jour | unattended-upgrades, correctifs de sécurité d'Ubuntu seulement ; pas de redémarrage automatique par défaut |
 | Agent invité QEMU | Installé et démarré si le canal virtio existe : utile à la sauvegarde automatisée d'un VPS, sans effet sur une instance Public Cloud (information seulement dans le contrôle) |
-| Docker | Docker Engine, buildx et plugin compose depuis `download.docker.com` (empreinte de la clé du dépôt vérifiée) ; journaux des conteneurs bornés (10 Mo, 5 fichiers) ; ports publiés sur `127.0.0.1` par défaut |
+| Docker | Docker Engine, buildx et plugin compose depuis `download.docker.com` (empreinte de la clé du dépôt vérifiée) ; journaux des conteneurs bornés (10 Mo, 5 fichiers) ; ports publiés sur `127.0.0.1` par défaut, sur le bridge par défaut comme sur les réseaux créés ensuite (compose compris) ; configuration du démon validée par `dockerd --validate` avant tout redémarrage |
 | Fichier d'échange | `/swapfile` de 2 Go s'il n'existe aucun espace d'échange ; `vm.swappiness = 10` |
 
 | Variable | Défaut | Rôle |
@@ -243,7 +243,13 @@ Aucune de ces variables n'est un secret. Le script refuse une clé privée qu'on
 
 Points d'attention :
 
-- **Docker et le pare-feu.** Un port publié par Docker contourne ufw. Le script règle donc Docker pour publier par défaut sur `127.0.0.1` seulement (`"ip": "127.0.0.1"` dans `/etc/docker/daemon.json`). Dans le compose de recette, seul le frontal HTTPS publiera explicitement sur toutes les adresses (`0.0.0.0:80:80`, `0.0.0.0:443:443`) ; PostgreSQL, Keycloak, OSRM et le cœur ne publient rien vers l'extérieur.
+- **Docker et le pare-feu.** Un port publié par Docker contourne ufw. Le script règle donc Docker pour publier par défaut sur `127.0.0.1` seulement, avec deux réglages de `/etc/docker/daemon.json`, car un seul ne suffit pas :
+  - `"ip": "127.0.0.1"` ne vaut que pour le réseau bridge par défaut (`docker0`) ;
+  - `"default-network-opts": {"bridge": {"com.docker.network.bridge.host_binding_ipv4": "127.0.0.1"}}` (Docker Engine 24.0 et plus) vaut pour les réseaux bridge créés ensuite, dont ceux de docker compose.
+
+  Le contrôle `--verifier` mesure le réglage effectif, pas seulement le fichier. Il lit l'adresse de publication du bridge par défaut ; il crée un réseau bridge temporaire, sans conteneur ni image, lit l'adresse que le démon lui a donnée, puis le supprime ; enfin il signale tout réseau bridge existant qui publierait encore sur toutes les adresses.
+- **Réseaux créés avant le réglage.** Ils gardent leur ancien comportement : un changement de configuration du démon ne touche pas les réseaux existants. Il faut les recréer : `docker compose down` puis `docker compose up -d` dans le projet concerné (sans `-v`, les volumes restent), ou `docker network rm` pour un réseau créé à la main. Le script et le contrôle listent les réseaux à recréer.
+- **Service frontal.** Dans le compose de recette, seul le frontal HTTPS publie vers l'extérieur, et il doit le faire **explicitement sur 0.0.0.0** : `"0.0.0.0:80:80"` et `"0.0.0.0:443:443"`. Écrit `"443:443"`, il n'écouterait que sur `127.0.0.1` et le site serait injoignable. PostgreSQL, Keycloak, OSRM et le cœur ne publient rien vers l'extérieur ; s'ils publient un port pour l'administration, c'est sur `127.0.0.1`, joint par un tunnel SSH.
 - **Mises à jour de Docker.** Le dépôt Docker n'est pas dans les origines des mises à jour automatiques : une nouvelle version de Docker s'installe par un geste volontaire (relancer le script, avec `FIDJU_DOCKER_VERSION` pour une version précise).
 - **Redémarrage.** Si une mise à jour l'a demandé (`/var/run/reboot-required`), le dernier message du script conseille un redémarrage et liste les paquets concernés : `sudo reboot`, à un moment sans essai en cours, puis `--verifier`.
 - **Compte `ubuntu`.** Il reste actif, avec sa clé, pour ne pas fermer l'accès de secours. Une fois l'accès nominatif vérifié par chacun, il peut être fermé : `sudo usermod --expiredate 1 ubuntu` (réouverture : `sudo usermod --expiredate '' ubuntu`).

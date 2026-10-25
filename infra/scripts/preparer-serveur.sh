@@ -399,9 +399,19 @@ EOF
 
   # Docker publie les ports en contournant ufw. Par défaut, un port publié n'écoute donc que sur
   # 127.0.0.1 : seul le service frontal (80, 443) doit publier explicitement sur 0.0.0.0.
-  if install_file "$docker_daemon_json" 0644 <<'EOF'; then
+  #   - "ip" ne vaut que pour le réseau bridge par défaut (docker0) ;
+  #   - "default-network-opts" (Docker Engine 24.0 et plus) s'applique aux réseaux bridge créés
+  #     ensuite, dont ceux de docker compose. Les réseaux déjà créés gardent leur réglage.
+  local daemon_tmp
+  daemon_tmp="$(mktemp)"
+  cat >"$daemon_tmp" <<'EOF'
 {
   "ip": "127.0.0.1",
+  "default-network-opts": {
+    "bridge": {
+      "com.docker.network.bridge.host_binding_ipv4": "127.0.0.1"
+    }
+  },
   "log-driver": "json-file",
   "log-opts": {
     "max-size": "10m",
@@ -409,9 +419,43 @@ EOF
   }
 }
 EOF
+  if ! dockerd --validate --config-file "$daemon_tmp" >/dev/null; then
+    rm -f "$daemon_tmp"
+    die "configuration du démon Docker refusée par dockerd --validate : $docker_daemon_json n'est pas modifié."
+  fi
+  if install_file "$docker_daemon_json" 0644 <"$daemon_tmp"; then
     systemctl restart docker.service
   fi
+  rm -f "$daemon_tmp"
   systemctl enable --now containerd.service docker.service >/dev/null
+
+  local exposed
+  exposed="$(exposed_bridge_networks)"
+  if [ -n "$exposed" ]; then
+    warn "réseaux bridge créés avant ce réglage, qui publient encore sur toutes les adresses : $(printf '%s' "$exposed" | tr '\n' ' ')"
+    warn "les recréer : « docker compose down » puis « docker compose up -d » dans le projet concerné, ou « docker network rm »."
+  fi
+}
+
+# Réseaux bridge (hors bridge par défaut) dont les ports publiés sans adresse écouteraient sur
+# toutes les interfaces : nom de chacun sur une ligne.
+exposed_bridge_networks() {
+  local id name binding
+  docker network ls --filter driver=bridge --format '{{.ID}} {{.Name}}' | while read -r id name; do
+    [ "$name" != bridge ] || continue
+    binding="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.host_binding_ipv4"}}' "$id" 2>/dev/null || true)"
+    [ "$binding" = 127.0.0.1 ] || printf '%s\n' "$name"
+  done
+}
+
+# Contrôle réel du réglage effectif : crée un réseau bridge temporaire, sans conteneur ni image,
+# lit l'adresse de publication par défaut que le démon lui a donnée, puis le supprime.
+new_network_binding() {
+  local net="fidju-verif-$$" binding=""
+  docker network create --driver bridge "$net" >/dev/null 2>&1 || return 1
+  binding="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.host_binding_ipv4"}}' "$net" 2>/dev/null || true)"
+  docker network rm "$net" >/dev/null 2>&1 || true
+  printf '%s\n' "$binding"
 }
 
 step_swap() {
@@ -476,7 +520,17 @@ verify() {
   check "heure synchronisée (NTP actif)" '[ "$(timedatectl show -p NTP --value)" = yes ]'
   check "Docker actif" 'systemctl is-active docker.service && docker info'
   check "plugin docker compose" 'docker compose version'
-  check "Docker : ports publiés sur 127.0.0.1 par défaut" 'grep -q "\"ip\": \"127.0.0.1\"" "$docker_daemon_json"'
+  check "Docker : version 24.0 ou plus (default-network-opts)" '[ "$(docker version --format "{{.Server.Version}}" | cut -d. -f1)" -ge 24 ]'
+  check "Docker : configuration du démon valide" 'dockerd --validate --config-file "$docker_daemon_json"'
+  check "Docker : bridge par défaut publié sur 127.0.0.1" '[ "$(docker network inspect -f "{{index .Options \"com.docker.network.bridge.host_binding_ipv4\"}}" bridge)" = 127.0.0.1 ]'
+  check "Docker : nouveau réseau bridge publié sur 127.0.0.1 (réseau temporaire créé puis supprimé)" '[ "$(new_network_binding)" = 127.0.0.1 ]'
+  check "Docker : aucun réseau bridge existant publié sur toutes les adresses" '[ -z "$(exposed_bridge_networks)" ]'
+  if command -v docker >/dev/null 2>&1 && systemctl is-active --quiet docker.service; then
+    local exposed
+    exposed="$(exposed_bridge_networks)"
+    [ -z "$exposed" ] ||
+      warn "réseaux à recréer (docker compose down puis up -d, ou docker network rm) : $(printf '%s' "$exposed" | tr '\n' ' ')"
+  fi
   check "fichier d'échange actif" '[ -n "$(swapon --show --noheadings)" ] || [ "$swap_size" = 0 ]'
 
   if command -v docker >/dev/null 2>&1; then
