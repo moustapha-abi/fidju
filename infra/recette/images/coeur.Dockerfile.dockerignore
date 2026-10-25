@@ -1,0 +1,6 @@
+# Contexte de construction de coeur.Dockerfile (racine du dépôt) : backend/ seulement.
+*
+!backend/
+backend/target/
+backend/.idea/
+backend/*.iml

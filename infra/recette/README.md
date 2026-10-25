@@ -1,0 +1,106 @@
+# Recette FIDJU : https://recette.fidju.sn
+
+Pile de recette et sa mise en ligne automatique (issue #74). Serveur : instance OVHcloud Public Cloud d2-8 à Gravelines, Ubuntu 24.04, préparée par `infra/scripts/preparer-serveur.sh` (PR #73, fiche `docs/backlog/actions/L0-H6-serveur-ovh.md`).
+
+Gestes humains (clé de déploiement, secrets GitHub, premier déploiement) : `docs/backlog/actions/recette-deploiement.md`.
+
+**Données fictives uniquement** (R17) : aucune copie de données réelles, ni de production, ne se charge en recette. Les fournisseurs SMS et paiement sont des faux fournisseurs ; aucune clé de fournisseur réel n'est donnée à cette pile.
+
+## Ce qui tourne
+
+| Service | Image | Rôle | Réseau |
+| --- | --- | --- | --- |
+| `frontal` | `caddy:2.11.7-alpine`, empreinte épinglée | HTTPS, certificat Let's Encrypt automatique, routage | seul à publier : 80 et 443 en TCP |
+| `backoffice` | `ghcr.io/moustapha-abi/fidju-backoffice`, par empreinte | fichiers statiques du back-office Angular, servis par Caddy | interne |
+| `coeur` | `ghcr.io/moustapha-abi/fidju-coeur`, par empreinte | cœur Spring Boot, profil `recette`, faux fournisseurs | interne |
+| `keycloak` | `quay.io/keycloak/keycloak:26.7.5` | identité, mode production, sous `/auth` | interne ; 127.0.0.1:8180 pour l'administration |
+| `postgres` | `timescale/timescaledb-ha:pg17.11-ts2.30.2` (même image qu'en développement) | PostgreSQL 17, PostGIS, TimescaleDB | interne, sans accès à Internet |
+| `osrm-download`, `osrm-prepare`, `osrm` | `curlimages/curl:8.22.0`, `ghcr.io/project-osrm/osrm-backend:v6.0.0` | itinéraires, extrait Sénégal et Gambie, profil tricycle : mêmes scripts qu'en développement (`infra/osrm/`) | interne |
+
+| Adresse publique | Service |
+| --- | --- |
+| `https://recette.fidju.sn/` | back-office |
+| `https://recette.fidju.sn/api/…`, `/ws` | cœur (contrat d'API, `/api/v1`) |
+| `https://recette.fidju.sn/actuator/health` | santé du cœur (`UP` ou `DOWN`, sans détail) |
+| `https://recette.fidju.sn/auth/…` | Keycloak ; émetteur des jetons `https://recette.fidju.sn/auth/realms/fidju` |
+| `/auth/admin`, `/auth/realms/master`, `/auth/realms/fidju/account` | **404** : jamais publics |
+
+## Choix
+
+**Caddy plutôt que Traefik.** Caddy obtient et renouvelle le certificat Let's Encrypt sans aucun réglage : le nom du site suffit. Sa configuration tient dans un `Caddyfile` d'une soixantaine de lignes, relisible en pull request. Traefik découvre les services par les étiquettes Docker : il faut lui donner le socket Docker, soit l'équivalent d'un accès root, sur le seul conteneur exposé à Internet. La pile n'a que trois services à desservir, fixes : la découverte automatique n'apporte rien.
+
+**Keycloak sous le chemin `/auth`, et non sur un sous-domaine.** Un seul enregistrement DNS existe (`recette.fidju.sn`) et un seul certificat suffit : aucun geste DNS de plus. Le back-office et Keycloak partagent la même origine, sans réglage CORS pour les appels du back-office au point de jeton. En contrepartie, un défaut de script dans le back-office aurait la même origine que les pages de connexion. Passer sur un sous-domaine (par exemple `auth.recette.fidju.sn`) se ferait plus tard sans toucher aux images : un enregistrement DNS, `KC_HOSTNAME` et le `Caddyfile`. À revoir pour la production avec l'architecte et l'agent `conformite`.
+
+**Console d'administration Keycloak par tunnel SSH seulement.** Le frontal répond 404 sur la console, l'API d'administration et le royaume `master`. Keycloak publie son port sur `127.0.0.1:8180` du serveur, et la console se déclare à l'adresse `http://localhost:8180/auth` (`KC_HOSTNAME_ADMIN`) :
+
+```sh
+ssh -L 8180:127.0.0.1:8180 prenom@<adresse>
+# puis, sur le poste : http://localhost:8180/auth/admin/
+```
+
+**Images.** Les images tierces et les images de base des deux images construites sont épinglées par empreinte (`@sha256:`). `infra/scripts/epingler-images.sh` contrôle l'épinglage (CI) et écrit les empreintes manquantes (`--ecrire`) ; une empreinte déjà écrite n'est jamais remplacée sans relecture. Les images du cœur et du back-office sont construites par le workflow « Recette » (`infra/recette/images/`), publiées sur GHCR avec l'étiquette `sha-<commit>`, et le déploiement les désigne par leur empreinte. Les Dockerfiles sont ici, et non dans `backend/` et `backoffice/`, parce qu'ils décrivent l'empaquetage de la recette et non le code des applications.
+
+## Secrets et variables (R14)
+
+- **Mots de passe** : `postgres_password` (superutilisateur), `keycloak_db_password` (rôle `keycloak` de PostgreSQL), `keycloak_admin_password` (compte d'amorçage de Keycloak). Ce sont des fichiers de `/opt/fidju/secrets` sur le serveur (dossier `0700`), générés par `infra/scripts/preparer-deploiement.sh`, montés en secrets Docker sous `/run/secrets`. PostgreSQL les lit par `POSTGRES_PASSWORD_FILE`. Keycloak ne sait pas lire un fichier : `keycloak/demarrer.sh` les lit et les exporte pour le seul processus Keycloak. Aucun n'apparaît dans `compose.yaml`, dans `.env` ni dans `docker inspect`.
+- **Variables** : `FIDJU_DOMAIN`, `FIDJU_CORE_IMAGE`, `FIDJU_BACKOFFICE_IMAGE`, `FIDJU_SECRETS_DIR`, `FIDJU_OSRM_EXTRACT_URL`, toutes obligatoires (`${VAR:?}`), listées dans `.env.example`. Sur le serveur, `.env` est écrit par le workflow à chaque déploiement. Il ne sert qu'à l'interpolation de `compose.yaml` : chaque service reçoit ses seules variables, nommées dans son bloc `environment`.
+- **Secrets GitHub** : `RECETTE_HOST`, `RECETTE_SSH_KEY`, `RECETTE_KNOWN_HOSTS`, saisis par le product owner (fiche de déploiement). Le jeton GHCR est le jeton éphémère du workflow (`GITHUB_TOKEN`), passé par l'entrée standard et utilisé dans un dossier de configuration Docker temporaire.
+
+## Keycloak (royaume de recette)
+
+Royaume `fidju` importé au premier démarrage depuis `keycloak/realm-fidju-recette.json`, fichier distinct du royaume de développement. `infra/scripts/controler-royaume-recette.sh` le contrôle en CI : HTTPS exigé partout, aucun compte, aucun client `-dev`, aucune connexion directe par mot de passe, rôles restreints par client, journaux activés.
+
+Contenu de cette première version :
+
+- rôles de royaume du contrat (`x-roles`) ; rôle par défaut `default-roles-fidju` déclaré, sans rôle ajouté par le fichier. **Limite de Keycloak, vérifiée sur Keycloak 26.7.5** : à l'import, Keycloak ajoute d'office `offline_access`, `uma_authorization`, `view-profile` et `manage-account` au rôle par défaut, quoi que dise le fichier. C'est sans effet tant que le royaume n'a ni compte ni client. Ces rôles devront être retirés avant le premier compte (C20, C21), par une étape de configuration après l'import ; à prévoir dans la pull request des clients ;
+- connexion par adresse électronique refusée (C21), inscription libre et réinitialisation par courriel fermées, blocage progressif après 10 échecs, jetons d'accès de 5 minutes, rotation des jetons de renouvellement ;
+- **journaux de connexion et d'administration activés (R18)**, gardés **90 jours** (proposition du registre, T9 : à confirmer par l'agent `conformite` et à porter au registre). Ils sont enregistrés dans la base `keycloak` et consultables dans la console, onglet « Events ».
+
+**Aucun client d'application ni aucun compte.** Personne ne peut encore se connecter au royaume `fidju` de la recette. Les clients (`fidju-backoffice`, `fidju-driver-app`, `fidju-passenger-app`, `fidju-backend`, tablettes) arrivent avec la pull request qui branche le back-office et l'app chauffeur sur la recette. Ils y viendront avec la portée des rôles par client (B10, #50), le double facteur imposé par le flux pour les rôles du back-office (ADR 0020), la durée de session de la tablette (ADR 0021), les adresses de retour exactes (R19) et le secret du cœur (C22, #52). Ces réglages se vérifient contre un client réel : les écrire avant serait du travail spéculatif, sans moyen de les éprouver.
+
+Le royaume n'est importé que s'il n'existe pas. Pour reprendre une nouvelle version du fichier en recette (données fictives), supprimer le royaume depuis la console, puis redéployer.
+
+## PostgreSQL (R16)
+
+- Base `keycloak`, propriété du rôle `keycloak`, fermée aux autres rôles : `REVOKE ALL ON DATABASE keycloak FROM PUBLIC`.
+- Base `fidju` avec PostGIS et TimescaleDB, fermée aux autres rôles.
+- **Rôles du cœur : reportés.** Le squelette du cœur n'a ni base ni Flyway (L0-04). La séparation demandée par R16 viendra avec la story qui introduit la persistance : un rôle propriétaire du schéma pour les migrations Flyway, un rôle d'exécution limité à la lecture et à l'écriture des données. Le script d'initialisation ne joue qu'une fois, sur un volume vide : ces rôles seront créés par un script idempotent rejoué à chaque déploiement.
+
+## Mise en ligne
+
+Workflow `.github/workflows/recette.yml`, lancé à la main sur `main` (onglet Actions, « Recette », « Run workflow »). Le déploiement automatique après chaque fusion sur `main` viendra si le product owner le valide : il suffira d'ajouter `push: branches: [main]` au déclenchement.
+
+1. **Images** (permissions `contents: read`, `packages: write`) : construction et publication sur GHCR, empreintes transmises au job suivant.
+2. **Déploiement** (environnement GitHub `recette`, permissions `contents: read`, `packages: read`) :
+   - connexion SSH par la clé de déploiement, contrôle strict de la clé du serveur ;
+   - copie de `infra/recette` et `infra/osrm` dans `/opt/fidju/infra.nouveau`, avec un `.env` sans secret ;
+   - `deployer.sh` sur le serveur : contrôles, `docker compose pull`, bascule (`infra` devient `infra.precedent`), `docker compose up -d --force-recreate`, attente de la santé de chaque service, nettoyage des images inutilisées depuis plus de 14 jours ;
+   - contrôle du site public par `verifier.sh`.
+
+`--force-recreate` : les fichiers de configuration (Caddyfile, scripts) sont montés depuis le dossier de la version. Recréer chaque conteneur garantit qu'il lit ceux de la version déployée. La recette est indisponible une à deux minutes par déploiement, le temps du démarrage de Keycloak.
+
+**Revenir à la version précédente**, depuis une session d'administration :
+
+```sh
+sudo -u deploy bash -c 'cd /opt/fidju/infra.precedent/recette && docker compose up -d --force-recreate'
+```
+
+**Compte `deploy`** (créé par `infra/scripts/preparer-deploiement.sh`) : sans mot de passe, sans sudo, membre du seul groupe `docker`, une seule clé avec l'option `restrict`. Le groupe `docker` équivaut à un accès root au serveur. La clé est donc dédiée, rangée seulement dans les secrets GitHub, et révocable à tout moment (fiche de déploiement, « Changer ou retirer la clé »).
+
+## Vérifier
+
+```sh
+infra/recette/verifier.sh https://recette.fidju.sn
+```
+
+Le script contrôle le back-office, la santé du cœur, l'émetteur Keycloak, la redirection HTTP vers HTTPS et HSTS. Il vérifie aussi que la console d'administration, le royaume `master` et la console de compte répondent 404.
+
+En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, contrôle du royaume, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis `verifier.sh` et la console d'administration sur `127.0.0.1:8180`.
+
+## Reste à faire
+
+- Clients et comptes du royaume de recette (voir « Keycloak » ci-dessus), avec le retrait de `offline_access` et des rôles de la console de compte du rôle par défaut.
+- Rôles Flyway et d'exécution du cœur (R16), avec la persistance.
+- Limite de débit par adresse IP au frontal (C12, #28) : elle demande le module `caddy-ratelimit`, donc une image Caddy construite par la CI. À faire avec les clients du royaume, quand une page de connexion sera ouverte.
+- Sauvegardes pgBackRest et supervision (Prometheus, Grafana, Loki) : stories à venir. Les journaux des conteneurs sont bornés en taille (10 Mo, 5 fichiers par conteneur, `preparer-serveur.sh`), pas encore en durée.
+- Déploiement après chaque fusion sur `main` : sur validation du product owner.

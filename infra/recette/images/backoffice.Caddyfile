@@ -1,0 +1,22 @@
+# Serveur de fichiers du back-office (image fidju-backoffice), derrière le frontal de la recette.
+# HTTP sur le port 8080 du réseau interne : le TLS est au frontal.
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+
+	# Fichiers à empreinte du build Angular (outputHashing: all) : cache long. Le reste, dont
+	# index.html, est revalidé à chaque chargement, pour qu'une mise en ligne soit vue aussitôt.
+	@empreinte path_regexp -[A-Z0-9]{8}\.(js|css|woff2?)$
+	header @empreinte Cache-Control "public, max-age=31536000, immutable"
+	@autres not path_regexp -[A-Z0-9]{8}\.(js|css|woff2?)$
+	header @autres Cache-Control "no-cache"
+
+	# Application monopage : toute route inconnue sert index.html.
+	try_files {path} /index.html
+	file_server
+}

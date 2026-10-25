@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Mise en ligne de la pile de recette, sur le serveur, par le compte `deploy`.
+#
+# Lancé par le workflow « Recette » (.github/workflows/recette.yml) après la copie de la nouvelle
+# version dans /opt/fidju/infra.nouveau :
+#   printf '%s' "$JETON_GHCR" | bash /opt/fidju/infra.nouveau/recette/deployer.sh <compte-ghcr>
+#
+# Étapes :
+#   1. contrôles : secrets présents, .env écrit par le workflow, images du cœur et du back-office
+#      épinglées par empreinte, configuration docker compose valide ;
+#   2. téléchargement des images (connexion à GHCR avec le jeton éphémère du workflow, lu sur
+#      l'entrée standard, dans un dossier de configuration Docker temporaire supprimé aussitôt) ;
+#   3. bascule : la version en service devient /opt/fidju/infra.precedent, la nouvelle
+#      /opt/fidju/infra ;
+#   4. `docker compose up -d --force-recreate` : chaque conteneur est recréé, pour qu'il monte les
+#      fichiers de configuration de la nouvelle version (premier démarrage : téléchargement et
+#      préparation des données OSRM, quelques minutes) ;
+#   5. attente de la santé de chaque service, contrôle local de la console Keycloak (tunnel) ;
+#   6. nettoyage des images inutilisées depuis plus de 14 jours.
+#
+# Retour à la version précédente, à la main (compte d'administration) :
+#   sudo -u deploy bash -c 'cd /opt/fidju/infra.precedent/recette && docker compose up -d --force-recreate'
+set -euo pipefail
+
+readonly racine=/opt/fidju
+readonly nouveau="$racine/infra.nouveau"
+readonly actuel="$racine/infra"
+readonly precedent="$racine/infra.precedent"
+readonly secrets_requis=(postgres_password keycloak_db_password keycloak_admin_password)
+readonly services_sante=(postgres keycloak coeur backoffice osrm)
+readonly delai_sante="${FIDJU_DELAI_SANTE:-900}"
+
+log() { printf '[deployer] %s\n' "$*"; }
+die() {
+  printf '[deployer] ERREUR : %s\n' "$*" >&2
+  exit 1
+}
+
+compte_ghcr="${1:-}"
+[[ "$compte_ghcr" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || die "compte GHCR attendu en argument."
+[ -d "$nouveau/recette" ] || die "nouvelle version absente : $nouveau/recette."
+[ -f "$nouveau/recette/.env" ] || die "$nouveau/recette/.env absent (écrit par le workflow)."
+
+# Lecture de .env sans l'exécuter : seules les valeurs utiles aux contrôles.
+valeur_env() {
+  sed -n "s/^$1=//p" "$nouveau/recette/.env" | tail -n 1
+}
+
+log "1. Contrôles"
+secrets_dir="$(valeur_env FIDJU_SECRETS_DIR)"
+[ -n "$secrets_dir" ] || die "FIDJU_SECRETS_DIR absent de .env."
+for s in "${secrets_requis[@]}"; do
+  [ -s "$secrets_dir/$s" ] || die "secret manquant : $secrets_dir/$s. Lancer infra/scripts/preparer-deploiement.sh (compte d'administration)."
+done
+for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE; do
+  [[ "$(valeur_env "$v")" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
+    die "$v doit désigner une image GHCR par empreinte (…@sha256:…)."
+done
+compose_nouveau=(docker compose --project-directory "$nouveau/recette" -f "$nouveau/recette/compose.yaml")
+"${compose_nouveau[@]}" config --quiet
+
+log "2. Téléchargement des images"
+DOCKER_CONFIG="$(mktemp -d)"
+export DOCKER_CONFIG
+trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+docker login ghcr.io --username "$compte_ghcr" --password-stdin >/dev/null
+"${compose_nouveau[@]}" pull --quiet
+docker logout ghcr.io >/dev/null 2>&1 || true
+rm -rf "$DOCKER_CONFIG"
+unset DOCKER_CONFIG
+trap - EXIT
+
+log "3. Bascule vers la nouvelle version"
+rm -rf "$precedent"
+if [ -d "$actuel" ]; then
+  mv "$actuel" "$precedent"
+fi
+mv "$nouveau" "$actuel"
+cd "$actuel/recette"
+
+log "4. Démarrage de la pile"
+docker compose up -d --force-recreate --remove-orphans
+
+log "5. Santé des services (jusqu'à ${delai_sante} s)"
+etat() {
+  local id
+  id="$(docker compose ps -q "$1" 2>/dev/null)"
+  [ -n "$id" ] || return 0
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null
+}
+fin=$((SECONDS + delai_sante))
+for service in "${services_sante[@]}"; do
+  until [ "$(etat "$service")" = healthy ]; do
+    if [ "$SECONDS" -ge "$fin" ]; then
+      docker compose ps -a
+      # Journaux du seul service en cause (pas ceux du frontal, qui contiennent les adresses IP
+      # des visiteurs).
+      docker compose logs --no-color --tail 80 "$service" || true
+      die "$service n'est pas en bonne santé (état : $(etat "$service"))."
+    fi
+    sleep 5
+  done
+  log "   $service : en bonne santé"
+done
+[ "$(etat frontal)" = running ] || die "le frontal ne tourne pas."
+log "   frontal : en service"
+
+# Console d'administration Keycloak : servie sur 127.0.0.1:8180 (tunnel SSH), jamais publique.
+curl --silent --show-error --fail --max-time 20 --noproxy '*' -o /dev/null \
+  http://127.0.0.1:8180/auth/admin/master/console/ ||
+  die "console d'administration Keycloak injoignable sur 127.0.0.1:8180."
+log "   console d'administration Keycloak : joignable par tunnel seulement"
+
+log "6. Nettoyage des images inutilisées depuis plus de 14 jours"
+docker image prune --all --force --filter until=336h >/dev/null
+
+docker compose ps
+log "Recette mise en ligne."

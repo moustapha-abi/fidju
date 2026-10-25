@@ -1,0 +1,78 @@
+{
+  "realm": "fidju",
+  "displayName": "FIDJU (recette)",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "internationalizationEnabled": true,
+  "supportedLocales": ["fr"],
+  "defaultLocale": "fr",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "eventsEnabled": true,
+  "eventsExpiration": 7776000,
+  "eventsListeners": ["jboss-logging"],
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": true,
+  "attributes": {
+    "adminEventsExpiration": "7776000"
+  },
+  "defaultRole": {
+    "name": "default-roles-fidju",
+    "composite": false,
+    "clientRole": false
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "PASSENGER",
+        "description": "Passager. Compte créé par le cœur à la première connexion par code SMS."
+      },
+      {
+        "name": "DRIVER",
+        "description": "Chauffeur salarié. Connexion sur la tablette par matricule et mot de passe (ADR 0010)."
+      },
+      {
+        "name": "OPERATOR",
+        "description": "Opérateur d'exploitation (back-office)."
+      },
+      {
+        "name": "FLEET_MANAGER",
+        "description": "Gestionnaire de flotte (back-office)."
+      },
+      {
+        "name": "SUPPORT",
+        "description": "Support client (back-office)."
+      },
+      {
+        "name": "ADMIN",
+        "description": "Administrateur (back-office)."
+      },
+      {
+        "name": "TABLET",
+        "description": "Identité propre d'une tablette embarquée, compte de service (ADR 0011). Positions hors service et configuration d'envoi seulement."
+      },
+      {
+        "name": "default-roles-fidju",
+        "description": "Rôle par défaut du royaume. À l'import, Keycloak y ajoute d'office offline_access, uma_authorization, view-profile et manage-account : à retirer avant la création du premier compte (C20, C21).",
+        "composite": false
+      }
+    ]
+  }
+}
