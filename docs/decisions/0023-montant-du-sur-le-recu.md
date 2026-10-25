@@ -24,4 +24,4 @@ La revue de conformité de la PR #67 relève un risque : « 400 dus, 300 payés 
 - L1-PAY-04 reçoit le critère correspondant.
 - Le prototype de la PR #67 est conforme à cette décision.
 - Les mentions légales du reçu restent à fixer : raison sociale et NINEA de Kanuuren SUARL (ADR 0017), numérotation (#31). Elles sont à faire valider par le comptable ou le juriste.
-- Le traitement d'un trop-perçu reste ouvert dans L1-PAY-01.
+- Le cas d'un trop-perçu reste à trancher. Une question ouverte est ajoutée à L1-PAY-01.

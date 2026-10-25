@@ -17,7 +17,7 @@ Repères relevés :
 Trois options étaient ouvertes :
 
 - A, proposition de la conformité : 3 mois en service ; hors service, 7 jours, ou 30 jours après une alerte ;
-- B : 2 mois en service ; hors service, 48 heures ;
+- B : 2 mois en service ; hors service, 48 heures, ou 30 jours après une alerte ;
 - C : 2 ans.
 
 ## Décision
@@ -26,7 +26,7 @@ Trois options étaient ouvertes :
 
 - **Points bruts en service.** Ils sont conservés 3 mois, puis remplacés par des agrégats sans identifiant de chauffeur ni de véhicule.
 - **Positions liées à une course.** Elles sont conservées avec la course.
-- **Positions hors service (ADR 0011).** Elles sont conservées 7 jours. Si elles fondent une alerte, elles sont conservées 30 jours après la fermeture de cette alerte.
+- **Positions hors service (ADR 0011).** Elles sont conservées 7 jours. Si elles fondent une alerte de circulation hors service (`OFF_DUTY_MOVEMENT`, ADR 0011), elles sont conservées 30 jours après la fermeture de cette alerte.
 - **Purge.** Elle est automatique, par catégorie.
 - **Avis juridique.** Un juriste valide ces durées avant le dépôt du dossier CDP.
 
