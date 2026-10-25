@@ -1,7 +1,7 @@
 name: Mobile
 
-# Analyse, tests et compilation Android de débogage des applications Flutter
-# (story L0-04, issue #40). Ne signe rien et ne publie rien.
+# Analyse, tests et compilations de débogage des applications Flutter
+# (story L0-04, issues #40 et #55). Ne signe rien et ne publie rien.
 
 on:
   pull_request:
@@ -14,6 +14,11 @@ on:
       - "mobile/**"
       - ".github/workflows/mobile.yml"
   workflow_dispatch:
+    inputs:
+      ios:
+        description: "Compiler aussi l'app passager pour iOS (tâche macOS, plus coûteuse)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +29,8 @@ concurrency:
 
 env:
   # Version exacte de Flutter (canal stable). La changer ici et dans
-  # mobile/README.md en même temps.
+  # mobile/README.md en même temps, puis régénérer les dossiers de plateforme
+  # (voir mobile/README.md).
   FLUTTER_VERSION: "3.47.7"
 
 jobs:
@@ -67,14 +73,15 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-          # Pas encore de pubspec.lock dans le dépôt : pas de cache des paquets.
-          pub-cache: false
+          pub-cache: true
 
       - name: Version de Flutter
         run: flutter --version
 
+      # Versions figées par pubspec.lock : échec si le fichier manque ou
+      # ne correspond plus à pubspec.yaml.
       - name: Dépendances
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Génération des traductions (fr, wo)
         if: matrix.l10n
@@ -85,30 +92,6 @@ jobs:
 
       - name: Tests
         run: flutter test
-
-      # Les dossiers de plateforme (android/, ios/) ne sont pas encore dans le
-      # dépôt : on les génère ici avec la commande documentée dans
-      # mobile/README.md. Les fichiers existants (lib/, test/, pubspec.yaml...)
-      # ne sont pas écrasés. Une fois les dossiers committés, l'étape ne fait
-      # plus rien.
-      - name: Dossiers de plateforme manquants
-        if: matrix.platforms != ''
-        env:
-          PLATFORMS: ${{ matrix.platforms }}
-          PROJECT_NAME: ${{ matrix.package }}
-        run: |
-          missing=""
-          for platform in ${PLATFORMS//,/ }; do
-            if [ ! -d "$platform" ]; then
-              missing="${missing:+$missing,}$platform"
-            fi
-          done
-          if [ -z "$missing" ]; then
-            echo "Dossiers de plateforme déjà présents : rien à générer."
-            exit 0
-          fi
-          echo "Génération des dossiers : $missing"
-          flutter create --template=app --platforms="$missing" --org sn.fidju --project-name "$PROJECT_NAME" .
 
       - name: Compilation Android de débogage
         if: matrix.platforms != ''
@@ -122,3 +105,121 @@ jobs:
           path: mobile/${{ matrix.package }}/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+
+      # pubspec.lock fige les versions des dépendances : il doit être dans le
+      # dépôt et `flutter pub get` ne doit pas le modifier. En cas d'écart, son
+      # contenu complet est affiché pour pouvoir le committer tel quel. Lancée
+      # même si une étape précédente a échoué (--enforce-lockfile compris).
+      - name: Vérifier pubspec.lock
+        if: ${{ !cancelled() }}
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          flutter pub get
+          probleme=""
+          if ! git ls-files --error-unmatch pubspec.lock >/dev/null 2>&1; then
+            probleme="pubspec.lock absent du dépôt pour mobile/$PACKAGE"
+          elif ! git diff --quiet -- pubspec.lock; then
+            probleme="pubspec.lock de mobile/$PACKAGE modifié par flutter pub get"
+            git diff -- pubspec.lock
+          fi
+          if [ -z "$probleme" ]; then
+            echo "pubspec.lock présent et à jour."
+            exit 0
+          fi
+          echo "::error::$probleme"
+          echo "Contenu de pubspec.lock après flutter pub get :"
+          echo "----- début pubspec.lock -----"
+          cat pubspec.lock
+          echo "----- fin pubspec.lock -----"
+          exit 1
+
+      # Les dossiers android/ et ios/ committés doivent être ceux de
+      # `flutter create` (version ci-dessus), aux réglages volontaires près
+      # (mobile/scripts/appliquer-reglages-plateforme.sh). Le script affiche
+      # les fichiers manquants et le diff des fichiers différents.
+      - name: Vérifier les dossiers de plateforme (flutter create)
+        if: ${{ !cancelled() && matrix.platforms != '' }}
+        env:
+          PLATFORMS: ${{ matrix.platforms }}
+          PACKAGE: ${{ matrix.package }}
+        run: ../scripts/verifier-dossiers-plateforme.sh "$PACKAGE" "$PLATFORMS"
+
+  # Sur pull_request seulement : la PR touche-t-elle l'app passager,
+  # mobile/shared ou ce workflow ? Le dépôt est récupéré sur le commit de
+  # fusion de la PR, dont le premier parent est la pointe de la branche de
+  # base : `git diff HEAD^1 HEAD` donne exactement les fichiers changés.
+  changements:
+    name: changements (iOS)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      passager: ${{ steps.filtre.outputs.passager }}
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Fichiers changés par la PR
+        id: filtre
+        run: |
+          fichiers="$(git diff --name-only HEAD^1 HEAD)"
+          echo "$fichiers"
+          if printf '%s\n' "$fichiers" \
+            | grep -Eq '^(mobile/passager/|mobile/shared/|\.github/workflows/mobile\.yml$)'; then
+            passager=true
+          else
+            passager=false
+          fi
+          echo "Compilation iOS nécessaire : $passager"
+          echo "passager=$passager" >>"$GITHUB_OUTPUT"
+
+  # Preuve de compilation iOS de l'app passager, sans signature, lancée
+  # seulement après la réussite de l'analyse et des tests (minute macOS
+  # décomptée 10 fois). Sur push vers main : toujours. Sur workflow_dispatch :
+  # si l'entrée « ios » est cochée. Sur pull_request : si l'app passager,
+  # mobile/shared ou ce workflow changent.
+  ios:
+    name: passager (iOS)
+    needs: [verifier, changements]
+    if: >-
+      !cancelled() && needs.verifier.result == 'success' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && inputs.ios) ||
+        (github.event_name == 'pull_request' && needs.changements.outputs.passager == 'true')
+      )
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: mobile/passager
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Versions de Flutter et de Xcode
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Dépendances
+        run: flutter pub get --enforce-lockfile
+
+      - name: Génération des traductions (fr, wo)
+        run: flutter gen-l10n
+
+      - name: Compilation iOS de débogage, sans signature
+        run: flutter build ios --debug --no-codesign

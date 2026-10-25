@@ -8,7 +8,7 @@
 
 Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
-État actuel (story L0-04) : squelettes sans fonction métier, un écran d'accueil à la charte, textes `fr` et `wo`, un test de widget par app, CI `.github/workflows/mobile.yml`.
+État actuel (story L0-04) : squelettes sans fonction métier, un écran d'accueil à la charte, textes `fr` et `wo`, un test de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`.
 
 ## Prérequis
 
@@ -17,23 +17,58 @@ Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de ré
 - **iOS** (app passager seulement) : un Mac avec Xcode et CocoaPods.
 - Vérifier l'installation : `flutter doctor`.
 
-## Première mise en route : dossiers de plateforme
+## Dossiers de plateforme
 
-Les dossiers `android/` et `ios/` ne sont pas encore dans le dépôt. Les générer une fois, depuis la racine du dépôt :
+Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, avec le fichier `.metadata` de chaque app. Ils sont la sortie de `flutter create` avec Flutter 3.47.7 (Kotlin, Swift, Swift Package Manager), à quelques réglages volontaires près :
+
+| App | Réglage | Valeur |
+| --- | --- | --- |
+| passager | `minSdk` (`android/app/build.gradle.kts`) | 26 (Android 8) |
+| chauffeur | `minSdk` (`android/app/build.gradle.kts`) | 29 (Android 10) |
+| passager | iOS minimum (`IPHONEOS_DEPLOYMENT_TARGET`) | 15.0, valeur du modèle de Flutter 3.47.7 (vérifiée par le script) |
+| passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr`, `wo` ; `CFBundleDevelopmentRegion` = `fr` |
+
+Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Orientation paysage dans le manifeste et mode kiosque du chauffeur : lot 1.
+
+Les fichiers exclus par les `.gitignore` générés ne sont pas suivis : wrapper Gradle (`gradlew`, `gradle-wrapper.jar`), `local.properties`, `ios/Flutter/Generated.xcconfig`, `flutter_export_environment.sh`, fichiers `.iml`, `.idea/`. Flutter les recrée au premier `flutter run` ou `flutter build`.
+
+Toute autre modification d'un fichier de `android/` ou `ios/` (manifeste, icônes, réglages Xcode) s'ajoute à `scripts/appliquer-reglages-plateforme.sh` dans la même pull request ; sinon la CI la signale comme écart.
+
+### Vérifications de la CI
+
+Le workflow `.github/workflows/mobile.yml` vérifie :
+
+- **dossiers complets** (chaque app) : dans une copie du dépôt, la commande `flutter create` de la section suivante n'ajoute ni ne modifie aucun fichier suivi (hors `pubspec.lock`) ;
+- **contenu conforme** (chaque app) : une génération neuve, réglages volontaires appliqués, est identique aux fichiers committés sous `android/`, `ios/` et `.metadata` ; en cas d'écart, le journal affiche le diff et le contenu attendu ;
+- **`pubspec.lock`** (les trois paquets) : présent dans le dépôt et inchangé par `flutter pub get` ; les dépendances sont installées avec `flutter pub get --enforce-lockfile` ;
+- **compilations** : APK de débogage des deux apps (Linux) et `flutter build ios --debug --no-codesign` pour le passager (macOS). Lancé à la main (`workflow_dispatch`), le workflow ne compile pour iOS que si l'entrée « ios » est cochée.
+
+En local, avec Flutter 3.47.7, depuis la racine du dépôt (contrôle du dernier commit) :
 
 ```sh
-cd mobile/passager
-flutter create --template=app --platforms=android,ios --org sn.fidju --project-name passager .
-
-cd ../chauffeur
-flutter create --template=app --platforms=android --org sn.fidju --project-name chauffeur .
+mobile/scripts/verifier-dossiers-plateforme.sh passager android,ios
+mobile/scripts/verifier-dossiers-plateforme.sh chauffeur android
 ```
 
-`flutter create` sur un projet existant ajoute seulement les fichiers manquants : `lib/`, `test/`, `pubspec.yaml`, `analysis_options.yaml` et les fichiers de traduction ne sont pas écrasés. Il réécrit en revanche `pubspec.lock`, ce qui est sans conséquence tant que ce fichier n'est pas suivi.
+### Régénérer après une montée de version de Flutter
 
-Identifiants obtenus : `sn.fidju.passager` et `sn.fidju.chauffeur`.
+1. Changer la version dans `.github/workflows/mobile.yml` et dans ce fichier.
+2. Pour chaque app, supprimer les dossiers générés, les recréer avec la nouvelle version et réappliquer les réglages :
 
-Ces dossiers générés seront committés dans une pull request suivante, avec les réglages qui en dépendent : `minSdk` 26 pour le passager (Android 8) et 29 pour le chauffeur (Android 10), au lieu de 24 par défaut ; iOS 15 minimum ; orientation paysage et mode kiosque du chauffeur (lot 1). La CI génère ces dossiers de la même façon tant qu'ils manquent.
+   ```sh
+   cd mobile/passager
+   rm -rf android ios .metadata
+   flutter create --template=app --platforms=android,ios --org sn.fidju --project-name passager .
+   ../scripts/appliquer-reglages-plateforme.sh . passager
+
+   cd ../chauffeur
+   rm -rf android .metadata
+   flutter create --template=app --platforms=android --org sn.fidju --project-name chauffeur .
+   ../scripts/appliquer-reglages-plateforme.sh . chauffeur
+   ```
+
+   `flutter create` sur un projet existant n'écrase ni `lib/`, ni `test/`, ni `pubspec.yaml`, ni `analysis_options.yaml`, ni `.gitignore`, ni les traductions, mais il réécrit `pubspec.lock` : restaurer ce fichier depuis git, puis lancer `flutter pub get` et committer le résultat s'il change avec la nouvelle version.
+3. Si le script de réglages échoue (modèle de Flutter changé), l'adapter ; relire le diff avant de committer.
 
 ## Lancer une app en local
 
@@ -68,13 +103,15 @@ Pour forcer une langue en essai, passer `locale: Locale('wo')` à `PassagerApp` 
 Dans `mobile/shared`, `mobile/passager` et `mobile/chauffeur` :
 
 ```sh
-flutter pub get
-flutter gen-l10n   # apps seulement
+flutter pub get --enforce-lockfile   # échoue si pubspec.lock n'est plus à jour
+flutter gen-l10n                     # apps seulement
 flutter analyze
 flutter test
 ```
 
-Puis, pour une app : `flutter build apk --debug`.
+Puis, pour une app : `flutter build apk --debug` ; pour le passager, sur Mac : `flutter build ios --debug --no-codesign`.
+
+Une modification de `pubspec.yaml` s'accompagne du `pubspec.lock` mis à jour par `flutter pub get`, committé dans la même pull request.
 
 ## Traductions
 
