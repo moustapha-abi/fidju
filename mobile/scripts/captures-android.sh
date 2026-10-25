@@ -128,6 +128,7 @@ debut=$SECONDS
 rendu=false
 precedente=""
 stables=0
+derniere_relance=$SECONDS
 while :; do
   ecoule=$((SECONDS - debut))
   if [ -z "$("$adb" shell pidof "$paquet" | tr -d '\r')" ]; then
@@ -144,6 +145,15 @@ while :; do
     # « Attendre ») : sur une autre fenêtre, il pourrait fermer l'app.
     if [[ "$focus" == *"Not Responding"* ]]; then
       "$adb" shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+    else
+      # Autre fenêtre (lanceur, panneau du système) : l'activité, lancée
+      # pendant que le système se stabilisait, n'est pas passée au premier
+      # plan. On la relance, au plus toutes les 10 s.
+      if [ $((SECONDS - derniere_relance)) -ge 10 ]; then
+        echo "Relance de $activite."
+        "$adb" shell am start -n "$activite" >/dev/null 2>&1 || true
+        derniere_relance=$SECONDS
+      fi
     fi
     precedente=""
     stables=0
