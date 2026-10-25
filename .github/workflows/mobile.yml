@@ -145,11 +145,52 @@ jobs:
           PACKAGE: ${{ matrix.package }}
         run: ../scripts/verifier-dossiers-plateforme.sh "$PACKAGE" "$PLATFORMS"
 
-  # Preuve de compilation iOS de l'app passager, sans signature. Sur
-  # workflow_dispatch, seulement si l'entrée « ios » est cochée.
+  # Sur pull_request seulement : la PR touche-t-elle l'app passager,
+  # mobile/shared ou ce workflow ? Le dépôt est récupéré sur le commit de
+  # fusion de la PR, dont le premier parent est la pointe de la branche de
+  # base : `git diff HEAD^1 HEAD` donne exactement les fichiers changés.
+  changements:
+    name: changements (iOS)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      passager: ${{ steps.filtre.outputs.passager }}
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Fichiers changés par la PR
+        id: filtre
+        run: |
+          fichiers="$(git diff --name-only HEAD^1 HEAD)"
+          echo "$fichiers"
+          if printf '%s\n' "$fichiers" \
+            | grep -Eq '^(mobile/passager/|mobile/shared/|\.github/workflows/mobile\.yml$)'; then
+            passager=true
+          else
+            passager=false
+          fi
+          echo "Compilation iOS nécessaire : $passager"
+          echo "passager=$passager" >>"$GITHUB_OUTPUT"
+
+  # Preuve de compilation iOS de l'app passager, sans signature, lancée
+  # seulement après la réussite de l'analyse et des tests (minute macOS
+  # décomptée 10 fois). Sur push vers main : toujours. Sur workflow_dispatch :
+  # si l'entrée « ios » est cochée. Sur pull_request : si l'app passager,
+  # mobile/shared ou ce workflow changent.
   ios:
     name: passager (iOS)
-    if: github.event_name != 'workflow_dispatch' || inputs.ios
+    needs: [verifier, changements]
+    if: >-
+      !cancelled() && needs.verifier.result == 'success' && (
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && inputs.ios) ||
+        (github.event_name == 'pull_request' && needs.changements.outputs.passager == 'true')
+      )
     runs-on: macos-15
     timeout-minutes: 45
     defaults:

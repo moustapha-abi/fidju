@@ -37,7 +37,7 @@ trap nettoyer EXIT
 
 create=(flutter create --template=app --platforms="$platforms" --org sn.fidju --project-name "$app")
 echo "Commande de référence : ${create[*]} ."
-flutter --version | head -n 1
+flutter --version 2>&1 | awk 'NR==1'
 statut=0
 
 # --- 1. Dossiers complets -----------------------------------------------------
