@@ -15,7 +15,7 @@ Le double facteur est obligatoire pour les quatre rôles du back-office (`OPERAT
 ## Conséquences
 
 - Keycloak exige le double facteur dans le flux de connexion, comme étape requise. Il s'applique à tout compte qui porte un rôle du back-office, quel que soit le client.
-- Un compte ne peut pas le retirer depuis la console de compte.
+- Un compte ne peut pas le retirer depuis la console de compte. La mise en œuvre est suivie dans #51 (C21).
 - Les autres points de #50 restent à faire par les agents responsables :
   - une portée de rôles par client ;
   - la vérification du client émetteur par le cœur ;

@@ -27,7 +27,11 @@ Trois options étaient ouvertes :
 
 ## Conséquences
 
-- L'architecte et l'agent `mobile` chiffrent l'option avant la story concernée du lot 1. Ce chiffrage doit dire ce qu'Android permet en mode kiosque : effacement du journal, masquage de l'appelant entrant.
+- L'architecte et l'agent `mobile` chiffrent l'option avant la story concernée du lot 1. Le chiffrage couvre :
+  - ce qu'Android permet en mode kiosque : effacement du journal d'appels, masquage de l'appelant entrant ;
+  - l'app passager sur Android et iOS : l'appel passe par l'écran d'appel du système, et le numéro de la carte SIM de la tablette reste dans l'historique du téléphone ;
+  - la distribution de l'app chauffeur : les permissions de Google Play sur le journal d'appels décident si l'effacement passe par l'app, par la politique MDM ou par une distribution hors Play ;
+  - un essai sur une tablette réelle.
 - Le numéro du passager n'est livré à la tablette que de `ACCEPTEE` à `SUR_PLACE`, comme le prévoit l'issue #56 dans toutes les options. Le contrat d'API est à aligner.
 - Les écrans ne parlent plus de « numéro masqué ». Ils disent seulement que le numéro n'est pas affiché.
 - Si le chiffrage montre qu'Android ne permet pas l'option (b), le choix revient au product owner par une nouvelle décision.
