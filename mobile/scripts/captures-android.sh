@@ -85,6 +85,12 @@ if ! {
   echo "::warning::Mode démo de la barre d'état indisponible : barre d'état réelle sur la capture."
 fi
 
+# Dialogues d'erreur du système (« System UI isn't responding », etc.) :
+# fréquents juste après le démarrage d'un émulateur logiciel ; ils se
+# superposeraient à la capture. On les masque quand Android le permet, et la
+# boucle de capture vérifie de toute façon que l'app a le focus.
+"$adb" shell settings put global hide_error_dialogs 1 >/dev/null 2>&1 || true
+
 echo "Installation de $apk"
 "$adb" install -r -t -g "$apk"
 
@@ -126,6 +132,26 @@ while :; do
   ecoule=$((SECONDS - debut))
   if [ -z "$("$adb" shell pidof "$paquet" | tr -d '\r')" ]; then
     echec "L'app $paquet s'est arrêtée après le lancement."
+  fi
+  # Fenêtre au premier plan : si ce n'est pas l'app (dialogue « … isn't
+  # responding », panneau du système), on le ferme et on recommence le
+  # décompte des captures identiques.
+  focus="$("$adb" shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 'mCurrentFocus' || true)"
+  if [[ "$focus" != *"$paquet"* ]]; then
+    echo "Fenêtre au premier plan autre que l'app : ${focus:-inconnue}."
+    "$adb" shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
+    # Retour seulement sur un dialogue « ne répond pas » (équivaut à
+    # « Attendre ») : sur une autre fenêtre, il pourrait fermer l'app.
+    if [[ "$focus" == *"Not Responding"* ]]; then
+      "$adb" shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+    fi
+    precedente=""
+    stables=0
+    if [ "$ecoule" -ge "$attente_max" ]; then
+      echec "L'app $paquet n'a pas le focus après ${attente_max} s."
+    fi
+    sleep "$intervalle"
+    continue
   fi
   if [ "$rendu" = false ]; then
     "$adb" logcat -d >"$travail/logcat.txt" 2>/dev/null || true
