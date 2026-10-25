@@ -42,15 +42,21 @@ remplacer "$dir/android/app/build.gradle.kts" \
   "minSdk = ${min_sdk}\\n"
 
 # iOS (passager) : le modèle de Flutter 3.47.7 fixe déjà iOS 15.0 minimum
-# (IPHONEOS_DEPLOYMENT_TARGET) ; on le vérifie. Langues déclarées : fr, wo.
+# (IPHONEOS_DEPLOYMENT_TARGET) ; on le vérifie : la clé doit être présente et
+# valoir 15.0 partout. Langues déclarées : fr, wo.
 if [ "$app" = passager ]; then
   pbxproj="$dir/ios/Runner.xcodeproj/project.pbxproj"
-  if grep -q 'IPHONEOS_DEPLOYMENT_TARGET' "$pbxproj" \
-    && grep 'IPHONEOS_DEPLOYMENT_TARGET' "$pbxproj" | grep -qv 'IPHONEOS_DEPLOYMENT_TARGET = 15\.0;'; then
-    echo "IPHONEOS_DEPLOYMENT_TARGET différent de 15.0 dans $pbxproj." >&2
+  if ! grep -q 'IPHONEOS_DEPLOYMENT_TARGET' "$pbxproj"; then
+    echo "::error::IPHONEOS_DEPLOYMENT_TARGET absent de $pbxproj : modèle de Flutter changé, fixer ici iOS 15.0 minimum."
+    exit 1
+  fi
+  if grep 'IPHONEOS_DEPLOYMENT_TARGET' "$pbxproj" | grep -qv 'IPHONEOS_DEPLOYMENT_TARGET = 15\.0;'; then
+    echo "::error::IPHONEOS_DEPLOYMENT_TARGET différent de 15.0 dans $pbxproj."
     exit 1
   fi
 
+  # ${1} et ${2} sont les groupes capturés par perl, pas des variables du shell.
+  # shellcheck disable=SC2016
   remplacer "$dir/ios/Runner/Info.plist" \
     '(<key>CFBundleDevelopmentRegion</key>\n\t<string>)\$\(DEVELOPMENT_LANGUAGE\)(</string>\n)' \
     '${1}fr${2}\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t\t<string>wo</string>\n\t</array>\n' \
