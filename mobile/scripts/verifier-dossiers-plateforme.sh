@@ -7,13 +7,17 @@
 # Usage : verifier-dossiers-plateforme.sh <passager|chauffeur> <plateformes>
 #   exemple : verifier-dossiers-plateforme.sh passager android,ios
 #
-# Deux contrôles, sur le commit courant (HEAD) :
-#  1. Dossiers complets : dans une copie du dépôt, `flutter create` sur l'app ne
-#     doit ajouter ni modifier aucun fichier suivi par git (pubspec.lock mis à
-#     part, que `flutter create` réécrit toujours).
-#  2. Contenu identique : une génération neuve, dans un dossier vide, avec les
-#     réglages volontaires appliqués, doit être identique aux fichiers committés
-#     sous android/, ios/ et .metadata. Les écarts sont affichés (diff).
+# Deux contrôles :
+#  1. Dossiers complets, sur le commit courant (HEAD) : dans une copie du dépôt
+#     extraite de HEAD, `flutter create` sur l'app ne doit ajouter ni modifier
+#     aucun fichier suivi par git (pubspec.lock mis à part, que `flutter create`
+#     réécrit toujours).
+#  2. Contenu identique, sur l'arbre de travail : une génération neuve, dans un
+#     dossier vide, avec les réglages volontaires appliqués, doit être identique
+#     aux fichiers suivis par git sous android/, ios/ et .metadata, lus tels
+#     qu'ils sont sur le disque (modifications non committées comprises). Les
+#     écarts sont affichés (diff). En CI, l'arbre de travail est le commit
+#     vérifié : les deux contrôles portent alors sur le même contenu.
 set -euo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -29,6 +33,8 @@ travail="$(mktemp -d)"
 copie="$travail/copie"
 neuf="$travail/neuf/$app"
 
+# Appelée par le trap EXIT ci-dessous.
+# shellcheck disable=SC2329
 nettoyer() {
   git -C "$racine" worktree remove --force "$copie" >/dev/null 2>&1 || true
   rm -rf "$travail"
