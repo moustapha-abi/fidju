@@ -2,7 +2,56 @@
 
 Agent `conformite` · 26 octobre 2026 · avis préparatoire, à valider par le product owner ; il ne remplace pas la relecture humaine ni l'accord écrit du product owner titulaire (ADR 0008).
 
-## Périmètre
+Premier passage au commit `23e99b3`, second passage au commit `e3bf9cc` (même jour). L'état à jour des réserves est dans la section « Second passage » ; l'avis en vigueur est celui de la fin du document.
+
+## Second passage, commit `e3bf9cc`
+
+### Périmètre du second passage
+
+- Commits `c6f2d21` (C38), `435e592` (C34) et `e3bf9cc` (fiche, C33), relus par `git diff 23e99b3..e3bf9cc` : `infra/recette/keycloak/demarrer.sh`, `infra/recette/verifier-admin.sh`, `infra/scripts/fidju-deploiement.sh` (nouveau), `infra/scripts/tester-fidju-deploiement.sh` (nouveau), `infra/scripts/preparer-deploiement.sh`, `infra/recette/deployer.sh`, `infra/recette/README.md`, `.github/workflows/infra.yml`, `.github/workflows/recette.yml`, `docs/backlog/actions/recette-deploiement.md`.
+- Chaque réserve est vérifiée sur le code, pas sur le compte rendu de l'agent `devops`.
+- Essais locaux, sans Docker : `shellcheck -x` 0.9.0 sur tous les scripts modifiés, sans remarque ; `tester-fidju-deploiement.sh`, 19 essais sur 19 réussis ; essais complémentaires de la conformité sur le répartiteur, dans un dossier temporaire (`FIDJU_RACINE`), avec un fichier factice à la place des secrets (archive forgée, lien dur, archive très compressée, caractères refusés).
+- CI au commit `e3bf9cc` : « Pile de développement » et « Pile de recette » vertes. « Pile de recette » lance `tester-fidju-deploiement.sh` et `verifier-admin.sh`, qui sortent en erreur au premier contrôle manqué. Le détail des journaux de CI n'a pas pu être relu d'ici (accès au stockage des journaux refusé) : seule la conclusion verte est constatée.
+- Aucun secret, aucune adresse, aucune donnée personnelle dans les trois commits.
+- Pas encore de base Keycloak sur le serveur : `recette.yml` n'est pas sur `main`, donc aucun déploiement n'a pu avoir lieu. Les réglages de C38 s'appliqueront dès le premier démarrage.
+- Codex : le fil 4375552742 est toujours ouvert, et la dernière revue Codex porte sur `98b03a0`.
+
+### État des réserves au commit `e3bf9cc`
+
+| # | État | Vérification |
+| --- | --- | --- |
+| C33 | **Levée** | L'encadré « Décision à prendre : offre GitHub » et le chemin « Avec l'offre gratuite » sont retirés. La fiche indique que les trois secrets vivent seulement dans l'environnement `recette`, jamais dans les secrets du dépôt, et elle ne dit plus que `main` n'est pas protégée. L'étape 4 ajoute les deux contrôles demandés : aucun secret `RECETTE_*` au niveau du dépôt, et une capture de l'environnement (règle de branche et noms des secrets, sans valeur) jointe à l'issue #74, avec une phrase type. La règle choisie est « Protected branches only » au lieu d'une règle `main` : c'est équivalent aujourd'hui, voir R46. La configuration réelle de l'environnement reste invérifiable d'ici : **la capture est à fournir avant le premier déploiement**. |
+| C38 | **Levée** | `demarrer.sh` copie les flux « browser » et « direct grant » du royaume `master` (`fidju-navigateur-otp`, `fidju-direct-otp`). Dans ces copies, le sous-flux conditionnel passe en `REQUIRED`, les conditions `conditional-*` sont désactivées, et `auth-otp-form` et `direct-grant-validate-otp` sont requis. Les priorités sont conservées, pour que l'OTP reste après le mot de passe. Les deux copies sont liées au royaume (`browserFlow`, `directGrantFlow`). Le royaume reçoit aussi `bruteForceProtected=true`, `permanentLockout=false` et `failureFactor=5`. L'URL frontale est posée en dernier et sert de marqueur « réglages faits ». En CI, `verifier-admin.sh` contrôle d'abord que le mot de passe seul ne rend pas la main à la console, puis que la page d'enrôlement OTP est servie. Il enrôle un OTP (TOTP calculé), finit le flux PKCE et obtient un jeton. Par l'API, il vérifie le blocage après échecs et les deux flux liés : un seul OTP, requis, aucune étape conditionnelle, conditions désactivées. Il vérifie enfin qu'une connexion directe `admin-cli` par mot de passe seul est refusée. L'étape 7 de la fiche est réécrite en conséquence : enrôlement imposé à `amorce` puis au compte nominatif, plus d'action requise à cocher, durée du blocage indiquée. Limites, non bloquantes : contrôle au premier démarrage seulement, puis plus aucun contrôle automatique sur le serveur (R44) ; reprise après un réglage partiel non documentée (R45). |
+| C34 | **Partiellement levée : la forme est faite, l'objectif n'est pas atteint** | **Fait, vérifié à la lecture et à l'essai :** `preparer-deploiement.sh` installe `/usr/local/sbin/fidju-deploiement` (root, `0755`) et écrit la clé avec `command="/usr/local/sbin/fidju-deploiement",restrict`. Il réécrit aussi une clé déjà en place avec ces options. `--verifier` contrôle la ligne exacte, le propriétaire et les droits du répartiteur. Le répartiteur refuse toute session interactive, toute commande autre que `recevoir` et `deployer <compte>`, et tout argument en trop. Il refuse toute demande de plus de 80 caractères ou qui contient un caractère hors `[A-Za-z0-9 -]` : `scp`, `sftp`, enchaînements, substitutions, tabulations et barres obliques inverses. L'archive est limitée à 5 Mo compressés ; elle ne contient que des fichiers et des dossiers ordinaires (lien symbolique et lien dur refusés, essayé), et seulement sous `recette/` et `osrm/`, sans `..`. Elle est extraite sans les propriétaires ni les droits d'origine. Chaque appel est inscrit au journal système (`journalctl -t fidju-deploiement`), sans le jeton. Le workflow n'utilise plus que ces deux opérations, et la CI lance les essais. **Non atteint :** l'opération `deployer` exécute `/opt/fidju/infra.nouveau/recette/deployer.sh`. Or ce fichier vient de l'archive déposée juste avant par `recevoir`, avec la même clé. Il en va de même de `compose.yaml` et de `.env` (`FIDJU_SECRETS_DIR` y est lu). Rien ne prouve, côté serveur, que l'archive vient de `main`. Le porteur de la clé envoie donc son propre `deployer.sh`, puis lance `deployer x`. Il exécute ainsi ce qu'il veut sous le compte `deploy`, membre du groupe docker, donc root. Essai local : une archive forgée dont le `deployer.sh` affiche un fichier du dossier des secrets est acceptée, et le contenu du fichier factice revient au client. Une clé volée donne donc toujours la main sur le serveur, en deux commandes SSH au lieu d'une. **Correction de la première version de cette revue :** la spécification de C34 (« lancer `deployer.sh <compte>` » après réception de l'archive) avait le même défaut. La phrase « la commande imposée ferme l'usage direct d'une clé volée » y était inexacte. **Apport réel :** pas de terminal, de transfert de fichiers ni de commande libre ; un protocole étroit ; un journal de chaque appel sur le serveur, qui permet de détecter un usage anormal. **Reste avant le premier déploiement**, au choix du product owner : option A ou option B (ci-dessous). |
+| C29 (PR #73) | Inchangée | Compte `ubuntu` à fermer avant le premier déploiement. |
+
+**C34, options pour le reste à faire :**
+
+- **Option A, origine vérifiée sur le serveur.** Le workflow n'envoie plus d'archive. Il transmet le commit à déployer et les empreintes des images. Le répartiteur, propriété de root, récupère `main` depuis GitHub, avec un accès en lecture seule propre au serveur (un nouveau secret, rangé sur le serveur seulement). Il vérifie que le commit appartient à `main`, extrait `infra/recette` et `infra/osrm` de ce commit, puis lance le `deployer.sh` de cet arbre. Le `.env` est réduit à des valeurs contrôlées : images `ghcr.io/moustapha-abi/…@sha256:…`, et dossier des secrets fixé sur le serveur, plus lu dans `.env`. Une clé volée ne permet plus alors que de redéployer un commit déjà fusionné dans `main` (un ancien commit, par exemple : point à évaluer avec les agents `architecte` et `devops`). La limite d'origine redevient vraie : un déploiement malveillant passe par une fusion dans `main` (R40).
+- **Option B, risque accepté par écrit pour la recette.** Formulation à faire signer par le product owner titulaire : « Une clé de déploiement volée donne la main, avec les droits root, sur le serveur de recette, y compris sur la base Keycloak et les secrets de `/opt/fidju/secrets`. » Le répartiteur est gardé pour son journal et son protocole étroit. L'option A, ou une solution équivalente, devient obligatoire avant la production. Elle l'est aussi avant que la recette reçoive des données réelles : essais sur le terrain avec la tablette et les positions d'un vrai chauffeur, ou comptes de testeurs extérieurs.
+
+Recommandation : l'option B suffit pour la recette actuelle, qui ne contient ni passager ni chauffeur, à condition d'être écrite. L'option A est à prévoir avant la production.
+
+### Nouvelles réserves et remarques
+
+| # | Quand | Emplacement | Constat et demande |
+| --- | --- | --- | --- |
+| C39 | **Avant la fusion** | `infra/scripts/fidju-deploiement.sh` (en-tête, « Limite ») ; `infra/recette/README.md` (« Limite ») ; fiche, étape 2 (« quoi qu'on demande avec cette clé, le serveur ne fait que deux choses ») et étape 3.3 (« elle ne peut rien faire d'autre que déployer ») ; fiche, étape 7 (« La CI les vérifie à chaque pull request ») | **Des phrases de la PR surestiment la protection.** Il est écrit que la commande imposée ferme l'usage direct d'une clé volée (lire les secrets, lancer un conteneur) et qu'un déploiement malveillant ne passe que par une fusion dans `main`. C'est inexact, voir C34. Le product owner va accepter un risque (option B) ou financer une correction (option A) : il doit décider sur une description juste. À écrire à la place : la commande imposée limite le protocole et journalise chaque appel, mais le porteur de la clé choisit ce qui est déployé, donc il a la main sur le serveur. Pour l'étape 7 : la CI vérifie que le script produit ces réglages sur une pile neuve ; sur le serveur, ils sont posés une fois et constatés par la capture R44. |
+| R43 | Avec l'option A | `fidju-deploiement.sh`, opération `recevoir` | La taille est bornée avant décompression seulement. Mesuré : 200 Ko d'archive donnent 200 Mo sur le disque. 5 Mo peuvent donc donner quelques gigaoctets, sur le disque qu'utilise PostgreSQL. Sans objet tant que le porteur de la clé a la main sur le serveur (C34). À traiter avec l'option A : borner la somme des tailles lue dans la liste de l'archive avant l'extraction, ou extraire sous `ulimit -f`. |
+| R44 | Au premier déploiement, étape 7 | Royaume `master` sur le serveur | Les réglages de C38 sont posés au premier démarrage. Une fois `amorce` supprimé, plus rien ne les contrôle sur le serveur. Ajouter à l'étape 7 une capture jointe à l'issue #74, faite avec le compte nominatif. Elle doit montrer, dans **Authentication**, `fidju-navigateur-otp` lié au flux navigateur et `fidju-direct-otp` lié au flux direct, dans **Realm settings**, **Security defenses**, la détection de force brute active, et dans l'onglet **Login**, l'inscription et le mot de passe oublié fermés (réglages par défaut du royaume `master`, que `verifier-admin.sh` ne contrôle pas). |
+| R45 | À reporter | `demarrer.sh`, réglage partiel | Si une étape échoue après la liaison des flux, mais avant l'URL frontale, la connexion de `kcadm` par mot de passe exige désormais l'OTP. Les démarrages suivants ne peuvent donc plus finir le réglage, et le déploiement échoue au contrôle de l'émetteur. L'échec est sûr (rien n'est ouvert), mais la reprise n'est pas écrite. À documenter dans le README : par exemple un compte de service d'amorçage temporaire (`kc.sh bootstrap-admin service`, à vérifier sur 26.7.5), qui n'utilise pas le flux direct. |
+| R46 | Recommandation | Environnement `recette`, règle « Protected branches only » | C'est équivalent à une règle `main` tant que `main` est la seule branche protégée (constaté le 26 octobre). Si une autre branche est protégée un jour, elle aura accès à la clé de déploiement. Préférer une règle explicite `main` (« Selected branches and tags »), ou écrire dans la fiche qu'aucune autre branche ne se protège sans revue de la conformité. |
+
+### Questions au product owner, mises à jour
+
+- **C34** : option A ou option B (risque accepté par écrit, avec la formulation ci-dessus). Recommandation : B pour la recette actuelle, A avant la production.
+- Les autres questions de la première revue restent ouvertes (durée des journaux, R40, R37).
+
+## Premier passage, commit `23e99b3`
+
+Constats et avis du premier passage, gardés tels quels. Leur état à jour est dans la section « Second passage ».
+
+### Périmètre
 
 - PR #75 « feat(infra): mise en ligne de la recette sur recette.fidju.sn (#74) », branche `lot0/infra-deploiement-recette`, labels `validation-humaine` et `lot-0`, issue #74.
 - Revu au commit de tête `23e99b3`, sur la base `4382bba` (`git diff origin/main...origin/lot0/infra-deploiement-recette`). La revue a commencé sur `98b03a0`. Les commits `c25a7d8` (épinglage des images) et `23e99b3` (connexion à la console par le tunnel) sont arrivés pendant la revue et sont pris en compte.
@@ -12,7 +61,7 @@ Agent `conformite` · 26 octobre 2026 · avis préparatoire, à valider par le p
 - CI au commit de tête `23e99b3` : « Pile de développement » et « Pile de recette » vertes, y compris la connexion complète à la console par le tunnel (`verifier-admin.sh`). Sur `98b03a0`, « Pile de recette » était rouge pour la seule raison des cinq images sans empreinte.
 - Aucune donnée personnelle dans la PR, aucun secret, aucune adresse IP. Recherche faite dans le diff : aucune valeur de mot de passe, de jeton ni de clé.
 
-## Suivi de l'issue #53 (reprise du développement)
+### Suivi de l'issue #53 (reprise du développement)
 
 | Point | État dans la PR |
 | --- | --- |
@@ -23,30 +72,30 @@ Agent `conformite` · 26 octobre 2026 · avis préparatoire, à valider par le p
 | R19 | Reporté à la PR des clients du royaume : #53 reste ouverte. |
 | Épinglage | Fait depuis `c25a7d8` : toutes les images tierces et les images de base sont désignées par empreinte (B13 levé). |
 
-## Constats
+### Constats
 
-### Bloquants relevés en cours de revue, levés au commit `23e99b3`
+#### Bloquants relevés en cours de revue, levés au commit `23e99b3`
 
 | # | Emplacement | Constat, correction et vérification | Règle |
 | --- | --- | --- | --- |
 | B12 | `compose.yaml` (`KC_HOSTNAME`, `KC_HOSTNAME_ADMIN`), `Caddyfile` (`/auth/realms/master` fermé), fiche étape 7 ; fil Codex P1 4375552742 | **Remplacement du compte d'amorçage impossible au commit `98b03a0`.** La console servie par le tunnel s'authentifiait auprès de l'adresse publique du royaume `master`, que le frontal ferme. L'étape 7 de la fiche ne pouvait donc pas se faire (compte nominatif avec double facteur, suppression d'`amorce`), et le seul administrateur restait le compte d'amorçage. **Levé dans `23e99b3`** : `demarrer.sh` règle l'adresse frontale du seul royaume `master` sur `http://localhost:8180/auth`, au premier démarrage. Le mot de passe passe par `KC_CLI_PASSWORD`, jamais sur la ligne de commande ; le fichier de configuration de `kcadm` est temporaire et supprimé ; aucune sortie n'est journalisée. Le royaume `fidju` garde l'adresse publique, et `master` reste à 404 en public (`verifier.sh` inchangé). En CI, `verifier-admin.sh` rejoue la connexion complète par le tunnel : flux PKCE, jeton, lecture par l'API d'administration. Le mot de passe y passe par l'entrée standard, et ni code ni jeton n'est affiché. `deployer.sh` contrôle l'émetteur de `master` à chaque mise en ligne et, en cas d'échec, n'affiche que les lignes `[fidju-keycloak]`. **Reste** : répondre dans le fil Codex et obtenir une nouvelle revue sur `23e99b3`. | ADR 0020 (double facteur, esprit) ; revue PR #48, tableau de reprise (« compte d'amorçage supprimé, comptes nominatifs avec double facteur, console non exposée ») ; OWASP A07 |
 | B13 | `compose.yaml` (Keycloak, TimescaleDB, curl, OSRM) | **Images tierces sans empreinte, CI rouge au commit `98b03a0`.** Le fournisseur d'identité était désigné par une étiquette modifiable. **Levé dans `c25a7d8`** : les cinq références portent l'empreinte donnée par la CI, et « Pile de recette » est verte. | Issue #53 ; définition de « terminé » (CI verte) ; OWASP A08 |
 
-### Réserves à lever dans cette PR
+#### Réserves à lever dans cette PR
 
 | # | Emplacement | Constat et impact | Règle |
 | --- | --- | --- | --- |
 | C33 | Fiche, encadré « Décision à prendre avant l'étape 4 : offre GitHub » et étape 4 « Avec l'offre gratuite » | **Le chemin « offre gratuite » n'est pas conforme.** Il range la clé de déploiement dans les secrets du dépôt, lisibles par tout workflow d'une branche du dépôt. Or cette clé vaut un accès root au serveur (C34). La fiche dit aussi que `main` n'est pas protégée, ce qui n'est plus exact. À corriger : retirer ce chemin, ou l'écrire « refusé par la conformité » ; ne garder que l'environnement `recette` avec la règle de branche `main`. Ajouter à l'étape 4 deux contrôles : aucun secret `RECETTE_*` dans les secrets du dépôt ; une capture de la page de l'environnement (règle de branche et noms des secrets, sans valeur) jointe à l'issue #74. Ce sont les seules preuves possibles d'ici. | Règles communes, « Points de contrôle humains » (secrets) ; OWASP A01 |
 | C38 | Fiche, étape 7 ; royaume `master` (réglages par défaut) | **Double facteur de l'administration Keycloak réglé compte par compte, et blocage après échecs absent.** L'action requise « Configure OTP » enrôle le compte, mais un administrateur peut ensuite retirer son OTP. Le royaume `master` n'a pas de blocage après échecs par défaut. C'est le compte le plus puissant de la pile : il crée les comptes, les rôles et les secrets des clients. Le tunnel réduit l'exposition sans la supprimer : tout porteur d'un accès SSH au serveur, ou d'un processus local, atteint `127.0.0.1:8180`. Ajouter à l'étape 7 : OTP **exigé par le flux** de connexion du royaume `master` (étape requise, comme l'ADR 0020 le prévoit pour le back-office) ; blocage temporaire après échecs activé sur `master`. | ADR 0020, par analogie ; revue PR #48, B10 ; OWASP A07 |
 
-### Réserves à lever avant le premier déploiement
+#### Réserves à lever avant le premier déploiement
 
 | # | Emplacement | Constat et impact | Règle |
 | --- | --- | --- | --- |
-| C34 | `preparer-deploiement.sh` (compte `deploy`, `restrict ssh-ed25519 …`), `recette.yml` | **Compte `deploy` : membre du groupe docker, donc équivalent root, avec une clé qui exécute n'importe quelle commande.** Le script et le README le disent. **Mesures déjà en place** : clé ed25519 dédiée, seule clé du compte ; option `restrict`, qui coupe les redirections de ports (pas de tunnel vers la console Keycloak), le transfert d'agent et le terminal ; aucun mot de passe ; aucun sudo ; groupe docker seul, contrôlé par `--verifier` ; clé seulement dans les secrets GitHub, effacée du Mac ; clé d'hôte épinglée (`StrictHostKeyChecking yes`) ; déclenchement manuel sur `main` ; rotation et coupure (`usermod --expiredate 1 deploy`) documentées. **Ce qui manque** : `restrict` n'empêche pas l'exécution de commandes. La clé, si elle fuit, permet en une ligne de lire `/opt/fidju/secrets` ou de lancer `docker run -v /:/hote`. **Correction demandée** : commande imposée sur la clé (`command="/usr/local/sbin/fidju-deploiement",restrict ssh-ed25519 …`). Ce script, propriété de root, n'accepte que deux opérations, d'après `SSH_ORIGINAL_COMMAND` : recevoir l'archive dans `/opt/fidju/infra.nouveau` (taille bornée) et lancer `deployer.sh <compte>`. Il inscrit chaque appel au journal système. L'essai de l'étape 3.3 de la fiche est à adapter. **Limite** : une archive forgée (un `compose.yaml` qui monte `/`) donne toujours root. La commande imposée ferme l'usage direct d'une clé volée, pas un déploiement malveillant. Ce dernier ne passe que par une fusion dans `main` (R40). `from=` n'est pas utilisable avec les exécuteurs hébergés par GitHub, dont les adresses varient. **Production** : ce modèle ne se reprend pas sans revue. Pistes : Docker sans root, ou déploiement par une unité systemd de root qui n'accepte qu'une version identifiée de `main`. **Si le product owner préfère reporter la commande imposée, il accepte le risque par écrit pour la recette.** | Règles communes (secrets) ; registre §7 ; OWASP A01, A05 |
+| C34 | `preparer-deploiement.sh` (compte `deploy`, `restrict ssh-ed25519 …`), `recette.yml` | **Compte `deploy` : membre du groupe docker, donc équivalent root, avec une clé qui exécute n'importe quelle commande.** Le script et le README le disent. **Mesures déjà en place** : clé ed25519 dédiée, seule clé du compte ; option `restrict`, qui coupe les redirections de ports (pas de tunnel vers la console Keycloak), le transfert d'agent et le terminal ; aucun mot de passe ; aucun sudo ; groupe docker seul, contrôlé par `--verifier` ; clé seulement dans les secrets GitHub, effacée du Mac ; clé d'hôte épinglée (`StrictHostKeyChecking yes`) ; déclenchement manuel sur `main` ; rotation et coupure (`usermod --expiredate 1 deploy`) documentées. **Ce qui manque** : `restrict` n'empêche pas l'exécution de commandes. La clé, si elle fuit, permet en une ligne de lire `/opt/fidju/secrets` ou de lancer `docker run -v /:/hote`. **Correction demandée** : commande imposée sur la clé (`command="/usr/local/sbin/fidju-deploiement",restrict ssh-ed25519 …`). Ce script, propriété de root, n'accepte que deux opérations, d'après `SSH_ORIGINAL_COMMAND` : recevoir l'archive dans `/opt/fidju/infra.nouveau` (taille bornée) et lancer `deployer.sh <compte>`. Il inscrit chaque appel au journal système. L'essai de l'étape 3.3 de la fiche est à adapter. **Limite** : une archive forgée (un `compose.yaml` qui monte `/`) donne toujours root. La commande imposée ferme l'usage direct d'une clé volée, pas un déploiement malveillant. Ce dernier ne passe que par une fusion dans `main` (R40). `from=` n'est pas utilisable avec les exécuteurs hébergés par GitHub, dont les adresses varient. **Production** : ce modèle ne se reprend pas sans revue. Pistes : Docker sans root, ou déploiement par une unité systemd de root qui n'accepte qu'une version identifiée de `main`. **Si le product owner préfère reporter la commande imposée, il accepte le risque par écrit pour la recette.** *Second passage : la « Limite » écrite ici est inexacte. Le `deployer.sh` lancé vient de l'archive reçue avec la même clé : une clé volée suffit à forger cette archive. Voir C34 et C39 au second passage.* | Règles communes (secrets) ; registre §7 ; OWASP A01, A05 |
 | — | Revue PR #73, C29 | Compte `ubuntu` fermé avant le premier déploiement (accès non nominatif, même clé que le compte d'administration). | Revue PR #73 |
 
-### À lever avant la PR des clients du royaume (premières connexions)
+#### À lever avant la PR des clients du royaume (premières connexions)
 
 | # | Emplacement | Constat et impact | Règle |
 | --- | --- | --- | --- |
@@ -54,7 +103,7 @@ Agent `conformite` · 26 octobre 2026 · avis préparatoire, à valider par le p
 | C36 | `Caddyfile`, bloc `log` | **Journal d'accès du frontal : adresse complète avec ses paramètres.** Le journal JSON garde l'adresse IP, l'agent utilisateur et l'URI avec ses paramètres. Caddy masque bien les en-têtes `Authorization` et `Cookie`, mais pas les paramètres d'URL. Dès que les clients existeront, ces paramètres porteront le code d'autorisation OIDC au retour vers le back-office, `session_code` et `tab_id` de Keycloak, et tout jeton passé par erreur dans l'URL (connexion WebSocket notamment). Le code d'autorisation est bref, à usage unique et lié à PKCE : risque faible, mais contraire à la règle « pas de jeton dans les journaux ». À faire : filtre `query` du format de journal `filter` de Caddy, qui supprime au moins `code`, `state`, `session_state`, `session_code`, `access_token`, `token` et `id_token_hint` ; rappel aux agents `backend` et `mobile` que le jeton STOMP passe dans la trame `CONNECT`, jamais dans l'URL ni dans `Sec-WebSocket-Protocol`. En production, envisager la troncature des adresses IP (filtre `ip_mask`). Durée bornée en taille seulement, comme C31 de la revue de la PR #73. | Règles communes (journaux) ; contrat d'API, C8 ; OWASP A09 |
 | C37 | `compose.yaml`, service `coeur` (`FIDJU_SMS_PROVIDER: fake`, `FIDJU_PAYMENT_PROVIDER: fake`) | **Les faux fournisseurs ne sont encore lus par personne.** Les fixer dans `compose.yaml` plutôt que dans `.env` est un bon choix. Mais la garantie qu'aucun vrai SMS ni paiement ne part de la recette tiendra au code du cœur, pas encore écrit. Exigence à reporter dans L1-NOT-01 et L1-PAY-04 (agent `backend`) : avec le profil `recette`, le cœur refuse de démarrer si un fournisseur autre que `fake` est configuré, ou si une clé de fournisseur réel est présente, et un test automatique le prouve. | Règles communes (« Points de contrôle humains » : SMS, clés de paiement) ; R17 |
 
-### Remarques
+#### Remarques
 
 | # | Emplacement | Constat |
 | --- | --- | --- |
@@ -67,7 +116,7 @@ Agent `conformite` · 26 octobre 2026 · avis préparatoire, à valider par le p
 | R41 | `Caddyfile` (`/actuator/health`, `liveness`, `readiness` publics) | Conforme si le cœur ne publie ni détail ni composant : `management.endpoint.health.show-details=never` à garder dans les profils `recette` et de production (agent `backend`). Aucun autre point `actuator` n'est routé. |
 | R42 | Ensemble de la PR | Points vérifiés conformes. **Réseau** : seuls 80 et 443 en TCP publiés sur `0.0.0.0`, contrôlé en CI ; HTTP/3 coupé ; API d'administration de Caddy coupée ; pas de socket Docker exposé (Caddy plutôt que Traefik) ; console, API d'administration, royaume `master` et console de compte en 404 publics, contrôlés en CI ; PostgreSQL sur un réseau sans Internet ; `osrm-download` sans aucune variable sensible. **Keycloak** : mode `start` ; royaume distinct ; `sslRequired: all` ; inscription, réinitialisation par courriel, « se souvenir de moi » et connexion par courriel fermées ; blocage progressif ; jetons d'accès de 5 minutes ; rotation des jetons de renouvellement ; aucun client ni compte ; `controler-royaume-recette.sh` en CI. **Secrets** : générés sur le serveur (`openssl rand`, 256 bits), jamais affichés, dossier `0700`, jamais remplacés ; passés à `psql` en variables, jamais dans le texte SQL. **Workflow** : `permissions: {}` puis droits minimaux par job ; actions épinglées par empreinte ; `persist-credentials: false` ; aucun `pull_request_target` ; valeurs d'expression passées par `env`, jamais insérées dans les scripts ; `GITHUB_ACTOR` contrôlé avant usage ; jeton GHCR éphémère, passé par l'entrée standard dans un dossier Docker temporaire ; clé SSH écrite en `umask 077` et effacée en fin de job ; images du cœur et du back-office construites depuis `main` seulement et désignées par empreinte, contrôlée par `deployer.sh`. **Conteneurs** : utilisateurs non root dans les deux images, `read_only`, `no-new-privileges` et limites de mémoire. **Fiche** : aucune adresse, aucun secret ; « règle d'or » (ni issue, ni PR, ni conversation avec un assistant) ; empreinte de la clé d'hôte comparée à celle affichée par le serveur ; aucun journal recopié dans l'issue en cas d'échec. |
 
-## Points à reporter au registre et au dossier CDP
+### Points à reporter au registre et au dossier CDP
 
 | Document | Rubrique | Contenu à porter |
 | --- | --- | --- |
@@ -77,7 +126,7 @@ Agent `conformite` · 26 octobre 2026 · avis préparatoire, à valider par le p
 | Registre §7 et §8 | Données de la recette | Nuancer « données fictives seulement en recette » : la recette ne contient aucune donnée de passager ni de chauffeur, mais elle contient des données réelles de l'équipe (comptes d'administration, adresses IP dans les journaux). Les tests terrain avec une vraie tablette et un vrai chauffeur (dossier de conception §10) restent soumis à la note d'information préalable (dossier CDP, « Tests sur le terrain »). |
 | Dossier CDP §4 | Mesures de sécurité | Après la production seulement : administration de l'identité par tunnel, double facteur exigé par le flux, journaux de connexion et d'administration conservés 90 jours. |
 
-## Questions à arbitrer par le product owner
+### Questions à arbitrer par le product owner
 
 1. **Durée des journaux Keycloak** : 90 jours, pour la recette comme pour la production. Recommandation : oui.
 2. **Commande imposée sur la clé `deploy` (C34)** : avant le premier déploiement (recommandé), ou risque accepté par écrit pour la recette.
@@ -88,19 +137,33 @@ Agent `conformite` · 26 octobre 2026 · avis préparatoire, à valider par le p
 
 La pile est construite avec soin, et elle applique presque tout ce que la revue de la PR #48 demandait pour la recette. Il n'y a aucun secret dans le dépôt ni dans les journaux de CI. Les mots de passe sont générés sur le serveur, et la clé de déploiement n'est rangée que dans GitHub. Le workflow se limite à des droits minimaux. Seuls 80 et 443 sont exposés. L'administration de Keycloak est fermée au public et le royaume de recette est contrôlé en CI.
 
-Les deux défauts qui bloquaient au début de la revue sont corrigés et prouvés en CI au commit `23e99b3` : la console se connecte par le tunnel, ce qui permet de remplacer le compte d'amorçage (B12), et toutes les images sont épinglées (B13). Le compte `deploy` vaut root, comme la PR le dit franchement. Ses mesures compensatoires sont réelles, mais une commande imposée sur la clé fermerait l'usage direct d'une clé volée, pour un coût faible (C34). Le chemin « offre gratuite » de la fiche est à retirer (C33). Le double facteur de l'administration Keycloak est à imposer par le flux (C38). Les autres points concernent les premières connexions (journaux, paramètres d'URL, faux fournisseurs) et se règlent avec la PR des clients du royaume.
+Les deux défauts qui bloquaient au début de la revue sont corrigés et prouvés en CI au commit `23e99b3` : la console se connecte par le tunnel, ce qui permet de remplacer le compte d'amorçage (B12), et toutes les images sont épinglées (B13).
+
+Au commit `e3bf9cc`, le chemin « offre gratuite » est retiré de la fiche (C33). Le double facteur de l'administration Keycloak est imposé par le flux, connexion directe comprise, avec un blocage après échecs, et la CI le prouve (C38). La commande imposée sur la clé `deploy` est en place et bien écrite (C34), mais elle ne tient pas sa promesse : elle exécute le `deployer.sh` de l'archive reçue avec la même clé. Le porteur de la clé garde donc la main sur le serveur. La première version de cette revue avait fait la même erreur dans sa demande. Il faut corriger les phrases qui disent le contraire (C39), puis choisir entre une origine vérifiée sur le serveur (option A) et un risque accepté par écrit pour la recette (option B). Les autres points concernent les premières connexions (journaux, paramètres d'URL, faux fournisseurs) et se règlent avec la PR des clients du royaume.
 
 ## Avis sur la fusion de la PR #75
 
-**`conforme avec réserves`** (avis favorable avec réserves), au commit `23e99b3`, pour une recette sans donnée de passager ni de chauffeur. Au commit `98b03a0`, l'avis était `bloquant` (B12, B13).
+**`conforme avec réserves`** (avis favorable avec réserves), au commit `e3bf9cc`, pour une recette sans donnée de passager ni de chauffeur. Historique : `bloquant` au commit `98b03a0` (B12, B13), `conforme avec réserves` au commit `23e99b3`.
 
 **Conditions à remplir avant la fusion :**
 
-1. **C33 et C38**, dans la fiche : chemin « offre gratuite » retiré, contrôles ajoutés à l'étape 4, double facteur exigé par le flux et blocage après échecs sur `master` à l'étape 7.
+1. **C39** : phrases corrigées dans `fidju-deploiement.sh`, le README de la recette et la fiche (étapes 2, 3.3 et 7).
 2. Réponse dans le fil Codex 4375552742 (correction `23e99b3`), puis nouvelle revue Codex sur le commit de tête : aucune remarque P0 ou P1 ouverte, chaque fil avec une réponse.
 3. Grille de la PR cochée, avec cet avis joint ; CI verte sur le commit de tête final.
 4. Accord écrit du product owner titulaire (ADR 0008).
 
-**Avant le premier déploiement** : C34 (commande imposée, ou risque accepté par écrit) ; compte `ubuntu` fermé (revue PR #73, C29) ; capture de l'environnement `recette` jointe à #74 (C33).
+**Avant le premier déploiement :**
 
-**Avant la PR des clients du royaume** : C35, C36, R35, R37 ; C37 à reporter dans L1-NOT-01 et L1-PAY-04. Recommandations : R36, R38 à R41. Issue #53 à garder ouverte (R16, R19).
+- C34 : option A, ou option B (risque accepté par écrit par le product owner titulaire, avec la formulation du second passage) ;
+- compte `ubuntu` fermé (revue PR #73, C29) ;
+- capture de l'environnement `recette` jointe à #74 et aucun secret `RECETTE_*` au niveau du dépôt (C33).
+
+**Au premier déploiement, étape 7** : capture des réglages du royaume `master` jointe à #74 (R44).
+
+**À reporter :**
+
+- avant la PR des clients du royaume : C35, C36, R35 et R37 ;
+- C37, à reporter dans L1-NOT-01 et L1-PAY-04 ;
+- avant la production, ou avant des données réelles en recette : option A de C34, avec R43 ;
+- recommandations : R36, R38 à R41, R45 et R46 ;
+- issue #53 à garder ouverte (R16, R19).
