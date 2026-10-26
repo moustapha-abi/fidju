@@ -47,7 +47,8 @@ L'URL frontale est posée en dernier : un royaume `master` qui annonce l'adresse
 Contrôles :
 
 - `deployer.sh` vérifie à chaque mise en ligne que la découverte OIDC du royaume `master`, lue sur `127.0.0.1:8180`, annonce l'adresse du tunnel ;
-- en CI, `verifier-admin.sh` rejoue la connexion complète de la console par cette adresse, avec le compte d'amorçage. Il vérifie que le mot de passe seul ne suffit pas, enrôle un OTP (calcul TOTP), échange le code (flux PKCE du client `security-admin-console`) et obtient un jeton. Il contrôle ensuite par l'API d'administration les deux flux (OTP requis sans condition) et le blocage après échecs, puis vérifie qu'une connexion directe par mot de passe sans code est refusée. Enfin, il lit le royaume `fidju` par l'API d'administration.
+- en CI, `verifier-admin.sh` rejoue la connexion complète de la console par cette adresse, avec le compte d'amorçage. Il vérifie que le mot de passe seul ne suffit pas, enrôle un OTP (calcul TOTP), échange le code (flux PKCE du client `security-admin-console`) et obtient un jeton. Il contrôle ensuite par l'API d'administration les deux flux (OTP requis sans condition) et le blocage après échecs, puis vérifie qu'une connexion directe par mot de passe sans code est refusée. Enfin, il lit le royaume `fidju` par l'API d'administration ;
+- sur le serveur, ces réglages sont posés une fois, au premier démarrage, puis constatés par une capture faite avec le compte nominatif et jointe à l'issue #74 (fiche de déploiement, étape 7 ; revue PR #75, R44).
 
 Tunnel :
 
@@ -55,6 +56,57 @@ Tunnel :
 ssh -L 8180:127.0.0.1:8180 prenom@<adresse>
 # puis, sur le poste : http://localhost:8180/auth/admin/
 ```
+
+**Reprise si le réglage du royaume `master` s'arrête à mi-chemin (revue PR #75, R45).**
+
+Symptôme : le déploiement échoue avec « le royaume master n'annonce pas l'adresse du tunnel », précédé de la ligne `[fidju-keycloak] ATTENTION : réglage du royaume master incomplet`. L'échec est sûr : la console reste inaccessible, rien n'est ouvert.
+
+Le réglage se fait dans cet ordre : copie des deux flux, liaison des flux et blocage après échecs (une seule mise à jour du royaume), URL frontale.
+
+- **Arrêt avant la liaison des flux** : la connexion par mot de passe marche encore, et les copies de flux sont idempotentes. Relancer une fois le workflow « Recette » : le démarrage suivant finit le réglage.
+- **Arrêt après la liaison, avant l'URL frontale** (ou compte `amorce` supprimé trop tôt) : `kcadm` exige désormais l'OTP pour se connecter par mot de passe, et la console partirait vers l'adresse publique, fermée. Les démarrages suivants échouent de la même façon. La reprise est manuelle, avec un **compte de service d'amorçage temporaire** : il s'authentifie par le secret de son client (`client_credentials`), sans passer par le flux direct qui exige l'OTP.
+
+Ce que propose Keycloak 26.7.5, vérifié dans ses sources à l'étiquette `26.7.5` (commande `BootstrapAdminService`, guide « Bootstrapping and recovering an admin account ») : `kc.sh bootstrap-admin service --client-id <id> --client-secret:env <VARIABLE> --no-prompt` crée dans le royaume `master` un client de service administrateur, marqué temporaire. Tous les nœuds Keycloak doivent être arrêtés, et la commande doit recevoir les mêmes options que le serveur (base de données). `kcadm.sh config credentials --client <id>` lit le secret dans `KC_CLI_CLIENT_SECRET`. `docker compose run` et `docker compose exec` reprennent la valeur d'une option `-e NOM` dans l'environnement du shell (sources de Docker Compose 5.6.0). **Procédure non rejouée sur une pile** : aucun Docker n'était disponible pour l'essayer à sa rédaction. Sa première utilisation se fait avec l'agent `devops`.
+
+Depuis une session d'administration sur le serveur. Le secret temporaire est généré dans le shell et n'est jamais affiché ni écrit sur le disque :
+
+```sh
+sudo -u deploy bash
+cd /opt/fidju/infra/recette
+KC_REPRISE_SECRET="$(openssl rand -hex 32)"; export KC_REPRISE_SECRET
+
+# 1. Arrêter Keycloak (exigé par bootstrap-admin), puis créer le compte de service temporaire
+#    avec la configuration du service (variables, secrets Docker, réseaux), sans port publié.
+docker compose stop keycloak
+docker compose run --rm --no-deps -e KC_REPRISE_SECRET --entrypoint /bin/bash keycloak -c \
+  'KC_DB_PASSWORD="$(</run/secrets/keycloak_db_password)" exec /opt/keycloak/bin/kc.sh bootstrap-admin service --client-id fidju-reprise --client-secret:env KC_REPRISE_SECRET --no-prompt'
+
+# 2. Redémarrer Keycloak et attendre qu'il soit prêt. La ligne ATTENTION revient : c'est attendu.
+docker compose up -d keycloak
+until [ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q keycloak)")" = healthy ]; do sleep 5; done
+
+# 3. Se connecter avec le compte de service et lire l'état du royaume master.
+KC_CLI_CLIENT_SECRET="$KC_REPRISE_SECRET" docker compose exec -T -e KC_CLI_CLIENT_SECRET keycloak \
+  /opt/keycloak/bin/kcadm.sh config credentials --config /tmp/fidju-reprise.cfg \
+  --server http://localhost:8080/auth --realm master --client fidju-reprise
+docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh get realms/master \
+  --config /tmp/fidju-reprise.cfg --fields browserFlow,directGrantFlow,bruteForceProtected,failureFactor
+```
+
+Attendu : `"browserFlow" : "fidju-navigateur-otp"`, `"directGrantFlow" : "fidju-direct-otp"`, `"bruteForceProtected" : true`, `"failureFactor" : 5`. **Si une valeur diffère, ne pas aller plus loin** : passer au point 5 et prévenir l'agent `devops`. Sinon :
+
+```sh
+# 4. Poser l'URL frontale, dernier réglage.
+docker compose exec -T keycloak /opt/keycloak/bin/kcadm.sh update realms/master \
+  --config /tmp/fidju-reprise.cfg -s attributes.frontendUrl=http://localhost:8180/auth
+
+# 5. Effacer la configuration de kcadm (jeton) et le secret du shell.
+docker compose exec -T keycloak rm -f /tmp/fidju-reprise.cfg
+unset KC_REPRISE_SECRET
+exit
+```
+
+Ensuite : relancer le workflow « Recette », qui doit passer le contrôle de l'adresse du tunnel ; faire l'étape 7 de la fiche de déploiement, capture des réglages comprise (R44) ; puis, connecté avec le compte nominatif, supprimer le client temporaire : royaume **master**, **Clients**, `fidju-reprise`, menu **Action**, **Delete**. Tant qu'il existe, la console affiche un bandeau de compte temporaire.
 
 **Images.** Les images tierces et les images de base des deux images construites sont épinglées par empreinte (`@sha256:`). `infra/scripts/epingler-images.sh` contrôle l'épinglage (CI) et écrit les empreintes manquantes (`--ecrire`) ; une empreinte déjà écrite n'est jamais remplacée sans relecture. Les images du cœur et du back-office sont construites par le workflow « Recette » (`infra/recette/images/`), publiées sur GHCR avec l'étiquette `sha-<commit>`, et le déploiement les désigne par leur empreinte. Les Dockerfiles sont ici, et non dans `backend/` et `backoffice/`, parce qu'ils décrivent l'empaquetage de la recette et non le code des applications.
 
