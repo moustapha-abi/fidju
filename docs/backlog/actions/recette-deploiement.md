@@ -225,10 +225,32 @@ Une fois le premier déploiement réussi, la clé privée n'a plus besoin d'êtr
 rm ~/.ssh/fidju_deploiement_recette ~/.ssh/fidju_deploiement_recette.pub
 ```
 
+## Déploiements suivants : automatiques après chaque fusion sur `main`
+
+Décision du product owner titulaire, 26 octobre 2026 (issue #74) : depuis la fusion de la pull request qui l'introduit, la recette se met à jour **seule après chaque fusion sur `main`**. Aucun geste n'est demandé.
+
+- **Ce qui déclenche un déploiement** : une fusion qui change le code du cœur (`backend/src/`, `backend/pom.xml`, `backend/mvnw`, `backend/.mvn/`), le back-office (`backoffice/`), la pile de recette (`infra/recette/`), les scripts OSRM (`infra/osrm/`) ou le workflow lui-même (`.github/workflows/recette.yml`). Une fusion de documentation seule (`docs/`, fichiers `README.md`), des apps mobiles ou des autres workflows ne redéploie pas. La liste exacte, et pourquoi, est en tête de `.github/workflows/recette.yml`.
+- **Un déploiement à la fois.** Une fusion arrivée pendant un déploiement attend la fin de celui-ci : un déploiement en cours n'est jamais interrompu. Si plusieurs fusions arrivent pendant ce temps, seule la plus récente est déployée ensuite, car elle contient les précédentes ; les autres exécutions apparaissent comme annulées (**Cancelled**) dans l'onglet **Actions**. C'est normal.
+- **Coupure de service** : la recette est indisponible une à deux minutes à chaque déploiement, le temps du démarrage de Keycloak. Prévenir les testeurs si une fusion tombe pendant une séance de recette.
+- **Suivi** : onglet **Actions**, workflow **Recette**. En cas d'échec, GitHub envoie par défaut un courriel à la personne dont la fusion a lancé l'exécution. Comme pour le premier déploiement : ne rien relancer dans l'immédiat, indiquer dans l'issue #74 (ou l'issue de la pull request fusionnée) le nom de l'étape en rouge, sans copier les journaux. Si l'échec survient après la bascule (étape « Mettre en ligne », santé d'un service), l'agent `devops` peut demander le retour à la version précédente (`infra/recette/README.md`, « Revenir à la version précédente »).
+
+**Lancement manuel, toujours possible** : comme à l'étape 5 (onglet **Actions**, **Recette**, **Run workflow**, branche `main`). Il sert à redéployer sans fusion : après une suspension, après une réinstallation de la commande imposée (ci-dessous), ou pour reprendre l'état de `main` après un retour à la version précédente fait à la main. Un lancement depuis une autre branche que `main` ne fait rien.
+
+**Changement de la commande imposée** (`infra/scripts/fidju-deploiement.sh`) : elle est installée sur le serveur par l'étape 2, jamais par le workflow. Une pull request qui la change ne redéploie donc rien seule. Après sa fusion, la réinstaller comme à l'étape 2, sans la clé publique (la clé en place est gardée) : mettre à jour le dépôt sur le Mac (2.1), `scp infra/scripts/preparer-deploiement.sh infra/scripts/fidju-deploiement.sh prenom@<ADRESSE>:`, puis sur le serveur `sudo bash preparer-deploiement.sh`, contrôler les lignes `[ok]` et effacer les deux fichiers copiés. Lancer ensuite le workflow à la main. Si la même pull request change aussi `.github/workflows/recette.yml`, suspendre le workflow avant la fusion (ci-dessous) : sinon le déploiement automatique part avec l'ancienne commande imposée et s'arrête sur un refus (`fidju-deploiement : … Opérations acceptées : …`), sans rien changer sur le serveur. Le réactiver après la réinstallation.
+
+### Suspendre ou couper les déploiements
+
+| Besoin | Geste | Effet | Pour reprendre |
+| --- | --- | --- | --- |
+| Suspendre les déploiements, par exemple pendant une séance de recette ou une série de fusions | onglet **Actions**, workflow **Recette**, menu **…** en haut à droite, **Disable workflow** | plus aucune exécution, ni automatique ni manuelle ; les fusions faites pendant la suspension ne sont pas rattrapées seules | même menu, **Enable workflow**, puis **Run workflow** sur `main` pour déployer l'état actuel |
+| Couper tout déploiement immédiatement, depuis le serveur (soupçon sur la clé, incident) | session d'administration sur le serveur : `sudo usermod --expiredate 1 deploy` | la clé est refusée : chaque exécution échoue à l'étape « Préparer la nouvelle version », sans rien changer sur le serveur. Les images continuent d'être construites et publiées sur GHCR | `sudo usermod --expiredate '' deploy`, puis **Run workflow** sur `main` |
+
+En cas de soupçon de fuite de la clé, faire les deux : couper le compte `deploy`, désactiver le workflow, puis changer de clé (ci-dessous).
+
 ## Changer ou retirer la clé de déploiement
 
 - **Changer de clé** (perte, départ d'une personne, soupçon de fuite) : refaire les étapes 1 et 2 avec une nouvelle clé. Le script remplace l'ancienne sur le serveur. Puis remplacer le secret `RECETTE_SSH_KEY` dans GitHub (étape 4, bouton du secret, **Update**).
-- **Couper tout déploiement** immédiatement, depuis une session d'administration sur le serveur : `sudo usermod --expiredate 1 deploy`. Pour rouvrir : `sudo usermod --expiredate '' deploy`.
+- **Couper tout déploiement** immédiatement : voir « Suspendre ou couper les déploiements » ci-dessus.
 
 ## En cas de problème
 
