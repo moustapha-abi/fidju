@@ -16,9 +16,13 @@
 # Tout le reste (shell, autre commande, arguments en trop) est refusé avec le code 1. Chaque
 # appel est inscrit au journal système (journalctl -t fidju-deploiement), sans le jeton.
 #
-# Limite : une archive forgée, par exemple un compose.yaml qui monte /, donne toujours la main
-# sur le serveur. La commande imposée ferme l'usage direct d'une clé volée (lire les secrets,
-# lancer un conteneur), pas un déploiement malveillant, qui ne passe que par une fusion dans main.
+# Limite : la commande imposée limite le protocole et journalise chaque appel, mais le porteur de
+# la clé choisit ce qui est déployé, donc il a la main sur le serveur. L'opération deployer lance
+# le deployer.sh de l'archive reçue juste avant avec la même clé ; compose.yaml et .env en
+# viennent aussi. Rien ne prouve ici que cette archive vient de main : une archive forgée (un
+# deployer.sh qui lit /opt/fidju/secrets, un compose.yaml qui monte /) donne les droits root.
+# Risque accepté pour la recette seulement (revue PR #75, C34, option B) ; une origine vérifiée
+# sur le serveur (option A) est obligatoire avant la production ou des données réelles en recette.
 #
 # FIDJU_RACINE (défaut /opt/fidju) ne sert qu'aux essais : sshd ne transmet pas l'environnement
 # du client (PermitUserEnvironment désactivé par défaut).

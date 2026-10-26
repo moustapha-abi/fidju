@@ -52,7 +52,7 @@ Une clé SSH dédiée au déploiement, utilisée par GitHub seul. Elle n'a **pas
 Le script `infra/scripts/preparer-deploiement.sh` fait tout, en une fois :
 
 - il crée le compte `deploy`, sans mot de passe et sans sudo, membre du seul groupe `docker` ;
-- il y installe la clé publique avec une **commande imposée** : quoi qu'on demande avec cette clé, le serveur ne fait que deux choses, recevoir la nouvelle version de la pile et la mettre en ligne. Tout le reste est refusé, et chaque appel est inscrit au journal du serveur. S'y ajoute l'option `restrict` : ni terminal, ni redirection de ports ;
+- il y installe la clé publique avec une **commande imposée** : le serveur n'accepte de cette clé que deux opérations, recevoir une version de la pile et la mettre en ligne. Tout autre usage direct est refusé (terminal, transfert de fichiers, commande libre), et chaque appel est inscrit au journal du serveur. S'y ajoute l'option `restrict` : ni terminal, ni redirection de ports. **Limite** : la commande imposée limite le protocole et journalise chaque appel, mais le porteur de la clé choisit ce qui est déployé, donc il a la main sur le serveur, avec les droits root ;
 - il crée le dossier de la pile `/opt/fidju` ;
 - il génère sur le serveur les mots de passe de la base et de Keycloak, dans `/opt/fidju/secrets`. Ils ne sont jamais affichés et ne passent ni par le dépôt, ni par GitHub, ni par une conversation.
 
@@ -114,7 +114,7 @@ GitHub doit reconnaître le serveur : sans cette empreinte, le workflow refuse d
    ssh -i ~/.ssh/fidju_deploiement_recette -o IdentitiesOnly=yes deploy@<ADRESSE> essai
    ```
 
-   Réponse attendue : `fidju-deploiement : opération inconnue ou arguments en trop : essai. Opérations acceptées : recevoir, deployer <compte>.` Ce refus prouve deux choses : la clé est acceptée par le serveur, et elle ne peut rien faire d'autre que déployer. `Permission denied (publickey)` signifie au contraire que la clé n'est pas installée (refaire l'étape 2).
+   Réponse attendue : `fidju-deploiement : opération inconnue ou arguments en trop : essai. Opérations acceptées : recevoir, deployer <compte>.` Ce refus prouve deux choses : la clé est acceptée par le serveur, et la commande imposée est en place (toute demande hors des deux opérations est refusée). Il ne prouve pas que la clé est inoffensive : elle déploie ce que son porteur lui envoie, donc elle donne la main sur le serveur. `Permission denied (publickey)` signifie au contraire que la clé n'est pas installée (refaire l'étape 2).
 
 ## 4. Saisir les secrets dans l'environnement GitHub `recette`
 
@@ -177,7 +177,7 @@ La console n'est joignable que par le tunnel, à l'adresse http://localhost:8180
 - **blocage temporaire après 5 échecs** de connexion, de plus en plus long ;
 - **adresse du tunnel** pour la connexion et le retour à la console.
 
-Ces réglages sont enregistrés dans la base. Ils restent valables après la suppression du compte `amorce` (point 8). La CI les vérifie à chaque pull request qui touche `infra/`, et le déploiement contrôle l'adresse du tunnel.
+Ces réglages sont enregistrés dans la base. Ils restent valables après la suppression du compte `amorce` (point 8). La CI vérifie, à chaque pull request qui touche `infra/`, que le script produit ces réglages sur une pile neuve ; le déploiement contrôle l'adresse du tunnel.
 
 Il faut une application d'authentification sur le téléphone (par exemple FreeOTP, Google Authenticator ou Microsoft Authenticator).
 

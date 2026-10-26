@@ -47,7 +47,7 @@ L'URL frontale est posée en dernier : un royaume `master` qui annonce l'adresse
 Contrôles :
 
 - `deployer.sh` vérifie à chaque mise en ligne que la découverte OIDC du royaume `master`, lue sur `127.0.0.1:8180`, annonce l'adresse du tunnel ;
-- en CI, `verifier-admin.sh` rejoue la connexion complète de la console par cette adresse, avec le compte d'amorçage. Il vérifie que le mot de passe seul ne suffit pas, enrôle un OTP (calcul TOTP), échange le code (flux PKCE du client `security-admin-console`) et obtient un jeton. Il contrôle ensuite par l'API d'administration les deux flux (OTP requis sans condition) et le blocage après échecs, puis vérifie qu'une connexion directe par mot de passe sans code est refusée. Enfin, il lecture du royaume `fidju` par l'API d'administration.
+- en CI, `verifier-admin.sh` rejoue la connexion complète de la console par cette adresse, avec le compte d'amorçage. Il vérifie que le mot de passe seul ne suffit pas, enrôle un OTP (calcul TOTP), échange le code (flux PKCE du client `security-admin-console`) et obtient un jeton. Il contrôle ensuite par l'API d'administration les deux flux (OTP requis sans condition) et le blocage après échecs, puis vérifie qu'une connexion directe par mot de passe sans code est refusée. Enfin, il lit le royaume `fidju` par l'API d'administration.
 
 Tunnel :
 
@@ -113,7 +113,7 @@ sudo -u deploy bash -c 'cd /opt/fidju/infra.precedent/recette && docker compose 
   Toute autre demande est refusée : shell, `cat`, `docker`, enchaînement, arguments en trop. Chaque appel est inscrit au journal système (`journalctl -t fidju-deploiement`). `infra/scripts/tester-fidju-deploiement.sh` essaie les cas acceptés et refusés en CI ;
 - `restrict` : ni redirection de ports (pas de tunnel vers la console Keycloak avec cette clé), ni transfert d'agent, ni terminal.
 
-**Limite.** Une archive forgée, par exemple un `compose.yaml` qui monte `/`, donne toujours la main sur le serveur. La commande imposée ferme l'usage direct d'une clé volée (lire les secrets, lancer un conteneur), pas un déploiement malveillant. Celui-ci ne passe que par une fusion dans `main`. Ce modèle ne se reprend pas tel quel en production (revue PR #75, C34).
+**Limite.** La commande imposée limite le protocole et journalise chaque appel, mais le porteur de la clé choisit ce qui est déployé, donc il a la main sur le serveur. L'opération `deployer` lance le `deployer.sh` de l'archive déposée juste avant par `recevoir`, avec la même clé ; `compose.yaml` et `.env` (dont `FIDJU_SECRETS_DIR`) viennent de la même archive. Rien, côté serveur, ne prouve que cette archive vient de `main`. Une clé volée suffit donc à envoyer un `deployer.sh` forgé, qui lit `/opt/fidju/secrets`, ou un `compose.yaml` qui monte `/`, puis à le lancer : deux commandes SSH, avec les droits root par le groupe `docker`. Ce que la commande imposée apporte réellement : ni terminal, ni transfert de fichiers, ni commande libre, un protocole étroit, et un journal de chaque appel sur le serveur, qui permet de repérer un usage anormal. Ce modèle ne se reprend pas tel quel en production (revue PR #75, C34 et C39).
 
 ## Vérifier
 
