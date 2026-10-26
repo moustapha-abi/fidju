@@ -115,6 +115,21 @@ sudo -u deploy bash -c 'cd /opt/fidju/infra.precedent/recette && docker compose 
 
 **Limite.** La commande imposée limite le protocole et journalise chaque appel, mais le porteur de la clé choisit ce qui est déployé, donc il a la main sur le serveur. L'opération `deployer` lance le `deployer.sh` de l'archive déposée juste avant par `recevoir`, avec la même clé ; `compose.yaml` et `.env` (dont `FIDJU_SECRETS_DIR`) viennent de la même archive. Rien, côté serveur, ne prouve que cette archive vient de `main`. Une clé volée suffit donc à envoyer un `deployer.sh` forgé, qui lit `/opt/fidju/secrets`, ou un `compose.yaml` qui monte `/`, puis à le lancer : deux commandes SSH, avec les droits root par le groupe `docker`. Ce que la commande imposée apporte réellement : ni terminal, ni transfert de fichiers, ni commande libre, un protocole étroit, et un journal de chaque appel sur le serveur, qui permet de repérer un usage anormal. Ce modèle ne se reprend pas tel quel en production (revue PR #75, C34 et C39).
 
+**Risque accepté pour la recette (décision du product owner titulaire, 26 octobre 2026, option B de C34).** Formulation retenue, telle que la revue de conformité la propose :
+
+> « Une clé de déploiement volée donne la main, avec les droits root, sur le serveur de recette, y compris sur la base Keycloak et les secrets de /opt/fidju/secrets. »
+
+Le répartiteur est gardé pour son journal et son protocole étroit. Ce risque n'est accepté que pour la recette actuelle, qui ne contient ni passager ni chauffeur. Il cesse d'être accepté, et l'option A (ou une solution équivalente) devient obligatoire :
+
+1. avant la production ;
+2. avant que la recette reçoive des données réelles : essais sur le terrain avec la tablette et les positions d'un vrai chauffeur, ou comptes de testeurs extérieurs.
+
+Référence : `docs/conformite/revue-pr-75-deploiement-recette.md`, section « Second passage » (C34, C39).
+
+**Option A, à faire avant l'une ou l'autre de ces deux étapes** (revue PR #75, C34) : le workflow n'envoie plus d'archive, il transmet le commit et les empreintes des images ; le répartiteur, propriété de root, récupère `main` depuis GitHub avec un accès en lecture seule propre au serveur, vérifie que le commit appartient à `main`, extrait `infra/recette` et `infra/osrm` de ce commit et lance le `deployer.sh` de cet arbre ; le `.env` est réduit à des valeurs contrôlées (images `ghcr.io/moustapha-abi/…@sha256:…`, dossier des secrets fixé sur le serveur). Elle s'accompagnera de :
+
+- **R43** : borner la taille de l'archive après décompression, et non plus seulement avant (somme des tailles lue dans la liste de l'archive avant l'extraction, ou extraction sous `ulimit -f`). Aujourd'hui, 5 Mo compressés peuvent donner quelques gigaoctets sur le disque de PostgreSQL ; c'est sans objet tant que le porteur de la clé a la main sur le serveur.
+
 ## Vérifier
 
 ```sh
@@ -132,3 +147,4 @@ En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pul
 - Limite de débit par adresse IP au frontal (C12, #28) : elle demande le module `caddy-ratelimit`, donc une image Caddy construite par la CI. À faire avec les clients du royaume, quand une page de connexion sera ouverte.
 - Sauvegardes pgBackRest et supervision (Prometheus, Grafana, Loki) : stories à venir. Les journaux des conteneurs sont bornés en taille (10 Mo, 5 fichiers par conteneur, `preparer-serveur.sh`), pas encore en durée.
 - Déploiement après chaque fusion sur `main` : sur validation du product owner.
+- Option A de C34, avec R43 (voir « Risque accepté pour la recette ») : avant la production, ou avant des données réelles en recette.

@@ -52,7 +52,7 @@ Une clé SSH dédiée au déploiement, utilisée par GitHub seul. Elle n'a **pas
 Le script `infra/scripts/preparer-deploiement.sh` fait tout, en une fois :
 
 - il crée le compte `deploy`, sans mot de passe et sans sudo, membre du seul groupe `docker` ;
-- il y installe la clé publique avec une **commande imposée** : le serveur n'accepte de cette clé que deux opérations, recevoir une version de la pile et la mettre en ligne. Tout autre usage direct est refusé (terminal, transfert de fichiers, commande libre), et chaque appel est inscrit au journal du serveur. S'y ajoute l'option `restrict` : ni terminal, ni redirection de ports. **Limite** : la commande imposée limite le protocole et journalise chaque appel, mais le porteur de la clé choisit ce qui est déployé, donc il a la main sur le serveur, avec les droits root ;
+- il y installe la clé publique avec une **commande imposée** : le serveur n'accepte de cette clé que deux opérations, recevoir une version de la pile et la mettre en ligne. Tout autre usage direct est refusé (terminal, transfert de fichiers, commande libre), et chaque appel est inscrit au journal du serveur. S'y ajoute l'option `restrict` : ni terminal, ni redirection de ports. **Limite** : la commande imposée limite le protocole et journalise chaque appel, mais le porteur de la clé choisit ce qui est déployé, donc il a la main sur le serveur, avec les droits root (voir « Risque accepté » ci-dessous) ;
 - il crée le dossier de la pile `/opt/fidju` ;
 - il génère sur le serveur les mots de passe de la base et de Keycloak, dans `/opt/fidju/secrets`. Ils ne sont jamais affichés et ne passent ni par le dépôt, ni par GitHub, ni par une conversation.
 
@@ -90,6 +90,12 @@ Le script `infra/scripts/preparer-deploiement.sh` fait tout, en une fois :
 
 Le script peut être relancé sans risque : il ne change que ce qui manque, et ne remplace jamais un mot de passe existant. Contrôle seul : `sudo bash preparer-deploiement.sh --verifier`.
 
+**Risque accepté.** Décision du product owner titulaire, 26 octobre 2026 (option B de la réserve C34) : le risque suivant est accepté pour la recette seulement.
+
+> « Une clé de déploiement volée donne la main, avec les droits root, sur le serveur de recette, y compris sur la base Keycloak et les secrets de /opt/fidju/secrets. »
+
+La commande imposée est gardée pour son journal et son protocole étroit. Une origine vérifiée sur le serveur (option A), ou une solution équivalente, devient obligatoire **avant la production**, et **avant que la recette reçoive des données réelles** : essais sur le terrain avec la tablette et les positions d'un vrai chauffeur, ou comptes de testeurs extérieurs. Détail : `docs/conformite/revue-pr-75-deploiement-recette.md`, section « Second passage » ; `infra/recette/README.md`, « Risque accepté pour la recette ».
+
 ## 3. Relever l'empreinte du serveur, essayer la clé (Mac)
 
 GitHub doit reconnaître le serveur : sans cette empreinte, le workflow refuse de s'y connecter. Il ne peut donc pas être détourné vers une autre machine.
@@ -114,7 +120,7 @@ GitHub doit reconnaître le serveur : sans cette empreinte, le workflow refuse d
    ssh -i ~/.ssh/fidju_deploiement_recette -o IdentitiesOnly=yes deploy@<ADRESSE> essai
    ```
 
-   Réponse attendue : `fidju-deploiement : opération inconnue ou arguments en trop : essai. Opérations acceptées : recevoir, deployer <compte>.` Ce refus prouve deux choses : la clé est acceptée par le serveur, et la commande imposée est en place (toute demande hors des deux opérations est refusée). Il ne prouve pas que la clé est inoffensive : elle déploie ce que son porteur lui envoie, donc elle donne la main sur le serveur. `Permission denied (publickey)` signifie au contraire que la clé n'est pas installée (refaire l'étape 2).
+   Réponse attendue : `fidju-deploiement : opération inconnue ou arguments en trop : essai. Opérations acceptées : recevoir, deployer <compte>.` Ce refus prouve deux choses : la clé est acceptée par le serveur, et la commande imposée est en place (toute demande hors des deux opérations est refusée). Il ne prouve pas que la clé est inoffensive : elle déploie ce que son porteur lui envoie, donc elle donne la main sur le serveur (voir « Risque accepté » à l'étape 2). `Permission denied (publickey)` signifie au contraire que la clé n'est pas installée (refaire l'étape 2).
 
 ## 4. Saisir les secrets dans l'environnement GitHub `recette`
 
