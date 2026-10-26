@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Mise en ligne de la pile de recette, sur le serveur, par le compte `deploy`.
 #
-# Lancé par le workflow « Recette » (.github/workflows/recette.yml) après la copie de la nouvelle
-# version dans /opt/fidju/infra.nouveau :
-#   printf '%s' "$JETON_GHCR" | bash /opt/fidju/infra.nouveau/recette/deployer.sh <compte-ghcr>
+# Lancé par le workflow « Recette » (.github/workflows/recette.yml), par l'opération
+# « deployer <compte-ghcr> » de la commande imposée de la clé (infra/scripts/fidju-deploiement.sh),
+# après l'opération « recevoir » qui a placé la nouvelle version dans /opt/fidju/infra.nouveau :
+#   printf '%s' "$JETON_GHCR" | ssh recette "deployer <compte-ghcr>"
 #
 # Étapes :
 #   1. contrôles : secrets présents, .env écrit par le workflow, images du cœur et du back-office

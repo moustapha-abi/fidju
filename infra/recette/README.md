@@ -37,10 +37,17 @@ Gestes humains (clé de déploiement, secrets GitHub, premier déploiement) : `d
 
 Le royaume `master` n'est servi qu'à l'adresse du tunnel : ses jetons ont pour émetteur `http://localhost:8180/auth/realms/master`, et le frontal ne le sert pas.
 
+**Administration Keycloak : double facteur imposé et blocage après échecs (revue PR #75, C38).** Le tunnel réduit l'exposition sans la supprimer : tout accès SSH au serveur atteint `127.0.0.1:8180`. Au même premier démarrage, `keycloak/demarrer.sh` règle donc aussi le royaume `master` :
+
+- flux `fidju-navigateur-otp` (copie de « browser ») et `fidju-direct-otp` (copie de « direct grant ») : le sous-flux du second facteur passe de « CONDITIONAL » à « REQUIRED », ses conditions sont désactivées, et l'OTP y est requis. Tout compte doit donner son code, et un compte sans OTP doit l'enrôler à sa connexion à la console. Retirer son OTP ne dispense de rien. La connexion directe par mot de passe (`admin-cli`, `kcadm`) exige elle aussi le code. Les priorités des étapes sont conservées : l'OTP reste après le mot de passe ;
+- blocage temporaire et progressif après 5 échecs (`bruteForceProtected`, `failureFactor: 5`, pas de blocage définitif).
+
+L'URL frontale est posée en dernier : un royaume `master` qui annonce l'adresse du tunnel a reçu tous ces réglages.
+
 Contrôles :
 
 - `deployer.sh` vérifie à chaque mise en ligne que la découverte OIDC du royaume `master`, lue sur `127.0.0.1:8180`, annonce l'adresse du tunnel ;
-- en CI, `verifier-admin.sh` rejoue la connexion complète de la console par cette adresse, avec le compte d'amorçage : page de connexion, flux PKCE du client `security-admin-console`, jeton, puis lecture du royaume `fidju` par l'API d'administration.
+- en CI, `verifier-admin.sh` rejoue la connexion complète de la console par cette adresse, avec le compte d'amorçage. Il vérifie que le mot de passe seul ne suffit pas, enrôle un OTP (calcul TOTP), échange le code (flux PKCE du client `security-admin-console`) et obtient un jeton. Il contrôle ensuite par l'API d'administration les deux flux (OTP requis sans condition) et le blocage après échecs, puis vérifie qu'une connexion directe par mot de passe sans code est refusée. Enfin, il lecture du royaume `fidju` par l'API d'administration.
 
 Tunnel :
 
@@ -84,8 +91,8 @@ Workflow `.github/workflows/recette.yml`, lancé à la main sur `main` (onglet A
 1. **Images** (permissions `contents: read`, `packages: write`) : construction et publication sur GHCR, empreintes transmises au job suivant.
 2. **Déploiement** (environnement GitHub `recette`, permissions `contents: read`, `packages: read`) :
    - connexion SSH par la clé de déploiement, contrôle strict de la clé du serveur ;
-   - copie de `infra/recette` et `infra/osrm` dans `/opt/fidju/infra.nouveau`, avec un `.env` sans secret ;
-   - `deployer.sh` sur le serveur : contrôles, `docker compose pull`, bascule (`infra` devient `infra.precedent`), `docker compose up -d --force-recreate`, attente de la santé de chaque service, nettoyage des images inutilisées depuis plus de 14 jours ;
+   - opération `recevoir` de la commande imposée : archive de `infra/recette` et `infra/osrm`, avec un `.env` sans secret, contrôlée puis extraite dans `/opt/fidju/infra.nouveau` ;
+   - opération `deployer <compte>`, qui lance `deployer.sh` sur le serveur : contrôles, `docker compose pull`, bascule (`infra` devient `infra.precedent`), `docker compose up -d --force-recreate`, attente de la santé de chaque service, nettoyage des images inutilisées depuis plus de 14 jours ;
    - contrôle du site public par `verifier.sh`.
 
 `--force-recreate` : les fichiers de configuration (Caddyfile, scripts) sont montés depuis le dossier de la version. Recréer chaque conteneur garantit qu'il lit ceux de la version déployée. La recette est indisponible une à deux minutes par déploiement, le temps du démarrage de Keycloak.
@@ -96,7 +103,17 @@ Workflow `.github/workflows/recette.yml`, lancé à la main sur `main` (onglet A
 sudo -u deploy bash -c 'cd /opt/fidju/infra.precedent/recette && docker compose up -d --force-recreate'
 ```
 
-**Compte `deploy`** (créé par `infra/scripts/preparer-deploiement.sh`) : sans mot de passe, sans sudo, membre du seul groupe `docker`, une seule clé avec l'option `restrict`. Le groupe `docker` équivaut à un accès root au serveur. La clé est donc dédiée, rangée seulement dans les secrets GitHub, et révocable à tout moment (fiche de déploiement, « Changer ou retirer la clé »).
+**Compte `deploy`** (créé par `infra/scripts/preparer-deploiement.sh`) : sans mot de passe, sans sudo, membre du seul groupe `docker`. Le groupe `docker` équivaut à un accès root au serveur. Mesures :
+
+- clé dédiée, seule clé du compte, rangée seulement dans l'environnement GitHub `recette` (branches protégées seulement), révocable à tout moment (fiche de déploiement, « Changer ou retirer la clé ») ;
+- **commande imposée** (revue PR #75, C34) : `command="/usr/local/sbin/fidju-deploiement",restrict ssh-ed25519 …`. Le répartiteur `infra/scripts/fidju-deploiement.sh` (root, `0755`) lit `SSH_ORIGINAL_COMMAND` et n'accepte que deux opérations :
+  - `recevoir` : archive de 5 Mo au plus, fichiers et dossiers ordinaires sous `recette/` et `osrm/` seulement, sans lien, chemin absolu ni `..` ;
+  - `deployer <compte>` : lance `deployer.sh`, avec un compte GitHub valide.
+
+  Toute autre demande est refusée : shell, `cat`, `docker`, enchaînement, arguments en trop. Chaque appel est inscrit au journal système (`journalctl -t fidju-deploiement`). `infra/scripts/tester-fidju-deploiement.sh` essaie les cas acceptés et refusés en CI ;
+- `restrict` : ni redirection de ports (pas de tunnel vers la console Keycloak avec cette clé), ni transfert d'agent, ni terminal.
+
+**Limite.** Une archive forgée, par exemple un `compose.yaml` qui monte `/`, donne toujours la main sur le serveur. La commande imposée ferme l'usage direct d'une clé volée (lire les secrets, lancer un conteneur), pas un déploiement malveillant. Celui-ci ne passe que par une fusion dans `main`. Ce modèle ne se reprend pas tel quel en production (revue PR #75, C34).
 
 ## Vérifier
 
@@ -106,7 +123,7 @@ infra/recette/verifier.sh https://recette.fidju.sn
 
 Le script contrôle le back-office, la santé du cœur, l'émetteur Keycloak, la redirection HTTP vers HTTPS et HSTS. Il vérifie aussi que la console d'administration, le royaume `master` et la console de compte répondent 404.
 
-En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, contrôle du royaume, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis `verifier.sh` et `verifier-admin.sh` (connexion complète à la console d'administration par `http://localhost:8180/auth`).
+En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, contrôle du royaume, essais de la commande imposée de la clé de déploiement, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis `verifier.sh` et `verifier-admin.sh` : connexion complète à la console d'administration par `http://localhost:8180/auth`, avec OTP exigé, et réglages du royaume `master` (C38).
 
 ## Reste à faire
 

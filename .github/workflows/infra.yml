@@ -113,6 +113,8 @@ jobs:
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/initdb/*.sh
           infra/scripts/controler-royaume-recette.sh
+          # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
+          infra/scripts/tester-fidju-deploiement.sh
 
       # Une image tierce sans empreinte fait échouer le job (dernière étape), après les autres
       # contrôles : l'empreinte à reporter est dans le résumé du job et en annotation.
@@ -179,7 +181,9 @@ jobs:
         run: |
           infra/recette/verifier.sh https://localhost --insecure
           # Console d'administration Keycloak par 127.0.0.1:8180 (adresse du tunnel SSH) : connexion
-          # de bout en bout avec le compte d'amorçage (flux PKCE de la console, jeton, API).
+          # de bout en bout avec le compte d'amorçage (flux PKCE de la console, OTP exigé et enrôlé,
+          # jeton, API), puis réglages du royaume master : OTP requis dans les flux, blocage après
+          # échecs, connexion directe sans OTP refusée (C38).
           infra/recette/verifier-admin.sh http://localhost:8180/auth amorce < "$FIDJU_SECRETS_DIR/keycloak_admin_password"
 
       - name: Journaux des services

@@ -5,8 +5,11 @@ name: Recette
 # 1. Construit les images du cœur et du back-office (infra/recette/images/) et les publie sur le
 #    registre GitHub (GHCR), désignées ensuite par leur empreinte.
 # 2. Déploie par SSH sur le serveur de recette, compte `deploy` (sans sudo, membre du groupe
-#    docker) : copie infra/recette et infra/osrm, écrit infra/recette/.env (aucun secret), lance
-#    infra/recette/deployer.sh (docker compose pull puis up -d), puis contrôle le site public.
+#    docker). La clé n'ouvre que la commande imposée /usr/local/sbin/fidju-deploiement
+#    (infra/scripts/fidju-deploiement.sh), qui accepte deux opérations : « recevoir » (archive
+#    de infra/recette et infra/osrm, avec infra/recette/.env, aucun secret) et
+#    « deployer <compte> » (infra/recette/deployer.sh : docker compose pull puis up -d).
+#    Puis contrôle du site public.
 #
 # Lancement manuel seulement (onglet Actions, « Recette », « Run workflow », branche main).
 # Le déploiement après chaque fusion sur main viendra si le product owner le valide.
@@ -117,7 +120,6 @@ jobs:
             echo "  ConnectTimeout 20"
             echo "  ServerAliveInterval 30"
           } > ~/.ssh/config
-          ssh recette true
 
       - name: Préparer la nouvelle version
         env:
@@ -138,8 +140,9 @@ jobs:
             echo "FIDJU_OSRM_EXTRACT_URL=${FIDJU_OSRM_EXTRACT_URL}"
           } > "$paquet/recette/.env"
           cat "$paquet/recette/.env"
-          tar -C "$paquet" -czf - recette osrm |
-            ssh recette 'rm -rf /opt/fidju/infra.nouveau && mkdir /opt/fidju/infra.nouveau && tar -C /opt/fidju/infra.nouveau -xzf -'
+          # Opération « recevoir » de la commande imposée : archive contrôlée (taille, chemins sous
+          # recette/ et osrm/, aucun lien) puis extraite dans /opt/fidju/infra.nouveau.
+          tar -C "$paquet" -czf - recette osrm | ssh recette recevoir
 
       - name: Mettre en ligne
         timeout-minutes: 40
@@ -148,10 +151,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_ACTOR" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]]
-          # Le compte (contrôlé ci-dessus) est inséré ici, côté poste d'exécution ; le jeton passe
+          # Opération « deployer <compte> » de la commande imposée. Le compte (contrôlé ci-dessus,
+          # puis à nouveau sur le serveur) est inséré ici, côté poste d'exécution ; le jeton passe
           # par l'entrée standard, jamais par la ligne de commande.
           # shellcheck disable=SC2029
-          printf '%s' "$GHCR_TOKEN" | ssh recette "bash /opt/fidju/infra.nouveau/recette/deployer.sh '${GITHUB_ACTOR}'"
+          printf '%s' "$GHCR_TOKEN" | ssh recette "deployer ${GITHUB_ACTOR}"
 
       - name: Contrôler le site public
         env:

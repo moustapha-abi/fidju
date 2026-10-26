@@ -2,15 +2,19 @@
 # Préparation du serveur de recette FIDJU au déploiement automatique (workflow « Recette »).
 #
 # À lancer par un administrateur, sur un serveur déjà préparé par preparer-serveur.sh (Docker
-# installé), depuis son compte nominatif :
+# installé), depuis son compte nominatif, avec fidju-deploiement.sh dans le même dossier :
 #   sudo env FIDJU_DEPLOY_PUBKEY_FILE=fidju_deploiement_recette.pub bash preparer-deploiement.sh
 #   sudo bash preparer-deploiement.sh --verifier     # contrôle seul, ne change rien
 #
 # Ce que fait le script (chaque étape vérifie l'état avant d'agir : le relancer ne change rien) :
 #   1. compte `deploy` : sans mot de passe, sans sudo, membre du seul groupe docker ;
-#   2. clé publique de déploiement dans ~deploy/.ssh/authorized_keys, avec l'option `restrict`
-#      (ni redirection de ports, ni transfert d'agent, ni terminal). Le fichier ne contient que
-#      cette clé : relancer le script avec une nouvelle clé remplace l'ancienne (rotation) ;
+#   2. commande imposée de la clé : fidju-deploiement.sh copié dans
+#      /usr/local/sbin/fidju-deploiement (root, 0755). Il n'accepte que « recevoir » (archive de
+#      la pile) et « deployer <compte> » (revue PR #75, C34) ;
+#      clé publique de déploiement dans ~deploy/.ssh/authorized_keys, avec cette commande imposée
+#      et l'option `restrict` (ni redirection de ports, ni transfert d'agent, ni terminal). Le
+#      fichier ne contient que cette clé : relancer le script avec une nouvelle clé remplace
+#      l'ancienne (rotation) ;
 #   3. dossier de la pile /opt/fidju et dossier des secrets /opt/fidju/secrets (0700), propriété
 #      de deploy ;
 #   4. secrets applicatifs absents générés sur place (openssl rand, 256 bits), jamais affichés ;
@@ -32,6 +36,10 @@ readonly deploy_user=deploy
 readonly stack_dir=/opt/fidju
 readonly secrets_dir=/opt/fidju/secrets
 readonly secrets=(postgres_password keycloak_db_password keycloak_admin_password)
+readonly dispatcher=/usr/local/sbin/fidju-deploiement
+readonly key_options="command=\"$dispatcher\",restrict"
+dispatcher_source="$(dirname "${BASH_SOURCE[0]}")/fidju-deploiement.sh"
+readonly dispatcher_source
 
 log() { printf '[preparer-deploiement] %s\n' "$*"; }
 die() {
@@ -85,6 +93,9 @@ install_file() {
 
 check_prerequisites() {
   [ "$(id -u)" -eq 0 ] || die "à lancer en root : sudo env FIDJU_DEPLOY_PUBKEY_FILE=… bash $0"
+  [ -r "$dispatcher_source" ] ||
+    die "fidju-deploiement.sh introuvable à côté de ce script ($dispatcher_source) : le copier aussi."
+  bash -n "$dispatcher_source" || die "fidju-deploiement.sh illisible par bash."
   getent group docker >/dev/null || die "groupe docker absent : lancer d'abord preparer-serveur.sh."
   command -v docker >/dev/null || die "Docker absent : lancer d'abord preparer-serveur.sh."
   command -v openssl >/dev/null || die "openssl absent (sudo apt-get install openssl)."
@@ -109,8 +120,11 @@ step_user() {
 }
 
 step_key() {
-  log "2. Clé de déploiement"
+  log "2. Commande imposée et clé de déploiement"
   local key="$1" home ssh_dir auth_keys
+  if install_file "$dispatcher" root 0755 <"$dispatcher_source"; then
+    log "   commande imposée installée : $dispatcher"
+  fi
   home="$(deploy_home)"
   ssh_dir="$home/.ssh"
   auth_keys="$ssh_dir/authorized_keys"
@@ -118,10 +132,12 @@ step_key() {
   if [ -z "$key" ]; then
     [ -s "$auth_keys" ] ||
       die "aucune clé de déploiement en place : fournir FIDJU_DEPLOY_PUBKEY_FILE (fichier .pub)."
+    # Clé en place gardée, réécrite avec les options attendues (mise à niveau d'un ancien fichier).
+    key="$(grep -o 'ssh-ed25519 .*' "$auth_keys" | head -n 1)"
+    [ -n "$key" ] || die "clé en place illisible : fournir FIDJU_DEPLOY_PUBKEY_FILE (fichier .pub)."
     log "   aucune clé fournie : clé en place gardée"
-    return 0
   fi
-  if printf '%s\n%s\n' "$marker" "restrict $key" | install_file "$auth_keys" "$deploy_user" 0600; then
+  if printf '%s\n%s\n' "$marker" "$key_options $key" | install_file "$auth_keys" "$deploy_user" 0600; then
     log "   clé installée (toute clé précédente est retirée)"
   else
     log "   clé déjà en place"
@@ -173,7 +189,8 @@ verify() {
   check "$deploy_user : groupes secondaires = docker seulement" '[ "$(id -nG "$deploy_user" | tr " " "\n" | grep -vx "$deploy_user" | sort | tr "\n" " ")" = "docker " ]'
   check "$deploy_user : pas de sudo" '! sudo -l -U "$deploy_user" | grep -q "may run"'
   check "$deploy_user : aucun mot de passe" '[ "$(getent shadow "$deploy_user" | cut -d: -f2)" = "*" ]'
-  check "$deploy_user : une seule clé, option restrict" '[ "$(grep -c "^restrict ssh-ed25519 " "$home/.ssh/authorized_keys")" -eq 1 ] && [ "$(grep -vc -e "^#" -e "^restrict ssh-ed25519 " "$home/.ssh/authorized_keys")" -eq 0 ]'
+  check "$deploy_user : une seule clé, commande imposée et option restrict" '[ "$(grep -cF "$key_options ssh-ed25519 " "$home/.ssh/authorized_keys")" -eq 1 ] && [ "$(grep -v "^#" "$home/.ssh/authorized_keys" | grep -vcF "$key_options ssh-ed25519 ")" -eq 0 ]'
+  check "commande imposée $dispatcher : root, 0755" '[ "$(stat -c "%U %G %a" "$dispatcher")" = "root root 755" ] && bash -n "$dispatcher"'
   check "$deploy_user : droits de ~/.ssh (0700) et authorized_keys (0600)" '[ "$(stat -c %a "$home/.ssh")" = 700 ] && [ "$(stat -c %a "$home/.ssh/authorized_keys")" = 600 ]'
   check "$stack_dir : propriété de $deploy_user, 0750" '[ "$(stat -c "%U %a" "$stack_dir")" = "$deploy_user 750" ]'
   check "$secrets_dir : propriété de $deploy_user, 0700" '[ "$(stat -c "%U %a" "$secrets_dir")" = "$deploy_user 700" ]'
@@ -185,7 +202,7 @@ verify() {
 
   if [ -s "$home/.ssh/authorized_keys" ]; then
     log "Empreinte de la clé de déploiement installée (à comparer avec ssh-keygen -lf sur le Mac) :"
-    grep '^restrict ' "$home/.ssh/authorized_keys" | sed 's/^restrict //' | ssh-keygen -l -f - | sed 's/^/  /'
+    grep -o 'ssh-ed25519 .*' "$home/.ssh/authorized_keys" | ssh-keygen -l -f - | sed 's/^/  /'
   fi
   if [ -r /etc/ssh/ssh_host_ed25519_key.pub ]; then
     log "Empreinte de la clé d'hôte du serveur (à comparer avec ssh-keyscan, fiche de déploiement) :"
