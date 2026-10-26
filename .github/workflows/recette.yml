@@ -46,6 +46,16 @@ on:
       # Documentation seule : sans effet sur les images ni sur la pile.
       - '!backoffice/README.md'
       - '!infra/recette/README.md'
+      # Tests seuls : sans effet sur les images. L'image du cœur ne garde que le jar, qui ne
+      # contient que src/main (les tests sont compilés, pas lancés, et restent hors du jar).
+      # Le back-office se construit avec tsconfig.app.json, qui exclut src/**/*.spec.ts ;
+      # tsconfig.spec.json ne sert qu'à `ng test`. Les workflows « Back-end » et « Back-office »
+      # rejouent ces tests sur main.
+      - '!backend/src/test/**'
+      - '!backoffice/**/*.spec.ts'
+      - '!backoffice/tsconfig.spec.json'
+    # Limite de GitHub : le filtre ne lit que les 300 premiers fichiers modifiés d'une poussée. Une
+    # très grosse fusion peut donc ne pas redéployer : lancer alors le workflow à la main sur main.
     # Pas infra/scripts/ : aucun de ces scripts n'est lancé par ce workflow ni envoyé au serveur.
     # La commande imposée (fidju-deploiement.sh) et preparer-deploiement.sh sont installés sur le
     # serveur par un humain ; un redéploiement ne les met pas à jour.
