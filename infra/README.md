@@ -8,6 +8,21 @@ Ce dossier contient pour l'instant l'environnement de développement (story L0-0
 
 > **Configuration de développement, à ne pas reprendre en recette ni en production.** Le `docker-compose.yml`, le royaume `keycloak/realm-fidju.json` et `.env.example` sont réglés pour un poste de développeur : Keycloak en mode `start-dev` sans TLS, valeurs publiques chargées d'office, comptes et clients de test (dont `fidju-dev-cli`), rôles non restreints par client, double facteur facultatif, journaux Keycloak désactivés. Ce qui doit changer avant la recette est listé dans le tableau « Risque de reprise en recette ou en production » de la revue de conformité, `docs/conformite/revue-pr-48-environnement-dev.md`. La recette aura son propre royaume, dans un fichier distinct.
 
+## Recette
+
+La pile de recette et sa mise en ligne automatique sur https://recette.fidju.sn sont dans `infra/recette/` (issue #74). Documentation : `infra/recette/README.md`. Gestes du product owner : `docs/backlog/actions/recette-deploiement.md`.
+
+| Élément | Fichier |
+| --- | --- |
+| Pile : frontal Caddy (HTTPS automatique), back-office, cœur, Keycloak sous `/auth`, PostgreSQL, OSRM | `infra/recette/compose.yaml`, variables dans `infra/recette/.env.example` (aucune valeur) |
+| Royaume Keycloak de recette, distinct de celui du développement, et son contrôle en CI | `infra/recette/keycloak/realm-fidju-recette.json`, `infra/scripts/controler-royaume-recette.sh` |
+| Images du cœur et du back-office | `infra/recette/images/` |
+| Mise en ligne : construction, publication sur GHCR, déploiement par SSH, contrôle | `.github/workflows/recette.yml`, `infra/recette/deployer.sh`, `infra/recette/verifier.sh` |
+| Compte `deploy`, dossier de la pile, secrets générés sur le serveur | `infra/scripts/preparer-deploiement.sh` |
+| Épinglage des images par empreinte | `infra/scripts/epingler-images.sh` |
+
+Rien de la pile de développement ne s'y reprend tel quel : mode de production de Keycloak, variables obligatoires sans valeur par défaut, mots de passe en secrets Docker, images épinglées par empreinte, seuls les ports 80 et 443 ouverts. La CI (`.github/workflows/infra.yml`, job « Pile de recette ») construit les deux images et démarre la pile, sans OSRM, à chaque pull request qui touche `infra/`.
+
 ## Démarrer l'environnement de développement
 
 Prérequis : Docker Engine 24 ou plus récent, Docker Compose 2.24 ou plus récent (`docker compose version`), environ 4 Go de mémoire libre et 3 Go de disque pour la préparation des données OSRM.

@@ -1,0 +1,244 @@
+# Recette : mise en ligne automatique sur recette.fidju.sn, gestes du product owner
+
+- Issue : #74 (suite de l'action L0-H6, #15)
+- Gestes : Moustapha, product owner titulaire, depuis son Mac
+- Préparation : agent `devops` (pile `infra/recette/`, workflow `.github/workflows/recette.yml`, script `infra/scripts/preparer-deploiement.sh`)
+- Durée : environ 45 minutes la première fois, dont 15 à 25 minutes d'attente du premier déploiement
+
+Cette fiche ne contient ni secret, ni mot de passe, ni adresse IP. Dans les commandes :
+
+- `<ADRESSE>` est l'adresse IPv4 du serveur de recette, reçue hors dépôt ;
+- `prenom` est votre compte d'administration nominatif sur le serveur, créé par `preparer-serveur.sh` (PR #73).
+
+**Règle d'or.** Trois éléments ne doivent jamais être collés ailleurs qu'à l'endroit indiqué : ni dans une issue, ni dans une pull request, ni dans un message, ni dans une conversation avec un assistant. Ce sont la clé privée de déploiement, l'adresse du serveur et les mots de passe générés sur le serveur.
+
+## Avancement
+
+- [ ] 1. Clé de déploiement créée sur le Mac
+- [ ] 2. Compte `deploy`, commande imposée, dossier de la pile et secrets applicatifs installés sur le serveur
+- [ ] 3. Empreinte de la clé du serveur relevée et vérifiée ; clé de déploiement essayée
+- [ ] 4. Trois secrets saisis dans l'environnement `recette`, aucun secret `RECETTE_*` au niveau du dépôt, capture jointe à l'issue #74
+- [ ] 5. Premier déploiement lancé et réussi
+- [ ] 6. https://recette.fidju.sn vérifié
+- [ ] 7. Administration Keycloak : compte nominatif avec double facteur, compte d'amorçage supprimé, capture des réglages du royaume `master` jointe à l'issue #74
+- [ ] 8. Clé privée de déploiement effacée du Mac
+
+Les trois secrets de déploiement vivent **uniquement dans l'environnement GitHub `recette`**. Il est déjà créé : le compte est en GitHub Pro, et l'environnement n'accepte que les branches protégées (règle « Protected branches only » ; `main` est protégée sans contournement). La clé de déploiement donne la main sur le serveur de recette : elle ne va jamais dans les secrets du dépôt, que tout workflow d'une branche pourrait lire (revue de conformité de la PR #75, C33).
+
+## 1. Créer la clé de déploiement (Mac)
+
+Une clé SSH dédiée au déploiement, utilisée par GitHub seul. Elle n'a **pas de phrase de passe**, car le workflow s'en sert sans personne devant l'écran. Elle ne sert à rien d'autre : ce n'est pas votre clé personnelle.
+
+1. Ouvrir l'application **Terminal** (Finder, Applications, Utilitaires, Terminal).
+2. Coller cette commande, puis Entrée :
+
+   ```sh
+   ssh-keygen -t ed25519 -N "" -C "fidju-deploiement-recette" -f ~/.ssh/fidju_deploiement_recette
+   ```
+
+3. Deux fichiers sont créés dans le dossier caché `~/.ssh` :
+   - `fidju_deploiement_recette` : la **clé privée**. Elle n'ira que dans GitHub, à l'étape 4 ;
+   - `fidju_deploiement_recette.pub` : la **clé publique**. Elle ira sur le serveur, à l'étape 2.
+4. Noter l'empreinte de la clé publique, pour la comparer à l'étape 2 :
+
+   ```sh
+   ssh-keygen -lf ~/.ssh/fidju_deploiement_recette.pub
+   ```
+
+   La ligne affichée commence par `256 SHA256:` et finit par `(ED25519)`.
+
+## 2. Installer la clé et préparer le serveur
+
+Le script `infra/scripts/preparer-deploiement.sh` fait tout, en une fois :
+
+- il crée le compte `deploy`, sans mot de passe et sans sudo, membre du seul groupe `docker` ;
+- il y installe la clé publique avec une **commande imposée** : le serveur n'accepte de cette clé que deux opérations, recevoir une version de la pile et la mettre en ligne. Tout autre usage direct est refusé (terminal, transfert de fichiers, commande libre), et chaque appel est inscrit au journal du serveur. S'y ajoute l'option `restrict` : ni terminal, ni redirection de ports. **Limite** : la commande imposée limite le protocole et journalise chaque appel, mais le porteur de la clé choisit ce qui est déployé, donc il a la main sur le serveur, avec les droits root (voir « Risque accepté » ci-dessous) ;
+- il crée le dossier de la pile `/opt/fidju` ;
+- il génère sur le serveur les mots de passe de la base et de Keycloak, dans `/opt/fidju/secrets`. Ils ne sont jamais affichés et ne passent ni par le dépôt, ni par GitHub, ni par une conversation.
+
+1. Dans le Terminal, aller dans le dossier du dépôt FIDJU cloné sur le Mac et le mettre à jour (adapter le chemin) :
+
+   ```sh
+   cd ~/Documents/fidju
+   git switch main
+   git pull
+   ```
+
+2. Envoyer les deux scripts et la clé **publique** sur le serveur :
+
+   ```sh
+   scp infra/scripts/preparer-deploiement.sh infra/scripts/fidju-deploiement.sh ~/.ssh/fidju_deploiement_recette.pub prenom@<ADRESSE>:
+   ```
+
+3. Se connecter au serveur, puis lancer le script :
+
+   ```sh
+   ssh prenom@<ADRESSE>
+   sudo env FIDJU_DEPLOY_PUBKEY_FILE=fidju_deploiement_recette.pub bash preparer-deploiement.sh
+   ```
+
+4. Lire la fin de l'affichage :
+   - chaque ligne de contrôle doit commencer par `[ok]` ;
+   - l'**empreinte de la clé de déploiement** doit être la même qu'à l'étape 1.4 ;
+   - **l'empreinte de la clé d'hôte du serveur** (ligne `256 SHA256:… (ED25519)`) est à garder sous les yeux pour l'étape 3.
+5. Effacer les trois fichiers copiés, puis quitter le serveur :
+
+   ```sh
+   rm preparer-deploiement.sh fidju-deploiement.sh fidju_deploiement_recette.pub
+   exit
+   ```
+
+Le script peut être relancé sans risque : il ne change que ce qui manque, et ne remplace jamais un mot de passe existant. Contrôle seul : `sudo bash preparer-deploiement.sh --verifier`.
+
+**Risque accepté.** Décision du product owner titulaire, 26 octobre 2026 (option B de la réserve C34) : le risque suivant est accepté pour la recette seulement.
+
+> « Une clé de déploiement volée donne la main, avec les droits root, sur le serveur de recette, y compris sur la base Keycloak et les secrets de /opt/fidju/secrets. »
+
+La commande imposée est gardée pour son journal et son protocole étroit. Une origine vérifiée sur le serveur (option A), ou une solution équivalente, devient obligatoire **avant la production**, et **avant que la recette reçoive des données réelles** : essais sur le terrain avec la tablette et les positions d'un vrai chauffeur, ou comptes de testeurs extérieurs. Détail : `docs/conformite/revue-pr-75-deploiement-recette.md`, section « Second passage » ; `infra/recette/README.md`, « Risque accepté pour la recette ».
+
+## 3. Relever l'empreinte du serveur, essayer la clé (Mac)
+
+GitHub doit reconnaître le serveur : sans cette empreinte, le workflow refuse de s'y connecter. Il ne peut donc pas être détourné vers une autre machine.
+
+1. Relever la clé du serveur dans un fichier :
+
+   ```sh
+   ssh-keyscan -t ed25519 <ADRESSE> > ~/fidju_recette_known_hosts
+   ```
+
+2. Afficher son empreinte :
+
+   ```sh
+   ssh-keygen -lf ~/fidju_recette_known_hosts
+   ```
+
+   Elle doit être **identique** à l'empreinte de la clé d'hôte affichée par le script à l'étape 2.4. Si elle diffère : s'arrêter, ne rien saisir dans GitHub, et prévenir l'agent `devops` par l'issue #74, sans y coller d'adresse.
+
+3. Essayer la clé de déploiement en demandant une opération qui n'existe pas :
+
+   ```sh
+   ssh -i ~/.ssh/fidju_deploiement_recette -o IdentitiesOnly=yes deploy@<ADRESSE> essai
+   ```
+
+   Réponse attendue : `fidju-deploiement : opération inconnue ou arguments en trop : essai. Opérations acceptées : recevoir, deployer <compte>.` Ce refus prouve deux choses : la clé est acceptée par le serveur, et la commande imposée est en place (toute demande hors des deux opérations est refusée). Il ne prouve pas que la clé est inoffensive : elle déploie ce que son porteur lui envoie, donc elle donne la main sur le serveur (voir « Risque accepté » à l'étape 2). `Permission denied (publickey)` signifie au contraire que la clé n'est pas installée (refaire l'étape 2).
+
+## 4. Saisir les secrets dans l'environnement GitHub `recette`
+
+Sur https://github.com/moustapha-abi/fidju (les menus de GitHub sont en anglais).
+
+1. Onglet **Settings** du dépôt, puis dans la colonne de gauche **Environments**, puis **recette**.
+2. Vérifier **Deployment branches and tags** : **Protected branches only**. Ne pas changer ce réglage.
+3. **Environment secrets**, **Add environment secret**, une fois par secret ci-dessous : saisir **Name** et **Value**, puis **Add secret**.
+
+| Name | Value | Comment la copier sans l'afficher |
+| --- | --- | --- |
+| `RECETTE_HOST` | l'adresse IPv4 du serveur, la même qu'aux étapes 2 et 3 | la taper |
+| `RECETTE_SSH_KEY` | le contenu complet de la clé **privée**, de `-----BEGIN OPENSSH PRIVATE KEY-----` à `-----END OPENSSH PRIVATE KEY-----` inclus | `pbcopy < ~/.ssh/fidju_deploiement_recette`, puis Cmd+V dans le champ |
+| `RECETTE_KNOWN_HOSTS` | la ligne du fichier relevé à l'étape 3 (adresse, `ssh-ed25519`, clé) | `pbcopy < ~/fidju_recette_known_hosts`, puis Cmd+V |
+
+`pbcopy` met le contenu du fichier dans le presse-papiers sans l'afficher à l'écran. Après la saisie, copier n'importe quel autre texte pour vider le presse-papiers.
+
+Une fois enregistré, un secret n'est plus lisible, même par vous : GitHub ne permet que de le remplacer.
+
+Puis effacer le fichier d'empreinte, qui ne sert plus : `rm ~/fidju_recette_known_hosts`.
+
+Deux contrôles, à faire avant le premier déploiement :
+
+1. **Aucun secret `RECETTE_*` au niveau du dépôt.** **Settings**, **Secrets and variables**, **Actions**, onglet **Secrets**, section **Repository secrets** : aucun nom ne commence par `RECETTE_`. S'il y en a un, le supprimer (icône de corbeille). Les trois secrets ne doivent exister que dans **Environment secrets** de `recette`.
+2. **Capture de l'environnement, jointe à l'issue #74.** Sur la page **Environments**, **recette** : une capture d'écran (Cmd+Maj+4 sur Mac) qui montre la règle **Protected branches only** et les noms des trois secrets `RECETTE_HOST`, `RECETTE_SSH_KEY` et `RECETTE_KNOWN_HOSTS`. GitHub n'affiche jamais les valeurs : la capture n'en contient aucune. La glisser dans un commentaire de l'issue #74, avec la phrase « Secrets de la recette saisis dans l'environnement recette ; aucun secret RECETTE_* au niveau du dépôt. »
+
+## 5. Lancer le premier déploiement
+
+Condition : la pull request de l'issue #74 est fusionnée dans `main`.
+
+1. Onglet **Actions** du dépôt, puis dans la colonne de gauche le workflow **Recette**.
+2. Bouton **Run workflow** à droite. Laisser **Use workflow from : Branch: main**, puis le bouton vert **Run workflow**.
+3. Cliquer sur l'exécution qui apparaît. Deux étapes :
+   - **Images du cœur et du back-office** : environ 5 minutes ;
+   - **Déploiement sur le serveur de recette** : 10 à 20 minutes la première fois, le temps de télécharger l'extrait OpenStreetMap et de préparer les itinéraires ; 2 à 4 minutes ensuite.
+4. Réussite : les deux étapes sont cochées en vert, et la dernière section, « Contrôler le site public », se termine par `Tous les contrôles sont passés.`
+
+En cas d'échec, ne rien relancer dans l'immédiat. Indiquer dans l'issue #74 le nom de l'étape en rouge, sans copier les journaux.
+
+## 6. Vérifier https://recette.fidju.sn
+
+Dans le navigateur :
+
+| Adresse | Résultat attendu |
+| --- | --- |
+| https://recette.fidju.sn | Le back-office FIDJU (menu latéral, pages « À venir »), un cadenas dans la barre d'adresse, sans avertissement |
+| https://recette.fidju.sn/actuator/health | `{"status":"UP"}` |
+| https://recette.fidju.sn/auth/realms/fidju/.well-known/openid-configuration | Un texte qui commence par `{"issuer":"https://recette.fidju.sn/auth/realms/fidju"` |
+| https://recette.fidju.sn/auth/admin/ | Page vide, erreur 404. C'est voulu : la console d'administration n'est pas publique |
+
+Le back-office n'a pas encore d'écran de connexion. Les comptes et la connexion arrivent avec les stories du lot 1.
+
+## 7. Administration de Keycloak : compte nominatif et double facteur
+
+À faire après le premier déploiement. Keycloak a été créé avec un compte d'administration d'amorçage, `amorce`, dont le mot de passe a été généré sur le serveur à l'étape 2. Ce compte se remplace par un compte nominatif, protégé par un double facteur.
+
+La console n'est joignable que par le tunnel, à l'adresse http://localhost:8180/auth/admin/. Au premier démarrage, Keycloak a réglé le royaume `master` (revue de conformité de la PR #75, C38) :
+
+- **double facteur exigé par le flux de connexion, pour tout compte**, y compris `amorce`. Un compte sans application d'authentification doit en enrôler une à sa première connexion. Il n'y a rien à cocher compte par compte, et un compte qui retire son code doit en enrôler un nouveau à la connexion suivante. La connexion directe par mot de passe (outil `kcadm`, client `admin-cli`) exige aussi le code ;
+- **blocage temporaire après 5 échecs** de connexion, de plus en plus long ;
+- **adresse du tunnel** pour la connexion et le retour à la console.
+
+Ces réglages sont enregistrés dans la base. Ils restent valables après la suppression du compte `amorce` (point 8). La CI vérifie, à chaque pull request qui touche `infra/`, que le script produit ces réglages sur une pile neuve. Sur le serveur, ils sont posés une fois, au premier démarrage, puis constatés par la capture du point 9 (revue de conformité de la PR #75, R44) ; ensuite, seul le déploiement contrôle encore l'adresse du tunnel.
+
+Il faut une application d'authentification sur le téléphone (par exemple FreeOTP, Google Authenticator ou Microsoft Authenticator).
+
+1. Ouvrir un tunnel SSH vers la console. La commande ne rend pas la main tant que le tunnel est ouvert ; laisser cette fenêtre du Terminal ouverte :
+
+   ```sh
+   ssh -L 8180:127.0.0.1:8180 prenom@<ADRESSE>
+   ```
+
+2. Dans cette même session, afficher le mot de passe d'amorçage. Le garder à l'écran le temps de la connexion, sans le copier ailleurs :
+
+   ```sh
+   sudo cat /opt/fidju/secrets/keycloak_admin_password; echo
+   ```
+
+3. Dans le navigateur du Mac : http://localhost:8180/auth/admin/. Se connecter avec `amorce` et ce mot de passe. Keycloak demande aussitôt d'enrôler une application d'authentification : scanner le code QR avec le téléphone, saisir le code à 6 chiffres affiché, puis **Submit**. Cet enrôlement ne sert que le temps de créer le compte nominatif.
+4. Royaume **master** (menu en haut à gauche), **Users**, **Add user** : nom d'utilisateur nominatif (par exemple `moustapha`), puis **Create**. Aucune action requise à cocher : le double facteur est imposé par le flux.
+5. Onglet **Credentials** du nouveau compte, **Set password** : choisir un mot de passe, **Temporary** sur Off, puis **Save**.
+6. Onglet **Role mapping**, **Assign role** : filtrer sur les rôles de royaume et choisir `admin`, puis **Assign**.
+7. Se déconnecter (menu en haut à droite). Se reconnecter avec le compte nominatif : Keycloak demande d'enrôler l'application d'authentification (code QR, puis code à 6 chiffres). Les connexions suivantes demanderont le mot de passe, puis le code du téléphone.
+8. Connecté avec le compte nominatif : **Users**, compte `amorce`, menu **Action**, **Delete**. Dans l'application du téléphone, supprimer l'entrée de `amorce`.
+9. **Capture des réglages du royaume `master`**, toujours connecté avec le compte nominatif, royaume **master** sélectionné. Ces pages n'affichent aucun secret. Trois captures d'écran (Cmd+Maj+4) :
+   - **Authentication**, onglet **Flows** : la colonne **Used by** montre `fidju-navigateur-otp` lié au flux navigateur (« Browser flow ») et `fidju-direct-otp` lié au flux direct (« Direct grant flow ») ;
+   - **Realm settings**, onglet **Security defenses**, sous-onglet **Brute force detection** : la détection de force brute est active, **Brute Force Mode** sur « Lockout temporarily » (blocage temporaire, et non définitif) ;
+   - **Realm settings**, onglet **Login** : **User registration** et **Forgot password** sont sur Off. Ce sont les réglages par défaut du royaume `master` : aucun contrôle automatique ne les vérifie, d'où la capture.
+
+   Si l'un de ces réglages diffère, ne rien changer et prévenir l'agent `devops` par l'issue #74. Sinon, glisser les trois captures dans un commentaire de l'issue #74, avec la phrase « Royaume master de la recette : flux OTP liés, détection de force brute active, inscription et mot de passe oublié fermés ; capture faite avec le compte nominatif, compte amorce supprimé. »
+10. Fermer le tunnel : dans sa fenêtre du Terminal, taper `exit`.
+
+Le mot de passe d'amorçage reste dans `/opt/fidju/secrets` : il ne sert plus, puisque le compte est supprimé.
+
+Après 5 mots de passe ou codes erronés, le compte est bloqué quelques minutes (blocage progressif, 15 minutes au plus) : attendre, puis réessayer.
+
+## 8. Effacer la clé privée de déploiement du Mac
+
+Une fois le premier déploiement réussi, la clé privée n'a plus besoin d'être sur le Mac : elle est dans GitHub.
+
+```sh
+rm ~/.ssh/fidju_deploiement_recette ~/.ssh/fidju_deploiement_recette.pub
+```
+
+## Changer ou retirer la clé de déploiement
+
+- **Changer de clé** (perte, départ d'une personne, soupçon de fuite) : refaire les étapes 1 et 2 avec une nouvelle clé. Le script remplace l'ancienne sur le serveur. Puis remplacer le secret `RECETTE_SSH_KEY` dans GitHub (étape 4, bouton du secret, **Update**).
+- **Couper tout déploiement** immédiatement, depuis une session d'administration sur le serveur : `sudo usermod --expiredate 1 deploy`. Pour rouvrir : `sudo usermod --expiredate '' deploy`.
+
+## En cas de problème
+
+| Ce qu'on voit | Cause probable | Que faire |
+| --- | --- | --- |
+| `Secret RECETTE_… absent` | secret non saisi, ou saisi ailleurs que dans l'environnement `recette` | étape 4 |
+| `fidju-deploiement : … Opérations acceptées : recevoir, deployer <compte>.` dans le workflow | commande imposée de la clé : opération refusée | prévenir l'agent `devops` (workflow et commande imposée désaccordés) |
+| `Host key verification failed` | empreinte absente ou fausse dans `RECETTE_KNOWN_HOSTS`, ou serveur réinstallé | refaire l'étape 3, puis remplacer le secret |
+| `Permission denied (publickey)` | clé privée incomplète dans GitHub, ou clé publique absente du serveur | recopier la clé avec `pbcopy` ; relancer l'étape 2 |
+| `secret manquant : /opt/fidju/secrets/…` | étape 2 non faite ou interrompue | relancer le script de l'étape 2 |
+| Le site ne répond pas en HTTPS après 5 minutes | certificat non obtenu : enregistrement DNS, ou port 80 fermé | `dig +short recette.fidju.sn` doit renvoyer l'adresse du serveur ; prévenir l'agent `devops` |
+| La console d'administration renvoie vers `https://recette.fidju.sn/auth/realms/master` (page 404) | royaume `master` non réglé sur l'adresse du tunnel (réglage interrompu, ou compte `amorce` supprimé trop tôt) | prévenir l'agent `devops` ; le déploiement signale aussi ce cas (étape « Mettre en ligne »). Reprise : `infra/recette/README.md`, « Reprise si le réglage du royaume master s'arrête à mi-chemin » |
+| Avertissement de certificat dans le navigateur | certificat encore en cours d'obtention | attendre quelques minutes et recharger |

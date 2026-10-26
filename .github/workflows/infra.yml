@@ -87,3 +87,119 @@ jobs:
       - name: Arrêter la pile
         if: always()
         run: docker compose down -v --remove-orphans
+
+  # Pile de recette (infra/recette) : fichiers, royaume, épinglage des images, puis démarrage du
+  # frontal, du back-office, du cœur, de Keycloak et de PostgreSQL avec des secrets jetables.
+  # FIDJU_DOMAIN=localhost : certificat de l'autorité interne de Caddy, aucun appel à Let's Encrypt.
+  # OSRM n'est pas démarré ici : sa préparation est déjà vérifiée par le job de développement.
+  pile-recette:
+    name: Pile de recette
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FIDJU_DOMAIN: localhost
+      FIDJU_CORE_IMAGE: fidju-coeur:ci
+      FIDJU_BACKOFFICE_IMAGE: fidju-backoffice:ci
+      FIDJU_OSRM_EXTRACT_URL: https://download.geofabrik.de/africa/senegal-and-gambia-latest.osm.pbf
+      COMPOSE_FILE: infra/recette/compose.yaml
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôler les fichiers
+        run: |
+          shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/initdb/*.sh
+          infra/scripts/controler-royaume-recette.sh
+          # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
+          infra/scripts/tester-fidju-deploiement.sh
+          # Nettoyage des images en fin de déploiement : version précédente conservée (fil 4377192699).
+          infra/scripts/tester-nettoyer-images.sh
+
+      # Une image tierce sans empreinte fait échouer le job (dernière étape), après les autres
+      # contrôles : l'empreinte à reporter est dans le résumé du job et en annotation.
+      - name: Contrôler l'épinglage des images
+        id: epinglage
+        run: |
+          set +e
+          infra/scripts/epingler-images.sh --verifier
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then exit 1; fi
+          if [ "$rc" -eq 1 ]; then
+            echo "a-epingler=1" >> "$GITHUB_OUTPUT"
+            infra/scripts/epingler-images.sh --ecrire
+            {
+              echo "### Images à épingler"
+              echo
+              echo "Reporter ces empreintes (\`infra/scripts/epingler-images.sh --ecrire\`), relire et committer :"
+              echo
+              echo '```diff'
+              git diff -- infra/recette
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Valider la configuration docker compose
+        run: |
+          secrets_dir="${RUNNER_TEMP}/secrets"
+          mkdir -p "$secrets_dir"
+          for s in postgres_password keycloak_db_password keycloak_admin_password; do
+            openssl rand -hex 32 | tr -d '\n' > "$secrets_dir/$s"
+            chmod 0444 "$secrets_dir/$s"
+          done
+          echo "FIDJU_SECRETS_DIR=${secrets_dir}" >> "$GITHUB_ENV"
+          export FIDJU_SECRETS_DIR="$secrets_dir"
+          docker compose config --quiet
+          # Variables obligatoires sans valeur par défaut (R14) : sans elles, configuration refusée.
+          if env -u FIDJU_CORE_IMAGE docker compose config --quiet 2>/dev/null; then
+            echo "FIDJU_CORE_IMAGE devrait être obligatoire." >&2
+            exit 1
+          fi
+          # Seul le frontal publie sur toutes les adresses ; tout autre port reste sur 127.0.0.1.
+          docker compose config --format json |
+            jq -e '[.services | to_entries[] | .key as $s | (.value.ports // [])[]
+                    | select(.host_ip != "127.0.0.1" and ($s != "frontal" or ((.published | tostring) | IN("80", "443") | not)))]
+                   | length == 0'
+
+      - name: Construire les images du cœur et du back-office
+        run: |
+          docker build --file infra/recette/images/coeur.Dockerfile --tag "$FIDJU_CORE_IMAGE" .
+          docker build --file infra/recette/images/backoffice.Dockerfile --tag "$FIDJU_BACKOFFICE_IMAGE" .
+
+      - name: Tirer les images tierces
+        timeout-minutes: 10
+        run: docker compose pull --quiet frontal postgres keycloak
+
+      - name: Démarrer la pile (sans OSRM)
+        run: docker compose up -d frontal
+
+      - name: Vérifier la pile
+        timeout-minutes: 10
+        env:
+          FIDJU_VERIFIER_DELAI: '420'
+        run: |
+          infra/recette/verifier.sh https://localhost --insecure
+          # Console d'administration Keycloak par 127.0.0.1:8180 (adresse du tunnel SSH) : connexion
+          # de bout en bout avec le compte d'amorçage (flux PKCE de la console, OTP exigé et enrôlé,
+          # jeton, API), puis réglages du royaume master : OTP requis dans les flux, blocage après
+          # échecs, connexion directe sans OTP refusée (C38).
+          infra/recette/verifier-admin.sh http://localhost:8180/auth amorce < "$FIDJU_SECRETS_DIR/keycloak_admin_password"
+
+      - name: Journaux des services
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --timestamps --tail 200 frontal backoffice coeur keycloak postgres
+
+      - name: Arrêter la pile
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+      - name: Images sans empreinte
+        if: steps.epinglage.outputs.a-epingler == '1'
+        run: |
+          echo "::error::Images tierces sans empreinte : voir le résumé du job pour les lignes à reporter dans infra/recette."
+          exit 1

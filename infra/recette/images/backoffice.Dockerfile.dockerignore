@@ -1,0 +1,8 @@
+# Contexte de construction de backoffice.Dockerfile (racine du dépôt) : sources du back-office et
+# configuration Caddy de l'image seulement.
+*
+!backoffice/
+!infra/recette/images/backoffice.Caddyfile
+backoffice/node_modules/
+backoffice/dist/
+backoffice/.angular/

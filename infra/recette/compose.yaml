@@ -1,0 +1,269 @@
+# Pile de recette FIDJU, servie sur https://recette.fidju.sn (issue #74).
+#
+# Déployée par le workflow « Recette » (.github/workflows/recette.yml), qui copie infra/recette et
+# infra/osrm sur le serveur, écrit le fichier .env (variables ci-dessous, aucun secret) puis lance
+# infra/recette/deployer.sh. Documentation : infra/recette/README.md.
+#
+# Règles propres à la recette (revue de conformité de la PR #48, issue #53) :
+#   - seul le frontal publie des ports vers l'extérieur (80 et 443) ; Keycloak publie son port
+#     sur 127.0.0.1 seulement, pour l'administration par tunnel SSH ;
+#   - variables obligatoires sans valeur par défaut (${VAR:?}), lues dans .env pour
+#     l'interpolation seulement : aucun conteneur ne reçoit le fichier .env (R14) ;
+#   - chaque service reçoit ses seules variables ; les mots de passe sont des secrets Docker
+#     (fichiers du dossier FIDJU_SECRETS_DIR, montés sous /run/secrets), jamais des variables (R14) ;
+#   - images tierces épinglées par empreinte (@sha256) ; images du cœur et du back-office
+#     construites par la CI, publiées sur GHCR et désignées par empreinte dans .env ;
+#   - données fictives uniquement (R17) ; faux fournisseurs SMS et paiement, aucune clé de
+#     fournisseur réel n'est fournie à cette pile.
+
+name: fidju-recette
+
+services:
+  # Frontal HTTPS : certificat Let's Encrypt obtenu et renouvelé automatiquement par Caddy.
+  frontal:
+    image: caddy:2.11.7-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f
+    environment:
+      FIDJU_DOMAIN: ${FIDJU_DOMAIN:?FIDJU_DOMAIN manquant (nom du site, ex. recette.fidju.sn)}
+    ports:
+      # Publication explicite sur toutes les adresses : Docker contourne ufw, et le serveur publie
+      # par défaut sur 127.0.0.1 (preparer-serveur.sh). TCP seulement, comme le pare-feu.
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      - public
+    depends_on:
+      backoffice:
+        condition: service_started
+      coeur:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Back-office Angular, fichiers statiques servis par Caddy (image construite par la CI).
+  backoffice:
+    image: ${FIDJU_BACKOFFICE_IMAGE:?FIDJU_BACKOFFICE_IMAGE manquant (image GHCR épinglée par empreinte)}
+    networks:
+      - public
+    read_only: true
+    tmpfs:
+      - /config
+      - /data
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+    restart: unless-stopped
+
+  # Cœur Spring Boot (image construite par la CI).
+  coeur:
+    image: ${FIDJU_CORE_IMAGE:?FIDJU_CORE_IMAGE manquant (image GHCR épinglée par empreinte)}
+    environment:
+      SPRING_PROFILES_ACTIVE: recette
+      # Faux fournisseurs, valeurs fixées ici et non dans .env : une modification de .env ne peut
+      # pas brancher un vrai fournisseur. Le cœur actuel (squelette L0-04) ne les lit pas encore ;
+      # les noms sont à confirmer par l'agent backend avec L1-NOT-01 et L1-PAY-04.
+      FIDJU_SMS_PROVIDER: fake
+      FIDJU_PAYMENT_PROVIDER: fake
+    networks:
+      - public
+      - donnees
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    healthcheck:
+      # Pas de curl dans l'image : requête HTTP écrite à la main (bash).
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /actuator/health/readiness HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200 '
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    restart: unless-stopped
+
+  # Keycloak 26.7.5 (même version qu'en développement), mode production, servi sous /auth.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
+    entrypoint: ["/bin/bash", "/opt/fidju/demarrer.sh"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      # Derrière le frontal : HTTP sur le réseau interne, TLS au frontal, en-têtes X-Forwarded-*
+      # posés par Caddy (qui ignore ceux envoyés par le client).
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_PROXY_HEADERS: xforwarded
+      # Émetteur des jetons fixe : https://<domaine>/auth/realms/fidju.
+      KC_HOSTNAME: https://${FIDJU_DOMAIN:?FIDJU_DOMAIN manquant}/auth
+      # Console d'administration : jamais publique (bloquée par le frontal), ouverte seulement par
+      # tunnel SSH vers 127.0.0.1:8180 (voir infra/recette/README.md). keycloak/demarrer.sh règle
+      # aussi l'URL frontale du royaume master sur cette adresse : la console s'y connecte.
+      KC_HOSTNAME_ADMIN: http://localhost:8180/auth
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_RELATIVE_PATH: /
+      # Compte d'amorçage du royaume master, à remplacer par des comptes nominatifs avec double
+      # facteur après la première mise en ligne. Mot de passe : secret keycloak_admin_password.
+      KC_BOOTSTRAP_ADMIN_USERNAME: amorce
+    secrets:
+      - keycloak_db_password
+      - keycloak_admin_password
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./keycloak/demarrer.sh:/opt/fidju/demarrer.sh:ro
+      - ./keycloak/realm-fidju-recette.json:/opt/keycloak/data/import/realm-fidju.json:ro
+    networks:
+      - public
+      - donnees
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1536m
+    healthcheck:
+      # Pas de curl dans l'image : requête HTTP écrite à la main sur le port de gestion (9000).
+      # On lit le code de réponse (200 si prêt, 503 sinon) : le corps d'une réponse « DOWN »
+      # contient aussi "UP" (contrôle « Graceful Shutdown »).
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200 '
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+    restart: unless-stopped
+
+  # PostgreSQL 17 avec TimescaleDB et PostGIS : même image qu'en développement.
+  postgres:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2@sha256:b286f9a93a551db170f79af2c7f8e1db5e49e200337322f92c9443810e173cc3
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: fidju
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      NO_TS_TUNE: "true"
+    command: ["postgres", "-c", "timescaledb.telemetry_level=off", "-c", "shared_buffers=256MB"]
+    secrets:
+      - postgres_password
+      - keycloak_db_password
+    volumes:
+      - postgres-data:/home/postgres/pgdata
+      - ./postgres/initdb/100-fidju-recette.sh:/docker-entrypoint-initdb.d/100-fidju-recette.sh:ro
+    networks:
+      - donnees
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "fidju"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+  # Téléchargement de l'extrait OSM Sénégal et Gambie : scripts et profil de infra/osrm, comme en
+  # développement. Seul service de la pile à joindre Internet en dehors du frontal et du cœur.
+  osrm-download:
+    image: curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/scripts/download.sh"]
+    environment:
+      FIDJU_OSRM_EXTRACT_URL: ${FIDJU_OSRM_EXTRACT_URL:?FIDJU_OSRM_EXTRACT_URL manquant (extrait Geofabrik)}
+      FIDJU_OSRM_REFRESH: ${FIDJU_OSRM_REFRESH:-0}
+    volumes:
+      - osrm-data:/data
+      - ../osrm/download.sh:/scripts/download.sh:ro
+    networks:
+      - sortant
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  # Préparation des données de routage avec le profil tricycle, sans réseau.
+  osrm-prepare:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564
+    entrypoint: ["/bin/sh", "/scripts/prepare.sh"]
+    volumes:
+      - osrm-data:/data
+      - ../osrm/prepare.sh:/scripts/prepare.sh:ro
+      - ../osrm/tricycle.lua:/profiles/tricycle.lua:ro
+    network_mode: none
+    depends_on:
+      osrm-download:
+        condition: service_completed_successfully
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    restart: "no"
+
+  # Serveur d'itinéraires, joignable par le cœur seulement (réseau interne).
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564
+    command: ["osrm-routed", "--algorithm", "mld", "/data/routing/fidju.osrm"]
+    volumes:
+      - osrm-data:/data:ro
+      - ../osrm/healthcheck.sh:/scripts/healthcheck.sh:ro
+    networks:
+      - donnees
+    depends_on:
+      osrm-prepare:
+        condition: service_completed_successfully
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/scripts/healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: unless-stopped
+
+networks:
+  # Frontal et services qu'il dessert ; accès à Internet (certificats, futurs fournisseurs).
+  public:
+  # Données : PostgreSQL et OSRM, sans accès à Internet.
+  donnees:
+    internal: true
+  # Téléchargement de l'extrait OSM seulement.
+  sortant:
+
+volumes:
+  caddy-data:
+  caddy-config:
+  postgres-data:
+  osrm-data:
+
+# Fichiers créés sur le serveur par infra/scripts/preparer-deploiement.sh, jamais dans le dépôt.
+secrets:
+  postgres_password:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant (dossier des secrets sur le serveur)}/postgres_password
+  keycloak_db_password:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/keycloak_db_password
+  keycloak_admin_password:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/keycloak_admin_password

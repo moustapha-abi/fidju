@@ -1,0 +1,55 @@
+# Frontal HTTPS de la recette FIDJU (service `frontal` de infra/recette/compose.yaml).
+#
+# - Certificat Let's Encrypt obtenu et renouvelé automatiquement pour {$FIDJU_DOMAIN}
+#   (port 80 ouvert et enregistrement DNS A requis) ; HTTP redirigé vers HTTPS.
+#   En CI, FIDJU_DOMAIN=localhost : certificat de l'autorité interne de Caddy, aucun appel à
+#   Let's Encrypt.
+# - Routage : /auth/* vers Keycloak, /api/* et /ws vers le cœur, /actuator/health vers le cœur
+#   (contrôle de santé du déploiement), tout le reste vers le back-office.
+# - Console d'administration Keycloak, royaume master et console de compte jamais publics.
+{
+	# Pas d'API d'administration de Caddy.
+	admin off
+	servers {
+		# HTTP/3 (UDP) désactivé : le pare-feu n'ouvre que 443 en TCP, et un port UDP publié par
+		# Docker le contournerait.
+		protocols h1 h2
+	}
+}
+
+{$FIDJU_DOMAIN} {
+	# Journal d'accès en JSON sur la sortie standard (journal Docker borné en taille). Les en-têtes
+	# Authorization et Cookie sont masqués par Caddy.
+	log {
+		output stdout
+		format json
+	}
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	handle /auth/* {
+		# Administration Keycloak (console, API d'administration, royaume master) et console de
+		# compte du royaume fidju (C21) : réponse 404, comme une route inconnue. `respond` passe
+		# avant `reverse_proxy` dans l'ordre des directives de Caddy.
+		@ferme path /auth/admin /auth/admin/* /auth/realms/master /auth/realms/master/* /auth/realms/fidju/account /auth/realms/fidju/account/*
+		respond @ferme 404
+		reverse_proxy keycloak:8080
+	}
+
+	@coeur path /api/* /ws /ws/* /actuator/health /actuator/health/liveness /actuator/health/readiness
+	handle @coeur {
+		reverse_proxy coeur:8080
+	}
+
+	handle {
+		header X-Frame-Options "DENY"
+		reverse_proxy backoffice:8080
+	}
+}
