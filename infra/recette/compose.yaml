@@ -106,7 +106,7 @@ services:
 
   # Keycloak 26.7.5 (même version qu'en développement), mode production, servi sous /auth.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.7.5
+    image: quay.io/keycloak/keycloak:26.7.5@sha256:37dbaf6f0722c9ec246335f36e1ef8b2e6cb960f7c27e0d8c615121a3d475a85
     entrypoint: ["/bin/bash", "/opt/fidju/demarrer.sh"]
     environment:
       KC_DB: postgres
@@ -120,7 +120,8 @@ services:
       # Émetteur des jetons fixe : https://<domaine>/auth/realms/fidju.
       KC_HOSTNAME: https://${FIDJU_DOMAIN:?FIDJU_DOMAIN manquant}/auth
       # Console d'administration : jamais publique (bloquée par le frontal), ouverte seulement par
-      # tunnel SSH vers 127.0.0.1:8180 (voir infra/recette/README.md).
+      # tunnel SSH vers 127.0.0.1:8180 (voir infra/recette/README.md). keycloak/demarrer.sh règle
+      # aussi l'URL frontale du royaume master sur cette adresse : la console s'y connecte.
       KC_HOSTNAME_ADMIN: http://localhost:8180/auth
       KC_HEALTH_ENABLED: "true"
       KC_HTTP_MANAGEMENT_RELATIVE_PATH: /
@@ -163,7 +164,7 @@ services:
 
   # PostgreSQL 17 avec TimescaleDB et PostGIS : même image qu'en développement.
   postgres:
-    image: timescale/timescaledb-ha:pg17.11-ts2.30.2
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2@sha256:b286f9a93a551db170f79af2c7f8e1db5e49e200337322f92c9443810e173cc3
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: fidju
@@ -191,7 +192,7 @@ services:
   # Téléchargement de l'extrait OSM Sénégal et Gambie : scripts et profil de infra/osrm, comme en
   # développement. Seul service de la pile à joindre Internet en dehors du frontal et du cœur.
   osrm-download:
-    image: curlimages/curl:8.22.0
+    image: curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
     user: "0:0"
     entrypoint: ["/bin/sh", "/scripts/download.sh"]
     environment:
@@ -207,7 +208,7 @@ services:
 
   # Préparation des données de routage avec le profil tricycle, sans réseau.
   osrm-prepare:
-    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564
     entrypoint: ["/bin/sh", "/scripts/prepare.sh"]
     volumes:
       - osrm-data:/data
@@ -223,7 +224,7 @@ services:
 
   # Serveur d'itinéraires, joignable par le cœur seulement (réseau interne).
   osrm:
-    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564
     command: ["osrm-routed", "--algorithm", "mld", "/data/routing/fidju.osrm"]
     volumes:
       - osrm-data:/data:ro
