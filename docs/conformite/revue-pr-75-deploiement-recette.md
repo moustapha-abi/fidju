@@ -2,7 +2,22 @@
 
 Agent `conformite` · 26 octobre 2026 · avis préparatoire, à valider par le product owner ; il ne remplace pas la relecture humaine ni l'accord écrit du product owner titulaire (ADR 0008).
 
-Premier passage au commit `23e99b3`, second passage au commit `e3bf9cc` (même jour). L'état à jour des réserves est dans la section « Second passage » ; l'avis en vigueur est celui de la fin du document.
+Premier passage au commit `23e99b3`, second passage au commit `e3bf9cc`, troisième passage au commit `3aa3da6` (même jour). L'état à jour des réserves est dans la section « Troisième passage », complétée par la section « Second passage » ; l'avis en vigueur est celui de la fin du document.
+
+## Troisième passage, commit `3aa3da6`
+
+Commits `b6f0883` (C39), `d5af95a` (décision B), `8df67e1` (R44) et `3aa3da6` (R45), relus par `git diff e3bf9cc..3aa3da6` : `infra/scripts/fidju-deploiement.sh` (commentaires seuls), `infra/recette/README.md`, `docs/backlog/actions/recette-deploiement.md`. Aucune ligne de code exécutable modifiée ; `shellcheck -x` sans remarque et `tester-fidju-deploiement.sh` réussi sur l'arbre de tête. Aucun secret, aucune adresse, aucune donnée personnelle. CI au commit `3aa3da6` : en cours au moment de la relecture. Fil Codex 4375552742 toujours ouvert, sans réponse ; dernière revue Codex sur `98b03a0`.
+
+| # | État | Vérification |
+| --- | --- | --- |
+| C39 | **Levée** | Recherche large dans tout l'arbre de tête, hors `docs/conformite/` (« neutralis », « rien faire d'autre », « ferme l'usage », « ne passe que par », « que deux choses », « clé volée », « inoffensi », toutes les mentions de la commande imposée et de la clé de déploiement) : plus aucune phrase ne dit qu'une clé volée est neutralisée, ni que la clé ne peut que déployer. L'en-tête du répartiteur, la « Limite » du README et l'étape 2 de la fiche disent désormais que le porteur de la clé choisit ce qui est déployé, donc qu'il a la main sur le serveur avec les droits root. L'étape 3.3 dit que le refus prouve la commande imposée, et non que la clé est inoffensive. L'étape 7 dit que la CI vérifie le script sur une pile neuve, et que le serveur est constaté par la capture R44. Les mentions restantes (`recette.yml`, « La clé n'ouvre que la commande imposée » ; README, liste des mesures du compte `deploy`) décrivent le protocole sans prétendre à une protection : exactes. |
+| C34 | **Levée pour la recette, option B** | La décision du product owner titulaire du 26 octobre 2026 est consignée dans le README (« Risque accepté pour la recette ») et à l'étape 2 de la fiche. La phrase acceptée reprend mot pour mot celle du second passage (seule différence : `/opt/fidju/secrets` sans mise en forme de code). Les deux conditions de levée y sont, avec leur contenu exact : avant la production ; avant que la recette reçoive des données réelles (essais sur le terrain avec la tablette et les positions d'un vrai chauffeur, ou comptes de testeurs extérieurs). Le README précise que le risque n'est accepté que pour une recette sans passager ni chauffeur, décrit l'option A, la rattache à R43, et l'inscrit dans la liste « À venir ». **Trace de la décision** : le texte est écrit par l'agent `devops` ; l'accord écrit du product owner titulaire sur la PR (ADR 0008) doit viser expressément ce risque accepté. |
+| R43 | Reportée, inchangée | Décrite avec l'option A dans le README, comme demandé. |
+| R44 | **Traitée** | Étape 7 de la liste de contrôle complétée. Point 9 de l'étape 7 : trois captures faites avec le compte nominatif, royaume `master` sélectionné. Elles montrent les flux liés (**Authentication**, **Flows**, colonne **Used by**), la détection de force brute active en blocage temporaire, et l'inscription et le mot de passe oublié sur Off. Elles sont jointes à #74 avec une phrase type ; en cas d'écart, rien n'est changé et l'agent `devops` est prévenu. Le README de la recette renvoie à cette capture. |
+| R45 | **Traitée, procédure non rejouée** | Reprise écrite dans le README pour les deux cas : arrêt avant la liaison des flux (relance du workflow) ; arrêt après la liaison (compte de service temporaire `kc.sh bootstrap-admin service`, Keycloak arrêté, secret généré dans le shell et passé par variable, jamais en argument). Lecture de l'état avant toute écriture, arrêt si une valeur diffère, URL frontale posée en dernier, client temporaire supprimé avec le compte nominatif. L'échec reste sûr. L'agent `devops` écrit lui-même que la procédure n'a pas été essayée faute de Docker, et que sa première utilisation se fera avec lui : acceptable, puisqu'elle ne sert qu'en cas de panne. Voir R47. |
+| R47 | Nouvelle remarque, à la première utilisation de la reprise | (a) La configuration de `kcadm` est écrite dans `/tmp` du conteneur, qui n'est pas en mémoire (Keycloak n'est pas `read_only` et n'a pas de `tmpfs`) : elle contient le jeton et, probablement, le secret du client (pour renouveler le jeton ; à vérifier sur 26.7.5). La phrase « jamais écrit sur le disque » serait alors inexacte. Préférer `--config /dev/shm/fidju-reprise.cfg`, en mémoire par défaut sous Docker. (b) Si une valeur diffère au point 3, la procédure s'arrête et laisse le client `fidju-reprise` en place : son secret est perdu avec le shell, mais le client doit être supprimé quand l'agent `devops` reprend la main. (c) Ne pas se fier au seul bandeau pour constater la suppression : ajouter, dans ce cas, une capture de la liste **Clients** du royaume `master`, sans `fidju-reprise`, aux captures du point 9 de l'étape 7. |
+
+Restent ouverts, sans changement : C29 de la PR #73 (compte `ubuntu`), les captures de C33 et de R44 à fournir au déploiement, et les points à reporter (C35 à C37, R35 à R42, R46).
 
 ## Second passage, commit `e3bf9cc`
 
@@ -141,20 +156,20 @@ Les deux défauts qui bloquaient au début de la revue sont corrigés et prouvé
 
 Au commit `e3bf9cc`, le chemin « offre gratuite » est retiré de la fiche (C33). Le double facteur de l'administration Keycloak est imposé par le flux, connexion directe comprise, avec un blocage après échecs, et la CI le prouve (C38). La commande imposée sur la clé `deploy` est en place et bien écrite (C34), mais elle ne tient pas sa promesse : elle exécute le `deployer.sh` de l'archive reçue avec la même clé. Le porteur de la clé garde donc la main sur le serveur. La première version de cette revue avait fait la même erreur dans sa demande. Il faut corriger les phrases qui disent le contraire (C39), puis choisir entre une origine vérifiée sur le serveur (option A) et un risque accepté par écrit pour la recette (option B). Les autres points concernent les premières connexions (journaux, paramètres d'URL, faux fournisseurs) et se règlent avec la PR des clients du royaume.
 
+Au commit `3aa3da6`, les phrases qui surestimaient la protection sont corrigées partout (C39). Le product owner titulaire a choisi l'option B, et elle est consignée avec la formulation de la revue et ses deux conditions de levée (C34). La capture des réglages du royaume `master` est prévue à l'étape 7 (R44), et la reprise après un réglage partiel est écrite, sans avoir été rejouée (R45, R47).
+
 ## Avis sur la fusion de la PR #75
 
-**`conforme avec réserves`** (avis favorable avec réserves), au commit `e3bf9cc`, pour une recette sans donnée de passager ni de chauffeur. Historique : `bloquant` au commit `98b03a0` (B12, B13), `conforme avec réserves` au commit `23e99b3`.
+**`conforme avec réserves`** (avis favorable avec réserves), au commit `3aa3da6`, pour une recette sans donnée de passager ni de chauffeur. Historique : `bloquant` au commit `98b03a0` (B12, B13), `conforme avec réserves` aux commits `23e99b3` et `e3bf9cc`.
 
 **Conditions à remplir avant la fusion :**
 
-1. **C39** : phrases corrigées dans `fidju-deploiement.sh`, le README de la recette et la fiche (étapes 2, 3.3 et 7).
-2. Réponse dans le fil Codex 4375552742 (correction `23e99b3`), puis nouvelle revue Codex sur le commit de tête : aucune remarque P0 ou P1 ouverte, chaque fil avec une réponse.
-3. Grille de la PR cochée, avec cet avis joint ; CI verte sur le commit de tête final.
-4. Accord écrit du product owner titulaire (ADR 0008).
+1. Réponse dans le fil Codex 4375552742 (correction `23e99b3`), puis nouvelle revue Codex sur le commit de tête : aucune remarque P0 ou P1 ouverte, chaque fil avec une réponse.
+2. Grille de la PR cochée, avec cet avis joint ; CI verte sur le commit de tête final (en cours au commit `3aa3da6` lors de la relecture).
+3. Accord écrit du product owner titulaire (ADR 0008), qui vise expressément le risque accepté de C34 (option B, phrase du README et ses deux conditions de levée).
 
 **Avant le premier déploiement :**
 
-- C34 : option A, ou option B (risque accepté par écrit par le product owner titulaire, avec la formulation du second passage) ;
 - compte `ubuntu` fermé (revue PR #73, C29) ;
 - capture de l'environnement `recette` jointe à #74 et aucun secret `RECETTE_*` au niveau du dépôt (C33).
 
@@ -164,6 +179,7 @@ Au commit `e3bf9cc`, le chemin « offre gratuite » est retiré de la fiche (C33
 
 - avant la PR des clients du royaume : C35, C36, R35 et R37 ;
 - C37, à reporter dans L1-NOT-01 et L1-PAY-04 ;
-- avant la production, ou avant des données réelles en recette : option A de C34, avec R43 ;
-- recommandations : R36, R38 à R41, R45 et R46 ;
+- avant la production, ou avant des données réelles en recette : option A de C34, avec R43 (condition de levée du risque accepté) ;
+- à la première utilisation de la reprise du royaume `master` : R47 ;
+- recommandations : R36, R38 à R41 et R46 ;
 - issue #53 à garder ouverte (R16, R19).
