@@ -14,6 +14,8 @@ name: Recette
 # Déclenchement (décision du product owner titulaire, 26 octobre 2026, issue #74) :
 #   - automatique après chaque fusion sur main qui change une image ou la pile (filtre ci-dessous) ;
 #   - à la main, toujours possible (onglet Actions, « Recette », « Run workflow », branche main).
+# Ne jamais relancer (« Re-run ») une ancienne exécution : elle redéploie son propre commit et ses
+# images, donc ramène la recette en arrière si un déploiement plus récent a réussi.
 # Suspendre les déploiements automatiques : désactiver le workflow (onglet Actions, « Recette »,
 # menu « … », « Disable workflow »), ou couper le compte deploy sur le serveur (fiche
 # docs/backlog/actions/recette-deploiement.md, « Suspendre ou couper les déploiements »).
