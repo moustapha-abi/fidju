@@ -144,7 +144,7 @@ Workflow `.github/workflows/recette.yml`, lancé à la main sur `main` (onglet A
 2. **Déploiement** (environnement GitHub `recette`, permissions `contents: read`, `packages: read`) :
    - connexion SSH par la clé de déploiement, contrôle strict de la clé du serveur ;
    - opération `recevoir` de la commande imposée : archive de `infra/recette` et `infra/osrm`, avec un `.env` sans secret, contrôlée puis extraite dans `/opt/fidju/infra.nouveau` ;
-   - opération `deployer <compte>`, qui lance `deployer.sh` sur le serveur : contrôles, `docker compose pull`, bascule (`infra` devient `infra.precedent`), `docker compose up -d --force-recreate`, attente de la santé de chaque service, nettoyage des images inutilisées depuis plus de 14 jours ;
+   - opération `deployer <compte>`, qui lance `deployer.sh` sur le serveur : contrôles, `docker compose pull`, bascule (`infra` devient `infra.precedent`), `docker compose up -d --force-recreate`, attente de la santé de chaque service, nettoyage des images (`nettoyer-images.sh`) ;
    - contrôle du site public par `verifier.sh`.
 
 `--force-recreate` : les fichiers de configuration (Caddyfile, scripts) sont montés depuis le dossier de la version. Recréer chaque conteneur garantit qu'il lit ceux de la version déployée. La recette est indisponible une à deux minutes par déploiement, le temps du démarrage de Keycloak.
@@ -154,6 +154,10 @@ Workflow `.github/workflows/recette.yml`, lancé à la main sur `main` (onglet A
 ```sh
 sudo -u deploy bash -c 'cd /opt/fidju/infra.precedent/recette && docker compose up -d --force-recreate'
 ```
+
+Aucun téléchargement n'est nécessaire, et c'est voulu : les identifiants GHCR du déploiement sont effacés dès le téléchargement des images, et les paquets GHCR sont privés. Le nettoyage de fin de déploiement (`nettoyer-images.sh`) supprime seulement les images qui ne sont ni utilisées par un conteneur, ni référencées, par empreinte, par la version en service (`/opt/fidju/infra`) ou par la version précédente (`/opt/fidju/infra.precedent`). Si l'une des deux versions ne se lit pas, ou si l'une de ses images n'est pas épinglée par empreinte, il ne supprime rien. Essais sans Docker en CI : `infra/scripts/tester-nettoyer-images.sh` (revue PR #75, fil 4377192699). `docker image prune --all --filter until=…` a été écarté : il supprime toute image sans conteneur, et `until` porte sur la date de construction de l'image, pas sur sa durée d'inutilisation.
+
+Seule la version précédente est gardée. Revenir plus loin demande de remettre la version voulue sur `main` (pull request de retour), puis de relancer le workflow « Recette ».
 
 **Compte `deploy`** (créé par `infra/scripts/preparer-deploiement.sh`) : sans mot de passe, sans sudo, membre du seul groupe `docker`. Le groupe `docker` équivaut à un accès root au serveur. Mesures :
 

@@ -17,9 +17,10 @@
 #      fichiers de configuration de la nouvelle version (premier démarrage : téléchargement et
 #      préparation des données OSRM, quelques minutes) ;
 #   5. attente de la santé de chaque service, contrôle local de la console Keycloak (tunnel) ;
-#   6. nettoyage des images inutilisées depuis plus de 14 jours.
+#   6. nettoyage des images (nettoyer-images.sh) : celles de la version en service et de
+#      /opt/fidju/infra.precedent restent sur le serveur, comparées par empreinte.
 #
-# Retour à la version précédente, à la main (compte d'administration) :
+# Retour à la version précédente, à la main (compte d'administration), sans téléchargement :
 #   sudo -u deploy bash -c 'cd /opt/fidju/infra.precedent/recette && docker compose up -d --force-recreate'
 set -euo pipefail
 
@@ -122,8 +123,15 @@ until [ "$(curl --silent --max-time 20 --noproxy '*' \
 done
 log "   console d'administration Keycloak : royaume master servi à l'adresse du tunnel"
 
-log "6. Nettoyage des images inutilisées depuis plus de 14 jours"
-docker image prune --all --force --filter until=336h >/dev/null
+# Les images de la version précédente sont gardées : le retour arrière ne doit rien télécharger,
+# les identifiants GHCR ayant été effacés à l'étape 2 (revue PR #75, fil 4377192699).
+log "6. Nettoyage des images (version en service et version précédente conservées)"
+versions_gardees=("$actuel/recette")
+if [ -d "$precedent" ]; then
+  versions_gardees+=("$precedent/recette")
+fi
+bash "$actuel/recette/nettoyer-images.sh" "${versions_gardees[@]}" ||
+  log "   avertissement : nettoyage des images interrompu (sans effet sur la mise en ligne)."
 
 docker compose ps
 log "Recette mise en ligne."
