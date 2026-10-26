@@ -106,10 +106,20 @@ done
 log "   frontal : en service"
 
 # Console d'administration Keycloak : servie sur 127.0.0.1:8180 (tunnel SSH), jamais publique.
-curl --silent --show-error --fail --max-time 20 --noproxy '*' -o /dev/null \
-  http://127.0.0.1:8180/auth/admin/master/console/ ||
-  die "console d'administration Keycloak injoignable sur 127.0.0.1:8180."
-log "   console d'administration Keycloak : joignable par tunnel seulement"
+# Le royaume master doit annoncer l'adresse du tunnel (réglage de keycloak/demarrer.sh), sinon la
+# connexion à la console échoue. Contrôle sans mot de passe : découverte OIDC du royaume master.
+emetteur_attendu=http://localhost:8180/auth/realms/master
+fin=$((SECONDS + 180))
+until [ "$(curl --silent --max-time 20 --noproxy '*' \
+  http://127.0.0.1:8180/auth/realms/master/.well-known/openid-configuration |
+  sed -n 's/.*"issuer":"\([^"]*\)".*/\1/p')" = "$emetteur_attendu" ]; do
+  if [ "$SECONDS" -ge "$fin" ]; then
+    docker compose logs --no-color --tail 40 keycloak | grep -F '[fidju-keycloak]' || true
+    die "le royaume master n'annonce pas l'adresse du tunnel ($emetteur_attendu) : connexion à la console impossible."
+  fi
+  sleep 5
+done
+log "   console d'administration Keycloak : royaume master servi à l'adresse du tunnel"
 
 log "6. Nettoyage des images inutilisées depuis plus de 14 jours"
 docker image prune --all --force --filter until=336h >/dev/null

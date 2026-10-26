@@ -183,6 +183,8 @@ Le back-office n'a pas encore d'écran de connexion. Les comptes et la connexion
 
 À faire après le premier déploiement. Keycloak a été créé avec un compte d'administration d'amorçage, `amorce`, dont le mot de passe a été généré sur le serveur à l'étape 2. Ce compte se remplace par un compte nominatif, protégé par un double facteur.
 
+La console n'est joignable que par le tunnel, à l'adresse http://localhost:8180/auth/admin/. Au premier démarrage, Keycloak a réglé le royaume `master` sur cette adresse : connexion et retour à la console y passent aussi. Ce réglage reste valable après la suppression du compte `amorce` (point 8).
+
 1. Ouvrir un tunnel SSH vers la console. La commande ne rend pas la main tant que le tunnel est ouvert ; laisser cette fenêtre du Terminal ouverte :
 
    ```sh
@@ -227,4 +229,5 @@ rm ~/.ssh/fidju_deploiement_recette ~/.ssh/fidju_deploiement_recette.pub
 | `Permission denied (publickey)` | clé privée incomplète dans GitHub, ou clé publique absente du serveur | recopier la clé avec `pbcopy` ; relancer l'étape 2 |
 | `secret manquant : /opt/fidju/secrets/…` | étape 2 non faite ou interrompue | relancer le script de l'étape 2 |
 | Le site ne répond pas en HTTPS après 5 minutes | certificat non obtenu : enregistrement DNS, ou port 80 fermé | `dig +short recette.fidju.sn` doit renvoyer l'adresse du serveur ; prévenir l'agent `devops` |
+| La console d'administration renvoie vers `https://recette.fidju.sn/auth/realms/master` (page 404) | royaume `master` non réglé sur l'adresse du tunnel (compte `amorce` supprimé avant le premier démarrage) | prévenir l'agent `devops` ; le déploiement signale aussi ce cas (étape « Mettre en ligne ») |
 | Avertissement de certificat dans le navigateur | certificat encore en cours d'obtention | attendre quelques minutes et recharger |

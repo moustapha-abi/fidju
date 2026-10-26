@@ -178,9 +178,9 @@ jobs:
           FIDJU_VERIFIER_DELAI: '420'
         run: |
           infra/recette/verifier.sh https://localhost --insecure
-          # Console d'administration Keycloak : servie sur 127.0.0.1:8180 seulement (tunnel SSH).
-          curl --silent --show-error --fail --output /dev/null http://127.0.0.1:8180/auth/admin/master/console/
-          echo "  [ok]     console d'administration joignable sur 127.0.0.1:8180"
+          # Console d'administration Keycloak par 127.0.0.1:8180 (adresse du tunnel SSH) : connexion
+          # de bout en bout avec le compte d'amorçage (flux PKCE de la console, jeton, API).
+          infra/recette/verifier-admin.sh http://localhost:8180/auth amorce < "$FIDJU_SECRETS_DIR/keycloak_admin_password"
 
       - name: Journaux des services
         if: failure()

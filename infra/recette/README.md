@@ -31,7 +31,18 @@ Gestes humains (clé de déploiement, secrets GitHub, premier déploiement) : `d
 
 **Keycloak sous le chemin `/auth`, et non sur un sous-domaine.** Un seul enregistrement DNS existe (`recette.fidju.sn`) et un seul certificat suffit : aucun geste DNS de plus. Le back-office et Keycloak partagent la même origine, sans réglage CORS pour les appels du back-office au point de jeton. En contrepartie, un défaut de script dans le back-office aurait la même origine que les pages de connexion. Passer sur un sous-domaine (par exemple `auth.recette.fidju.sn`) se ferait plus tard sans toucher aux images : un enregistrement DNS, `KC_HOSTNAME` et le `Caddyfile`. À revoir pour la production avec l'architecte et l'agent `conformite`.
 
-**Console d'administration Keycloak par tunnel SSH seulement.** Le frontal répond 404 sur la console, l'API d'administration et le royaume `master`. Keycloak publie son port sur `127.0.0.1:8180` du serveur, et la console se déclare à l'adresse `http://localhost:8180/auth` (`KC_HOSTNAME_ADMIN`) :
+**Console d'administration Keycloak par tunnel SSH seulement.** Le frontal répond 404 sur la console, l'API d'administration et le royaume `master`. Keycloak publie son port sur `127.0.0.1:8180` du serveur. La console se déclare à l'adresse `http://localhost:8180/auth` (`KC_HOSTNAME_ADMIN`).
+
+`KC_HOSTNAME_ADMIN` ne suffit pas à s'y connecter : Keycloak 26.7.5 initialise le client OIDC de la console avec l'URL frontale du royaume `master` (`serverBaseUrl`, issue de `KC_HOSTNAME`). Sans autre réglage, le navigateur partirait vers `https://recette.fidju.sn/auth/realms/master`, que le frontal refuse. `keycloak/demarrer.sh` règle donc l'attribut `frontendUrl` du royaume `master` sur `http://localhost:8180/auth`, une fois Keycloak prêt, avec le compte d'amorçage. Cet attribut l'emporte sur `KC_HOSTNAME` pour ce royaume seul (`HostnameV2Provider`). Le réglage est enregistré en base au premier démarrage ; il reste valable après la suppression du compte d'amorçage. Le royaume `fidju` garde l'adresse publique.
+
+Le royaume `master` n'est servi qu'à l'adresse du tunnel : ses jetons ont pour émetteur `http://localhost:8180/auth/realms/master`, et le frontal ne le sert pas.
+
+Contrôles :
+
+- `deployer.sh` vérifie à chaque mise en ligne que la découverte OIDC du royaume `master`, lue sur `127.0.0.1:8180`, annonce l'adresse du tunnel ;
+- en CI, `verifier-admin.sh` rejoue la connexion complète de la console par cette adresse, avec le compte d'amorçage : page de connexion, flux PKCE du client `security-admin-console`, jeton, puis lecture du royaume `fidju` par l'API d'administration.
+
+Tunnel :
 
 ```sh
 ssh -L 8180:127.0.0.1:8180 prenom@<adresse>
@@ -95,7 +106,7 @@ infra/recette/verifier.sh https://recette.fidju.sn
 
 Le script contrôle le back-office, la santé du cœur, l'émetteur Keycloak, la redirection HTTP vers HTTPS et HSTS. Il vérifie aussi que la console d'administration, le royaume `master` et la console de compte répondent 404.
 
-En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, contrôle du royaume, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis `verifier.sh` et la console d'administration sur `127.0.0.1:8180`.
+En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, contrôle du royaume, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis `verifier.sh` et `verifier-admin.sh` (connexion complète à la console d'administration par `http://localhost:8180/auth`).
 
 ## Reste à faire
 
