@@ -61,7 +61,7 @@ Depuis le 26 octobre 2026, le compte `moustapha-abi` est en offre GitHub Pro et 
 
 Le crochet `pre-push` et le workflow `alerte-commit-direct-main`, qui ouvre une issue `anomalie` dès qu'un commit arrive sur `main` sans pull request fusionnée, restent en place. Ils complètent la protection : le crochet refuse la poussée avant qu'elle parte, le workflow signale tout écart.
 
-L'environnement GitHub `recette` existe. Il n'est accessible qu'aux branches protégées, donc à `main` : un workflow lancé depuis une autre branche ne lit pas ses secrets. Ces secrets sont saisis par le product owner titulaire, selon la fiche de la pull request #75. Aucun agent ne les crée ni ne les lit.
+L'environnement GitHub `recette` existe. Il n'est accessible qu'à la branche `main`, par une règle explicite (« Selected branches and tags ») : un workflow lancé depuis une autre branche ne lit pas ses secrets. Ces secrets sont saisis par le product owner titulaire, selon la fiche de la pull request #75. Aucun agent ne les crée ni ne les lit.
 
 ## Façon de travailler
 
