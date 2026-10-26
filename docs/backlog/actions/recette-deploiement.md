@@ -20,7 +20,7 @@ Cette fiche ne contient ni secret, ni mot de passe, ni adresse IP. Dans les comm
 - [ ] 4. Trois secrets saisis dans l'environnement `recette`, aucun secret `RECETTE_*` au niveau du dépôt, capture jointe à l'issue #74
 - [ ] 5. Premier déploiement lancé et réussi
 - [ ] 6. https://recette.fidju.sn vérifié
-- [ ] 7. Administration Keycloak : compte nominatif avec double facteur, compte d'amorçage supprimé
+- [ ] 7. Administration Keycloak : compte nominatif avec double facteur, compte d'amorçage supprimé, capture des réglages du royaume `master` jointe à l'issue #74
 - [ ] 8. Clé privée de déploiement effacée du Mac
 
 Les trois secrets de déploiement vivent **uniquement dans l'environnement GitHub `recette`**. Il est déjà créé : le compte est en GitHub Pro, et l'environnement n'accepte que les branches protégées (règle « Protected branches only » ; `main` est protégée sans contournement). La clé de déploiement donne la main sur le serveur de recette : elle ne va jamais dans les secrets du dépôt, que tout workflow d'une branche pourrait lire (revue de conformité de la PR #75, C33).
@@ -183,7 +183,7 @@ La console n'est joignable que par le tunnel, à l'adresse http://localhost:8180
 - **blocage temporaire après 5 échecs** de connexion, de plus en plus long ;
 - **adresse du tunnel** pour la connexion et le retour à la console.
 
-Ces réglages sont enregistrés dans la base. Ils restent valables après la suppression du compte `amorce` (point 8). La CI vérifie, à chaque pull request qui touche `infra/`, que le script produit ces réglages sur une pile neuve ; le déploiement contrôle l'adresse du tunnel.
+Ces réglages sont enregistrés dans la base. Ils restent valables après la suppression du compte `amorce` (point 8). La CI vérifie, à chaque pull request qui touche `infra/`, que le script produit ces réglages sur une pile neuve. Sur le serveur, ils sont posés une fois, au premier démarrage, puis constatés par la capture du point 9 (revue de conformité de la PR #75, R44) ; ensuite, seul le déploiement contrôle encore l'adresse du tunnel.
 
 Il faut une application d'authentification sur le téléphone (par exemple FreeOTP, Google Authenticator ou Microsoft Authenticator).
 
@@ -205,7 +205,13 @@ Il faut une application d'authentification sur le téléphone (par exemple FreeO
 6. Onglet **Role mapping**, **Assign role** : filtrer sur les rôles de royaume et choisir `admin`, puis **Assign**.
 7. Se déconnecter (menu en haut à droite). Se reconnecter avec le compte nominatif : Keycloak demande d'enrôler l'application d'authentification (code QR, puis code à 6 chiffres). Les connexions suivantes demanderont le mot de passe, puis le code du téléphone.
 8. Connecté avec le compte nominatif : **Users**, compte `amorce`, menu **Action**, **Delete**. Dans l'application du téléphone, supprimer l'entrée de `amorce`.
-9. Fermer le tunnel : dans sa fenêtre du Terminal, taper `exit`.
+9. **Capture des réglages du royaume `master`**, toujours connecté avec le compte nominatif, royaume **master** sélectionné. Ces pages n'affichent aucun secret. Trois captures d'écran (Cmd+Maj+4) :
+   - **Authentication**, onglet **Flows** : la colonne **Used by** montre `fidju-navigateur-otp` lié au flux navigateur (« Browser flow ») et `fidju-direct-otp` lié au flux direct (« Direct grant flow ») ;
+   - **Realm settings**, onglet **Security defenses**, sous-onglet **Brute force detection** : la détection de force brute est active, **Brute Force Mode** sur « Lockout temporarily » (blocage temporaire, et non définitif) ;
+   - **Realm settings**, onglet **Login** : **User registration** et **Forgot password** sont sur Off. Ce sont les réglages par défaut du royaume `master` : aucun contrôle automatique ne les vérifie, d'où la capture.
+
+   Si l'un de ces réglages diffère, ne rien changer et prévenir l'agent `devops` par l'issue #74. Sinon, glisser les trois captures dans un commentaire de l'issue #74, avec la phrase « Royaume master de la recette : flux OTP liés, détection de force brute active, inscription et mot de passe oublié fermés ; capture faite avec le compte nominatif, compte amorce supprimé. »
+10. Fermer le tunnel : dans sa fenêtre du Terminal, taper `exit`.
 
 Le mot de passe d'amorçage reste dans `/opt/fidju/secrets` : il ne sert plus, puisque le compte est supprimé.
 
