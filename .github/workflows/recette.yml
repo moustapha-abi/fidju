@@ -11,8 +11,14 @@ name: Recette
 #    « deployer <compte> » (infra/recette/deployer.sh : docker compose pull puis up -d).
 #    Puis contrôle du site public.
 #
-# Lancement manuel seulement (onglet Actions, « Recette », « Run workflow », branche main).
-# Le déploiement après chaque fusion sur main viendra si le product owner le valide.
+# Déclenchement (décision du product owner titulaire, 26 octobre 2026, issue #74) :
+#   - automatique après chaque fusion sur main qui change une image ou la pile (filtre ci-dessous) ;
+#   - à la main, toujours possible (onglet Actions, « Recette », « Run workflow », branche main).
+# Ne jamais relancer (« Re-run ») une ancienne exécution : elle redéploie son propre commit et ses
+# images, donc ramène la recette en arrière si un déploiement plus récent a réussi.
+# Suspendre les déploiements automatiques : désactiver le workflow (onglet Actions, « Recette »,
+# menu « … », « Disable workflow »), ou couper le compte deploy sur le serveur (fiche
+# docs/backlog/actions/recette-deploiement.md, « Suspendre ou couper les déploiements »).
 # Secrets, posés par un humain (fiche docs/backlog/actions/recette-deploiement.md) :
 #   RECETTE_HOST         adresse du serveur (jamais écrite dans le dépôt)
 #   RECETTE_SSH_KEY      clé privée de déploiement, dédiée à ce workflow
@@ -21,12 +27,52 @@ name: Recette
 # gardés sur le serveur (infra/scripts/preparer-deploiement.sh).
 
 on:
+  push:
+    branches: [main]
+    # Fichiers qui changent une image, la pile envoyée au serveur ou ce workflow. Une fusion qui ne
+    # touche que la documentation, les apps mobiles ou les autres workflows ne redéploie pas.
+    paths:
+      # Image du cœur : ce que copie infra/recette/images/coeur.Dockerfile.
+      - 'backend/.mvn/**'
+      - 'backend/mvnw'
+      - 'backend/pom.xml'
+      - 'backend/src/**'
+      # Image du back-office : backoffice/ entier, copié pour `npm run build`.
+      - 'backoffice/**'
+      # Pile envoyée au serveur (archive « recevoir ») : compose.yaml, deployer.sh,
+      # nettoyer-images.sh, configurations ; Dockerfiles des images ; verifier.sh, lancé ici.
+      - 'infra/recette/**'
+      # Scripts et profil OSRM montés par compose.yaml (../osrm), dans la même archive.
+      - 'infra/osrm/**'
+      - '.github/workflows/recette.yml'
+      # Documentation seule : sans effet sur les images ni sur la pile.
+      - '!backoffice/README.md'
+      - '!infra/recette/README.md'
+      # Tests seuls : sans effet sur les images. L'image du cœur ne garde que le jar, qui ne
+      # contient que src/main (les tests sont compilés, pas lancés, et restent hors du jar).
+      # Le back-office se construit avec tsconfig.app.json, qui exclut src/**/*.spec.ts ;
+      # tsconfig.spec.json ne sert qu'à `ng test`. Les workflows « Back-end » et « Back-office »
+      # rejouent ces tests sur main.
+      - '!backend/src/test/**'
+      - '!backoffice/**/*.spec.ts'
+      - '!backoffice/tsconfig.spec.json'
+    # Limite de GitHub : le filtre ne lit que les 300 premiers fichiers modifiés d'une poussée. Une
+    # très grosse fusion peut donc ne pas redéployer : lancer alors le workflow à la main sur main.
+    # Pas infra/scripts/ : aucun de ces scripts n'est lancé par ce workflow ni envoyé au serveur.
+    # La commande imposée (fidju-deploiement.sh) et preparer-deploiement.sh sont installés sur le
+    # serveur par un humain ; un redéploiement ne les met pas à jour.
   workflow_dispatch:
 
 permissions: {}
 
+# Un seul déploiement de main à la fois. Un déploiement en cours n'est jamais annulé, pour ne pas
+# couper une bascule à mi-chemin : la fusion suivante attend son tour. GitHub ne garde qu'une
+# exécution en attente par groupe ; si une troisième arrive, celle qui attendait est annulée et la
+# plus récente, qui contient tout main, passe ensuite. Groupe par branche : un lancement manuel
+# depuis une autre branche (refusé par la garde « main seulement ») n'évince pas un déploiement
+# de main en attente.
 concurrency:
-  group: recette
+  group: recette-${{ github.ref }}
   cancel-in-progress: false
 
 env:
