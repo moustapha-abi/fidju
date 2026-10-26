@@ -214,6 +214,8 @@ Contrôle seul, sans rien changer, à relancer à tout moment (code de sortie no
 sudo env FIDJU_ADMIN_USER=prenom bash preparer-serveur.sh --verifier
 ```
 
+`FIDJU_ADMIN_USER` est obligatoire, ici aussi : le contrôle vérifie que ce compte existe, est actif (non expiré, avec un shell de connexion), a des droits `sudo` effectifs et au moins une clé SSH valide. Sans nom donné, il ne pourrait pas voir qu'un compte a disparu : une détection automatique des membres du groupe `sudo` ne trouve plus un compte supprimé ou retiré du groupe. Les autres membres du groupe `sudo` (hors `ubuntu`) sont listés à titre d'information, à contrôler chacun par son nom. Le contrôle crée et supprime un réseau Docker temporaire (voir plus bas) ; il ne modifie rien d'autre.
+
 | Étape | Effet |
 | --- | --- |
 | Paquets | Liste des paquets à jour, mises à jour en attente appliquées, outils installés (ufw, fail2ban, unattended-upgrades, qemu-guest-agent) |
@@ -229,7 +231,7 @@ sudo env FIDJU_ADMIN_USER=prenom bash preparer-serveur.sh --verifier
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `FIDJU_ADMIN_USER` | obligatoire | Compte nominatif (minuscules, chiffres, tirets). Un compte par administrateur : relancer le script avec un autre nom pour en ajouter un |
+| `FIDJU_ADMIN_USER` | obligatoire, y compris avec `--verifier` | Compte nominatif (minuscules, chiffres, tirets). Un compte par administrateur : relancer le script avec un autre nom pour en ajouter un |
 | `FIDJU_ADMIN_SSH_PUBKEY` | vide | Clés publiques du compte, une par ligne |
 | `FIDJU_ADMIN_SSH_PUBKEY_FILE` | vide | Fichier de clés publiques. Sans l'une ni l'autre, clés du compte qui lance `sudo` |
 | `FIDJU_ADMIN_SUDO_NOPASSWD` | `1` | `0` : `sudo` demande le mot de passe du compte, à définir d'abord par `sudo passwd prenom` |
@@ -251,7 +253,7 @@ Points d'attention :
 - **Réseaux créés avant le réglage.** Ils gardent leur ancien comportement : un changement de configuration du démon ne touche pas les réseaux existants. Il faut les recréer : `docker compose down` puis `docker compose up -d` dans le projet concerné (sans `-v`, les volumes restent), ou `docker network rm` pour un réseau créé à la main. Le script et le contrôle listent les réseaux à recréer.
 - **Service frontal.** Dans le compose de recette, seul le frontal HTTPS publie vers l'extérieur, et il doit le faire **explicitement sur 0.0.0.0** : `"0.0.0.0:80:80"` et `"0.0.0.0:443:443"`. Écrit `"443:443"`, il n'écouterait que sur `127.0.0.1` et le site serait injoignable. PostgreSQL, Keycloak, OSRM et le cœur ne publient rien vers l'extérieur ; s'ils publient un port pour l'administration, c'est sur `127.0.0.1`, joint par un tunnel SSH.
 - **Mises à jour de Docker.** Le dépôt Docker n'est pas dans les origines des mises à jour automatiques : une nouvelle version de Docker s'installe par un geste volontaire (relancer le script, avec `FIDJU_DOCKER_VERSION` pour une version précise).
-- **Redémarrage.** Si une mise à jour l'a demandé (`/var/run/reboot-required`), le dernier message du script conseille un redémarrage et liste les paquets concernés : `sudo reboot`, à un moment sans essai en cours, puis `--verifier`.
+- **Redémarrage.** Si une mise à jour l'a demandé (`/var/run/reboot-required`), le dernier message du script conseille un redémarrage et liste les paquets concernés : `sudo reboot`, à un moment sans essai en cours, puis `sudo env FIDJU_ADMIN_USER=prenom bash preparer-serveur.sh --verifier`.
 - **Compte `ubuntu`.** Il reste actif, avec sa clé, pour ne pas fermer l'accès de secours. Une fois l'accès nominatif vérifié par chacun, il peut être fermé : `sudo usermod --expiredate 1 ubuntu` (réouverture : `sudo usermod --expiredate '' ubuntu`).
 - **Ce que le script ne fait pas** : déployer la pile de recette, obtenir le certificat HTTPS, configurer pgBackRest ou la supervision. Ces étapes viendront avec leurs stories ; la configuration de développement de ce dossier ne s'y reprend pas telle quelle (voir l'avertissement en tête).
 

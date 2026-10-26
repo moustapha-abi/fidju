@@ -23,7 +23,8 @@
 #      le demande (/var/run/reboot-required).
 #
 # Paramètres (variables d'environnement, aucun secret) :
-#   FIDJU_ADMIN_USER              obligatoire : compte nominatif à créer (minuscules, ex. `prenom`)
+#   FIDJU_ADMIN_USER              obligatoire, y compris avec --verifier : compte nominatif à
+#                                 créer, ou à contrôler (minuscules, ex. `prenom`)
 #   FIDJU_ADMIN_SSH_PUBKEY        clés SSH publiques du compte, une par ligne (facultatif)
 #   FIDJU_ADMIN_SSH_PUBKEY_FILE   fichier de clés SSH publiques (facultatif)
 #                                 Sans l'un ni l'autre : clés du compte qui lance `sudo`
@@ -103,6 +104,16 @@ count_valid_keys() {
   fi
 }
 
+# FIDJU_ADMIN_USER, obligatoire pour préparer comme pour vérifier : sans nom, le contrôle ne
+# pourrait pas voir qu'un compte a disparu ou perdu sudo ou sa clé.
+check_admin_user_param() {
+  [ -n "$admin_user" ] ||
+    die "FIDJU_ADMIN_USER est obligatoire (compte nominatif, ex. sudo env FIDJU_ADMIN_USER=prenom bash $0 ${1:-})."
+  [[ "$admin_user" =~ ^[a-z][a-z0-9-]{1,30}$ ]] ||
+    die "FIDJU_ADMIN_USER invalide : minuscules, chiffres et tirets, 2 à 31 caractères."
+  case "$admin_user" in root | ubuntu | admin | docker) die "FIDJU_ADMIN_USER doit être nominatif (pas $admin_user)." ;; esac
+}
+
 check_prerequisites() {
   [ "$(id -u)" -eq 0 ] || die "à lancer en root : sudo env FIDJU_ADMIN_USER=prenom bash $0"
   [ -r /etc/os-release ] || die "/etc/os-release introuvable."
@@ -113,10 +124,7 @@ check_prerequisites() {
   fi
   [ "$(dpkg --print-architecture)" = amd64 ] || die "architecture attendue : amd64."
 
-  [ -n "$admin_user" ] || die "FIDJU_ADMIN_USER est obligatoire (compte nominatif, ex. prenom)."
-  [[ "$admin_user" =~ ^[a-z][a-z0-9-]{1,30}$ ]] ||
-    die "FIDJU_ADMIN_USER invalide : minuscules, chiffres et tirets, 2 à 31 caractères."
-  case "$admin_user" in root | ubuntu | admin | docker) die "FIDJU_ADMIN_USER doit être nominatif (pas $admin_user)." ;; esac
+  check_admin_user_param
   case "$sudo_nopasswd" in 0 | 1) ;; *) die "FIDJU_ADMIN_SUDO_NOPASSWD vaut 0 ou 1." ;; esac
   case "$apt_upgrade" in 0 | 1) ;; *) die "FIDJU_APT_UPGRADE vaut 0 ou 1." ;; esac
   case "$auto_reboot" in true | false) ;; *) die "FIDJU_AUTO_REBOOT vaut true ou false." ;; esac
@@ -505,12 +513,17 @@ verify() {
   check "SSH : connexion root refusée" 'grep -qx "permitrootlogin no" <<<"$sshd_effective"'
   check "SSH : mot de passe refusé" 'grep -qx "passwordauthentication no" <<<"$sshd_effective"'
   check "SSH : saisie interactive refusée" 'grep -qx "kbdinteractiveauthentication no" <<<"$sshd_effective"'
-  if [ -n "$admin_user" ]; then
-    local home
-    home="$(getent passwd "$admin_user" | cut -d: -f6 || true)"
-    check "compte $admin_user présent, membre de sudo" 'id -nG "$admin_user" | tr " " "\n" | grep -qx sudo'
-    check "compte $admin_user : au moins une clé SSH valide" '[ "$(count_valid_keys "$home/.ssh/authorized_keys")" -ge 1 ]'
-  fi
+  # Compte nominatif : toujours contrôlé, FIDJU_ADMIN_USER étant obligatoire (voir main).
+  local home expire
+  home="$(getent passwd "$admin_user" | cut -d: -f6 || true)"
+  expire="$(getent shadow "$admin_user" | cut -d: -f8 || true)"
+  check "compte $admin_user présent" 'getent passwd "$admin_user"'
+  check "compte $admin_user : actif (non expiré, shell de connexion)" 'getent passwd "$admin_user" && { [ -z "$expire" ] || [ "$expire" -gt "$(( $(date +%s) / 86400 ))" ]; } && ! getent passwd "$admin_user" | cut -d: -f7 | grep -Eq "(nologin|false)$"'
+  check "compte $admin_user : membre de sudo, droits sudo effectifs" 'id -nG "$admin_user" | tr " " "\n" | grep -qx sudo && sudo -l -U "$admin_user" | grep -q "(ALL"'
+  check "compte $admin_user : au moins une clé SSH valide" '[ -n "$home" ] && [ "$(count_valid_keys "$home/.ssh/authorized_keys")" -ge 1 ]'
+  local others
+  others="$(getent group sudo | cut -d: -f4 | tr ',' '\n' | grep -vxF -e "$admin_user" -e ubuntu -e '' | tr '\n' ' ' || true)"
+  [ -z "$others" ] || log "Autres comptes du groupe sudo, à contrôler aussi (FIDJU_ADMIN_USER=nom) : $others"
   check "pare-feu ufw actif" 'ufw status | grep -q "^Status: active"'
   check "ufw : entrées refusées par défaut" 'ufw status verbose | grep -q "deny (incoming)"'
   check "ufw : 22, 80, 443 ouverts, rien d'autre" '[ "$(ufw show added | grep "^ufw " | sed "s/ comment .*$//" | sort | tr "\n" " ")" = "ufw allow 22/tcp ufw allow 443/tcp ufw allow 80/tcp " ]'
@@ -546,7 +559,7 @@ verify() {
     printf '[preparer-serveur] %d point(s) en échec.\n' "$failures" >&2
     return 1
   fi
-  log "Tous les points sont conformes."
+  log "Tous les points sont conformes (compte nominatif contrôlé : $admin_user)."
 }
 
 main() {
@@ -563,7 +576,8 @@ main() {
 
   local rc=0
   if [ "$mode" = verifier ]; then
-    [ "$(id -u)" -eq 0 ] || die "à lancer en root : sudo bash $0 --verifier"
+    check_admin_user_param --verifier
+    [ "$(id -u)" -eq 0 ] || die "à lancer en root : sudo env FIDJU_ADMIN_USER=$admin_user bash $0 --verifier"
     verify || rc=$?
     reboot_notice
     return "$rc"
@@ -592,7 +606,7 @@ reboot_notice() {
     if [ -r /var/run/reboot-required.pkgs ]; then
       warn "paquets concernés : $(sort -u /var/run/reboot-required.pkgs | tr '\n' ' ')"
     fi
-    warn "lancer « sudo reboot » à un moment sans essai en cours, puis relancer le contrôle --verifier."
+    warn "lancer « sudo reboot » à un moment sans essai en cours, puis relancer le contrôle : sudo env FIDJU_ADMIN_USER=$admin_user bash $0 --verifier"
   fi
 }
 

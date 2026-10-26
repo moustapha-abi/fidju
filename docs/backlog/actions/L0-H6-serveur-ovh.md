@@ -196,9 +196,9 @@ Le script fait les opérations suivantes :
 - il règle le serveur sur l'heure UTC ;
 - il installe Docker et le plugin compose depuis le dépôt officiel, et crée un fichier d'échange de 2 Go.
 
-Avant de fermer la session, ouvrir un second terminal et vérifier la connexion avec `ssh prenom@<adresse IPv4>`. Puis lancer le contrôle : `sudo bash preparer-serveur.sh --verifier`, qui ne doit afficher aucun échec.
+Avant de fermer la session, ouvrir un second terminal et vérifier la connexion avec `ssh prenom@<adresse IPv4>`. Puis lancer le contrôle : `sudo env FIDJU_ADMIN_USER=prenom bash preparer-serveur.sh --verifier`, qui ne doit afficher aucun échec. Le nom du compte est obligatoire : c'est lui que le contrôle vérifie (présent, actif, droits `sudo`, clé SSH). Un compte par administrateur : lancer le contrôle pour chacun.
 
-Redémarrage : si une mise à jour l'a demandé (fichier `/var/run/reboot-required`), le dernier message du script conseille de redémarrer et liste les paquets concernés. Lancer `sudo reboot` à un moment sans essai en cours, puis relancer le contrôle `--verifier`.
+Redémarrage : si une mise à jour l'a demandé (fichier `/var/run/reboot-required`), le dernier message du script conseille de redémarrer et liste les paquets concernés. Lancer `sudo reboot` à un moment sans essai en cours, puis relancer le contrôle : `sudo env FIDJU_ADMIN_USER=prenom bash preparer-serveur.sh --verifier`.
 
 ## 7. DNS de `recette.fidju.sn`
 
