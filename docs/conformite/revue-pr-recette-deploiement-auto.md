@@ -92,3 +92,41 @@ Manques :
 L'automatisme n'ouvre le déploiement ni aux forks, ni aux étiquettes, ni aux autres branches. L'environnement `recette`, avec sa règle explicite `main` et ses secrets, reste la barrière, et la garde complète cette barrière sans la remplacer. Le filtre de chemins concorde avec ce que contiennent les images et l'archive. La concurrence ne coupe aucune bascule. La nature du risque accepté (option B) ne change pas, ses conditions de levée non plus. Ce qui change : la fusion devient le seul contrôle avant l'exécution avec les droits root. Ce contrôle doit être décrit justement et accepté expressément.
 
 Cet avis ne remplace ni la relecture humaine ni l'accord écrit du product owner titulaire.
+
+## Second passage, commit a57fa9a
+
+Agent `conformite` · 26 octobre 2026 · pull request #80 ouverte, label `validation-humaine`, commit de tête `a57fa9a`.
+
+**Relu** : `e56e2d3` (R48) et `a57fa9a` (C41, R50), par `git show` sur la base `1ed3cfc` ; corps de la pull request (`gh api repos/moustapha-abi/fidju/pulls/80`). Contrôles « Pile de recette » et « Pile de développement » verts sur `a57fa9a`. Aucun secret, aucune adresse de serveur, aucune donnée personnelle dans les deux commits. La commande imposée, `deployer.sh` et les étapes du workflow sont inchangés.
+
+### Réserves de la première revue
+
+| # | État | Constat |
+| --- | --- | --- |
+| C40 | **Levée** | Le corps situe désormais l'échec d'un compte robot à « Mettre en ligne », **après** la connexion `recevoir`, avec l'archive déposée dans `/opt/fidju/infra.nouveau` sans mise en service. La règle de fusion y est présentée pour ce qu'elle est : une règle d'équipe. La protection de `main` impose une pull request, mais GitHub n'exige ni approbation ni CI verte. Cela concorde avec les règles communes de `origin/main` (section « Mise en route d'un poste »). |
+| C41 | **Levée** | La suspension avant la fusion couvre maintenant toute PR qui change `fidju-deploiement.sh` ou `preparer-deploiement.sh` **et** un chemin du filtre, quel qu'il soit. L'ordre est donné : désactiver, fusionner, réinstaller, réactiver puis **Run workflow**. Le piège de la relance est nommé dans la fiche (**Re-run all jobs**, **Re-run failed jobs**) et en tête de `recette.yml`, avec la bonne parade : une nouvelle exécution sur `main`. Si la PR ne touche que des tests en plus de la commande imposée, aucun déploiement ne part : la suspension est alors superflue, mais sans danger. |
+| C42 | **Ouverte** | Elle attend l'accord écrit du product owner titulaire sur la PR. Cet accord doit viser expressément l'usage de la clé à chaque fusion, sans geste humain, dans le cadre de l'option B de C34. |
+
+### Recommandations
+
+- **R40 / R49** : R40 est tranchée. Décision du product owner titulaire du 26 octobre 2026, reprise dans le corps de la PR : la règle d'équipe est gardée, GitHub n'impose que la pull request, et la question est à revoir avant la production. Le second volet de R49 (exiger des contrôles de CI dans la protection de `main`) est donc écarté jusqu'à cette revue. Le premier volet reste recommandé : classer `validation-humaine` les PR qui touchent les chemins de déploiement (agent `product-owner`). La trace écrite de la décision sur R40 est aujourd'hui rédigée par l'agent `devops`. Il est souhaitable que l'accord écrit demandé par C42 la reprenne.
+- **R48, faite.** Vérification de l'exclusion des tests, du point de vue qui compte : aucun changement qui modifie une image ne doit échapper au déclenchement.
+  - Cœur : le `pom.xml` ne déclare que `spring-boot-maven-plugin`, sans `build-helper`, ni `antrun`, ni ressource de test. Le jar ne reprend donc que `target/classes` (`src/main`) et les dépendances hors `test`. L'image finale ne copie que ce jar. Un fichier de `backend/src/test/` ne peut pas changer l'image. Il peut au plus faire échouer sa construction, puisque `-DskipTests` compile les tests, et ce cas est couvert par le workflow « Back-end » sur la PR et sur `main`.
+  - Back-office : `angular.json` construit avec `tsconfig.app.json`, qui exclut `src/**/*.spec.ts`. La comparaison des `dist/` faite par l'agent `devops` concorde.
+  - Deux cas limites restent théoriques, car absents aujourd'hui. Un `*.spec.ts` **importé** par du code applicatif entrerait dans le paquet : l'`exclude` de TypeScript n'écarte que les fichiers racines. Un `*.spec.ts` placé sous `backoffice/public/` serait copié comme fichier statique.
+  - Dans ces deux cas, l'effet se limite à une recette en retard. Le filtre décide seulement **si** le workflow part. Il ne décide jamais **ce qui** est déployé, puisque chaque exécution construit tout `GITHUB_SHA`. La fusion suivante, ou un **Run workflow**, déploie donc le changement. Aucun contournement de contrôle n'en résulte. Aucune action demandée.
+  - La limite des 300 fichiers est écrite au bon endroit, dans le workflow, la fiche et le README, avec la vérification à faire dans l'onglet **Actions**.
+- **R50, faite.** La fiche précise que les deux gestes n'arrêtent ni une exécution en cours ni une session `deploy` ouverte. La conduite à tenir en cas d'incident est ordonnée : **Cancel workflow** sur l'exécution en cours et sur celles en attente, désactivation, expiration du compte, `pkill -KILL -u deploy` ou `loginctl terminate-user deploy` avec contrôle par `pgrep`, puis changement de clé. La réparation d'une bascule interrompue est décrite. La limite des conteneurs lancés par le service Docker est dite, avec la comparaison `docker ps -a` et la réinstallation en cas de doute. C'est au-delà de la demande, et exact.
+- **R51** : inchangée, hors de cette PR. Elle reste à rattacher à la préparation des essais sur le terrain.
+
+### Nouvelle recommandation
+
+| # | Objet |
+| --- | --- |
+| R52 | Inexactitude dans le commentaire de `recette.yml` sur l'exclusion des tests et dans le corps de la PR : « Les workflows "Back-end" et "Back-office" rejouent ces tests sur main ». Sur `origin/main`, `backoffice.yml` ne se lance que sur `pull_request`, pas sur `push` vers `main`. Seul « Back-end » rejoue ses tests sur `main`. Corriger la phrase : les tests du back-office tournent sur la PR. Ou bien ajouter `push` sur `main` à `backoffice.yml`, mais dans une autre PR (agent `devops`). Aucun effet sur la sécurité, car l'exclusion ne dépend pas de ces tests. À corriger avant la fusion si possible, non bloquant. |
+
+### Avis du second passage
+
+**Conforme avec réserves.** C40 et C41 sont levées, R48 et R50 sont correctement faites, et R40 est tranchée. Il reste avant la fusion **C42** : l'accord écrit du product owner titulaire sur la PR, qui vise expressément le déploiement sans geste humain dans le cadre de l'option B de C34. R52 est recommandée (correction d'une phrase), et R49 (premier volet) et R51 restent ouvertes hors de cette PR. L'exclusion des tests ne laisse passer aucun changement déployable : au pire, la recette prend du retard dans deux cas théoriques, et la fusion suivante les rattrape.
+
+Cet avis ne remplace ni la relecture humaine ni l'accord écrit du product owner titulaire.
