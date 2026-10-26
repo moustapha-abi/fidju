@@ -6,14 +6,20 @@
 #    production. Ils n'apparaissent ni dans compose.yaml, ni dans .env, ni dans `docker inspect`.
 # 2. --import-realm : le royaume `fidju` (keycloak/realm-fidju-recette.json) est importé s'il
 #    n'existe pas encore dans la base ; un royaume existant n'est jamais écrasé.
-# 3. Royaume master servi à l'adresse du tunnel SSH. Keycloak 26 initialise le client OIDC de la
-#    console d'administration avec l'URL frontale du royaume master (`serverBaseUrl`), et non avec
-#    KC_HOSTNAME_ADMIN : sans réglage, la connexion à la console passerait par
-#    https://<domaine>/auth/realms/master, que le frontal refuse (404). L'attribut `frontendUrl`
-#    du royaume master (HostnameV2Provider : il l'emporte sur KC_HOSTNAME pour ce royaume seul)
-#    est donc réglé sur KC_HOSTNAME_ADMIN, une fois Keycloak prêt. Le réglage est enregistré en
-#    base : il n'est fait qu'au premier démarrage, avec le compte d'amorçage ; aux démarrages
-#    suivants il est contrôlé et laissé tel quel. Le royaume fidju garde l'adresse publique.
+# 3. Royaume master (administration), réglé une fois Keycloak prêt, avec le compte d'amorçage :
+#    a. double facteur (OTP) exigé par le flux de connexion, pour tout compte (C38, ADR 0020 par
+#       analogie) : copies des flux « browser » et « direct grant » où l'OTP est une étape
+#       requise, sans condition. Un compte sans OTP doit l'enrôler à sa première connexion par la
+#       console ; la connexion directe par mot de passe (admin-cli) exige le code ;
+#    b. blocage temporaire et progressif après 5 échecs de connexion ;
+#    c. URL frontale sur l'adresse du tunnel SSH (KC_HOSTNAME_ADMIN). Keycloak 26 initialise le
+#       client OIDC de la console avec l'URL frontale du royaume master (`serverBaseUrl`), et non
+#       avec KC_HOSTNAME_ADMIN : sans ce réglage, la connexion passerait par
+#       https://<domaine>/auth/realms/master, que le frontal refuse. L'attribut `frontendUrl` du
+#       royaume l'emporte sur KC_HOSTNAME pour ce royaume seul (HostnameV2Provider).
+#    Ces réglages sont enregistrés en base. L'URL frontale est posée en dernier : un royaume
+#    master qui l'annonce a reçu tous les réglages, et les démarrages suivants n'y touchent plus
+#    (le compte d'amorçage aura été supprimé). Le royaume fidju garde l'adresse publique.
 #
 # Variables d'essai hors conteneur (valeurs par défaut : celles de l'image) : KC_HOME,
 # FIDJU_SECRETS_MOUNT, KC_HTTP_PORT.
@@ -23,6 +29,8 @@ kc_home="${KC_HOME:-/opt/keycloak}"
 secrets_mount="${FIDJU_SECRETS_MOUNT:-/run/secrets}"
 url_interne="http://localhost:${KC_HTTP_PORT:-8080}${KC_HTTP_RELATIVE_PATH:-}"
 url_admin="${KC_HOSTNAME_ADMIN:?KC_HOSTNAME_ADMIN manquant}"
+readonly flux_navigateur=fidju-navigateur-otp
+readonly flux_direct=fidju-direct-otp
 
 lire_secret() {
   local fichier="$secrets_mount/$1"
@@ -51,15 +59,42 @@ emetteur_master() {
   grep -o '"issuer":"[^"]*"' <&4 | sed 's/^"issuer":"//; s/"$//'
 }
 
+# Copie le flux $1 sous le nom $2 (s'il n'existe pas), puis y rend l'OTP obligatoire : sous-flux
+# conditionnel et OTP en « REQUIRED », conditions désactivées, autres seconds facteurs
+# (WebAuthn, codes de secours) laissés désactivés.
+flux_otp_exige() {
+  local source="$1" copie="$2" executions id exigence fournisseur priorite cible
+  if ! kc get authentication/flows -r master --fields alias --format csv --noquotes | grep -qx "$copie"; then
+    kc create "authentication/flows/${source// /%20}/copy" -r master -s "newName=$copie" >/dev/null
+  fi
+  executions="$(kc get "authentication/flows/$copie/executions" -r master \
+    --fields id,requirement,providerId,priority --format csv --noquotes)"
+  # La priorité est renvoyée telle quelle : sans elle, Keycloak la remet à 0 et l'étape passe
+  # avant la saisie du mot de passe (« requires user to be set »).
+  while IFS=, read -r id exigence fournisseur priorite; do
+    case "$exigence:$fournisseur" in
+      CONDITIONAL:*) cible=REQUIRED ;;
+      *:conditional-*) cible=DISABLED ;;
+      *:auth-otp-form | *:direct-grant-validate-otp) cible=REQUIRED ;;
+      *) continue ;;
+    esac
+    [ "$exigence" = "$cible" ] && continue
+    kc update "authentication/flows/$copie/executions" -r master \
+      -b "{\"id\":\"$id\",\"requirement\":\"$cible\",\"priority\":${priorite:-0}}" >/dev/null
+  done <<<"$executions"
+}
+
+kc() { "$kc_home/bin/kcadm.sh" "$@" --config "$cfg"; }
+
 regler_master() {
-  local i cfg
+  local i
   for i in $(seq 1 180); do
     if (pret) 2>/dev/null; then break; fi
     [ "$i" -lt 180 ] || { journal "Keycloak non prêt après 15 minutes : royaume master non réglé."; return 0; }
     sleep 5
   done
   if [ "$( (emetteur_master) 2>/dev/null)" = "$url_admin/realms/master" ]; then
-    journal "royaume master déjà servi à l'adresse du tunnel ($url_admin)."
+    journal "royaume master déjà réglé (OTP exigé, blocage après échecs, adresse du tunnel)."
     return 0
   fi
   cfg="$(mktemp)"
@@ -67,11 +102,14 @@ regler_master() {
   if KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" "$kc_home/bin/kcadm.sh" config credentials \
     --config "$cfg" --server "$url_interne" --realm master \
     --user "${KC_BOOTSTRAP_ADMIN_USERNAME:?}" >/dev/null 2>&1 &&
-    "$kc_home/bin/kcadm.sh" update realms/master --config "$cfg" \
-      -s "attributes.frontendUrl=$url_admin" >/dev/null 2>&1; then
-    journal "royaume master servi à l'adresse du tunnel ($url_admin)."
+    flux_otp_exige browser "$flux_navigateur" 2>/dev/null &&
+    flux_otp_exige "direct grant" "$flux_direct" 2>/dev/null &&
+    kc update realms/master -s "browserFlow=$flux_navigateur" -s "directGrantFlow=$flux_direct" \
+      -s bruteForceProtected=true -s permanentLockout=false -s failureFactor=5 >/dev/null 2>&1 &&
+    kc update realms/master -s "attributes.frontendUrl=$url_admin" >/dev/null 2>&1; then
+    journal "royaume master réglé : OTP exigé par le flux, blocage après 5 échecs, adresse du tunnel ($url_admin)."
   else
-    journal "ATTENTION : royaume master non réglé (compte d'amorçage absent ?). Voir infra/recette/README.md."
+    journal "ATTENTION : réglage du royaume master incomplet (compte d'amorçage absent ?). Voir infra/recette/README.md."
   fi
   rm -f "$cfg"
 }
@@ -80,6 +118,7 @@ KC_DB_PASSWORD="$(lire_secret keycloak_db_password)"
 KC_BOOTSTRAP_ADMIN_PASSWORD="$(lire_secret keycloak_admin_password)"
 export KC_DB_PASSWORD KC_BOOTSTRAP_ADMIN_PASSWORD
 
+cfg=""
 regler_master &
 
 exec "$kc_home/bin/kc.sh" start --import-realm

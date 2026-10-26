@@ -75,13 +75,46 @@ action="$(grep -o 'action="[^"]*"' <<<"$connexion" | head -n 1 | sed 's/^action=
 code=""
 if [[ "$action" == "$base/"* ]]; then
   ok "page de connexion servie par le tunnel"
-  retour="$(http --output /dev/null --write-out '%{redirect_url}' "$action" \
+  # Mot de passe seul : le flux doit exiger le double facteur, jamais rendre la main à la console.
+  etape="$(http --dump-header "$dossier/entetes" "$action" \
     --data-urlencode "username=$compte" --data-urlencode "password=$mot_de_passe" --data credentialId=)"
+  retour="$(sed -n 's/^[Ll]ocation: *//p' "$dossier/entetes" | tr -d '\r')"
+  # Action requise (enrôlement OTP) : Keycloak redirige vers la page de l'action.
+  if [[ "$retour" == "$base/realms/master/login-actions/"* ]]; then
+    etape="$(http "$retour")"
+  fi
+  if [[ "$retour" == "$console"* ]]; then
+    ko "mot de passe seul accepté : le double facteur n'est pas exigé par le flux"
+  elif grep -q 'name="totpSecret"' <<<"$etape"; then
+    ok "double facteur exigé par le flux : enrôlement OTP demandé"
+    # Enrôlement, comme une application d'authentification : TOTP (HMAC-SHA1, 6 chiffres, 30 s,
+    # politique par défaut du royaume master) calculé sur le secret proposé par la page.
+    secret="$(grep -o 'name="totpSecret"[^>]*' <<<"$etape" | sed -n 's/.*value="\([^"]*\)".*/\1/p')"
+    [ -n "$secret" ] || secret="$(grep -o 'value="[^"]*"[^>]*name="totpSecret"' <<<"$etape" | sed 's/^value="\([^"]*\)".*/\1/')"
+    action_otp="$(grep -o 'action="[^"]*"' <<<"$etape" | head -n 1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')"
+    otp="$(python3 -I -c '
+import hashlib, hmac, struct, sys, time
+cle = sys.argv[1].encode()
+mac = hmac.new(cle, struct.pack(">Q", int(time.time()) // 30), hashlib.sha1).digest()
+o = mac[-1] & 15
+print("%06d" % ((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 1000000))
+' "$secret")"
+    retour="$(http --output /dev/null --write-out '%{redirect_url}' "$action_otp" \
+      --data-urlencode "totp=$otp" --data-urlencode "totpSecret=$secret" \
+      --data-urlencode userLabel=verification --data mode=)"
+  elif grep -q 'name="otp"' <<<"$etape"; then
+    ok "double facteur exigé par le flux : code OTP demandé (compte déjà enrôlé)"
+    ko "connexion complète impossible ici sans le code du compte : lancer ce contrôle avec un compte non enrôlé"
+    retour=""
+  else
+    ko "connexion refusée ou page inattendue après le mot de passe"
+    retour=""
+  fi
   code="$(sed -n 's/.*[?&#]code=\([^&]*\).*/\1/p' <<<"$retour")"
   if [ -n "$code" ] && [[ "$retour" == "$console"* ]]; then
-    ok "connexion acceptée, retour vers la console"
-  else
-    ko "connexion refusée ou retour inattendu (${retour%%\?*})"
+    ok "connexion acceptée après le double facteur, retour vers la console"
+  elif [ -n "$retour" ]; then
+    ko "retour inattendu après le double facteur (${retour%%\?*})"
   fi
 else
   ko "formulaire de connexion absent ou hors du tunnel (${action%%\?*})"
@@ -103,6 +136,38 @@ if [ -n "$jeton" ]; then
   else
     ko "API d'administration : lecture du royaume fidju refusée"
   fi
+
+  # Réglages du royaume master (C38) : blocage après échecs, OTP requis dans les deux flux.
+  master="$(http --header "Authorization: Bearer $jeton" "$base/admin/realms/master")"
+  if jq -e '.bruteForceProtected == true and .permanentLockout == false and .failureFactor <= 5' <<<"$master" >/dev/null 2>&1; then
+    ok "royaume master : blocage temporaire après $(jq -r .failureFactor <<<"$master") échecs"
+  else
+    ko "royaume master : blocage après échecs absent"
+  fi
+  for type in browserFlow directGrantFlow; do
+    flux="$(jq -r ".$type // empty" <<<"$master")"
+    executions="$(http --header "Authorization: Bearer $jeton" \
+      "$base/admin/realms/master/authentication/flows/$(jq -rn --arg f "$flux" '$f | @uri')/executions")"
+    if jq -e '([.[] | select(.providerId == "auth-otp-form" or .providerId == "direct-grant-validate-otp")
+                 | .requirement] == ["REQUIRED"])
+              and ([.[] | select(.requirement == "CONDITIONAL")] | length == 0)
+              and ([.[] | select((.providerId // "") | startswith("conditional-")) | select(.requirement != "DISABLED")] | length == 0)' \
+      <<<"$executions" >/dev/null 2>&1; then
+      ok "royaume master : flux $flux ($type), OTP requis sans condition"
+    else
+      ko "royaume master : flux ${flux:-?} ($type) n'exige pas l'OTP"
+    fi
+  done
+fi
+
+# Connexion directe par mot de passe (admin-cli) sans code : refusée.
+direct="$(http "$base/realms/master/protocol/openid-connect/token" --data grant_type=password \
+  --data client_id=admin-cli --data-urlencode "username=$compte" --data-urlencode "password=$mot_de_passe" |
+  jq -r '.access_token // empty' 2>/dev/null)"
+if [ -z "$direct" ]; then
+  ok "connexion directe par mot de passe sans OTP : refusée"
+else
+  ko "connexion directe par mot de passe sans OTP : acceptée"
 fi
 
 if [ "$echecs" -gt 0 ]; then
