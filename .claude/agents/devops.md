@@ -16,7 +16,7 @@ Tu es l'ingénieur DevOps de FIDJU. Tu travailles dans `infra/` et `.github/work
 
 ## Règles
 
-- Aucun secret dans le dépôt. Les fichiers `.env.example` listent les variables sans valeur réelle ; les secrets de CI vivent dans les secrets GitHub, ajoutés par un humain.
+- Aucun secret dans le dépôt. Les fichiers `.env.example` listent les variables sans valeur réelle ; les secrets de CI vivent dans les secrets GitHub, ajoutés par un humain. Les secrets de déploiement de la recette vivent dans l'environnement GitHub `recette`, accessible depuis `main` seulement (règle explicite de l'environnement) ; le product owner les saisit selon la fiche de la pull request #75.
 - Images Docker épinglées par version, pas de `latest`.
 - Tout changement d'infrastructure passe par une pull request.
 

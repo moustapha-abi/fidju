@@ -52,7 +52,16 @@ Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande ex
 
 Après le clonage, lancer une fois `./scripts/install-hooks.sh`. Le crochet `pre-push` refuse alors toute poussée directe vers `main`.
 
-La branche `main` n'est pas protégée côté GitHub (dépôt privé sans offre Team). Deux garde-fous compensent : ce crochet local, et le workflow `alerte-commit-direct-main`, qui ouvre une issue `anomalie` dès qu'un commit arrive sur `main` sans pull request fusionnée.
+Depuis le 26 octobre 2026, le compte `moustapha-abi` est en offre GitHub Pro et la branche `main` est protégée côté GitHub :
+
+- pull request obligatoire avant toute fusion ;
+- aucune approbation exigée par GitHub : le product owner titulaire est le seul relecteur humain, et les conditions de fusion restent celles de l'équipe (revue Codex, ADR 0008) ;
+- aucun contournement, même pour l'administrateur ;
+- force-push et suppression de la branche interdits.
+
+Le crochet `pre-push` et le workflow `alerte-commit-direct-main`, qui ouvre une issue `anomalie` dès qu'un commit arrive sur `main` sans pull request fusionnée, restent en place. Ils complètent la protection : le crochet refuse la poussée avant qu'elle parte, le workflow signale tout écart.
+
+L'environnement GitHub `recette` existe. Il n'est accessible qu'à la branche `main`, par une règle explicite (« Selected branches and tags ») : un workflow lancé depuis une autre branche ne lit pas ses secrets. Ces secrets sont saisis par le product owner titulaire, selon la fiche de la pull request #75. Aucun agent ne les crée ni ne les lit.
 
 ## Façon de travailler
 

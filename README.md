@@ -54,6 +54,8 @@ Après le clonage, lancer une fois :
 
 Ce script refuse sur le poste toute poussée directe vers `main`. Un commit arrivé sur `main` sans pull request fusionnée ouvre automatiquement une issue `anomalie`.
 
+Ces deux garde-fous complètent la protection de `main` par GitHub, en place depuis le 26 octobre 2026 : pull request obligatoire, sans contournement, même pour l'administrateur, force-push et suppression interdits. Les secrets de l'environnement `recette`, limité à `main`, sont saisis par le product owner. Détails dans `CLAUDE.md`, section « Mise en route d'un poste ».
+
 ## État
 
 Lot 0 (cadrage) en cours. Voir `docs/backlog/lot-0.md`.
