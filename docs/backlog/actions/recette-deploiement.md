@@ -14,30 +14,16 @@ Cette fiche ne contient ni secret, ni mot de passe, ni adresse IP. Dans les comm
 
 ## Avancement
 
-- [ ] Décision : où ranger les secrets GitHub (encadré ci-dessous)
 - [ ] 1. Clé de déploiement créée sur le Mac
-- [ ] 2. Compte `deploy`, dossier de la pile et secrets applicatifs installés sur le serveur
+- [ ] 2. Compte `deploy`, commande imposée, dossier de la pile et secrets applicatifs installés sur le serveur
 - [ ] 3. Empreinte de la clé du serveur relevée et vérifiée ; clé de déploiement essayée
-- [ ] 4. Environnement GitHub `recette` et ses trois secrets
+- [ ] 4. Trois secrets saisis dans l'environnement `recette`, aucun secret `RECETTE_*` au niveau du dépôt, capture jointe à l'issue #74
 - [ ] 5. Premier déploiement lancé et réussi
 - [ ] 6. https://recette.fidju.sn vérifié
 - [ ] 7. Administration Keycloak : compte nominatif avec double facteur, compte d'amorçage supprimé
 - [ ] 8. Clé privée de déploiement effacée du Mac
 
-## Décision à prendre avant l'étape 4 : offre GitHub
-
-Le dépôt est privé et appartient à un compte personnel. Chez GitHub, les **environnements** d'un dépôt privé, et donc les secrets rangés dans un environnement, demandent l'offre **GitHub Pro** (ou Team pour une organisation). Avec l'offre gratuite, la page « Environments » n'apparaît pas dans les réglages du dépôt.
-
-| | GitHub Pro (recommandé) | Offre gratuite |
-| --- | --- | --- |
-| Où vont les trois secrets | dans l'environnement `recette` | dans les secrets du dépôt |
-| Qui peut s'en servir | seuls les jobs lancés depuis `main` (règle de l'environnement) | tout workflow du dépôt, y compris une pull request venue d'une branche du dépôt qui modifierait un workflow |
-| Risque | faible | une branche modifiée pourrait lire la clé de déploiement, qui donne la main sur le serveur de recette |
-| Coût | prix affiché par GitHub, à vérifier | aucun |
-
-Recommandation : **GitHub Pro** avant de saisir la clé de déploiement. GitHub Pro rend aussi possible la protection de la branche `main` côté GitHub, que le dépôt n'a pas aujourd'hui. L'abonnement est un geste du titulaire du compte : aucun agent ne le prend.
-
-Si l'offre gratuite est gardée, l'étape 4 indique le chemin des secrets du dépôt. Le workflow fonctionne de la même façon, sans la protection.
+Les trois secrets de déploiement vivent **uniquement dans l'environnement GitHub `recette`**. Il est déjà créé : le compte est en GitHub Pro, et l'environnement n'accepte que les branches protégées (règle « Protected branches only » ; `main` est protégée sans contournement). La clé de déploiement donne la main sur le serveur de recette : elle ne va jamais dans les secrets du dépôt, que tout workflow d'une branche pourrait lire (revue de conformité de la PR #75, C33).
 
 ## 1. Créer la clé de déploiement (Mac)
 
@@ -66,7 +52,7 @@ Une clé SSH dédiée au déploiement, utilisée par GitHub seul. Elle n'a **pas
 Le script `infra/scripts/preparer-deploiement.sh` fait tout, en une fois :
 
 - il crée le compte `deploy`, sans mot de passe et sans sudo, membre du seul groupe `docker` ;
-- il y installe la clé publique, avec l'option `restrict` (ni terminal, ni redirection de ports) ;
+- il y installe la clé publique avec une **commande imposée** : quoi qu'on demande avec cette clé, le serveur ne fait que deux choses, recevoir la nouvelle version de la pile et la mettre en ligne. Tout le reste est refusé, et chaque appel est inscrit au journal du serveur. S'y ajoute l'option `restrict` : ni terminal, ni redirection de ports ;
 - il crée le dossier de la pile `/opt/fidju` ;
 - il génère sur le serveur les mots de passe de la base et de Keycloak, dans `/opt/fidju/secrets`. Ils ne sont jamais affichés et ne passent ni par le dépôt, ni par GitHub, ni par une conversation.
 
@@ -78,10 +64,10 @@ Le script `infra/scripts/preparer-deploiement.sh` fait tout, en une fois :
    git pull
    ```
 
-2. Envoyer le script et la clé **publique** sur le serveur :
+2. Envoyer les deux scripts et la clé **publique** sur le serveur :
 
    ```sh
-   scp infra/scripts/preparer-deploiement.sh ~/.ssh/fidju_deploiement_recette.pub prenom@<ADRESSE>:
+   scp infra/scripts/preparer-deploiement.sh infra/scripts/fidju-deploiement.sh ~/.ssh/fidju_deploiement_recette.pub prenom@<ADRESSE>:
    ```
 
 3. Se connecter au serveur, puis lancer le script :
@@ -95,10 +81,10 @@ Le script `infra/scripts/preparer-deploiement.sh` fait tout, en une fois :
    - chaque ligne de contrôle doit commencer par `[ok]` ;
    - l'**empreinte de la clé de déploiement** doit être la même qu'à l'étape 1.4 ;
    - **l'empreinte de la clé d'hôte du serveur** (ligne `256 SHA256:… (ED25519)`) est à garder sous les yeux pour l'étape 3.
-5. Effacer les deux fichiers copiés, puis quitter le serveur :
+5. Effacer les trois fichiers copiés, puis quitter le serveur :
 
    ```sh
-   rm preparer-deploiement.sh fidju_deploiement_recette.pub
+   rm preparer-deploiement.sh fidju-deploiement.sh fidju_deploiement_recette.pub
    exit
    ```
 
@@ -122,24 +108,21 @@ GitHub doit reconnaître le serveur : sans cette empreinte, le workflow refuse d
 
    Elle doit être **identique** à l'empreinte de la clé d'hôte affichée par le script à l'étape 2.4. Si elle diffère : s'arrêter, ne rien saisir dans GitHub, et prévenir l'agent `devops` par l'issue #74, sans y coller d'adresse.
 
-3. Essayer la clé de déploiement. La commande doit afficher un numéro de version de Docker, par exemple `29.0.0` :
+3. Essayer la clé de déploiement en demandant une opération qui n'existe pas :
 
    ```sh
-   ssh -i ~/.ssh/fidju_deploiement_recette -o IdentitiesOnly=yes deploy@<ADRESSE> docker version --format '{{.Server.Version}}'
+   ssh -i ~/.ssh/fidju_deploiement_recette -o IdentitiesOnly=yes deploy@<ADRESSE> essai
    ```
 
-## 4. Créer l'environnement GitHub `recette` et ses secrets
+   Réponse attendue : `fidju-deploiement : opération inconnue ou arguments en trop : essai. Opérations acceptées : recevoir, deployer <compte>.` Ce refus prouve deux choses : la clé est acceptée par le serveur, et elle ne peut rien faire d'autre que déployer. `Permission denied (publickey)` signifie au contraire que la clé n'est pas installée (refaire l'étape 2).
+
+## 4. Saisir les secrets dans l'environnement GitHub `recette`
 
 Sur https://github.com/moustapha-abi/fidju (les menus de GitHub sont en anglais).
 
-**Avec GitHub Pro : environnement `recette`.**
-
-1. Onglet **Settings** du dépôt, puis dans la colonne de gauche **Environments**.
-2. **New environment**, nom `recette`, puis **Configure environment**.
-3. **Deployment branches and tags** : choisir **Selected branches and tags**, puis **Add deployment branch or tag rule**, motif `main`, puis **Add rule**. Seule la branche `main` pourra déployer.
-4. **Environment secrets**, **Add environment secret**, une fois par secret ci-dessous : saisir **Name** et **Value**, puis **Add secret**.
-
-**Avec l'offre gratuite : secrets du dépôt.** Onglet **Settings**, puis **Secrets and variables**, puis **Actions**. Onglet **Secrets**, **New repository secret**, une fois par secret ci-dessous, puis **Add secret**.
+1. Onglet **Settings** du dépôt, puis dans la colonne de gauche **Environments**, puis **recette**.
+2. Vérifier **Deployment branches and tags** : **Protected branches only**. Ne pas changer ce réglage.
+3. **Environment secrets**, **Add environment secret**, une fois par secret ci-dessous : saisir **Name** et **Value**, puis **Add secret**.
 
 | Name | Value | Comment la copier sans l'afficher |
 | --- | --- | --- |
@@ -152,6 +135,11 @@ Sur https://github.com/moustapha-abi/fidju (les menus de GitHub sont en anglais)
 Une fois enregistré, un secret n'est plus lisible, même par vous : GitHub ne permet que de le remplacer.
 
 Puis effacer le fichier d'empreinte, qui ne sert plus : `rm ~/fidju_recette_known_hosts`.
+
+Deux contrôles, à faire avant le premier déploiement :
+
+1. **Aucun secret `RECETTE_*` au niveau du dépôt.** **Settings**, **Secrets and variables**, **Actions**, onglet **Secrets**, section **Repository secrets** : aucun nom ne commence par `RECETTE_`. S'il y en a un, le supprimer (icône de corbeille). Les trois secrets ne doivent exister que dans **Environment secrets** de `recette`.
+2. **Capture de l'environnement, jointe à l'issue #74.** Sur la page **Environments**, **recette** : une capture d'écran (Cmd+Maj+4 sur Mac) qui montre la règle **Protected branches only** et les noms des trois secrets `RECETTE_HOST`, `RECETTE_SSH_KEY` et `RECETTE_KNOWN_HOSTS`. GitHub n'affiche jamais les valeurs : la capture n'en contient aucune. La glisser dans un commentaire de l'issue #74, avec la phrase « Secrets de la recette saisis dans l'environnement recette ; aucun secret RECETTE_* au niveau du dépôt. »
 
 ## 5. Lancer le premier déploiement
 
@@ -183,7 +171,15 @@ Le back-office n'a pas encore d'écran de connexion. Les comptes et la connexion
 
 À faire après le premier déploiement. Keycloak a été créé avec un compte d'administration d'amorçage, `amorce`, dont le mot de passe a été généré sur le serveur à l'étape 2. Ce compte se remplace par un compte nominatif, protégé par un double facteur.
 
-La console n'est joignable que par le tunnel, à l'adresse http://localhost:8180/auth/admin/. Au premier démarrage, Keycloak a réglé le royaume `master` sur cette adresse : connexion et retour à la console y passent aussi. Ce réglage reste valable après la suppression du compte `amorce` (point 8).
+La console n'est joignable que par le tunnel, à l'adresse http://localhost:8180/auth/admin/. Au premier démarrage, Keycloak a réglé le royaume `master` (revue de conformité de la PR #75, C38) :
+
+- **double facteur exigé par le flux de connexion, pour tout compte**, y compris `amorce`. Un compte sans application d'authentification doit en enrôler une à sa première connexion. Il n'y a rien à cocher compte par compte, et un compte qui retire son code doit en enrôler un nouveau à la connexion suivante. La connexion directe par mot de passe (outil `kcadm`, client `admin-cli`) exige aussi le code ;
+- **blocage temporaire après 5 échecs** de connexion, de plus en plus long ;
+- **adresse du tunnel** pour la connexion et le retour à la console.
+
+Ces réglages sont enregistrés dans la base. Ils restent valables après la suppression du compte `amorce` (point 8). La CI les vérifie à chaque pull request qui touche `infra/`, et le déploiement contrôle l'adresse du tunnel.
+
+Il faut une application d'authentification sur le téléphone (par exemple FreeOTP, Google Authenticator ou Microsoft Authenticator).
 
 1. Ouvrir un tunnel SSH vers la console. La commande ne rend pas la main tant que le tunnel est ouvert ; laisser cette fenêtre du Terminal ouverte :
 
@@ -197,15 +193,17 @@ La console n'est joignable que par le tunnel, à l'adresse http://localhost:8180
    sudo cat /opt/fidju/secrets/keycloak_admin_password; echo
    ```
 
-3. Dans le navigateur du Mac : http://localhost:8180/auth/admin/. Se connecter avec `amorce` et ce mot de passe.
-4. Royaume **master** (menu en haut à gauche), **Users**, **Add user** : nom d'utilisateur nominatif (par exemple `moustapha`), **Required user actions** : **Configure OTP**, puis **Create**.
+3. Dans le navigateur du Mac : http://localhost:8180/auth/admin/. Se connecter avec `amorce` et ce mot de passe. Keycloak demande aussitôt d'enrôler une application d'authentification : scanner le code QR avec le téléphone, saisir le code à 6 chiffres affiché, puis **Submit**. Cet enrôlement ne sert que le temps de créer le compte nominatif.
+4. Royaume **master** (menu en haut à gauche), **Users**, **Add user** : nom d'utilisateur nominatif (par exemple `moustapha`), puis **Create**. Aucune action requise à cocher : le double facteur est imposé par le flux.
 5. Onglet **Credentials** du nouveau compte, **Set password** : choisir un mot de passe, **Temporary** sur Off, puis **Save**.
 6. Onglet **Role mapping**, **Assign role** : filtrer sur les rôles de royaume et choisir `admin`, puis **Assign**.
-7. Se déconnecter (menu en haut à droite), se reconnecter avec le compte nominatif, et enrôler l'application d'authentification du téléphone (code QR).
-8. Connecté avec le compte nominatif : **Users**, compte `amorce`, menu **Action**, **Delete**.
+7. Se déconnecter (menu en haut à droite). Se reconnecter avec le compte nominatif : Keycloak demande d'enrôler l'application d'authentification (code QR, puis code à 6 chiffres). Les connexions suivantes demanderont le mot de passe, puis le code du téléphone.
+8. Connecté avec le compte nominatif : **Users**, compte `amorce`, menu **Action**, **Delete**. Dans l'application du téléphone, supprimer l'entrée de `amorce`.
 9. Fermer le tunnel : dans sa fenêtre du Terminal, taper `exit`.
 
 Le mot de passe d'amorçage reste dans `/opt/fidju/secrets` : il ne sert plus, puisque le compte est supprimé.
+
+Après 5 mots de passe ou codes erronés, le compte est bloqué quelques minutes (blocage progressif, 15 minutes au plus) : attendre, puis réessayer.
 
 ## 8. Effacer la clé privée de déploiement du Mac
 
@@ -225,6 +223,7 @@ rm ~/.ssh/fidju_deploiement_recette ~/.ssh/fidju_deploiement_recette.pub
 | Ce qu'on voit | Cause probable | Que faire |
 | --- | --- | --- |
 | `Secret RECETTE_… absent` | secret non saisi, ou saisi ailleurs que dans l'environnement `recette` | étape 4 |
+| `fidju-deploiement : … Opérations acceptées : recevoir, deployer <compte>.` dans le workflow | commande imposée de la clé : opération refusée | prévenir l'agent `devops` (workflow et commande imposée désaccordés) |
 | `Host key verification failed` | empreinte absente ou fausse dans `RECETTE_KNOWN_HOSTS`, ou serveur réinstallé | refaire l'étape 3, puis remplacer le secret |
 | `Permission denied (publickey)` | clé privée incomplète dans GitHub, ou clé publique absente du serveur | recopier la clé avec `pbcopy` ; relancer l'étape 2 |
 | `secret manquant : /opt/fidju/secrets/…` | étape 2 non faite ou interrompue | relancer le script de l'étape 2 |
