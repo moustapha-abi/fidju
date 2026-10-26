@@ -23,7 +23,7 @@ Cette fiche ne contient ni secret, ni mot de passe, ni adresse IP. Dans les comm
 - [ ] 7. Administration Keycloak : compte nominatif avec double facteur, compte d'amorçage supprimé, capture des réglages du royaume `master` jointe à l'issue #74
 - [ ] 8. Clé privée de déploiement effacée du Mac
 
-Les trois secrets de déploiement vivent **uniquement dans l'environnement GitHub `recette`**. Il est déjà créé : le compte est en GitHub Pro, et l'environnement n'accepte que les branches protégées (règle « Protected branches only » ; `main` est protégée sans contournement). La clé de déploiement donne la main sur le serveur de recette : elle ne va jamais dans les secrets du dépôt, que tout workflow d'une branche pourrait lire (revue de conformité de la PR #75, C33).
+Les trois secrets de déploiement vivent **uniquement dans l'environnement GitHub `recette`**. Il est déjà créé : le compte est en GitHub Pro, et l'environnement n'accepte que la branche `main`, par une règle explicite (réglage « Selected branches and tags », une seule règle de branche `main`, depuis le 26 octobre 2026 ; remarque R46 de la revue de conformité de la PR #75). La clé de déploiement donne la main sur le serveur de recette : elle ne va jamais dans les secrets du dépôt, que tout workflow d'une branche pourrait lire (revue de conformité de la PR #75, C33).
 
 ## 1. Créer la clé de déploiement (Mac)
 
@@ -127,7 +127,7 @@ GitHub doit reconnaître le serveur : sans cette empreinte, le workflow refuse d
 Sur https://github.com/moustapha-abi/fidju (les menus de GitHub sont en anglais).
 
 1. Onglet **Settings** du dépôt, puis dans la colonne de gauche **Environments**, puis **recette**.
-2. Vérifier **Deployment branches and tags** : **Protected branches only**. Ne pas changer ce réglage.
+2. Vérifier **Deployment branches and tags** : **Selected branches and tags**, avec une seule règle, la branche `main`. Ne pas changer ce réglage, ni ajouter de règle.
 3. **Environment secrets**, **Add environment secret**, une fois par secret ci-dessous : saisir **Name** et **Value**, puis **Add secret**.
 
 | Name | Value | Comment la copier sans l'afficher |
@@ -145,7 +145,7 @@ Puis effacer le fichier d'empreinte, qui ne sert plus : `rm ~/fidju_recette_know
 Deux contrôles, à faire avant le premier déploiement :
 
 1. **Aucun secret `RECETTE_*` au niveau du dépôt.** **Settings**, **Secrets and variables**, **Actions**, onglet **Secrets**, section **Repository secrets** : aucun nom ne commence par `RECETTE_`. S'il y en a un, le supprimer (icône de corbeille). Les trois secrets ne doivent exister que dans **Environment secrets** de `recette`.
-2. **Capture de l'environnement, jointe à l'issue #74.** Sur la page **Environments**, **recette** : une capture d'écran (Cmd+Maj+4 sur Mac) qui montre la règle **Protected branches only** et les noms des trois secrets `RECETTE_HOST`, `RECETTE_SSH_KEY` et `RECETTE_KNOWN_HOSTS`. GitHub n'affiche jamais les valeurs : la capture n'en contient aucune. La glisser dans un commentaire de l'issue #74, avec la phrase « Secrets de la recette saisis dans l'environnement recette ; aucun secret RECETTE_* au niveau du dépôt. »
+2. **Capture de l'environnement, jointe à l'issue #74.** Sur la page **Environments**, **recette** : une capture d'écran (Cmd+Maj+4 sur Mac) qui montre le réglage **Selected branches and tags**, la règle de branche `main` et les noms des trois secrets `RECETTE_HOST`, `RECETTE_SSH_KEY` et `RECETTE_KNOWN_HOSTS`. GitHub n'affiche jamais les valeurs : la capture n'en contient aucune. La glisser dans un commentaire de l'issue #74, avec la phrase « Secrets de la recette saisis dans l'environnement recette ; aucun secret RECETTE_* au niveau du dépôt. »
 
 ## 5. Lancer le premier déploiement
 

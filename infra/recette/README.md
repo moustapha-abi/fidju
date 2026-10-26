@@ -161,7 +161,7 @@ Seule la version précédente est gardée. Revenir plus loin demande de remettre
 
 **Compte `deploy`** (créé par `infra/scripts/preparer-deploiement.sh`) : sans mot de passe, sans sudo, membre du seul groupe `docker`. Le groupe `docker` équivaut à un accès root au serveur. Mesures :
 
-- clé dédiée, seule clé du compte, rangée seulement dans l'environnement GitHub `recette` (branches protégées seulement), révocable à tout moment (fiche de déploiement, « Changer ou retirer la clé ») ;
+- clé dédiée, seule clé du compte, rangée seulement dans l'environnement GitHub `recette` (branche `main` seulement, règle « Selected branches and tags »), révocable à tout moment (fiche de déploiement, « Changer ou retirer la clé ») ;
 - **commande imposée** (revue PR #75, C34) : `command="/usr/local/sbin/fidju-deploiement",restrict ssh-ed25519 …`. Le répartiteur `infra/scripts/fidju-deploiement.sh` (root, `0755`) lit `SSH_ORIGINAL_COMMAND` et n'accepte que deux opérations :
   - `recevoir` : archive de 5 Mo au plus, fichiers et dossiers ordinaires sous `recette/` et `osrm/` seulement, sans lien, chemin absolu ni `..` ;
   - `deployer <compte>` : lance `deployer.sh`, avec un compte GitHub valide.
