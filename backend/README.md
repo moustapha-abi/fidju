@@ -29,7 +29,7 @@ Depuis `backend/` :
 
 Sous Windows, remplacer `./mvnw` par `mvnw.cmd`. Le port se change avec la variable d'environnement `PORT`.
 
-Le cœur démarre sans base de données ni service externe ; Keycloak n'est contacté qu'à la première requête portant un jeton. Sur un poste de développeur, lancer avec le profil `dev` pour accepter les jetons du client `fidju-dev-cli` :
+Le cœur démarre sans base de données ni service externe ; Keycloak n'est contacté qu'à la première requête portant un jeton. Sur un poste de développeur, lancer avec le profil `dev`, qui fixe l'émetteur par défaut au royaume local (`http://localhost:8180/realms/fidju`) et accepte les jetons du client `fidju-dev-cli` ; sans ce profil ni `FIDJU_OIDC_ISSUER_URI`, tous les jetons sont refusés :
 
 ```sh
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
@@ -64,7 +64,7 @@ Sans état : aucune session HTTP, aucun cookie, CSRF désactivé (l'API n'accept
 Un jeton est accepté seulement si tous ces contrôles passent ; sinon la réponse est `401 UNAUTHENTICATED` :
 
 - signature par une clé publique du royaume (algorithme RS256), clés lues à la première requête puis mises en cache ;
-- émetteur (`iss`) égal à `FIDJU_OIDC_ISSUER_URI` ;
+- émetteur (`iss`) égal à `FIDJU_OIDC_ISSUER_URI` (en `https://` hors du profil `dev`, voir les variables d'environnement) ;
 - dates : `exp` présente et non dépassée, `nbf` respectée (tolérance de 60 secondes) ;
 - audience (`aud`) contenant `FIDJU_OIDC_AUDIENCE` (`fidju-backend`). Chaque client du royaume de développement pose cette audience par un mappeur d'audience ; un jeton obtenu pour un autre service est refusé ;
 - type de jeton (`typ`) égal à `Bearer`, que Keycloak pose sur ses jetons d'accès : un jeton d'identité est refusé ;
@@ -111,8 +111,8 @@ Format Problem Details (RFC 9457), type `application/problem+json`, avec le cham
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `FIDJU_OIDC_ISSUER_URI` | `http://localhost:8180/realms/fidju` (royaume de développement) ; **aucun en profil `recette`** | émetteur attendu (`iss`). Vide : le cœur démarre, ses sondes répondent, mais tous les jetons sont refusés (avertissement au démarrage). Recette : `https://<domaine>/auth/realms/fidju` |
-| `FIDJU_OIDC_JWK_SET_URI` | vide : `<émetteur>/protocol/openid-connect/certs` | adresse des clés publiques, à régler quand le cœur joint Keycloak par une adresse interne (recette : `http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs`) |
+| `FIDJU_OIDC_ISSUER_URI` | **aucun**, sauf en profil `dev` : `http://localhost:8180/realms/fidju` (royaume de développement, `application-dev.yml`) | émetteur attendu (`iss`). Vide : le cœur démarre, ses sondes répondent, mais tous les jetons sont refusés (avertissement au démarrage). Hors du profil `dev`, une valeur non vide doit être une adresse `https://` : sinon le démarrage échoue avec un message qui nomme la variable. Recette : `https://<domaine>/auth/realms/fidju` |
+| `FIDJU_OIDC_JWK_SET_URI` | vide : `<émetteur>/protocol/openid-connect/certs` | adresse des clés publiques, à régler quand le cœur joint Keycloak par une adresse interne (recette : `http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs`). Une adresse interne en `http://` reste admise dans tous les profils |
 | `FIDJU_OIDC_AUDIENCE` | `fidju-backend` | audience attendue (`aud`). Vide : tous les jetons sont refusés |
 | `SPRING_PROFILES_ACTIVE` | aucun | `dev` sur le poste du développeur, `recette` en recette |
 
@@ -124,8 +124,10 @@ Aucune de ces variables n'est un secret. Le fichier `backend/.env.example` reste
 | --- | --- |
 | `FidjuApplicationTests` | le contexte Spring démarre |
 | `HealthEndpointTests` | la route de santé et les deux sondes répondent `UP` sur un vrai port HTTP ; `/actuator/env` n'est pas exposé (401 sans jeton) |
-| `account.security.ApiSecurityTests` | jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |
-| `account.security.DevProfileSecurityTests` | profil `dev` : `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée |
+| `account.security.ApiSecurityTests` | émetteur fixé par une propriété de test à une adresse `https://` fictive, jamais contactée ; jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |
+| `account.security.DevProfileSecurityTests` | profil `dev` : jeton du royaume local en `http://` accepté, `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée |
+| `account.security.DefaultProfileWithoutIssuerTests` | profil par défaut sans émetteur : aucun émetteur par défaut, le cœur démarre, les sondes répondent, tout jeton est refusé (401) |
+| `account.security.IssuerConfigurationTests` | hors du profil `dev`, émetteur vide ou en `https://` admis, toute autre valeur refusée ; profil par défaut avec un émetteur `http://` : le démarrage échoue ; émetteur `https://` et clés à une adresse interne `http://` : le cœur démarre |
 | `account.security.RecetteProfileSecurityTests` | profil `recette` sans émetteur : le cœur démarre, les sondes répondent, tout jeton est refusé ; `fidju-dev-cli` inconnu |
 | `account.security.ClientRolePolicyTests`, `KeycloakRoleConverterTests` | table client → rôles, motif des tablettes, filtrage des rôles |
 | `ModularityTests` | `ApplicationModules.of(FidjuApplication.class).verify()` passe et les dix modules du domaine sont détectés |

@@ -2,6 +2,8 @@ package sn.fidju.account.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -47,6 +49,10 @@ import sn.fidju.account.Role;
  * </ul>
  *
  * <p>Sans état : aucune session HTTP, CSRF désactivé (l'API n'accepte que des jetons Bearer, jamais de cookie).
+ *
+ * <p>Hors du profil {@code dev}, l'émetteur attendu est vide (tous les jetons refusés) ou une adresse {@code https://} ;
+ * toute autre valeur empêche le démarrage. L'adresse des clés ({@code jwk-set-uri}) peut rester une adresse interne en
+ * {@code http://}.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
@@ -106,10 +112,14 @@ class SecurityConfiguration {
     /**
      * Contrôles d'un jeton dont la signature est valide : dates, émetteur, audience, type de jeton d'accès et client
      * émetteur. Exposé à part pour que les tests vérifient les mêmes règles avec une clé de test.
+     *
+     * @throws IllegalStateException hors du profil {@code dev}, si l'émetteur n'est ni vide ni en {@code https://}
      */
     @Bean
-    OAuth2TokenValidator<Jwt> fidjuJwtValidator(FidjuSecurityProperties properties, ClientRolePolicy policy) {
+    OAuth2TokenValidator<Jwt> fidjuJwtValidator(
+            FidjuSecurityProperties properties, ClientRolePolicy policy, Environment environment) {
         FidjuSecurityProperties.Oidc oidc = properties.oidc();
+        requireHttpsIssuerOutsideDev(oidc.issuerUri(), environment.acceptsProfiles(Profiles.of(DEV_PROFILE)));
         if (isBlank(oidc.issuerUri()) || isBlank(oidc.audience())) {
             return jwt -> OAuth2TokenValidatorResult.failure(new OAuth2Error(OAuth2ErrorCodes.INVALID_TOKEN));
         }
@@ -151,6 +161,28 @@ class SecurityConfiguration {
                 .build();
         decoder.setJwtValidator(fidjuJwtValidator);
         return decoder;
+    }
+
+    /**
+     * Hors du profil {@code dev}, refuse un émetteur non vide qui n'est pas une adresse {@code https://} avec un hôte :
+     * le démarrage échoue plutôt que d'accepter des jetons dont l'émetteur annoncé circule en clair (C41).
+     */
+    static void requireHttpsIssuerOutsideDev(String issuerUri, boolean devProfileActive) {
+        if (devProfileActive || isBlank(issuerUri) || isHttpsUrl(issuerUri)) {
+            return;
+        }
+        throw new IllegalStateException("Émetteur des jetons refusé : hors du profil dev, FIDJU_OIDC_ISSUER_URI"
+                + " (fidju.security.oidc.issuer-uri) doit être une adresse https:// ; valeur reçue : « " + issuerUri
+                + " ». Laisser la variable vide pour démarrer en refusant tous les jetons.");
+    }
+
+    private static boolean isHttpsUrl(String value) {
+        try {
+            URI uri = new URI(value);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
     }
 
     static JwtAuthenticationConverter jwtAuthenticationConverter(ClientRolePolicy policy) {

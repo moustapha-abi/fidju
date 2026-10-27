@@ -22,8 +22,10 @@ management:
 fidju:
   security:
     oidc:
-      # Émetteur attendu (claim iss). Défaut : royaume de développement local (infra/docker-compose.yml).
-      issuer-uri: ${FIDJU_OIDC_ISSUER_URI:http://localhost:8180/realms/fidju}
+      # Émetteur attendu (claim iss). Pas de valeur par défaut : vide, le cœur démarre mais refuse tous les jetons.
+      # Hors du profil dev, une valeur qui n'est pas en https:// empêche le démarrage (le défaut local est dans
+      # application-dev.yml).
+      issuer-uri: ${FIDJU_OIDC_ISSUER_URI:}
       # Clés publiques du royaume ; vide : <issuer-uri>/protocol/openid-connect/certs.
       jwk-set-uri: ${FIDJU_OIDC_JWK_SET_URI:}
       # Audience attendue (claim aud), posée par le mappeur d'audience de chaque client du royaume.

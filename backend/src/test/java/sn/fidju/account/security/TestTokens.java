@@ -24,7 +24,14 @@ import java.util.UUID;
  */
 final class TestTokens {
 
-    static final String ISSUER = "http://localhost:8180/realms/fidju";
+    /**
+     * Émetteur des jetons de test hors du profil {@code dev} : une adresse {@code https://} fictive, jamais contactée
+     * (le décodeur de test lit la clé publique en mémoire). Les tests la fixent par une propriété.
+     */
+    static final String ISSUER = "https://auth.fidju.test/realms/fidju";
+
+    /** Émetteur par défaut du profil {@code dev} ({@code application-dev.yml}), seul profil où {@code http://} est admis. */
+    static final String DEV_ISSUER = "http://localhost:8180/realms/fidju";
     static final String AUDIENCE = "fidju-backend";
 
     private static final KeyPair KEYS = generate();

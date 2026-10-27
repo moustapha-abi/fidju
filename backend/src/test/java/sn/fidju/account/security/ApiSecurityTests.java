@@ -27,9 +27,10 @@ import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * Vérification des jetons et des rôles par l'API, profil par défaut (ni {@code dev} ni {@code recette}), avec des
- * jetons signés localement et les contrôles réels du cœur.
+ * jetons signés localement et les contrôles réels du cœur. L'émetteur, sans valeur par défaut dans ce profil, est
+ * fixé à l'adresse {@code https://} fictive de {@link TestTokens#ISSUER}.
  */
-@SpringBootTest
+@SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
 @Import(TestJwtDecoderConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -72,7 +73,7 @@ class ApiSecurityTests {
     @Test
     void tokenFromAnotherIssuerIsRejected() throws Exception {
         String token = TestTokens.token("fidju-backoffice", "ADMIN")
-                .issuer("http://localhost:8180/realms/autre")
+                .issuer("https://auth.fidju.test/realms/autre")
                 .bearer();
         expectUnauthenticated(call("/api/test/admin", token));
     }
