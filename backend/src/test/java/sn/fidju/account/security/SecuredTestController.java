@@ -16,8 +16,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/test")
 class SecuredTestController {
 
-    /** Aucun rôle précisé : la règle générale de {@code /api/**} s'applique. */
+    /**
+     * Ouverte aux sept rôles du contrat, déclarés explicitement : toute route de {@code /api} porte
+     * {@code @PreAuthorize} ({@code ApiRoutesDeclareRolesTests}).
+     */
     @GetMapping("/any-role")
+    @PreAuthorize("hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR', 'FLEET_MANAGER', 'SUPPORT', 'ADMIN', 'TABLET')")
     public List<String> anyRole(Authentication authentication) {
         return authorities(authentication);
     }

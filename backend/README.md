@@ -98,6 +98,12 @@ Chaque route reprend l'extension `x-roles` de son opération dans `docs/api/open
 @GetMapping("/api/v1/...")
 ```
 
+**L'annotation est obligatoire sur toute route de `/api`**, sur la méthode du contrôleur ou sur sa classe. La règle générale de `/api/**` n'exige qu'un des sept rôles : une route sans `@PreAuthorize` serait ouverte à tous les rôles, y compris `PASSENGER` et `TABLET`. Une route réellement ouverte à tous les rôles le déclare donc explicitement, avec les sept rôles.
+
+Le test `ApiRoutesDeclareRolesTests` parcourt les routes enregistrées par Spring MVC (`RequestMappingHandlerMapping`) et échoue en nommant chaque méthode de contrôleur dont un chemin commence par `/api/` sans `@PreAuthorize`. Il ne compare pas encore les rôles déclarés avec les `x-roles` du contrat : cette concordance reste à vérifier à la relecture.
+
+Routes publiques du contrat (`x-roles: []`) : elles figurent dans la liste blanche `ApiRoutesDeclareRolesTests.PUBLIC_API_ROUTES`, **vide aujourd'hui**, par leur motif de chemin (`/api/v1/...`). Ajouter une entrée suppose, dans la même pull request : l'opération porte `x-roles: []` dans `docs/api/openapi.yaml`, la route est ouverte explicitement dans `SecurityConfiguration` (sinon la règle de `/api/**` la ferme quand même), et la pull request porte le label `validation-humaine`.
+
 ### Réponses d'erreur
 
 Format Problem Details (RFC 9457), type `application/problem+json`, avec le champ `code` du contrat. Le corps est le même quelle que soit la cause précise : il n'indique pas ce qui a échoué. Ni le jeton ni son contenu ne sont écrits dans une réponse ou dans les journaux.
@@ -130,6 +136,7 @@ Aucune de ces variables n'est un secret. Le fichier `backend/.env.example` reste
 | `account.security.IssuerConfigurationTests` | hors du profil `dev`, émetteur vide ou en `https://` admis, toute autre valeur refusée ; profil par défaut avec un émetteur `http://` : le démarrage échoue ; émetteur `https://` et clés à une adresse interne `http://` : le cœur démarre |
 | `account.security.RecetteProfileSecurityTests` | profil `recette` sans émetteur : le cœur démarre, les sondes répondent, tout jeton est refusé ; `fidju-dev-cli` inconnu |
 | `account.security.ClientRolePolicyTests`, `KeycloakRoleConverterTests` | table client → rôles, motif des tablettes, filtrage des rôles |
+| `ApiRoutesDeclareRolesTests` | toute méthode de contrôleur sous `/api/` porte `@PreAuthorize` (méthode ou classe), hors liste blanche des routes publiques (vide) ; la règle elle-même est éprouvée sur des classes de test non enregistrées |
 | `ModularityTests` | `ApplicationModules.of(FidjuApplication.class).verify()` passe et les dix modules du domaine sont détectés |
 
 ## Modules (`sn.fidju`)
