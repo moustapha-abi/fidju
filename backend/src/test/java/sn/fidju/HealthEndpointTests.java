@@ -28,10 +28,15 @@ class HealthEndpointTests {
         assertThat(response.getBody()).contains("\"status\":\"UP\"");
     }
 
+    /**
+     * Les autres routes Actuator ne sont pas exposées ({@code management.endpoints.web.exposure.include: health}) et
+     * sont en plus fermées par la sécurité : sans jeton, la réponse est 401 et ne publie aucune valeur.
+     */
     @Test
     void otherActuatorEndpointsAreNotExposed() {
         ResponseEntity<String> response = http.getForEntity("/actuator/env", String.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).doesNotContain("propertySources");
     }
 }

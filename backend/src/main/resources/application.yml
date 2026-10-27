@@ -17,3 +17,21 @@ management:
       probes:
         enabled: true
       show-details: never
+
+# Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
+fidju:
+  security:
+    oidc:
+      # Émetteur attendu (claim iss). Défaut : royaume de développement local (infra/docker-compose.yml).
+      issuer-uri: ${FIDJU_OIDC_ISSUER_URI:http://localhost:8180/realms/fidju}
+      # Clés publiques du royaume ; vide : <issuer-uri>/protocol/openid-connect/certs.
+      jwk-set-uri: ${FIDJU_OIDC_JWK_SET_URI:}
+      # Audience attendue (claim aud), posée par le mappeur d'audience de chaque client du royaume.
+      audience: ${FIDJU_OIDC_AUDIENCE:fidju-backend}
+    # Rôles que chaque client émetteur (azp) peut faire valoir (issue #50). Un client absent est refusé (401).
+    clients:
+      fidju-passenger-app: [PASSENGER]
+      fidju-driver-app: [DRIVER]
+      fidju-backoffice: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
+    # Clients des tablettes embarquées : rôle TABLET seulement.
+    tablet-client-pattern: '^fidju-tablette-[a-z0-9-]+$'

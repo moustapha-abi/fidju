@@ -1,0 +1,7 @@
+# Profil de développement local (poste du développeur, royaume infra/keycloak/realm-fidju.json).
+fidju:
+  security:
+    clients:
+      # Client de ligne de commande du royaume de développement : jeton de n'importe quel compte de test.
+      # Reconnu dans ce seul profil ; ignoré partout ailleurs, même s'il est configuré (issue #50).
+      fidju-dev-cli: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]
