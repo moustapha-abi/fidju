@@ -95,7 +95,7 @@ done
 section "PostgreSQL"
 db_psql() {
   docker compose exec -T postgres psql --no-psqlrc -v ON_ERROR_STOP=1 -tA \
-    "postgresql://$1:$2@127.0.0.1:5432/fidju"
+    "postgresql://$1:$2@127.0.0.1:5432/fidju" "${@:3}"
 }
 migration_psql=(db_psql fidju_migration "${FIDJU_DB_MIGRATION_PASSWORD:-dev-fidju-migration}")
 app_psql=(db_psql fidju_app "${FIDJU_DB_APP_PASSWORD:-dev-fidju-app}")
