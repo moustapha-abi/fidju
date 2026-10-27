@@ -59,11 +59,9 @@ class IssuerConfigurationTests {
 
     @Test
     void httpIssuerPreventsStartupInDefaultProfile() {
-        SpringApplicationBuilder application =
-                defaultProfile("fidju.security.oidc.issuer-uri=http://auth.fidju.test/realms/fidju");
-
         assertThatThrownBy(() -> {
-                    try (ConfigurableApplicationContext context = application.run()) {
+                    try (ConfigurableApplicationContext context =
+                            runDefaultProfile("--fidju.security.oidc.issuer-uri=http://auth.fidju.test/realms/fidju")) {
                         // Ne doit pas démarrer.
                     }
                 })
@@ -75,19 +73,23 @@ class IssuerConfigurationTests {
 
     @Test
     void httpsIssuerWithInternalHttpKeySetStartsInDefaultProfile() {
-        SpringApplicationBuilder application = defaultProfile(
-                "fidju.security.oidc.issuer-uri=https://auth.fidju.test/auth/realms/fidju",
-                "fidju.security.oidc.jwk-set-uri=http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs");
-
-        try (ConfigurableApplicationContext context = application.run()) {
+        try (ConfigurableApplicationContext context = runDefaultProfile(
+                "--fidju.security.oidc.issuer-uri=https://auth.fidju.test/auth/realms/fidju",
+                "--fidju.security.oidc.jwk-set-uri=http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs")) {
             assertThat(context.isActive()).isTrue();
+            assertThat(context.getBean(FidjuSecurityProperties.class).oidc().issuerUri())
+                    .isEqualTo("https://auth.fidju.test/auth/realms/fidju");
         }
     }
 
-    private static SpringApplicationBuilder defaultProfile(String... properties) {
-        String[] all = new String[properties.length + 1];
-        all[0] = "server.port=0";
-        System.arraycopy(properties, 0, all, 1, properties.length);
-        return new SpringApplicationBuilder(FidjuApplication.class).properties(all);
+    /**
+     * Démarre le cœur dans le profil par défaut. Les réglages passent en arguments de ligne de commande : des propriétés
+     * par défaut ({@code SpringApplicationBuilder.properties}) seraient masquées par {@code application.yml}.
+     */
+    private static ConfigurableApplicationContext runDefaultProfile(String... arguments) {
+        String[] all = new String[arguments.length + 1];
+        all[0] = "--server.port=0";
+        System.arraycopy(arguments, 0, all, 1, arguments.length);
+        return new SpringApplicationBuilder(FidjuApplication.class).run(all);
     }
 }
