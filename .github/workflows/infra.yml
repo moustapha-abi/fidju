@@ -111,7 +111,7 @@ jobs:
 
       - name: Contrôler les fichiers
         run: |
-          shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/initdb/*.sh
+          shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh
           infra/scripts/controler-royaume-recette.sh
           # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
           infra/scripts/tester-fidju-deploiement.sh
@@ -146,7 +146,8 @@ jobs:
         run: |
           secrets_dir="${RUNNER_TEMP}/secrets"
           mkdir -p "$secrets_dir"
-          for s in postgres_password keycloak_db_password keycloak_admin_password; do
+          for s in postgres_password keycloak_db_password keycloak_admin_password \
+            fidju_db_migration_password fidju_db_app_password; do
             openssl rand -hex 32 | tr -d '\n' > "$secrets_dir/$s"
             chmod 0444 "$secrets_dir/$s"
           done
@@ -187,6 +188,10 @@ jobs:
           # jeton, API), puis réglages du royaume master : OTP requis dans les flux, blocage après
           # échecs, connexion directe sans OTP refusée (C38).
           infra/recette/verifier-admin.sh http://localhost:8180/auth amorce < "$FIDJU_SECRETS_DIR/keycloak_admin_password"
+          # Rôles du cœur (R16) : service ponctuel terminé avec succès, puis rejoué sur le volume
+          # existant (redéploiement) sans erreur.
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq postgres-roles)")" = 0
+          docker compose run --rm --no-deps postgres-roles
 
       - name: Journaux des services
         if: failure()

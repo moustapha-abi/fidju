@@ -5,8 +5,9 @@
 #   infra/scripts/check-stack.sh
 #
 # Contrôles :
-#   - PostgreSQL : extensions postgis et timescaledb actives, utilisables par le rôle applicatif
-#     (hypertable avec une colonne geography créée puis annulée).
+#   - PostgreSQL : extensions postgis et timescaledb actives ; rôles du cœur (R16) : le rôle de
+#     migration crée dans le schéma fidju une hypertable avec une colonne geography, le rôle
+#     d'exécution y lit et écrit mais ne peut ni créer ni supprimer de table.
 #   - Keycloak : royaume `fidju` publié, un jeton par compte de test avec le bon rôle, jetons des
 #     tablettes (client credentials, rôle TABLET), flux interdits refusés.
 #   - OSRM : itinéraire entre deux points de Ziguinchor.
@@ -75,9 +76,29 @@ wait_healthy postgres
 wait_healthy keycloak
 wait_healthy osrm
 
+# Service ponctuel des rôles du cœur : terminé avec le code 0.
+deadline=$((SECONDS + timeout))
+while :; do
+  id="$(docker compose ps -aq postgres-roles 2>/dev/null)"
+  state="$( [ -n "$id" ] && docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$id" 2>/dev/null)"
+  if [ "$state" = "exited 0" ]; then
+    ok "postgres-roles : rôles du cœur à jour"
+    break
+  fi
+  if [ "${state%% *}" = exited ] || [ $SECONDS -ge $deadline ]; then
+    ko "postgres-roles : non terminé avec succès (état : ${state:-absent})"
+    break
+  fi
+  sleep 2
+done
+
 section "PostgreSQL"
-app_psql=(docker compose exec -T postgres psql --no-psqlrc -v ON_ERROR_STOP=1 -tA
-  "postgresql://fidju:${FIDJU_DB_PASSWORD}@127.0.0.1:5432/fidju")
+db_psql() {
+  docker compose exec -T postgres psql --no-psqlrc -v ON_ERROR_STOP=1 -tA \
+    "postgresql://$1:$2@127.0.0.1:5432/fidju"
+}
+migration_psql=(db_psql fidju_migration "${FIDJU_DB_MIGRATION_PASSWORD:-dev-fidju-migration}")
+app_psql=(db_psql fidju_app "${FIDJU_DB_APP_PASSWORD:-dev-fidju-app}")
 
 extensions="$("${app_psql[@]}" -c "SELECT string_agg(extname || ' ' || extversion, ', ' ORDER BY extname) FROM pg_extension WHERE extname IN ('postgis', 'timescaledb')" 2>&1)"
 if [[ "$extensions" == *postgis* && "$extensions" == *timescaledb* ]]; then
@@ -86,24 +107,51 @@ else
   ko "extensions postgis et timescaledb attendues dans la base fidju, obtenu : $extensions"
 fi
 
-distance="$("${app_psql[@]}" 2>&1 <<'EOSQL'
-BEGIN;
+# Le rôle de migration crée la table (schéma fidju par search_path), le rôle d'exécution s'en sert.
+"${migration_psql[@]}" -c 'DROP TABLE IF EXISTS check_positions' >/dev/null 2>&1
+created="$("${migration_psql[@]}" 2>&1 <<'EOSQL'
 CREATE TABLE check_positions (
+  id bigint GENERATED ALWAYS AS IDENTITY,
   recorded_at timestamptz NOT NULL,
   location geography(Point, 4326) NOT NULL
 );
 SELECT create_hypertable('check_positions', by_range('recorded_at')) \gset
-INSERT INTO check_positions VALUES (now(), ST_SetSRID(ST_MakePoint(-16.2719, 12.5833), 4326)::geography);
+SELECT schemaname FROM pg_tables WHERE tablename = 'check_positions';
+EOSQL
+)"
+if [ "$(printf '%s\n' "$created" | tail -n 1)" = fidju ]; then
+  ok "fidju_migration : hypertable avec colonne geography créée dans le schéma fidju"
+else
+  ko "fidju_migration n'a pas pu créer d'hypertable dans le schéma fidju : $created"
+fi
+
+# Deux instants éloignés : le second crée un nouveau morceau (chunk) de l'hypertable.
+distance="$("${app_psql[@]}" 2>&1 <<'EOSQL'
+INSERT INTO check_positions (recorded_at, location) VALUES
+  (now(), ST_SetSRID(ST_MakePoint(-16.2719, 12.5833), 4326)::geography),
+  (now() - interval '60 days', ST_SetSRID(ST_MakePoint(-16.2719, 12.5833), 4326)::geography);
+UPDATE check_positions SET recorded_at = recorded_at WHERE true;
+DELETE FROM check_positions WHERE recorded_at < now() - interval '30 days';
 SELECT round(ST_Distance(location, ST_SetSRID(ST_MakePoint(-16.2818, 12.5556), 4326)::geography))::int FROM check_positions;
-ROLLBACK;
 EOSQL
 )"
 distance="$(printf '%s\n' "$distance" | grep -E '^[0-9]+$' | tail -n 1)"
 if [ -n "$distance" ] && [ "$distance" -gt 0 ]; then
-  ok "rôle fidju : hypertable TimescaleDB avec colonne geography PostGIS (distance calculée : ${distance} m)"
+  ok "fidju_app : lecture, écriture, mise à jour et suppression, distance PostGIS calculée (${distance} m)"
 else
-  ko "le rôle fidju n'a pas pu créer d'hypertable avec une colonne geography"
+  ko "fidju_app n'a pas pu lire ou écrire dans la table du schéma fidju"
 fi
+
+for sql in 'CREATE TABLE fidju.check_interdite (id int)' 'CREATE TABLE public.check_interdite (id int)' \
+  'DROP TABLE check_positions' 'ALTER TABLE check_positions ADD COLUMN x int' 'TRUNCATE check_positions'; do
+  if "${app_psql[@]}" -c "$sql" >/dev/null 2>&1; then
+    ko "fidju_app ne devrait pas pouvoir faire : $sql"
+  else
+    ok "fidju_app refusé : $sql"
+  fi
+done
+"${migration_psql[@]}" -c 'DROP TABLE check_positions' >/dev/null 2>&1 ||
+  ko "fidju_migration n'a pas pu supprimer la table de contrôle"
 
 section "Keycloak"
 issuer="$(http "${realm_url}/.well-known/openid-configuration" | jq -r '.issuer // empty' 2>/dev/null)"

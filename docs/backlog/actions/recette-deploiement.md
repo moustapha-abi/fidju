@@ -22,6 +22,7 @@ Cette fiche ne contient ni secret, ni mot de passe, ni adresse IP. Dans les comm
 - [ ] 6. https://recette.fidju.sn vérifié
 - [ ] 7. Administration Keycloak : compte nominatif avec double facteur, compte d'amorçage supprimé, capture des réglages du royaume `master` jointe à l'issue #74
 - [ ] 8. Clé privée de déploiement effacée du Mac
+- [ ] 9. Deux mots de passe des rôles du cœur créés sur le serveur, **avant** la fusion de la pull request de l'issue #85 (section « Rôles du cœur dans la base » ci-dessous)
 
 Les trois secrets de déploiement vivent **uniquement dans l'environnement GitHub `recette`**. Il est déjà créé : le compte est en GitHub Pro, et l'environnement n'accepte que la branche `main`, par une règle explicite (réglage « Selected branches and tags », une seule règle de branche `main`, depuis le 26 octobre 2026 ; remarque R46 de la revue de conformité de la PR #75). La clé de déploiement donne la main sur le serveur de recette : elle ne va jamais dans les secrets du dépôt, que tout workflow d'une branche pourrait lire (revue de conformité de la PR #75, C33).
 
@@ -54,7 +55,7 @@ Le script `infra/scripts/preparer-deploiement.sh` fait tout, en une fois :
 - il crée le compte `deploy`, sans mot de passe et sans sudo, membre du seul groupe `docker` ;
 - il y installe la clé publique avec une **commande imposée** : le serveur n'accepte de cette clé que deux opérations, recevoir une version de la pile et la mettre en ligne. Tout autre usage direct est refusé (terminal, transfert de fichiers, commande libre), et chaque appel est inscrit au journal du serveur. S'y ajoute l'option `restrict` : ni terminal, ni redirection de ports. **Limite** : la commande imposée limite le protocole et journalise chaque appel, mais le porteur de la clé choisit ce qui est déployé, donc il a la main sur le serveur, avec les droits root (voir « Risque accepté » ci-dessous) ;
 - il crée le dossier de la pile `/opt/fidju` ;
-- il génère sur le serveur les mots de passe de la base et de Keycloak, dans `/opt/fidju/secrets`. Ils ne sont jamais affichés et ne passent ni par le dépôt, ni par GitHub, ni par une conversation.
+- il génère sur le serveur les mots de passe de la base (dont ceux des deux rôles du cœur, depuis l'issue #85) et de Keycloak, dans `/opt/fidju/secrets`. Ils ne sont jamais affichés et ne passent ni par le dépôt, ni par GitHub, ni par une conversation.
 
 1. Dans le Terminal, aller dans le dossier du dépôt FIDJU cloné sur le Mac et le mettre à jour (adapter le chemin) :
 
@@ -225,6 +226,49 @@ Une fois le premier déploiement réussi, la clé privée n'a plus besoin d'êtr
 rm ~/.ssh/fidju_deploiement_recette ~/.ssh/fidju_deploiement_recette.pub
 ```
 
+## 9. Rôles du cœur dans la base : deux mots de passe à créer AVANT la fusion
+
+Issue #85 (story L1-FLT-01, partie 1). La pull request de cette issue donne au cœur deux rôles PostgreSQL : `fidju_migration` pour les migrations de la base, `fidju_app` pour le fonctionnement courant (remarque R16 de la revue de conformité, issue #53). Leurs mots de passe sont deux nouveaux fichiers du dossier des secrets du serveur, à créer **avant de fusionner cette pull request**.
+
+**Une fusion sans ces deux fichiers fait échouer le déploiement de la recette** : le déploiement s'arrête dès les contrôles, sur `secret manquant : /opt/fidju/secrets/fidju_db_migration_password` (ou `…/fidju_db_app_password`), et la recette reste sur la version précédente.
+
+Les mots de passe sont générés sur le serveur, au hasard (256 bits), et ne sont jamais affichés. Ils ne passent ni par le dépôt, ni par GitHub, ni par une conversation. Durée : 5 minutes.
+
+1. Se connecter au serveur avec le compte d'administration :
+
+   ```sh
+   ssh prenom@<ADRESSE>
+   ```
+
+2. Coller ce bloc tel quel, puis Entrée. Il crée chaque fichier absent et garde un fichier déjà présent ; il peut être relancé sans risque :
+
+   ```sh
+   for s in fidju_db_migration_password fidju_db_app_password; do
+     if sudo test -s "/opt/fidju/secrets/$s"; then
+       echo "$s : déjà présent, gardé"
+     else
+       openssl rand -hex 32 | tr -d '\n' | sudo install -m 0444 -o deploy -g deploy /dev/stdin "/opt/fidju/secrets/$s" && echo "$s : créé"
+     fi
+   done
+   ```
+
+   Chaque fichier appartient au compte `deploy`, avec les droits `0444` : lisible par les conteneurs qui le reçoivent, et caché aux autres comptes du serveur par le dossier `/opt/fidju/secrets` (droits `0700`, propriété de `deploy`). Ce sont les mêmes réglages que pour les mots de passe déjà présents.
+
+3. Contrôler, sans afficher les valeurs :
+
+   ```sh
+   sudo ls -l /opt/fidju/secrets
+   ```
+
+   Attendu : cinq fichiers, dont `fidju_db_app_password` et `fidju_db_migration_password`, chacun en `-r--r--r--`, propriétaire `deploy deploy`, taille `64`.
+
+4. Quitter le serveur : `exit`.
+5. Écrire dans l'issue #85 : « Secrets fidju_db_migration_password et fidju_db_app_password créés sur le serveur de recette. » Sans copier l'affichage de l'étape 3 ni aucune valeur. L'agent `product-owner` peut alors fusionner la pull request.
+
+Après la fusion, le déploiement automatique crée les deux rôles dans la base existante, puis redémarre le cœur. Aucun autre geste.
+
+Cette pull request modifie aussi `infra/scripts/preparer-deploiement.sh`, pour qu'un serveur neuf reçoive ces deux fichiers. La règle « Suspendre avant la fusion » (ci-dessous) ne s'applique pas ici : la commande imposée ne change pas, et les fichiers créés à la main tiennent lieu de la nouvelle version du script. Le relancer plus tard ne change rien : il garde les fichiers présents.
+
 ## Déploiements suivants : automatiques après chaque fusion sur `main`
 
 Décision du product owner titulaire, 26 octobre 2026 (issue #74) : depuis la fusion de la pull request qui l'introduit, la recette se met à jour **seule après chaque fusion sur `main`**. Aucun geste n'est demandé.
@@ -281,7 +325,7 @@ Limite : mettre fin aux processus de `deploy` n'arrête pas les conteneurs. Ils 
 | `fidju-deploiement : … Opérations acceptées : recevoir, deployer <compte>.` dans le workflow | commande imposée de la clé : opération refusée | prévenir l'agent `devops` (workflow et commande imposée désaccordés) |
 | `Host key verification failed` | empreinte absente ou fausse dans `RECETTE_KNOWN_HOSTS`, ou serveur réinstallé | refaire l'étape 3, puis remplacer le secret |
 | `Permission denied (publickey)` | clé privée incomplète dans GitHub, ou clé publique absente du serveur | recopier la clé avec `pbcopy` ; relancer l'étape 2 |
-| `secret manquant : /opt/fidju/secrets/…` | étape 2 non faite ou interrompue | relancer le script de l'étape 2 |
+| `secret manquant : /opt/fidju/secrets/…` | étape 2 non faite ou interrompue ; pour `fidju_db_migration_password` ou `fidju_db_app_password`, étape 9 non faite | étape 9 pour ces deux fichiers (puis **Run workflow** sur `main`) ; sinon relancer le script de l'étape 2 |
 | Le site ne répond pas en HTTPS après 5 minutes | certificat non obtenu : enregistrement DNS, ou port 80 fermé | `dig +short recette.fidju.sn` doit renvoyer l'adresse du serveur ; prévenir l'agent `devops` |
 | La console d'administration renvoie vers `https://recette.fidju.sn/auth/realms/master` (page 404) | royaume `master` non réglé sur l'adresse du tunnel (réglage interrompu, ou compte `amorce` supprimé trop tôt) | prévenir l'agent `devops` ; le déploiement signale aussi ce cas (étape « Mettre en ligne »). Reprise : `infra/recette/README.md`, « Reprise si le réglage du royaume master s'arrête à mi-chemin » |
 | Avertissement de certificat dans le navigateur | certificat encore en cours d'obtention | attendre quelques minutes et recharger |

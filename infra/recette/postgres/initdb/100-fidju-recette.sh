@@ -6,9 +6,10 @@
 # - Extensions `postgis` et `timescaledb` dans la base `fidju` (elles exigent un superutilisateur).
 # - Rôle et base `keycloak`, séparés des données métier ; seule son propriétaire se connecte à la
 #   base `keycloak` (REVOKE ALL ... FROM PUBLIC, R16).
-# - Aucun rôle applicatif du cœur pour l'instant : le squelette du cœur (L0-04) n'a ni base ni
-#   Flyway. Les deux rôles prévus par R16 (propriétaire du schéma pour les migrations Flyway,
-#   rôle d'exécution limité aux données) arrivent avec la story qui introduit la persistance.
+# - Les deux rôles du cœur prévus par R16 (fidju_migration, propriétaire du schéma `fidju` pour
+#   les migrations Flyway ; fidju_app, rôle d'exécution limité aux données) ne sont pas créés
+#   ici : ce script ne joue qu'une fois. Le service ponctuel `postgres-roles` les crée ou les met
+#   à jour à chaque déploiement (postgres/roles-coeur.sh), sur un volume neuf comme existant.
 #
 # Le mot de passe du rôle `keycloak` est lu dans le secret Docker et passé à psql comme variable,
 # jamais dans le texte SQL ni dans l'environnement du conteneur.
