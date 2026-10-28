@@ -7,6 +7,7 @@ import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
@@ -19,7 +20,8 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Dépôts du module sur la vraie base (schéma validé par Hibernate au démarrage, {@code ddl-auto=validate}). Chaque test
- * tourne dans une transaction annulée à la fin.
+ * tourne dans une transaction annulée à la fin, sur des tables vidées au début de cette transaction : la base de test
+ * est partagée avec les autres classes, qui y laissent leurs lignes.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -38,6 +40,12 @@ class FleetRepositoryIntegrationTests {
 
     @Autowired
     private EntityManager entityManager;
+
+    @BeforeEach
+    void emptyTables() {
+        tablets.deleteAllInBatch();
+        vehicles.deleteAllInBatch();
+    }
 
     @Test
     void vehicleRoundTripKeepsEveryField() {

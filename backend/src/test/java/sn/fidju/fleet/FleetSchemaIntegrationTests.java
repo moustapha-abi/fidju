@@ -65,6 +65,7 @@ class FleetSchemaIntegrationTests {
         }
         assertThatThrownBy(() -> jdbc.execute("CREATE TABLE fidju.intrus (id integer)"))
                 .isInstanceOf(DataAccessException.class)
+                .rootCause()
                 .hasMessageContaining("permission denied");
         assertThatThrownBy(() -> jdbc.execute("ALTER TABLE fidju.vehicles ADD COLUMN intrus integer"))
                 .isInstanceOf(DataAccessException.class);
