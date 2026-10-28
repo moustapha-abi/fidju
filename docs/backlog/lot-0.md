@@ -124,3 +124,20 @@ En tant que FIDJU, je veux un registre des traitements et un projet de déclarat
 Critères d'acceptation
 - `docs/conformite/registre-traitements.md` et `docs/conformite/dossier-cdp.md` couvrent géolocalisation des passagers et des chauffeurs, paiements, transfert vers l'Europe.
 - La note d'information des chauffeurs salariés est rédigée.
+
+### L0-08 — Site public sur fidju.sn
+
+- Module : site public (hors des quatre applications)
+- Agents : design (page et contenu), conformite (politique de confidentialité), devops (mise en ligne et HTTPS)
+- Priorité : P0, échéance le 5 novembre 2026
+- Validation humaine : oui
+- Ajoutée après la sortie G1 (ADR 0025, ADR 0026) ; hébergement sur GitHub Pages (ADR 0029). Issue #81.
+
+En tant que Kanuuren SUARL, je veux un site public sur `fidju.sn`, avec une page de présentation et la politique de confidentialité, afin de remplir les conditions d'inscription d'Apple et de Google Play et de donner aux stores l'adresse de la politique de confidentialité.
+
+Critères d'acceptation
+- `https://fidju.sn` présente en français le service FIDJU (tricycle à Ziguinchor, 500 FCFA, ADR 0007), l'exploitant Kanuuren SUARL et le contact `contact@fidju.sn`.
+- `https://fidju.sn/confidentialite` donne la politique de confidentialité des apps passager et chauffeur : responsable de traitement, données, finalités, durées (ADR 0022), hébergement (ADR 0004 et ADR 0029), droits et contact.
+- HTTPS avec un certificat valide, sans avertissement du navigateur.
+- Ni traceur, ni cookie, ni police ou script chargé depuis un tiers.
+- Textes relus par le product owner titulaire avant la mise en ligne.
