@@ -5,6 +5,13 @@ spring:
   # Adresse et comptes sans valeur par défaut hors du profil dev : SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME
   # (rôle d'exécution fidju_app), SPRING_DATASOURCE_PASSWORD, ou les fichiers de configtree en recette.
   # Sans adresse, le cœur ne démarre pas.
+  datasource:
+    hikari:
+      data-source-properties:
+        # Le pilote ne recopie pas le DETAIL du serveur (« Key (imei)=(…) already exists ») dans le message des
+        # exceptions, que Hibernate journalise : ni IMEI ni immatriculation dans les journaux du cœur (constat C47).
+        # Le nom de la contrainte, utilisé pour traduire l'erreur, reste dans le message principal.
+        logServerErrorDetail: false
   jpa:
     open-in-view: false
     hibernate:

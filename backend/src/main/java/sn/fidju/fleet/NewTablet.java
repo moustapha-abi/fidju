@@ -5,4 +5,11 @@ package sn.fidju.fleet;
  *
  * @param appVersion facultatif ({@code null})
  */
-public record NewTablet(String imei, String model, String simNumber, String appVersion) {}
+public record NewTablet(String imei, String model, String simNumber, String appVersion) {
+
+    /** IMEI et numéro de SIM masqués (constat C47). */
+    @Override
+    public String toString() {
+        return "NewTablet[imei=***, model=" + model + ", simNumber=***, appVersion=" + appVersion + "]";
+    }
+}

@@ -18,4 +18,12 @@ public record Tablet(
         String appVersion,
         UUID vehicleId,
         Instant associatedAt,
-        Instant createdAt) {}
+        Instant createdAt) {
+
+    /** IMEI et numéro de SIM masqués : ils identifient indirectement le chauffeur (registre, T3 ; constat C47). */
+    @Override
+    public String toString() {
+        return "Tablet[id=" + id + ", imei=***, model=" + model + ", simNumber=***, appVersion=" + appVersion
+                + ", vehicleId=" + vehicleId + ", associatedAt=" + associatedAt + ", createdAt=" + createdAt + "]";
+    }
+}
