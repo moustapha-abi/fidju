@@ -69,8 +69,10 @@ info:
        contient un secret, voir ci-dessus).
     2. **Rejeu avec le même corps** : la requête n'est pas retraitée ; le serveur renvoie la réponse
        mémorisée (même code, même corps) avec l'en-tête `Idempotent-Replayed: true`. Cela vaut aussi
-       pour une réponse d'erreur métier (4xx) mémorisée. Les erreurs 5xx ne sont pas mémorisées :
-       le client peut renvoyer avec la même clé.
+       pour une réponse d'erreur métier (4xx) mémorisée. Les erreurs 5xx et les réponses `429`
+       (`OTP_LOCKED`, `OTP_RESEND_TOO_SOON`, `RATE_LIMITED`), sur toutes les routes, ne sont jamais
+       mémorisées : le client peut renvoyer avec la même clé, et la requête est alors traitée de
+       nouveau (un `Retry-After` n'est donc jamais rejoué périmé).
     3. **Rejeu pendant le traitement initial** : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` ; le client
        réessaie plus tard avec la même clé.
     4. **Même clé, corps différent** : `422 IDEMPOTENCY_KEY_REUSED` ; rien n'est traité.
@@ -127,10 +129,24 @@ tags:
 
       **Essais erronés, blocage et limites du code SMS** (L1-ACC-01)
 
+      - **Un seul code actif par numéro** : une nouvelle demande servie par `requestOtp` (nouveau
+        code généré) rend invalide la demande précédente du même numéro, même si son code n'a pas
+        expiré ; une vérification portant sur l'ancienne demande reçoit `422 OTP_EXPIRED`.
+      - **Concurrence** : la consommation du code est atomique. Deux vérifications concurrentes
+        pour le même numéro ne peuvent pas réussir toutes les deux : une seule réussit, l'autre
+        reçoit `422 OTP_EXPIRED`. La création du compte passager est idempotente par numéro : un
+        seul compte par numéro de téléphone, même en cas de vérifications concurrentes.
+      - **Demande invalide** : un `otpRequestId` inconnu, expiré, déjà consommé, remplacé par une
+        demande plus récente ou émis pour un autre numéro que `phoneNumber` reçoit
+        `422 OTP_EXPIRED`, sans comparer le code et sans compter d'essai erroné. Un essai erroné
+        (`422 OTP_INVALID`) n'est compté que sur le numéro auquel la demande a été émise, et
+        seulement si cette demande est valide.
       - **Blocage par numéro** : le compteur d'essais erronés et le blocage (`429 OTP_LOCKED`)
         sont rattachés au **numéro de téléphone**, pas à la demande (`otpRequestId`). Une nouvelle
         demande de code ne remet pas le compteur à zéro. Une vérification réussie le remet à zéro ;
-        son sort à la fin d'un blocage est un paramètre (question 10 de `docs/api/README.md`).
+        son sort à la fin d'un blocage est un paramètre (question 10 de `docs/api/README.md`). La
+        durée du blocage est fixe, jamais progressive (sa valeur est un paramètre). Chaque blocage
+        est journalisé avec le numéro masqué, jamais avec le code.
       - **Pendant le blocage** : `verifyOtp` répond `429 OTP_LOCKED`, même avec un code correct, et
         `requestOtp` n'est pas servi (`429 OTP_LOCKED`, aucun code généré, aucun SMS envoyé). Les
         deux portent l'en-tête `Retry-After` (temps restant du blocage).
@@ -138,6 +154,10 @@ tags:
         le blocage, ne dépendent que des demandes et des essais faits sur le numéro, jamais de
         l'existence d'un compte ni de son rôle. Un numéro inconnu, de passager, de chauffeur ou de
         back-office reçoit la même réponse dans le même cas.
+      - **Numéro de chauffeur ou de back-office** : la demande est enregistrée sans envoi de SMS
+        (ADR 0010) et se comporte exactement comme une vraie demande : essais erronés comptés,
+        expiration, délai avant renvoi, remplacement par une nouvelle demande et blocage. Seul
+        l'envoi du SMS diffère, et rien dans les réponses ne révèle le rôle du numéro.
       - **Limites de demandes** (`429 RATE_LIMITED`, en-tête `Retry-After`) : par numéro de
         téléphone ; par adresse IP de l'appelant, sur `requestOtp` comme sur `verifyOtp` ; et une
         limite **globale** du nombre de SMS de code envoyés par la plateforme, contre l'envoi
@@ -321,7 +341,9 @@ paths:
       description: |
         Génère un code à usage unique pour le numéro et l'envoie par SMS. Réservé aux passagers :
         aucun code n'est envoyé à un numéro rattaché à un compte chauffeur ou back-office (ADR 0010).
-        Réponse identique que le compte existe ou non, et quel que soit son rôle.
+        Réponse identique que le compte existe ou non, et quel que soit son rôle ; son temps de
+        réponse ne dépend pas non plus du compte. Une demande servie rend invalide la demande
+        précédente du même numéro (un seul code actif par numéro, description du tag `account`).
 
         - **Numéro bloqué** après trop d'essais erronés sur `verifyOtp` : `429 OTP_LOCKED` avec
           `Retry-After`, sans générer de code ni envoyer de SMS. Le blocage suit le numéro : une
@@ -332,9 +354,13 @@ paths:
 
         **Idempotence** : la clé est rattachée au numéro de téléphone. La réponse ne contient aucun
         secret (identifiant de la demande et horaires seulement), elle est donc mémorisée selon la
-        règle générale : un rejeu avec la même clé renvoie la réponse d'origine, sans nouveau code,
-        sans nouveau SMS et sans entamer les limites. L'app garde cette clé en mémoire seulement,
-        le temps des renvois de la même tentative (ADR 0014).
+        règle générale : un rejeu avec la même clé renvoie la réponse d'origine. Un rejeu servi
+        depuis la réponse mémorisée n'envoie ni code ni SMS, et ne compte ni dans la limite par
+        numéro ni dans la limite globale de SMS ; il compte en revanche dans la limite par adresse
+        IP. Les réponses `429` (`OTP_LOCKED`, `OTP_RESEND_TOO_SOON`, `RATE_LIMITED`) ne sont jamais
+        mémorisées (point 2 de la section « Idempotence ») : un renvoi avec la même clé est traité
+        de nouveau. L'app garde cette clé en mémoire seulement, le temps des renvois de la même
+        tentative (ADR 0014).
 
         Longueur et durée de validité du code, délai avant renvoi, nombre d'essais, durée du blocage
         et limites sont des paramètres de configuration serveur (question 10 de `docs/api/README.md`).
@@ -375,9 +401,11 @@ paths:
         connectent par identifiant et mot de passe (ADR 0010).
 
         - **Code incorrect** : `422 OTP_INVALID` ; l'essai erroné est compté sur le **numéro de
-          téléphone**, pas sur `otpRequestId`.
-        - **Code expiré ou déjà utilisé** : `422 OTP_EXPIRED`, sans comparer
-          le code ; l'app propose de demander un nouveau code.
+          téléphone** auquel la demande a été émise, pas sur `otpRequestId`.
+        - **Demande invalide** : `otpRequestId` inconnu, expiré, déjà consommé, remplacé par une
+          demande plus récente du même numéro ou émis pour un autre numéro que `phoneNumber` :
+          `422 OTP_EXPIRED`, sans comparer le code et sans compter d'essai erroné ; l'app propose
+          de demander un nouveau code.
         - **Numéro bloqué** après le nombre d'essais erronés paramétré : `429 OTP_LOCKED` avec
           `Retry-After`, même si le code est correct. Une nouvelle demande de code (`requestOtp`)
           ne lève pas le blocage et ne remet pas les essais à zéro.
@@ -390,8 +418,10 @@ paths:
         clé pour être sûre au rejeu : une vérification réussie consomme le code, et toute
         vérification rejouée ensuite (par exemple après une réponse perdue en réseau dégradé)
         reçoit `422 OTP_EXPIRED`, sans créer de second compte ni délivrer de nouveaux jetons ; l'app
-        demande alors un nouveau code. Deux vérifications simultanées du même code : une seule
-        réussit, l'autre reçoit `422 OTP_EXPIRED`. Cela suit l'ADR 0014 : `verifyOtp` ne passe
+        demande alors un nouveau code. Deux vérifications concurrentes pour le même numéro : la
+        consommation du code est atomique, une seule réussit et l'autre reçoit `422 OTP_EXPIRED` ;
+        la création du compte est idempotente par numéro (un seul compte, description du tag
+        `account`). Cela suit l'ADR 0014 : `verifyOtp` ne passe
         jamais par la file locale ; il n'est renvoyé que pendant la tentative en cours, et un renvoi
         après un succès dont la réponse s'est perdue se termine par `OTP_EXPIRED`. Un en-tête
         `Idempotency-Key` envoyé quand même est ignoré : aucune réponse n'est mémorisée, et le code
@@ -4622,7 +4652,7 @@ components:
         | `IDEMPOTENCY_KEY_REUSED` | 422 | Même clé, corps différent |
         | `INVALID_PHONE_NUMBER` | 422 | Numéro non sénégalais ou invalide |
         | `OTP_INVALID` | 422 | Code incorrect |
-        | `OTP_EXPIRED` | 422 | Code expiré ou déjà utilisé |
+        | `OTP_EXPIRED` | 422 | Code expiré, déjà utilisé ou remplacé par une demande plus récente, ou demande inconnue ou émise pour un autre numéro |
         | `OTP_LOCKED` | 429 | Numéro de téléphone bloqué après trop d'essais erronés : vérification et nouvelle demande de code refusées jusqu'à la fin du blocage |
         | `OTP_RESEND_TOO_SOON` | 429 | Nouveau code demandé trop tôt pour ce numéro |
         | `USER_ALREADY_EXISTS` | 409 | Numéro ou courriel déjà utilisé |
