@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +15,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 
 /**
@@ -42,7 +45,8 @@ class FleetSchemaIntegrationTests {
 
     @Test
     void migrationV1IsAppliedByTheMigrationRole() {
-        assertThat(jdbc.queryForObject(
+        // L'historique n'est lisible que par fidju_migration (afterMigrate.sql).
+        assertThat(asMigrationRole().queryForObject(
                         "SELECT installed_by FROM fidju.flyway_schema_history WHERE version = '1' AND success",
                         String.class))
                 .isEqualTo("fidju_migration");
@@ -69,6 +73,55 @@ class FleetSchemaIntegrationTests {
                 .hasMessageContaining("permission denied");
         assertThatThrownBy(() -> jdbc.execute("ALTER TABLE fidju.vehicles ADD COLUMN intrus integer"))
                 .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
+    void appRoleCannotReadNorChangeTheFlywayHistory() {
+        assertNoPrivilegeOnFlywayHistory();
+        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.flyway_schema_history SET checksum = 0"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining("permission denied");
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM fidju.flyway_schema_history"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining("permission denied");
+    }
+
+    @Test
+    void flywayHistoryIsClosedAgainAfterEachDeployment() {
+        // Déploiement : postgres-roles rejoue roles-coeur.sh, qui réaccorde les droits sur toutes les tables...
+        TestDatabase.replayRolesScript();
+        assertThat(jdbc.queryForObject(
+                        "SELECT has_table_privilege('fidju.flyway_schema_history', 'UPDATE')", Boolean.class))
+                .isTrue();
+
+        // ... puis le cœur démarre : Flyway migre (rien en attente) et joue afterMigrate.sql.
+        Flyway.configure()
+                .dataSource(TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER,
+                        TestDatabase.MIGRATION_PASSWORD)
+                .schemas("fidju")
+                .defaultSchema("fidju")
+                .createSchemas(false)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+
+        assertNoPrivilegeOnFlywayHistory();
+    }
+
+    private void assertNoPrivilegeOnFlywayHistory() {
+        for (String privilege : new String[] {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.flyway_schema_history', ?)", Boolean.class, privilege))
+                    .as("%s sur l'historique Flyway", privilege)
+                    .isFalse();
+        }
+    }
+
+    private static JdbcTemplate asMigrationRole() {
+        return new JdbcTemplate(new DriverManagerDataSource(
+                TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER, TestDatabase.MIGRATION_PASSWORD));
     }
 
     // ---------------------------------------------------------------- véhicules

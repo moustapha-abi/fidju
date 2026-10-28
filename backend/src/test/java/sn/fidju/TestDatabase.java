@@ -79,6 +79,14 @@ public final class TestDatabase {
                 .toArray(String[]::new);
     }
 
+    /**
+     * Rejoue {@code roles-coeur.sh} sur la base déjà migrée, comme le service {@code postgres-roles} à chaque
+     * déploiement, avant le démarrage du cœur.
+     */
+    public static synchronized void replayRolesScript() {
+        applyRoles(container());
+    }
+
     private static Path rolesScript() {
         // Les tests tournent depuis backend/ (répertoire de travail de Maven Surefire).
         Path script = Path.of("..", "infra", "recette", "postgres", "roles-coeur.sh").toAbsolutePath().normalize();
