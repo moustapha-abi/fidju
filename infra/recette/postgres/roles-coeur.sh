@@ -20,9 +20,13 @@
 # `public` (REVOKE CREATE ... FROM PUBLIC).
 #
 # Mots de passe : lus dans les secrets Docker /run/secrets/<nom> (recette), à défaut dans une
-# variable (développement, valeurs publiques). Ils passent à psql comme variables, jamais dans le
-# texte SQL, l'environnement du conteneur ou les journaux. Le mot de passe du superutilisateur va
-# dans un fichier pgpass temporaire, effacé à la sortie.
+# variable (développement, valeurs publiques). Ils passent à psql par l'environnement de ce seul
+# processus (FIDJU_PSQL_MDP_*), lu par `\getenv` (psql 15 ou plus ; l'image fournit psql 17) :
+# jamais en argument de commande (visible dans `ps`), jamais dans le texte du script. La session
+# coupe la journalisation des instructions (log_statement, log_min_error_statement,
+# log_min_duration_statement) : les ALTER ROLE ... PASSWORD n'arrivent pas dans les journaux du
+# serveur. Le mot de passe du superutilisateur va dans un fichier pgpass temporaire, effacé à la
+# sortie.
 #
 #   secret Docker               variable de repli (développement)
 #   postgres_password           POSTGRES_PASSWORD
@@ -69,11 +73,28 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 
-psql --no-psqlrc --quiet -v ON_ERROR_STOP=1 \
-  --set app_db="$PGDATABASE" \
-  --set mdp_migration="$mdp_migration" \
-  --set mdp_app="$mdp_app" <<'EOSQL'
+# Mots de passe dans l'environnement du seul processus psql, pas dans ses arguments.
+FIDJU_PSQL_MDP_MIGRATION="$mdp_migration" FIDJU_PSQL_MDP_APP="$mdp_app" \
+  psql --no-psqlrc --quiet -v ON_ERROR_STOP=1 \
+  --set app_db="$PGDATABASE" <<'EOSQL'
+-- Session en superutilisateur : aucune instruction de ce script dans les journaux du serveur
+-- (ni journalisation des instructions, ni texte d'une instruction en erreur, ni durée).
+SET log_statement = 'none';
+SET log_min_error_statement = 'panic';
+SET log_min_duration_statement = -1;
 SET client_min_messages = warning;
+
+\getenv mdp_migration FIDJU_PSQL_MDP_MIGRATION
+\getenv mdp_app FIDJU_PSQL_MDP_APP
+-- Variable absente : arrêt avec erreur (ON_ERROR_STOP), avant toute modification.
+\if :{?mdp_migration}
+\else
+  DO $$ BEGIN RAISE EXCEPTION '[roles-coeur] FIDJU_PSQL_MDP_MIGRATION absent de l''environnement de psql'; END $$;
+\endif
+\if :{?mdp_app}
+\else
+  DO $$ BEGIN RAISE EXCEPTION '[roles-coeur] FIDJU_PSQL_MDP_APP absent de l''environnement de psql'; END $$;
+\endif
 
 -- Rôles, créés s'ils manquent ; attributs et mots de passe remis à jour à chaque passage.
 SELECT 'CREATE ROLE fidju_migration' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'fidju_migration') \gexec
@@ -106,5 +127,6 @@ ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration IN SCHEMA fidju
 ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration IN SCHEMA fidju
   GRANT USAGE, SELECT ON SEQUENCES TO fidju_app;
 EOSQL
+unset mdp_migration mdp_app
 
 echo "[roles-coeur] rôles fidju_migration et fidju_app, schéma fidju et droits à jour."
