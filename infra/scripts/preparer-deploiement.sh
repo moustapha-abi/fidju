@@ -35,7 +35,8 @@ readonly marker="# Géré par infra/scripts/preparer-deploiement.sh (FIDJU). Ne 
 readonly deploy_user=deploy
 readonly stack_dir=/opt/fidju
 readonly secrets_dir=/opt/fidju/secrets
-readonly secrets=(postgres_password keycloak_db_password keycloak_admin_password)
+readonly secrets=(postgres_password keycloak_db_password keycloak_admin_password
+  fidju_db_migration_password fidju_db_app_password)
 readonly dispatcher=/usr/local/sbin/fidju-deploiement
 readonly key_options="command=\"$dispatcher\",restrict"
 dispatcher_source="$(dirname "${BASH_SOURCE[0]}")/fidju-deploiement.sh"

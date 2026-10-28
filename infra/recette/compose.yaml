@@ -79,9 +79,24 @@ services:
       # les noms sont à confirmer par l'agent backend avec L1-NOT-01 et L1-PAY-04.
       FIDJU_SMS_PROVIDER: fake
       FIDJU_PAYMENT_PROVIDER: fake
+      # Base `fidju` (R16, story L1-FLT-01) : adresse et noms des rôles en variables, mots de passe
+      # en secrets Docker montés sous des noms de propriétés Spring, lus par `configtree` sans code
+      # (infra/recette/README.md, « PostgreSQL »). Le cœur actuel n'a pas de base : il les ignore.
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/fidju
+      SPRING_DATASOURCE_USERNAME: fidju_app
+      SPRING_FLYWAY_USER: fidju_migration
+      SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
+    secrets:
+      - source: fidju_db_app_password
+        target: spring.datasource.password
+      - source: fidju_db_migration_password
+        target: spring.flyway.password
     networks:
       - public
       - donnees
+    depends_on:
+      postgres-roles:
+        condition: service_completed_successfully
     read_only: true
     tmpfs:
       - /tmp
@@ -189,6 +204,35 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Rôles du cœur dans la base `fidju` (R16) : rôle de migration Flyway et rôle d'exécution,
+  # schéma `fidju`, droits. Service ponctuel rejoué à chaque `up`, donc à chaque déploiement,
+  # sur un volume neuf comme existant (script idempotent) ; le cœur attend sa réussite.
+  postgres-roles:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2@sha256:b286f9a93a551db170f79af2c7f8e1db5e49e200337322f92c9443810e173cc3
+    entrypoint: ["/bin/bash", "/opt/fidju/roles-coeur.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: fidju
+    secrets:
+      - postgres_password
+      - fidju_db_migration_password
+      - fidju_db_app_password
+    volumes:
+      - ./postgres/roles-coeur.sh:/opt/fidju/roles-coeur.sh:ro
+    networks:
+      - donnees
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    restart: "no"
+
   # Téléchargement de l'extrait OSM Sénégal et Gambie : scripts et profil de infra/osrm, comme en
   # développement. Seul service de la pile à joindre Internet en dehors du frontal et du cœur.
   osrm-download:
@@ -267,3 +311,7 @@ secrets:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/keycloak_db_password
   keycloak_admin_password:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/keycloak_admin_password
+  fidju_db_migration_password:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_db_migration_password
+  fidju_db_app_password:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/fidju_db_app_password

@@ -15,6 +15,7 @@ Gestes humains (clé de déploiement, secrets GitHub, premier déploiement) : `d
 | `coeur` | `ghcr.io/moustapha-abi/fidju-coeur`, par empreinte | cœur Spring Boot, profil `recette`, faux fournisseurs | interne |
 | `keycloak` | `quay.io/keycloak/keycloak:26.7.5` | identité, mode production, sous `/auth` | interne ; 127.0.0.1:8180 pour l'administration |
 | `postgres` | `timescale/timescaledb-ha:pg17.11-ts2.30.2` (même image qu'en développement) | PostgreSQL 17, PostGIS, TimescaleDB | interne, sans accès à Internet |
+| `postgres-roles` | même image | service ponctuel : rôles du cœur dans la base, à chaque déploiement (voir « PostgreSQL ») | interne |
 | `osrm-download`, `osrm-prepare`, `osrm` | `curlimages/curl:8.22.0`, `ghcr.io/project-osrm/osrm-backend:v6.0.0` | itinéraires, extrait Sénégal et Gambie, profil tricycle : mêmes scripts qu'en développement (`infra/osrm/`) | interne |
 
 | Adresse publique | Service |
@@ -112,7 +113,7 @@ Ensuite : relancer le workflow « Recette », qui doit passer le contrôle de l'
 
 ## Secrets et variables (R14)
 
-- **Mots de passe** : `postgres_password` (superutilisateur), `keycloak_db_password` (rôle `keycloak` de PostgreSQL), `keycloak_admin_password` (compte d'amorçage de Keycloak). Ce sont des fichiers de `/opt/fidju/secrets` sur le serveur (dossier `0700`), générés par `infra/scripts/preparer-deploiement.sh`, montés en secrets Docker sous `/run/secrets`. PostgreSQL les lit par `POSTGRES_PASSWORD_FILE`. Keycloak ne sait pas lire un fichier : `keycloak/demarrer.sh` les lit et les exporte pour le seul processus Keycloak. Aucun n'apparaît dans `compose.yaml`, dans `.env` ni dans `docker inspect`.
+- **Mots de passe** : `postgres_password` (superutilisateur), `keycloak_db_password` (rôle `keycloak` de PostgreSQL), `keycloak_admin_password` (compte d'amorçage de Keycloak), `fidju_db_migration_password` et `fidju_db_app_password` (rôles du cœur, voir « PostgreSQL »). Ce sont des fichiers de `/opt/fidju/secrets` sur le serveur (dossier `0700`), générés par `infra/scripts/preparer-deploiement.sh`, montés en secrets Docker sous `/run/secrets`. PostgreSQL les lit par `POSTGRES_PASSWORD_FILE`. Keycloak ne sait pas lire un fichier : `keycloak/demarrer.sh` les lit et les exporte pour le seul processus Keycloak. Aucun n'apparaît dans `compose.yaml`, dans `.env` ni dans `docker inspect`.
 - **Variables** : `FIDJU_DOMAIN`, `FIDJU_CORE_IMAGE`, `FIDJU_BACKOFFICE_IMAGE`, `FIDJU_SECRETS_DIR`, `FIDJU_OSRM_EXTRACT_URL`, toutes obligatoires (`${VAR:?}`), listées dans `.env.example`. Sur le serveur, `.env` est écrit par le workflow à chaque déploiement. Il ne sert qu'à l'interpolation de `compose.yaml` : chaque service reçoit ses seules variables, nommées dans son bloc `environment`.
 - **Secrets GitHub** : `RECETTE_HOST`, `RECETTE_SSH_KEY`, `RECETTE_KNOWN_HOSTS`, saisis par le product owner (fiche de déploiement). Le jeton GHCR est le jeton éphémère du workflow (`GITHUB_TOKEN`), passé par l'entrée standard et utilisé dans un dossier de configuration Docker temporaire.
 
@@ -134,7 +135,37 @@ Le royaume n'est importé que s'il n'existe pas. Pour reprendre une nouvelle ver
 
 - Base `keycloak`, propriété du rôle `keycloak`, fermée aux autres rôles : `REVOKE ALL ON DATABASE keycloak FROM PUBLIC`.
 - Base `fidju` avec PostGIS et TimescaleDB, fermée aux autres rôles.
-- **Rôles du cœur : reportés.** Le squelette du cœur n'a ni base ni Flyway (L0-04). La séparation demandée par R16 viendra avec la story qui introduit la persistance : un rôle propriétaire du schéma pour les migrations Flyway, un rôle d'exécution limité à la lecture et à l'écriture des données. Le script d'initialisation ne joue qu'une fois, sur un volume vide : ces rôles seront créés par un script idempotent rejoué à chaque déploiement.
+- **Rôles du cœur (R16, story L1-FLT-01)**, dans la base `fidju` :
+
+  | Rôle | Secret Docker | Droits |
+  | --- | --- | --- |
+  | `fidju_migration` | `fidju_db_migration_password` | propriétaire du schéma `fidju` : migrations Flyway seulement (création, modification, suppression d'objets) |
+  | `fidju_app` | `fidju_db_app_password` | exécution du cœur : `SELECT`, `INSERT`, `UPDATE`, `DELETE` sur les tables du schéma `fidju`, `USAGE` et `SELECT` sur ses séquences ; aucun droit de créer, modifier, vider ou supprimer un objet |
+
+  Ni l'un ni l'autre n'est superutilisateur, ni ne crée de base, de rôle ou de schéma, ni de table temporaire. Personne ne crée d'objet dans `public` (`REVOKE CREATE ON SCHEMA public FROM PUBLIC`). Les extensions `postgis` et `timescaledb` restent créées par le superutilisateur, dans `public` ; les deux rôles cherchent dans `fidju`, puis `public` (`search_path` réglé par rôle), et utilisent donc les types PostGIS sans préfixe. Les tables que Flyway créera sont ouvertes d'office à `fidju_app` (`ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration IN SCHEMA fidju`).
+- **Création à chaque déploiement.** Le script d'initialisation de l'image ne joue qu'une fois, sur un volume vide, et la recette a déjà son volume. Le service ponctuel `postgres-roles` lance donc `postgres/roles-coeur.sh` à chaque `docker compose up`, une fois `postgres` en bonne santé : rôles créés s'ils manquent, mots de passe remis à jour depuis les secrets, droits réappliqués. Le même script sert sur un volume neuf, et en développement. Il se connecte au superutilisateur par le réseau `donnees`, avec un fichier pgpass temporaire. Les mots de passe sont lus dans les secrets Docker et passés à psql par l'environnement de ce seul processus, lus par `\getenv` : jamais en argument de commande (visible dans `ps`), dans le texte du script ou l'environnement du conteneur. La session coupe la journalisation des instructions (`log_statement`, `log_min_error_statement`, `log_min_duration_statement`) : les `ALTER ROLE … PASSWORD` n'arrivent pas dans les journaux du serveur. Le cœur ne démarre qu'après sa réussite (`depends_on`, `service_completed_successfully`) ; en cas d'échec, `deployer.sh` s'arrête et affiche le journal de `postgres-roles`, qui ne contient aucun mot de passe.
+- **Changer un mot de passe des rôles du cœur** : remplacer le fichier dans `/opt/fidju/secrets` (même commande que dans la fiche de déploiement, après `rm` de l'ancien), puis relancer le workflow « Recette » : `postgres-roles` applique le nouveau mot de passe, et le cœur, recréé, le lit.
+
+### Brancher le cœur sur la base (pour l'agent `backend`)
+
+Le service `coeur` reçoit déjà, sans que le cœur actuel s'en serve :
+
+| Réglage | Forme | Valeur |
+| --- | --- | --- |
+| `SPRING_DATASOURCE_URL` | variable | `jdbc:postgresql://postgres:5432/fidju` (réseau `donnees`) |
+| `SPRING_DATASOURCE_USERNAME` | variable | `fidju_app` |
+| `SPRING_FLYWAY_USER` | variable | `fidju_migration` |
+| `spring.datasource.password` | fichier `/run/secrets/spring.datasource.password` (secret `fidju_db_app_password`) | |
+| `spring.flyway.password` | fichier `/run/secrets/spring.flyway.password` (secret `fidju_db_migration_password`) | |
+| `SPRING_CONFIG_IMPORT` | variable | `optional:configtree:/run/secrets/` |
+
+Spring Boot lit ces réglages sans code : `configtree` fait de chaque fichier de `/run/secrets` une propriété, nommée comme le fichier (seuls ces deux secrets sont montés dans le cœur). Les mots de passe ne passent donc jamais par une variable d'environnement. Comme `spring.flyway.user` est renseigné, Flyway ouvre sa propre connexion, avec le rôle de migration, à l'adresse de `spring.datasource.url`. Ce que l'agent `backend` ajoute avec la persistance :
+
+- `spring.flyway.schemas: fidju` et `spring.flyway.default-schema: fidju` dans `application.yml` (le schéma existe déjà ; Flyway y range aussi sa table d'historique) ;
+- aucun `spring.config.import` dans `application.yml` : la variable `SPRING_CONFIG_IMPORT` le remplacerait ;
+- les mêmes propriétés en profil `dev`, avec les valeurs de développement (`infra/README.md`, « PostgreSQL »).
+
+Limite connue : les droits par défaut ouvrent aussi à `fidju_app` la table d'historique de Flyway (`flyway_schema_history`), créée par le rôle de migration dans le même schéma. Le rôle d'exécution pourrait donc la modifier. À trancher avec l'agent `backend` et l'agent `conformite` lors de la partie 2 : retrait explicite de ces droits par une migration, ou table d'historique dans un schéma séparé.
 
 ## Mise en ligne
 
@@ -198,12 +229,11 @@ infra/recette/verifier.sh https://recette.fidju.sn
 
 Le script contrôle le back-office, la santé du cœur, l'émetteur Keycloak, la redirection HTTP vers HTTPS et HSTS. Il vérifie aussi que la console d'administration, le royaume `master` et la console de compte répondent 404.
 
-En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, contrôle du royaume, essais de la commande imposée de la clé de déploiement, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis `verifier.sh` et `verifier-admin.sh` : connexion complète à la console d'administration par `http://localhost:8180/auth`, avec OTP exigé, et réglages du royaume `master` (C38).
+En CI (`.github/workflows/infra.yml`, job « Pile de recette »), sur chaque pull request qui touche `infra/` : shellcheck, contrôle du royaume, essais de la commande imposée de la clé de déploiement, épinglage des images, configuration docker compose (variables obligatoires, seuls 80 et 443 publics), construction des deux images, démarrage de la pile sans OSRM avec `FIDJU_DOMAIN=localhost` (certificat interne de Caddy), puis `verifier.sh` et `verifier-admin.sh` : connexion complète à la console d'administration par `http://localhost:8180/auth`, avec OTP exigé, et réglages du royaume `master` (C38). Enfin, `postgres-roles` doit s'être terminé avec succès, puis il est rejoué sur le volume existant, comme lors d'un redéploiement. Les droits des deux rôles sont éprouvés par le job de développement (`infra/scripts/check-stack.sh`), qui lance le même script.
 
 ## Reste à faire
 
 - Clients et comptes du royaume de recette (voir « Keycloak » ci-dessus), avec le retrait de `offline_access` et des rôles de la console de compte du rôle par défaut.
-- Rôles Flyway et d'exécution du cœur (R16), avec la persistance.
 - Limite de débit par adresse IP au frontal (C12, #28) : elle demande le module `caddy-ratelimit`, donc une image Caddy construite par la CI. À faire avec les clients du royaume, quand une page de connexion sera ouverte.
 - Sauvegardes pgBackRest et supervision (Prometheus, Grafana, Loki) : stories à venir. Les journaux des conteneurs sont bornés en taille (10 Mo, 5 fichiers par conteneur, `preparer-serveur.sh`), pas encore en durée.
 - Option A de C34, avec R43 (voir « Risque accepté pour la recette ») : avant la production, ou avant des données réelles en recette.

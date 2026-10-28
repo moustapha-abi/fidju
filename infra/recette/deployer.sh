@@ -15,7 +15,9 @@
 #      /opt/fidju/infra ;
 #   4. `docker compose up -d --force-recreate` : chaque conteneur est recréé, pour qu'il monte les
 #      fichiers de configuration de la nouvelle version (premier démarrage : téléchargement et
-#      préparation des données OSRM, quelques minutes) ;
+#      préparation des données OSRM, quelques minutes). Le service ponctuel `postgres-roles`
+#      remet à jour les rôles du cœur dans la base (postgres/roles-coeur.sh) avant le démarrage
+#      du cœur ;
 #   5. attente de la santé de chaque service, contrôle local de la console Keycloak (tunnel) ;
 #   6. nettoyage des images (nettoyer-images.sh) : celles de la version en service et de
 #      /opt/fidju/infra.precedent restent sur le serveur, comparées par empreinte.
@@ -28,7 +30,8 @@ readonly racine=/opt/fidju
 readonly nouveau="$racine/infra.nouveau"
 readonly actuel="$racine/infra"
 readonly precedent="$racine/infra.precedent"
-readonly secrets_requis=(postgres_password keycloak_db_password keycloak_admin_password)
+readonly secrets_requis=(postgres_password keycloak_db_password keycloak_admin_password
+  fidju_db_migration_password fidju_db_app_password)
 readonly services_sante=(postgres keycloak coeur backoffice osrm)
 readonly delai_sante="${FIDJU_DELAI_SANTE:-900}"
 
@@ -81,7 +84,13 @@ mv "$nouveau" "$actuel"
 cd "$actuel/recette"
 
 log "4. Démarrage de la pile"
-docker compose up -d --force-recreate --remove-orphans
+if ! docker compose up -d --force-recreate --remove-orphans; then
+  docker compose ps -a
+  # Rôles du cœur : journal sans secret (les mots de passe ne sont jamais affichés).
+  docker compose logs --no-color --tail 40 postgres-roles || true
+  die "démarrage de la pile interrompu (voir l'état des services ci-dessus)."
+fi
+log "   rôles du cœur dans la base : à jour (postgres-roles)"
 
 log "5. Santé des services (jusqu'à ${delai_sante} s)"
 etat() {

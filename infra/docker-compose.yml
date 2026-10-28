@@ -42,6 +42,27 @@ services:
       start_period: 30s
     restart: unless-stopped
 
+  # Rôles du cœur dans la base `fidju` : fidju_migration (migrations Flyway, propriétaire du schéma
+  # `fidju`) et fidju_app (exécution du cœur, données seulement). Même script que la recette,
+  # rejoué à chaque `up` : il met aussi à niveau un volume créé avant ces rôles.
+  postgres-roles:
+    image: timescale/timescaledb-ha:pg17.11-ts2.30.2
+    <<: *env-files
+    entrypoint: ["/bin/bash", "/opt/fidju/roles-coeur.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: fidju
+      # Valeurs de développement, publiques ; à changer dans infra/.env si besoin.
+      FIDJU_DB_MIGRATION_PASSWORD: ${FIDJU_DB_MIGRATION_PASSWORD:-dev-fidju-migration}
+      FIDJU_DB_APP_PASSWORD: ${FIDJU_DB_APP_PASSWORD:-dev-fidju-app}
+    volumes:
+      - ./recette/postgres/roles-coeur.sh:/opt/fidju/roles-coeur.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   # Keycloak 26.7.5, royaume de test `fidju` importé au démarrage (ignoré s'il existe déjà).
   keycloak:
     image: quay.io/keycloak/keycloak:26.7.5

@@ -53,6 +53,7 @@ Les ports sont publiés sur `127.0.0.1` seulement. Ils se changent par `FIDJU_PO
 | Service | Image (version exacte) | Adresse sur le poste | Adresse entre conteneurs |
 | --- | --- | --- | --- |
 | `postgres` | `timescale/timescaledb-ha:pg17.11-ts2.30.2` : PostgreSQL 17.11, TimescaleDB 2.30.2, PostGIS 3 | `localhost:5432` | `postgres:5432` |
+| `postgres-roles` | même image | service ponctuel : rôles du cœur (voir [PostgreSQL](#postgresql)) | |
 | `keycloak` | `quay.io/keycloak/keycloak:26.7.5` | http://localhost:8180 (console : `/admin`) | `http://keycloak:8080` |
 | `osrm-download` | `curlimages/curl:8.22.0` | service ponctuel | |
 | `osrm-prepare` | `ghcr.io/project-osrm/osrm-backend:v6.0.0` | service ponctuel | |
@@ -60,15 +61,29 @@ Les ports sont publiés sur `127.0.0.1` seulement. Ils se changent par `FIDJU_PO
 
 ### PostgreSQL
 
-| Base | Rôle | Mot de passe (variable) | Usage |
+| Base | Rôle | Mot de passe de développement (variable) | Usage |
 | --- | --- | --- | --- |
-| `fidju` | `fidju` | `FIDJU_DB_PASSWORD` | Données métier, rôle applicatif du cœur, propriétaire de la base, sans privilège de superutilisateur |
+| `fidju` | `fidju_migration` | `dev-fidju-migration` (`FIDJU_DB_MIGRATION_PASSWORD`) | Migrations Flyway seulement : propriétaire du schéma `fidju`, seul à y créer, modifier ou supprimer des objets |
+| `fidju` | `fidju_app` | `dev-fidju-app` (`FIDJU_DB_APP_PASSWORD`) | Exécution du cœur : `SELECT`, `INSERT`, `UPDATE`, `DELETE` sur les tables du schéma `fidju`, séquences ; ni création, ni modification, ni suppression d'objet |
 | `keycloak` | `keycloak` | `KC_DB_PASSWORD` | Données de Keycloak, séparées des données métier |
 | toutes | `postgres` | `POSTGRES_PASSWORD` | Superutilisateur, administration seulement |
 
-Chaîne de connexion du cœur : `jdbc:postgresql://postgres:5432/fidju` (depuis un conteneur) ou `jdbc:postgresql://localhost:5432/fidju` (depuis le poste).
+Rôles séparés pour les migrations et pour l'exécution : remarque R16 de la revue de conformité (issue #53), mêmes rôles et même schéma qu'en recette. Les deux mots de passe de développement sont publics ; leurs valeurs par défaut sont dans `docker-compose.yml` (service `postgres-roles`), à changer dans `infra/.env` si besoin.
 
-Les extensions `postgis` et `timescaledb` sont créées dans `fidju` par le script `postgres/initdb/100-fidju.sh`, au premier démarrage sur un volume vide : elles exigent un superutilisateur, que le rôle applicatif n'est pas. Le schéma (tables, hypertables, index) reste l'affaire des migrations Flyway du cœur ; un `CREATE EXTENSION IF NOT EXISTS` dans une migration est sans effet ici.
+Réglages du cœur en profil `dev`, depuis le poste :
+
+| Propriété Spring | Valeur |
+| --- | --- |
+| `spring.datasource.url` | `jdbc:postgresql://localhost:5432/fidju` (`jdbc:postgresql://postgres:5432/fidju` depuis un conteneur) |
+| `spring.datasource.username` / `password` | `fidju_app` / `dev-fidju-app` |
+| `spring.flyway.user` / `password` | `fidju_migration` / `dev-fidju-migration` (Flyway reprend l'adresse de `spring.datasource.url`) |
+| `spring.flyway.schemas`, `spring.flyway.default-schema` | `fidju` (recommandé) |
+
+Les deux rôles cherchent dans `fidju`, puis `public` (`search_path` réglé par rôle) : les tables du cœur vont dans `fidju`, et les types et fonctions de PostGIS et TimescaleDB, installés dans `public`, se trouvent sans préfixe. Personne ne crée d'objet dans `public`.
+
+Les extensions `postgis` et `timescaledb` sont créées dans `fidju` par le script `postgres/initdb/100-fidju.sh`, au premier démarrage sur un volume vide : elles exigent un superutilisateur, que les rôles du cœur ne sont pas. Le schéma (tables, hypertables, index) reste l'affaire des migrations Flyway du cœur ; un `CREATE EXTENSION IF NOT EXISTS` dans une migration est sans effet ici.
+
+Les rôles, le schéma `fidju` et les droits sont posés par le service ponctuel `postgres-roles`, à chaque `docker compose up`, une fois PostgreSQL en bonne santé. Il lance `recette/postgres/roles-coeur.sh`, le même script qu'en recette, idempotent : rôles créés s'ils manquent, mots de passe remis à jour, droits réappliqués. Les tables que Flyway créera sont ouvertes d'office à `fidju_app` (`ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration`). Un volume créé avant ces rôles est donc mis à niveau au démarrage suivant ; l'ancien rôle `fidju` y reste, inutilisé (`docker compose down -v` repart d'une base neuve).
 
 ### Keycloak
 
@@ -179,7 +194,7 @@ Ces valeurs se discutent avec le product owner après les premiers essais terrai
 
 `infra/scripts/check-stack.sh` contrôle :
 
-- PostgreSQL : extensions `postgis` et `timescaledb` actives dans `fidju` ; le rôle `fidju` crée une hypertable avec une colonne `geography(Point, 4326)`, y insère un point et calcule une distance (transaction annulée) ;
+- PostgreSQL : extensions `postgis` et `timescaledb` actives dans `fidju` ; service `postgres-roles` terminé avec succès ; `fidju_migration` crée dans le schéma `fidju` une hypertable avec une colonne `geography(Point, 4326)` ; `fidju_app` y insère, modifie, lit (distance calculée) et supprime des lignes, mais ne peut ni créer, ni modifier, ni vider, ni supprimer de table ; la table est enfin supprimée par `fidju_migration` ;
 - Keycloak : royaume publié avec le bon émetteur ; un jeton par compte de test, avec son rôle et l'audience `fidju-backend`, sans `offline_access` ; refus de la portée `offline_access` ; rotation des jetons de renouvellement (réutilisation refusée) ; un jeton `TABLET` par tablette ; le compte de service du cœur ; refus de la connexion directe par mot de passe sur les clients des apps ;
 - OSRM : itinéraire plausible (entre 1 et 15 km) de l'Escale à l'aéroport de Ziguinchor.
 
@@ -276,4 +291,4 @@ La CI (`.github/workflows/infra.yml`) passe ce script à `shellcheck`, avec les 
 
 ## Variables
 
-Variables de la pile de développement : toutes listées et commentées dans `infra/.env.example`. Aucune ne doit recevoir une valeur réelle de recette ou de production : ces valeurs-là vivent hors du dépôt (secrets GitHub, coffre du serveur), et sont ajoutées par un humain.
+Variables de la pile de développement : listées et commentées dans `infra/.env.example`, y compris les mots de passe des rôles du cœur (`FIDJU_DB_MIGRATION_PASSWORD`, `FIDJU_DB_APP_PASSWORD`), dont `docker-compose.yml` reprend les mêmes valeurs par défaut. Aucune ne doit recevoir une valeur réelle de recette ou de production : ces valeurs-là vivent hors du dépôt (secrets GitHub, coffre du serveur), et sont ajoutées par un humain.
