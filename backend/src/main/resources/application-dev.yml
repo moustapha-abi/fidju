@@ -1,0 +1,10 @@
+# Profil de développement local (poste du développeur, royaume infra/keycloak/realm-fidju.json).
+fidju:
+  security:
+    oidc:
+      # Royaume de développement local (infra/docker-compose.yml). http:// n'est admis que dans ce profil.
+      issuer-uri: ${FIDJU_OIDC_ISSUER_URI:http://localhost:8180/realms/fidju}
+    clients:
+      # Client de ligne de commande du royaume de développement : jeton de n'importe quel compte de test.
+      # Reconnu dans ce seul profil ; ignoré partout ailleurs, même s'il est configuré (issue #50).
+      fidju-dev-cli: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN, TABLET]

@@ -1,0 +1,201 @@
+package sn.fidju.account.security;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.DispatcherType;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimNames;
+import org.springframework.security.oauth2.jwt.JwtClaimValidator;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.web.SecurityFilterChain;
+import sn.fidju.account.Role;
+
+/**
+ * Serveur de ressources OAuth2 : vérification des jetons Keycloak et des rôles sur l'API (L1-ACC-02, issue #50).
+ *
+ * <ul>
+ *   <li>{@code /api/**} : jeton Bearer obligatoire et au moins un des sept rôles du contrat ; chaque route précise
+ *       ses rôles par {@code @PreAuthorize("hasAnyRole(...)")}, conformément à son extension {@code x-roles} ;
+ *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
+ *   <li>tout le reste : refusé.
+ * </ul>
+ *
+ * <p>Sans état : aucune session HTTP, CSRF désactivé (l'API n'accepte que des jetons Bearer, jamais de cookie).
+ *
+ * <p>Hors du profil {@code dev}, l'émetteur attendu est vide (tous les jetons refusés) ou une adresse {@code https://} ;
+ * toute autre valeur empêche le démarrage. L'adresse des clés ({@code jwk-set-uri}) peut rester une adresse interne en
+ * {@code http://}.
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableWebSecurity
+@EnableMethodSecurity
+@EnableConfigurationProperties(FidjuSecurityProperties.class)
+class SecurityConfiguration {
+
+    static final String DEV_PROFILE = "dev";
+
+    /** Claim posé par Keycloak sur ses jetons d'accès ; distingue un jeton d'accès d'un jeton d'identité. */
+    static final String TOKEN_TYPE_CLAIM = "typ";
+
+    static final String ACCESS_TOKEN_TYPE = "Bearer";
+
+    private static final String KEYCLOAK_CERTS_PATH = "/protocol/openid-connect/certs";
+
+    private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
+
+    @Bean
+    SecurityFilterChain apiSecurityFilterChain(
+            HttpSecurity http, ProblemResponses problemResponses, ClientRolePolicy policy) throws Exception {
+        String[] contractRoles = Arrays.stream(Role.values()).map(Role::name).toArray(String[]::new);
+        http.authorizeHttpRequests(authorize -> authorize
+                        // Une erreur déjà décidée par un filtre ou un contrôleur garde son statut.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers("/api/**").hasAnyRole(contractRoles)
+                        .anyRequest().denyAll())
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter(policy)))
+                        .authenticationEntryPoint(problemResponses)
+                        .accessDeniedHandler(problemResponses))
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(problemResponses)
+                        .accessDeniedHandler(problemResponses))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .csrf(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .requestCache(AbstractHttpConfigurer::disable)
+                .anonymous(anonymous -> {});
+        return http.build();
+    }
+
+    @Bean
+    ProblemResponses problemResponses(ObjectMapper objectMapper) {
+        return new ProblemResponses(objectMapper);
+    }
+
+    @Bean
+    ClientRolePolicy clientRolePolicy(FidjuSecurityProperties properties, Environment environment) {
+        boolean dev = environment.acceptsProfiles(Profiles.of(DEV_PROFILE));
+        return new ClientRolePolicy(properties.clients(), properties.tabletClientPattern(), dev);
+    }
+
+    /**
+     * Contrôles d'un jeton dont la signature est valide : dates, émetteur, audience, type de jeton d'accès et client
+     * émetteur. Exposé à part pour que les tests vérifient les mêmes règles avec une clé de test.
+     *
+     * @throws IllegalStateException hors du profil {@code dev}, si l'émetteur n'est ni vide ni en {@code https://}
+     */
+    @Bean
+    OAuth2TokenValidator<Jwt> fidjuJwtValidator(
+            FidjuSecurityProperties properties, ClientRolePolicy policy, Environment environment) {
+        FidjuSecurityProperties.Oidc oidc = properties.oidc();
+        requireHttpsIssuerOutsideDev(oidc.issuerUri(), environment.acceptsProfiles(Profiles.of(DEV_PROFILE)));
+        if (isBlank(oidc.issuerUri()) || isBlank(oidc.audience())) {
+            return jwt -> OAuth2TokenValidatorResult.failure(new OAuth2Error(OAuth2ErrorCodes.INVALID_TOKEN));
+        }
+        String audience = oidc.audience();
+        return new DelegatingOAuth2TokenValidator<>(List.of(
+                JwtValidators.createDefaultWithIssuer(oidc.issuerUri()),
+                new JwtClaimValidator<Instant>(JwtClaimNames.EXP, Objects::nonNull),
+                new JwtClaimValidator<List<String>>(JwtClaimNames.AUD, aud -> aud != null && aud.contains(audience)),
+                new JwtClaimValidator<String>(TOKEN_TYPE_CLAIM, ACCESS_TOKEN_TYPE::equals),
+                new AuthorizedPartyValidator(policy)));
+    }
+
+    /**
+     * Décodeur des jetons : clés publiques du royaume lues à la première requête authentifiée, puis mises en cache.
+     * Le démarrage ne contacte pas Keycloak. Sans émetteur ou sans audience configurés, tous les jetons sont refusés
+     * (le cœur démarre quand même, et ses sondes de santé répondent).
+     */
+    @Bean
+    JwtDecoder jwtDecoder(
+            FidjuSecurityProperties properties,
+            OAuth2TokenValidator<Jwt> fidjuJwtValidator,
+            RestTemplateBuilder restTemplateBuilder) {
+        FidjuSecurityProperties.Oidc oidc = properties.oidc();
+        if (isBlank(oidc.issuerUri()) || isBlank(oidc.audience())) {
+            LOG.warn("Émetteur ou audience des jetons non configurés (FIDJU_OIDC_ISSUER_URI, FIDJU_OIDC_AUDIENCE) :"
+                    + " tous les jetons sont refusés");
+            return token -> {
+                throw new BadJwtException("Vérification des jetons non configurée");
+            };
+        }
+        String jwkSetUri = isBlank(oidc.jwkSetUri())
+                ? stripTrailingSlash(oidc.issuerUri()) + KEYCLOAK_CERTS_PATH
+                : oidc.jwkSetUri();
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri)
+                .restOperations(restTemplateBuilder
+                        .connectTimeout(Duration.ofSeconds(2))
+                        .readTimeout(Duration.ofSeconds(5))
+                        .build())
+                .build();
+        decoder.setJwtValidator(fidjuJwtValidator);
+        return decoder;
+    }
+
+    /**
+     * Hors du profil {@code dev}, refuse un émetteur non vide qui n'est pas une adresse {@code https://} avec un hôte :
+     * le démarrage échoue plutôt que d'accepter des jetons dont l'émetteur annoncé circule en clair (C41).
+     */
+    static void requireHttpsIssuerOutsideDev(String issuerUri, boolean devProfileActive) {
+        if (devProfileActive || isBlank(issuerUri) || isHttpsUrl(issuerUri)) {
+            return;
+        }
+        throw new IllegalStateException("Émetteur des jetons refusé : hors du profil dev, FIDJU_OIDC_ISSUER_URI"
+                + " (fidju.security.oidc.issuer-uri) doit être une adresse https:// ; valeur reçue : « " + issuerUri
+                + " ». Laisser la variable vide pour démarrer en refusant tous les jetons.");
+    }
+
+    private static boolean isHttpsUrl(String value) {
+        try {
+            URI uri = new URI(value);
+            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null;
+        } catch (URISyntaxException e) {
+            return false;
+        }
+    }
+
+    static JwtAuthenticationConverter jwtAuthenticationConverter(ClientRolePolicy policy) {
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(new KeycloakRoleConverter(policy));
+        return converter;
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static String stripTrailingSlash(String value) {
+        return value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+    }
+}

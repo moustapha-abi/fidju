@@ -1,0 +1,7 @@
+# Profil de recette (infra/recette/compose.yaml).
+fidju:
+  security:
+    oidc:
+      # Pas de valeur par défaut : sans FIDJU_OIDC_ISSUER_URI, le cœur démarre mais refuse tous les jetons.
+      # Valeur attendue : https://<domaine>/auth/realms/fidju (KC_HOSTNAME de Keycloak en recette).
+      issuer-uri: ${FIDJU_OIDC_ISSUER_URI:}
