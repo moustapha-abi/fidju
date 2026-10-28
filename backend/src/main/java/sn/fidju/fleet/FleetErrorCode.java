@@ -1,0 +1,30 @@
+package sn.fidju.fleet;
+
+/** Erreurs métier du module, chacune portant le nom d'un code {@code ErrorCode} du contrat et son statut HTTP. */
+public enum FleetErrorCode {
+    /** 400 : champ absent ou invalide. */
+    VALIDATION_ERROR(400),
+    /** 404 : véhicule ou tablette inconnu. */
+    RESOURCE_NOT_FOUND(404),
+    /** 409 : immatriculation déjà enregistrée. */
+    VEHICLE_PLATE_ALREADY_EXISTS(409),
+    /** 409 : IMEI déjà enregistré. */
+    TABLET_IMEI_ALREADY_EXISTS(409),
+    /**
+     * 409 : tablette déjà associée à un autre véhicule, ou véhicule qui a déjà une autre tablette (le contrat n'a pas
+     * de code propre à ce second cas).
+     */
+    TABLET_ALREADY_ASSOCIATED(409),
+    /** 409 : véhicule en service. */
+    VEHICLE_IN_SHIFT(409);
+
+    private final int httpStatus;
+
+    FleetErrorCode(int httpStatus) {
+        this.httpStatus = httpStatus;
+    }
+
+    public int httpStatus() {
+        return httpStatus;
+    }
+}

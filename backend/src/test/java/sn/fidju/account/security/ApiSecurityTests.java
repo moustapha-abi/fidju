@@ -24,6 +24,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import sn.fidju.TestDatabaseConfiguration;
 
 /**
  * Vérification des jetons et des rôles par l'API, profil par défaut (ni {@code dev} ni {@code recette}), avec des
@@ -32,7 +33,7 @@ import org.springframework.test.web.servlet.ResultActions;
  */
 @SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
-@Import(TestJwtDecoderConfiguration.class)
+@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
 @ExtendWith(OutputCaptureExtension.class)
 class ApiSecurityTests {
 

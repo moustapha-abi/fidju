@@ -1,0 +1,84 @@
+package sn.fidju.fleet;
+
+import java.util.regex.Pattern;
+
+/**
+ * Règles de saisie des véhicules et des tablettes, reprises des schémas {@code VehicleCreate}, {@code VehicleUpdate},
+ * {@code TabletCreate} et {@code TabletUpdate} du contrat. Les mêmes bornes sont tenues en base (migration V1).
+ *
+ * <p>Les textes sont débarrassés de leurs espaces de début et de fin ; un texte facultatif vide devient absent.
+ */
+final class FleetRules {
+
+    static final int PLATE_NUMBER_MAX = 20;
+    static final int FLEET_NUMBER_MAX = 10;
+    static final int MODEL_MAX = 100;
+    static final int SIM_NUMBER_MAX = 20;
+    static final int APP_VERSION_MAX = 30;
+
+    private static final Pattern IMEI = Pattern.compile("[0-9]{15}");
+
+    private FleetRules() {}
+
+    static String plateNumber(String value) {
+        return requiredText("plateNumber", value, PLATE_NUMBER_MAX);
+    }
+
+    static String fleetNumber(String value) {
+        return optionalText("fleetNumber", value, FLEET_NUMBER_MAX);
+    }
+
+    static String model(String value) {
+        return requiredText("model", value, MODEL_MAX);
+    }
+
+    static int seatCapacity(int value) {
+        if (value < 1) {
+            throw FleetException.invalid("seatCapacity", "La capacité doit être d'au moins une place.");
+        }
+        return value;
+    }
+
+    static long odometerKm(long value) {
+        if (value < 0) {
+            throw FleetException.invalid("odometerKm", "Le kilométrage ne peut pas être négatif.");
+        }
+        return value;
+    }
+
+    static String imei(String value) {
+        String imei = value == null ? null : value.strip();
+        if (imei == null || !IMEI.matcher(imei).matches()) {
+            throw FleetException.invalid("imei", "L'IMEI doit compter exactement 15 chiffres.");
+        }
+        return imei;
+    }
+
+    static String simNumber(String value) {
+        return requiredText("simNumber", value, SIM_NUMBER_MAX);
+    }
+
+    static String appVersion(String value) {
+        return optionalText("appVersion", value, APP_VERSION_MAX);
+    }
+
+    private static String requiredText(String field, String value, int max) {
+        String text = value == null ? "" : value.strip();
+        if (text.isEmpty()) {
+            throw FleetException.invalid(field, "Le champ " + field + " est obligatoire.");
+        }
+        return checkLength(field, text, max);
+    }
+
+    private static String optionalText(String field, String value, int max) {
+        String text = value == null ? "" : value.strip();
+        return text.isEmpty() ? null : checkLength(field, text, max);
+    }
+
+    private static String checkLength(String field, String text, int max) {
+        if (text.length() > max) {
+            throw FleetException.invalid(field, "Le champ " + field + " dépasse " + max + " caractères.");
+        }
+        return text;
+    }
+}

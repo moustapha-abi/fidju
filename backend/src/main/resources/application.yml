@@ -1,6 +1,30 @@
 spring:
   application:
     name: fidju-core
+  # Base PostgreSQL `fidju` (story L1-FLT-01). Détail : backend/README.md, « Base de données ».
+  # Adresse et comptes sans valeur par défaut hors du profil dev : SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME
+  # (rôle d'exécution fidju_app), SPRING_DATASOURCE_PASSWORD, ou les fichiers de configtree en recette.
+  # Sans adresse, le cœur ne démarre pas.
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Le schéma ne change que par Flyway ; Hibernate vérifie seulement qu'il correspond aux entités.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: fidju
+        jdbc:
+          # Instants lus et écrits en UTC (ADR 0015).
+          time_zone: UTC
+  flyway:
+    # Migrations sous le rôle propriétaire du schéma (SPRING_FLYWAY_USER=fidju_migration, SPRING_FLYWAY_PASSWORD),
+    # sur l'adresse de spring.datasource.url. Sans ce rôle, Flyway se connecterait en fidju_app, qui ne peut rien
+    # créer : la migration échoue et le cœur ne démarre pas.
+    schemas: fidju
+    default-schema: fidju
+    # Le schéma est créé par infra/recette/postgres/roles-coeur.sh, propriété de fidju_migration.
+    create-schemas: false
+    locations: classpath:db/migration
 
 server:
   port: ${PORT:8080}
