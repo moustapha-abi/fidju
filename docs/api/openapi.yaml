@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 2.0.0
+  version: 2.1.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -49,13 +49,24 @@ info:
     `Idempotency-Key` : un UUID généré par le client **une fois par action métier** et conservé
     tel quel lors des renvois (file locale en réseau dégradé). Il est **obligatoire** sur les
     opérations appelées depuis les apps mobiles et la tablette (rôles `PASSENGER`, `DRIVER` ou
-    `TABLET`), facultatif mais recommandé ailleurs.
+    `TABLET`), ainsi que sur la route publique `requestOtp`, et facultatif mais recommandé ailleurs.
+    Seule exception : `verifyOtp`, qui ne porte pas cet en-tête (voir la règle sur les secrets
+    ci-dessous).
+
+    **Aucun secret mémorisé.** Une réponse qui contient des jetons (accès, renouvellement,
+    identité) ou un autre secret d'authentification (code, mot de passe, clé) n'est **jamais**
+    mémorisée avec une clé d'idempotence, ni réémise lors d'un rejeu. Une opération dont la réponse
+    de succès contient un tel secret ne porte donc pas l'en-tête `Idempotency-Key` ; si un client
+    l'envoie quand même, le serveur l'ignore et ne mémorise rien. Le seul cas du contrat est
+    `verifyOtp`, qui renvoie les jetons Keycloak : son rejeu est rendu sans effet par le caractère
+    à usage unique du code (voir l'opération).
 
     Comportement du serveur, la clé étant rattachée à l'appelant (utilisateur authentifié, ou numéro
-    de téléphone pour les routes publiques de connexion) :
+    de téléphone pour la route publique `requestOtp`) :
 
     1. **Première réception** : la requête est traitée ; le code et le corps de la réponse sont
-       mémorisés avec la clé et une empreinte du corps de la requête.
+       mémorisés avec la clé et une empreinte du corps de la requête (jamais une réponse qui
+       contient un secret, voir ci-dessus).
     2. **Rejeu avec le même corps** : la requête n'est pas retraitée ; le serveur renvoie la réponse
        mémorisée (même code, même corps) avec l'en-tête `Idempotent-Replayed: true`. Cela vaut aussi
        pour une réponse d'erreur métier (4xx) mémorisée. Les erreurs 5xx ne sont pas mémorisées :
@@ -113,6 +124,29 @@ tags:
       Le code SMS ne sert qu'aux passagers. Aucun code n'est envoyé à un numéro rattaché à un compte
       chauffeur ou back-office (la réponse de `requestOtp` reste identique, pour ne rien révéler),
       et `verifyOtp` ne délivre jamais de jeton à un compte qui porte un autre rôle que `PASSENGER`.
+
+      **Essais erronés, blocage et limites du code SMS** (L1-ACC-01)
+
+      - **Blocage par numéro** : le compteur d'essais erronés et le blocage (`429 OTP_LOCKED`)
+        sont rattachés au **numéro de téléphone**, pas à la demande (`otpRequestId`). Une nouvelle
+        demande de code ne remet pas le compteur à zéro. Une vérification réussie le remet à zéro ;
+        son sort à la fin d'un blocage est un paramètre (question 10 de `docs/api/README.md`).
+      - **Pendant le blocage** : `verifyOtp` répond `429 OTP_LOCKED`, même avec un code correct, et
+        `requestOtp` n'est pas servi (`429 OTP_LOCKED`, aucun code généré, aucun SMS envoyé). Les
+        deux portent l'en-tête `Retry-After` (temps restant du blocage).
+      - **Rien n'est révélé** (ADR 0010) : les réponses de `requestOtp` et de `verifyOtp`, y compris
+        le blocage, ne dépendent que des demandes et des essais faits sur le numéro, jamais de
+        l'existence d'un compte ni de son rôle. Un numéro inconnu, de passager, de chauffeur ou de
+        back-office reçoit la même réponse dans le même cas.
+      - **Limites de demandes** (`429 RATE_LIMITED`, en-tête `Retry-After`) : par numéro de
+        téléphone ; par adresse IP de l'appelant, sur `requestOtp` comme sur `verifyOtp` ; et une
+        limite **globale** du nombre de SMS de code envoyés par la plateforme, contre l'envoi
+        massif de SMS payants. Le délai minimal avant un nouveau code pour le même numéro reste
+        signalé par `429 OTP_RESEND_TOO_SOON`.
+      - **Paramètres** : longueur du code, durée de validité, délai avant renvoi, nombre d'essais
+        erronés, durée du blocage et chacune des limites (par numéro, par adresse IP, globale) sont
+        des paramètres de configuration serveur ; le contrat n'en fixe aucune valeur (question 10
+        de `docs/api/README.md`).
 
       **Flux de connexion du chauffeur sur la tablette** (ADR 0010)
 
@@ -287,9 +321,23 @@ paths:
       description: |
         Génère un code à usage unique pour le numéro et l'envoie par SMS. Réservé aux passagers :
         aucun code n'est envoyé à un numéro rattaché à un compte chauffeur ou back-office (ADR 0010).
-        Réponse identique que le compte existe ou non, et quel que soit son rôle. Durée de validité
-        du code, délai avant renvoi et limites de demandes sont des paramètres de configuration
-        serveur (question ouverte de L1-ACC-01).
+        Réponse identique que le compte existe ou non, et quel que soit son rôle.
+
+        - **Numéro bloqué** après trop d'essais erronés sur `verifyOtp` : `429 OTP_LOCKED` avec
+          `Retry-After`, sans générer de code ni envoyer de SMS. Le blocage suit le numéro : une
+          nouvelle demande ne remet pas les essais à zéro (description du tag `account`).
+        - **Renvoi trop tôt** pour le même numéro : `429 OTP_RESEND_TOO_SOON` avec `Retry-After`.
+        - **Limites** par numéro, par adresse IP et globale (SMS envoyés par la plateforme) :
+          `429 RATE_LIMITED` avec `Retry-After`.
+
+        **Idempotence** : la clé est rattachée au numéro de téléphone. La réponse ne contient aucun
+        secret (identifiant de la demande et horaires seulement), elle est donc mémorisée selon la
+        règle générale : un rejeu avec la même clé renvoie la réponse d'origine, sans nouveau code,
+        sans nouveau SMS et sans entamer les limites. L'app garde cette clé en mémoire seulement,
+        le temps des renvois de la même tentative (ADR 0014).
+
+        Longueur et durée de validité du code, délai avant renvoi, nombre d'essais, durée du blocage
+        et limites sont des paramètres de configuration serveur (question 10 de `docs/api/README.md`).
       security: []
       x-roles: []
       parameters:
@@ -322,14 +370,34 @@ paths:
       summary: Vérifier le code et obtenir les jetons Keycloak
       description: |
         Vérifie le code. En cas de succès, crée le compte passager s'il n'existait pas et renvoie les
-        jetons émis par Keycloak. Après un nombre de tentatives erronées paramétré, la saisie est
-        bloquée temporairement (`429 OTP_LOCKED`, en-tête `Retry-After`). Un compte désactivé reçoit
-        `403 ACCOUNT_DISABLED`. Ne délivre jamais de jeton à un compte qui porte un autre rôle que
-        `PASSENGER` : les chauffeurs se connectent par identifiant et mot de passe (ADR 0010).
+        jetons émis par Keycloak. Un compte désactivé reçoit `403 ACCOUNT_DISABLED`. Ne délivre
+        jamais de jeton à un compte qui porte un autre rôle que `PASSENGER` : les chauffeurs se
+        connectent par identifiant et mot de passe (ADR 0010).
+
+        - **Code incorrect** : `422 OTP_INVALID` ; l'essai erroné est compté sur le **numéro de
+          téléphone**, pas sur `otpRequestId`.
+        - **Code expiré ou déjà utilisé** : `422 OTP_EXPIRED`, sans comparer
+          le code ; l'app propose de demander un nouveau code.
+        - **Numéro bloqué** après le nombre d'essais erronés paramétré : `429 OTP_LOCKED` avec
+          `Retry-After`, même si le code est correct. Une nouvelle demande de code (`requestOtp`)
+          ne lève pas le blocage et ne remet pas les essais à zéro.
+        - **Limites** par numéro et par adresse IP : `429 RATE_LIMITED` avec `Retry-After`.
+
+        **Pas d'en-tête `Idempotency-Key`, choix délibéré.** La réponse de succès contient les
+        jetons Keycloak : la mémoriser avec une clé d'idempotence les stockerait au repos sur le
+        serveur et les réémettrait à chaque rejeu, ce que la règle « Aucun secret mémorisé » de la
+        section « Idempotence » interdit. Le code étant à usage unique, l'opération n'a pas besoin de
+        clé pour être sûre au rejeu : une vérification réussie consomme le code, et toute
+        vérification rejouée ensuite (par exemple après une réponse perdue en réseau dégradé)
+        reçoit `422 OTP_EXPIRED`, sans créer de second compte ni délivrer de nouveaux jetons ; l'app
+        demande alors un nouveau code. Deux vérifications simultanées du même code : une seule
+        réussit, l'autre reçoit `422 OTP_EXPIRED`. Cela suit l'ADR 0014 : `verifyOtp` ne passe
+        jamais par la file locale ; il n'est renvoyé que pendant la tentative en cours, et un renvoi
+        après un succès dont la réponse s'est perdue se termine par `OTP_EXPIRED`. Un en-tête
+        `Idempotency-Key` envoyé quand même est ignoré : aucune réponse n'est mémorisée, et le code
+        `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` ne s'applique pas à cette opération.
       security: []
       x-roles: []
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyRequired'
       requestBody:
         required: true
         content:
@@ -347,8 +415,6 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '429':
@@ -4476,7 +4542,7 @@ components:
       description: Trop de requêtes (`RATE_LIMITED`, `OTP_LOCKED`, `OTP_RESEND_TOO_SOON`).
       headers:
         Retry-After:
-          description: Nombre de secondes avant de réessayer.
+          description: Nombre de secondes avant de réessayer (pour `OTP_LOCKED`, temps restant du blocage du numéro). Toujours présent sur les réponses `429` de `requestOtp` et `verifyOtp`.
           schema:
             type: integer
             format: int32
@@ -4557,8 +4623,8 @@ components:
         | `INVALID_PHONE_NUMBER` | 422 | Numéro non sénégalais ou invalide |
         | `OTP_INVALID` | 422 | Code incorrect |
         | `OTP_EXPIRED` | 422 | Code expiré ou déjà utilisé |
-        | `OTP_LOCKED` | 429 | Saisie bloquée après trop d'erreurs |
-        | `OTP_RESEND_TOO_SOON` | 429 | Nouveau code demandé trop tôt |
+        | `OTP_LOCKED` | 429 | Numéro de téléphone bloqué après trop d'essais erronés : vérification et nouvelle demande de code refusées jusqu'à la fin du blocage |
+        | `OTP_RESEND_TOO_SOON` | 429 | Nouveau code demandé trop tôt pour ce numéro |
         | `USER_ALREADY_EXISTS` | 409 | Numéro ou courriel déjà utilisé |
         | `EMPLOYEE_NUMBER_ALREADY_EXISTS` | 409 | Matricule (identifiant de connexion du chauffeur) déjà utilisé |
         | `DRIVER_PROFILE_REQUIRED` | 422 | Rôle `DRIVER` sans profil chauffeur |
@@ -4615,7 +4681,7 @@ components:
         | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
-        | `RATE_LIMITED` | 429 | Trop de requêtes |
+        | `RATE_LIMITED` | 429 | Trop de requêtes (limite par utilisateur, par numéro, par adresse IP ou globale selon l'opération) |
       enum:
         - VALIDATION_ERROR
         - IDEMPOTENCY_KEY_MISSING
