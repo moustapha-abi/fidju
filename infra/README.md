@@ -291,4 +291,4 @@ La CI (`.github/workflows/infra.yml`) passe ce script à `shellcheck`, avec les 
 
 ## Variables
 
-Variables de la pile de développement : listées et commentées dans `infra/.env.example`, sauf les mots de passe des rôles du cœur (`FIDJU_DB_MIGRATION_PASSWORD`, `FIDJU_DB_APP_PASSWORD`), dont la valeur par défaut est dans `docker-compose.yml`. Aucune ne doit recevoir une valeur réelle de recette ou de production : ces valeurs-là vivent hors du dépôt (secrets GitHub, coffre du serveur), et sont ajoutées par un humain.
+Variables de la pile de développement : listées et commentées dans `infra/.env.example`, y compris les mots de passe des rôles du cœur (`FIDJU_DB_MIGRATION_PASSWORD`, `FIDJU_DB_APP_PASSWORD`), dont `docker-compose.yml` reprend les mêmes valeurs par défaut. Aucune ne doit recevoir une valeur réelle de recette ou de production : ces valeurs-là vivent hors du dépôt (secrets GitHub, coffre du serveur), et sont ajoutées par un humain.
