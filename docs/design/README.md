@@ -8,6 +8,8 @@ Dossier de l'équipe design : prototype cliquable des parcours (story L0-05, iss
 | `charte.md` | Charte des applications : couleurs et contrastes, typographie, espacements, composants, icônes, carte, états |
 | `textes-wolof.md` | Tous les textes des apps passager et chauffeur, en français et en wolof proposé, à relire par un locuteur natif |
 
+Le site public `fidju.sn` (story L0-08, issue #81, ADR 0026 et 0029) vit hors de ce dossier, dans `site/` à la racine du dépôt : page de présentation (`index.html`), politique de confidentialité (`confidentialite.html`) et feuille de style commune (`style.css`). Il applique cette charte, sert la police Outfit depuis `site/fonts/` (licence OFL, `OFL.txt`) et ne charge aucune ressource tierce. Le texte de la politique s'insère entre les marqueurs `TEXTE-POLITIQUE : DÉBUT` et `TEXTE-POLITIQUE : FIN` de `confidentialite.html`, à la place des blocs « Texte à insérer », en gardant les titres et leurs ancres ; le bandeau « Version de travail » est retiré à ce moment-là.
+
 ## Ouvrir le prototype
 
 1. Ouvrir `docs/design/prototype/index.html` dans un navigateur récent (Chrome, Edge, Firefox ou Safari), par un double-clic : aucun serveur, aucune installation, aucune connexion Internet.
