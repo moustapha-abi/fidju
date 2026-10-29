@@ -599,6 +599,7 @@ a {
 
 .texte {
   max-width: 44rem;
+  min-width: 0; /* élément de grille : laisse les tableaux défiler dans leur cadre */
 }
 
 .texte section {
@@ -652,25 +653,35 @@ a {
   font-weight: 700;
 }
 
-/* Emplacement réservé au texte de la politique, à retirer à l'insertion du texte définitif */
+/* Tableaux de la politique : défilement horizontal sur petit écran plutôt qu'un débordement de page */
 
-.a-completer {
+.tableau {
   margin-top: 0.85rem;
-  padding: 1rem 1.25rem;
-  border: 2px dashed var(--brun-sur-jaune-clair);
-  border-radius: 14px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.texte .tableau table {
+  margin-top: 0;
+}
+
+/* Tableaux de trois ou quatre colonnes : largeur minimale, défilement sous cette largeur */
+.texte .tableau-large table {
+  min-width: 40rem;
+}
+
+/* Passages entre crochets à trancher par le product owner titulaire.
+   Aucun ne doit rester dans la version mise en ligne (revue conformité, R9). */
+
+mark.a-trancher {
+  padding: 0 0.2em;
+  border-bottom: 2px dashed var(--brun-sur-jaune-clair);
+  border-radius: 4px;
   background: var(--jaune-clair);
   color: var(--brun-sur-jaune-clair);
   font-weight: 600;
-}
-
-.a-completer strong {
-  display: block;
-  margin-bottom: 0.25rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: 0.875rem;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 
 .avertissement-brouillon {
@@ -756,6 +767,8 @@ a {
   .sommaire {
     position: sticky;
     top: 1.5rem;
+    max-height: calc(100vh - 3rem);
+    overflow-y: auto;
   }
 }
 
