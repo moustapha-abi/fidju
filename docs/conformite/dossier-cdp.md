@@ -34,12 +34,13 @@ Hypothèse de travail : la loi n° 2008-12 distingue une **déclaration** pour l
 | T1, T2, T5, T6, T8 — Service de transport aux passagers (comptes, courses et géolocalisation des passagers, paiements, notifications, notation) | Déclaration | Traitements nécessaires au service | Hypothèse à vérifier ; possibilité d'une seule déclaration pour plusieurs finalités liées à vérifier |
 | T11 — Comptes du personnel du back-office | Déclaration, avec T4 | Gestion du personnel | Hypothèse à vérifier |
 | T9, T10 — Journaux, supervision, sauvegardes | Décrits comme mesures de sécurité des autres traitements | Pas de finalité propre envers les personnes | Hypothèse à vérifier |
+| T12 — Site public `fidju.sn` (GitHub Pages) et boîte `contact@fidju.sn` | Mention dans le dossier A et au dossier C (transfert des journaux de visite vers GitHub) ; pas de formalité propre si GitHub agit pour son propre compte | Le site ne collecte rien lui-même ; GitHub tient les journaux techniques des visites, hors d'Europe (ADR 0029) | À vérifier : qualification de GitHub (M24) |
 
 **Regroupement proposé**, à confirmer selon les formulaires de la CDP :
 
 | Dossier | Contenu | Formalité |
 | --- | --- | --- |
-| A | Service de transport aux passagers : T1, T2, T5 (côté passager), T6, T7, T8 | Déclaration |
+| A | Service de transport aux passagers : T1, T2, T5 (côté passager), T6, T7, T8 ; mention du site public et de la boîte de contact (T12) | Déclaration |
 | B | Gestion et géolocalisation des chauffeurs salariés : T3, T4, T5 (encaissements et remises de caisse), T11 | Déclaration (délibération n° 2020-00491/CDP) |
 | C | Transferts hors du Sénégal de toutes les données des dossiers A et B | Demande d'autorisation, si le régime vérifié l'exige ; sinon rubrique « transferts » des dossiers A et B |
 
@@ -51,16 +52,16 @@ Liste à confronter au formulaire officiel. Les réponses proposées renvoient a
 | --- | --- | --- | --- |
 | Identité du responsable de traitement | Exploitant de FIDJU | Registre §1 | Raison sociale, NINEA, RCCM, adresse, représentant légal |
 | Contact pour l'exercice des droits | — | Registre §1 et §6 | Contact à désigner |
-| Sous-traitants | ABI, OVHcloud, passerelle SMS, Google (FCM, Crashlytics), fournisseur MDM ; Wave et Orange Money à qualifier | Registre §3 | Fournisseur SMS (#18), fournisseur MDM (#13), qualification des opérateurs de paiement |
+| Sous-traitants | ABI, OVHcloud, passerelle SMS, Google (FCM, Crashlytics), fournisseur MDM, hébergeur de la messagerie de `fidju.sn` ; Wave, Orange Money et GitHub (site public) à qualifier | Registre §3 | Fournisseur SMS (#18), fournisseur MDM (#13), hébergeur de la messagerie, qualification des opérateurs de paiement et de GitHub (M24) |
 | Finalités | Par traitement | Registre §5 | Finalité de rapprochement des trajets et usage de la vitesse (T3), à confirmer |
 | Catégories de personnes | Passagers, clients sans compte, destinataires d'un lien, chauffeurs salariés, personnel, personnel d'astreinte | Registre §2 et §5 | — |
 | Catégories de données | Par traitement | Registre §5 | Pièce d'identité (#25), nom des passagers (#59) |
 | Données sensibles | Aucune visée ; risque dans le compte rendu d'alerte | Registre T7 | Arbitrage #59 |
 | Destinataires | Par rôle et par prestataire | Registre §3 et §5 | Profondeur de l'historique des courses (B1) |
 | Durées de conservation | Propositions | Registre §8 | **Arbitrages #17, #25, #58, #59 et durées sans issue** |
-| Transferts hors du Sénégal | Europe (OVHcloud), Google, passerelle SMS | Registre §4 | Région OVHcloud (#15), pays des serveurs de Google et du fournisseur SMS, garanties contractuelles |
+| Transferts hors du Sénégal | Europe (OVHcloud), Google, passerelle SMS, GitHub (journaux de visite du site public) | Registre §4 | Région OVHcloud (#15), pays des serveurs de Google, du fournisseur SMS et de GitHub, garanties contractuelles |
 | Mesures de sécurité | Chiffrement, contrôle d'accès, journal d'audit, mode kiosque, sauvegardes chiffrées | Registre §7, dossier de conception §8 | Lieu de la copie de sauvegarde |
-| Information des personnes | Politique de confidentialité de l'app passager, note d'information des chauffeurs, script de l'opérateur | Registre §6, `information-chauffeurs.md` | Politique de confidentialité à rédiger ; note à valider et à traduire |
+| Information des personnes | Politique de confidentialité des apps passager et chauffeur et du site, publiée sur `https://fidju.sn/confidentialite` ; note d'information des chauffeurs ; script de l'opérateur | Registre §6, `politique-confidentialite-site.md`, `information-chauffeurs.md` | Politique de confidentialité en projet, à valider ; note à valider et à traduire |
 | Modalités d'exercice des droits | App passager, support, contact désigné | Registre §6 | Suppression du compte depuis l'app (B5) ; procédure interne |
 | Interconnexions | Aucune avec un fichier d'une autre organisation, hors opérateurs de paiement et passerelle SMS | Registre §3 | À confirmer |
 
@@ -72,7 +73,7 @@ Texte à adapter au formulaire, une fois les points ouverts tranchés :
 
 ### Description proposée du dossier C (transferts)
 
-> Les données de la plateforme FIDJU sont hébergées par OVHcloud sur un serveur situé en Europe [pays et région], choisi faute d'offre disponible au Sénégal au moment du lancement (ADR 0004). Les notifications des applications passent par Firebase Cloud Messaging (Google) [pays], et les SMS par [fournisseur] [pays]. Les données transférées sont décrites par traitement dans le registre. Garanties : contrats de traitement des données des prestataires [références], chiffrement en transit et au repos, accès nominatifs et journalisés, aucune donnée de paiement par carte ou de compte mobile money. Une migration vers une région africaine reste possible sans changement d'architecture.
+> Les données de la plateforme FIDJU sont hébergées par OVHcloud sur un serveur situé en Europe [pays et région], choisi faute d'offre disponible au Sénégal au moment du lancement (ADR 0004). Les notifications des applications passent par Firebase Cloud Messaging (Google) [pays], et les SMS par [fournisseur] [pays]. Le site public `fidju.sn`, qui ne collecte aucune donnée par lui-même, est hébergé par GitHub Pages (GitHub, Inc.) [pays], qui tient les journaux techniques des visites, dont l'adresse IP (ADR 0029). Les données transférées sont décrites par traitement dans le registre. Garanties : contrats de traitement des données des prestataires [références], chiffrement en transit et au repos, accès nominatifs et journalisés, aucune donnée de paiement par carte ou de compte mobile money. Une migration vers une région africaine reste possible sans changement d'architecture.
 
 ## 5. Pièces à joindre
 
@@ -89,7 +90,7 @@ Liste probable, **à confirmer sur le site officiel de la CDP**.
 | Contrat ou conditions de la passerelle SMS | Après le choix du fournisseur (#18) | ABI |
 | Contrats marchands Wave (puis Orange Money), clauses sur les données | Après la signature (#12) | Exploitant |
 | Note d'information des chauffeurs, version validée, et modèle d'accusé de réception | Brouillon dans `information-chauffeurs.md` | Product owner titulaire, juriste |
-| Politique de confidentialité de l'app passager | À rédiger | Équipe FIDJU, juriste |
+| Politique de confidentialité des apps et du site (`https://fidju.sn/confidentialite`) | Projet dans `politique-confidentialite-site.md` (L0-08, #81), à valider | Équipe FIDJU, product owner titulaire, juriste |
 | Description des mesures de sécurité | Registre §7, dossier de conception §8 | Équipe FIDJU |
 | Schéma des flux de données | Dossier de conception §4, à compléter des prestataires du registre §3 | Équipe FIDJU |
 | Registre des traitements, version validée | `registre-traitements.md` | Équipe FIDJU, validation du responsable |
@@ -117,10 +118,11 @@ Liste probable, **à confirmer sur le site officiel de la CDP**.
 | M17 | Compte rendu d'alerte structuré, nom d'affichage du passager, SMS d'escalade, conservation | Product owner titulaire | #59 |
 | M18 | Numéro du passager : course jamais payée, mode d'appel | Product owner titulaire, architecture | #26, #56 |
 | M19 | Suppression du compte passager depuis l'app | Product owner titulaire (périmètre du lot 1) | Issue à ouvrir (constat B5) |
-| M20 | Politique de confidentialité de l'app passager | Équipe FIDJU, juriste | Issue à ouvrir |
+| M20 | Politique de confidentialité des apps passager et chauffeur, publiée sur le site public : projet rédigé (`politique-confidentialite-site.md`), points à confirmer dans `revue-politique-site.md` | Product owner titulaire, juriste | #81 (L0-08) |
 | M21 | Validation de la note d'information, traduction et relecture en wolof | Product owner titulaire, juriste, locuteur natif | #23 |
 | M22 | Service oublié : fermeture automatique ou forcée | Product owner titulaire | #24 |
 | M23 | Qualification de la collecte hors service au regard de la délibération (temps de travail ou non) | Juriste | #23 |
+| M24 | Site public sur GitHub Pages : qualification de GitHub (sous-traitant ou responsable distinct des journaux de visite), pays, durée de conservation des journaux ; hébergeur de la messagerie de `fidju.sn` | Juriste, agent `devops` | #81 (L0-08) |
 
 ## 7. Ordre des démarches
 

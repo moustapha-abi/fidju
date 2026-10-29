@@ -39,8 +39,9 @@
 | T9 | Journaux techniques, journal d'audit et supervision | Tous les utilisateurs, personnel | Mesure de sécurité des autres traitements (à vérifier) | À décider |
 | T10 | Sauvegardes | Toutes les personnes des traitements T1 à T9 | Mesure de sécurité des autres traitements (à vérifier) | À décider |
 | T11 | Comptes et accès du personnel du back-office | Opérateurs, gestionnaires, support, administrateurs | Déclaration, avec T4 (hypothèse) | À décider |
+| T12 | Site public `fidju.sn` (présentation, politique de confidentialité) et boîte `contact@fidju.sn` | Visiteurs du site, personnes qui écrivent à `contact@fidju.sn` | À vérifier : mention dans la déclaration du dossier A, ou aucune formalité propre si GitHub agit pour son propre compte | Journaux : selon GitHub (à vérifier) ; messages : à décider |
 
-Transferts hors du Sénégal : tous les traitements, par l'hébergement OVHcloud en Europe ; T1, T2, T6 et T7 aussi par Firebase Cloud Messaging. Voir section 4.
+Transferts hors du Sénégal : tous les traitements, par l'hébergement OVHcloud en Europe ; T1, T2, T6 et T7 aussi par Firebase Cloud Messaging ; T12 par GitHub Pages, hors d'Europe (ADR 0029). Voir section 4.
 
 Hors plateforme et hors de ce registre : paie, contrat de travail, déclarations sociales des chauffeurs. Ces traitements relèvent du registre de l'employeur et ne passent pas par FIDJU.
 
@@ -59,6 +60,8 @@ Hors plateforme et hors de ce registre : paie, contrat de travail, déclarations
 | Fournisseur de gestion des tablettes (MDM, Android Enterprise) | Mode kiosque, mises à jour, verrouillage et effacement à distance | T3, T4 | Identifiants de l'appareil ; selon l'outil, localisation de l'appareil | À vérifier | Sous-traitant. Fournisseur à choisir avec la tablette (L0-H4, #13). **Désactiver toute localisation propre au MDM**, sinon elle devient un second traitement de géolocalisation à déclarer. |
 | Comptable de l'exploitant | Tenue de la comptabilité | T5 | Reçus, encaissements, remboursements, remises de caisse | Sénégal (à confirmer) | Destinataire. |
 | Apple App Store, Google Play | Diffusion des apps | — | Aucune donnée de la plateforme ; données propres aux stores | Hors du Sénégal | Hors registre ; déclarations de confidentialité des stores à préparer (`stores.md`, à créer). |
+| GitHub, Inc. (GitHub Pages) | Hébergement du site public `fidju.sn` (ADR 0029) | T12 | Journaux techniques des visites : adresse IP, date et heure, page demandée, navigateur (liste à vérifier) | Hors d'Europe, États-Unis à vérifier | **À qualifier par le juriste** : selon sa déclaration de confidentialité (à vérifier), GitHub collecte ces journaux pour la sécurité de son service et ses obligations légales, donc sans doute pour son propre compte. Durée de conservation des journaux et accès de FIDJU à ces journaux : à vérifier. |
+| Hébergeur de la messagerie de `fidju.sn` | Réception des messages adressés à `contact@fidju.sn` | T12 | Adresse et contenu des messages reçus | **À préciser** | Sous-traitant. Fournisseur, pays et durée de conservation des messages à reporter. |
 
 Cartographie : tuiles OpenStreetMap, géocodage (Nominatim ou Photon) et itinéraires (OSRM) sont auto-hébergés sur le serveur (dossier §4 et §7). Aucune position n'est envoyée à un service de carte tiers. La police Outfit est embarquée dans les apps et le back-office, pour ne transmettre l'adresse IP de personne à un tiers (revue de la PR #54, R24). Toute carte ou police chargée depuis un service tiers ajouterait un destinataire à ce tableau.
 
@@ -70,6 +73,7 @@ Cartographie : tuiles OpenStreetMap, géocodage (Nominatim ou Photon) et itinér
 | Pays des serveurs de Google, à vérifier | Firebase Cloud Messaging | Jeton d'installation, texte des notifications | T1, T2, T6, T7 | Même vérification. Réduire le texte des notifications au strict nécessaire (statut, sans adresse ni numéro). |
 | Pays des serveurs de Google, à vérifier | Firebase Crashlytics | Données techniques de plantage | T9 | Même vérification, si l'usage est confirmé. |
 | À vérifier selon le fournisseur | Passerelle SMS | Numéro et texte du message | T1, T2, T5, T6, T7 | Préférer un fournisseur qui traite au Sénégal ; sinon même vérification. |
+| Hors d'Europe, États-Unis à vérifier | GitHub (GitHub Pages) | Journaux techniques des visites du site public, dont l'adresse IP | T12 | Même vérification ; à mentionner au dossier C. Aucune donnée de la plateforme ne passe par GitHub Pages : l'ADR 0004 reste valable pour T1 à T11. |
 
 L'ADR 0004 prévoit une migration possible vers une région africaine d'OVHcloud ; si le pays change, la déclaration est à mettre à jour (à vérifier : procédure de modification auprès de la CDP).
 
@@ -87,7 +91,7 @@ L'ADR 0004 prévoit une migration possible vers une région africaine d'OVHcloud
 - **Transferts** : Europe (OVHcloud) ; pays de la passerelle SMS (à vérifier).
 - **Conservation** : **à décider, pas d'issue ouverte**. Proposition : compte conservé tant qu'il est utilisé, supprimé à la demande du passager ou après 24 mois sans connexion ; traces des demandes de code 30 jours ; clés d'idempotence sans jeton dans le corps mémorisé (constat B2 de la revue du contrat v1), durée courte à fixer.
 - **Mesures de sécurité** : Keycloak (OIDC), code SMS réservé au rôle `PASSENGER` (ADR 0010), blocage temporaire après essais erronés, limites par numéro, par adresse IP et globales à fixer (B3), TLS 1.2 minimum, chiffrement au repos.
-- **Information des personnes** : politique de confidentialité de l'app passager, **à rédiger** (exigée aussi par les stores).
+- **Information des personnes** : politique de confidentialité des apps passager et chauffeur, publiée sur `https://fidju.sn/confidentialite` (exigée aussi par les stores) ; projet rédigé dans `politique-confidentialite-site.md` (L0-08, #81), à valider.
 - **Points ouverts** : droit d'accès et de suppression du compte depuis l'app, sans story ni issue (constat B5 de la revue du contrat v1, exigence de l'App Store) ; paramètres du code SMS (question 3 de la même revue).
 
 ### T2 — Courses et géolocalisation des passagers
@@ -272,6 +276,26 @@ La tablette Android fixée au tricycle sert de traceur GPS (ADR 0003). Elle est 
 - **Conservation** : **à décider, pas d'issue ouverte**. Proposition : compte désactivé au départ de la personne, supprimé 12 mois après ; journal d'audit selon T9.
 - **Mesures de sécurité** : mot de passe et double facteur imposé par le flux de connexion pour les quatre rôles du back-office (#50) ; rôles limités par client (#50) ; console de compte fermée et connexion par adresse électronique désactivée (#51) ; secret du cœur et droits d'administration des comptes encadrés (#52).
 
+### T12 — Site public fidju.sn et boîte contact@fidju.sn
+
+Ajouté le 29 octobre 2026 (story L0-08, #81 ; ADR 0026 et 0029).
+
+- **Finalités** : présenter le service FIDJU et son exploitant ; publier la politique de confidentialité des apps (adresse donnée à Apple, à Google Play et à Wave) ; recevoir les questions et les demandes d'exercice des droits adressées à `contact@fidju.sn`.
+- **Base légale envisagée** : pour les messages reçus, traitement de la demande de la personne ; pour les journaux de l'hébergeur, sécurité du service (à vérifier).
+- **Personnes** : visiteurs du site ; personnes qui écrivent à `contact@fidju.sn`.
+- **Données** :
+  - site : aucune donnée collectée par FIDJU. Ni formulaire, ni compte, ni cookie, ni traceur, ni mesure d'audience, ni police, script ou image chargés depuis un tiers (critères de L0-08) ;
+  - journaux techniques tenus par GitHub Pages : adresse IP, date et heure, page demandée, navigateur (liste à vérifier dans la documentation de GitHub) ;
+  - messages : adresse électronique de l'expéditeur, contenu du message et pièces jointes éventuelles.
+- **Source** : le visiteur, l'expéditeur.
+- **Destinataires internes** : personnes qui relèvent la boîte `contact@fidju.sn` (à désigner) ; aucun pour les journaux du site, si FIDJU n'y a pas accès (à vérifier).
+- **Sous-traitants et destinataires** : GitHub, Inc. (qualification à faire, section 3) ; hébergeur de la messagerie de `fidju.sn` (à préciser).
+- **Transferts** : hors d'Europe pour les journaux du site (GitHub, États-Unis à vérifier) ; pays de l'hébergeur de la messagerie (à préciser).
+- **Conservation** : journaux du site selon la politique de GitHub (à vérifier) ; messages : **à décider**, proposition 12 mois après la réponse, demandes d'exercice des droits conservées avec leur trace (procédure du §6).
+- **Mesures de sécurité** : site statique, publié depuis `main` après pull request et revue (ADR 0029) ; HTTPS imposé ; domaine vérifié dans les réglages GitHub contre la prise de contrôle du domaine (recommandation de l'ADR 0029).
+- **Information des personnes** : section « Le site fidju.sn » de la politique de confidentialité (`politique-confidentialite-site.md`).
+- **Points ouverts** : qualification de GitHub ; accès de FIDJU aux journaux de visite ; hébergeur de la messagerie ; la boîte `contact@fidju.sn` ne peut pas envoyer de message (ADR 0027), ce qui empêche d'y répondre aux demandes d'exercice des droits.
+
 ## 6. Droits des personnes
 
 - **Droits** : la loi n° 2008-12 reconnaît aux personnes des droits sur leurs données. La liste exacte (information, accès, opposition, rectification, suppression), les délais de réponse et la possibilité de saisir la CDP sont **à vérifier** par le juriste.
@@ -312,6 +336,8 @@ Reprises du dossier de conception (section 8) et des revues de conformité :
 | Journal d'audit | À décider | 12 mois, ou durée de l'objet audité | Issue à ouvrir |
 | Sauvegardes | À décider | 30 jours glissants | Issue à ouvrir, avec #15 |
 | Comptes du personnel | À décider | Suppression 12 mois après désactivation | Issue à ouvrir |
+| Journaux de visite du site public | Selon GitHub | Durée de GitHub, à vérifier ; FIDJU n'en tient aucune copie | #81 |
+| Messages reçus sur `contact@fidju.sn` | À décider | 12 mois après la réponse | Issue à ouvrir |
 
 Recommandation : regrouper les durées « issue à ouvrir » dans une seule issue `validation-humaine`, arbitrée en même temps que #17, pour que la déclaration à la CDP porte des durées fermes.
 
