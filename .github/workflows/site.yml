@@ -1,0 +1,122 @@
+name: Site public
+
+# Publication du site public https://fidju.sn par GitHub Pages (story L0-08, issue #81, ADR 0029).
+#
+# - Pull request qui touche le site : contrôles seuls (infra/site/verifier_site.py), sans publication.
+# - Fusion sur main qui touche le site : contrôles, puis publication par GitHub Pages.
+# - À la main : onglet Actions, « Site public », « Run workflow », branche main.
+#
+# Garde-fou de la revue conformité (docs/conformite/revue-politique-site.md, R9) : tant que la
+# politique de confidentialité porte le bandeau « Version de travail » ou des passages entre
+# crochets à trancher, la publication automatique est refusée (exécution verte, avertissement dans
+# le résumé). Pour mettre en ligne la version de travail malgré tout (par exemple pour contrôler le
+# domaine et le certificat HTTPS avant la version définitive), lancer le workflow à la main en
+# cochant « version_de_travail » : décision du product owner titulaire.
+#
+# Réglages faits une fois par un humain (fiche docs/backlog/actions/L0-08-domaine-github-pages.md) :
+# Settings > Pages > Source « GitHub Actions », domaine personnalisé fidju.sn, « Enforce HTTPS ».
+# Avec une publication par workflow, GitHub ignore le fichier site/CNAME : le domaine se règle dans
+# Settings > Pages. Le fichier reste comme trace du domaine attendu et il est contrôlé.
+# Aucun secret : le déploiement s'authentifie par le jeton OIDC de l'exécution (id-token).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'infra/site/**'
+      - '.github/workflows/site.yml'
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'infra/site/**'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+    inputs:
+      version_de_travail:
+        description: "Publier même si la politique porte encore la mention « Version de travail » ou des passages entre crochets (décision du product owner titulaire)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+# Une seule publication à la fois, sans annuler celle en cours (recommandation de GitHub Pages) ;
+# les contrôles de pull request ont leur propre groupe et s'annulent entre eux.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('site-pr-{0}', github.head_ref) || 'site-pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verifier:
+    name: Contrôles du site
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      publiable: ${{ steps.version.outputs.publiable }}
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Contrôles bloquants (fichiers, liens, aucune ressource tierce)
+        run: python3 -I infra/site/verifier_site.py site
+
+      - name: Version définitive ou version de travail
+        id: version
+        env:
+          FORCER: ${{ github.event_name == 'workflow_dispatch' && inputs.version_de_travail }}
+        run: |
+          set +e
+          python3 -I infra/site/verifier_site.py site --publication
+          code=$?
+          set -e
+          case "$code" in
+            0)
+              echo "publiable=oui" >> "$GITHUB_OUTPUT"
+              ;;
+            3)
+              if [ "$FORCER" = "true" ]; then
+                echo "::warning::Version de travail publiée à la demande (version_de_travail coché)."
+                echo "publiable=oui" >> "$GITHUB_OUTPUT"
+                echo "Version de travail publiée à la demande : la page porte encore des passages à trancher." >> "$GITHUB_STEP_SUMMARY"
+              else
+                echo "::warning::Version de travail : publication automatique refusée (revue conformité, R9)."
+                echo "publiable=non" >> "$GITHUB_OUTPUT"
+                {
+                  echo "### Site non publié"
+                  echo
+                  echo "La politique de confidentialité porte encore le bandeau « Version de travail » ou des passages entre crochets."
+                  echo "Publier la version de travail : lancer ce workflow à la main sur main en cochant « version_de_travail »."
+                } >> "$GITHUB_STEP_SUMMARY"
+              fi
+              ;;
+            *)
+              exit "$code"
+              ;;
+          esac
+
+      - name: Préparer l'archive GitHub Pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.version.outputs.publiable == 'oui'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/
+
+  publier:
+    name: Publier sur GitHub Pages
+    needs: verifier
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.verifier.outputs.publiable == 'oui'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploiement.outputs.page_url }}
+    steps:
+      - name: Déployer
+        id: deploiement
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

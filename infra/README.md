@@ -23,6 +23,17 @@ La pile de recette et sa mise en ligne automatique sur https://recette.fidju.sn 
 
 Rien de la pile de développement ne s'y reprend tel quel : mode de production de Keycloak, variables obligatoires sans valeur par défaut, mots de passe en secrets Docker, images épinglées par empreinte, seuls les ports 80 et 443 ouverts. La CI (`.github/workflows/infra.yml`, job « Pile de recette ») construit les deux images et démarre la pile, sans OSRM, à chaque pull request qui touche `infra/`.
 
+## Site public
+
+Le site public https://fidju.sn (story L0-08, ADR 0029) est publié par GitHub Pages depuis `site/`, sans serveur à nous : `.github/workflows/site.yml`. Gestes du product owner (activation de Pages, domaine, DNS, HTTPS) : `docs/backlog/actions/L0-08-domaine-github-pages.md`.
+
+| Élément | Fichier |
+| --- | --- |
+| Contrôles avant publication : fichiers attendus, liens, CSP, aucune ressource tierce ; refus de publier une version de travail (`--publication`) | `infra/site/verifier_site.py` |
+| Contrôle en ligne : HTTPS, `/confidentialite`, redirections HTTP et `www`, page 404, aucun cookie | `infra/site/verifier-en-ligne.sh` |
+
+Aperçu local, à la racine du dépôt : `python3 -m http.server --directory site 8000`, puis http://localhost:8000. Ce serveur ne sert ni `/confidentialite` sans `.html` ni la page 404, que GitHub Pages fournit.
+
 ## Démarrer l'environnement de développement
 
 Prérequis : Docker Engine 24 ou plus récent, Docker Compose 2.24 ou plus récent (`docker compose version`), environ 4 Go de mémoire libre et 3 Go de disque pour la préparation des données OSRM.
