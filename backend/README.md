@@ -1,6 +1,6 @@
 # Back-end FIDJU
 
-Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04 et la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1). Aucune route métier pour l'instant.
+Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1) et la persistance des véhicules et des tablettes (L1-FLT-01, partie 2). Aucune route métier pour l'instant.
 
 ## Versions
 
@@ -10,6 +10,8 @@ Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006).
 | Spring Boot | 3.5.16 | dernière version libre publiée de la branche 3.x |
 | Spring Modulith | 1.4.13 | branche 1.4, compatible Spring Boot 3.5 |
 | Maven | 3.9.11 | fourni par le wrapper (`mvnw`) |
+| PostgreSQL (pilote, Flyway, Hibernate, Testcontainers) | versions de la nomenclature Spring Boot 3.5.16 | `flyway-database-postgresql` en plus de `flyway-core` |
+| java-uuid-generator | 5.1.0 | UUID version 7 (ADR 0015) |
 
 ## Pourquoi Maven
 
@@ -29,11 +31,66 @@ Depuis `backend/` :
 
 Sous Windows, remplacer `./mvnw` par `mvnw.cmd`. Le port se change avec la variable d'environnement `PORT`.
 
-Le cœur démarre sans base de données ni service externe ; Keycloak n'est contacté qu'à la première requête portant un jeton. Sur un poste de développeur, lancer avec le profil `dev`, qui fixe l'émetteur par défaut au royaume local (`http://localhost:8180/realms/fidju`) et accepte les jetons du client `fidju-dev-cli` ; sans ce profil ni `FIDJU_OIDC_ISSUER_URI`, tous les jetons sont refusés :
+Le cœur a besoin de la base PostgreSQL `fidju` (voir « Base de données ») ; Keycloak n'est contacté qu'à la première requête portant un jeton. Sur un poste de développeur, démarrer d'abord l'environnement de `infra/` (`docker compose up`, qui crée aussi les rôles de la base), puis lancer avec le profil `dev`. Ce profil vise la base de `infra/docker-compose.yml` avec ses valeurs de développement publiques, fixe l'émetteur par défaut au royaume local (`http://localhost:8180/realms/fidju`) et accepte les jetons du client `fidju-dev-cli` ; sans ce profil ni `FIDJU_OIDC_ISSUER_URI`, tous les jetons sont refusés :
 
 ```sh
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
+
+Les tests demandent Docker (Testcontainers, voir « Tests »).
+
+## Base de données
+
+PostgreSQL, base `fidju`, schéma `fidju`. Le schéma ne change que par les migrations Flyway de `src/main/resources/db/migration` (`V<n>__<sujet>.sql`) ; Hibernate se contente de vérifier, au démarrage, que les tables correspondent aux entités (`spring.jpa.hibernate.ddl-auto=validate`).
+
+### Deux rôles
+
+Les rôles et le schéma sont créés par `infra/recette/postgres/roles-coeur.sh`, rejoué à chaque `docker compose up` en développement comme en recette :
+
+| Rôle | Utilisé par | Droits |
+| --- | --- | --- |
+| `fidju_migration` | Flyway seulement (`spring.flyway.user`) | propriétaire du schéma `fidju` : crée et modifie les tables |
+| `fidju_app` | le cœur à l'exécution (`spring.datasource.username`) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` sur les tables du schéma, rien d'autre |
+
+Flyway se connecte à l'adresse de `spring.datasource.url` sous `fidju_migration`. Les droits de `fidju_app` sur les tables créées par une migration viennent des droits par défaut posés par le script (`ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration`) : une migration n'écrit pas de `GRANT`. Seule exception, l'historique de Flyway (`fidju.flyway_schema_history`) : le rappel `db/migration/afterMigrate.sql`, joué sous `fidju_migration` à chaque démarrage, retire à `fidju_app` tous ses droits sur cette table, que `roles-coeur.sh` lui réaccorde à chaque déploiement (constat C44). Le rôle d'exécution ne peut ni lire ni modifier versions et sommes de contrôle. Les extensions (`postgis`, `timescaledb`) sont créées par le superutilisateur à l'initialisation de la base, jamais par une migration.
+
+### Règles des migrations (ADR 0015)
+
+- Clés `uuid` sans valeur par défaut : l'identifiant est un UUID version 7 généré par le cœur (`sn.fidju.shared.IdGenerator`) avant l'insertion ;
+- instants en `timestamptz` (jamais `timestamp` sans fuseau), écrits et lus en UTC (`hibernate.jdbc.time_zone=UTC`), tronqués à la milliseconde par le cœur ;
+- montants en `bigint` (XOF) ;
+- contraintes nommées (`<table>_<colonne>_uk`, `_ck`, `_fk`) : le cœur traduit une violation d'unicité en erreur métier par le nom de la contrainte.
+
+### Tables
+
+| Migration | Tables | Contraintes |
+| --- | --- | --- |
+| `V1__vehicles_and_tablets.sql` (L1-FLT-01) | `vehicles`, `tablets` | immatriculation unique sans tenir compte de la casse (`vehicles_plate_number_uk`) ; statut `ACTIVE`, `MAINTENANCE` ou `RETIRED` ; capacité d'au moins une place ; kilométrage positif ou nul ; IMEI unique de 15 chiffres ; une seule colonne `vehicle_id` par tablette (une tablette n'a qu'un véhicule à la fois) et `vehicle_id` unique (un véhicule n'a qu'une tablette, `tablets_vehicle_uk`) ; date d'association présente si et seulement si la tablette est associée |
+
+### Configuration par profil
+
+| Profil | Adresse et rôles | Mots de passe |
+| --- | --- | --- |
+| `dev` | `jdbc:postgresql://localhost:${FIDJU_POSTGRES_PORT:5432}/fidju`, `fidju_app`, `fidju_migration` par défaut (`application-dev.yml`) | `dev-fidju-app` et `dev-fidju-migration`, valeurs publiques de `infra/docker-compose.yml` |
+| `recette` | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_FLYWAY_USER` fournis par le service `coeur` de `infra/recette/compose.yaml` | secrets Docker `spring.datasource.password` et `spring.flyway.password`, lus par `SPRING_CONFIG_IMPORT=optional:configtree:/run/secrets/` |
+| aucun | rien par défaut : sans `SPRING_DATASOURCE_URL`, le cœur ne démarre pas | variables `SPRING_DATASOURCE_PASSWORD`, `SPRING_FLYWAY_PASSWORD` ou configtree |
+
+## Module Flotte (`sn.fidju.fleet`)
+
+API publique : `FleetService` (créer, lire, lister, modifier un véhicule ou une tablette ; associer et dissocier une tablette), les types de lecture `Vehicle` et `Tablet`, les types d'écriture `NewVehicle`, `VehicleChanges`, `NewTablet`, `TabletChanges`, et `FleetException`, dont le `code` (`FleetErrorCode`) reprend un code `ErrorCode` du contrat et son statut HTTP. Entités et dépôts sont en visibilité package. Les routes `/api/v1/vehicles` et `/api/v1/tablets` viendront avec la partie 3 de la story.
+
+| Règle | Code |
+| --- | --- |
+| champ absent ou hors des bornes du contrat | `VALIDATION_ERROR` |
+| véhicule ou tablette inconnu | `RESOURCE_NOT_FOUND` |
+| immatriculation déjà enregistrée (casse ignorée) | `VEHICLE_PLATE_ALREADY_EXISTS` |
+| IMEI déjà enregistré | `TABLET_IMEI_ALREADY_EXISTS` |
+| tablette déjà associée à un autre véhicule, ou véhicule qui a déjà une autre tablette | `TABLET_ALREADY_ASSOCIATED` |
+| passage à `MAINTENANCE` ou `RETIRED`, association ou dissociation pendant un service ouvert | `VEHICLE_IN_SHIFT` |
+
+Associer une tablette au véhicule qui la porte déjà, ou dissocier une tablette libre, est sans effet. Un véhicule créé sans statut est `ACTIVE`. Chaque modification verrouille la tablette puis le véhicule (`SELECT ... FOR UPDATE`) ; les contraintes de la base tiennent les mêmes règles en cas de requêtes concurrentes. Les changements de statut d'un véhicule, les associations et les dissociations sont journalisés (identifiants seulement).
+
+Le service ouvert est lu par la SPI `VehicleShiftGuard`, que le module `driver` implémentera avec les services : tant qu'elle n'a pas d'implémentation, aucun véhicule n'est en service.
 
 ## Route de santé
 
@@ -121,14 +178,28 @@ Format Problem Details (RFC 9457), type `application/problem+json`, avec le cham
 | `FIDJU_OIDC_JWK_SET_URI` | vide : `<émetteur>/protocol/openid-connect/certs` | adresse des clés publiques, à régler quand le cœur joint Keycloak par une adresse interne (recette : `http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs`). Une adresse interne en `http://` reste admise dans tous les profils |
 | `FIDJU_OIDC_AUDIENCE` | `fidju-backend` | audience attendue (`aud`). Vide : tous les jetons sont refusés |
 | `SPRING_PROFILES_ACTIVE` | aucun | `dev` sur le poste du développeur, `recette` en recette |
+| `SPRING_DATASOURCE_URL` | **aucun**, sauf en profil `dev` : `jdbc:postgresql://localhost:${FIDJU_POSTGRES_PORT}/fidju` | adresse JDBC de la base `fidju`, aussi utilisée par Flyway. Recette : `jdbc:postgresql://postgres:5432/fidju` |
+| `FIDJU_POSTGRES_PORT` | `5432` | profil `dev` seulement : port publié par le service `postgres` de `infra/docker-compose.yml` |
+| `SPRING_DATASOURCE_USERNAME` | **aucun**, sauf en profil `dev` : `fidju_app` | rôle d'exécution |
+| `SPRING_DATASOURCE_PASSWORD` | **aucun**, sauf en profil `dev` : `dev-fidju-app` | **secret hors développement** : en recette, fichier `spring.datasource.password` (configtree), jamais une variable |
+| `SPRING_FLYWAY_USER` | **aucun**, sauf en profil `dev` : `fidju_migration` | rôle des migrations ; absent, Flyway prend le rôle d'exécution, qui ne peut rien créer, et le démarrage échoue |
+| `SPRING_FLYWAY_PASSWORD` | **aucun**, sauf en profil `dev` : `dev-fidju-migration` | **secret hors développement** : en recette, fichier `spring.flyway.password` (configtree) |
+| `SPRING_CONFIG_IMPORT` | aucun | recette : `optional:configtree:/run/secrets/` (mots de passe en secrets Docker) |
 
-Aucune de ces variables n'est un secret. Le fichier `backend/.env.example` reste à créer (voir la pull request) : il reprendra ce tableau.
+Les seuls secrets sont les mots de passe de la base hors développement ; ils ne sont jamais écrits dans le dépôt. Le fichier `backend/.env.example` reste à créer (voir la pull request) : il reprendra ce tableau avec les valeurs de développement publiques.
 
 ## Tests
 
+Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec PostGIS (`postgis/postgis:17-3.5`, même version majeure que l'image de `infra/docker-compose.yml`) est démarrée une fois par Testcontainers pour toute l'exécution (`sn.fidju.TestDatabase`). Le script réel des rôles (`infra/recette/postgres/roles-coeur.sh`) y est joué, puis Flyway migre sous `fidju_migration` et le cœur tourne sous `fidju_app`, comme en recette : un droit manquant fait échouer les tests. Tout test qui démarre le cœur importe `sn.fidju.TestDatabaseConfiguration` (`@Import`) ; `@ServiceConnection` n'est pas utilisé, car il connecterait le cœur sous le superutilisateur du conteneur.
+
 | Test | Vérifie |
 | --- | --- |
-| `FidjuApplicationTests` | le contexte Spring démarre |
+| `FidjuApplicationTests` | le contexte Spring démarre sur la base de test : migrations appliquées, schéma validé par Hibernate |
+| `shared.IdGeneratorTests` | UUID version 7, variante RFC, heure de création incluse, strictement croissants (même dans une milliseconde), uniques entre fils d'exécution |
+| `fleet.FleetEntitiesTests`, `fleet.FleetServiceTests` | règles de saisie (bornes du contrat), modification partielle, association et dissociation, double association refusée (tablette déjà associée, véhicule qui a déjà une tablette), service ouvert, traduction des violations d'unicité concurrentes ; sans base |
+| `fleet.FleetSchemaIntegrationTests` | migration V1 appliquée par `fidju_migration`, droits de `fidju_app` (données oui, schéma non, historique Flyway fermé au premier démarrage et après un déploiement), contraintes de la base en SQL : unicités, statuts, bornes, double association refusée, cohérence de la date d'association, clé étrangère, absence de valeur d'identifiant par défaut |
+| `fleet.FleetRepositoryIntegrationTests` | dépôts sur la vraie base : aller-retour des champs, recherches, filtres et tris, lecture verrouillée, noms des contraintes violées |
+| `fleet.FleetServiceIntegrationTests` | service sur la vraie base : les 3 tricycles et leurs tablettes, doublons refusés, une tablette par véhicule et un véhicule par tablette, réassociation, associations concurrentes au même véhicule (une seule passe), service ouvert |
 | `HealthEndpointTests` | la route de santé et les deux sondes répondent `UP` sur un vrai port HTTP ; `/actuator/env` n'est pas exposé (401 sans jeton) |
 | `account.security.ApiSecurityTests` | émetteur fixé par une propriété de test à une adresse `https://` fictive, jamais contactée ; jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |
 | `account.security.DevProfileSecurityTests` | profil `dev` : jeton du royaume local en `http://` accepté, `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée |
@@ -137,7 +208,7 @@ Aucune de ces variables n'est un secret. Le fichier `backend/.env.example` reste
 | `account.security.RecetteProfileSecurityTests` | profil `recette` sans émetteur : le cœur démarre, les sondes répondent, tout jeton est refusé ; `fidju-dev-cli` inconnu |
 | `account.security.ClientRolePolicyTests`, `KeycloakRoleConverterTests` | table client → rôles, motif des tablettes, filtrage des rôles |
 | `ApiRoutesDeclareRolesTests` | toute méthode de contrôleur sous `/api/` porte `@PreAuthorize` (méthode ou classe), hors liste blanche des routes publiques (vide) ; la règle elle-même est éprouvée sur des classes de test non enregistrées |
-| `ModularityTests` | `ApplicationModules.of(FidjuApplication.class).verify()` passe et les dix modules du domaine sont détectés |
+| `ModularityTests` | `ApplicationModules.of(FidjuApplication.class).verify()` passe ; les dix modules du domaine et le paquet partagé sont détectés |
 
 ## Modules (`sn.fidju`)
 
@@ -145,6 +216,7 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 
 | Module | Rôle |
 | --- | --- |
+| `shared` | Paquet technique partagé, module ouvert : `IdGenerator` (UUID v7), horloge `Clock` en UTC. Aucune règle métier |
 | `account` | Comptes, connexion par SMS, rôles |
 | `pricing` | Zones, tarifs, estimation du prix |
 | `ride` | Courses, cycle de statuts, événements de course |
@@ -152,17 +224,17 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 | `tracking` | Positions GPS, géofences, alerte tablette silencieuse |
 | `payment` | Espèces, Wave, Orange Money, webhooks |
 | `driver` | Services, pointage, remises de caisse |
-| `fleet` | Véhicules, tablettes |
+| `fleet` | Véhicules, tablettes ; ne dépend que de `shared` |
 | `safety` | Bouton d'alerte, notation, signalements |
 | `notification` | Push FCM, SMS, gabarits FR et WO |
 
 ## Ce qui viendra avec les premières stories du lot 1
 
-Ces dépendances, prévues au dossier de conception, ne sont pas dans le squelette. Elles arrivent avec la première story qui en a besoin, pour que le squelette reste démarrable et testable sans base :
+Ces dépendances, prévues au dossier de conception, arrivent avec la première story qui en a besoin :
 
-- PostgreSQL (PostGIS, TimescaleDB), Spring Data JPA et Flyway, avec la première migration ; tests d'intégration Testcontainers ;
+- types PostGIS (Hibernate Spatial) et hypertables TimescaleDB, avec les positions ; l'image de test passera alors à celle de `infra/docker-compose.yml` ;
 - WebSocket STOMP sous `/ws` ;
-- `backend/.env.example` pour les variables d'environnement (vérification des jetons d'abord, puis intégrations).
+- `backend/.env.example` pour les variables d'environnement (vérification des jetons, base, puis intégrations).
 
 ## Intégration continue
 

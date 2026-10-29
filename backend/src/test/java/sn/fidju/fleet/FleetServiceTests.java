@@ -1,0 +1,332 @@
+package sn.fidju.fleet;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.hibernate.exception.ConstraintViolationException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataIntegrityViolationException;
+import sn.fidju.shared.IdGenerator;
+
+/** Règles du service applicatif, dépôts simulés. */
+class FleetServiceTests {
+
+    private static final Instant NOW = Instant.parse("2026-10-28T09:00:00.123456Z");
+    private static final UUID VEHICLE_ID = UUID.fromString("0190d0a0-0000-7000-8000-000000000001");
+    private static final UUID OTHER_VEHICLE_ID = UUID.fromString("0190d0a0-0000-7000-8000-000000000002");
+    private static final UUID TABLET_ID = UUID.fromString("0190d0a0-0000-7000-8000-0000000000a1");
+    private static final UUID OTHER_TABLET_ID = UUID.fromString("0190d0a0-0000-7000-8000-0000000000a2");
+
+    private final VehicleRepository vehicles = mock(VehicleRepository.class);
+    private final TabletRepository tablets = mock(TabletRepository.class);
+    private final IdGenerator ids = mock(IdGenerator.class);
+    @SuppressWarnings("unchecked")
+    private final ObjectProvider<VehicleShiftGuard> guards = mock(ObjectProvider.class);
+    private final VehicleShiftGuard guard = mock(VehicleShiftGuard.class);
+
+    private FleetService service;
+
+    @BeforeEach
+    void setUp() {
+        when(guards.orderedStream()).thenAnswer(invocation -> Stream.of(guard));
+        when(vehicles.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(tablets.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        service = new FleetService(vehicles, tablets, ids, Clock.fixed(NOW, ZoneOffset.UTC), guards);
+    }
+
+    // ---------------------------------------------------------------- véhicules
+
+    @Test
+    void createdVehicleGetsAGeneratedIdAndATruncatedCreationDate() {
+        when(ids.newId()).thenReturn(VEHICLE_ID);
+
+        Vehicle created = service.createVehicle(FleetEntitiesTests.vehicle());
+
+        assertThat(created.id()).isEqualTo(VEHICLE_ID);
+        assertThat(created.createdAt()).isEqualTo(Instant.parse("2026-10-28T09:00:00.123Z"));
+        assertThat(created.tabletId()).isNull();
+        verify(vehicles).saveAndFlush(any());
+    }
+
+    @Test
+    void duplicatePlateIsRefusedBeforeWriting() {
+        when(ids.newId()).thenReturn(VEHICLE_ID);
+        when(vehicles.existsByPlateNumberIgnoreCase("DK-1234-A")).thenReturn(true);
+
+        assertRefused(() -> service.createVehicle(FleetEntitiesTests.vehicle()),
+                FleetErrorCode.VEHICLE_PLATE_ALREADY_EXISTS);
+        verify(vehicles, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void concurrentDuplicatePlateCaughtByTheDatabaseBecomesTheBusinessError() {
+        when(ids.newId()).thenReturn(VEHICLE_ID);
+        when(vehicles.saveAndFlush(any())).thenThrow(violation("vehicles_plate_number_uk"));
+
+        assertRefused(() -> service.createVehicle(FleetEntitiesTests.vehicle()),
+                FleetErrorCode.VEHICLE_PLATE_ALREADY_EXISTS);
+    }
+
+    @Test
+    void unknownVehicleIsNotFound() {
+        when(vehicles.findById(VEHICLE_ID)).thenReturn(Optional.empty());
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.empty());
+
+        assertRefused(() -> service.getVehicle(VEHICLE_ID), FleetErrorCode.RESOURCE_NOT_FOUND);
+        assertRefused(() -> service.updateVehicle(VEHICLE_ID, VehicleChanges.none().withModel("X")),
+                FleetErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    @Test
+    void vehicleViewCarriesItsTablet() {
+        when(vehicles.findById(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(tablets.findByVehicleId(VEHICLE_ID)).thenReturn(Optional.of(tabletOn(TABLET_ID, VEHICLE_ID)));
+
+        assertThat(service.getVehicle(VEHICLE_ID).tabletId()).isEqualTo(TABLET_ID);
+    }
+
+    @Test
+    void emptyVehicleListDoesNotLookUpTablets() {
+        when(vehicles.findByStatus(any(), any())).thenReturn(List.of());
+
+        assertThat(service.listVehicles(VehicleStatus.RETIRED)).isEmpty();
+        verify(tablets, never()).findByVehicleIdIn(any());
+    }
+
+    @Test
+    void goingToMaintenanceDuringAShiftIsRefused() {
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(guard.hasOpenShift(VEHICLE_ID)).thenReturn(true);
+
+        assertRefused(() -> service.updateVehicle(VEHICLE_ID, VehicleChanges.none().withStatus(VehicleStatus.MAINTENANCE)),
+                FleetErrorCode.VEHICLE_IN_SHIFT);
+        verify(vehicles, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void otherChangesAreAllowedDuringAShift() {
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(tablets.findByVehicleId(VEHICLE_ID)).thenReturn(Optional.empty());
+        when(guard.hasOpenShift(VEHICLE_ID)).thenReturn(true);
+
+        Vehicle updated = service.updateVehicle(
+                VEHICLE_ID, VehicleChanges.none().withModel("Piaggio Ape").withStatus(VehicleStatus.ACTIVE));
+
+        assertThat(updated.model()).isEqualTo("Piaggio Ape");
+        assertThat(updated.status()).isEqualTo(VehicleStatus.ACTIVE);
+    }
+
+    @Test
+    void newPlateTakenByAnotherVehicleIsRefused() {
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(vehicles.existsByPlateNumberIgnoreCaseAndIdNot("DK-9999-Z", VEHICLE_ID)).thenReturn(true);
+
+        assertRefused(() -> service.updateVehicle(VEHICLE_ID, VehicleChanges.none().withPlateNumber("DK-9999-Z")),
+                FleetErrorCode.VEHICLE_PLATE_ALREADY_EXISTS);
+    }
+
+    @Test
+    void changingOnlyTheCaseOfItsOwnPlateIsAllowed() {
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(tablets.findByVehicleId(VEHICLE_ID)).thenReturn(Optional.empty());
+
+        Vehicle updated = service.updateVehicle(VEHICLE_ID, VehicleChanges.none().withPlateNumber("dk-1234-a"));
+
+        assertThat(updated.plateNumber()).isEqualTo("dk-1234-a");
+        verify(vehicles, never()).existsByPlateNumberIgnoreCaseAndIdNot(any(), any());
+    }
+
+    // ---------------------------------------------------------------- tablettes
+
+    @Test
+    void duplicateImeiIsRefused() {
+        when(ids.newId()).thenReturn(TABLET_ID);
+        when(tablets.existsByImei("356938035643809")).thenReturn(true);
+
+        assertRefused(() -> service.registerTablet(FleetEntitiesTests.tablet()), FleetErrorCode.TABLET_IMEI_ALREADY_EXISTS);
+    }
+
+    @Test
+    void concurrentDuplicateImeiCaughtByTheDatabaseBecomesTheBusinessError() {
+        when(ids.newId()).thenReturn(TABLET_ID);
+        when(tablets.saveAndFlush(any())).thenThrow(violation("tablets_imei_uk"));
+
+        assertRefused(() -> service.registerTablet(FleetEntitiesTests.tablet()), FleetErrorCode.TABLET_IMEI_ALREADY_EXISTS);
+    }
+
+    @Test
+    void otherIntegrityViolationsAreNotDisguised() {
+        DataIntegrityViolationException other = violation("tablets_vehicle_fk");
+        when(ids.newId()).thenReturn(TABLET_ID);
+        when(tablets.saveAndFlush(any())).thenThrow(other);
+
+        assertThatThrownBy(() -> service.registerTablet(FleetEntitiesTests.tablet())).isSameAs(other);
+    }
+
+    // ---------------------------------------------------------------- association
+
+    @Test
+    void freeTabletIsAssignedToAVehicleWithoutTablet() {
+        TabletEntity tablet = freeTablet(TABLET_ID);
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tablet));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(tablets.findByVehicleId(VEHICLE_ID)).thenReturn(Optional.empty());
+
+        Tablet assigned = service.assignTablet(TABLET_ID, VEHICLE_ID);
+
+        assertThat(assigned.vehicleId()).isEqualTo(VEHICLE_ID);
+        assertThat(assigned.associatedAt()).isEqualTo(Instant.parse("2026-10-28T09:00:00.123Z"));
+        verify(tablets).saveAndFlush(tablet);
+    }
+
+    @Test
+    void tabletAssociatedWithAnotherVehicleIsRefused() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tabletOn(TABLET_ID, OTHER_VEHICLE_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.TABLET_ALREADY_ASSOCIATED);
+        verify(tablets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void vehicleThatAlreadyHasAnotherTabletIsRefused() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(freeTablet(TABLET_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(tablets.findByVehicleId(VEHICLE_ID)).thenReturn(Optional.of(tabletOn(OTHER_TABLET_ID, VEHICLE_ID)));
+
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.TABLET_ALREADY_ASSOCIATED);
+        verify(tablets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void concurrentSecondTabletCaughtByTheDatabaseBecomesTheBusinessError() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(freeTablet(TABLET_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(tablets.findByVehicleId(VEHICLE_ID)).thenReturn(Optional.empty());
+        when(tablets.saveAndFlush(any())).thenThrow(violation("tablets_vehicle_uk"));
+
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.TABLET_ALREADY_ASSOCIATED);
+    }
+
+    @Test
+    void assigningToTheAlreadyAssociatedVehicleHasNoEffect() {
+        TabletEntity tablet = tabletOn(TABLET_ID, VEHICLE_ID);
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tablet));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(guard.hasOpenShift(any())).thenReturn(true);
+
+        assertThat(service.assignTablet(TABLET_ID, VEHICLE_ID).vehicleId()).isEqualTo(VEHICLE_ID);
+        verify(tablets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void assignmentDuringAShiftOnTheTargetVehicleIsRefused() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(freeTablet(TABLET_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(guard.hasOpenShift(VEHICLE_ID)).thenReturn(true);
+
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.VEHICLE_IN_SHIFT);
+    }
+
+    @Test
+    void assignmentDuringAShiftOnThePreviousVehicleIsRefused() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tabletOn(TABLET_ID, OTHER_VEHICLE_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(guard.hasOpenShift(OTHER_VEHICLE_ID)).thenReturn(true);
+
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.VEHICLE_IN_SHIFT);
+    }
+
+    @Test
+    void assignmentToUnknownTabletOrVehicleIsNotFound() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.empty());
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.RESOURCE_NOT_FOUND);
+
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(freeTablet(TABLET_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.empty());
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    @Test
+    void unassignmentFreesTheTablet() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tabletOn(TABLET_ID, VEHICLE_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+
+        Tablet freed = service.unassignTablet(TABLET_ID);
+
+        assertThat(freed.vehicleId()).isNull();
+        assertThat(freed.associatedAt()).isNull();
+    }
+
+    @Test
+    void unassignmentDuringAShiftIsRefused() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tabletOn(TABLET_ID, VEHICLE_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+        when(guard.hasOpenShift(VEHICLE_ID)).thenReturn(true);
+
+        assertRefused(() -> service.unassignTablet(TABLET_ID), FleetErrorCode.VEHICLE_IN_SHIFT);
+    }
+
+    @Test
+    void unassigningAFreeTabletHasNoEffect() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(freeTablet(TABLET_ID)));
+
+        assertThat(service.unassignTablet(TABLET_ID).vehicleId()).isNull();
+        verify(tablets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void withoutShiftGuardNoVehicleIsInShift() {
+        when(guards.orderedStream()).thenAnswer(invocation -> Stream.empty());
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tabletOn(TABLET_ID, VEHICLE_ID)));
+        when(vehicles.findByIdForUpdate(VEHICLE_ID)).thenReturn(Optional.of(existingVehicle()));
+
+        assertThat(service.unassignTablet(TABLET_ID).vehicleId()).isNull();
+    }
+
+    // ---------------------------------------------------------------- outils
+
+    private static VehicleEntity existingVehicle() {
+        VehicleEntity vehicle = VehicleEntity.create(VEHICLE_ID, FleetEntitiesTests.vehicle(), NOW);
+        vehicle.markPersisted();
+        return vehicle;
+    }
+
+    private static TabletEntity freeTablet(UUID id) {
+        TabletEntity tablet = TabletEntity.create(id, FleetEntitiesTests.tablet(), NOW);
+        tablet.markPersisted();
+        return tablet;
+    }
+
+    private static TabletEntity tabletOn(UUID id, UUID vehicleId) {
+        TabletEntity tablet = freeTablet(id);
+        tablet.assignTo(vehicleId, NOW);
+        return tablet;
+    }
+
+    private static DataIntegrityViolationException violation(String constraint) {
+        return new DataIntegrityViolationException(
+                "violation", new ConstraintViolationException("violation", new SQLException("23505"), constraint));
+    }
+
+    private static void assertRefused(ThrowingCallable action, FleetErrorCode code) {
+        assertThatThrownBy(action)
+                .isInstanceOfSatisfying(FleetException.class, e -> assertThat(e.code()).isEqualTo(code));
+    }
+}

@@ -13,6 +13,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import sn.fidju.TestDatabaseConfiguration;
 
 /**
  * Profil {@code dev} : le client {@code fidju-dev-cli} est reconnu, l'émetteur par défaut est le royaume local en
@@ -21,7 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
-@Import(TestJwtDecoderConfiguration.class)
+@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
 class DevProfileSecurityTests {
 
     @Autowired

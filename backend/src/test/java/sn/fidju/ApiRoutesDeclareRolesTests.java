@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,6 +29,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  * <p>La correspondance avec les {@code x-roles} de {@code docs/api/openapi.yaml} n'est pas vérifiée ici.
  */
 @SpringBootTest
+@Import(TestDatabaseConfiguration.class)
 class ApiRoutesDeclareRolesTests {
 
     /**

@@ -1,0 +1,286 @@
+package sn.fidju.fleet;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.hibernate.exception.ConstraintViolationException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.shared.IdGenerator;
+
+/**
+ * Service applicatif du module Flotte (L1-FLT-01) : véhicules, tablettes et association d'une tablette à un véhicule.
+ *
+ * <p>Règles d'association (opérations {@code assignTabletToVehicle} et {@code unassignTabletFromVehicle} du contrat) :
+ *
+ * <ul>
+ *   <li>une tablette n'est associée qu'à un seul véhicule à la fois : déjà associée à un autre véhicule,
+ *       {@code TABLET_ALREADY_ASSOCIATED} (la dissocier d'abord) ;
+ *   <li>un véhicule n'a qu'une tablette ({@code Vehicle.tabletId}) : véhicule qui a déjà une autre tablette, même
+ *       code ;
+ *   <li>associer au véhicule déjà associé, ou dissocier une tablette libre, est sans effet ;
+ *   <li>refusé pendant un service ouvert sur l'un des véhicules concernés ({@code VEHICLE_IN_SHIFT}).
+ * </ul>
+ *
+ * <p>Chaque modification verrouille les lignes concernées (tablette, puis véhicule) jusqu'à la fin de la transaction ;
+ * les contraintes de la base ({@code tablets_vehicle_uk}, {@code tablets_imei_uk}, {@code vehicles_plate_number_uk})
+ * tiennent les mêmes règles en cas de requêtes concurrentes.
+ */
+@Service
+@Transactional
+public class FleetService {
+
+    private static final Logger log = LoggerFactory.getLogger(FleetService.class);
+
+    private static final Sort VEHICLE_ORDER = Sort.by("plateNumber", "id");
+    private static final Sort TABLET_ORDER = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+
+    private final VehicleRepository vehicles;
+    private final TabletRepository tablets;
+    private final IdGenerator ids;
+    private final Clock clock;
+    private final ObjectProvider<VehicleShiftGuard> shiftGuards;
+
+    FleetService(
+            VehicleRepository vehicles,
+            TabletRepository tablets,
+            IdGenerator ids,
+            Clock clock,
+            ObjectProvider<VehicleShiftGuard> shiftGuards) {
+        this.vehicles = vehicles;
+        this.tablets = tablets;
+        this.ids = ids;
+        this.clock = clock;
+        this.shiftGuards = shiftGuards;
+    }
+
+    // ---------------------------------------------------------------- véhicules
+
+    /** Enregistre un véhicule, sans tablette. Immatriculation déjà prise : {@code VEHICLE_PLATE_ALREADY_EXISTS}. */
+    public Vehicle createVehicle(NewVehicle request) {
+        VehicleEntity vehicle = VehicleEntity.create(ids.newId(), request, now());
+        if (vehicles.existsByPlateNumberIgnoreCase(vehicle.plateNumber())) {
+            throw plateAlreadyExists();
+        }
+        saveAndFlush(() -> vehicles.saveAndFlush(vehicle));
+        log.info("Véhicule {} enregistré, statut {}.", vehicle.getId(), vehicle.status());
+        return vehicle.toView(null);
+    }
+
+    @Transactional(readOnly = true)
+    public Vehicle getVehicle(UUID vehicleId) {
+        VehicleEntity vehicle = vehicles.findById(vehicleId).orElseThrow(() -> notFound("Véhicule inconnu."));
+        return vehicle.toView(tabletIdOf(vehicleId));
+    }
+
+    /** Véhicules triés par immatriculation, tous ou d'un seul statut ({@code status} {@code null} : tous). */
+    @Transactional(readOnly = true)
+    public List<Vehicle> listVehicles(VehicleStatus status) {
+        List<VehicleEntity> found =
+                status == null ? vehicles.findAll(VEHICLE_ORDER) : vehicles.findByStatus(status, VEHICLE_ORDER);
+        if (found.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, UUID> tabletByVehicle = tablets.findByVehicleIdIn(found.stream().map(VehicleEntity::getId).toList())
+                .stream()
+                .collect(Collectors.toMap(TabletEntity::vehicleId, TabletEntity::getId));
+        return found.stream()
+                .map(vehicle -> vehicle.toView(tabletByVehicle.get(vehicle.getId())))
+                .toList();
+    }
+
+    /**
+     * Modifie les champs présents. Passage à {@code MAINTENANCE} ou {@code RETIRED} pendant un service ouvert :
+     * {@code VEHICLE_IN_SHIFT}. Immatriculation prise par un autre véhicule : {@code VEHICLE_PLATE_ALREADY_EXISTS}.
+     * Changement de statut journalisé.
+     */
+    public Vehicle updateVehicle(UUID vehicleId, VehicleChanges changes) {
+        VehicleEntity vehicle = vehicles.findByIdForUpdate(vehicleId).orElseThrow(() -> notFound("Véhicule inconnu."));
+        VehicleStatus previousStatus = vehicle.status();
+
+        if (changes.plateNumber() != null) {
+            String plate = FleetRules.plateNumber(changes.plateNumber());
+            if (vehicle.isOtherPlate(plate) && vehicles.existsByPlateNumberIgnoreCaseAndIdNot(plate, vehicleId)) {
+                throw plateAlreadyExists();
+            }
+        }
+        if (VehicleEntity.takesOutOfService(previousStatus, changes.status()) && hasOpenShift(vehicleId)) {
+            throw inShift();
+        }
+
+        vehicle.apply(changes);
+        saveAndFlush(() -> vehicles.saveAndFlush(vehicle));
+        if (vehicle.status() != previousStatus) {
+            log.info("Véhicule {} : statut {} -> {}.", vehicleId, previousStatus, vehicle.status());
+        }
+        return vehicle.toView(tabletIdOf(vehicleId));
+    }
+
+    // ---------------------------------------------------------------- tablettes
+
+    /** Enregistre une tablette, non associée. IMEI déjà enregistré : {@code TABLET_IMEI_ALREADY_EXISTS}. */
+    public Tablet registerTablet(NewTablet request) {
+        TabletEntity tablet = TabletEntity.create(ids.newId(), request, now());
+        if (tablets.existsByImei(tablet.imei())) {
+            throw imeiAlreadyExists();
+        }
+        saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        log.info("Tablette {} enregistrée.", tablet.getId());
+        return tablet.toView();
+    }
+
+    @Transactional(readOnly = true)
+    public Tablet getTablet(UUID tabletId) {
+        return tablets.findById(tabletId).map(TabletEntity::toView).orElseThrow(() -> notFound("Tablette inconnue."));
+    }
+
+    /**
+     * Tablettes, de la plus récemment enregistrée à la plus ancienne : toutes ({@code associated} {@code null}), les
+     * associées ({@code true}) ou les libres ({@code false}).
+     */
+    @Transactional(readOnly = true)
+    public List<Tablet> listTablets(Boolean associated) {
+        List<TabletEntity> found;
+        if (associated == null) {
+            found = tablets.findAll(TABLET_ORDER);
+        } else if (associated) {
+            found = tablets.findByVehicleIdIsNotNull(TABLET_ORDER);
+        } else {
+            found = tablets.findByVehicleIdIsNull(TABLET_ORDER);
+        }
+        return found.stream().map(TabletEntity::toView).toList();
+    }
+
+    /** Modifie le modèle, le numéro de SIM ou la version de l'app. */
+    public Tablet updateTablet(UUID tabletId, TabletChanges changes) {
+        TabletEntity tablet = tablets.findByIdForUpdate(tabletId).orElseThrow(() -> notFound("Tablette inconnue."));
+        tablet.apply(changes);
+        saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        return tablet.toView();
+    }
+
+    // ---------------------------------------------------------------- association
+
+    /** Associe la tablette au véhicule (règles : voir la description de la classe). */
+    public Tablet assignTablet(UUID tabletId, UUID vehicleId) {
+        TabletEntity tablet = tablets.findByIdForUpdate(tabletId).orElseThrow(() -> notFound("Tablette inconnue."));
+        vehicles.findByIdForUpdate(vehicleId).orElseThrow(() -> notFound("Véhicule inconnu."));
+
+        if (vehicleId.equals(tablet.vehicleId())) {
+            return tablet.toView();
+        }
+        UUID previousVehicle = tablet.vehicleId();
+        if (hasOpenShift(vehicleId) || (previousVehicle != null && hasOpenShift(previousVehicle))) {
+            throw inShift();
+        }
+        if (previousVehicle != null) {
+            throw new FleetException(
+                    FleetErrorCode.TABLET_ALREADY_ASSOCIATED,
+                    "La tablette est déjà associée à un autre véhicule : la dissocier d'abord.");
+        }
+        if (tablets.findByVehicleId(vehicleId).isPresent()) {
+            throw vehicleAlreadyHasTablet();
+        }
+
+        tablet.assignTo(vehicleId, now());
+        saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        log.info("Tablette {} associée au véhicule {}.", tabletId, vehicleId);
+        return tablet.toView();
+    }
+
+    /** Dissocie la tablette de son véhicule ; sans effet si elle est libre. Service ouvert : {@code VEHICLE_IN_SHIFT}. */
+    public Tablet unassignTablet(UUID tabletId) {
+        TabletEntity tablet = tablets.findByIdForUpdate(tabletId).orElseThrow(() -> notFound("Tablette inconnue."));
+        UUID vehicleId = tablet.vehicleId();
+        if (vehicleId == null) {
+            return tablet.toView();
+        }
+        // Verrou du véhicule, dans le même ordre que l'association (tablette, puis véhicule).
+        vehicles.findByIdForUpdate(vehicleId);
+        if (hasOpenShift(vehicleId)) {
+            throw inShift();
+        }
+        tablet.unassign();
+        saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        log.info("Tablette {} dissociée du véhicule {}.", tabletId, vehicleId);
+        return tablet.toView();
+    }
+
+    // ---------------------------------------------------------------- outils
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    private UUID tabletIdOf(UUID vehicleId) {
+        return tablets.findByVehicleId(vehicleId).map(TabletEntity::getId).orElse(null);
+    }
+
+    private boolean hasOpenShift(UUID vehicleId) {
+        return shiftGuards.orderedStream().anyMatch(guard -> guard.hasOpenShift(vehicleId));
+    }
+
+    /**
+     * Écrit tout de suite ; une contrainte d'unicité violée par une requête concurrente devient l'erreur métier qui lui
+     * correspond.
+     */
+    private static <T> T saveAndFlush(Supplier<T> write) {
+        try {
+            return write.get();
+        } catch (DataIntegrityViolationException e) {
+            throw translate(e);
+        }
+    }
+
+    static RuntimeException translate(DataIntegrityViolationException e) {
+        return switch (violatedConstraint(e)) {
+            case "vehicles_plate_number_uk" -> plateAlreadyExists();
+            case "tablets_imei_uk" -> imeiAlreadyExists();
+            case "tablets_vehicle_uk" -> vehicleAlreadyHasTablet();
+            default -> e;
+        };
+    }
+
+    private static String violatedConstraint(Throwable e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation && violation.getConstraintName() != null) {
+                return violation.getConstraintName().toLowerCase(Locale.ROOT);
+            }
+        }
+        return "";
+    }
+
+    private static FleetException notFound(String detail) {
+        return new FleetException(FleetErrorCode.RESOURCE_NOT_FOUND, detail);
+    }
+
+    private static FleetException plateAlreadyExists() {
+        return new FleetException(
+                FleetErrorCode.VEHICLE_PLATE_ALREADY_EXISTS, "Cette immatriculation est déjà enregistrée.");
+    }
+
+    private static FleetException imeiAlreadyExists() {
+        return new FleetException(FleetErrorCode.TABLET_IMEI_ALREADY_EXISTS, "Cet IMEI est déjà enregistré.");
+    }
+
+    private static FleetException vehicleAlreadyHasTablet() {
+        return new FleetException(
+                FleetErrorCode.TABLET_ALREADY_ASSOCIATED,
+                "Le véhicule a déjà une tablette associée : la dissocier d'abord.");
+    }
+
+    private static FleetException inShift() {
+        return new FleetException(FleetErrorCode.VEHICLE_IN_SHIFT, "Un service est ouvert sur le véhicule.");
+    }
+}

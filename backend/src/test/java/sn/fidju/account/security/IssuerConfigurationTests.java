@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -11,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import sn.fidju.FidjuApplication;
+import sn.fidju.TestDatabase;
 
 /**
  * Émetteur des jetons hors du profil {@code dev} (C41) : vide (tous les jetons refusés) ou en {@code https://} ; toute
@@ -83,13 +86,15 @@ class IssuerConfigurationTests {
     }
 
     /**
-     * Démarre le cœur dans le profil par défaut. Les réglages passent en arguments de ligne de commande : des propriétés
-     * par défaut ({@code SpringApplicationBuilder.properties}) seraient masquées par {@code application.yml}.
+     * Démarre le cœur dans le profil par défaut, sur la base de test ({@link TestDatabase}). Les réglages passent en
+     * arguments de ligne de commande : des propriétés par défaut ({@code SpringApplicationBuilder.properties}) seraient
+     * masquées par {@code application.yml}.
      */
     private static ConfigurableApplicationContext runDefaultProfile(String... arguments) {
-        String[] all = new String[arguments.length + 1];
-        all[0] = "--server.port=0";
-        System.arraycopy(arguments, 0, all, 1, arguments.length);
-        return new SpringApplicationBuilder(FidjuApplication.class).run(all);
+        List<String> all = new ArrayList<>();
+        all.add("--server.port=0");
+        all.addAll(List.of(TestDatabase.commandLineArguments()));
+        all.addAll(List.of(arguments));
+        return new SpringApplicationBuilder(FidjuApplication.class).run(all.toArray(String[]::new));
     }
 }

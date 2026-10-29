@@ -17,9 +17,10 @@ class ModularityTests {
     }
 
     @Test
-    void detectsTheTenDomainModules() {
+    void detectsTheTenDomainModulesAndTheSharedPackage() {
         assertThat(MODULES.stream().map(ApplicationModule::getIdentifier).map(Object::toString))
                 .containsExactlyInAnyOrder(
+                        "shared",
                         "account",
                         "pricing",
                         "ride",
