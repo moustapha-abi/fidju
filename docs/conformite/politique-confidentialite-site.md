@@ -1,10 +1,10 @@
 # FIDJU — Politique de confidentialité publiée sur fidju.sn
 
-Équipe FIDJU, conformité et sécurité · projet du 29 octobre 2026 · story L0-08 (issue #81), point M20 du dossier CDP
+Équipe FIDJU, conformité et sécurité · projet du 29 octobre 2026, mis à jour le 30 octobre 2026 (décisions du product owner titulaire) · story L0-08 (issue #81), point M20 du dossier CDP
 
 ## À l'attention de l'équipe (ne fait pas partie du texte publié)
 
-- **Statut** : projet. Texte à relire et valider par le product owner titulaire avant la mise en ligne (story `validation-humaine`), et à faire relire par un juriste avant l'ouverture au public. La revue qui accompagne ce projet est `revue-politique-site.md`.
+- **Statut** : projet. Texte à relire et valider par le product owner titulaire avant la mise en ligne (story `validation-humaine`), et à faire relire par un juriste avant l'ouverture au public. La revue qui accompagne ce projet est `revue-politique-site.md`. Les décisions du product owner titulaire du 30 octobre 2026 (suppression du compte, envoi depuis `contact@fidju.sn`, durées de conservation, engagements de Kanuuren SUARL) sont appliquées ; les durées de conservation restent soumises à la relecture du juriste.
 - **Adresse de publication** : `https://fidju.sn/confidentialite` (ADR 0026, 0029). C'est cette adresse qui sera donnée à Apple, à Google Play et à Wave.
 - **Ce qui est publié** : tout ce qui suit le trait horizontal, sans ce bloc. Les passages entre crochets `[…]` attendent une information ou une décision : **aucun crochet ne doit rester dans la version mise en ligne**. Un passage entre crochets qui n'est pas tranché à temps est retiré, pas publié tel quel.
 - **Ce que décrit le texte** : le fonctionnement prévu des apps au lot 1 (backlog, ADR, registre). Il est à revérifier contre le code avant l'ouverture au public, puis à chaque lot (Orange Money, réservations et support au lot 2).
@@ -47,7 +47,7 @@ La plateforme FIDJU a été conçue par la société **Africa Blue Interaction S
 - aux **chauffeurs** de FIDJU, qui utilisent l'application chauffeur sur la tablette du tricycle. Les chauffeurs reçoivent aussi, avant leur premier service, une note d'information écrite qui détaille ce qui les concerne ;
 - aux **visiteurs du site fidju.sn** (section 11).
 
-[Âge minimum pour créer un compte passager : à décider. À défaut de décision, retirer cette ligne.]
+Le service FIDJU est réservé aux personnes de 18 ans et plus.
 
 ## 3. Les données que nous utilisons
 
@@ -100,7 +100,7 @@ Chaque tricycle FIDJU porte une tablette fixée, avec sa carte SIM. Elle fait to
 
 **En dehors des heures d'ouverture**, quand aucun service n'est ouvert, la tablette n'envoie aucune position.
 
-[La vitesse ne sert pas à noter la conduite des chauffeurs : à confirmer par l'employeur.]
+La vitesse n'est pas utilisée pour noter la conduite des chauffeurs.
 
 La collecte hors service n'est activée qu'après l'information écrite de chaque chauffeur.
 
@@ -125,9 +125,9 @@ Le personnel de FIDJU (opérateurs, gestionnaires de flotte, support, administra
 
 Le consentement des chauffeurs n'est pas la base de la géolocalisation des tricycles : dans une relation de travail, il ne serait pas libre. Les chauffeurs en sont informés par écrit avant le démarrage.
 
-[Messages promotionnels, par exemple un code promotionnel envoyé par SMS : ils ne vous sont envoyés qu'avec votre accord préalable. À confirmer avant toute campagne ; à retirer si aucune n'est prévue.]
+Messages promotionnels, par exemple un code promotionnel envoyé par SMS : ils ne vous sont envoyés qu'avec votre accord préalable.
 
-[FIDJU ne vend pas vos données et ne les utilise pas pour de la publicité : engagement à confirmer par Kanuuren SUARL.]
+FIDJU ne vend pas vos données.
 
 ## 5. Qui reçoit vos données
 
@@ -175,15 +175,15 @@ Certaines données sont aussi traitées hors du Sénégal par nos prestataires :
 | Positions du tricycle pendant le service | 3 mois ; ensuite, elles ne subsistent que sous forme de statistiques, sans identifiant de chauffeur ni de tricycle |
 | Positions liées à une course | Aussi longtemps que la course |
 | Positions du tricycle hors service | 7 jours ; si elles ont déclenché une alerte de déplacement, 30 jours après la fermeture de l'alerte |
-| Compte passager | [À fixer ; proposition : jusqu'à sa suppression, ou 24 mois sans connexion] |
-| Courses | [À fixer ; proposition : 12 mois, puis départ et arrivée supprimés ou arrondis au quartier] |
+| Compte passager | Jusqu'à sa suppression, ou 24 mois sans connexion |
+| Courses | 12 mois ; ensuite, le départ et l'arrivée sont supprimés ou arrondis au quartier |
 | Reçus, paiements, remboursements, remises de caisse | Durée légale de conservation des pièces comptables [à confirmer par le comptable], sans départ ni arrivée |
-| Notes, commentaires et signalements | [À fixer ; proposition : 12 mois] |
-| Alertes de sécurité | [À fixer ; proposition : 12 mois après leur clôture] |
-| Dossier du chauffeur | Pendant l'emploi ; après le départ : [à fixer]. Une pièce remplacée est supprimée [délai à fixer] |
-| Journal des SMS et notifications | [À fixer ; proposition : 3 mois, numéro masqué, sans le texte du message] |
-| Journaux techniques | [À fixer ; proposition : 30 jours] |
-| Sauvegardes | [À fixer ; proposition : 30 jours glissants] |
+| Notes, commentaires et signalements | 12 mois |
+| Alertes de sécurité | 12 mois après leur clôture |
+| Dossier du chauffeur | Pendant l'emploi ; après le départ : [durée à fixer par le juriste]. Une pièce remplacée est supprimée dans les 30 jours |
+| Journal des SMS et notifications | 3 mois, numéro masqué, sans le texte du message |
+| Journaux techniques | 30 jours |
+| Sauvegardes | 30 jours glissants |
 
 Passé ces durées, les données sont supprimées automatiquement ou rendues anonymes. Une donnée supprimée reste dans les sauvegardes jusqu'à la fin de leur rotation, puis disparaît à son tour.
 
@@ -211,7 +211,7 @@ La loi sénégalaise n° 2008-12 du 25 janvier 2008 sur la protection des donné
 **Comment faire** :
 
 - écrivez à **contact@fidju.sn**, ou par courrier à Kanuuren SUARL, Santhiaba, Ziguinchor [adresse complète] ;
-- **passagers** : [vous pouvez aussi supprimer votre compte depuis l'application, menu « [libellé] » : à confirmer, la fonction n'est pas encore prévue] ;
+- **passagers** : vous pouvez aussi supprimer votre compte depuis l'application, avec le bouton « Supprimer mon compte », ou en faire la demande depuis la page prévue à cet effet sur le site fidju.sn. Tant que ces deux moyens ne sont pas en service, écrivez à contact@fidju.sn. La suppression efface votre compte ; les pièces comptables (reçus, paiements, remboursements) sont gardées pendant la durée légale, sans départ ni arrivée (section 7) ;
 - **chauffeurs** : vous pouvez aussi vous adresser à [nom ou fonction du contact désigné] ou venir en parler au dépôt.
 
 Pour protéger vos données, nous pouvons vous demander de confirmer que la demande vient bien de vous, sans vous demander plus d'informations que nécessaire. Nous répondons dans un délai de [délai à vérifier].
