@@ -1,6 +1,6 @@
 # Back-end FIDJU
 
-Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1) et la persistance des véhicules et des tablettes (L1-FLT-01, partie 2). Aucune route métier pour l'instant.
+Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1) et la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et leurs routes REST (L1-FLT-01, partie 3).
 
 ## Versions
 
@@ -77,7 +77,7 @@ Flyway se connecte à l'adresse de `spring.datasource.url` sous `fidju_migration
 
 ## Module Flotte (`sn.fidju.fleet`)
 
-API publique : `FleetService` (créer, lire, lister, modifier un véhicule ou une tablette ; associer et dissocier une tablette), les types de lecture `Vehicle` et `Tablet`, les types d'écriture `NewVehicle`, `VehicleChanges`, `NewTablet`, `TabletChanges`, et `FleetException`, dont le `code` (`FleetErrorCode`) reprend un code `ErrorCode` du contrat et son statut HTTP. Entités et dépôts sont en visibilité package. Les routes `/api/v1/vehicles` et `/api/v1/tablets` viendront avec la partie 3 de la story.
+API publique : `FleetService` (créer, lire, lister, modifier un véhicule ou une tablette ; associer et dissocier une tablette), les types de lecture `Vehicle` et `Tablet`, les types d'écriture `NewVehicle`, `VehicleChanges`, `NewTablet`, `TabletChanges`, et `FleetException`, dont le `code` (`FleetErrorCode`) reprend un code `ErrorCode` du contrat et son statut HTTP. Entités, dépôts, contrôleurs et corps de requête sont en visibilité package.
 
 | Règle | Code |
 | --- | --- |
@@ -91,6 +91,29 @@ API publique : `FleetService` (créer, lire, lister, modifier un véhicule ou un
 Associer une tablette au véhicule qui la porte déjà, ou dissocier une tablette libre, est sans effet. Un véhicule créé sans statut est `ACTIVE`. Chaque modification verrouille la tablette puis le véhicule (`SELECT ... FOR UPDATE`) ; les contraintes de la base tiennent les mêmes règles en cas de requêtes concurrentes. Les changements de statut d'un véhicule, les associations et les dissociations sont journalisés (identifiants seulement).
 
 Le service ouvert est lu par la SPI `VehicleShiftGuard`, que le module `driver` implémentera avec les services : tant qu'elle n'a pas d'implémentation, aucun véhicule n'est en service.
+
+### Routes (tag `fleet` du contrat)
+
+| Route | Opération | Rôles (`x-roles`) | Succès |
+| --- | --- | --- | --- |
+| `GET /api/v1/vehicles` | `listVehicles` (filtre `status`, tri par immatriculation) | `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `VehiclePage` |
+| `POST /api/v1/vehicles` | `createVehicle` | `FLEET_MANAGER`, `ADMIN` | 201 `Vehicle` |
+| `GET /api/v1/vehicles/{vehicleId}` | `getVehicle` | `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `Vehicle` |
+| `PATCH /api/v1/vehicles/{vehicleId}` | `updateVehicle` (champs présents seulement) | `FLEET_MANAGER`, `ADMIN` | 200 `Vehicle` |
+| `GET /api/v1/tablets` | `listTablets` (filtre `associated`, plus récentes d'abord) | `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `TabletPage` |
+| `POST /api/v1/tablets` | `createTablet` (non associée) | `FLEET_MANAGER`, `ADMIN` | 201 `Tablet` |
+| `GET /api/v1/tablets/{tabletId}` | `getTablet` | `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `Tablet` |
+| `PATCH /api/v1/tablets/{tabletId}` | `updateTablet` (modèle, SIM, version de l'app) | `FLEET_MANAGER`, `ADMIN` | 200 `Tablet` |
+| `PUT /api/v1/tablets/{tabletId}/vehicle` | `assignTabletToVehicle` | `FLEET_MANAGER`, `ADMIN` | 200 `Tablet` |
+| `DELETE /api/v1/tablets/{tabletId}/vehicle` | `unassignTabletFromVehicle` | `FLEET_MANAGER`, `ADMIN` | 200 `Tablet` |
+
+- **Erreurs** : Problem Details (`application/problem+json`) avec le `code` du contrat, rendus par `FleetProblemHandler` (401 et 403 par la sécurité du cœur). `VALIDATION_ERROR` porte le champ en cause dans `errors[0].field` : champ du corps (absent, `null` interdit, hors bornes, type invalide, statut inconnu), paramètre `limit`, `cursor`, `status` ou `associated`, en-tête `Idempotency-Key` qui n'est pas un UUID. Corps illisible ou absent, type de contenu autre que JSON, ou `PATCH` sans aucun champ du schéma : `400 VALIDATION_ERROR` sans `errors`. Un identifiant de chemin qui n'est pas un UUID reçoit `404 RESOURCE_NOT_FOUND`, comme un identifiant inconnu. Le `detail` est toujours un texte fixe du module, jamais le message d'une exception technique.
+- **`PATCH`** : un champ absent est inchangé ; seul `fleetNumber` admet `null` (il l'efface). Un champ hors du schéma (`odometerKm` d'un véhicule, `imei` d'une tablette) est ignoré.
+- **Pagination** : par clé, sans décalage. `limit` de 1 à 100 (20 par défaut) ; `cursor` opaque (Base64 URL de la clé du dernier élément : immatriculation et identifiant pour les véhicules, date d'enregistrement et identifiant pour les tablettes ; ni IMEI ni SIM), refusé s'il est illisible, trop long (plus de 512 caractères) ou issu de l'autre liste.
+- **Nombres** : un décimal n'est pas accepté pour un entier (`spring.jackson.deserialization.accept-float-as-int: false`) : une capacité de 2.5 est refusée, pas arrondie.
+- **`Idempotency-Key`** : facultatif sur ces routes (`IdempotencyKeyOptional`) ; contrôlé (UUID) mais pas encore mémorisé, faute du mécanisme commun d'idempotence HTTP (`docs/conception/evenements-modules.md`, règle 9). Un renvoi ne crée pas de doublon (immatriculation et IMEI uniques, association et dissociation sans effet quand elles sont déjà faites, `PATCH` qui réapplique les mêmes valeurs), mais il ne reçoit pas la réponse mémorisée ni l'en-tête `Idempotent-Replayed`.
+- **Journaux** : aucune route n'écrit de corps de requête ou de réponse dans les journaux ; les corps de requête des tablettes masquent IMEI et SIM dans leur `toString()`.
+- **Pas encore** : `403 ACCOUNT_DISABLED` (compte désactivé, module `account`) ; relevés de kilométrage et entretiens (L1-FLT-02).
 
 ## Route de santé
 
@@ -199,6 +222,8 @@ Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec
 | `fleet.FleetEntitiesTests`, `fleet.FleetServiceTests` | règles de saisie (bornes du contrat), modification partielle, association et dissociation, double association refusée (tablette déjà associée, véhicule qui a déjà une tablette), service ouvert, traduction des violations d'unicité concurrentes ; sans base |
 | `fleet.FleetSchemaIntegrationTests` | migration V1 appliquée par `fidju_migration`, droits de `fidju_app` (données oui, schéma non, historique Flyway fermé au premier démarrage et après un déploiement), contraintes de la base en SQL : unicités, statuts, bornes, double association refusée, cohérence de la date d'association, clé étrangère, absence de valeur d'identifiant par défaut |
 | `fleet.FleetRepositoryIntegrationTests` | dépôts sur la vraie base : aller-retour des champs, recherches, filtres et tris, lecture verrouillée, noms des contraintes violées |
+| `fleet.FleetCursorTests` | curseurs de pagination (aller-retour, curseur d'une autre liste, illisible, trop long, identifiant non canonique) et taille de page ; sans base |
+| `fleet.FleetApiIntegrationTests` | les dix routes du tag `fleet` sur la vraie base, avec des jetons signés localement : 401 sans jeton sur chaque route, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`) ; véhicule (immatriculation, modèle, capacité, statut) et tablette (IMEI, SIM, véhicule associé) ; une tablette associée à un seul véhicule à la fois (`409 TABLET_ALREADY_ASSOCIATED`) ; doublons (`409`), service ouvert (`409 VEHICLE_IN_SHIFT`), validations (`400` avec le champ), inconnus (`404`), tri, filtres et pagination ; IMEI et SIM absents des journaux et des réponses d'erreur |
 | `fleet.FleetServiceIntegrationTests` | service sur la vraie base : les 3 tricycles et leurs tablettes, doublons refusés, une tablette par véhicule et un véhicule par tablette, réassociation, associations concurrentes au même véhicule (une seule passe), service ouvert |
 | `HealthEndpointTests` | la route de santé et les deux sondes répondent `UP` sur un vrai port HTTP ; `/actuator/env` n'est pas exposé (401 sans jeton) |
 | `account.security.ApiSecurityTests` | émetteur fixé par une propriété de test à une adresse `https://` fictive, jamais contactée ; jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |

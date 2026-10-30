@@ -20,15 +20,16 @@ import java.util.UUID;
 /**
  * Jetons de test signés localement, à la forme des jetons d'accès Keycloak du royaume de développement.
  *
- * <p>La clé RSA est générée au chargement de la classe ; aucun Keycloak n'est contacté.
+ * <p>La clé RSA est générée au chargement de la classe ; aucun Keycloak n'est contacté. Publique pour les tests des
+ * routes des autres modules, avec {@link TestJwtDecoderConfiguration}.
  */
-final class TestTokens {
+public final class TestTokens {
 
     /**
      * Émetteur des jetons de test hors du profil {@code dev} : une adresse {@code https://} fictive, jamais contactée
      * (le décodeur de test lit la clé publique en mémoire). Les tests la fixent par une propriété.
      */
-    static final String ISSUER = "https://auth.fidju.test/realms/fidju";
+    public static final String ISSUER = "https://auth.fidju.test/realms/fidju";
 
     /** Émetteur par défaut du profil {@code dev} ({@code application-dev.yml}), seul profil où {@code http://} est admis. */
     static final String DEV_ISSUER = "http://localhost:8180/realms/fidju";
@@ -43,11 +44,11 @@ final class TestTokens {
         return (RSAPublicKey) KEYS.getPublic();
     }
 
-    static Builder token(String azp, String... realmRoles) {
+    public static Builder token(String azp, String... realmRoles) {
         return new Builder(azp, List.of(realmRoles));
     }
 
-    static final class Builder {
+    public static final class Builder {
         private final JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder();
         private KeyPair signingKeys = KEYS;
 
@@ -108,7 +109,7 @@ final class TestTokens {
             }
         }
 
-        String bearer() {
+        public String bearer() {
             return "Bearer " + encode();
         }
     }
