@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 2.1.0
+  version: 2.2.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -3012,7 +3012,8 @@ paths:
         Le passager ne voit que ses courses, le chauffeur que celles qui lui sont attribuées.
         Minimisation : le numéro du passager n'est visible du chauffeur que de `ACCEPTEE` à
         `TERMINEE` ; le numéro de contact du chauffeur n'est visible du passager que pendant la même
-        période.
+        période. La note moyenne du chauffeur (`driver.averageRating`, ADR 0033) n'est renseignée
+        que pour le passager, de `ACCEPTEE` à `EN_COURSE`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       responses:
         '200':
@@ -6874,7 +6875,10 @@ components:
             - type: 'null'
     DriverSummary:
       type: object
-      description: Chauffeur vu par le passager ou le back-office.
+      description: |
+        Chauffeur d'une course, d'un véhicule ou d'une alerte, vu par le passager, par le chauffeur
+        lui-même (sa course) ou par le back-office. Les champs renseignés dépendent de la vue
+        (minimisation) : voir la description de chaque champ.
       required: [id, firstName]
       properties:
         id:
@@ -6890,6 +6894,26 @@ components:
             - $ref: '#/components/schemas/PhoneNumber'
             - type: 'null'
           description: Numéro à appeler (bouton « Appeler »), visible du passager de `ACCEPTEE` à `TERMINEE`.
+        averageRating:
+          type: [number, 'null']
+          format: double
+          minimum: 1
+          maximum: 5
+          examples:
+            - 4.8
+          description: |
+            Note moyenne du chauffeur montrée au passager (ADR 0033). Calculée par le serveur sur les
+            notes reçues des passagers pendant les 12 derniers mois glissants, à l'instant de la
+            lecture, et arrondie à une décimale (au dixième le plus proche, la moitié vers le haut :
+            4,75 donne 4,8). `null` quand le chauffeur a moins de 5 notes sur la période : l'app
+            affiche alors « Nouveau chauffeur ». Le nombre de notes n'est pas exposé au passager.
+
+            Renseigné seulement dans la vue du passager d'une course `ACCEPTEE`, `SUR_PLACE` ou
+            `EN_COURSE` (écrans de suivi). `null` ou absent dans tous les autres cas : autres statuts,
+            vue du chauffeur, vues du back-office (course, carte des véhicules, alertes), où la note
+            se consulte par le chauffeur (`Driver.averageRating`). Le client traite un champ absent
+            comme `null`. Une variation de la note pendant la course ne fait pas avancer
+            `Ride.revision`. Ajouté en 2.2.0.
     RideCancellationInfo:
       type: object
       required: [cancelledBy, reason, cancelledAt]

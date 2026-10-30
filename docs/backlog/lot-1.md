@@ -8,6 +8,8 @@ Les stories P1 ajoutées par l'ADR 0013 (L1-PRC-02, L1-PAY-03, L1-PAY-04, L1-DRV
 
 Story ajoutée par décision du product owner titulaire du 30 octobre 2026 : L1-ACC-03, suppression du compte passager, exigée par l'App Store et par Google Play (constat B5 de la revue du contrat v1).
 
+Décision du product owner titulaire du 31 octobre 2026 intégrée : ADR 0033, note du chauffeur montrée au passager à partir de 5 notes (critères ajoutés à L1-RID-04 et L1-SAF-02).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -392,6 +394,10 @@ Critères d'acceptation
 - Le passager voit la position du chauffeur, le temps d'arrivée estimé et les étapes Acceptée, Sur place, En course.
 - L'annulation est possible jusqu'à la prise en charge, par le passager, le chauffeur ou l'opérateur.
 - Le passager peut partager son trajet par lien SMS.
+- Note du chauffeur (ADR 0033) : étant donné un chauffeur qui a reçu au moins 5 notes de passagers sur les 12 derniers mois glissants, quand le passager est sur un écran de suivi (Acceptée, Sur place, En course), alors la carte du chauffeur affiche sa note moyenne au format « 4,8 ★ » : une décimale, virgule, étoile ; une moyenne entière s'affiche « 5,0 ★ ».
+- Étant donné un chauffeur qui a moins de 5 notes sur les 12 derniers mois glissants (notes plus anciennes non comptées), alors la carte du chauffeur affiche « Nouveau chauffeur » sur les trois écrans de suivi, sans moyenne.
+- La moyenne, la fenêtre de 12 mois, le seuil et l'arrondi sont calculés par le serveur (`DriverSummary.averageRating`, `null` sous le seuil) ; l'app affiche la valeur reçue sans la recalculer ni l'arrondir. Ni le nombre de notes ni les commentaires ne sont envoyés au passager ; la note n'est renseignée ni dans les autres statuts, ni dans la vue du chauffeur, ni dans les vues du back-office (test d'API sur chaque vue).
+- Libellé accessible : le lecteur d'écran annonce « Note moyenne 4,8 sur 5 » (l'étoile seule n'est pas lue), ou « Nouveau chauffeur » ; textes dans les fichiers de traduction `fr` et `wo`, le wolof relu par un locuteur natif avant publication.
 - Étant donné une course qui passe à `TERMINEE`, alors le passager et le chauffeur voient le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; la course passe à `PAYEE` à l'encaissement en espèces (L1-PAY-01) ou à la confirmation du paiement mobile (L1-PAY-02).
 - Une course terminée et non payée reste au statut `TERMINEE` (ADR 0009).
 
@@ -591,6 +597,9 @@ En tant que passager, je veux noter la course afin de signaler un problème ou u
 
 Critères d'acceptation
 - Note de 1 à 5 et commentaire facultatif après la course ; le chauffeur peut aussi signaler un passager.
+- Note moyenne montrée au passager (ADR 0033, affichage dans L1-RID-04) : le serveur ne compte que les notes données au chauffeur par les passagers et enregistrées pendant les 12 mois glissants qui précèdent la lecture. Tests aux bornes : 4 notes dans la fenêtre donnent `null` ; 5 notes donnent la moyenne ; une note enregistrée il y a plus de 12 mois n'est pas comptée.
+- Arrondi côté serveur au dixième le plus proche, la moitié vers le haut : une moyenne de 4,75 donne 4,8, une moyenne de 4,74 donne 4,7 (test unitaire).
+- `DriverRatingProvider` (`safety`) renvoie, pour une fenêtre donnée, le nombre de notes et la moyenne non arrondie ; `DriverPublicRating` (`driver`) applique la fenêtre, le seuil et l'arrondi (`docs/conception/evenements-modules.md`). Aucune note individuelle ni aucun commentaire ne sort du module `safety` par ce chemin.
 
 ## Notifications
 
