@@ -3,6 +3,7 @@ package sn.fidju.fleet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -20,14 +21,17 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Pageable;
 import sn.fidju.shared.IdGenerator;
 
 /** Règles du service applicatif, dépôts simulés. */
 class FleetServiceTests {
 
     private static final Instant NOW = Instant.parse("2026-10-28T09:00:00.123456Z");
+    private static final Instant NOW_MILLIS = Instant.parse("2026-10-28T09:00:00.123Z");
     private static final UUID VEHICLE_ID = UUID.fromString("0190d0a0-0000-7000-8000-000000000001");
     private static final UUID OTHER_VEHICLE_ID = UUID.fromString("0190d0a0-0000-7000-8000-000000000002");
     private static final UUID TABLET_ID = UUID.fromString("0190d0a0-0000-7000-8000-0000000000a1");
@@ -300,7 +304,89 @@ class FleetServiceTests {
         assertThat(service.unassignTablet(TABLET_ID).vehicleId()).isNull();
     }
 
+    // ---------------------------------------------------------------- pagination
+
+    @Test
+    void firstVehiclePageStartsBeforeEveryPlateAndAsksOneMoreThanTheLimit() {
+        when(vehicles.findPageAfter(eq(FleetCursor.FIRST_PLATE), eq(FleetCursor.MIN_ID), any()))
+                .thenReturn(List.of(vehicleWithPlate(VEHICLE_ID, "ZG-001")));
+
+        FleetPage<Vehicle> page = service.listVehicles(null, null, 2);
+
+        assertThat(page.items()).extracting(Vehicle::plateNumber).containsExactly("ZG-001");
+        assertThat(page.nextCursor()).isNull();
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(vehicles).findPageAfter(eq(FleetCursor.FIRST_PLATE), eq(FleetCursor.MIN_ID), pageable.capture());
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(3);
+        assertThat(pageable.getValue().getOffset()).isZero();
+    }
+
+    @Test
+    void fullVehiclePageGivesTheCursorOfItsLastItem() {
+        when(vehicles.findPageByStatusAfter(eq(VehicleStatus.ACTIVE), any(), any(), any()))
+                .thenReturn(List.of(
+                        vehicleWithPlate(VEHICLE_ID, "ZG-001"),
+                        vehicleWithPlate(OTHER_VEHICLE_ID, "ZG-002"),
+                        vehicleWithPlate(UUID.randomUUID(), "ZG-003")));
+        when(tablets.findByVehicleIdIn(any())).thenReturn(List.of(tabletOn(TABLET_ID, VEHICLE_ID)));
+
+        FleetPage<Vehicle> page = service.listVehicles(VehicleStatus.ACTIVE, null, 2);
+
+        assertThat(page.items()).extracting(Vehicle::plateNumber).containsExactly("ZG-001", "ZG-002");
+        assertThat(page.items()).extracting(Vehicle::tabletId).containsExactly(TABLET_ID, null);
+        assertThat(FleetCursor.readVehicle(page.nextCursor()))
+                .isEqualTo(new FleetCursor.VehicleKey("ZG-002", OTHER_VEHICLE_ID));
+    }
+
+    @Test
+    void nextVehiclePageStartsAfterTheCursorKey() {
+        String cursor = FleetCursor.vehicle("ZG-002", OTHER_VEHICLE_ID);
+        when(vehicles.findPageAfter(eq("ZG-002"), eq(OTHER_VEHICLE_ID), any())).thenReturn(List.of());
+
+        FleetPage<Vehicle> page = service.listVehicles(null, cursor, null);
+
+        assertThat(page.items()).isEmpty();
+        assertThat(page.nextCursor()).isNull();
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(vehicles).findPageAfter(eq("ZG-002"), eq(OTHER_VEHICLE_ID), pageable.capture());
+        assertThat(pageable.getValue().getPageSize()).isEqualTo(21);
+    }
+
+    @Test
+    void tabletPagesFollowTheAssociationFilterAndTheCursorKey() {
+        Instant createdAt = Instant.parse("2026-10-28T08:00:00Z");
+        String cursor = FleetCursor.tablet(createdAt, OTHER_TABLET_ID);
+        when(tablets.findPageBefore(eq(FleetCursor.LAST_INSTANT), eq(FleetCursor.MAX_ID), any()))
+                .thenReturn(List.of(freeTablet(TABLET_ID), freeTablet(OTHER_TABLET_ID)));
+        when(tablets.findAssociatedPageBefore(eq(createdAt), eq(OTHER_TABLET_ID), any())).thenReturn(List.of());
+        when(tablets.findFreePageBefore(any(), any(), any())).thenReturn(List.of(freeTablet(TABLET_ID)));
+
+        FleetPage<Tablet> all = service.listTablets(null, null, 1);
+        assertThat(all.items()).extracting(Tablet::id).containsExactly(TABLET_ID);
+        assertThat(FleetCursor.readTablet(all.nextCursor())).isEqualTo(new FleetCursor.TabletKey(NOW, TABLET_ID));
+
+        assertThat(service.listTablets(true, cursor, 5).items()).isEmpty();
+        assertThat(service.listTablets(false, null, 5).items()).extracting(Tablet::id).containsExactly(TABLET_ID);
+    }
+
+    @Test
+    void invalidCursorOrLimitIsRefusedBeforeReading() {
+        assertThatThrownBy(() -> service.listVehicles(null, "pas un curseur !", 2))
+                .isInstanceOfSatisfying(FleetException.class, e -> assertThat(e.field()).isEqualTo("cursor"));
+        assertThatThrownBy(() -> service.listTablets(null, null, 0))
+                .isInstanceOfSatisfying(FleetException.class, e -> assertThat(e.field()).isEqualTo("limit"));
+        verify(vehicles, never()).findPageAfter(any(), any(), any());
+        verify(tablets, never()).findPageBefore(any(), any(), any());
+    }
+
     // ---------------------------------------------------------------- outils
+
+    private static VehicleEntity vehicleWithPlate(UUID id, String plate) {
+        VehicleEntity vehicle =
+                VehicleEntity.create(id, new NewVehicle(plate, null, "Bajaj RE", 3, 0, null), NOW_MILLIS);
+        vehicle.markPersisted();
+        return vehicle;
+    }
 
     private static VehicleEntity existingVehicle() {
         VehicleEntity vehicle = VehicleEntity.create(VEHICLE_ID, FleetEntitiesTests.vehicle(), NOW);

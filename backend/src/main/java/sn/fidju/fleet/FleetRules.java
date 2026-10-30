@@ -15,6 +15,8 @@ final class FleetRules {
     static final int MODEL_MAX = 100;
     static final int SIM_NUMBER_MAX = 20;
     static final int APP_VERSION_MAX = 30;
+    static final int PAGE_LIMIT_DEFAULT = 20;
+    static final int PAGE_LIMIT_MAX = 100;
 
     private static final Pattern IMEI = Pattern.compile("[0-9]{15}");
 
@@ -47,6 +49,7 @@ final class FleetRules {
     }
 
     static String imei(String value) {
+        rejectControlCharacters("imei", value);
         String imei = value == null ? null : value.strip();
         if (imei == null || !IMEI.matcher(imei).matches()) {
             throw FleetException.invalid("imei", "L'IMEI doit compter exactement 15 chiffres.");
@@ -62,7 +65,20 @@ final class FleetRules {
         return optionalText("appVersion", value, APP_VERSION_MAX);
     }
 
+    /** Taille d'une page de liste (paramètre {@code Limit} du contrat) : de 1 à 100, 20 si elle est absente. */
+    static int pageLimit(Integer value) {
+        if (value == null) {
+            return PAGE_LIMIT_DEFAULT;
+        }
+        if (value < 1 || value > PAGE_LIMIT_MAX) {
+            throw FleetException.invalid(
+                    "limit", "La taille de page doit être comprise entre 1 et " + PAGE_LIMIT_MAX + ".");
+        }
+        return value;
+    }
+
     private static String requiredText(String field, String value, int max) {
+        rejectControlCharacters(field, value);
         String text = value == null ? "" : value.strip();
         if (text.isEmpty()) {
             throw FleetException.invalid(field, "Le champ " + field + " est obligatoire.");
@@ -71,8 +87,19 @@ final class FleetRules {
     }
 
     private static String optionalText(String field, String value, int max) {
+        rejectControlCharacters(field, value);
         String text = value == null ? "" : value.strip();
         return text.isEmpty() ? null : checkLength(field, text, max);
+    }
+
+    /**
+     * Refuse tout caractère de contrôle Unicode (catégorie Cc : NUL, tabulation, retour à la ligne…), même en début ou
+     * en fin de texte, avant le retrait des espaces (C58). Le message ne recopie pas la valeur.
+     */
+    private static void rejectControlCharacters(String field, String value) {
+        if (value != null && value.codePoints().anyMatch(c -> Character.getType(c) == Character.CONTROL)) {
+            throw FleetException.invalid(field, "Le champ " + field + " contient un caractère de contrôle.");
+        }
     }
 
     private static String checkLength(String field, String text, int max) {

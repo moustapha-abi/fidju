@@ -251,6 +251,48 @@ class FleetEntitiesTests {
         }
     }
 
+    /** Caractères de contrôle Unicode (catégorie Cc) refusés dans tous les textes, même en début ou en fin (C58). */
+    @Nested
+    class ControlCharacters {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"DK\u00001", "DK\n1", "DK-1\n", "\tDK-1", "DK\u007F1", "DK\u00851"})
+        void plateNumberWithAControlCharacterIsRefused(String plate) {
+            assertInvalid(() -> FleetRules.plateNumber(plate), "plateNumber");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"T\u00001", "T\n1"})
+        void everyOtherTextRefusesControlCharacters(String text) {
+            assertInvalid(() -> FleetRules.fleetNumber(text), "fleetNumber");
+            assertInvalid(() -> FleetRules.model(text), "model");
+            assertInvalid(() -> FleetRules.simNumber(text), "simNumber");
+            assertInvalid(() -> FleetRules.appVersion(text), "appVersion");
+        }
+
+        @Test
+        void imeiWithATrailingNewLineIsRefused() {
+            assertInvalid(() -> FleetRules.imei("356938035643809\n"), "imei");
+            assertInvalid(() -> FleetRules.imei("35693803564380\u00009"), "imei");
+        }
+
+        @Test
+        void updatesRefuseControlCharactersToo() {
+            VehicleEntity vehicle = VehicleEntity.create(VEHICLE_ID, vehicle(), NOW);
+            TabletEntity tablet = TabletEntity.create(VEHICLE_ID, tablet(), NOW);
+
+            assertInvalid(() -> vehicle.apply(VehicleChanges.none().withModel("Bajaj\nRE")), "model");
+            assertInvalid(() -> tablet.apply(new TabletChanges(null, "77000\u00000001", null)), "simNumber");
+            assertThat(vehicle.toView(null).model()).isEqualTo("Bajaj RE");
+        }
+
+        @Test
+        void spacesAndAccentsRemainAccepted() {
+            assertThat(FleetRules.plateNumber("  DK 1234 A  ")).isEqualTo("DK 1234 A");
+            assertThat(FleetRules.model("Bajaj RE Compact – édition 2026")).isEqualTo("Bajaj RE Compact – édition 2026");
+        }
+    }
+
     static void assertInvalid(Runnable action, String field) {
         assertThatThrownBy(action::run)
                 .isInstanceOfSatisfying(FleetException.class, e -> {
