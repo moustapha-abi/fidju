@@ -1,0 +1,248 @@
+<section class="block" aria-labelledby="maintenance-title">
+  <div class="block-head">
+    <h2 id="maintenance-title" class="block-title">
+      {{ 'maintenance.title' | translate }}
+    </h2>
+    @if (allowed()) {
+      <button type="button" class="btn btn-primary" (click)="open(null)">
+        {{ 'maintenance.add' | translate }}
+      </button>
+    }
+  </div>
+
+  @if (!allowed()) {
+    <div class="state">
+      <p>{{ 'maintenance.restricted' | translate }}</p>
+    </div>
+  } @else {
+    <p class="block-intro">{{ 'maintenance.intro' | translate }}</p>
+
+    <div class="notice-zone" role="status" aria-live="polite">
+      @if (notice(); as current) {
+        <div class="alert alert-success">{{ current.key | translate: current.params }}</div>
+      }
+    </div>
+
+    <div class="filters">
+      <div class="field field-vehicle">
+        <label class="field-label" for="maintenance-vehicle-filter">{{
+          'maintenance.filter.vehicle' | translate
+        }}</label>
+        <select
+          id="maintenance-vehicle-filter"
+          class="field-input"
+          (change)="filterBy($any($event.target).value)"
+        >
+          <option value="" [selected]="vehicleFilter() === ''">
+            {{ 'maintenance.filter.allVehicles' | translate }}
+          </option>
+          @for (vehicle of vehicles(); track vehicle.id) {
+            <option [value]="vehicle.id" [selected]="vehicleFilter() === vehicle.id">
+              @if (vehicle.fleetNumber) {
+                {{
+                  'maintenance.vehicleOption'
+                    | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+                }}
+              } @else {
+                {{ vehicle.plateNumber }}
+              }
+            </option>
+          }
+        </select>
+      </div>
+    </div>
+
+    @if (plans().kind === 'loading') {
+      <div class="state state-loading" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'maintenance.loading' | translate }}</p>
+      </div>
+    } @else if (plans().kind === 'error' && plans().error; as failure) {
+      <div class="state state-error" role="alert">
+        <p>{{ errorKey(failure) | translate }}</p>
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (failure.status !== 403) {
+          <button type="button" class="btn btn-secondary" (click)="retry()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    } @else if (plans().items.length === 0) {
+      <div class="state state-empty">
+        <p>
+          {{ (vehicleFilter() ? 'maintenance.emptyFiltered' : 'maintenance.empty') | translate }}
+        </p>
+        <p class="state-help">{{ 'maintenance.emptyHelp' | translate }}</p>
+      </div>
+    } @else {
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        [attr.aria-label]="'maintenance.title' | translate"
+      >
+        <table class="table">
+          <caption class="visually-hidden">
+            {{
+              'maintenance.caption' | translate
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'maintenance.plan.dueStatus' | translate }}</th>
+              <th scope="col">{{ 'maintenance.plan.label' | translate }}</th>
+              <th scope="col">{{ 'maintenance.plan.vehicle' | translate }}</th>
+              <th scope="col" class="num">{{ 'maintenance.plan.dueOdometerKm' | translate }}</th>
+              <th scope="col">{{ 'maintenance.plan.dueDate' | translate }}</th>
+              <th scope="col">{{ 'maintenance.plan.interval' | translate }}</th>
+              <th scope="col">{{ 'maintenance.plan.notice' | translate }}</th>
+              <th scope="col" class="actions">
+                <span class="visually-hidden">{{ 'common.actions' | translate }}</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (plan of plans().items; track plan.id) {
+              <tr>
+                <td>
+                  <span class="badge" [class]="'due-' + plan.dueStatus">
+                    {{ statusKey(plan.dueStatus) | translate }}
+                  </span>
+                </td>
+                <th scope="row" class="strong wrap">{{ plan.label }}</th>
+                <td>
+                  @if (vehicleOf(plan); as vehicle) {
+                    <span class="strong">{{ vehicle.plateNumber }}</span>
+                    @if (vehicle.fleetNumber) {
+                      <span class="sub">{{
+                        'maintenance.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                      }}</span>
+                    }
+                  } @else {
+                    <span class="muted">{{ 'maintenance.unknownVehicle' | translate }}</span>
+                  }
+                </td>
+                <td class="num">
+                  @if (plan.dueOdometerKm === null || plan.dueOdometerKm === undefined) {
+                    <span class="muted">{{ 'maintenance.plan.none' | translate }}</span>
+                  } @else {
+                    {{ 'maintenance.km' | translate: { km: (plan.dueOdometerKm | fjInteger) } }}
+                    @if (remaining(plan); as left) {
+                      <span class="sub">{{
+                        left.key | translate: { km: (left.km | fjInteger) }
+                      }}</span>
+                    }
+                  }
+                </td>
+                <td>
+                  @if (plan.dueDate) {
+                    {{ plan.dueDate | fjDay }}
+                  } @else {
+                    <span class="muted">{{ 'maintenance.plan.none' | translate }}</span>
+                  }
+                </td>
+                <td>
+                  @if (plan.intervalKm || plan.intervalDays) {
+                    @if (plan.intervalKm) {
+                      <span class="line">{{
+                        'maintenance.plan.everyKm'
+                          | translate: { km: (plan.intervalKm | fjInteger) }
+                      }}</span>
+                    }
+                    @if (plan.intervalDays) {
+                      <span class="line">{{
+                        'maintenance.plan.everyDays'
+                          | translate: { days: (plan.intervalDays | fjInteger) }
+                      }}</span>
+                    }
+                  } @else {
+                    <span class="muted">{{ 'maintenance.plan.oneOff' | translate }}</span>
+                  }
+                </td>
+                <td>
+                  @if (
+                    (plan.noticeKm !== null && plan.noticeKm !== undefined) ||
+                    (plan.noticeDays !== null && plan.noticeDays !== undefined)
+                  ) {
+                    @if (plan.noticeKm !== null && plan.noticeKm !== undefined) {
+                      <span class="line">{{
+                        'maintenance.km' | translate: { km: (plan.noticeKm | fjInteger) }
+                      }}</span>
+                    }
+                    @if (plan.noticeDays !== null && plan.noticeDays !== undefined) {
+                      <span class="line">{{
+                        'maintenance.plan.days' | translate: { days: (plan.noticeDays | fjInteger) }
+                      }}</span>
+                    }
+                  } @else {
+                    <span class="muted">{{ 'maintenance.plan.noNotice' | translate }}</span>
+                  }
+                </td>
+                <td class="actions">
+                  <div class="actions-inner">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-small"
+                      [attr.aria-label]="'maintenance.editLabel' | translate: { label: plan.label }"
+                      (click)="open(plan)"
+                    >
+                      {{ 'common.edit' | translate }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (plans().retry === 'more' && plans().error; as failure) {
+        <div class="more-error">
+          <fj-error-alert [error]="withoutFieldMessages(failure)" />
+          @if (failure.status === 401) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          } @else if (failure.status !== 403) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      }
+
+      @if (plans().nextCursor) {
+        <div class="more">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [disabled]="plans().loadingMore"
+            (click)="loadMore()"
+          >
+            {{ (plans().loadingMore ? 'maintenance.loadingMore' : 'maintenance.more') | translate }}
+          </button>
+        </div>
+      }
+    }
+  }
+</section>
+
+@if (panel(); as current) {
+  <fj-drawer
+    [title]="(current.plan ? 'maintenance.editTitle' : 'maintenance.addTitle') | translate"
+    [subtitle]="current.plan?.label ?? ''"
+    (closed)="close()"
+  >
+    <fj-maintenance-plan-form
+      [plan]="current.plan"
+      [vehicles]="vehicles()"
+      [preselectedVehicleId]="vehicleFilter()"
+      (saved)="saved($event, !current.plan)"
+      (stale)="stale()"
+      (cancelled)="close()"
+    />
+  </fj-drawer>
+}

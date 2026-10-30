@@ -71,7 +71,8 @@
     "optional": "(facultatif)",
     "unchanged": "Aucune modification à enregistrer.",
     "chooseVehicle": "Choisissez un véhicule.",
-    "tooLarge": "Ce nombre est trop grand."
+    "tooLarge": "Ce nombre est trop grand.",
+    "day": "Saisissez une date valide."
   },
   "errors": {
     "network": "Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.",
@@ -90,7 +91,8 @@
     "tabletNotAssociated": "Cette tablette n'est associée à aucun véhicule.",
     "vehicleInShift": "Ce véhicule est en service : la modification est refusée jusqu'à la fermeture du service.",
     "trace": "Référence pour le support : {{traceId}}",
-    "fieldError": "{{field}} : {{message}}"
+    "fieldError": "{{field}} : {{message}}",
+    "vehicleNotAvailable": "Ce véhicule n'est pas disponible pour cette action. Rechargez la page pour voir son statut."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
@@ -180,6 +182,81 @@
       "tabletUpdated": "Tablette {{imei}} modifiée.",
       "tabletAssigned": "Tablette {{imei}} associée au véhicule {{plate}}.",
       "tabletUnassigned": "Tablette {{imei}} dissociée de son véhicule."
+    }
+  },
+  "maintenance": {
+    "title": "Plans d'entretien",
+    "intro": "Les entretiens planifiés pour chaque tricycle, de l'échéance la plus proche à la plus lointaine. L'état est calculé par le serveur d'après le dernier kilométrage relevé et la date du jour, heure de Dakar.",
+    "restricted": "Les plans d'entretien sont réservés au gestionnaire de flotte et à l'administrateur.",
+    "add": "Planifier un entretien",
+    "addTitle": "Planifier un entretien",
+    "editTitle": "Modifier le plan d'entretien",
+    "editLabel": "Modifier le plan d'entretien {{label}}",
+    "loading": "Chargement des plans d'entretien…",
+    "empty": "Aucun entretien planifié pour l'instant.",
+    "emptyFiltered": "Aucun entretien planifié pour ce véhicule.",
+    "emptyHelp": "Planifiez un entretien avec « Planifier un entretien » : nature, puis échéance par kilométrage, par date, ou les deux.",
+    "caption": "Plans d'entretien, de l'échéance la plus proche à la plus lointaine",
+    "more": "Afficher plus",
+    "loadingMore": "Chargement…",
+    "km": "{{km}} km",
+    "fleetNumber": "n° {{fleet}}",
+    "vehicleOption": "{{plate}} · n° {{fleet}}",
+    "unknownVehicle": "Véhicule non trouvé dans la liste",
+    "filter": {
+      "vehicle": "Véhicule",
+      "allVehicles": "Tous les véhicules"
+    },
+    "plan": {
+      "dueStatus": "État",
+      "label": "Nature de l'entretien",
+      "vehicle": "Véhicule",
+      "dueOdometerKm": "Échéance au compteur",
+      "dueDate": "Échéance à la date du",
+      "interval": "Périodicité",
+      "notice": "Préavis",
+      "none": "Aucune",
+      "remainingKm": "encore {{km}} km",
+      "reachedKm": "échéance atteinte",
+      "overdueKm": "dépassée de {{km}} km",
+      "everyKm": "tous les {{km}} km",
+      "everyDays": "tous les {{days}} jours",
+      "days": "{{days}} jours",
+      "oneOff": "Ponctuel",
+      "noNotice": "Aucun"
+    },
+    "status": {
+      "UPCOMING": "À venir",
+      "DUE_SOON": "Bientôt dû",
+      "OVERDUE": "Échéance atteinte",
+      "COMPLETED": "Réalisé",
+      "INACTIVE": "Désactivé",
+      "unknown": "État inconnu"
+    },
+    "form": {
+      "chooseVehicle": "Choisir un véhicule",
+      "vehicleHelp": "Les véhicules sortis de la flotte ne sont pas proposés.",
+      "vehicleFixed": "Le véhicule d'un plan ne change pas : pour un autre véhicule, planifiez un nouvel entretien.",
+      "vehicleRetired": "Ce véhicule est sorti de la flotte : aucun entretien ne peut y être planifié.",
+      "labelHelp": "Saisie libre, 100 caractères au plus.",
+      "due": "Échéance",
+      "dueHelp": "Par kilométrage, par date, ou les deux : la première échéance atteinte compte.",
+      "currentOdometer": "Kilométrage actuel du véhicule : {{km}} km.",
+      "dueRequired": "Saisissez au moins une échéance : un kilométrage ou une date.",
+      "interval": "Périodicité",
+      "intervalHelp": "Pour un entretien qui revient. Laissez vide pour un entretien ponctuel.",
+      "intervalKm": "Tous les … km",
+      "intervalDays": "Tous les … jours",
+      "notice": "Préavis",
+      "noticeHelp": "Écart avant l'échéance à partir duquel l'entretien passe à « Bientôt dû ». Sans préavis, il est signalé à l'échéance.",
+      "noticeKm": "Km avant l'échéance",
+      "noticeDays": "Jours avant l'échéance",
+      "active": "Plan actif",
+      "activeHelp": "Décochez pour désactiver le plan : il reste dans la liste à l'état « Désactivé ». Recochez pour le réactiver."
+    },
+    "notice": {
+      "created": "Entretien « {{label}} » planifié.",
+      "updated": "Plan d'entretien « {{label}} » modifié."
     }
   },
   "pricing": {

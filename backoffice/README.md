@@ -2,7 +2,7 @@
 
 Application Angular d'exploitation : flotte en direct, courses, dispatch manuel, alertes, chauffeurs et caisse, tarifs et zones, comptes.
 
-Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) et l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2).
+Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2) et la section « Plans d'entretien » de l'écran « Véhicules et tablettes » (L1-FLT-02, partie 2).
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/backoffice.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
@@ -56,7 +56,7 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 | `src/app/app.routes.ts` | Une route par entrée du menu, sous la garde de session et la garde des rôles |
 | `src/app/pages/coming-soon/` | Page vide en attendant les écrans du lot 1 |
 | `src/app/pages/access-denied/` | « Accès refusé » : compte sans rôle du back-office ou page réservée à d'autres rôles |
-| `src/app/pages/fleet-assets/` | « Véhicules et tablettes » : listes, formulaires dans un volet latéral, association et dissociation |
+| `src/app/pages/fleet-assets/` | « Véhicules et tablettes » : listes, formulaires dans un volet latéral, association et dissociation, plans d'entretien |
 | `src/app/pages/drivers-shifts/` | « Chauffeurs et services » : liste des services filtrée par statut, véhicule et période ; chauffeurs et planning à venir |
 | `src/app/pages/pricing-zones/` | « Tarifs et zones » : tarif en vigueur, modification avec confirmation, historique ; zones à venir |
 | `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet`, `pricing` (tarif) et `driver` (services), erreurs Problem Details, clé d'idempotence |
@@ -103,6 +103,15 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - **Association** : une tablette associée se dissocie d'abord (`409 TABLET_ALREADY_ASSOCIATED`, message affiché tel que le décrit le contrat) ; un véhicule qui porte déjà une tablette n'est pas proposé.
 - **États** : chargement, liste vide, erreur réseau avec « Réessayer », refus 403 sans nouvel essai, session invalide (401) avec « Se reconnecter ». Les tableaux larges défilent dans leur propre zone, la colonne d'actions reste visible.
 - **Dates** : affichées en `Africa/Dakar` par le tube `fjDateTime` (ADR 0015), quel que soit le fuseau du poste.
+
+## Véhicules et tablettes : les plans d'entretien (L1-FLT-02, partie 2)
+
+- **Place** : section « Plans d'entretien » sous les tablettes, dans l'écran « Véhicules et tablettes » (composant `fj-maintenance-plans`). Le menu de la maquette 5 n'a pas d'entrée propre à l'entretien ; la section reprend la liste des véhicules déjà chargée par l'écran.
+- **Contrat** : `listMaintenancePlans`, `createMaintenancePlan`, `updateMaintenancePlan` de `docs/api/openapi.yaml`, servies par le cœur depuis la PR #114. Schémas `MaintenancePlan`, `MaintenancePlanCreate`, `MaintenancePlanUpdate`, `MaintenancePlanPage`, `MaintenanceDueStatus`. Les entretiens réalisés, l'alerte « entretien dû » et le passage en `MAINTENANCE` depuis un plan ne sont pas encore servis : la section ne les appelle pas.
+- **Rôles** (`x-roles`) : lecture comme écriture réservées au gestionnaire de flotte et à l'administrateur. Pour l'opérateur et le support, la section l'indique, n'a aucun bouton et n'appelle pas l'API.
+- **Liste** : état de l'échéance (calculé par le serveur), nature, véhicule, échéance au compteur avec kilomètres restants ou dépassement, échéance par date (jour civil du contrat affiché `JJ/MM/AAAA` par le tube `fjDay`, sans conversion de fuseau), périodicité, préavis. Ordre du serveur : échéance la plus proche d'abord. Pages de 20 lignes, « Afficher plus » suit `nextCursor`. Filtre par véhicule.
+- **Saisie** : nature libre (100 caractères au plus), au moins une échéance (kilométrage ou date), périodicité et préavis facultatifs. Aucune valeur proposée par défaut : natures, seuils et intervalles restent à fournir par le client (questions ouvertes de L1-FLT-02). Bornes du contrat contrôlées avant l'envoi (entiers, minimums, `int32` pour les jours). Les véhicules sortis de la flotte ne sont pas proposés. En modification, le véhicule ne change pas, un champ vidé est envoyé à `null`, et « Plan actif » désactive ou réactive le plan.
+- **Erreurs** : `400` et `422` avec les erreurs de champ du serveur, `403`, `404` (liste et véhicules rechargés), `409 VEHICLE_NOT_AVAILABLE` sous le champ véhicule, autres `409` avec le message générique.
 
 ## Chauffeurs et services : les services (L1-DRV-01, partie 2)
 

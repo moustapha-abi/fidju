@@ -112,7 +112,11 @@ describe('Véhicules et tablettes', () => {
     await settle();
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    // Section « Plans d'entretien » : ses requêtes sont vérifiées dans maintenance-plans.spec.ts.
+    http.match((r) => r.url === '/api/v1/maintenance-plans');
+    http.verify();
+  });
 
   it('annonce le chargement, puis liste véhicules et tablettes', async () => {
     await render(['FLEET_MANAGER']);
@@ -148,7 +152,7 @@ describe('Véhicules et tablettes', () => {
     await render(['ADMIN']);
     await loadLists();
 
-    expect(root.textContent).not.toMatch(/\b(fleet|errors|form|common|nav)\.[a-zA-Z]/);
+    expect(root.textContent).not.toMatch(/\b(fleet|maintenance|errors|form|common|nav)\.[a-zA-Z]/);
   });
 
   it('affiche les listes vides', async () => {
@@ -205,10 +209,12 @@ describe('Véhicules et tablettes', () => {
     await render(['OPERATOR']);
     expectVehicles().flush({ items: [V1, V2], nextCursor: null });
     http.expectNone((r) => r.url === '/api/v1/tablets');
+    http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
     await settle();
 
     expect(root.textContent).toContain('Lecture seule');
     expect(root.textContent).toContain('La liste des tablettes est réservée');
+    expect(root.textContent).toContain("Les plans d'entretien sont réservés");
     expect(rows(sections()[0])[0].textContent).toContain('Associée');
     expect(root.querySelectorAll('button')).toHaveLength(0);
   });
@@ -216,8 +222,10 @@ describe('Véhicules et tablettes', () => {
   it('montre les deux listes au support, sans écriture', async () => {
     await render(['SUPPORT']);
     await loadLists();
+    http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
 
     expect(root.textContent).toContain('Lecture seule');
+    expect(root.textContent).toContain("Les plans d'entretien sont réservés");
     expect(rows(sections()[1])).toHaveLength(2);
     expect(root.querySelectorAll('button')).toHaveLength(0);
   });

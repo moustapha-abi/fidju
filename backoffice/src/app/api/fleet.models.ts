@@ -113,6 +113,84 @@ export interface TabletVehicleAssignment {
   vehicleId: Uuid;
 }
 
+/** `components.schemas.MaintenanceDueStatus` : état de l'échéance, calculé par le serveur. */
+export type MaintenanceDueStatus = 'UPCOMING' | 'DUE_SOON' | 'OVERDUE' | 'COMPLETED' | 'INACTIVE';
+
+export const MAINTENANCE_DUE_STATUSES: readonly MaintenanceDueStatus[] = [
+  'UPCOMING',
+  'DUE_SOON',
+  'OVERDUE',
+  'COMPLETED',
+  'INACTIVE',
+];
+
+/** Jour civil `AAAA-MM-JJ` (`format: date`), jour du fuseau `Africa/Dakar`. */
+export type CalendarDay = string;
+
+/** `components.schemas.MaintenancePlan`. */
+export interface MaintenancePlan {
+  id: Uuid;
+  vehicleId: Uuid;
+  /** Nature de l'entretien, texte libre du gestionnaire. */
+  label: string;
+  /** Prochaine échéance par kilométrage. */
+  dueOdometerKm?: number | null;
+  /** Prochaine échéance par date. */
+  dueDate?: CalendarDay | null;
+  /** Périodicité en kilomètres ; absente pour un entretien ponctuel. */
+  intervalKm?: number | null;
+  /** Périodicité en jours ; absente pour un entretien ponctuel. */
+  intervalDays?: number | null;
+  /** Préavis en kilomètres avant `dueOdometerKm`. */
+  noticeKm?: number | null;
+  /** Préavis en jours avant `dueDate`. */
+  noticeDays?: number | null;
+  /** Kilomètres restants avant l'échéance (négatif si dépassée), d'après le dernier relevé. */
+  remainingKm?: number | null;
+  dueStatus: MaintenanceDueStatus;
+  active: boolean;
+  lastMaintenanceRecordId?: Uuid | null;
+  createdAt: DateTimeUtc;
+}
+
+/** `components.schemas.MaintenancePlanCreate` : au moins `dueOdometerKm` ou `dueDate`. */
+export interface MaintenancePlanCreate {
+  vehicleId: Uuid;
+  /** 1 à 100 caractères. */
+  label: string;
+  /** Au moins 0. */
+  dueOdometerKm?: number;
+  dueDate?: CalendarDay;
+  /** Au moins 1. */
+  intervalKm?: number;
+  /** Au moins 1. */
+  intervalDays?: number;
+  /** Au moins 0. */
+  noticeKm?: number;
+  /** Au moins 0. */
+  noticeDays?: number;
+}
+
+/**
+ * `components.schemas.MaintenancePlanUpdate` : au moins un champ ; seuls les champs présents
+ * changent, un champ à `null` est effacé. Le véhicule d'un plan ne change pas.
+ */
+export interface MaintenancePlanUpdate {
+  label?: string;
+  dueOdometerKm?: number | null;
+  dueDate?: CalendarDay | null;
+  intervalKm?: number | null;
+  intervalDays?: number | null;
+  noticeKm?: number | null;
+  noticeDays?: number | null;
+  active?: boolean;
+}
+
+/** `components.schemas.MaintenancePlanPage`. */
+export interface MaintenancePlanPage extends PageInfo {
+  items: MaintenancePlan[];
+}
+
 /** Contraintes des schémas, reprises par les formulaires. */
 export const FLEET_LIMITS = {
   plateNumberMax: 20,
@@ -123,4 +201,13 @@ export const FLEET_LIMITS = {
   simNumberMax: 20,
   appVersionMax: 30,
   imeiPattern: /^[0-9]{15}$/,
+  maintenanceLabelMax: 100,
+  /** `dueOdometerKm` et `noticeKm` : au moins 0. */
+  maintenanceKmMin: 0,
+  /** `intervalKm` et `intervalDays` : au moins 1. */
+  maintenanceIntervalMin: 1,
+  /** `noticeDays` : au moins 0. */
+  maintenanceNoticeDaysMin: 0,
+  /** Plus grand entier `format: int32` (`intervalDays`, `noticeDays`). */
+  int32Max: 2_147_483_647,
 } as const;

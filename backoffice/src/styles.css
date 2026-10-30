@@ -261,6 +261,44 @@ body {
   font-weight: 600;
 }
 
+/* Groupe de champs (échéance, périodicité…) : légende en titre, champs côte à côte si besoin. */
+
+.form-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.form-legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 800;
+}
+
+.field-row {
+  display: flex;
+  gap: 12px;
+}
+
+.field-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  cursor: pointer;
+}
+
+.field-check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--fj-black);
+}
+
 .form-actions {
   display: flex;
   justify-content: flex-end;

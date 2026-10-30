@@ -18,6 +18,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { MaintenancePlans } from './maintenance-plans';
 import { TabletAssociation } from './tablet-association';
 import { TabletForm } from './tablet-form';
 import { VehicleForm } from './vehicle-form';
@@ -39,7 +40,8 @@ type Panel =
 
 /**
  * « Véhicules et tablettes » (L1-FLT-01) : liste des tricycles et de leurs tablettes,
- * enregistrement, modification, association et dissociation. L'écriture n'est proposée qu'au
+ * enregistrement, modification, association et dissociation ; puis les plans d'entretien des
+ * véhicules (L1-FLT-02, section `fj-maintenance-plans`). L'écriture n'est proposée qu'au
  * gestionnaire de flotte et à l'administrateur ; l'API refuse de toute façon les autres rôles.
  */
 @Component({
@@ -52,6 +54,7 @@ type Panel =
     VehicleForm,
     TabletForm,
     TabletAssociation,
+    MaintenancePlans,
   ],
   templateUrl: './fleet-assets.html',
   styleUrl: './fleet-assets.css',

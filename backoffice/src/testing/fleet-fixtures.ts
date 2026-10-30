@@ -1,4 +1,4 @@
-import { Tablet, Vehicle } from '../app/api/fleet.models';
+import { MaintenancePlan, Tablet, Vehicle } from '../app/api/fleet.models';
 
 /** Véhicule fictif conforme au schéma `Vehicle` du contrat. */
 export function vehicle(overrides: Partial<Vehicle> = {}): Vehicle {
@@ -27,6 +27,30 @@ export function tablet(overrides: Partial<Tablet> = {}): Tablet {
     vehicleId: null,
     associatedAt: null,
     createdAt: '2026-10-21T09:12:00Z',
+    ...overrides,
+  };
+}
+
+/**
+ * Plan d'entretien fictif conforme au schéma `MaintenancePlan` du contrat. La nature et les
+ * seuils sont des valeurs de démonstration, pas des valeurs métier.
+ */
+export function maintenancePlan(overrides: Partial<MaintenancePlan> = {}): MaintenancePlan {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000d1',
+    vehicleId: '0193f0c2-0000-7000-8000-000000000001',
+    label: 'Entretien de démonstration',
+    dueOdometerKm: 15000,
+    dueDate: null,
+    intervalKm: null,
+    intervalDays: null,
+    noticeKm: null,
+    noticeDays: null,
+    remainingKm: 2550,
+    dueStatus: 'UPCOMING',
+    active: true,
+    lastMaintenanceRecordId: null,
+    createdAt: '2026-10-28T09:00:00Z',
     ...overrides,
   };
 }

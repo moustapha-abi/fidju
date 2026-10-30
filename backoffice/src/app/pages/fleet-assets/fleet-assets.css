@@ -193,3 +193,71 @@
   color: var(--fj-text-secondary);
   box-shadow: inset 0 0 0 1px var(--fj-border-strong);
 }
+
+/* Plans d'entretien (L1-FLT-02). */
+
+.block-intro {
+  margin: 0 0 12px;
+  max-width: 720px;
+  color: var(--fj-text-muted);
+  line-height: 1.5;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.filters .field-vehicle {
+  flex: 0 1 280px;
+}
+
+.line {
+  display: block;
+}
+
+.more-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+}
+
+/* État de l'échéance : texte sombre sur fond clair (contraste AA), couleur doublée du libellé. */
+.due-OVERDUE {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  box-shadow: inset 0 0 0 1.5px var(--fj-red);
+}
+
+.due-DUE_SOON {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.due-UPCOMING {
+  background: var(--fj-green-light);
+  color: var(--fj-green);
+}
+
+.due-COMPLETED {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.due-INACTIVE {
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}

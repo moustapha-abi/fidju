@@ -1,5 +1,7 @@
 import { AbstractControl, ValidationErrors } from '@angular/forms';
 
+import { dakarDayStartUtc } from './dakar-time';
+
 /** Nombre entier (le contrat déclare `type: integer`). Une valeur vide relève de `required`. */
 export function integerValidator(control: AbstractControl): ValidationErrors | null {
   const value: unknown = control.value;
@@ -15,6 +17,29 @@ export function trimmed(control: AbstractControl): ValidationErrors | null {
   return typeof value === 'string' && value.length > 0 && value.trim().length === 0
     ? { required: true }
     : null;
+}
+
+/**
+ * Entier au plus égal à `max` (`format: int32`, ou limite des entiers exacts du navigateur pour
+ * `format: int64`) : au-delà, `tooLarge`.
+ */
+export function maxInteger(max: number): (control: AbstractControl) => ValidationErrors | null {
+  return (control) => {
+    const value: unknown = control.value;
+    if (value === null || value === undefined || value === '') {
+      return null;
+    }
+    return Number(value) > max ? { tooLarge: true } : null;
+  };
+}
+
+/** Jour civil `AAAA-MM-JJ` existant (champ `type="date"`). Une valeur vide est admise. */
+export function calendarDayValidator(control: AbstractControl): ValidationErrors | null {
+  const value: unknown = control.value;
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+  return typeof value === 'string' && dakarDayStartUtc(value) !== null ? null : { day: true };
 }
 
 /** Message de validation à afficher sous un champ : clé de `fr.json` et paramètres. */
@@ -35,5 +60,6 @@ export function validationMessage(control: AbstractControl): ValidationMessage |
   if (errors['min']) return { key: 'form.min', params: { min: errors['min'].min } };
   if (errors['tooLarge']) return { key: 'form.tooLarge' };
   if (errors['pattern']) return { key: 'form.imei' };
+  if (errors['day']) return { key: 'form.day' };
   return { key: 'form.invalid' };
 }
