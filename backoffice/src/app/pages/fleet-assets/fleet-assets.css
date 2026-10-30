@@ -1,0 +1,195 @@
+:host {
+  display: block;
+}
+
+.page-header {
+  margin-bottom: 16px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.page-intro {
+  margin: 8px 0 0;
+  max-width: 720px;
+  color: var(--fj-text-muted);
+  line-height: 1.5;
+}
+
+.notice-zone:not(:empty),
+.read-only {
+  margin-bottom: 16px;
+}
+
+.block {
+  margin-bottom: 24px;
+  padding: 16px 20px 20px;
+  border-radius: 18px;
+  background: var(--fj-surface);
+  box-shadow: 0 0 0 1px var(--fj-border);
+}
+
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.block-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.count {
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fj-black);
+  color: var(--fj-on-black);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+}
+
+.state p {
+  margin: 0;
+}
+
+.state-loading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.state-empty {
+  background: var(--fj-green-light);
+  color: var(--fj-green);
+  font-weight: 600;
+}
+
+.state-help {
+  color: var(--fj-text);
+  font-weight: 400;
+}
+
+.state-error {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+.table-scroll {
+  overflow-x: auto;
+  border-radius: 12px;
+}
+
+/* Les tableaux larges défilent dans leur propre zone : seules les colonnes de modèle passent à la ligne. */
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.table th,
+.table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--fj-border);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.table .wrap {
+  min-width: 160px;
+  white-space: normal;
+}
+
+.table thead th {
+  color: var(--fj-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.strong {
+  font-weight: 700;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.muted {
+  color: var(--fj-text-secondary);
+}
+
+.sub {
+  display: block;
+  color: var(--fj-text-secondary);
+  font-size: 0.8rem;
+}
+
+/* Colonne d'actions toujours visible quand le tableau défile. */
+.table .actions {
+  position: sticky;
+  right: 0;
+  background: var(--fj-surface);
+  box-shadow: -8px 0 8px -8px rgb(20 20 20 / 25%);
+  text-align: right;
+}
+
+.actions-inner {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-ACTIVE {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.status-MAINTENANCE {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.status-RETIRED {
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}

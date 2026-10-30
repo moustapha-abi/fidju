@@ -1,0 +1,18 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'accessDenied.title' | translate }}</h1>
+</header>
+
+<div class="denied">
+  @if (auth.hasBackofficeRole()) {
+    <p class="message">{{ 'accessDenied.pageMessage' | translate }}</p>
+    <a class="btn btn-primary" [routerLink]="['/', homePath]">
+      {{ 'accessDenied.backHome' | translate }}
+    </a>
+  } @else {
+    <p class="message">{{ 'accessDenied.noRoleMessage' | translate }}</p>
+    <p class="message">{{ 'accessDenied.noRoleHelp' | translate }}</p>
+    <button type="button" class="btn btn-primary" (click)="auth.logout()">
+      {{ 'auth.logout' | translate }}
+    </button>
+  }
+</div>

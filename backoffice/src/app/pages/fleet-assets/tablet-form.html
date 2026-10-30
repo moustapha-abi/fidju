@@ -1,0 +1,96 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (!tablet()) {
+    <div class="field">
+      <label class="field-label" for="tablet-imei">{{ 'fleet.tablet.imei' | translate }}</label>
+      <input
+        id="tablet-imei"
+        class="field-input"
+        type="text"
+        inputmode="numeric"
+        formControlName="imei"
+        autocomplete="off"
+        maxlength="15"
+        [attr.aria-invalid]="
+          imeiTaken() || (form.controls.imei.invalid && form.controls.imei.touched)
+        "
+        aria-describedby="tablet-imei-help tablet-imei-error"
+      />
+      <p class="field-help" id="tablet-imei-help">{{ 'fleet.tablet.imeiHelp' | translate }}</p>
+      <fj-field-message
+        messageId="tablet-imei-error"
+        [control]="form.controls.imei"
+        [serverKey]="imeiTaken() ? 'errors.imeiAlreadyExists' : null"
+      />
+    </div>
+  }
+
+  <div class="field">
+    <label class="field-label" for="tablet-model">{{ 'fleet.tablet.model' | translate }}</label>
+    <input
+      id="tablet-model"
+      class="field-input"
+      type="text"
+      formControlName="model"
+      [attr.maxlength]="limits.modelMax"
+      aria-describedby="tablet-model-error"
+    />
+    <fj-field-message messageId="tablet-model-error" [control]="form.controls.model" />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="tablet-sim">{{ 'fleet.tablet.simNumber' | translate }}</label>
+    <input
+      id="tablet-sim"
+      class="field-input"
+      type="tel"
+      formControlName="simNumber"
+      autocomplete="off"
+      [attr.maxlength]="limits.simNumberMax"
+      aria-describedby="tablet-sim-error"
+    />
+    <fj-field-message messageId="tablet-sim-error" [control]="form.controls.simNumber" />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="tablet-app-version">
+      {{ 'fleet.tablet.appVersion' | translate }}
+      <span class="field-optional">{{ 'form.optional' | translate }}</span>
+    </label>
+    <input
+      id="tablet-app-version"
+      class="field-input"
+      type="text"
+      formControlName="appVersion"
+      autocomplete="off"
+      [attr.maxlength]="limits.appVersionMax"
+      aria-describedby="tablet-app-version-error"
+    />
+    <fj-field-message messageId="tablet-app-version-error" [control]="form.controls.appVersion" />
+  </div>
+
+  @if (unchanged()) {
+    <div class="alert alert-info" role="status">{{ 'form.unchanged' | translate }}</div>
+  }
+  @if (error(); as failure) {
+    @if (!imeiTaken()) {
+      <fj-error-alert
+        [error]="failure"
+        [fieldLabels]="{
+          imei: 'fleet.tablet.imei',
+          model: 'fleet.tablet.model',
+          simNumber: 'fleet.tablet.simNumber',
+          appVersion: 'fleet.tablet.appVersion',
+        }"
+      />
+    }
+  }
+
+  <div class="form-actions">
+    <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+      {{ 'common.cancel' | translate }}
+    </button>
+    <button type="submit" class="btn btn-primary" [disabled]="saving()">
+      {{ (saving() ? 'common.saving' : 'common.save') | translate }}
+    </button>
+  </div>
+</form>

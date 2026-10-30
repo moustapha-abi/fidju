@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   ElementRef,
   inject,
@@ -10,9 +11,14 @@ import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } fro
 import { TranslatePipe } from '@ngx-translate/core';
 import { filter, skip } from 'rxjs';
 
+import { AuthService } from './auth/auth.service';
 import { NAVIGATION } from './layout/navigation';
 
-/** Coquille du back-office : menu latéral noir et zone de contenu. */
+/**
+ * Coquille du back-office : menu latéral noir, en-tête avec l'utilisateur connecté et zone de
+ * contenu. Sans session valide, un écran d'état remplace la coquille (connexion en cours,
+ * échec, session expirée).
+ */
 @Component({
   selector: 'fj-root',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslatePipe],
@@ -21,14 +27,30 @@ import { NAVIGATION } from './layout/navigation';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class App {
-  protected readonly navigation = NAVIGATION;
+  protected readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
 
-  private readonly main = viewChild.required<ElementRef<HTMLElement>>('main');
+  /** Entrées du menu ouvertes aux rôles de l'utilisateur. */
+  protected readonly navigation = computed(() =>
+    NAVIGATION.filter((item) => this.auth.hasAnyRole(item.roles)),
+  );
+
+  protected readonly initials = computed(() => {
+    const name = this.auth.session()?.displayName ?? '';
+    return name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toLocaleUpperCase('fr-FR'))
+      .join('');
+  });
+
+  private readonly main = viewChild<ElementRef<HTMLElement>>('main');
 
   constructor() {
     // Au clavier et au lecteur d'écran, chaque changement de page ramène le focus sur le contenu.
-    const subscription = inject(Router)
-      .events.pipe(
+    const subscription = this.router.events
+      .pipe(
         filter((event) => event instanceof NavigationEnd),
         skip(1),
       )
@@ -41,7 +63,15 @@ export class App {
     this.focusMain();
   }
 
+  protected login(): void {
+    this.auth.login(this.router.url);
+  }
+
+  protected logout(): void {
+    this.auth.logout();
+  }
+
   private focusMain(): void {
-    this.main().nativeElement.focus();
+    this.main()?.nativeElement.focus();
   }
 }

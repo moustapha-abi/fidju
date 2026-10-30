@@ -1,0 +1,83 @@
+@if (tablet().vehicleId) {
+  <div class="form">
+    <p class="form-text">
+      @if (currentVehicle(); as vehicle) {
+        {{
+          'fleet.association.unassignQuestion'
+            | translate: { imei: tablet().imei, plate: vehicle.plateNumber }
+        }}
+      } @else {
+        {{ 'fleet.association.unassignQuestionUnknown' | translate: { imei: tablet().imei } }}
+      }
+    </p>
+    <p class="form-text">{{ 'fleet.association.unassignEffect' | translate }}</p>
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" />
+    }
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+        {{ 'common.cancel' | translate }}
+      </button>
+      <button type="button" class="btn btn-dark" [disabled]="saving()" (click)="unassign()">
+        {{ (saving() ? 'common.saving' : 'fleet.association.unassignConfirm') | translate }}
+      </button>
+    </div>
+  </div>
+} @else {
+  <form class="form" (ngSubmit)="assign()" novalidate>
+    <div class="field">
+      <label class="field-label" for="association-vehicle">
+        {{ 'fleet.association.vehicle' | translate }}
+      </label>
+      <select
+        id="association-vehicle"
+        class="field-input"
+        name="vehicleId"
+        [ngModel]="selected()"
+        (ngModelChange)="selected.set($event)"
+        [attr.aria-invalid]="submitted() && !selected()"
+        aria-describedby="association-help association-error"
+      >
+        <option value="">{{ 'fleet.association.choose' | translate }}</option>
+        @for (choice of choices(); track choice.vehicle.id) {
+          <option [value]="choice.vehicle.id" [disabled]="choice.equipped">
+            {{
+              (choice.equipped ? 'fleet.association.optionEquipped' : 'fleet.association.option')
+                | translate
+                  : {
+                      plate: choice.vehicle.plateNumber,
+                      fleetNumber:
+                        choice.vehicle.fleetNumber || ('fleet.vehicle.noFleetNumber' | translate),
+                      status: ('fleet.status.' + choice.vehicle.status | translate),
+                    }
+            }}
+          </option>
+        }
+      </select>
+      <p class="field-help" id="association-help">
+        {{
+          (hasFreeVehicle() ? 'fleet.association.help' : 'fleet.association.noFreeVehicle')
+            | translate
+        }}
+      </p>
+      @if (submitted() && !selected()) {
+        <p class="field-error" id="association-error">{{ 'form.chooseVehicle' | translate }}</p>
+      }
+    </div>
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" />
+    }
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+        {{ 'common.cancel' | translate }}
+      </button>
+      <button type="submit" class="btn btn-primary" [disabled]="saving() || !hasFreeVehicle()">
+        {{ (saving() ? 'common.saving' : 'fleet.association.assignConfirm') | translate }}
+      </button>
+    </div>
+  </form>
+}

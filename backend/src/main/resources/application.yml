@@ -12,6 +12,10 @@ spring:
         # exceptions, que Hibernate journalise : ni IMEI ni immatriculation dans les journaux du cœur (constat C47).
         # Le nom de la contrainte, utilisé pour traduire l'erreur, reste dans le message principal.
         logServerErrorDetail: false
+  jackson:
+    deserialization:
+      # Un nombre décimal n'est pas accepté pour un champ entier du contrat (capacité 2.5 refusée, pas arrondie à 2).
+      accept-float-as-int: false
   jpa:
     open-in-view: false
     hibernate:

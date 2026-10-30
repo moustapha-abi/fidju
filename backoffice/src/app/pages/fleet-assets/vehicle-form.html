@@ -1,0 +1,142 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <div class="field">
+    <label class="field-label" for="vehicle-plate">{{
+      'fleet.vehicle.plateNumber' | translate
+    }}</label>
+    <input
+      id="vehicle-plate"
+      class="field-input"
+      type="text"
+      formControlName="plateNumber"
+      autocomplete="off"
+      [attr.maxlength]="limits.plateNumberMax"
+      [attr.aria-invalid]="
+        plateTaken() || (form.controls.plateNumber.invalid && form.controls.plateNumber.touched)
+      "
+      aria-describedby="vehicle-plate-error"
+    />
+    <fj-field-message
+      messageId="vehicle-plate-error"
+      [control]="form.controls.plateNumber"
+      [serverKey]="plateTaken() ? 'errors.plateAlreadyExists' : null"
+    />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="vehicle-fleet-number">
+      {{ 'fleet.vehicle.fleetNumber' | translate }}
+      <span class="field-optional">{{ 'form.optional' | translate }}</span>
+    </label>
+    <input
+      id="vehicle-fleet-number"
+      class="field-input"
+      type="text"
+      formControlName="fleetNumber"
+      autocomplete="off"
+      [attr.maxlength]="limits.fleetNumberMax"
+      aria-describedby="vehicle-fleet-number-help vehicle-fleet-number-error"
+    />
+    <p class="field-help" id="vehicle-fleet-number-help">
+      {{ 'fleet.vehicle.fleetNumberHelp' | translate }}
+    </p>
+    <fj-field-message
+      messageId="vehicle-fleet-number-error"
+      [control]="form.controls.fleetNumber"
+    />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="vehicle-seats">{{
+      'fleet.vehicle.seatCapacity' | translate
+    }}</label>
+    <input
+      id="vehicle-seats"
+      class="field-input"
+      type="number"
+      inputmode="numeric"
+      formControlName="seatCapacity"
+      [attr.min]="limits.seatCapacityMin"
+      step="1"
+      aria-describedby="vehicle-seats-error"
+    />
+    <fj-field-message messageId="vehicle-seats-error" [control]="form.controls.seatCapacity" />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="vehicle-model">{{ 'fleet.vehicle.model' | translate }}</label>
+    <input
+      id="vehicle-model"
+      class="field-input"
+      type="text"
+      formControlName="model"
+      [attr.maxlength]="limits.modelMax"
+      aria-describedby="vehicle-model-error"
+    />
+    <fj-field-message messageId="vehicle-model-error" [control]="form.controls.model" />
+  </div>
+
+  @if (!vehicle()) {
+    <div class="field">
+      <label class="field-label" for="vehicle-odometer">{{
+        'fleet.vehicle.odometerKm' | translate
+      }}</label>
+      <input
+        id="vehicle-odometer"
+        class="field-input"
+        type="number"
+        inputmode="numeric"
+        formControlName="odometerKm"
+        [attr.min]="limits.odometerKmMin"
+        step="1"
+        aria-describedby="vehicle-odometer-help vehicle-odometer-error"
+      />
+      <p class="field-help" id="vehicle-odometer-help">
+        {{ 'fleet.vehicle.odometerHelp' | translate }}
+      </p>
+      <fj-field-message messageId="vehicle-odometer-error" [control]="form.controls.odometerKm" />
+    </div>
+  }
+
+  <div class="field">
+    <label class="field-label" for="vehicle-status">{{ 'fleet.vehicle.status' | translate }}</label>
+    <select
+      id="vehicle-status"
+      class="field-input"
+      formControlName="status"
+      aria-describedby="vehicle-status-help"
+    >
+      @for (status of statuses; track status) {
+        <option [value]="status">{{ 'fleet.status.' + status | translate }}</option>
+      }
+    </select>
+    <p class="field-help" id="vehicle-status-help">{{ 'fleet.vehicle.statusHelp' | translate }}</p>
+  </div>
+
+  @if (unchanged()) {
+    <div class="alert alert-info" role="status">{{ 'form.unchanged' | translate }}</div>
+  }
+  @if (error(); as failure) {
+    @if (!plateTaken()) {
+      <fj-error-alert
+        [error]="failure"
+        [fieldLabels]="{
+          plateNumber: 'fleet.vehicle.plateNumber',
+          fleetNumber: 'fleet.vehicle.fleetNumber',
+          model: 'fleet.vehicle.model',
+          seatCapacity: 'fleet.vehicle.seatCapacity',
+          odometerKm: 'fleet.vehicle.odometerKm',
+          status: 'fleet.vehicle.status',
+        }"
+      />
+    }
+  }
+
+  <div class="form-actions">
+    <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+      {{ 'common.cancel' | translate }}
+    </button>
+    <button type="submit" class="btn btn-primary" [disabled]="saving()">
+      {{ (saving() ? 'common.saving' : 'common.save') | translate }}
+    </button>
+  </div>
+</form>

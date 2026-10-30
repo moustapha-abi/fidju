@@ -86,6 +86,14 @@ services:
       SPRING_DATASOURCE_USERNAME: fidju_app
       SPRING_FLYWAY_USER: fidju_migration
       SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
+      # Vérification des jetons (L1-ACC-02, #50 ; backend/README.md, « Sécurité ») : émetteur
+      # public du royaume fidju, celui que Keycloak écrit dans les jetons (KC_HOSTNAME) ; clés
+      # lues directement sur Keycloak par le réseau interne, sans repasser par le frontal ;
+      # audience posée par le mappeur de chaque client (keycloak/demarrer.sh). Sans émetteur, le
+      # cœur refuse tous les jetons. Clients et rôles admis : ceux de application.yml.
+      FIDJU_OIDC_ISSUER_URI: https://${FIDJU_DOMAIN:?FIDJU_DOMAIN manquant}/auth/realms/fidju
+      FIDJU_OIDC_JWK_SET_URI: http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs
+      FIDJU_OIDC_AUDIENCE: fidju-backend
     secrets:
       - source: fidju_db_app_password
         target: spring.datasource.password
@@ -134,6 +142,9 @@ services:
       KC_PROXY_HEADERS: xforwarded
       # Émetteur des jetons fixe : https://<domaine>/auth/realms/fidju.
       KC_HOSTNAME: https://${FIDJU_DOMAIN:?FIDJU_DOMAIN manquant}/auth
+      # Nom du site, lu par keycloak/demarrer.sh : adresses de retour et origine du client
+      # fidju-backoffice (https://<domaine>/*, https://<domaine>).
+      FIDJU_DOMAIN: ${FIDJU_DOMAIN:?FIDJU_DOMAIN manquant}
       # Console d'administration : jamais publique (bloquée par le frontal), ouverte seulement par
       # tunnel SSH vers 127.0.0.1:8180 (voir infra/recette/README.md). keycloak/demarrer.sh règle
       # aussi l'URL frontale du royaume master sur cette adresse : la console s'y connecte.

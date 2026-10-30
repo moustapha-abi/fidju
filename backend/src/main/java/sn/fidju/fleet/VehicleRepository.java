@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -26,4 +27,21 @@ interface VehicleRepository extends JpaRepository<VehicleEntity, UUID> {
     boolean existsByPlateNumberIgnoreCaseAndIdNot(String plateNumber, UUID id);
 
     List<VehicleEntity> findByStatus(VehicleStatus status, Sort sort);
+
+    /**
+     * Véhicules situés après la clé ({@code plate}, {@code id}) dans l'ordre (immatriculation, identifiant) : pagination
+     * par clé, sans décalage. Première page : {@link FleetCursor#FIRST_PLATE} et {@link FleetCursor#MIN_ID}.
+     */
+    @Query("select v from VehicleEntity v"
+            + " where v.plateNumber > :plate or (v.plateNumber = :plate and v.id > :id)"
+            + " order by v.plateNumber, v.id")
+    List<VehicleEntity> findPageAfter(@Param("plate") String plate, @Param("id") UUID id, Pageable page);
+
+    /** Comme {@link #findPageAfter}, pour un seul statut. */
+    @Query("select v from VehicleEntity v"
+            + " where v.status = :status"
+            + " and (v.plateNumber > :plate or (v.plateNumber = :plate and v.id > :id))"
+            + " order by v.plateNumber, v.id")
+    List<VehicleEntity> findPageByStatusAfter(
+            @Param("status") VehicleStatus status, @Param("plate") String plate, @Param("id") UUID id, Pageable page);
 }

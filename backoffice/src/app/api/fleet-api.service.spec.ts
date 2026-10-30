@@ -1,0 +1,117 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { firstValueFrom } from 'rxjs';
+
+import { tablet, vehicle } from '../../testing/fleet-fixtures';
+import { FleetApi } from './fleet-api.service';
+
+describe('FleetApi', () => {
+  let api: FleetApi;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    api = TestBed.inject(FleetApi);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it('lit une page de véhicules avec curseur, limite et statut', () => {
+    api.listVehicles({ cursor: 'c1', limit: 50, status: 'MAINTENANCE' }).subscribe();
+
+    const request = http.expectOne((r) => r.url === '/api/v1/vehicles');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('cursor')).toBe('c1');
+    expect(request.request.params.get('limit')).toBe('50');
+    expect(request.request.params.get('status')).toBe('MAINTENANCE');
+    request.flush({ items: [], nextCursor: null });
+  });
+
+  it('suit nextCursor jusqu’à la dernière page de véhicules', async () => {
+    const all = firstValueFrom(api.listAllVehicles());
+
+    const first = http.expectOne((r) => r.url === '/api/v1/vehicles' && !r.params.has('cursor'));
+    expect(first.request.params.get('limit')).toBe('100');
+    first.flush({ items: [vehicle({ id: 'a' })], nextCursor: 'page-2' });
+    const second = http.expectOne(
+      (r) => r.url === '/api/v1/vehicles' && r.params.get('cursor') === 'page-2',
+    );
+    second.flush({ items: [vehicle({ id: 'b' })], nextCursor: null });
+
+    expect((await all).map((item) => item.id)).toEqual(['a', 'b']);
+  });
+
+  it('lit les tablettes, avec le filtre « associées » si demandé', async () => {
+    const all = firstValueFrom(api.listAllTablets(false));
+
+    const request = http.expectOne((r) => r.url === '/api/v1/tablets');
+    expect(request.request.params.get('associated')).toBe('false');
+    request.flush({ items: [tablet()], nextCursor: null });
+
+    expect(await all).toHaveLength(1);
+  });
+
+  it('crée un véhicule avec la clé d’idempotence', () => {
+    const body = { plateNumber: 'DEMO-ZG-04', model: 'Tricycle', seatCapacity: 3, odometerKm: 0 };
+    api.createVehicle(body, 'cle-1').subscribe();
+
+    const request = http.expectOne('/api/v1/vehicles');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+    request.flush(vehicle(), { status: 201, statusText: 'Created' });
+  });
+
+  it('modifie un véhicule par PATCH, champs présents seulement', () => {
+    api.updateVehicle('v/1', { status: 'MAINTENANCE' }, 'cle-2').subscribe();
+
+    const request = http.expectOne('/api/v1/vehicles/v%2F1');
+    expect(request.request.method).toBe('PATCH');
+    expect(request.request.body).toEqual({ status: 'MAINTENANCE' });
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-2');
+    request.flush(vehicle({ status: 'MAINTENANCE' }));
+  });
+
+  it('enregistre et modifie une tablette', () => {
+    api
+      .createTablet({ imei: '000000000000044', model: 'Tab', simNumber: '1' }, 'cle-3')
+      .subscribe();
+    const create = http.expectOne('/api/v1/tablets');
+    expect(create.request.method).toBe('POST');
+    expect(create.request.headers.get('Idempotency-Key')).toBe('cle-3');
+    create.flush(tablet(), { status: 201, statusText: 'Created' });
+
+    api.updateTablet('t1', { simNumber: '2' }).subscribe();
+    const update = http.expectOne('/api/v1/tablets/t1');
+    expect(update.request.method).toBe('PATCH');
+    expect(update.request.body).toEqual({ simNumber: '2' });
+    expect(update.request.headers.has('Idempotency-Key')).toBe(false);
+    update.flush(tablet());
+  });
+
+  it('associe une tablette par PUT et la dissocie par DELETE', () => {
+    api.assignTablet('t1', 'v1', 'cle-4').subscribe();
+    const assign = http.expectOne('/api/v1/tablets/t1/vehicle');
+    expect(assign.request.method).toBe('PUT');
+    expect(assign.request.body).toEqual({ vehicleId: 'v1' });
+    expect(assign.request.headers.get('Idempotency-Key')).toBe('cle-4');
+    assign.flush(tablet({ vehicleId: 'v1' }));
+
+    api.unassignTablet('t1', 'cle-5').subscribe();
+    const unassign = http.expectOne('/api/v1/tablets/t1/vehicle');
+    expect(unassign.request.method).toBe('DELETE');
+    expect(unassign.request.headers.get('Idempotency-Key')).toBe('cle-5');
+    unassign.flush(tablet());
+  });
+
+  it('consulte un véhicule et une tablette', () => {
+    api.getVehicle('v1').subscribe();
+    http.expectOne({ method: 'GET', url: '/api/v1/vehicles/v1' }).flush(vehicle());
+    api.getTablet('t1').subscribe();
+    http.expectOne({ method: 'GET', url: '/api/v1/tablets/t1' }).flush(tablet());
+  });
+});

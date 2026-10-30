@@ -1,0 +1,112 @@
+import { HttpErrorResponse } from '@angular/common/http';
+
+/** `components.schemas.FieldError`. */
+export interface FieldError {
+  /** Chemin du champ en notation pointée. */
+  field: string;
+  message: string;
+}
+
+/**
+ * `components.schemas.Problem` (RFC 9457, `application/problem+json`). Le `code` est un
+ * `ErrorCode` du contrat ; un code inconnu reste possible et le client se rabat sur le statut.
+ */
+export interface Problem {
+  type: string;
+  title: string;
+  status: number;
+  detail?: string;
+  instance?: string;
+  code: string;
+  traceId?: string;
+  errors?: FieldError[];
+}
+
+/** Codes d'erreur du contrat traités par les écrans de la flotte (`ErrorCode`). */
+export type FleetErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'ACCOUNT_DISABLED'
+  | 'RESOURCE_NOT_FOUND'
+  | 'IDEMPOTENCY_REQUEST_IN_PROGRESS'
+  | 'IDEMPOTENCY_KEY_REUSED'
+  | 'VEHICLE_PLATE_ALREADY_EXISTS'
+  | 'TABLET_IMEI_ALREADY_EXISTS'
+  | 'TABLET_ALREADY_ASSOCIATED'
+  | 'TABLET_NOT_ASSOCIATED'
+  | 'VEHICLE_IN_SHIFT'
+  | 'RATE_LIMITED';
+
+/** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
+export interface ApiError {
+  /** Statut HTTP ; 0 quand le serveur n'a pas répondu (réseau). */
+  readonly status: number;
+  readonly code: string | null;
+  readonly fieldErrors: readonly FieldError[];
+  readonly traceId: string | null;
+}
+
+export function toApiError(error: unknown): ApiError {
+  if (!(error instanceof HttpErrorResponse)) {
+    return { status: 0, code: null, fieldErrors: [], traceId: null };
+  }
+  const body: unknown = error.error;
+  const problem =
+    body !== null && typeof body === 'object'
+      ? (body as Partial<Problem>)
+      : ({} as Partial<Problem>);
+  return {
+    status: error.status,
+    code: typeof problem.code === 'string' ? problem.code : null,
+    fieldErrors: Array.isArray(problem.errors)
+      ? problem.errors.filter(
+          (item): item is FieldError =>
+            !!item && typeof item.field === 'string' && typeof item.message === 'string',
+        )
+      : [],
+    traceId: typeof problem.traceId === 'string' ? problem.traceId : null,
+  };
+}
+
+/** Messages propres à un code d'erreur du contrat (clés de `fr.json`). */
+const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
+  ACCOUNT_DISABLED: 'errors.accountDisabled',
+  IDEMPOTENCY_REQUEST_IN_PROGRESS: 'errors.requestInProgress',
+  VEHICLE_PLATE_ALREADY_EXISTS: 'errors.plateAlreadyExists',
+  TABLET_IMEI_ALREADY_EXISTS: 'errors.imeiAlreadyExists',
+  TABLET_ALREADY_ASSOCIATED: 'errors.tabletAlreadyAssociated',
+  TABLET_NOT_ASSOCIATED: 'errors.tabletNotAssociated',
+  VEHICLE_IN_SHIFT: 'errors.vehicleInShift',
+  RATE_LIMITED: 'errors.rateLimited',
+};
+
+/**
+ * Clé de traduction du message d'une erreur : d'abord le code métier du contrat, puis le
+ * statut HTTP (les clients tolèrent un code inconnu).
+ */
+export function errorMessageKey(error: ApiError): string {
+  const byCode = error.code ? CODE_MESSAGES[error.code as FleetErrorCode] : undefined;
+  if (byCode) {
+    return byCode;
+  }
+  if (error.status === 0) {
+    return 'errors.network';
+  }
+  if (error.status === 400 || error.status === 422) {
+    return 'errors.validation';
+  }
+  if (error.status === 401) {
+    return 'errors.unauthenticated';
+  }
+  if (error.status === 403) {
+    return 'errors.forbidden';
+  }
+  if (error.status === 404) {
+    return 'errors.notFound';
+  }
+  if (error.status === 409) {
+    return 'errors.conflict';
+  }
+  return 'errors.server';
+}

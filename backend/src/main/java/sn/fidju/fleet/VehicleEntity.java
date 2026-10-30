@@ -10,6 +10,8 @@ import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Persistable;
@@ -71,8 +73,10 @@ class VehicleEntity implements Persistable<UUID> {
     /**
      * Applique les champs présents, après les avoir tous contrôlés : un champ invalide laisse le véhicule inchangé.
      * Le contrôle d'unicité de l'immatriculation et celui du service ouvert restent au service applicatif.
+     *
+     * @return noms des champs dont la valeur a changé (pour le journal, sans les valeurs), dans l'ordre du schéma
      */
-    void apply(VehicleChanges changes) {
+    List<String> apply(VehicleChanges changes) {
         String newPlate = changes.plateNumber() == null ? plateNumber : FleetRules.plateNumber(changes.plateNumber());
         String newFleetNumber = changes.fleetNumber() == null
                 ? fleetNumber
@@ -82,11 +86,25 @@ class VehicleEntity implements Persistable<UUID> {
                 changes.seatCapacity() == null ? seatCapacity : FleetRules.seatCapacity(changes.seatCapacity());
         VehicleStatus newStatus = changes.status() == null ? status : changes.status();
 
+        List<String> changed = new ArrayList<>();
+        addIfChanged(changed, "plateNumber", plateNumber, newPlate);
+        addIfChanged(changed, "fleetNumber", fleetNumber, newFleetNumber);
+        addIfChanged(changed, "model", model, newModel);
+        addIfChanged(changed, "seatCapacity", seatCapacity, newSeatCapacity);
+        addIfChanged(changed, "status", status, newStatus);
+
         plateNumber = newPlate;
         fleetNumber = newFleetNumber;
         model = newModel;
         seatCapacity = newSeatCapacity;
         status = newStatus;
+        return List.copyOf(changed);
+    }
+
+    static void addIfChanged(List<String> changed, String field, Object before, Object after) {
+        if (!Objects.equals(before, after)) {
+            changed.add(field);
+        }
     }
 
     /** Vrai si le passage de {@code current} à {@code target} met le véhicule hors d'usage (refusé en service). */

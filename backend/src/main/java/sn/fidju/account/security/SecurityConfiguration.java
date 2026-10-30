@@ -44,6 +44,9 @@ import sn.fidju.account.Role;
  * <ul>
  *   <li>{@code /api/**} : jeton Bearer obligatoire et au moins un des sept rôles du contrat ; chaque route précise
  *       ses rôles par {@code @PreAuthorize("hasAnyRole(...)")}, conformément à son extension {@code x-roles} ;
+ *   <li>{@code /api/v1/vehicles/**} et {@code /api/v1/tablets/**} : en plus, l'un des rôles {@code OPERATOR},
+ *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre avant la lecture de la requête
+ *       (C57) ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -69,6 +72,16 @@ class SecurityConfiguration {
 
     private static final String KEYCLOAK_CERTS_PATH = "/protocol/openid-connect/certs";
 
+    /** Routes du tag {@code fleet} : aucune n'est ouverte à {@code PASSENGER}, {@code DRIVER} ni {@code TABLET}. */
+    static final String[] FLEET_PATHS = {
+        "/api/v1/vehicles", "/api/v1/vehicles/**", "/api/v1/tablets", "/api/v1/tablets/**"
+    };
+
+    /** Union des {@code x-roles} des routes de {@link #FLEET_PATHS} dans le contrat. */
+    static final String[] FLEET_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -79,6 +92,9 @@ class SecurityConfiguration {
                         // Une erreur déjà décidée par un filtre ou un contrôleur garde son statut.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Flotte (C57) : refus au filtre, avant toute lecture du corps ou des paramètres, pour les
+                        // rôles qui n'ont aucune route sous ces chemins ; @PreAuthorize précise ensuite chaque route.
+                        .requestMatchers(FLEET_PATHS).hasAnyRole(FLEET_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRoles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

@@ -13,7 +13,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
  * que le cœur (bean {@code fidjuJwtValidator}).
  */
 @TestConfiguration(proxyBeanMethods = false)
-class TestJwtDecoderConfiguration {
+public class TestJwtDecoderConfiguration {
 
     @Bean
     @Primary

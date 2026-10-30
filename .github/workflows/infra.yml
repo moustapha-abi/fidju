@@ -111,7 +111,8 @@ jobs:
 
       - name: Contrôler les fichiers
         run: |
-          shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh
+          shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
+            infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
           infra/scripts/controler-royaume-recette.sh
           # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
           infra/scripts/tester-fidju-deploiement.sh
@@ -177,25 +178,79 @@ jobs:
       - name: Démarrer la pile (sans OSRM)
         run: docker compose up -d frontal
 
+      # Comptes rendus des contrôles gardés dans $RUNNER_TEMP/controles : en cas d'échec, l'étape
+      # « Journaux des services » en fait des annotations, lisibles sans le journal du job.
       - name: Vérifier la pile
-        timeout-minutes: 10
+        timeout-minutes: 15
+        shell: bash
         env:
           FIDJU_VERIFIER_DELAI: '420'
         run: |
-          infra/recette/verifier.sh https://localhost --insecure
+          mkdir -p "$RUNNER_TEMP/controles"
+          # Réglages des royaumes faits en arrière-plan par keycloak/demarrer.sh, après « prêt »
+          # (C68, revue de la PR #101 ; remarque Codex) : attendus avant tout contrôle du client.
+          infra/scripts/attendre-reglages-keycloak.sh | tee "$RUNNER_TEMP/controles/reglages-1.log"
+          infra/recette/verifier.sh https://localhost --insecure --journal-compose | tee "$RUNNER_TEMP/controles/verifier-1.log"
           # Console d'administration Keycloak par 127.0.0.1:8180 (adresse du tunnel SSH) : connexion
           # de bout en bout avec le compte d'amorçage (flux PKCE de la console, OTP exigé et enrôlé,
           # jeton, API), puis réglages du royaume master : OTP requis dans les flux, blocage après
           # échecs, connexion directe sans OTP refusée (C38).
-          infra/recette/verifier-admin.sh http://localhost:8180/auth amorce < "$FIDJU_SECRETS_DIR/keycloak_admin_password"
+          infra/recette/verifier-admin.sh http://localhost:8180/auth amorce < "$FIDJU_SECRETS_DIR/keycloak_admin_password" |
+            tee "$RUNNER_TEMP/controles/verifier-admin.log"
           # Rôles du cœur (R16) : service ponctuel terminé avec succès, puis rejoué sur le volume
           # existant (redéploiement) sans erreur.
           test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq postgres-roles)")" = 0
           docker compose run --rm --no-deps postgres-roles
 
+      # Client fidju-backoffice et double facteur du royaume fidju (L1-ACC-02, ADR 0020), réglés par
+      # keycloak/demarrer.sh à chaque démarrage. Trois démarrages : base neuve (étape précédente),
+      # même base (réglages rejoués), puis base « comme le serveur de recette » : royaume importé
+      # sans client ni double facteur, royaume master déjà réglé, compte amorce supprimé.
+      - name: Connexion au back-office, sur base neuve puis sur royaume déjà importé
+        timeout-minutes: 20
+        shell: bash
+        env:
+          FIDJU_VERIFIER_DELAI: '420'
+        run: |
+          # Compte de service d'essai, créé comme dans la procédure de reprise de
+          # infra/recette/README.md : Keycloak arrêté, kc.sh bootstrap-admin service. Secret jetable,
+          # masqué dans le journal du job (R80), dans un fichier du runner, jamais passé en argument.
+          KC_ESSAI_SECRET="$(openssl rand -hex 32)"
+          echo "::add-mask::$KC_ESSAI_SECRET"
+          export KC_ESSAI_SECRET
+          printf '%s' "$KC_ESSAI_SECRET" > "$RUNNER_TEMP/essai-ci"
+          docker compose stop keycloak
+          docker compose run --rm --no-deps -e KC_ESSAI_SECRET --entrypoint /bin/bash keycloak -c \
+            'KC_DB_PASSWORD="$(</run/secrets/keycloak_db_password)" exec env -u KC_BOOTSTRAP_ADMIN_USERNAME /opt/keycloak/bin/kc.sh bootstrap-admin service --client-id fidju-essai-ci --client-secret:env KC_ESSAI_SECRET --no-prompt'
+          # Second démarrage sur la même base : réglages rejoués sans erreur.
+          debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker compose up -d keycloak
+          infra/scripts/attendre-reglages-keycloak.sh "$debut" | tee "$RUNNER_TEMP/controles/reglages-2.log"
+          essai() {
+            infra/scripts/essayer-connexion-backoffice.sh "$1" https://localhost http://localhost:8180/auth fidju-essai-ci \
+              --insecure --journal-compose < "$RUNNER_TEMP/essai-ci" | tee "$RUNNER_TEMP/controles/essai-$2.log"
+          }
+          essai verifier meme-base
+          # Royaume ramené à l'état du serveur de recette avant cette version, puis redémarrage.
+          essai defaire defaire
+          debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker compose restart keycloak
+          infra/scripts/attendre-reglages-keycloak.sh "$debut" | tee "$RUNNER_TEMP/controles/reglages-3.log"
+          infra/recette/verifier.sh https://localhost --insecure --journal-compose | tee "$RUNNER_TEMP/controles/verifier-2.log"
+          essai verifier royaume-importe
+
       - name: Journaux des services
         if: failure()
         run: |
+          # Échecs des contrôles et lignes ATTENTION de demarrer.sh, en annotations du job (aucun
+          # secret : ces comptes rendus n'en contiennent pas).
+          for f in "$RUNNER_TEMP"/controles/*.log; do
+            [ -f "$f" ] || continue
+            grep -E 'ÉCHEC|ATTENTION|en échec|aucune ligne' "$f" | head -n 8 |
+              while IFS= read -r l; do echo "::error title=$(basename "$f")::$l"; done
+          done
+          docker compose logs --no-color keycloak 2>/dev/null | grep -F '[fidju-keycloak]' | tail -n 5 |
+            while IFS= read -r l; do echo "::warning title=keycloak::$l"; done
           docker compose ps -a
           docker compose logs --no-color --timestamps --tail 200 frontal backoffice coeur keycloak postgres
 
