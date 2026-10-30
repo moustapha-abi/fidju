@@ -1,4 +1,4 @@
-import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { EMPTY, expand, map, Observable, reduce } from 'rxjs';
 
@@ -15,9 +15,7 @@ import {
   VehicleStatus,
   VehicleUpdate,
 } from './fleet.models';
-
-/** Préfixe des routes du cœur, sur la même origine que le back-office. */
-export const API_BASE = '/api/v1';
+import { API_BASE, idempotencyHeaders, toParams } from './http-options';
 
 /** Taille de page maximale du contrat (`components.parameters.Limit`). */
 export const MAX_PAGE_SIZE = 100;
@@ -138,20 +136,6 @@ export class FleetApi {
 
 function tabletUrl(tabletId: Uuid): string {
   return `${API_BASE}/tablets/${encodeURIComponent(tabletId)}`;
-}
-
-function idempotencyHeaders(key?: string): HttpHeaders {
-  return key ? new HttpHeaders({ 'Idempotency-Key': key }) : new HttpHeaders();
-}
-
-function toParams(query: VehicleListQuery | TabletListQuery): HttpParams {
-  let params = new HttpParams();
-  for (const [name, value] of Object.entries(query) as [string, unknown][]) {
-    if (value !== undefined && value !== '') {
-      params = params.set(name, String(value));
-    }
-  }
-  return params;
 }
 
 function collectPages<T>(

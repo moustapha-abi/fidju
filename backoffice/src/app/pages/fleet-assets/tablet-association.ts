@@ -14,7 +14,7 @@ import { FleetApi } from '../../api/fleet-api.service';
 import { Tablet, Uuid, Vehicle } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
-import { ErrorAlert } from './error-alert';
+import { ErrorAlert } from '../../shared/error-alert';
 
 const STALE_CODES = ['TABLET_ALREADY_ASSOCIATED', 'TABLET_NOT_ASSOCIATED', 'RESOURCE_NOT_FOUND'];
 

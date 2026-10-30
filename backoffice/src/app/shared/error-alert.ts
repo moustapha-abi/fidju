@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { TranslatePipe } from '@ngx-translate/core';
 
-import { ApiError, errorMessageKey } from '../../api/problem';
+import { ApiError, errorMessageKey } from '../api/problem';
 
 /**
  * Refus ou échec d'une requête, en clair : message selon le code du contrat ou le statut HTTP,
