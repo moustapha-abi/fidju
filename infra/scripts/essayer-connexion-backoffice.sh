@@ -10,8 +10,15 @@
 #   --journal-compose  vérifie aussi que le code, le jeton d'identité et les jetons d'accès obtenus
 #                      ne paraissent pas au journal du frontal (`docker compose logs frontal`, C70).
 #
-# Secret, jetons et mots de passe ne passent jamais en argument d'une commande (visibles dans
-# `ps`) : fichiers d'un dossier temporaire privé, lus par curl et python (R79).
+# Aucune valeur secrète ou jetable ne passe en argument d'une commande lancée (visible dans `ps`,
+# R79, R87) : ni le secret du compte de service, ni le jeton d'administration, ni, pour les comptes
+# d'essai, le mot de passe, le secret TOTP, les codes à 6 chiffres, le code d'autorisation, le
+# vérificateur PKCE ou les jetons obtenus. Les commandes internes du shell (printf, redirections)
+# les écrivent dans les fichiers d'un dossier temporaire privé, lus par curl (@fichier), python,
+# openssl et grep (-f) ; les corps JSON de l'API d'administration passent à curl par son entrée
+# standard. Restent en argument de curl : l'identifiant des comptes d'essai, le paramètre `state`,
+# le défi PKCE (public par nature) et les adresses des formulaires de Keycloak, dont le
+# `session_code` de la page ne sert à rien sans les cookies de la session, gardés en fichier.
 #
 # Le compte de service d'essai (royaume master) est créé par la CI avec `kc.sh bootstrap-admin
 # service`, comme dans la procédure de reprise de infra/recette/README.md.
@@ -88,11 +95,15 @@ if [ "$(wc -c <"$dossier/jeton-admin")" -le 10 ]; then
   exit 1
 fi
 autorisation "$dossier/autorisation-admin" "$(<"$dossier/jeton-admin")"
-api() { # méthode chemin [corps JSON]
-  local corps=()
-  [ -z "${3:-}" ] || corps=(--header 'Content-Type: application/json' --data "$3")
-  curl --silent --show-error --max-time 20 --noproxy '*' --request "$1" \
-    --header @"$dossier/autorisation-admin" "${corps[@]}" "$admin/admin/realms/$2"
+api() { # méthode chemin [corps JSON, passé à curl par son entrée standard (R87)]
+  if [ -z "${3:-}" ]; then
+    curl --silent --show-error --max-time 20 --noproxy '*' --request "$1" \
+      --header @"$dossier/autorisation-admin" "$admin/admin/realms/$2"
+  else
+    curl --silent --show-error --max-time 20 --noproxy '*' --request "$1" \
+      --header @"$dossier/autorisation-admin" --header 'Content-Type: application/json' \
+      --data-binary @- "$admin/admin/realms/$2" <<<"$3"
+  fi
 }
 id_client() { api GET "fidju/clients?clientId=$1" | jq -r '.[0].id // empty'; }
 
@@ -247,14 +258,14 @@ fi
 
 # --- verifier : connexion par le frontal --------------------------------------------------------
 pub() { curl --silent --show-error --max-time 20 --noproxy "$hote" "${insecure[@]}" "$@"; }
-totp() { # secret, décalage en périodes de 30 s
+totp() { # décalage en périodes de 30 s : code du secret $dossier/secret-otp, dans $dossier/code-otp
   python3 -I -c '
 import hashlib, hmac, struct, sys, time
-cle = sys.argv[1].encode()
+cle = open(sys.argv[1]).read().encode()
 mac = hmac.new(cle, struct.pack(">Q", int(time.time()) // 30 + int(sys.argv[2])), hashlib.sha1).digest()
 o = mac[-1] & 15
-print("%06d" % ((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 1000000))
-' "$1" "$2"
+sys.stdout.write("%06d" % ((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 1000000))
+' "$dossier/secret-otp" "$1" >"$dossier/code-otp"
 }
 charge() { # fichier d'un JWT → sa partie centrale, en JSON
   python3 -I -c 'import base64, sys; p = open(sys.argv[1]).read().strip().split(".")[1]; print(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)).decode())' "$1"
@@ -288,8 +299,9 @@ uid_ch="$(creer_compte "$compte_ch" '["DRIVER"]')"
 if [ -z "$uid_bo" ] || [ -z "$uid_ch" ]; then ko "comptes d'essai non créés"; fi
 # Politique de mot de passe appliquée (C73) : un mot de passe de 11 caractères est refusé.
 reponse="$(curl --silent --max-time 20 --noproxy '*' --request PUT --header @"$dossier/autorisation-admin" \
-  --header 'Content-Type: application/json' --data '{"type":"password","value":"Court123456","temporary":false}' \
-  --output /dev/null --write-out '%{http_code}' "$admin/admin/realms/fidju/users/$uid_ch/reset-password")"
+  --header 'Content-Type: application/json' --data-binary @- \
+  --output /dev/null --write-out '%{http_code}' "$admin/admin/realms/fidju/users/$uid_ch/reset-password" \
+  <<<'{"type":"password","value":"Court123456","temporary":false}')"
 if [ "$reponse" = 400 ]; then ok "politique de mot de passe : 11 caractères refusés"; else ko "politique de mot de passe : 11 caractères acceptés ($reponse)"; fi
 # Attribut non déclaré (C72) : ignoré par Keycloak, jamais enregistré.
 api PUT "fidju/users/$uid_ch" '{"attributes":{"essaiNonDeclare":["x"]},"firstName":"Essai","lastName":"CI"}' >/dev/null
@@ -299,12 +311,13 @@ else
   ko "profil utilisateur : attribut non déclaré enregistré"
 fi
 
-# Début du flux : page de connexion du client fidju-backoffice, PKCE S256. Variables globales :
-# verificateur, page (dernière page reçue), retour (dernière redirection).
+# Début du flux : page de connexion du client fidju-backoffice, PKCE S256. Vérificateur dans
+# $dossier/verificateur ; variables globales : page (dernière page reçue), retour (dernière
+# redirection).
 debut() { # dossier de cookies
-  verificateur="$(openssl rand -hex 32)"
+  openssl rand -hex 32 | tr -d '\n' >"$dossier/verificateur"
   local defi
-  defi="$(printf '%s' "$verificateur" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+  defi="$(openssl dgst -sha256 -binary "$dossier/verificateur" | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
   rm -f "$dossier/$1"
   page="$(pub --cookie-jar "$dossier/$1" --cookie "$dossier/$1" --get \
     "$base/auth/realms/fidju/protocol/openid-connect/auth" \
@@ -326,12 +339,15 @@ envoyer() { # dossier de cookies, adresse, champs…
 mot_de_passe() { # dossier de cookies, compte
   envoyer "$1" "$(action_de "$page")" --data-urlencode "username=$2" --data-urlencode "password@$dossier/mdp" --data credentialId=
 }
-echanger() { # code → réponse du point de jeton (même origine que le back-office)
+echanger() { # fichier du code → réponse du point de jeton (même origine que le back-office)
   pub --dump-header "$dossier/entetes-jeton" "$base/auth/realms/fidju/protocol/openid-connect/token" \
     --header "Origin: $base" --data grant_type=authorization_code --data client_id=fidju-backoffice \
-    --data-urlencode "code=$1" --data-urlencode "redirect_uri=$base/" --data-urlencode "code_verifier=$verificateur"
+    --data-urlencode "code@$1" --data-urlencode "redirect_uri=$base/" \
+    --data-urlencode "code_verifier@$dossier/verificateur"
 }
-code_de() { sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<<"$1"; }
+# Code d'autorisation de l'adresse de retour, sans fin de ligne, dans le fichier donné (vide s'il
+# n'y en a pas).
+code_de() { sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<<"$1" | tr -d '\n' >"$2"; } # adresse, fichier
 
 printf 'Connexion au back-office par %s\n' "$base"
 # 1. Compte du back-office, sans OTP : enrôlement imposé après le mot de passe.
@@ -344,17 +360,18 @@ elif grep -q 'name="totpSecret"' <<<"$page"; then
   ok "compte ADMIN sans OTP : enrôlement OTP imposé après le mot de passe"
   secret_otp="$(grep -o 'name="totpSecret"[^>]*' <<<"$page" | sed -n 's/.*value="\([^"]*\)".*/\1/p')"
   [ -n "$secret_otp" ] || secret_otp="$(grep -o 'value="[^"]*"[^>]*name="totpSecret"' <<<"$page" | sed 's/^value="\([^"]*\)".*/\1/')"
-  envoyer bo "$(action_de "$page")" --data-urlencode "totp=$(totp "$secret_otp" 0)" \
-    --data-urlencode "totpSecret=$secret_otp" --data-urlencode userLabel=essai --data mode=
+  printf '%s' "$secret_otp" >"$dossier/secret-otp"
+  totp 0
+  envoyer bo "$(action_de "$page")" --data-urlencode "totp@$dossier/code-otp" \
+    --data-urlencode "totpSecret@$dossier/secret-otp" --data-urlencode userLabel=essai --data mode=
 else
   ko "compte ADMIN : page inattendue après le mot de passe"
 fi
 jeton=""
-code="$(code_de "$retour")"
-if [ -n "$code" ] && [[ "$retour" == "$base/?"* ]]; then
+code_de "$retour" "$dossier/code-bo"
+if [ -s "$dossier/code-bo" ] && [[ "$retour" == "$base/?"* ]]; then
   ok "compte ADMIN : retour vers $base/ avec un code, après l'OTP"
-  code_bo="$code"
-  reponse="$(echanger "$code")"
+  reponse="$(echanger "$dossier/code-bo")"
   jq -j '.access_token // empty' <<<"$reponse" >"$dossier/jeton-bo"
   jq -j '.id_token // empty' <<<"$reponse" >"$dossier/jeton-id-bo"
   [ "$(wc -c <"$dossier/jeton-bo")" -gt 10 ] && jeton="$dossier/jeton-bo"
@@ -372,6 +389,7 @@ if [ -n "$code" ] && [[ "$retour" == "$base/?"* ]]; then
   fi
 else
   ko "compte ADMIN : pas de retour vers le site après l'OTP (${retour%%\?*})"
+  : >"$dossier/code-bo"
 fi
 if [ -n "$jeton" ]; then
   if charge "$jeton" | jq -e --arg iss "$base/auth/realms/fidju" '
@@ -401,8 +419,10 @@ if [ -n "$secret_otp" ]; then
   mot_de_passe bo2 "$compte_bo"
   if grep -q 'name="otp"' <<<"$page" && [[ "$retour" != "$base/"* ]]; then
     ok "compte ADMIN enrôlé : code OTP demandé après le mot de passe"
-    envoyer bo2 "$(action_de "$page")" --data-urlencode "otp=$(totp "$secret_otp" 1)" --data credentialId=
-    if [ -n "$(code_de "$retour")" ]; then ok "compte ADMIN enrôlé : connexion avec le code"; else ko "compte ADMIN enrôlé : code refusé"; fi
+    totp 1
+    envoyer bo2 "$(action_de "$page")" --data-urlencode "otp@$dossier/code-otp" --data credentialId=
+    code_de "$retour" "$dossier/code-bo2"
+    if [ -s "$dossier/code-bo2" ]; then ok "compte ADMIN enrôlé : connexion avec le code"; else ko "compte ADMIN enrôlé : code refusé"; fi
   else
     ko "compte ADMIN enrôlé : code OTP non demandé"
   fi
@@ -410,10 +430,10 @@ fi
 # 3. Chauffeur : aucun OTP ; ses rôles ne passent pas par le client du back-office.
 debut ch
 mot_de_passe ch "$compte_ch"
-code="$(code_de "$retour")"
-if [ -n "$code" ] && [[ "$retour" == "$base/?"* ]]; then
+code_de "$retour" "$dossier/code-ch"
+if [ -s "$dossier/code-ch" ] && [[ "$retour" == "$base/?"* ]]; then
   ok "compte DRIVER : aucun OTP demandé (ADR 0010)"
-  echanger "$code" | jq -j '.access_token // empty' >"$dossier/jeton-ch"
+  echanger "$dossier/code-ch" | jq -j '.access_token // empty' >"$dossier/jeton-ch"
   jeton="$dossier/jeton-ch"
   if [ "$(wc -c <"$jeton")" -gt 10 ] && [ "$(charge "$jeton" | jq -c '.realm_access.roles // []')" = '[]' ]; then
     ok "compte DRIVER : jeton du client fidju-backoffice sans aucun rôle"
@@ -427,19 +447,24 @@ else
 fi
 
 # Journal du frontal (C70) : ni le code obtenu, ni le jeton d'identité de la déconnexion, ni les
-# jetons d'accès envoyés au cœur.
+# jetons d'accès envoyés au cœur. Valeurs cherchées lues dans des fichiers (grep -f, R87).
 if [ "$journal_compose" = 1 ]; then
   sleep 2
   docker compose logs --no-color frontal >"$dossier/journal-frontal" 2>/dev/null
   fuite=""
-  [ -z "${code_bo:-}" ] || ! grep -qF "$code_bo" "$dossier/journal-frontal" || fuite="code d'autorisation"
+  if [ -s "$dossier/code-bo" ] && grep -qF -f "$dossier/code-bo" "$dossier/journal-frontal"; then
+    fuite="code d'autorisation"
+  fi
   for f in jeton-id-bo jeton-bo jeton-ch; do
     [ -s "$dossier/$f" ] || continue
-    ! grep -qF "$(cut -d. -f3 "$dossier/$f")" "$dossier/journal-frontal" || fuite="$fuite $f"
+    # Signature du jeton ; vide (jeton inattendu, signalé plus haut) : rien à chercher.
+    cut -d. -f3 "$dossier/$f" | tr -d '\n' >"$dossier/motif"
+    [ -s "$dossier/motif" ] || continue
+    ! grep -qF -f "$dossier/motif" "$dossier/journal-frontal" || fuite="$fuite $f"
   done
   if [ ! -s "$dossier/journal-frontal" ]; then
     ko "journal du frontal illisible"
-  elif [ -z "${code_bo:-}" ]; then
+  elif ! [ -s "$dossier/code-bo" ]; then
     ko "journal du frontal : aucun code obtenu à chercher"
   elif [ -n "$fuite" ]; then
     ko "journal du frontal : valeurs visibles ($fuite)"
