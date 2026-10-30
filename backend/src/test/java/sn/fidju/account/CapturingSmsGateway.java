@@ -9,8 +9,9 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Faux fournisseur de test : garde en mémoire les codes « envoyés », pour que le test les saisisse. Peut aussi échouer
- * au prochain envoi ({@link #failNextSendWith}), en gardant le code qu'il n'a pas envoyé.
+ * Faux fournisseur de test : garde en mémoire les codes « envoyés », pour que le test les saisisse. Simule aussi une
+ * panne du fournisseur ({@link #failNextSend}) : le code reçu est gardé à part ({@link #failedCodes}), puis l'envoi
+ * lève l'exception donnée.
  */
 final class CapturingSmsGateway implements SmsGateway {
 
@@ -23,34 +24,34 @@ final class CapturingSmsGateway implements SmsGateway {
     }
 
     private final List<SentCode> sent = new CopyOnWriteArrayList<>();
-    private final List<SentCode> failed = new CopyOnWriteArrayList<>();
+    private final List<String> failedCodes = new CopyOnWriteArrayList<>();
     private final AtomicReference<Throwable> nextFailure = new AtomicReference<>();
 
     @Override
     public void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language) {
         Throwable failure = nextFailure.getAndSet(null);
         if (failure != null) {
-            failed.add(new SentCode(recipient, code.digits(), language));
+            failedCodes.add(code.digits());
             CapturingSmsGateway.<RuntimeException>sneakyThrow(failure);
         }
         sent.add(new SentCode(recipient, code.digits(), language));
     }
 
     /**
-     * Le prochain envoi lève {@code failure}, telle quelle, même s'il s'agit d'une exception contrôlée (comme peut le
-     * faire une bibliothèque cliente qui ne la déclare pas).
+     * Le prochain envoi échoue avec {@code failure}, sans rien « envoyer ». L'exception est levée telle quelle, même
+     * contrôlée, comme peut le faire une bibliothèque cliente qui ne la déclare pas.
      */
-    void failNextSendWith(Throwable failure) {
+    void failNextSend(Throwable failure) {
         nextFailure.set(failure);
+    }
+
+    /** Chiffres des codes dont l'envoi a échoué. */
+    List<String> failedCodes() {
+        return List.copyOf(failedCodes);
     }
 
     List<SentCode> sent() {
         return List.copyOf(sent);
-    }
-
-    /** Envois qui ont échoué, avec le code qui n'a pas été envoyé. */
-    List<SentCode> failed() {
-        return List.copyOf(failed);
     }
 
     /** Chiffres du dernier code envoyé. */
@@ -63,7 +64,7 @@ final class CapturingSmsGateway implements SmsGateway {
 
     void clear() {
         sent.clear();
-        failed.clear();
+        failedCodes.clear();
         nextFailure.set(null);
     }
 
