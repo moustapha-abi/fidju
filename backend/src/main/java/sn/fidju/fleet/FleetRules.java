@@ -1,10 +1,12 @@
 package sn.fidju.fleet;
 
+import java.time.LocalDate;
 import java.util.regex.Pattern;
 
 /**
- * Règles de saisie des véhicules et des tablettes, reprises des schémas {@code VehicleCreate}, {@code VehicleUpdate},
- * {@code TabletCreate} et {@code TabletUpdate} du contrat. Les mêmes bornes sont tenues en base (migration V1).
+ * Règles de saisie des véhicules, des tablettes et des plans d'entretien, reprises des schémas {@code VehicleCreate},
+ * {@code VehicleUpdate}, {@code TabletCreate}, {@code TabletUpdate}, {@code MaintenancePlanCreate} et
+ * {@code MaintenancePlanUpdate} du contrat. Les mêmes bornes sont tenues en base (migrations V1 et V7).
  *
  * <p>Les textes sont débarrassés de leurs espaces de début et de fin ; un texte facultatif vide devient absent.
  */
@@ -15,6 +17,9 @@ final class FleetRules {
     static final int MODEL_MAX = 100;
     static final int SIM_NUMBER_MAX = 20;
     static final int APP_VERSION_MAX = 30;
+    static final int MAINTENANCE_LABEL_MAX = 100;
+    static final LocalDate MIN_DUE_DATE = LocalDate.of(1, 1, 1);
+    static final LocalDate MAX_DUE_DATE = LocalDate.of(9999, 12, 31);
     static final int PAGE_LIMIT_DEFAULT = 20;
     static final int PAGE_LIMIT_MAX = 100;
 
@@ -63,6 +68,65 @@ final class FleetRules {
 
     static String appVersion(String value) {
         return optionalText("appVersion", value, APP_VERSION_MAX);
+    }
+
+    // ---------------------------------------------------------------- plans d'entretien (MaintenancePlanCreate)
+
+    /** Nature de l'entretien : texte libre du gestionnaire, de 1 à 100 caractères ; aucune liste imposée. */
+    static String maintenanceLabel(String value) {
+        return requiredText("label", value, MAINTENANCE_LABEL_MAX);
+    }
+
+    /** Kilométrage d'échéance ou préavis en kilomètres : positif ou nul ({@code minimum: 0}). */
+    static Long zeroOrMoreKm(String field, Long value) {
+        if (value != null && value < 0) {
+            throw FleetException.invalid(field, "Le champ " + field + " ne peut pas être négatif.");
+        }
+        return value;
+    }
+
+    /** Préavis en jours : positif ou nul ({@code minimum: 0}). */
+    static Integer zeroOrMoreDays(String field, Integer value) {
+        if (value != null && value < 0) {
+            throw FleetException.invalid(field, "Le champ " + field + " ne peut pas être négatif.");
+        }
+        return value;
+    }
+
+    /** Périodicité en kilomètres : au moins 1 ({@code minimum: 1}). */
+    static Long intervalKm(Long value) {
+        if (value != null && value < 1) {
+            throw FleetException.invalid("intervalKm", "La périodicité en kilomètres doit être d'au moins 1.");
+        }
+        return value;
+    }
+
+    /** Périodicité en jours : au moins 1 ({@code minimum: 1}). */
+    static Integer intervalDays(Integer value) {
+        if (value != null && value < 1) {
+            throw FleetException.invalid("intervalDays", "La périodicité en jours doit être d'au moins 1.");
+        }
+        return value;
+    }
+
+    /**
+     * Échéance par date : année de 1 à 9999 (forme {@code YYYY-MM-DD} du contrat), pour rester dans ce que la base et les
+     * clients savent représenter.
+     */
+    static LocalDate dueDate(LocalDate value) {
+        if (value != null && (value.isBefore(MIN_DUE_DATE) || value.isAfter(MAX_DUE_DATE))) {
+            throw FleetException.invalid("dueDate", "La date d'échéance est hors de la plage acceptée.");
+        }
+        return value;
+    }
+
+    /** Au moins une échéance, par kilométrage ou par date ({@code anyOf} de {@code MaintenancePlanCreate}). */
+    static void atLeastOneDue(Long dueOdometerKm, LocalDate dueDate) {
+        if (dueOdometerKm == null && dueDate == null) {
+            throw new FleetException(
+                    FleetErrorCode.VALIDATION_ERROR,
+                    "Au moins une échéance est obligatoire : dueOdometerKm ou dueDate.");
+        }
     }
 
     /** Taille d'une page de liste (paramètre {@code Limit} du contrat) : de 1 à 100, 20 si elle est absente. */
