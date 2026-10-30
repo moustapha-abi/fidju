@@ -385,7 +385,7 @@ Critères d'acceptation
 - Module : ride
 - Agents : backend, mobile, backoffice
 - Priorité : P0
-- Validation humaine : non
+- Validation humaine : oui
 
 En tant que passager, je veux suivre l'approche du chauffeur et les étapes de la course afin de savoir où j'en suis.
 

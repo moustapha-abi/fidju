@@ -1,6 +1,6 @@
 # FIDJU — Note d'information des chauffeurs sur la géolocalisation
 
-Équipe FIDJU, conformité et sécurité · brouillon du 23 octobre 2026 · story L0-07 (issue #62)
+Équipe FIDJU, conformité et sécurité · brouillon du 23 octobre 2026, mis à jour le 31 octobre 2026 (note moyenne montrée aux passagers, ADR 0033) · story L0-07 (issue #62)
 
 ## À l'attention de l'équipe (ne fait pas partie de la note remise)
 
@@ -8,8 +8,9 @@
 - **Quand la remettre** : à chaque chauffeur, contre accusé de réception, avant son premier service réel, et dans tous les cas **avant l'activation de la collecte hors service** (ADR 0011, L1-TRK-01). Aussi avant tout test sur le terrain avec un vrai chauffeur.
 - **Comment** : document écrit, en français et en wolof, accompagné d'une présentation orale en wolof par une personne de FIDJU, avec un temps pour les questions (revue de la PR #54, R27). Le besoin en diola ou en mandinka est à vérifier sur le terrain (ADR 0002) : prévoir au moins une explication orale dans la langue du chauffeur.
 - **Version wolof** : emplacement prévu `docs/conformite/information-chauffeurs-wo.md`. Elle n'est pas rédigée ici : elle doit être traduite à partir de la version française validée, puis relue par un locuteur natif, idéalement de Ziguinchor. La traduction suit la version française ; toute modification de la note française entraîne celle de la version wolof.
-- **Sources** : ADR 0001, 0003, 0010, 0011, 0012, 0013 ; dossier de conception, sections 2 et 8 ; L1-TRK-01, L1-TRK-03, L1-DRV-01 à L1-DRV-04, L1-SAF-01, L1-SAF-02 ; issues #17, #23 (rappel C27), #24, #25, #34, #56, #58 ; `registre-traitements.md` (T3, T4, T5, T8).
+- **Sources** : ADR 0001, 0003, 0010, 0011, 0012, 0013, 0033 ; dossier de conception, sections 2 et 8 ; L1-TRK-01, L1-TRK-03, L1-DRV-01 à L1-DRV-04, L1-RID-04, L1-SAF-01, L1-SAF-02 ; issues #17, #23 (rappel C27), #24, #25, #34, #56, #58 ; `registre-traitements.md` (T3, T4, T5, T8).
 - **Accusé de réception, pas consentement** : le chauffeur signe qu'il a reçu et compris la note. On ne lui demande pas son accord, qui ne serait pas libre dans une relation de travail (à vérifier par le juriste).
+- **Note moyenne montrée aux passagers (ADR 0033)** : c'est l'évaluation d'un salarié, montrée à chaque passager. La section 6 en donne la finalité, le seuil, la période de calcul, ce qui n'est jamais montré et la durée de conservation. **La note ne doit pas être affichée aux passagers avant que chaque chauffeur concerné ait reçu cette note d'information**, contre accusé de réception. Les valeurs du seuil (5 notes) et de la période (12 mois) sont celles de l'ADR 0033 et de la politique de confidentialité publiée ; si elles changent, cette note, la politique et le registre changent avec eux.
 - **Repère juridique** : la délibération n° 2020-00491/CDP porte sur la géolocalisation des véhicules des salariés. Son contenu exact (finalités admises, information des salariés, collecte hors temps de travail) est à vérifier avant de valider cette note.
 
 ---
@@ -92,7 +93,7 @@ Quand aucun service n'est ouvert, **la tablette n'envoie rien.** Aucune position
 - La tablette n'enregistre ni le son ni l'image, et FIDJU n'écoute pas les appels. [À confirmer avec le réglage de la gestion des tablettes, #13.]
 - La tablette ne peut pas couper le moteur du tricycle.
 - [La vitesse enregistrée ne sert pas à noter votre conduite : à confirmer par l'employeur, #23.]
-- Les passagers voient votre prénom et le tricycle, pas votre nom de famille. Ils ne voient pas votre numéro de téléphone personnel : le numéro qu'ils peuvent appeler pendant la course est [celui de la carte SIM de la tablette, à confirmer, #56]. [Votre note moyenne ne leur est pas montrée : selon la décision de #58.]
+- Les passagers voient votre prénom et le tricycle, pas votre nom de famille. Ils ne voient pas votre numéro de téléphone personnel : le numéro qu'ils peuvent appeler pendant la course est [celui de la carte SIM de la tablette, à confirmer, #56]. Ils voient votre note moyenne pendant leur course, mais jamais le nombre de vos notes, ni les notes une à une, ni les commentaires, ni qui vous a noté (section 6, « Votre note moyenne, montrée aux passagers »).
 
 ## 6. Les autres informations sur vous
 
@@ -108,8 +109,20 @@ Quand aucun service n'est ouvert, **la tablette n'envoie rien.** Aucune position
 | Prise de service en dehors de votre planning | Prévenir le gestionnaire (retard, autre tricycle) | Le gestionnaire seulement |
 | Kilométrage saisi | Suivre l'entretien du tricycle | Gestionnaire |
 | Encaissements, écarts déclarés, remise de caisse | Contrôler les recettes en espèces | Vous, le gestionnaire, l'administrateur, le comptable |
-| Notes et commentaires des passagers | Suivre la qualité du service | Le gestionnaire. [Montrée ou non au passager : décision attendue, #58] |
+| Notes et commentaires des passagers | Suivre la qualité du service ; informer le passager de votre note moyenne | Le gestionnaire et le support : les notes et les commentaires. Les passagers : votre note moyenne seulement, pendant leur course (ci-dessous) |
 | Alertes de sécurité que vous déclenchez | Vous porter secours | Opérateur, équipe d'astreinte |
+
+### Votre note moyenne, montrée aux passagers
+
+Après chaque course, le passager peut vous donner une note de 1 à 5 et écrire un commentaire. FIDJU calcule votre note moyenne et la montre aux passagers.
+
+- **Pourquoi** : informer le passager sur le chauffeur qui vient le chercher. [La note ne sert pas à attribuer les courses : une course est proposée au tricycle le plus proche, ou attribuée par l'opérateur. Engagement à garder seulement si l'opérateur ne voit plus la note quand il attribue une course (constat C84).]
+- **Ce que voit le passager** : pendant sa course seulement, de l'acceptation jusqu'à l'arrivée, votre note moyenne avec une décimale, par exemple « 4,8 ★ ». Elle n'apparaît ni sur le reçu, ni dans l'historique de ses courses.
+- **Calcul** : moyenne des notes que les passagers vous ont données pendant les 12 derniers mois. Les notes plus anciennes ne comptent plus. Le calcul est fait par le serveur de FIDJU, de la même façon pour tous les chauffeurs.
+- **Seuil** : tant que vous avez moins de 5 notes sur ces 12 mois, aucune moyenne n'est montrée ; le passager voit « Nouveau chauffeur ». Ce libellé ne dit rien de la qualité de votre travail.
+- **Ce que le passager ne voit jamais** : le nombre de vos notes, les notes une à une, les commentaires, ni qui vous a noté.
+- **Ce que FIDJU fait des notes** : le gestionnaire de flotte et le support les lisent, avec les commentaires, pour suivre la qualité du service. [Usage des notes par l'employeur : à préciser par l'employeur, par exemple « les notes servent à parler avec vous de la qualité du service ; aucune sanction n'est prise sur la seule base de la note moyenne ». Engagement à confirmer.]
+- **Vos droits** : vous pouvez demander à connaître votre note moyenne, vos notes et les commentaires qui vous concernent, et dire si une note vous paraît abusive (section 9). [Affichage de votre propre note sur la tablette, et traitement d'une note abusive : à décider, #58.]
 
 Les appels entre vous et les passagers passent par la tablette : [règle du numéro du passager et du journal d'appels, décision attendue, #56]. Ne notez jamais le numéro d'un passager.
 
@@ -121,7 +134,7 @@ Les appels entre vous et les passagers passent par la tablette : [règle du num�
 | Positions hors service | [à fixer, plus courte que celle des positions en service, #17] |
 | Alertes de circulation hors service | [à fixer, #23] |
 | Permis, photo, pièce d'identité | Pendant votre emploi ; après votre départ : [à fixer, #25]. Une pièce remplacée est supprimée [délai à fixer]. |
-| Notes et commentaires des passagers | [à fixer, #58] |
+| Notes et commentaires des passagers | 12 mois après la note. La note moyenne montrée aux passagers ne compte que les notes de ces 12 mois. |
 | Encaissements et remises de caisse | Durée légale de conservation des documents comptables [à préciser par le comptable] |
 
 Passé ces durées, les informations sont supprimées automatiquement. Les copies de sauvegarde s'effacent à leur tour après [durée de rotation des sauvegardes, à fixer].
