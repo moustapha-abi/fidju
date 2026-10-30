@@ -4,7 +4,10 @@ import { ACCESS_DENIED_PATH, authGuard, roleGuard } from './auth/auth.guards';
 import { HOME_PATH, NAVIGATION } from './layout/navigation';
 
 /** Écrans livrés ; les autres entrées du menu ouvrent la page « À venir ». */
-const SCREENS: Record<string, Routes[number]['loadComponent']> = {};
+const SCREENS: Record<string, Routes[number]['loadComponent']> = {
+  'vehicules-tablettes': () =>
+    import('./pages/fleet-assets/fleet-assets').then((m) => m.FleetAssets),
+};
 
 const comingSoon: Routes[number]['loadComponent'] = () =>
   import('./pages/coming-soon/coming-soon').then((m) => m.ComingSoon);

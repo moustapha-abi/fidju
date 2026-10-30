@@ -2,7 +2,7 @@
 
 Application Angular d'exploitation : flotte en direct, courses, dispatch manuel, alertes, chauffeurs et caisse, tarifs et zones, comptes.
 
-Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) et la connexion au back-office par Keycloak (L1-ACC-02, partie back-office).
+Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) et l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office).
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/backoffice.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
@@ -22,7 +22,7 @@ npm ci
 
 ## Lancer en local
 
-Démarrer d'abord la pile de développement (`infra/README.md`) : Keycloak doit répondre sur <http://localhost:8180>.
+Démarrer d'abord la pile de développement (`infra/README.md`) : Keycloak doit répondre sur <http://localhost:8180>, et le cœur sur <http://localhost:8080> pour les écrans qui lisent l'API. Le serveur de développement relaie `/api/` vers le cœur (`proxy.conf.json`) : le back-office appelle l'API sur sa propre origine, comme en recette.
 
 ```bash
 npm start
@@ -56,6 +56,9 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 | `src/app/app.routes.ts` | Une route par entrée du menu, sous la garde de session et la garde des rôles |
 | `src/app/pages/coming-soon/` | Page vide en attendant les écrans du lot 1 |
 | `src/app/pages/access-denied/` | « Accès refusé » : compte sans rôle du back-office ou page réservée à d'autres rôles |
+| `src/app/pages/fleet-assets/` | « Véhicules et tablettes » : listes, formulaires dans un volet latéral, association et dissociation |
+| `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, service du tag `fleet`, erreurs Problem Details, clé d'idempotence |
+| `src/app/shared/` | Volet latéral (dialogue modal), affichage des dates en `Africa/Dakar` et des nombres |
 | `src/testing/` | Doublures pour les tests unitaires (session simulée) |
 | `src/app/i18n/` | Fichier de traduction `fr.json`, chargeur, titre des onglets |
 | `src/styles.css` | Jetons de la charte (couleurs, police) et styles globaux |
@@ -87,6 +90,15 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - **Déconnexion** : bouton de l'en-tête ; fin de la session Keycloak (`end_session_endpoint` avec `id_token_hint`), puis retour au back-office, qui redemande la connexion.
 - **Rôles** : lus dans `realm_access.roles` du jeton d'accès. Le menu n'affiche que les entrées ouvertes aux rôles de l'utilisateur (`src/app/layout/navigation.ts`) ; une page interdite, ou un compte sans rôle du back-office, mène à « Accès refusé ». Ce n'est qu'un confort d'affichage : l'API reste la seule garantie de sécurité.
 - **Échec** : si Keycloak renvoie une erreur ou si sa réponse ne se vérifie pas, l'écran « La connexion n'a pas abouti » s'affiche, sans nouvelle tentative automatique (pas de boucle entre le back-office et Keycloak).
+
+## Véhicules et tablettes (L1-FLT-01)
+
+- **Contrat** : routes `listVehicles`, `createVehicle`, `updateVehicle`, `listTablets`, `createTablet`, `updateTablet`, `assignTabletToVehicle`, `unassignTabletFromVehicle` de `docs/api/openapi.yaml` (version 2.1.0). Les types de `src/app/api/fleet.models.ts` reprennent les schémas champ pour champ ; toute évolution passe d'abord par le contrat.
+- **Rôles** (`x-roles`) : les véhicules sont lus par les quatre rôles du back-office, les tablettes par le gestionnaire de flotte, le support et l'administrateur ; l'écriture est réservée au gestionnaire de flotte et à l'administrateur. L'opérateur voit les véhicules sans la liste des tablettes ; le support et l'opérateur sont en lecture seule.
+- **Écriture** : chaque création, modification, association ou dissociation envoie une clé `Idempotency-Key`, gardée pour un renvoi du même corps après une coupure et renouvelée après un refus du serveur. Une modification n'envoie que les champs changés.
+- **Association** : une tablette associée se dissocie d'abord (`409 TABLET_ALREADY_ASSOCIATED`, message affiché tel que le décrit le contrat) ; un véhicule qui porte déjà une tablette n'est pas proposé.
+- **États** : chargement, liste vide, erreur réseau avec « Réessayer », refus 403 sans nouvel essai, session invalide (401) avec « Se reconnecter ». Les tableaux larges défilent dans leur propre zone, la colonne d'actions reste visible.
+- **Dates** : affichées en `Africa/Dakar` par le tube `fjDateTime` (ADR 0015), quel que soit le fuseau du poste.
 
 ## Hors du squelette
 
