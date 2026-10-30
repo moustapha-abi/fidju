@@ -15,15 +15,15 @@ Le mot de passe de ce compte du back-office est choisi et saisi par vous seul, d
 
 ## Avant de commencer
 
-- La pull request de la branche `lot1/infra-recette-client-backoffice` est fusionnée, et le workflow « Recette » qui suit est vert (onglet **Actions** du dépôt). Ce déploiement crée le client du back-office et impose le double facteur ; il ne crée aucun compte.
+- Les pull requests #99 (connexion du back-office par Keycloak) et #101 (client `fidju-backoffice` et double facteur) sont fusionnées, et le workflow « Recette » qui suit est vert (onglet **Actions** du dépôt). Ce déploiement met en ligne la connexion du back-office, crée son client et impose le double facteur ; il ne crée aucun compte.
 - Votre compte nominatif de la console d'administration (royaume `master`) existe, avec son double facteur : étape 7 de `recette-deploiement.md`.
 - L'application d'authentification du téléphone est à portée de main (la même que pour la console : elle aura une entrée de plus).
 
 ## Avancement
 
-- [ ] 1. Votre compte créé dans le royaume **fidju**, rôles `ADMIN` et `FLEET_MANAGER`
-- [ ] 2. Première connexion sur https://recette.fidju.sn : mot de passe, puis enrôlement du double facteur
-- [ ] 3. Phrase de confirmation ajoutée à l'issue de la story L1-ACC-02
+- [x] 1. Votre compte créé dans le royaume **fidju**, rôles `ADMIN` et `FLEET_MANAGER` (30 octobre 2026, product owner titulaire)
+- [x] 2. Première connexion sur https://recette.fidju.sn : mot de passe, puis enrôlement du double facteur (30 octobre 2026, product owner titulaire)
+- [x] 3. Phrase de confirmation ajoutée à l'issue de la story L1-ACC-02, #83 (30 octobre 2026, product owner titulaire)
 
 ## 1. Créer le compte dans le royaume fidju (console d'administration)
 
@@ -44,32 +44,30 @@ Le mot de passe de ce compte du back-office est choisi et saisi par vous seul, d
 
    Seul un administrateur peut modifier ces champs ensuite : Keycloak ne vous les demandera pas à la connexion.
 5. Onglet **Credentials**, **Set password** : saisir deux fois votre mot de passe, **Temporary** sur **Off**, puis **Save**. Le mot de passe compte **12 caractères au moins**, ne contient ni l'identifiant ni l'adresse, et sert à ce seul compte (politique du royaume : un mot de passe trop court est refusé par la console).
-6. Onglet **Role mapping**, **Assign role** : afficher les rôles du royaume (filtre « realm roles »), cocher `ADMIN` et `FLEET_MANAGER`, puis **Assign**. Ne pas attribuer `fidju-double-facteur` : c'est un rôle technique, déjà contenu dans `ADMIN` et `FLEET_MANAGER`.
+6. Toujours sur la fiche de votre compte, onglet **Role mapping** : cliquer sur la flèche à droite du bouton **Assign role**, puis choisir **Realm roles** dans le menu qui s'ouvre. Cocher `ADMIN` et `FLEET_MANAGER`, puis **Assign**. Ne pas passer par l'entrée **Realm roles** du menu de gauche de la console : cette page sert à créer et modifier les rôles, pas à les attribuer. Ne pas attribuer `fidju-double-facteur` : c'est un rôle technique, déjà contenu dans `ADMIN` et `FLEET_MANAGER`.
 7. Se déconnecter de la console (menu en haut à droite), puis fermer le tunnel : dans sa fenêtre du Terminal, taper `exit`.
 
 ## 2. Première connexion sur https://recette.fidju.sn
 
-Le back-office n'a pas encore de bouton « Se connecter » : l'agent `backoffice` l'ajoute dans la suite de L1-ACC-02. En attendant, ce lien ouvre la même page de connexion que le futur bouton (flux par code avec PKCE). Son défi PKCE est une valeur tirée au hasard, dont personne n'a le vérificateur : le code renvoyé à la fin ne peut être échangé contre un jeton par personne, vous compris. Il ne sert qu'à faire l'enrôlement. Copier le lien en entier dans le navigateur du Mac :
+Le back-office a sa propre connexion (PR #99) : il suffit d'ouvrir son adresse.
 
-```text
-https://recette.fidju.sn/auth/realms/fidju/protocol/openid-connect/auth?client_id=fidju-backoffice&redirect_uri=https%3A%2F%2Frecette.fidju.sn%2F&response_type=code&scope=openid&code_challenge=NMsfzC7LrrlCGMU0i1YABiANlKFyZ2_OEhFirm6sajc&code_challenge_method=S256
-```
-
-1. Page « FIDJU (recette) » : saisir `<votre identifiant>` et votre mot de passe.
-2. Keycloak demande aussitôt d'enrôler une application d'authentification : scanner le code QR avec le téléphone, saisir le code à 6 chiffres affiché, donner un nom à l'appareil si la page le propose (par exemple « Téléphone »), puis valider.
-3. Le navigateur revient sur la page du back-office, avec un `code=…` dans la barre d'adresse : c'est attendu, rien d'autre à faire. Ce code est inutilisable (aucun vérificateur PKCE ne lui correspond) et expire en une minute ; le futur bouton « Se connecter » du back-office tirera, lui, un vérificateur propre à chaque connexion.
+1. Dans le navigateur du Mac, ouvrir https://recette.fidju.sn. Le back-office part aussitôt vers la page de connexion de Keycloak.
+2. Page « FIDJU (recette) » : saisir `<votre identifiant>` et votre mot de passe.
+3. Keycloak demande aussitôt d'enrôler une application d'authentification : scanner le code QR avec le téléphone, saisir le code à 6 chiffres affiché, donner un nom à l'appareil si la page le propose (par exemple « Téléphone »), puis valider.
+4. Le navigateur revient sur le back-office, connecté à votre compte : votre prénom et votre nom paraissent dans l'en-tête, avec vos rôles et le bouton « Se déconnecter ».
 
 Les connexions suivantes demanderont le mot de passe, puis le code du téléphone. Une session du back-office se ferme après 30 minutes sans activité, et au plus tard au bout de 10 heures (décision du product owner, PR #101) : il faut alors se reconnecter. Retirer l'entrée du téléphone ne dispense pas du code : Keycloak en ferait enrôler une nouvelle.
 
 ## 3. Confirmer
 
-Ajouter à l'issue de la story L1-ACC-02 la phrase : « Compte back-office de la recette créé dans le royaume fidju (ADMIN, FLEET_MANAGER), double facteur enrôlé à la première connexion sur https://recette.fidju.sn. » Aucune capture n'est nécessaire.
+Ajouter à l'issue de la story L1-ACC-02 (#83) la phrase : « Compte back-office de la recette créé dans le royaume fidju (ADMIN, FLEET_MANAGER), double facteur enrôlé à la première connexion sur https://recette.fidju.sn. » Aucune capture n'est nécessaire.
 
 ## En cas de problème
 
 | Constat | Cause probable | Que faire |
 | --- | --- | --- |
-| Le lien affiche « Client not found » ou une page d'erreur | déploiement de cette version absent ou en échec | vérifier que le workflow « Recette » est vert ; sinon prévenir l'agent `devops` |
+| La page de Keycloak affiche « Client not found » ou une page d'erreur, ou le back-office affiche « La connexion n'a pas abouti » | déploiement de cette version absent ou en échec | vérifier que le workflow « Recette » est vert ; sinon prévenir l'agent `devops` |
+| Le back-office affiche « Accès refusé » après la connexion | rôles `ADMIN` et `FLEET_MANAGER` non attribués, ou attribués dans le royaume `master` | refaire l'étape 1.6 dans le royaume **fidju**, puis se déconnecter du back-office et se reconnecter |
 | Après le mot de passe, aucun code QR n'est demandé et la page du back-office s'ouvre | double facteur non appliqué | ne pas continuer ; prévenir l'agent `devops` et l'agent `conformite` (ADR 0020) |
 | « Invalid username or password » | identifiant ou mot de passe erroné, compte créé dans le royaume `master` au lieu de `fidju`, ou blocage temporaire après 10 échecs (Keycloak affiche alors le même message) | vérifier le royaume choisi dans la console (étape 1.3) ; attendre quelques minutes ; au besoin, refaire **Set password** |
 | Téléphone perdu ou changé | l'ancien code n'est plus lisible | dans la console, royaume **fidju**, **Users**, votre compte, onglet **Credentials** : supprimer l'entrée **otp** ; la connexion suivante fera enrôler le nouveau téléphone. Le même téléphone porte aussi l'OTP de la console (royaume `master`) : s'il est perdu, la console est fermée elle aussi ; prévenir l'agent `devops` (procédure de reprise de `infra/recette/README.md`). Prévoir un second appareil enrôlé sur `master` |
