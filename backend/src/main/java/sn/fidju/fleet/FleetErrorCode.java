@@ -16,7 +16,9 @@ public enum FleetErrorCode {
      */
     TABLET_ALREADY_ASSOCIATED(409),
     /** 409 : véhicule en service. */
-    VEHICLE_IN_SHIFT(409);
+    VEHICLE_IN_SHIFT(409),
+    /** 409 : véhicule non {@code ACTIVE} ; pour un plan d'entretien, véhicule {@code RETIRED}. */
+    VEHICLE_NOT_AVAILABLE(409);
 
     private final int httpStatus;
 

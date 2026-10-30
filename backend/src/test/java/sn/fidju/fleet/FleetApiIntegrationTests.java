@@ -99,6 +99,7 @@ class FleetApiIntegrationTests {
 
     @BeforeEach
     void emptyTables() {
+        jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
         jdbc.update("DELETE FROM fidju.vehicles");
     }

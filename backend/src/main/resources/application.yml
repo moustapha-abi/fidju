@@ -53,8 +53,11 @@ management:
         enabled: true
       show-details: never
 
-# Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
 fidju:
+  # Fuseau métier (ADR 0015, point 5) : date du jour d'une échéance d'entretien, journée de service. Les instants
+  # restent en UTC ; seul le raisonnement en jour local passe par ce fuseau (sn.fidju.shared.BusinessZone).
+  business-zone: Africa/Dakar
+  # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:
       # Émetteur attendu (claim iss). Pas de valeur par défaut : vide, le cœur démarre mais refuse tous les jetons.

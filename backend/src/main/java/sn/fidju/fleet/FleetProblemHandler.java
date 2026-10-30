@@ -26,7 +26,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * <p>Les refus d'accès (401, 403) ne passent pas par ici : ils sont rendus par la sécurité du cœur
  * ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = {VehicleController.class, TabletController.class})
+@RestControllerAdvice(
+        assignableTypes = {VehicleController.class, TabletController.class, MaintenancePlanController.class})
 class FleetProblemHandler {
 
     static final String PROBLEM_TYPE_BASE = "https://fidju.sn/problems/";
@@ -95,6 +96,7 @@ class FleetProblemHandler {
             case TABLET_IMEI_ALREADY_EXISTS -> "IMEI déjà enregistré";
             case TABLET_ALREADY_ASSOCIATED -> "Tablette déjà associée";
             case VEHICLE_IN_SHIFT -> "Véhicule en service";
+            case VEHICLE_NOT_AVAILABLE -> "Véhicule non disponible";
         };
     }
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,10 +40,14 @@ class FleetRepositoryIntegrationTests {
     private TabletRepository tablets;
 
     @Autowired
+    private MaintenancePlanRepository plans;
+
+    @Autowired
     private EntityManager entityManager;
 
     @BeforeEach
     void emptyTables() {
+        plans.deleteAllInBatch();
         tablets.deleteAllInBatch();
         vehicles.deleteAllInBatch();
     }
@@ -154,6 +159,69 @@ class FleetRepositoryIntegrationTests {
                 .satisfies(e -> assertThat(FleetService.translate((DataIntegrityViolationException) e))
                         .isInstanceOfSatisfying(FleetException.class,
                                 f -> assertThat(f.code()).isEqualTo(FleetErrorCode.TABLET_ALREADY_ASSOCIATED)));
+    }
+
+    // ---------------------------------------------------------------- plans d'entretien (V7)
+
+    @Test
+    void maintenancePlanRoundTripKeepsEveryFieldAndAbsentValues() {
+        UUID vehicleId = ids.newId();
+        vehicles.saveAndFlush(VehicleEntity.create(vehicleId, vehicle("DK-1"), NOW));
+        UUID full = ids.newId();
+        UUID bare = ids.newId();
+        plans.saveAndFlush(MaintenancePlanEntity.create(full, new NewMaintenancePlan(
+                vehicleId, "Révision", 10_000L, LocalDate.of(2027, 5, 1), 10_000L, 180, 500L, 15), NOW));
+        plans.saveAndFlush(MaintenancePlanEntity.create(
+                bare, new NewMaintenancePlan(vehicleId, "Freins", null, LocalDate.of(2026, 12, 1), null, null, null,
+                        null), NOW));
+        entityManager.clear();
+
+        LocalDate today = LocalDate.of(2026, 11, 10);
+        assertThat(plans.findById(full).orElseThrow().toView(1_200, today)).isEqualTo(new MaintenancePlan(
+                full, vehicleId, "Révision", 10_000L, LocalDate.of(2027, 5, 1), 10_000L, 180, 500L, 15, 8_800L,
+                MaintenanceDueStatus.UPCOMING, true, null, NOW));
+        assertThat(plans.findById(bare).orElseThrow().toView(1_200, today)).isEqualTo(new MaintenancePlan(
+                bare, vehicleId, "Freins", null, LocalDate.of(2026, 12, 1), null, null, null, null, null,
+                MaintenanceDueStatus.UPCOMING, true, null, NOW));
+        assertThat(plans.findById(full).orElseThrow().isNew()).isFalse();
+        assertThat(plans.findByIdForUpdate(full)).isPresent();
+        assertThat(plans.findByIdForUpdate(ids.newId())).isEmpty();
+    }
+
+    @Test
+    void maintenancePlansAreFilteredByVehicleAndActivity() {
+        UUID first = ids.newId();
+        UUID second = ids.newId();
+        vehicles.saveAndFlush(VehicleEntity.create(first, vehicle("DK-1"), NOW));
+        vehicles.saveAndFlush(VehicleEntity.create(second, vehicle("DK-2"), NOW));
+        MaintenancePlanEntity active = MaintenancePlanEntity.create(ids.newId(), plan(first), NOW);
+        MaintenancePlanEntity inactive = MaintenancePlanEntity.create(ids.newId(), plan(first), NOW);
+        inactive.apply(MaintenancePlanChanges.none().withActive(false));
+        MaintenancePlanEntity other = MaintenancePlanEntity.create(ids.newId(), plan(second), NOW);
+        plans.saveAndFlush(active);
+        plans.saveAndFlush(inactive);
+        plans.saveAndFlush(other);
+        entityManager.clear();
+
+        assertThat(plans.findByVehicleId(first)).extracting(MaintenancePlanEntity::getId)
+                .containsExactlyInAnyOrder(active.getId(), inactive.getId());
+        assertThat(plans.findByActive(false)).extracting(MaintenancePlanEntity::getId)
+                .containsExactly(inactive.getId());
+        assertThat(plans.findByActive(true)).extracting(MaintenancePlanEntity::getId)
+                .containsExactlyInAnyOrder(active.getId(), other.getId());
+        assertThat(plans.findByVehicleIdAndActive(first, true)).extracting(MaintenancePlanEntity::getId)
+                .containsExactly(active.getId());
+    }
+
+    @Test
+    void aMaintenancePlanRequiresAnExistingVehicle() {
+        assertThatThrownBy(() -> plans.saveAndFlush(MaintenancePlanEntity.create(ids.newId(), plan(ids.newId()), NOW)))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("maintenance_plans_vehicle_fk");
+    }
+
+    private static NewMaintenancePlan plan(UUID vehicleId) {
+        return new NewMaintenancePlan(vehicleId, "Vidange", 5_000L, null, null, null, null, null);
     }
 
     private static NewVehicle vehicle(String plate) {

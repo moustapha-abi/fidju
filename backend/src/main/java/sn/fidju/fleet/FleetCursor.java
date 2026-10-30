@@ -2,6 +2,7 @@ package sn.fidju.fleet;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.UUID;
@@ -10,8 +11,9 @@ import java.util.UUID;
  * Curseurs opaques des listes paginées (paramètre {@code cursor} du contrat) : la clé du dernier élément de la page,
  * encodée en Base64 URL sans remplissage. Le client ne fait que renvoyer la valeur de {@code nextCursor}.
  *
- * <p>Forme décodée : {@code <sorte>:<identifiant>:<valeur>}, la sorte distinguant les deux listes ({@code v1} pour les
- * véhicules, avec l'immatriculation ; {@code t1} pour les tablettes, avec la date d'enregistrement). Le curseur ne
+ * <p>Forme décodée : {@code <sorte>:<identifiant>:<valeur>}, la sorte distinguant les listes ({@code v1} pour les
+ * véhicules, avec l'immatriculation ; {@code t1} pour les tablettes, avec la date d'enregistrement ; {@code m1} pour les
+ * plans d'entretien, avec le rang d'urgence, les kilomètres restants et la date d'échéance). Le curseur ne
  * contient ni IMEI ni numéro de SIM. Un curseur illisible, trop long ou d'une autre liste est refusé par
  * {@code VALIDATION_ERROR} sur le champ {@code cursor}.
  */
@@ -30,6 +32,8 @@ final class FleetCursor {
 
     private static final String VEHICLE_KIND = "v1";
     private static final String TABLET_KIND = "t1";
+    private static final String PLAN_KIND = "m1";
+    private static final int MAX_URGENCY = MaintenanceDueStatus.values().length - 1;
     private static final int UUID_LENGTH = 36;
     private static final int VALUE_START = VEHICLE_KIND.length() + 1 + UUID_LENGTH + 1;
 
@@ -38,6 +42,13 @@ final class FleetCursor {
     record VehicleKey(String plateNumber, UUID id) {}
 
     record TabletKey(Instant createdAt, UUID id) {}
+
+    /**
+     * Clé de tri d'un plan d'entretien ({@code listMaintenancePlans}) : rang d'urgence de l'état, kilomètres restants,
+     * date d'échéance, identifiant. {@code remainingKm} et {@code dueDate} sont {@code null} quand le plan n'a pas
+     * l'échéance correspondante.
+     */
+    record PlanKey(int urgency, Long remainingKm, LocalDate dueDate, UUID id) {}
 
     static String vehicle(String plateNumber, UUID id) {
         return encode(VEHICLE_KIND, id, plateNumber);
@@ -69,6 +80,35 @@ final class FleetCursor {
         try {
             return new TabletKey(Instant.parse(raw.substring(VALUE_START)), idOf(raw));
         } catch (DateTimeParseException e) {
+            throw invalid();
+        }
+    }
+
+    static String plan(PlanKey key) {
+        String value = key.urgency() + "|" + (key.remainingKm() == null ? "" : key.remainingKm()) + "|"
+                + (key.dueDate() == null ? "" : key.dueDate());
+        return encode(PLAN_KIND, key.id(), value);
+    }
+
+    /** Clé du curseur de plans d'entretien, ou {@code null} pour la première page (curseur absent ou vide). */
+    static PlanKey readPlan(String cursor) {
+        if (cursor == null || cursor.isEmpty()) {
+            return null;
+        }
+        String raw = decode(cursor, PLAN_KIND);
+        String[] parts = raw.substring(VALUE_START).split("\\|", -1);
+        if (parts.length != 3) {
+            throw invalid();
+        }
+        try {
+            int urgency = Integer.parseInt(parts[0]);
+            if (urgency < 0 || urgency > MAX_URGENCY) {
+                throw invalid();
+            }
+            Long remainingKm = parts[1].isEmpty() ? null : Long.valueOf(parts[1]);
+            LocalDate dueDate = parts[2].isEmpty() ? null : LocalDate.parse(parts[2]);
+            return new PlanKey(urgency, remainingKm, dueDate, idOf(raw));
+        } catch (NumberFormatException | DateTimeParseException e) {
             throw invalid();
         }
     }

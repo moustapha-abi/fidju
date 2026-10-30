@@ -144,4 +144,9 @@ class VehicleEntity implements Persistable<UUID> {
     VehicleStatus status() {
         return status;
     }
+
+    /** Dernier kilométrage connu ({@code Vehicle.odometerKm}). */
+    long odometerKm() {
+        return odometerKm;
+    }
 }
