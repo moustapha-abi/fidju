@@ -6,8 +6,11 @@
 #    production. Ils n'apparaissent ni dans compose.yaml, ni dans .env, ni dans `docker inspect`.
 # 2. Compte de service d'administration temporaire, propre à ce démarrage : avant le lancement du
 #    serveur, `kc.sh bootstrap-admin service` crée dans le royaume master un client
-#    `fidju-demarrage-<aléa>`, avec un secret tiré au hasard, gardé dans la mémoire de ce script et
-#    jamais écrit sur le disque ni passé en argument. Il s'authentifie par son secret
+#    `fidju-demarrage-<aléa>`, avec un secret tiré au hasard, gardé dans la mémoire de ce script,
+#    jamais passé en argument. Le fichier de configuration de kcadm (jeton, et secret pour se
+#    réauthentifier) est écrit dans /dev/shm, en mémoire, et supprimé à la fin, même en cas
+#    d'interruption (trap) ; une suppression du client impossible donne une ligne ATTENTION, qui
+#    fait échouer le déploiement. Il s'authentifie par son secret
 #    (client_credentials), sans passer par les flux de connexion qui exigent l'OTP : les réglages
 #    ci-dessous se rejouent donc à chaque démarrage, sur une base neuve comme sur une base dont le
 #    royaume master exige déjà le double facteur et dont le compte d'amorçage a été supprimé.
@@ -32,8 +35,11 @@
 #    publique.
 # 5. Royaume fidju, réglé à chaque démarrage, de façon idempotente, avant le royaume master
 #    (L1-ACC-02, ADR 0020, #50, #51) :
-#    a. rôle par défaut `default-roles-fidju` vidé (offline_access, uma_authorization et rôles de
-#       la console de compte, ajoutés d'office par Keycloak à l'import ; C20, C21) ;
+#    a. royaume : sessions de 30 minutes sans activité et de 10 heures au plus (C62, C69),
+#       politique de mot de passe (C73), profil utilisateur modifiable par l'administrateur seul,
+#       adresse électronique facultative, attributs non déclarés refusés (C72) ; rôle par défaut
+#       `default-roles-fidju` vidé (offline_access, uma_authorization et rôles de la console de
+#       compte, ajoutés d'office par Keycloak à l'import ; C20, C21) ;
 #    b. rôle technique `fidju-double-facteur`, contenu dans les quatre rôles du back-office
 #       (OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN) : il porte la condition du second facteur. Une
 #       condition de flux ne porte que sur un rôle, et ses conditions s'additionnent (ET) : ce
@@ -45,9 +51,12 @@
 #       grant », où le sous-flux du second facteur a pour seule condition « Condition - user
 #       role » sur ce rôle technique ; la condition « user configured » y est désactivée, et
 #       l'OTP y est une étape requise. Un compte du back-office sans OTP doit l'enrôler à sa
-#       première connexion ; un chauffeur (DRIVER, ADR 0010) n'a pas d'OTP ;
+#       première connexion ; un chauffeur (DRIVER, ADR 0010) n'a pas d'OTP. L'action requise
+#       « Delete Credential » (delete_credential) est désactivée : personne ne retire son OTP
+#       depuis une application (C74) ;
 #    d. client public `fidju-backoffice` : code d'autorisation avec PKCE S256 seulement, adresses
-#       de retour et origine dérivées de FIDJU_DOMAIN, audience `fidju-backend`, portée limitée
+#       exactes de retour et de déconnexion (https://<domaine>/, C75) et origine dérivées de
+#       FIDJU_DOMAIN, audience `fidju-backend`, portée limitée
 #       aux quatre rôles du back-office, sessions de 30 minutes sans activité et de 10 heures au
 #       plus (C62, décision du product owner). Le flux et le rôle technique sont en place avant que le
 #       client existe : aucune connexion au back-office n'est possible sans le second facteur.
@@ -70,13 +79,17 @@ readonly role_double_facteur=fidju-double-facteur
 readonly roles_back_office=(OPERATOR FLEET_MANAGER SUPPORT ADMIN)
 readonly client_back_office=fidju-backoffice
 readonly prefixe_temporaire=fidju-demarrage-
-# Durées de session du back-office, en secondes (C62, revue de la PR #99 ; décision écrite du
-# product owner, PR #101) : 30 minutes sans activité, 10 heures au plus, réglées sur le client.
-# Le client suffit : Keycloak borne les valeurs du client par celles du royaume (ssoSessionIdleTimeout
-# et ssoSessionMaxLifespan), qui valent 1800 et 36000 par défaut dans Keycloak 26.7.5, sans les
-# dépasser ici. Les autres clients du royaume (app chauffeur, ADR 0021) gardent leurs propres règles.
+# Durées de session du back-office, en secondes (C62 et C69, revues des PR #99 et #101 ; décision
+# écrite du product owner, PR #101) : 30 minutes sans activité, 10 heures au plus. Réglées sur le
+# client ET sur le royaume : Keycloak borne les valeurs d'un client par celles du royaume
+# (ssoSessionIdleTimeout, ssoSessionMaxLifespan). Quand le royaume passera à 12 heures pour la
+# tablette (ADR 0021), le client du back-office gardera ses 10 heures.
 readonly session_back_office_inactivite=1800
 readonly session_back_office_maximum=36000
+readonly session_royaume_inactivite=1800
+readonly session_royaume_maximum=36000
+# Politique de mot de passe du royaume fidju (C73).
+readonly politique_mot_de_passe='length(12) and notUsername and notEmail and passwordHistory(3)'
 
 # Nom de site seul (ex. recette.fidju.sn, localhost en CI) : il entre dans du JSON ci-dessous.
 if [[ ! "$domaine" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
@@ -160,7 +173,51 @@ regler_master() {
 
 # --- Royaume fidju ---------------------------------------------------------------------------
 
-# a. Rôle par défaut vide : aucun rôle n'est donné d'office à un compte (C20, C21).
+# a. Royaume : sessions, politique de mot de passe, profil utilisateur.
+fidju_royaume() {
+  kc update realms/fidju -s "ssoSessionIdleTimeout=$session_royaume_inactivite" \
+    -s "ssoSessionMaxLifespan=$session_royaume_maximum" -s "passwordPolicy=$politique_mot_de_passe" >/dev/null
+}
+
+# Profil utilisateur (C72, C21) : nom d'utilisateur, prénom, nom et adresse modifiables par
+# l'administrateur seul ; prénom et nom exigés à la création par l'administrateur (et donc jamais
+# demandés à l'utilisateur) ; adresse électronique facultative ; aucun attribut non déclaré
+# (unmanagedAttributePolicy absent : attributs non déclarés refusés). Remplacé en entier.
+fidju_profil() {
+  kc update users/profile -r fidju -f - >/dev/null <<'JSON'
+{
+  "attributes": [
+    {
+      "name": "username", "displayName": "${username}", "multivalued": false,
+      "validations": {"length": {"min": 3, "max": 255}, "username-prohibited-characters": {}, "up-username-not-idn-homograph": {}},
+      "permissions": {"view": ["admin", "user"], "edit": ["admin"]}
+    },
+    {
+      "name": "email", "displayName": "${email}", "multivalued": false,
+      "validations": {"email": {}, "length": {"max": 255}},
+      "permissions": {"view": ["admin", "user"], "edit": ["admin"]}
+    },
+    {
+      "name": "firstName", "displayName": "${firstName}", "multivalued": false,
+      "validations": {"length": {"max": 255}, "person-name-prohibited-characters": {}},
+      "required": {"roles": ["admin"]},
+      "permissions": {"view": ["admin", "user"], "edit": ["admin"]}
+    },
+    {
+      "name": "lastName", "displayName": "${lastName}", "multivalued": false,
+      "validations": {"length": {"max": 255}, "person-name-prohibited-characters": {}},
+      "required": {"roles": ["admin"]},
+      "permissions": {"view": ["admin", "user"], "edit": ["admin"]}
+    }
+  ],
+  "groups": [
+    {"name": "user-metadata", "displayHeader": "User metadata", "displayDescription": "Attributes, which refer to user metadata"}
+  ]
+}
+JSON
+}
+
+# Rôle par défaut vide : aucun rôle n'est donné d'office à un compte (C20, C21).
 fidju_role_par_defaut() {
   local composites nom role_client conteneur
   composites="$(kc get roles/default-roles-fidju/composites -r fidju \
@@ -259,7 +316,8 @@ fidju_flux() {
   fidju_flux_otp browser "$fidju_flux_navigateur" &&
     fidju_flux_otp "direct grant" "$fidju_flux_direct" &&
     kc update realms/fidju -s "browserFlow=$fidju_flux_navigateur" -s "directGrantFlow=$fidju_flux_direct" >/dev/null &&
-    kc update authentication/required-actions/CONFIGURE_TOTP -r fidju -s enabled=true >/dev/null
+    kc update authentication/required-actions/CONFIGURE_TOTP -r fidju -s enabled=true >/dev/null &&
+    kc update authentication/required-actions/delete_credential -r fidju -s enabled=false >/dev/null
 }
 
 # d. Client du back-office : créé s'il manque, sinon remis à l'état voulu.
@@ -284,11 +342,11 @@ client_back_office_json() {
   "authenticationFlowBindingOverrides": {"browser": "", "direct_grant": ""},
   "rootUrl": "$url_publique",
   "baseUrl": "/",
-  "redirectUris": ["$url_publique/*"],
+  "redirectUris": ["$url_publique/"],
   "webOrigins": ["$url_publique"],
   "attributes": {
     "pkce.code.challenge.method": "S256",
-    "post.logout.redirect.uris": "$url_publique/*",
+    "post.logout.redirect.uris": "$url_publique/",
     "oauth2.device.authorization.grant.enabled": "false",
     "oidc.ciba.grant.enabled": "false",
     "standard.token.exchange.enabled": "false",
@@ -366,11 +424,13 @@ fidju_client() {
 }
 
 regler_fidju() {
+  fidju_royaume || { journal "royaume fidju : sessions et politique de mot de passe non réglées."; return 1; }
+  fidju_profil || { journal "royaume fidju : profil utilisateur non réglé."; return 1; }
   fidju_role_par_defaut || { journal "royaume fidju : rôle par défaut non vidé."; return 1; }
   fidju_role_double_facteur || { journal "royaume fidju : rôle technique du double facteur non réglé."; return 1; }
   fidju_flux || { journal "royaume fidju : flux de connexion avec double facteur non réglés."; return 1; }
   fidju_client || { journal "royaume fidju : client $client_back_office non réglé."; return 1; }
-  journal "royaume fidju réglé : rôle par défaut vide, double facteur exigé pour les rôles du back-office, client $client_back_office ($url_publique)."
+  journal "royaume fidju réglé : sessions, mot de passe, profil, rôle par défaut vide, double facteur exigé pour les rôles du back-office, client $client_back_office ($url_publique/)."
 }
 
 # Supprime les comptes de service temporaires du royaume master (celui-ci compris, en dernier).
@@ -402,10 +462,15 @@ regler() {
     [ "$i" -lt 180 ] || { journal "ATTENTION : Keycloak non prêt après 15 minutes : royaumes non réglés."; return 0; }
     sleep 5
   done
-  cfg="$(mktemp)"
+  # Configuration de kcadm (jeton, secret) en mémoire, supprimée à la sortie de cette fonction,
+  # qui tourne dans son propre sous-shell (regler &), même interrompue.
+  if ! cfg="$(mktemp -p /dev/shm fidju-kcadm.XXXXXX)"; then
+    journal "ATTENTION : /dev/shm indisponible : royaumes non réglés. Voir infra/recette/README.md."
+    return 0
+  fi
+  trap 'rm -f "$cfg" "$cfg".*' EXIT
   if ! authentifier; then
     journal "ATTENTION : compte de service temporaire inutilisable : royaumes non réglés. Voir infra/recette/README.md."
-    rm -f "$cfg"
     return 0
   fi
   regler_fidju || {
@@ -416,9 +481,10 @@ regler() {
     journal "ATTENTION : réglage du royaume master incomplet. Voir infra/recette/README.md."
     resultat=1
   }
-  { authentifier && supprimer_temporaires >/dev/null 2>&1; } ||
-    journal "avertissement : compte de service temporaire $client_temporaire non supprimé (le démarrage suivant le supprimera)."
-  rm -f "$cfg"
+  if ! { authentifier && supprimer_temporaires >/dev/null 2>&1; }; then
+    journal "ATTENTION : compte de service temporaire $client_temporaire non supprimé (le démarrage suivant le supprimera ; sinon, le supprimer dans la console). Voir infra/recette/README.md."
+    resultat=1
+  fi
   [ "$resultat" -eq 0 ] && journal "réglages terminés."
   return 0
 }
