@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
@@ -184,7 +185,7 @@ class PricingSchemaIntegrationTests {
                         "SELECT id FROM fidju.fares WHERE effective_until IS NULL FOR UPDATE", UUID.class))
                 .containsExactly(INITIAL_FARE);
 
-        Instant until = Instant.now().plusSeconds(1);
+        Instant until = Instant.now().plusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
         assertThat(jdbc.update(
                         "UPDATE fidju.fares SET effective_until = ? WHERE id = ?", Timestamp.from(until), INITIAL_FARE))
                 .isEqualTo(1);
@@ -226,7 +227,7 @@ class PricingSchemaIntegrationTests {
 
     @Test
     void aClosedVersionCannotBeReopenedNorClosedAgain() {
-        Instant until = Instant.now().plusSeconds(1);
+        Instant until = Instant.now().plusSeconds(1).truncatedTo(ChronoUnit.MILLIS);
         jdbc.update("UPDATE fidju.fares SET effective_until = ? WHERE id = ?", Timestamp.from(until), INITIAL_FARE);
 
         assertGuarded(() -> jdbc.update("UPDATE fidju.fares SET effective_until = NULL WHERE id = ?", INITIAL_FARE));
