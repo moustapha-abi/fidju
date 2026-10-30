@@ -34,8 +34,8 @@ Dernière mise à jour : [date de mise en ligne]
 Le responsable du traitement de vos données est l'exploitant de FIDJU :
 
 **Kanuuren SUARL**
-Santhiaba, Ziguinchor, Sénégal [adresse complète]
-NINEA 013380093 · RCCM [RCCM]
+Quartier Santhiaba, lot n° 51, Ziguinchor, Sénégal
+NINEA 013380093 · RCCM SN.ZGR.2026.B.2253
 Contact : contact@fidju.sn
 
 La plateforme FIDJU a été conçue par la société **Africa Blue Interaction SARL** (ABI), à Dakar. ABI en assure la maintenance et l'exploitation technique pour le compte de Kanuuren SUARL, comme sous-traitant : elle n'utilise pas vos données pour son propre compte.
@@ -210,7 +210,7 @@ La loi sénégalaise n° 2008-12 du 25 janvier 2008 sur la protection des donné
 
 **Comment faire** :
 
-- écrivez à **contact@fidju.sn**, ou par courrier à Kanuuren SUARL, Santhiaba, Ziguinchor [adresse complète] ;
+- écrivez à **contact@fidju.sn**, ou par courrier à Kanuuren SUARL, quartier Santhiaba, lot n° 51, Ziguinchor, Sénégal ;
 - **passagers** : vous pouvez aussi supprimer votre compte depuis l'application, avec le bouton « Supprimer mon compte », ou en faire la demande depuis la page prévue à cet effet sur le site fidju.sn. Tant que ces deux moyens ne sont pas en service, écrivez à contact@fidju.sn. La suppression efface votre compte ; les pièces comptables (reçus, paiements, remboursements) sont gardées pendant la durée légale, sans départ ni arrivée (section 7) ;
 - **chauffeurs** : vous pouvez aussi vous adresser à [nom ou fonction du contact désigné] ou venir en parler au dépôt.
 
@@ -234,5 +234,5 @@ Nous mettons cette politique à jour quand le service change : nouvelle fonction
 ## 13. Nous contacter
 
 Kanuuren SUARL, exploitant de FIDJU
-Santhiaba, Ziguinchor, Sénégal [adresse complète]
+Quartier Santhiaba, lot n° 51, Ziguinchor, Sénégal
 contact@fidju.sn

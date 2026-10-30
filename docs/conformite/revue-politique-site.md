@@ -4,7 +4,7 @@
 
 > Cette revue accompagne le projet `politique-confidentialite-site.md`. Elle ne vaut pas avis juridique : le texte est à valider par le product owner titulaire, puis à faire relire par un juriste avant l'ouverture au public.
 
-**Avis : conforme avec réserves.** Le projet couvre les rubriques demandées par L0-08 et par l'issue #81. Les décisions du product owner titulaire du 30 octobre 2026 sont appliquées (section 2). Le texte ne peut pas encore être mis en ligne : il garde **46 passages entre crochets**, qui attendent tous une information manquante (section 3), et les réserves de la section 4 sont à lever avant la publication.
+**Avis : conforme avec réserves.** Le projet couvre les rubriques demandées par L0-08 et par l'issue #81. Les décisions du product owner titulaire du 30 octobre 2026 sont appliquées (section 2). Le texte ne peut pas encore être mis en ligne : il garde **42 passages entre crochets**, qui attendent tous une information manquante (section 3), et les réserves de la section 4 sont à lever avant la publication.
 
 ## 1. Sources utilisées
 
@@ -29,14 +29,20 @@ Deux précisions sur l'application :
 - **« Ni publicité » retiré.** Le projet disait « ne vend pas vos données et ne les utilise pas pour de la publicité ». La décision D4 porte sur la vente de données. La mention « publicité » n'est pas tranchée et pourrait se lire contre les messages promotionnels admis avec accord : elle est retirée. Si Kanuuren SUARL veut s'engager à ne céder aucune donnée à des tiers à des fins publicitaires, le product owner titulaire le confirme et la phrase est complétée.
 - **Durées du dossier chauffeur.** La durée après le départ du chauffeur n'avait pas de proposition chiffrée : le registre (T4) et la revue de la PR #22 la renvoient au juriste. Elle reste entre crochets.
 
-## 3. Crochets restants : 46 passages, et qui doit répondre
+**Identification de l'exploitant (P1, fermé le 30 octobre 2026).** Les informations du RCCM de Kanuuren SUARL, transmises par le product owner titulaire et consignées dans l'issue #11, sont reportées :
+
+- politique (§1, §9, §13) et page `site/confidentialite.html` : adresse « quartier Santhiaba, lot n° 51, Ziguinchor, Sénégal » et RCCM SN.ZGR.2026.B.2253, à côté du NINEA 013380093 déjà présent ;
+- page d'accueil `site/index.html`, bloc « Exploitant du service » : même adresse, RCCM et NINEA.
+
+La forme et le capital (SUARL au capital de 1 000 000 FCFA) ne sont pas ajoutés : aucun crochet ne les demande. Aucune donnée personnelle du gérant n'est publiée : elle n'est pas nécessaire à l'information des personnes. Les mentions qu'un éditeur de site doit afficher en droit sénégalais (forme, capital, directeur de la publication, notamment) sont à vérifier par le juriste avant la mise en ligne.
+
+## 3. Crochets restants : 42 passages, et qui doit répondre
 
 Chaque ligne regroupe des passages entre crochets de la politique (même nombre dans la page, classe `a-trancher`). Un passage qui n'est pas tranché à la mise en ligne est retiré du texte publié, jamais publié tel quel.
 
 | # | Information manquante | Où | Crochets | Qui répond | Suivi |
 | --- | --- | --- | --- | --- | --- |
 | P0 | Date de mise en ligne | En-tête | 1 | Product owner titulaire, le jour de la publication | L0-08 |
-| P1 | RCCM de Kanuuren SUARL et adresse complète à Santhiaba | §1, §9, §13 | 4 | Kanuuren SUARL (M. THIAM), par le product owner titulaire | ADR 0017, 0027 |
 | P3 | Nom d'affichage seul, au lieu du prénom ou du nom | §3.1 | 1 | Product owner titulaire | #59 |
 | P4 | Départ saisi sans autoriser la localisation ; autorisation « pendant l'utilisation » seulement | §3.1 | 2 | Agent `mobile` à l'implémentation, puis conformité | Contrat 2.0.0 |
 | P5 | Appels sans affichage du numéro, après l'essai sur tablette | §3.1 | 1 | Agents `mobile` et `qa`, essai sur tablette réelle | ADR 0019 |
@@ -63,7 +69,7 @@ Chaque ligne regroupe des passages entre crochets de la politique (même nombre 
 | P31 | Durée de conservation du dossier chauffeur après le départ | §7 | 1 | Juriste | #25 |
 | P32 | Bases légales au regard de la loi n° 2008-12 ; liste et délais des droits | §4, §9 | 2 | Juriste | M1, R7 |
 
-Total : 46 passages. Points fermés le 30 octobre 2026 : P2, P9, P11, P12, P17 (sauf P31), P19.
+Total : 42 passages. Points fermés le 30 octobre 2026 : P1, P2, P9, P11, P12, P17 (sauf P31), P19.
 
 ## 4. Réserves
 
