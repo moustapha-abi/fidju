@@ -234,6 +234,7 @@
   <fj-drawer
     [title]="(current.plan ? 'maintenance.editTitle' : 'maintenance.addTitle') | translate"
     [subtitle]="current.plan?.label ?? ''"
+    [busy]="saving()"
     (closed)="close()"
   >
     <fj-maintenance-plan-form
@@ -243,6 +244,7 @@
       (saved)="saved($event, !current.plan)"
       (stale)="stale()"
       (cancelled)="close()"
+      (busy)="saving.set($event)"
     />
   </fj-drawer>
 }

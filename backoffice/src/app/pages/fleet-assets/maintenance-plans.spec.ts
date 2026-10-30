@@ -145,6 +145,26 @@ describe('Plans d’entretien', () => {
     return http.expectOne({ method: 'POST', url: '/api/v1/maintenance-plans' });
   }
 
+  /** « Annuler », « Fermer » et Échap restent sans effet tant que la requête est en cours. */
+  async function expectDrawerLocked() {
+    const cancel = button('Annuler', drawer());
+    const close = button('Fermer', drawer());
+    expect(cancel.disabled).toBe(true);
+    expect(close.disabled).toBe(true);
+    expect(drawer().getAttribute('aria-busy')).toBe('true');
+    cancel.click();
+    close.click();
+    await settle();
+    const escape = new Event('cancel', { cancelable: true });
+    drawer().dispatchEvent(escape);
+    await settle();
+    expect(escape.defaultPrevented).toBe(true);
+    // Le parent refuse aussi la fermeture si l'événement lui parvient malgré tout.
+    fixture.componentInstance['close']();
+    await settle();
+    expect(drawer().open).toBe(true);
+  }
+
   afterEach(() => http.verify());
 
   describe('Liste', () => {
@@ -524,6 +544,48 @@ describe('Plans d’entretien', () => {
       await settle();
       expect(root.querySelector('dialog')).toBeNull();
     });
+
+    it('garde le volet ouvert pendant l’enregistrement, puis recharge la liste', async () => {
+      await openCreate();
+      type('#plan-vehicle', 'v1');
+      type('#plan-label', 'Entretien J');
+      type('#plan-due-km', '18000');
+      await submit();
+      const request = expectCreate();
+
+      await expectDrawerLocked();
+      http.expectNone({ method: 'GET', url: '/api/v1/maintenance-plans' });
+
+      request.flush(maintenancePlan({ id: 'p5', label: 'Entretien J' }), {
+        status: 201,
+        statusText: 'Created',
+      });
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(text(root.querySelector('[role="status"]'))).toContain(
+        'Entretien « Entretien J » planifié.',
+      );
+      await load([P1]);
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('rend la fermeture possible après un échec', async () => {
+      await openCreate();
+      type('#plan-vehicle', 'v1');
+      type('#plan-label', 'Entretien K');
+      type('#plan-due-km', '18000');
+      await submit();
+      expectCreate().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
+
+      expect(drawer().hasAttribute('aria-busy')).toBe(false);
+      const cancel = button('Annuler', drawer());
+      expect(cancel.disabled).toBe(false);
+      cancel.click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+    });
   });
 
   describe('Modification', () => {
@@ -622,6 +684,22 @@ describe('Plans d’entretien', () => {
 
       expect(text(drawer())).toContain("Cet élément n'existe plus.");
       await load();
+    });
+
+    it('garde le volet ouvert pendant la modification, puis recharge la liste', async () => {
+      await openEdit('Entretien A');
+      type('#plan-label', 'Entretien A4');
+      await submit();
+      const request = expectUpdate('p1');
+
+      await expectDrawerLocked();
+
+      request.flush({ ...P1, label: 'Entretien A4' });
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      await load([{ ...P1, label: 'Entretien A4' }]);
+      expect(text(rows()[0])).toContain('Entretien A4');
     });
 
     it('signale un conflit (409) avec le message générique', async () => {

@@ -81,6 +81,8 @@ export class MaintenancePlans implements OnInit {
   protected readonly vehicleFilter = signal('');
   /** Volet ouvert : `null` pour une planification, le plan pour une modification. */
   protected readonly panel = signal<{ readonly plan: MaintenancePlan | null } | null>(null);
+  /** Enregistrement du volet en cours : fermeture refusée (« Annuler », « Fermer », Échap). */
+  protected readonly saving = signal(false);
   protected readonly notice = signal<{ key: string; params?: Record<string, string> } | null>(null);
 
   private readonly vehiclesById = computed(
@@ -168,14 +170,23 @@ export class MaintenancePlans implements OnInit {
 
   protected open(plan: MaintenancePlan | null): void {
     this.notice.set(null);
+    this.saving.set(false);
     this.panel.set({ plan });
   }
 
+  /**
+   * Fermeture refusée pendant l'enregistrement : la réponse doit encore recharger la liste, et
+   * une nouvelle planification identique partirait avec une autre clé d'idempotence (doublon).
+   */
   protected close(): void {
+    if (this.saving()) {
+      return;
+    }
     this.panel.set(null);
   }
 
   protected saved(plan: MaintenancePlan, created: boolean): void {
+    this.saving.set(false);
     this.panel.set(null);
     this.notice.set({
       key: created ? 'maintenance.notice.created' : 'maintenance.notice.updated',

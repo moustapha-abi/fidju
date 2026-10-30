@@ -86,6 +86,11 @@ export class MaintenancePlanForm implements OnInit {
   readonly cancelled = output<void>();
   /** Le serveur ne connaît plus le plan ou le véhicule, ou le véhicule a changé de statut. */
   readonly stale = output<void>();
+  /**
+   * Enregistrement en cours : le parent garde le volet ouvert (`busy`), car la réponse doit
+   * encore recharger la liste, et une nouvelle planification partirait avec une autre clé.
+   */
+  readonly busy = output<boolean>();
 
   private readonly api = inject(FleetApi);
   private readonly key = new IdempotencyKey();
@@ -201,17 +206,20 @@ export class MaintenancePlanForm implements OnInit {
 
   private send(request: ReturnType<FleetApi['createMaintenancePlan']>): void {
     this.saving.set(true);
+    this.busy.emit(true);
     this.error.set(null);
     request.subscribe({
       next: (plan) => {
         this.key.reset();
         this.saving.set(false);
+        this.busy.emit(false);
         this.saved.emit(plan);
       },
       error: (failure: unknown) => {
         const error = toApiError(failure);
         this.key.afterFailure(error);
         this.saving.set(false);
+        this.busy.emit(false);
         this.error.set(error);
         if (error.code && STALE_CODES.includes(error.code)) {
           this.stale.emit();
