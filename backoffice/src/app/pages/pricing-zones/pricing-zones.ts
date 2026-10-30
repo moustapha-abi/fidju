@@ -84,6 +84,11 @@ export class PricingZones implements OnInit {
   protected readonly editing = signal(false);
   /** Enregistrement du nouveau tarif en cours : le volet ne peut pas être fermé. */
   protected readonly saving = signal(false);
+  /**
+   * Un envoi du volet ouvert a échoué sans issue connue : le tarif a pu changer côté serveur,
+   * la page est relue à la fermeture du volet.
+   */
+  protected outcomeUnknown = false;
   /** Dernière modification réussie, annoncée par la zone d'état de la page. */
   protected readonly notice = signal<{ key: string; params: Record<string, string> } | null>(null);
 
@@ -195,20 +200,29 @@ export class PricingZones implements OnInit {
   protected openEditor(): void {
     this.notice.set(null);
     this.saving.set(false);
+    this.outcomeUnknown = false;
     this.editing.set(true);
   }
 
-  /** Fermeture refusée pendant l'enregistrement : sa réponse doit encore recharger la page. */
+  /**
+   * Fermeture refusée pendant l'enregistrement : sa réponse doit encore recharger la page. Après
+   * un échec d'issue inconnue, tarif et historique sont relus, car le serveur a pu enregistrer.
+   */
   protected closeEditor(): void {
     if (this.saving()) {
       return;
     }
     this.editing.set(false);
+    if (this.outcomeUnknown) {
+      this.outcomeUnknown = false;
+      this.refresh();
+    }
   }
 
   /** Nouveau tarif enregistré : tarif en vigueur et historique relus auprès du serveur. */
   protected fareSaved(record: FareRecord): void {
     this.saving.set(false);
+    this.outcomeUnknown = false;
     this.editing.set(false);
     this.fare.set({ kind: 'loaded', fare: record });
     this.notice.set({

@@ -24,6 +24,16 @@ import { fareAmountValidator, parseFareAmount } from './fare-amount';
 
 type Step = 'edit' | 'confirm';
 
+/** Échec après lequel le serveur a pu enregistrer le tarif (ou le fait encore). */
+function isOutcomeUnknown(error: ApiError): boolean {
+  return (
+    error.status === 0 ||
+    error.status >= 500 ||
+    error.status === 429 ||
+    error.code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS'
+  );
+}
+
 /**
  * Modification du tarif unique (`updateFare`, ADMIN seul, ADR 0007), en deux temps : saisie du
  * nouveau montant, puis confirmation qui montre l'ancien et le nouveau prix. Une clé
@@ -46,6 +56,11 @@ export class FareForm {
   readonly stale = output<void>();
   /** Enregistrement en cours ou terminé : le parent empêche la fermeture du volet pendant ce temps. */
   readonly busy = output<boolean>();
+  /**
+   * Échec dont l'issue est inconnue (pas de réponse, `5xx`, `429`, requête encore en cours) : le
+   * serveur a pu enregistrer le tarif ; le parent relit la page à la fermeture du volet.
+   */
+  readonly uncertain = output<void>();
 
   private readonly api = inject(PricingApi);
   private readonly injector = inject(Injector);
@@ -136,6 +151,9 @@ export class FareForm {
     this.key.afterFailure(error);
     this.saving.set(false);
     this.busy.emit(false);
+    if (isOutcomeUnknown(error)) {
+      this.uncertain.emit();
+    }
     // Les messages reçus ne sont jamais affichés tels quels : seul le champ concerné est signalé.
     const onAmount = error.fieldErrors.some((fieldError) => fieldError.field === 'priceXof');
     this.error.set({ ...error, fieldErrors: [] });

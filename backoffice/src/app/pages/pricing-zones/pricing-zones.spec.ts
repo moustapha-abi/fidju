@@ -24,14 +24,14 @@ const CURRENT = fareRecord({
   priceXof: 500,
   effectiveFrom: '2026-10-25T08:05:00Z',
   effectiveUntil: null,
-  createdBy: { userId: 'u1', role: 'ADMIN', displayName: 'Admin Démo' },
+  createdBy: { userId: 'auteur-0193f0c2-a1', role: 'ADMIN', displayName: 'Admin Démo' },
 });
 const PREVIOUS = fareRecord({
   id: 'f2',
   priceXof: 450,
   effectiveFrom: '2026-10-22T09:00:00Z',
   effectiveUntil: '2026-10-25T08:05:00Z',
-  createdBy: { userId: 'u2', role: 'ADMIN', displayName: null },
+  createdBy: { userId: 'auteur-0193f0c2-b2', role: 'ADMIN', displayName: null },
 });
 const INITIAL = fareRecord({
   id: 'f1',
@@ -273,6 +273,11 @@ describe('Tarifs et zones', () => {
       expect(previous).not.toContain('En vigueur');
       expect(previous).toContain('Administrateur');
       expect(initial).toContain('Système');
+      // L'identifiant de l'auteur n'est jamais affiché.
+      for (const row of [current, previous, initial]) {
+        expect(row).not.toContain('auteur-0193f0c2');
+      }
+      expect(root.textContent).not.toContain('auteur-0193f0c2');
       expect(hasButton('Afficher plus')).toBe(false);
     });
 
@@ -663,6 +668,58 @@ describe('Tarifs et zones', () => {
       expect(historyRows()[0]).toContain('600 FCFA');
     });
 
+    it.each<[string, number, string]>([
+      ['sans réponse', 0, ''],
+      ['5xx', 503, 'SERVICE_UNAVAILABLE'],
+      ['429', 429, 'RATE_LIMITED'],
+      ['en cours de traitement', 409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'],
+    ])(
+      'relit tarif et historique à la fermeture après un échec d’issue inconnue (%s)',
+      async (_label, status, code) => {
+        await loadAdmin();
+        await goToConfirmation('600');
+        await confirm();
+        if (status === 0) {
+          expectUpdate().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        } else {
+          expectUpdate().flush(problem(status, code), { status, statusText: 'Erreur' });
+        }
+        await settle();
+
+        button('Fermer', drawer()).click();
+        await settle();
+        expect(root.querySelector('dialog')).toBeNull();
+
+        // Le serveur avait en fait enregistré le nouveau tarif.
+        const saved = fareRecord({ id: 'f4', priceXof: 600 });
+        expectFare().flush(saved);
+        expectHistory().flush({ items: [saved, CURRENT], nextCursor: null });
+        await settle();
+        expect(text(root.querySelector('[data-testid="fare-amount"]'))).toBe('600 FCFA');
+        expect(historyRows()[0]).toContain('600 FCFA');
+
+        // Une nouvelle ouverture puis fermeture sans envoi ne relit plus rien.
+        await openEditor();
+        button('Annuler', drawer()).click();
+        await settle();
+        http.expectNone(FARE_URL);
+      },
+    );
+
+    it('ne relit rien à la fermeture après un refus certain (403)', async () => {
+      await loadAdmin();
+      await goToConfirmation('600');
+      await confirm();
+      expectUpdate().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      button('Fermer', drawer()).click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+      http.expectNone(FARE_URL);
+      http.expectNone(HISTORY_URL);
+    });
+
     it('permet de fermer le volet après un échec de l’enregistrement', async () => {
       await loadAdmin();
       await goToConfirmation('600');
@@ -676,6 +733,9 @@ describe('Tarifs et zones', () => {
       close.click();
       await settle();
       expect(root.querySelector('dialog')).toBeNull();
+      // Issue inconnue : la page est relue.
+      expectFare().flush(CURRENT);
+      expectHistory().flush({ items: [CURRENT, PREVIOUS], nextCursor: null });
     });
 
     it('ferme le volet sans rien envoyer et rend le focus au bouton', async () => {

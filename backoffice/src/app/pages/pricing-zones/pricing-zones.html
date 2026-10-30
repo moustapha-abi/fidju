@@ -180,6 +180,7 @@
       (cancelled)="closeEditor()"
       (stale)="refresh()"
       (busy)="saving.set($event)"
+      (uncertain)="outcomeUnknown = true"
     />
   </fj-drawer>
 }
