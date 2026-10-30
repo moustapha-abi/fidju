@@ -16,6 +16,38 @@
     "pricingZones": "Tarifs et zones",
     "support": "Support"
   },
+  "roles": {
+    "OPERATOR": "Opérateur d'exploitation",
+    "FLEET_MANAGER": "Gestionnaire de flotte",
+    "SUPPORT": "Support client",
+    "ADMIN": "Administrateur",
+    "none": "Aucun rôle du back-office"
+  },
+  "auth": {
+    "checking": "Vérification de votre session…",
+    "redirecting": "Redirection vers la page de connexion sécurisée…",
+    "signingOut": "Déconnexion en cours…",
+    "login": "Se connecter",
+    "logout": "Se déconnecter",
+    "rolesLabel": "Vos rôles",
+    "error": {
+      "title": "La connexion n'a pas abouti",
+      "message": "La page de connexion n'a pas validé votre connexion, ou sa réponse n'a pas pu être vérifiée. Réessayez ; si le problème continue, prévenez l'administrateur.",
+      "retry": "Réessayer la connexion"
+    },
+    "expired": {
+      "title": "Votre session a expiré",
+      "message": "Pour continuer, reconnectez-vous. Vous reviendrez sur la page où vous étiez.",
+      "reconnect": "Se reconnecter"
+    }
+  },
+  "accessDenied": {
+    "title": "Accès refusé",
+    "pageMessage": "Votre compte n'a pas accès à cet écran.",
+    "backHome": "Retour à la flotte en direct",
+    "noRoleMessage": "Votre compte est bien connecté, mais il n'a aucun rôle du back-office (opérateur d'exploitation, gestionnaire de flotte, support client ou administrateur).",
+    "noRoleHelp": "Demandez à un administrateur de FIDJU de vous attribuer le rôle prévu, puis reconnectez-vous."
+  },
   "comingSoon": {
     "badge": "À venir",
     "message": "Cet écran est en préparation. Il sera disponible dans une prochaine version du back-office."

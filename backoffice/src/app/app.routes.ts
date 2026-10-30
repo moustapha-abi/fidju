@@ -1,14 +1,35 @@
 import { Routes } from '@angular/router';
 
+import { ACCESS_DENIED_PATH, authGuard, roleGuard } from './auth/auth.guards';
 import { HOME_PATH, NAVIGATION } from './layout/navigation';
 
+/** Écrans livrés ; les autres entrées du menu ouvrent la page « À venir ». */
+const SCREENS: Record<string, Routes[number]['loadComponent']> = {};
+
+const comingSoon: Routes[number]['loadComponent'] = () =>
+  import('./pages/coming-soon/coming-soon').then((m) => m.ComingSoon);
+
 export const routes: Routes = [
-  { path: '', pathMatch: 'full', redirectTo: HOME_PATH },
-  ...NAVIGATION.map((item) => ({
-    path: item.path,
-    title: item.labelKey,
-    data: { titleKey: item.labelKey },
-    loadComponent: () => import('./pages/coming-soon/coming-soon').then((m) => m.ComingSoon),
-  })),
-  { path: '**', redirectTo: HOME_PATH },
+  {
+    // Toutes les pages exigent une session.
+    path: '',
+    canActivate: [authGuard],
+    children: [
+      { path: '', pathMatch: 'full', redirectTo: HOME_PATH },
+      ...NAVIGATION.map((item) => ({
+        path: item.path,
+        title: item.labelKey,
+        data: { titleKey: item.labelKey, roles: item.roles },
+        canActivate: [roleGuard],
+        loadComponent: SCREENS[item.path] ?? comingSoon,
+      })),
+      {
+        path: ACCESS_DENIED_PATH,
+        title: 'accessDenied.title',
+        loadComponent: () =>
+          import('./pages/access-denied/access-denied').then((m) => m.AccessDenied),
+      },
+      { path: '**', redirectTo: HOME_PATH },
+    ],
+  },
 ];

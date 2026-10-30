@@ -1,0 +1,213 @@
+import { Location } from '@angular/common';
+import { computed, DestroyRef, inject, Injectable, signal } from '@angular/core';
+import {
+  EventTypes,
+  LoginResponse,
+  OidcSecurityService,
+  PublicEventsService,
+} from 'angular-auth-oidc-client';
+import { catchError, filter, firstValueFrom, Observable, of, take } from 'rxjs';
+
+import { APP_LOCATION } from './app-location';
+import { backofficeRolesFromClaims, BackofficeRole } from './roles';
+
+/**
+ * État de la session du back-office.
+ * - `pending` : vérification au démarrage ;
+ * - `redirecting` : départ vers la page de connexion Keycloak ;
+ * - `signingOut` : départ vers Keycloak pour fermer la session ;
+ * - `authenticated` : jetons valides en mémoire ;
+ * - `unauthenticated` : aucune session, la garde lance la connexion ;
+ * - `error` : retour de Keycloak refusé ou invalide, pas de nouvelle tentative automatique ;
+ * - `expired` : renouvellement refusé par Keycloak, l'utilisateur se reconnecte d'un geste.
+ */
+export type AuthStatus =
+  | 'pending'
+  | 'redirecting'
+  | 'signingOut'
+  | 'authenticated'
+  | 'unauthenticated'
+  | 'error'
+  | 'expired';
+
+export interface UserSession {
+  /** Identifiant de connexion Keycloak (`preferred_username`). */
+  readonly username: string;
+  /** Nom affiché dans l'en-tête. */
+  readonly displayName: string;
+  /** Rôles du back-office portés par le jeton d'accès. */
+  readonly roles: readonly BackofficeRole[];
+}
+
+/** Adresse à rouvrir après le retour de Keycloak (chemin de l'application, jamais une URL). */
+export const RETURN_URL_STORAGE_KEY = 'fidju.oidc.returnUrl';
+
+@Injectable({ providedIn: 'root' })
+export class AuthService {
+  private readonly oidc = inject(OidcSecurityService);
+  private readonly events = inject(PublicEventsService);
+  private readonly location = inject(Location);
+  private readonly appLocation = inject(APP_LOCATION);
+
+  private readonly statusState = signal<AuthStatus>('pending');
+  private readonly sessionState = signal<UserSession | null>(null);
+
+  readonly status = this.statusState.asReadonly();
+  readonly session = this.sessionState.asReadonly();
+  readonly roles = computed(() => this.sessionState()?.roles ?? []);
+  /** Le compte porte au moins un rôle du back-office. */
+  readonly hasBackofficeRole = computed(() => this.roles().length > 0);
+
+  constructor() {
+    const subscription = this.events
+      .registerForEvents()
+      .pipe(
+        filter(
+          (event) =>
+            event.type === EventTypes.NewAuthenticationResult ||
+            event.type === EventTypes.SilentRenewFailed,
+        ),
+      )
+      .subscribe((event) => {
+        if (event.type === EventTypes.SilentRenewFailed) {
+          this.markExpired();
+        } else if (this.statusState() === 'authenticated') {
+          // Jetons renouvelés : rôles et nom relus dans les nouveaux jetons.
+          void this.refreshSession();
+        }
+      });
+    inject(DestroyRef).onDestroy(() => subscription.unsubscribe());
+  }
+
+  /**
+   * Appelée une fois au démarrage, avant la première navigation : traite le retour de Keycloak
+   * (code d'autorisation) s'il y en a un, puis rouvre la page demandée avant la connexion.
+   */
+  async initialize(): Promise<void> {
+    const callback = isAuthorizationCallback(this.appLocation.search);
+    const response = await firstValueFrom(
+      this.oidc.checkAuth().pipe(catchError(() => of<LoginResponse | null>(null))),
+    );
+
+    if (response?.isAuthenticated) {
+      await this.refreshSession();
+      this.statusState.set('authenticated');
+      if (callback) {
+        this.location.replaceState(this.takeReturnUrl());
+      }
+      return;
+    }
+
+    if (callback) {
+      // Retour de Keycloak refusé (erreur, état ou jeton invalide) : pas de nouvel essai
+      // automatique, pour ne jamais boucler entre le back-office et Keycloak.
+      this.location.replaceState('/');
+      this.statusState.set('error');
+      return;
+    }
+    this.statusState.set('unauthenticated');
+  }
+
+  /** Part vers la page de connexion Keycloak (mot de passe et double facteur saisis là-bas). */
+  login(returnUrl = '/'): void {
+    storeReturnUrl(returnUrl);
+    this.statusState.set('redirecting');
+    this.oidc.authorize();
+  }
+
+  /** Ferme la session Keycloak puis revient au back-office, qui redemande la connexion. */
+  logout(): void {
+    clearReturnUrl();
+    this.statusState.set('signingOut');
+    this.oidc.logoff().subscribe({
+      error: () => {
+        this.oidc.logoffLocal();
+        this.sessionState.set(null);
+        this.statusState.set('unauthenticated');
+      },
+    });
+  }
+
+  /** Jeton d'accès courant, ou chaîne vide sans session. */
+  accessToken(): Observable<string> {
+    return this.oidc.getAccessToken().pipe(take(1));
+  }
+
+  hasAnyRole(roles: readonly BackofficeRole[]): boolean {
+    const own = this.roles();
+    return roles.some((role) => own.includes(role));
+  }
+
+  private markExpired(): void {
+    if (this.statusState() === 'authenticated') {
+      this.statusState.set('expired');
+    }
+  }
+
+  private async refreshSession(): Promise<void> {
+    const [idClaims, accessClaims] = await Promise.all([
+      firstValueFrom(this.oidc.getPayloadFromIdToken().pipe(catchError(() => of(null)))),
+      firstValueFrom(this.oidc.getPayloadFromAccessToken().pipe(catchError(() => of(null)))),
+    ]);
+    this.sessionState.set(sessionFromClaims(idClaims, accessClaims));
+  }
+
+  private takeReturnUrl(): string {
+    const url = readReturnUrl();
+    clearReturnUrl();
+    return url;
+  }
+}
+
+/** Retour de Keycloak : réponse d'autorisation (`state` avec `code` ou `error`). */
+export function isAuthorizationCallback(search: string): boolean {
+  const params = new URLSearchParams(search);
+  return params.has('state') && (params.has('code') || params.has('error'));
+}
+
+export function sessionFromClaims(idClaims: unknown, accessClaims: unknown): UserSession {
+  const claims = (idClaims ?? {}) as Record<string, unknown>;
+  const text = (name: string) => {
+    const value = claims[name];
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  const username = text('preferred_username');
+  const fullName = [text('given_name'), text('family_name')].filter(Boolean).join(' ');
+  return {
+    username,
+    displayName: text('name') || fullName || username,
+    roles: backofficeRolesFromClaims(accessClaims),
+  };
+}
+
+/** Chemin interne seulement : jamais une adresse absolue ni `//hôte` (redirection ouverte). */
+export function sanitizeReturnUrl(url: string | null | undefined): string {
+  if (!url || !url.startsWith('/') || url.startsWith('//') || url.startsWith('/\\')) {
+    return '/';
+  }
+  return url;
+}
+
+function storeReturnUrl(url: string): void {
+  try {
+    sessionStorage.setItem(RETURN_URL_STORAGE_KEY, sanitizeReturnUrl(url));
+  } catch {
+    // Sans sessionStorage, retour à l'accueil après la connexion.
+  }
+}
+
+function readReturnUrl(): string {
+  try {
+    return sanitizeReturnUrl(sessionStorage.getItem(RETURN_URL_STORAGE_KEY));
+  } catch {
+    return '/';
+  }
+}
+
+function clearReturnUrl(): void {
+  try {
+    sessionStorage.removeItem(RETURN_URL_STORAGE_KEY);
+  } catch {
+    // Rien à nettoyer.
+  }
+}
