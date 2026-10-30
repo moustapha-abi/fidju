@@ -6,7 +6,7 @@ Source unique : `prototype/js/i18n.js`. Ce tableau en est extrait ; en cas de co
 
 Points de relecture signalés : emprunts au français (« tricycle », « code promo », « matricule », « gestionnaire », « remise », « planning », « rezo »), formules de politesse, tutoiement ou vouvoiement, et longueur des libellés de bouton.
 
-Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise ; appels sans affichage du numéro, ADR 0019) l'issue #60 (montant payé sur le reçu, écart rappelé sur la tablette) et la revue de conformité de la PR #67 (position annoncée à l'envoi d'une alerte sans réseau), à relire en priorité par un locuteur natif.
+Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise ; appels sans affichage du numéro, ADR 0019 ; note du chauffeur « 4,8 ★ » et « Nouveau chauffeur », ADR 0033) l'issue #60 (montant payé sur le reçu, écart rappelé sur la tablette) et la revue de conformité de la PR #67 (position annoncée à l'envoi d'une alerte sans réseau), à relire en priorité par un locuteur natif.
 
 ## Commun aux deux apps (8 textes)
 
@@ -21,7 +21,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `commun.retour` | Retour | Dellu | [ ] |
 | `commun.sansReseau` | Pas de réseau | Amul rezo | [ ] |
 
-## App passager (115 textes)
+## App passager (117 textes)
 
 | Clé | Français | Wolof proposé | Relu |
 | --- | --- | --- | --- |
@@ -82,6 +82,8 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `p.suivi.tricycle` | Tricycle {n} | Tricycle {n} | [ ] |
 | `p.suivi.appeler` | Appeler | Woo | [ ] |
 | `p.suivi.partager` | Partager | Séddoo | [ ] |
+| `p.suivi.noteA11y` | Note moyenne {n} sur 5 | Nòt bu diggante : {n} ci 5 | [ ] nouveau |
+| `p.suivi.nouveau` | Nouveau chauffeur | Dawalkat bu bees | [ ] nouveau |
 | `p.suivi.alerte` | Alerte | Alaarm | [ ] |
 | `p.suivi.apres` | à payer à l'arrivée | nga fey bu ngeen agsee | [ ] |
 | `p.suivi.appelToast` | Appel du chauffeur depuis l'app, sans affichage du numéro (appel fictif) | Woote dawalkat bi ci app bi, te nimero bi du feeñ (woote bu dul dëgg) | [ ] nouveau |

@@ -306,6 +306,10 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .chauffeur > div b { display: block; font-size: 17px; }
 .chauffeur > div span { display: block; font-size: 14px; color: var(--gris-600); }
 .chauffeur > div { flex: 1; }
+/* Note du chauffeur (ADR 0033) : étoile pleine jaune à contour noir, placée après le chiffre ; le contour noir porte le contraste (18,4:1) */
+.note-ch { display: flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 700; color: var(--noir); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.note-ch svg path { fill: var(--jaune); }
+.note-nouveau { flex: none; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 13px; }
 .actions3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .act { height: 72px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--gris-300); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; font-size: 14px; font-weight: 700; }
 .act.rouge { background: var(--rouge); color: var(--blanc); box-shadow: none; }
