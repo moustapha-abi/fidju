@@ -138,16 +138,14 @@ if [ "$(api GET "fidju/clients/$id/default-client-scopes" | jq -c '[.[].name] | 
 else
   ko "client fidju-backoffice : portées de client inattendues"
 fi
-# Durées de session (C62) : réglées par keycloak/demarrer.sh, valeurs à fixer par le product owner.
-# Sans valeur, Keycloak n'enregistre pas l'attribut et le client hérite du royaume. Affichées pour
-# le compte rendu.
-inactivite="$(jq -r '.attributes["client.session.idle.timeout"] // "royaume"' <<<"$client")"
-maximum="$(jq -r '.attributes["client.session.max.lifespan"] // "royaume"' <<<"$client")"
-royaume_sessions="$(api GET fidju | jq -r '"\(.ssoSessionIdleTimeout) s d inactivité, \(.ssoSessionMaxLifespan) s au plus"')"
-if [[ "$inactivite" =~ ^(royaume|[0-9]+)$ && "$maximum" =~ ^(royaume|[0-9]+)$ ]]; then
-  ok "durées de session du back-office : inactivité $inactivite, maximum $maximum (royaume : $royaume_sessions)"
+# Durées de session (C62, décision du product owner, PR #101) : 30 minutes sans activité,
+# 10 heures au plus, réglées sur le client, sans dépasser celles du royaume (qui les bornent).
+if jq -e '.attributes["client.session.idle.timeout"] == "1800" and .attributes["client.session.max.lifespan"] == "36000"' \
+  <<<"$client" >/dev/null 2>&1 &&
+  api GET fidju | jq -e '.ssoSessionIdleTimeout >= 1800 and .ssoSessionMaxLifespan >= 36000' >/dev/null 2>&1; then
+  ok "client fidju-backoffice : sessions de 1800 s sans activité et de 36000 s au plus (royaume au moins égal)"
 else
-  ko "durées de session du back-office illisibles ($inactivite, $maximum)"
+  ko "client fidju-backoffice : durées de session différentes de 1800 s et 36000 s, ou bornées plus bas par le royaume"
 fi
 if [ "$(api GET fidju/roles/default-roles-fidju/composites | jq 'length')" = 0 ]; then
   ok "rôle par défaut default-roles-fidju vide"
@@ -283,6 +281,13 @@ if [ -n "$code" ] && [[ "$retour" == "$base/?"* ]]; then
   reponse="$(echanger "$code")"
   jeton="$(jq -r '.access_token // empty' <<<"$reponse")"
   jeton_id="$(jq -r '.id_token // empty' <<<"$reponse")"
+  # Durée du jeton de renouvellement : celle de la session sans activité (C62), au plus 1800 s.
+  renouvellement="$(jq -r '.refresh_expires_in // 0' <<<"$reponse")"
+  if [ "$renouvellement" -gt 1700 ] && [ "$renouvellement" -le 1800 ]; then
+    ok "session du back-office : jeton de renouvellement valable ${renouvellement} s (30 minutes sans activité)"
+  else
+    ko "session du back-office : jeton de renouvellement valable ${renouvellement} s au lieu de 1800"
+  fi
   if grep -qi "^access-control-allow-origin: $base" "$dossier/entetes-jeton"; then
     ok "point de jeton : origine $base admise (web origin du client)"
   else

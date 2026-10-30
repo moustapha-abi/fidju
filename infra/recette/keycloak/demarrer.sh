@@ -48,7 +48,8 @@
 #       première connexion ; un chauffeur (DRIVER, ADR 0010) n'a pas d'OTP ;
 #    d. client public `fidju-backoffice` : code d'autorisation avec PKCE S256 seulement, adresses
 #       de retour et origine dérivées de FIDJU_DOMAIN, audience `fidju-backend`, portée limitée
-#       aux quatre rôles du back-office. Le flux et le rôle technique sont en place avant que le
+#       aux quatre rôles du back-office, sessions de 30 minutes sans activité et de 10 heures au
+#       plus (C62, décision du product owner). Le flux et le rôle technique sont en place avant que le
 #       client existe : aucune connexion au back-office n'est possible sans le second facteur.
 #    Une ligne `[fidju-keycloak] réglages terminés` marque la fin ; `deployer.sh` l'attend.
 #
@@ -69,12 +70,13 @@ readonly role_double_facteur=fidju-double-facteur
 readonly roles_back_office=(OPERATOR FLEET_MANAGER SUPPORT ADMIN)
 readonly client_back_office=fidju-backoffice
 readonly prefixe_temporaire=fidju-demarrage-
-# Durées de session du back-office, en secondes (C62, revue de la PR #99) : À FIXER PAR LE PRODUCT
-# OWNER, aucune valeur choisie ici. Vides, le client hérite du royaume fidju, qui garde les valeurs
-# par défaut de Keycloak 26.7.5 : 30 minutes d'inactivité (ssoSessionIdleTimeout 1800), 10 heures
-# au plus (ssoSessionMaxLifespan 36000). Une valeur du client ne peut pas dépasser celle du royaume.
-readonly session_back_office_inactivite=""
-readonly session_back_office_maximum=""
+# Durées de session du back-office, en secondes (C62, revue de la PR #99 ; décision écrite du
+# product owner, PR #101) : 30 minutes sans activité, 10 heures au plus, réglées sur le client.
+# Le client suffit : Keycloak borne les valeurs du client par celles du royaume (ssoSessionIdleTimeout
+# et ssoSessionMaxLifespan), qui valent 1800 et 36000 par défaut dans Keycloak 26.7.5, sans les
+# dépasser ici. Les autres clients du royaume (app chauffeur, ADR 0021) gardent leurs propres règles.
+readonly session_back_office_inactivite=1800
+readonly session_back_office_maximum=36000
 
 # Nom de site seul (ex. recette.fidju.sn, localhost en CI) : il entre dans du JSON ci-dessous.
 if [[ ! "$domaine" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then

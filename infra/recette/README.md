@@ -152,7 +152,7 @@ Le royaume n'est importé que s'il n'existe pas : sur le serveur, il existe déj
    | Flux de connexion | ceux du royaume : aucun flux propre au client (`authenticationFlowBindingOverrides` vidé) |
    | Mappeurs | l'audience seule : tout autre mappeur ajouté dans la console est supprimé |
    | Portées de client | `acr`, `basic`, `profile`, `roles`, `web-origins` ; aucune portée facultative, ni `offline_access`, ni `email` (C67, revue de la PR #99). Le back-office demande `openid profile` |
-   | Durées de session | réglage explicite sur le client (`client.session.idle.timeout`, `client.session.max.lifespan`, en tête de `keycloak/demarrer.sh`), **valeurs à fixer par le product owner** (C62, revue de la PR #99). Sans valeur, le client hérite du royaume, qui garde les valeurs par défaut de Keycloak 26.7.5 : 30 minutes d'inactivité, 10 heures au plus |
+   | Durées de session | **30 minutes sans activité, 10 heures au plus** (C62, revue de la PR #99 ; décision écrite du product owner, PR #101), réglées sur le client : `client.session.idle.timeout` 1800 et `client.session.max.lifespan` 36000, en tête de `keycloak/demarrer.sh`. Le client suffit : Keycloak borne ses valeurs par celles du royaume (`ssoSessionIdleTimeout`, `ssoSessionMaxLifespan`), qui valent 1800 et 36000 par défaut dans Keycloak 26.7.5. Les autres clients gardent leurs propres règles (tablette : ADR 0021). La CI vérifie les attributs et la durée du jeton de renouvellement |
    | Jetons de renouvellement | rotation à chaque usage, sans réutilisation (`revokeRefreshToken`, `refreshTokenMaxReuse: 0`, fichier du royaume) |
 
    `FIDJU_DOMAIN` arrive à Keycloak par `compose.yaml` (en CI : `localhost`).
@@ -292,8 +292,7 @@ Puis `essayer-connexion-backoffice.sh defaire` ramène la base à l'état du ser
 
 - Autres clients du royaume de recette (voir « Keycloak » ci-dessus) : app chauffeur, app passager, cœur, tablettes.
 - Attributs du profil modifiables par l'administrateur seulement (C21, #51) : la console de compte est fermée par le frontal, mais l'écran « Mettre à jour le profil » de Keycloak reste ouvert à la connexion. À régler avec l'agent `conformite`.
-- Durées de session du back-office (C62) : valeurs à fixer par le product owner, à reporter en tête de `keycloak/demarrer.sh`. D'ici là, défauts de Keycloak : 30 minutes d'inactivité, 10 heures au plus.
 - Adresses de retour exactes (R19) : `https://<domaine>/*` couvre toute l'origine du site. À resserrer sur la page de retour du back-office quand l'agent `backoffice` l'aura fixée.
-- **Limite de débit par adresse IP au frontal (C12, #28)** : elle demande le module `caddy-ratelimit`, donc une image Caddy construite par la CI. Une page de connexion est désormais ouverte (back-office) : la page de connexion n'est protégée que par le blocage progressif de Keycloak (10 échecs, blocage temporaire). À faire, ou à accepter par écrit pour la recette.
+- **Limite de débit par adresse IP au frontal (C12, #28)** : elle demande le module `caddy-ratelimit`, donc une image Caddy construite par la CI. La page de connexion du back-office n'est protégée que par le blocage progressif de Keycloak (10 échecs, blocage temporaire). **Risque accepté pour la recette seulement** (décision écrite du product owner, PR #101) ; la limite de débit au frontal est **obligatoire avant la production**.
 - Sauvegardes pgBackRest et supervision (Prometheus, Grafana, Loki) : stories à venir. Les journaux des conteneurs sont bornés en taille (10 Mo, 5 fichiers par conteneur, `preparer-serveur.sh`), pas encore en durée.
 - Option A de C34, avec R43 (voir « Risque accepté pour la recette ») : avant la production, ou avant des données réelles en recette.

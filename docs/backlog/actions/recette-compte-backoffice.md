@@ -59,7 +59,7 @@ https://recette.fidju.sn/auth/realms/fidju/protocol/openid-connect/auth?client_i
 2. Keycloak demande aussitôt d'enrôler une application d'authentification : scanner le code QR avec le téléphone, saisir le code à 6 chiffres affiché, donner un nom à l'appareil si la page le propose (par exemple « Téléphone »), puis valider.
 3. Le navigateur revient sur la page du back-office, avec un `code=…` dans la barre d'adresse : c'est attendu, rien d'autre à faire. Ce code ne sert qu'au futur back-office et expire en une minute.
 
-Les connexions suivantes demanderont le mot de passe, puis le code du téléphone. Retirer l'entrée du téléphone ne dispense pas du code : Keycloak en ferait enrôler une nouvelle.
+Les connexions suivantes demanderont le mot de passe, puis le code du téléphone. Une session du back-office se ferme après 30 minutes sans activité, et au plus tard au bout de 10 heures (décision du product owner, PR #101) : il faut alors se reconnecter. Retirer l'entrée du téléphone ne dispense pas du code : Keycloak en ferait enrôler une nouvelle.
 
 ## 3. Confirmer
 
