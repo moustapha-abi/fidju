@@ -1,10 +1,48 @@
 # Charte des applications FIDJU
 
-Version du 23 octobre 2026 · équipe design ABI · story L0-05 · à valider par le product owner
+Version du 30 octobre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08 · à valider par le product owner
 
-Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (tablette fixée au tricycle) et au back-office. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
+Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (tablette fixée au tricycle), au back-office et au site public `fidju.sn`. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
 
-Le logo FIDJU n'est pas encore fourni : le prototype affiche le nom « FIDJU » en texte, en gras, à la place du logo. La charte sera recalée sur le logo quand il sera disponible (point ouvert de la section 12 du dossier de conception).
+Le logo officiel de FIDJU, fourni par le client, est rangé dans `docs/design/logo/` (section 0). Le site public l'utilise depuis le 30 octobre 2026. Le prototype affiche encore le nom « FIDJU » en texte à la place du logo ; les apps l'intégreront à partir des fichiers de la section 0.
+
+## 0. Logo et slogan
+
+### Le logo
+
+Lettres « FIDJU » noires avec des accents jaunes, un tricycle jaune dans le « U », et, sous les lettres, le slogan « Petit prix, grand confort ! » (« Petit prix, » en noir, « grand confort ! » en vert), souligné d'une vague jaune. Le logo est un dessin fourni par le client : l'équipe ne le redessine pas, ne le recolore pas et ne le déforme pas. Ses couleurs sont celles du fichier d'origine (jaune proche de `#FCC008`, noir proche de `#0C0C0C`, vert du slogan proche de `#0A5826`) ; elles ne sont pas réalignées sur les jetons de l'interface, et les jetons de l'interface ne changent pas.
+
+### Fichiers
+
+| Fichier | Contenu | Dimensions | Usage |
+| --- | --- | --- | --- |
+| `logo/logo-fidju-original.jpg` | Original fourni par le client, conservé tel quel | 1080 × 540, JPEG, fond blanc | Source de toutes les déclinaisons, envoi à un imprimeur |
+| `logo/logo-fidju-complet.png` | Logo complet avec le slogan, recadré au plus près | 1044 × 374, PNG | Mise en avant : accueil du site, visuels des stores, documents |
+| `logo/logo-fidju-sans-slogan.png` | Lettres et tricycle, sans le slogan | 1026 × 247, PNG | En-têtes, barres de titre, petites tailles |
+| `logo/logo-fidju-icone.png` | Lettre F du logo sur carré blanc | 512 × 512, PNG | Icônes (favicon du site, raccourci d'écran d'accueil) |
+| `logo/generer_declinaisons.py` | Script qui produit les déclinaisons et les fichiers du site | | `python3 -I docs/design/logo/generer_declinaisons.py` |
+
+Le site public sert des versions WebP légères, produites par le même script : `site/images/logo-fidju-entete.webp` (48 px de haut) et `-2x.webp` (96 px, écrans haute densité), `site/images/logo-fidju-complet-480.webp` et `-960.webp`, ainsi que `site/favicon.svg` et `site/apple-touch-icon.png`.
+
+Opérations faites sur l'original, et seulement celles-ci : recadrage, redimensionnement proportionnel, encodage. Le fond presque blanc relié au bord de l'image (composantes à 244 ou plus) est passé en blanc pur `#FFFFFF`, pour que le logo se fonde dans un fond blanc de page ; l'écart est de 11 niveaux au plus, invisible.
+
+**Pas de version détourée (fond transparent).** Le toit et les reflets du tricycle sont blancs et touchent le fond : un détourage les effacerait, et les bords adoucis des lettres garderaient un liseré blanc sur fond sombre. Une version transparente propre ne peut venir que du fichier vectoriel du créateur du logo, à demander au client.
+
+### Fond, zone de protection, taille minimale
+
+- **Fond** : toujours blanc. Sur fond jaune ou noir, le logo est posé sur une **plaque blanche** aux coins arrondis (14 px pour le logo sans slogan, 24 px pour le logo complet). Jamais sur une photo, sur le jaune ni sur le noir directement : les accents jaunes disparaissent sur le jaune, et le fond blanc du fichier se verrait sur le noir.
+- **Zone de protection** : un quart de la hauteur du logo sans slogan, tout autour (10 px pour un logo de 40 px de haut). Aucun texte, aucun bord de plaque ou d'écran dans cette zone.
+- **Taille minimale à l'écran** : logo sans slogan, 32 px de haut (environ 130 px de large) ; logo complet, 240 px de large, pour que le slogan reste lisible. En dessous, utiliser l'icône.
+- **Interdits** : recolorer, déformer, ajouter une ombre ou un contour, détourer, isoler le tricycle, réécrire « FIDJU » dans une autre police à côté du logo.
+- **Texte alternatif** : `FIDJU` pour le logo sans slogan ; `FIDJU. Petit prix, grand confort !` pour le logo complet.
+
+### Icône
+
+L'icône est la lettre F du logo, recadrée telle quelle sur un carré blanc (marge de 12 %). Le recadrage s'arrête là où commence la lettre I : la pointe de la barre jaune du F, qui passe au-dessus du I, est coupée verticalement. La lettre reste lisible à 16 et 32 px ; le tricycle, trop détaillé, ne l'est pas. Une icône dessinée par le créateur du logo pourra la remplacer (proposition, à valider).
+
+### Le slogan
+
+« Petit prix, grand confort ! » est un élément de la marque. Il s'écrit tel quel, avec une espace insécable avant le point d'exclamation, et ne se reformule pas. Il figure dans le logo complet ; il peut aussi être écrit en texte (titre, store, message), en noir sur fond clair. Une version wolof reste à proposer au client et à faire relire par un locuteur natif.
 
 ## 1. Principes
 
@@ -208,7 +246,7 @@ Jeu utilisé dans le prototype (`prototype/js/icones.js`) : recherche, repère, 
 ## 10. Points de la charte à valider
 
 - Couleurs d'appui (gris, teintes claires, vert et rouge sur noir) ajoutées aux quatre couleurs de la marque.
-- Logo FIDJU, et adaptation de la charte à ce logo.
+- Logo FIDJU : point clos le 30 octobre 2026, logo fourni par le client (section 0). Restent à valider : la plaque blanche sur fond jaune ou noir, l'icône tirée de la lettre F, et la demande au client du fichier vectoriel du logo.
 - Échelle typographique, en particulier la taille minimale de 14 px sur la tablette.
 - Liseré clair autour du bouton Alerte sur fond noir (contraste de l'élément graphique 2,80).
 - Affichage des logos Wave et Orange Money.
