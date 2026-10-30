@@ -1,10 +1,10 @@
 # Revue conformité — Politique de confidentialité du site fidju.sn
 
-Équipe FIDJU, conformité et sécurité · 29 octobre 2026, mise à jour le 30 octobre 2026 · story L0-08 (issue #81), point M20 du dossier CDP
+Équipe FIDJU, conformité et sécurité · 29 octobre 2026, mise à jour le 30 octobre 2026 (version publiée du 31 octobre 2026, section 6) · story L0-08 (issue #81), point M20 du dossier CDP
 
 > Cette revue accompagne le projet `politique-confidentialite-site.md`. Elle ne vaut pas avis juridique : le texte est à valider par le product owner titulaire, puis à faire relire par un juriste avant l'ouverture au public.
 
-**Avis : conforme avec réserves.** Le projet couvre les rubriques demandées par L0-08 et par l'issue #81. Les décisions du product owner titulaire du 30 octobre 2026 sont appliquées (section 2). Le texte ne peut pas encore être mis en ligne : il garde **42 passages entre crochets**, qui attendent tous une information manquante (section 3), et les réserves de la section 4 sont à lever avant la publication.
+**Avis sur la version publiée du 31 octobre 2026 : conforme avec réserves (section 6).** La version publiée ne garde aucun crochet ni bandeau : les passages tranchés le 30 octobre 2026 sont intégrés, les autres sont retirés ou remplacés par une phrase générale exacte. Les sections 2 à 5 ci-dessous décrivent le projet du 30 octobre 2026 et ses 42 crochets ; elles restent comme historique.
 
 ## 1. Sources utilisées
 
@@ -99,3 +99,57 @@ Total : 42 passages. Points fermés le 30 octobre 2026 : P1, P2, P9, P11, P12, P
   - GitHub dans les sous-traitants, les transferts et la description du dossier C ;
   - pièce « politique de confidentialité » et M20 mis à jour ;
   - nouveau point M24 : qualification de GitHub et hébergeur de la messagerie.
+
+## 6. Version publiée du 31 octobre 2026
+
+Décision du product owner titulaire, postée dans la PR #92 le 30 octobre 2026 : les passages du groupe A sont tranchés ; les coordonnées de la CDP et la messagerie de `contact@fidju.sn` sont complétées ; tous les autres passages entre crochets sont retirés et remplacés, si besoin, par des phrases générales exactes ; le bandeau « Version de travail » est retiré. La source (`politique-confidentialite-site.md`) et la page (`site/confidentialite.html`) portent le même texte, mot pour mot hors mise en forme.
+
+**Avis : conforme avec réserves** (section 6.4). Aucun crochet, bandeau, passage `a-trancher`, commentaire interne ni `noindex` ne reste dans la page : `infra/site/verifier_site.py site --publication` rend 0.
+
+### 6.1 Passages tranchés et intégrés
+
+| # | Passage | Texte publié |
+| --- | --- | --- |
+| P0 | Date de mise en ligne | « Dernière mise à jour : 31 octobre 2026 » |
+| P3 | Nom d'affichage | « Un nom d'affichage (prénom ou nom, facultatif) » ; le chauffeur voit « votre nom d'affichage » (§3.1, §5). Cohérent avec L1-ACC-03 (« numéro, nom d'affichage, langue »). |
+| P4 | Localisation | Autorisation demandée « pendant l'utilisation de l'app seulement ». Le départ saisi sans autoriser la localisation est **retiré** : aucune story ne le prévoit (L1-RID-01 : « Le départ est ma position, modifiable sur la carte »). |
+| P6 | Photo du chauffeur montrée au passager | **Retirée** : c'est une question ouverte de L1-DRV-03, pas un critère du lot 1. La photo du dossier chauffeur (§3.3), critère de L1-DRV-03, reste. |
+| P7 | Lien de partage | « Le lien cesse de fonctionner à la fin de la course. Le numéro du proche n'est pas gardé après l'envoi : seul le journal des SMS en garde une forme masquée (section 7). » La précision sur le journal des SMS évite une affirmation inexacte : ce journal garde le numéro masqué pendant 3 mois (ADR 0030). |
+| P8 | Numéro de téléphone du chauffeur | Gardé au §3.3. La note sur la copie de la pièce d'identité est retirée (X6). |
+| P10 | Rapports de plantage (Firebase Crashlytics) | **Retirés** partout : ligne de données, ligne de prestataire, transferts. Rien n'est décidé. |
+| P21 | CDP | « Commission de Protection des Données Personnelles (CDP), autorité de contrôle du Sénégal, www.cdp.sn », avec un lien. Ni adresse postale ni téléphone : non vérifiés. |
+| P23 | Messagerie de `contact@fidju.sn` | « reçus par une redirection gérée chez OVHcloud vers les boîtes de Kanuuren SUARL, l'exploitant, et d'ABI, son sous-traitant ». Aucune durée de conservation. |
+| P24 | Changement important de la politique | « les utilisateurs des apps en sont informés dans l'application » |
+| P25 | Orange Money | « quand il sera proposé » (ADR 0032), au §3.1 et au §5 |
+| P28 | Apple pour les notifications | « Google (Firebase Cloud Messaging) et Apple, pour les iPhone » : une notification vers un iPhone passe par le service de notification d'Apple, même envoyée par Firebase Cloud Messaging (registre §3). Pays de traitement non cités. |
+
+### 6.2 Passages retirés
+
+Les 27 passages retirés, avec leur texte d'origine et la personne qui doit trancher, sont listés dans le bloc réservé à l'équipe de `politique-confidentialite-site.md` (X1 à X27). En résumé :
+
+- **Juriste** : bases légales par finalité (remplacées par un paragraphe de principe : service, obligations légales, sécurité), phrase sur le consentement des chauffeurs, qualification de Wave et d'Orange Money, transmission aux autorités et aux secours, liste et délais des droits, délai de réponse, durée du dossier chauffeur après le départ, qualification de GitHub.
+- **Comptable** : durée légale des pièces comptables (la mention « durée légale de conservation des pièces comptables » reste, sans chiffre).
+- **Product owner** : lieux OVHcloud de production (Gravelines, Strasbourg), pays de Wave, fournisseur SMS et son pays, fournisseur de gestion des tablettes, mention de la déclaration à la CDP, contact désigné des chauffeurs, durée de conservation des messages.
+- **Architecte** : pays de Google et d'Apple, vérifications contre le code (position, appels sans numéro), chiffrement des pièces du dossier chauffeur.
+- **Devops** : chiffrement des sauvegardes, accès de FIDJU aux journaux de GitHub, blocage et effacement à distance des tablettes.
+
+Un passage sans crochet a aussi été retiré : « et peuvent être bloquées ou effacées à distance en cas de vol » (§8). Ce blocage dépend d'un fournisseur de gestion des tablettes, qui n'est pas choisi (X13, X21).
+
+### 6.3 Pourquoi cette version est acceptable
+
+- **Retirer ne rend pas le texte inexact.** Chaque phrase publiée vient d'une décision (ADR, décision du 30 octobre 2026) ou est une phrase générale vraie. Aucune ne cite un pays, une durée ou un fournisseur non vérifié. Les durées publiées au §7 sont celles des ADR 0022 et 0030.
+- **L'information essentielle reste complète** : responsable du traitement, finalités, catégories de données, destinataires par catégorie, possibilité de transferts hors du Sénégal, durées, droits, CDP, contact.
+- **Ce qui est réellement en service le 31 octobre 2026**, c'est le site et la boîte `contact@fidju.sn` (§11). Les apps ne sont pas diffusées et aucune donnée de passager ou de chauffeur n'est traitée en production. Pour les apps, le texte décrit le fonctionnement prévu (R6) et sera revérifié avant chaque soumission aux stores.
+- **Les compléments suivent le circuit normal** : avis du juriste, choix des prestataires, dépôt à la CDP entrent dans le texte par une PR `validation-humaine`, jamais entre crochets sur la page publiée.
+
+### 6.4 Réserves sur la version publiée
+
+- **V1 — Engagements publiés sans critère d'acceptation.** Le texte promet : (a) le lien de partage coupé à la fin de la course et le numéro du proche non gardé, alors que L1-RID-04 dit seulement « Le passager peut partager son trajet par lien SMS » ; (b) l'autorisation de localisation « pendant l'utilisation de l'app » seulement, absente de L1-RID-01 ; (c) l'information dans l'app en cas de changement important, sans story ; (d) le service réservé aux 18 ans et plus (R10). Recommandation : le product owner titulaire ajoute ces critères aux stories du lot 1 avant leur développement. Sinon, le texte est corrigé avant la diffusion des apps.
+- **V2 — Gestion des tablettes.** Si un fournisseur de gestion des tablettes est retenu (L0-H4, #13), il est ajouté au §5 avant la mise en service des tablettes (X13, X21), et toute localisation propre à cet outil est désactivée (registre §3).
+- **V3 — Rapports de plantage.** Avant toute version d'app qui intègre un outil de rapports de plantage, le §3.1, le §5 et le §6 sont complétés (X2).
+- **V4 — Messagerie.** La redirection gérée chez OVHcloud vient de la décision du 30 octobre 2026 ; le dépôt n'en garde pas d'autre trace. Le product owner titulaire la confirme avant la fusion. Les hébergeurs des boîtes de destination de Kanuuren SUARL et d'ABI reçoivent aussi les messages : ils sont à nommer au registre (T12), avec une durée de conservation à décider.
+- **V5 — Site de la CDP.** L'adresse www.cdp.sn vient de la décision du 30 octobre 2026. La conformité n'a pas pu ouvrir la page (accès sortant refusé depuis son poste). Le product owner titulaire ouvre le lien une fois avant la fusion.
+- **V6 — Transferts.** Le §6 dit que les transferts « sont soumis aux règles que la loi n° 2008-12 fixe pour les transferts de données hors du Sénégal ». La formule est volontairement plus prudente que « avec les garanties prévues par la loi » : le dépôt à la CDP n'est pas fait (R3, X17), et le texte ne doit pas laisser croire qu'un transfert est déjà déclaré ou autorisé.
+- **V7 — Relecture du juriste.** Elle reste requise avant l'ouverture des apps au public (R5, R7), en particulier sur les points X7, X8, X14, X15, X19, X22, X24 et la liste des droits du §9.
+- **V8 — Tests du contrôle.** `infra/site/test_verifier_site.py` partait de la page en version de travail. Ils partent maintenant de la page publiée et y injectent les marques de travail. Les vérifications R11, R13 et R15 sont les mêmes, avec deux essais de plus (version de travail refusée en publication, acceptée par les contrôles bloquants). Ce fichier relève de l'agent `devops`, qui le relit.
+- Les réserves R4 (alignement du registre, du dossier CDP et de la note des chauffeurs) et R8 (version wolof) restent ouvertes.

@@ -61,7 +61,7 @@ Hors plateforme et hors de ce registre : paie, contrat de travail, déclarations
 | Comptable de l'exploitant | Tenue de la comptabilité | T5 | Reçus, encaissements, remboursements, remises de caisse | Sénégal (à confirmer) | Destinataire. |
 | Apple App Store, Google Play | Diffusion des apps | — | Aucune donnée de la plateforme ; données propres aux stores | Hors du Sénégal | Hors registre ; déclarations de confidentialité des stores à préparer (`stores.md`, à créer). |
 | GitHub, Inc. (GitHub Pages) | Hébergement du site public `fidju.sn` (ADR 0029) | T12 | Journaux techniques des visites : adresse IP, date et heure, page demandée, navigateur (liste à vérifier) | Hors d'Europe, États-Unis à vérifier | **À qualifier par le juriste** : selon sa déclaration de confidentialité (à vérifier), GitHub collecte ces journaux pour la sécurité de son service et ses obligations légales, donc sans doute pour son propre compte. Durée de conservation des journaux et accès de FIDJU à ces journaux : à vérifier. |
-| Hébergeur de la messagerie de `fidju.sn` | Réception des messages adressés à `contact@fidju.sn` | T12 | Adresse et contenu des messages reçus | **À préciser** | Sous-traitant. Fournisseur, pays et durée de conservation des messages à reporter. |
+| Messagerie de `fidju.sn` | Réception des messages adressés à `contact@fidju.sn` : redirection gérée chez OVHcloud vers les boîtes de Kanuuren SUARL et d'ABI (décision du product owner titulaire du 30 octobre 2026, PR #92) | T12 | Adresse et contenu des messages reçus | **À préciser** : pays de la redirection OVHcloud et des hébergeurs des boîtes de destination | Sous-traitants. Hébergeurs des boîtes de destination de Kanuuren SUARL et d'ABI, pays et durée de conservation des messages à reporter. |
 
 Cartographie : tuiles OpenStreetMap, géocodage (Nominatim ou Photon) et itinéraires (OSRM) sont auto-hébergés sur le serveur (dossier §4 et §7). Aucune position n'est envoyée à un service de carte tiers. La police Outfit est embarquée dans les apps et le back-office, pour ne transmettre l'adresse IP de personne à un tiers (revue de la PR #54, R24). Toute carte ou police chargée depuis un service tiers ajouterait un destinataire à ce tableau.
 
@@ -289,12 +289,13 @@ Ajouté le 29 octobre 2026 (story L0-08, #81 ; ADR 0026 et 0029).
   - messages : adresse électronique de l'expéditeur, contenu du message et pièces jointes éventuelles.
 - **Source** : le visiteur, l'expéditeur.
 - **Destinataires internes** : personnes qui relèvent la boîte `contact@fidju.sn` (à désigner) ; aucun pour les journaux du site, si FIDJU n'y a pas accès (à vérifier).
-- **Sous-traitants et destinataires** : GitHub, Inc. (qualification à faire, section 3) ; hébergeur de la messagerie de `fidju.sn` (à préciser).
+- **Sous-traitants et destinataires** : GitHub, Inc. (qualification à faire, section 3) ; OVHcloud pour la redirection de `contact@fidju.sn` vers les boîtes de Kanuuren SUARL et d'ABI, et hébergeurs de ces boîtes (à préciser).
 - **Transferts** : hors d'Europe pour les journaux du site (GitHub, États-Unis à vérifier) ; pays de l'hébergeur de la messagerie (à préciser).
 - **Conservation** : journaux du site selon la politique de GitHub (à vérifier) ; messages : **à décider**, proposition 12 mois après la réponse, demandes d'exercice des droits conservées avec leur trace (procédure du §6).
 - **Mesures de sécurité** : site statique, publié depuis `main` après pull request et revue (ADR 0029) ; HTTPS imposé ; domaine vérifié dans les réglages GitHub contre la prise de contrôle du domaine (recommandation de l'ADR 0029).
 - **Information des personnes** : section « Le site fidju.sn » de la politique de confidentialité (`politique-confidentialite-site.md`).
-- **Points ouverts** : qualification de GitHub ; accès de FIDJU aux journaux de visite ; hébergeur de la messagerie ; la boîte `contact@fidju.sn` ne peut pas envoyer de message (ADR 0027), ce qui empêche d'y répondre aux demandes d'exercice des droits.
+- **Points ouverts** : qualification de GitHub ; accès de FIDJU aux journaux de visite ; hébergeurs des boîtes de destination de la redirection ; durée de conservation des messages. L'envoi depuis `contact@fidju.sn` est décidé (ADR 0030) : vérifier qu'un message part et arrive (revue de la politique, R2).
+- **Politique publiée** : version du 31 octobre 2026 ; passages retirés en attente d'avis listés dans `politique-confidentialite-site.md` (X1 à X27).
 
 ## 6. Droits des personnes
 
