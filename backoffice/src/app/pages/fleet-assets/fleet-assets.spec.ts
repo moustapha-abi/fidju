@@ -1,0 +1,494 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { problem, tablet, vehicle } from '../../../testing/fleet-fixtures';
+import { Tablet, Vehicle } from '../../api/fleet.models';
+import { BackofficeRole } from '../../auth/roles';
+import { provideI18n } from '../../i18n/i18n';
+import { FleetAssets } from './fleet-assets';
+
+const V1 = vehicle({ id: 'v1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01', tabletId: 't1' });
+const V2 = vehicle({
+  id: 'v2',
+  plateNumber: 'DEMO-ZG-02',
+  fleetNumber: null,
+  status: 'MAINTENANCE',
+  odometerKm: 9870,
+});
+const T1 = tablet({
+  id: 't1',
+  imei: '000000000000011',
+  vehicleId: 'v1',
+  associatedAt: '2026-10-21T10:02:00Z',
+});
+const T2 = tablet({ id: 't2', imei: '000000000000022', appVersion: null });
+
+describe('Véhicules et tablettes', () => {
+  let fixture: ComponentFixture<FleetAssets>;
+  let http: HttpTestingController;
+  let root: HTMLElement;
+  let auth: FakeAuthService;
+
+  async function render(roles: readonly BackofficeRole[]) {
+    auth = new FakeAuthService(roles);
+    TestBed.configureTestingModule({
+      imports: [FleetAssets],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideI18n(),
+        provideFakeAuth(auth),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(FleetAssets);
+    root = fixture.nativeElement as HTMLElement;
+    await settle();
+  }
+
+  async function settle() {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function expectVehicles(): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === '/api/v1/vehicles');
+  }
+
+  function expectTablets(): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === '/api/v1/tablets');
+  }
+
+  async function loadLists(vehicles: Vehicle[] = [V1, V2], tablets: Tablet[] = [T1, T2]) {
+    expectVehicles().flush({ items: vehicles, nextCursor: null });
+    expectTablets().flush({ items: tablets, nextCursor: null });
+    await settle();
+  }
+
+  function sections() {
+    return Array.from(root.querySelectorAll('section'));
+  }
+
+  function rows(section: Element) {
+    return Array.from(section.querySelectorAll('tbody tr'));
+  }
+
+  function button(label: string, scope: ParentNode = root): HTMLButtonElement {
+    const found = Array.from(scope.querySelectorAll('button')).find(
+      (item) => item.textContent?.trim() === label || item.getAttribute('aria-label') === label,
+    );
+    if (!found) {
+      throw new Error(`Bouton introuvable : ${label}`);
+    }
+    return found;
+  }
+
+  function drawer(): HTMLDialogElement {
+    const dialog = root.querySelector('dialog');
+    if (!dialog) {
+      throw new Error('Volet fermé');
+    }
+    return dialog;
+  }
+
+  function type(selector: string, value: string) {
+    const input = drawer().querySelector(selector) as HTMLInputElement | HTMLSelectElement;
+    input.value = value;
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input'));
+    input.dispatchEvent(new Event('blur'));
+  }
+
+  async function submit() {
+    drawer().querySelector('form')?.dispatchEvent(new Event('submit'));
+    await settle();
+  }
+
+  afterEach(() => http.verify());
+
+  it('annonce le chargement, puis liste véhicules et tablettes', async () => {
+    await render(['FLEET_MANAGER']);
+
+    expect(root.textContent).toContain('Chargement des véhicules…');
+    expect(root.textContent).toContain('Chargement des tablettes…');
+
+    await loadLists();
+    const [vehicles, tablets] = sections();
+
+    expect(rows(vehicles)).toHaveLength(2);
+    const first = rows(vehicles)[0].textContent ?? '';
+    expect(first).toContain('DEMO-ZG-01');
+    expect(first).toContain('Tricycle de démonstration');
+    expect(first).toContain('Actif');
+    expect(first).toContain('000000000000011');
+    const second = rows(vehicles)[1].textContent ?? '';
+    expect(second).toContain('sans numéro');
+    expect(second).toContain('En entretien');
+    expect(second).toContain('Aucune');
+    expect(second.replace(/\s/g, ' ')).toContain('9 870 km');
+
+    expect(rows(tablets)).toHaveLength(2);
+    const associated = rows(tablets)[0].textContent ?? '';
+    expect(associated).toContain('+221 70 000 00 01');
+    expect(associated).toContain('DEMO-ZG-01');
+    expect(associated).toContain('depuis le 21/10/2026 · 10:02');
+    expect(associated).toContain('21/10/2026 · 09:12');
+    expect(rows(tablets)[1].textContent).toContain('Inconnue');
+  });
+
+  it('n’affiche aucune clé de traduction brute', async () => {
+    await render(['ADMIN']);
+    await loadLists();
+
+    expect(root.textContent).not.toMatch(/\b(fleet|errors|form|common|nav)\.[a-zA-Z]/);
+  });
+
+  it('affiche les listes vides', async () => {
+    await render(['ADMIN']);
+    await loadLists([], []);
+
+    expect(root.textContent).toContain("Aucun véhicule enregistré pour l'instant.");
+    expect(root.textContent).toContain("Aucune tablette enregistrée pour l'instant.");
+    expect(root.querySelector('table')).toBeNull();
+  });
+
+  it('signale une erreur réseau et recharge à la demande', async () => {
+    await render(['FLEET_MANAGER']);
+    expectVehicles().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+    expectTablets().flush({ items: [], nextCursor: null });
+    await settle();
+
+    const error = root.querySelector('.state-error') as HTMLElement;
+    expect(error.getAttribute('role')).toBe('alert');
+    expect(error.textContent).toContain('Le serveur ne répond pas');
+
+    button('Réessayer', error).click();
+    await settle();
+    expectVehicles().flush({ items: [V1], nextCursor: null });
+    await settle();
+    expect(rows(sections()[0])).toHaveLength(1);
+  });
+
+  it('signale un refus 403 de l’API sans proposer de réessayer', async () => {
+    await render(['SUPPORT']);
+    expectVehicles().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+    expectTablets().flush({ items: [], nextCursor: null });
+    await settle();
+
+    const error = root.querySelector('.state-error') as HTMLElement;
+    expect(error.textContent).toContain("n'a pas le droit");
+    expect(error.querySelector('button')).toBeNull();
+  });
+
+  it('propose de se reconnecter sur un 401', async () => {
+    await render(['ADMIN']);
+    expectVehicles().flush(problem(401, 'UNAUTHENTICATED'), {
+      status: 401,
+      statusText: 'Unauthorized',
+    });
+    expectTablets().flush({ items: [], nextCursor: null });
+    await settle();
+
+    button('Se reconnecter').click();
+    expect(auth.login).toHaveBeenCalledOnce();
+  });
+
+  it('montre les véhicules à l’opérateur, sans tablettes ni écriture', async () => {
+    await render(['OPERATOR']);
+    expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+    http.expectNone((r) => r.url === '/api/v1/tablets');
+    await settle();
+
+    expect(root.textContent).toContain('Lecture seule');
+    expect(root.textContent).toContain('La liste des tablettes est réservée');
+    expect(rows(sections()[0])[0].textContent).toContain('Associée');
+    expect(root.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('montre les deux listes au support, sans écriture', async () => {
+    await render(['SUPPORT']);
+    await loadLists();
+
+    expect(root.textContent).toContain('Lecture seule');
+    expect(rows(sections()[1])).toHaveLength(2);
+    expect(root.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  describe('Gestionnaire de flotte', () => {
+    beforeEach(async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists();
+    });
+
+    it('refuse un véhicule incomplet sans appeler l’API', async () => {
+      button('Ajouter un véhicule').click();
+      await settle();
+      type('#vehicle-seats', '');
+      await submit();
+
+      const errors = Array.from(drawer().querySelectorAll('.field-error')).map((item) =>
+        item.textContent?.trim(),
+      );
+      expect(errors).toEqual([
+        'Ce champ est obligatoire.',
+        'Ce champ est obligatoire.',
+        'Ce champ est obligatoire.',
+      ]);
+      expect(drawer().querySelector('#vehicle-plate')?.getAttribute('aria-invalid')).toBe('true');
+    });
+
+    it('enregistre un véhicule, puis recharge la liste et l’annonce', async () => {
+      button('Ajouter un véhicule').click();
+      await settle();
+      type('#vehicle-plate', ' DEMO-ZG-04 ');
+      type('#vehicle-fleet-number', '04');
+      type('#vehicle-model', 'Tricycle');
+      type('#vehicle-seats', '3');
+      type('#vehicle-odometer', '120');
+      await submit();
+
+      const request = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+      expect(request.request.body).toEqual({
+        plateNumber: 'DEMO-ZG-04',
+        fleetNumber: '04',
+        model: 'Tricycle',
+        seatCapacity: 3,
+        odometerKm: 120,
+        status: 'ACTIVE',
+      });
+      expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+      request.flush(vehicle({ id: 'v4', plateNumber: 'DEMO-ZG-04' }), {
+        status: 201,
+        statusText: 'Created',
+      });
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(root.querySelector('.notice-zone')?.textContent).toContain(
+        'Véhicule DEMO-ZG-04 enregistré.',
+      );
+      // Seule la liste des véhicules change.
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+    });
+
+    it('affiche sous le champ le refus d’une immatriculation déjà enregistrée', async () => {
+      button('Ajouter un véhicule').click();
+      await settle();
+      type('#vehicle-plate', 'DEMO-ZG-01');
+      type('#vehicle-model', 'Tricycle');
+      await submit();
+      const first = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+      first.flush(problem(409, 'VEHICLE_PLATE_ALREADY_EXISTS'), {
+        status: 409,
+        statusText: 'Conflict',
+      });
+      await settle();
+
+      expect(drawer().querySelector('#vehicle-plate-error')?.textContent?.trim()).toBe(
+        'Cette immatriculation est déjà enregistrée.',
+      );
+
+      // Refus mémorisé par le serveur : un renvoi part avec une nouvelle clé.
+      await submit();
+      const second = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+      expect(second.request.headers.get('Idempotency-Key')).not.toBe(
+        first.request.headers.get('Idempotency-Key'),
+      );
+      second.flush(problem(409, 'VEHICLE_PLATE_ALREADY_EXISTS'), {
+        status: 409,
+        statusText: 'Conflict',
+      });
+      await settle();
+    });
+
+    it('renvoie avec la même clé après une coupure du réseau', async () => {
+      button('Ajouter un véhicule').click();
+      await settle();
+      type('#vehicle-plate', 'DEMO-ZG-05');
+      type('#vehicle-model', 'Tricycle');
+      await submit();
+      const first = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+      first.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
+      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+        'Le serveur ne répond pas',
+      );
+
+      await submit();
+      const second = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+      expect(second.request.headers.get('Idempotency-Key')).toBe(
+        first.request.headers.get('Idempotency-Key'),
+      );
+      second.flush(vehicle({ plateNumber: 'DEMO-ZG-05' }), { status: 201, statusText: 'Created' });
+      await settle();
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+    });
+
+    it('n’envoie que les champs modifiés, numéro vidé à null', async () => {
+      button('Modifier le véhicule DEMO-ZG-01').click();
+      await settle();
+      expect(drawer().querySelector('#vehicle-odometer')).toBeNull();
+      type('#vehicle-fleet-number', '');
+      type('#vehicle-status', 'MAINTENANCE');
+      await submit();
+
+      const request = http.expectOne({ method: 'PATCH', url: '/api/v1/vehicles/v1' });
+      expect(request.request.body).toEqual({ fleetNumber: null, status: 'MAINTENANCE' });
+      request.flush(problem(409, 'VEHICLE_IN_SHIFT', { traceId: 'trace-42' }), {
+        status: 409,
+        statusText: 'Conflict',
+      });
+      await settle();
+
+      const alert = drawer().querySelector('[role="alert"]')?.textContent ?? '';
+      expect(alert).toContain('Ce véhicule est en service');
+      expect(alert).toContain('Référence pour le support : trace-42');
+    });
+
+    it('ne fait aucune requête sans modification', async () => {
+      button('Modifier le véhicule DEMO-ZG-02').click();
+      await settle();
+      await submit();
+
+      expect(drawer().textContent).toContain('Aucune modification à enregistrer.');
+    });
+
+    it('enregistre une tablette et contrôle l’IMEI', async () => {
+      button('Ajouter une tablette').click();
+      await settle();
+      type('#tablet-imei', '12345');
+      type('#tablet-model', 'Tablette');
+      type('#tablet-sim', '+221 70 000 00 09');
+      await submit();
+      expect(drawer().querySelector('#tablet-imei-error')?.textContent?.trim()).toBe(
+        "L'IMEI compte exactement 15 chiffres.",
+      );
+
+      type('#tablet-imei', '000000000000099');
+      await submit();
+      const request = http.expectOne({ method: 'POST', url: '/api/v1/tablets' });
+      expect(request.request.body).toEqual({
+        imei: '000000000000099',
+        model: 'Tablette',
+        simNumber: '+221 70 000 00 09',
+      });
+      request.flush(tablet({ id: 't9', imei: '000000000000099' }), {
+        status: 201,
+        statusText: 'Created',
+      });
+      await settle();
+      expect(root.querySelector('.notice-zone')?.textContent).toContain(
+        'Tablette 000000000000099 enregistrée.',
+      );
+      expectTablets().flush({ items: [T1, T2], nextCursor: null });
+    });
+
+    it('modifie une tablette sans toucher à l’IMEI', async () => {
+      button('Modifier la tablette 000000000000011').click();
+      await settle();
+      expect(drawer().querySelector('#tablet-imei')).toBeNull();
+      expect(drawer().textContent).toContain('IMEI 000000000000011');
+      type('#tablet-sim', '+221 70 000 00 77');
+      await submit();
+
+      const request = http.expectOne({ method: 'PATCH', url: '/api/v1/tablets/t1' });
+      expect(request.request.body).toEqual({ simNumber: '+221 70 000 00 77' });
+      request.flush(T1);
+      await settle();
+      expectTablets().flush({ items: [T1, T2], nextCursor: null });
+    });
+
+    it('associe une tablette libre à un véhicule sans tablette', async () => {
+      button('Associer la tablette 000000000000022 à un véhicule').click();
+      await settle();
+      const options = Array.from(drawer().querySelectorAll('option'));
+      expect(options.find((option) => option.value === 'v1')?.disabled).toBe(true);
+      expect(options.find((option) => option.value === 'v2')?.disabled).toBe(false);
+
+      type('#association-vehicle', 'v2');
+      await submit();
+      const request = http.expectOne({ method: 'PUT', url: '/api/v1/tablets/t2/vehicle' });
+      expect(request.request.body).toEqual({ vehicleId: 'v2' });
+      expect(request.request.headers.has('Idempotency-Key')).toBe(true);
+      request.flush({ ...T2, vehicleId: 'v2', associatedAt: '2026-10-30T09:00:00Z' });
+      await settle();
+
+      expect(root.querySelector('.notice-zone')?.textContent).toContain(
+        'Tablette 000000000000022 associée au véhicule DEMO-ZG-02.',
+      );
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+      expectTablets().flush({ items: [T1, T2], nextCursor: null });
+    });
+
+    it('affiche le message du contrat quand la tablette est déjà associée, puis recharge', async () => {
+      button('Associer la tablette 000000000000022 à un véhicule').click();
+      await settle();
+      type('#association-vehicle', 'v2');
+      await submit();
+      http
+        .expectOne({ method: 'PUT', url: '/api/v1/tablets/t2/vehicle' })
+        .flush(problem(409, 'TABLET_ALREADY_ASSOCIATED'), { status: 409, statusText: 'Conflict' });
+      await settle();
+
+      expect(drawer().querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+        "Cette tablette est déjà associée à un autre véhicule : dissociez-la d'abord.",
+      );
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+      expectTablets().flush({ items: [T1, { ...T2, vehicleId: 'v1' }], nextCursor: null });
+      await settle();
+      expect(drawer().querySelector('h2')?.textContent).toContain('Dissocier la tablette');
+    });
+
+    it('demande de choisir un véhicule', async () => {
+      button('Associer la tablette 000000000000022 à un véhicule').click();
+      await settle();
+      await submit();
+
+      expect(drawer().querySelector('#association-error')?.textContent?.trim()).toBe(
+        'Choisissez un véhicule.',
+      );
+    });
+
+    it('dissocie une tablette après confirmation', async () => {
+      button('Dissocier la tablette 000000000000011 de son véhicule').click();
+      await settle();
+      expect(drawer().textContent).toContain(
+        'Dissocier la tablette 000000000000011 du véhicule DEMO-ZG-01 ?',
+      );
+
+      button('Dissocier', drawer()).click();
+      await settle();
+      const request = http.expectOne({ method: 'DELETE', url: '/api/v1/tablets/t1/vehicle' });
+      request.flush({ ...T1, vehicleId: null, associatedAt: null });
+      await settle();
+
+      expect(root.querySelector('.notice-zone')?.textContent).toContain(
+        'Tablette 000000000000011 dissociée de son véhicule.',
+      );
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+      expectTablets().flush({ items: [T1, T2], nextCursor: null });
+    });
+
+    it('ferme le volet sans rien envoyer', async () => {
+      button('Ajouter un véhicule').click();
+      await settle();
+      button('Annuler', drawer()).click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+
+      button('Ajouter une tablette').click();
+      await settle();
+      drawer().dispatchEvent(new Event('cancel', { cancelable: true }));
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+    });
+  });
+});
