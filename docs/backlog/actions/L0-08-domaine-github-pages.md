@@ -1,7 +1,7 @@
 # Site public : GitHub Pages et domaine fidju.sn, gestes du product owner
 
 - Issue : #81 (story L0-08, ADR 0026 et 0029), échéance le 5 novembre 2026
-- Gestes : Moustapha, product owner titulaire, ou l'agent qui l'assiste dans son navigateur, connecté au compte GitHub `moustapha-abi` et à l'espace client OVHcloud
+- Gestes : Moustapha, product owner titulaire, seul (ADR 0029 : « Les agents préparent les valeurs ; le product owner titulaire les saisit »). Aucun agent ne fait les gestes de cette fiche dans GitHub (Pages, vérification du domaine, HTTPS), dans l'espace client OVHcloud ou dans la zone DNS, ni ne lance l'exécution `version_de_travail`. Toute délégation demanderait une nouvelle ADR qui remplace 0029 sur ce point
 - Préparation : agent `devops` (workflow `.github/workflows/site.yml`, contrôles `infra/site/`)
 - Durée : environ 30 minutes de gestes, puis jusqu'à 24 heures d'attente (propagation DNS et certificat HTTPS). **À commencer au plus tard le 3 novembre.**
 
@@ -142,7 +142,9 @@ Attendu : les quatre adresses `185.199.10x.153`, les quatre adresses `2606:50c0:
 Le workflow « Site public » publie à chaque fusion sur `main` qui touche `site/`. Garde-fou de la revue conformité (R9) : **tant que la politique de confidentialité porte le bandeau « Version de travail » ou des passages entre crochets, il ne publie pas** ; l'exécution reste verte, avec un avertissement dans son résumé.
 
 - **Version définitive** (crochets tranchés ou retirés, bandeau retiré, par une pull request validée) : la fusion publie le site.
-- **Version de travail**, pour régler le domaine et obtenir le certificat sans attendre le texte définitif : décision du product owner titulaire. Onglet **Actions** > **Site public** > **Run workflow**, branche `main`, cocher **version_de_travail**, **Run workflow**. La page publiée porte alors le bandeau « Version de travail » et les passages surlignés. Ne pas donner son adresse à Apple, Google Play ni Wave avant la version définitive.
+- **Version de travail**, pour régler le domaine et obtenir le certificat sans attendre le texte définitif : seul le product owner titulaire lance cette exécution, après une décision écrite dans l'issue #81 ; aucun agent ne la lance. La page publiée porte `noindex` (non indexée par les moteurs de recherche). Onglet **Actions** > **Site public** > **Run workflow**, branche `main`, cocher **version_de_travail**, **Run workflow**. La page publiée porte alors le bandeau « Version de travail » et les passages surlignés. Ne pas donner son adresse à Apple, Google Play ni Wave avant la version définitive : `infra/site/verifier-en-ligne.sh` signale en échec une politique en ligne qui porte encore « Version de travail ».
+
+Toute pull request qui modifie `site/confidentialite.html` porte le label `validation-humaine` (revue `conformite` et accord écrit du product owner titulaire avant fusion) : le workflow échoue sinon.
 
 ## 6. Imposer HTTPS
 
