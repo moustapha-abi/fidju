@@ -40,6 +40,11 @@ export class VehicleForm implements OnInit {
   readonly vehicle = input<Vehicle | null>(null);
   readonly saved = output<Vehicle>();
   readonly cancelled = output<void>();
+  /**
+   * Enregistrement en cours : le parent garde le volet ouvert (`busy`), car la réponse doit
+   * encore recharger la liste, et une nouvelle saisie identique partirait avec une autre clé.
+   */
+  readonly busy = output<boolean>();
 
   private readonly api = inject(FleetApi);
   private readonly key = new IdempotencyKey();
@@ -105,17 +110,20 @@ export class VehicleForm implements OnInit {
 
   private send(request: ReturnType<FleetApi['createVehicle']>): void {
     this.saving.set(true);
+    this.busy.emit(true);
     this.error.set(null);
     request.subscribe({
       next: (vehicle) => {
         this.key.reset();
         this.saving.set(false);
+        this.busy.emit(false);
         this.saved.emit(vehicle);
       },
       error: (failure: unknown) => {
         const error = toApiError(failure);
         this.key.afterFailure(error);
         this.saving.set(false);
+        this.busy.emit(false);
         this.error.set(error);
       },
     });

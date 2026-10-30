@@ -37,6 +37,11 @@ export class TabletAssociation {
   readonly cancelled = output<void>();
   /** Refus dû à un état périmé (tablette associée ou dissociée entre-temps) : à recharger. */
   readonly stale = output<void>();
+  /**
+   * Enregistrement en cours : le parent garde le volet ouvert (`busy`), car la réponse doit
+   * encore recharger la liste, et une nouvelle demande identique partirait avec une autre clé.
+   */
+  readonly busy = output<boolean>();
 
   private readonly api = inject(FleetApi);
   private readonly key = new IdempotencyKey();
@@ -80,17 +85,20 @@ export class TabletAssociation {
 
   private run(request: ReturnType<FleetApi['assignTablet']>): void {
     this.saving.set(true);
+    this.busy.emit(true);
     this.error.set(null);
     request.subscribe({
       next: (tablet) => {
         this.key.reset();
         this.saving.set(false);
+        this.busy.emit(false);
         this.done.emit(tablet);
       },
       error: (failure: unknown) => {
         const error = toApiError(failure);
         this.key.afterFailure(error);
         this.saving.set(false);
+        this.busy.emit(false);
         this.error.set(error);
         if (STALE_CODES.includes(error.code ?? '')) {
           this.stale.emit();
