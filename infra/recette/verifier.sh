@@ -17,14 +17,16 @@
 #   - Keycloak publie le royaume `fidju` avec l'émetteur <adresse>/auth/realms/fidju ;
 #   - la console d'administration, le royaume master et la console de compte ne sont pas publics ;
 #   - client fidju-backoffice (L1-ACC-02) : page de connexion servie pour le flux par code avec
-#     PKCE S256 et l'adresse de retour du site ; refus sans PKCE, avec PKCE « plain », avec une
-#     adresse de retour étrangère, en flux implicite et en connexion directe par mot de passe.
+#     PKCE S256 et l'adresse de retour exacte du site ; refus sans PKCE, avec PKCE « plain », avec
+#     une adresse de retour étrangère ou une autre page du site, en flux implicite et en connexion
+#     directe par mot de passe. L'attente initiale inclut la page de connexion (réglages finis).
 #     Contrôles sans compte : la connexion complète, avec double facteur, est éprouvée en CI par
 #     infra/scripts/essayer-connexion-backoffice.sh ;
 #   - en-têtes du back-office (C65, revue de la PR #99) : CSP, Permissions-Policy et
 #     Cross-Origin-Opener-Policy attendues sur le back-office, absentes des pages de Keycloak ;
-#   - avec --journal-compose, journal d'accès du frontal (C61) : id_token_hint supprimé, code,
-#     state et session_state masqués, dans l'adresse demandée comme dans l'en-tête Referer.
+#   - avec --journal-compose, journal d'accès du frontal (C61, C70) : id_token_hint supprimé,
+#     code, state et session_state masqués, dans l'adresse demandée, l'en-tête Referer et
+#     l'en-tête Location des redirections (essai prompt=none avec un state repérable).
 # Outils : curl, jq, openssl.
 set -uo pipefail
 
@@ -59,10 +61,20 @@ code() { http --output /dev/null --write-out '%{http_code}' "$@"; }
 
 printf 'Contrôle de %s\n' "$base"
 
-# Attente : back-office, cœur et Keycloak prêts derrière le frontal.
+# Attente : back-office, cœur et Keycloak prêts derrière le frontal, et client du back-office
+# créé : keycloak/demarrer.sh règle le royaume en arrière-plan, quelques secondes après que
+# Keycloak répond (remarque Codex, PR #101).
+autorisation="$base/auth/realms/fidju/protocol/openid-connect/auth"
+defi="$(openssl rand 32 | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
+page_connexion() {
+  code --get "$autorisation" --data-urlencode client_id=fidju-backoffice \
+    --data-urlencode "redirect_uri=$base/" --data-urlencode response_type=code --data-urlencode scope=openid \
+    --data-urlencode "code_challenge=$defi" --data-urlencode code_challenge_method=S256
+}
 fin=$((SECONDS + delai))
 until [ "$(code "$base/")" = 200 ] && [ "$(code "$base/actuator/health")" = 200 ] &&
-  [ "$(code "$base/auth/realms/fidju/.well-known/openid-configuration")" = 200 ]; do
+  [ "$(code "$base/auth/realms/fidju/.well-known/openid-configuration")" = 200 ] &&
+  [ "$(page_connexion)" = 200 ]; do
   if [ "$SECONDS" -ge "$fin" ]; then
     ko "le site ne répond pas complètement après ${delai} s"
     break
@@ -134,8 +146,6 @@ done
 # Client du back-office (L1-ACC-02), vu comme le navigateur le voit, sans compte ni mot de passe :
 # page de connexion servie pour le flux par code avec PKCE S256 et l'adresse de retour du site ;
 # tout autre usage refusé. Chaque demande part d'une session de connexion neuve (sans cookie).
-autorisation="$base/auth/realms/fidju/protocol/openid-connect/auth"
-defi="$(printf '%s' "verifier-$(date +%s)-$RANDOM" | openssl dgst -sha256 -binary | openssl base64 -A | tr '+/' '-_' | tr -d '=')"
 # demande <redirect_uri> <response_type> [paramètres PKCE…] : code HTTP, puis la page, sur stdout.
 demande() {
   local retour="$1" type="$2"
@@ -165,6 +175,8 @@ fi
 refus "flux sans PKCE" "$(demande "$base/" code)"
 refus "PKCE « plain »" "$(demande "$base/" code --data-urlencode "code_challenge=$defi" --data-urlencode code_challenge_method=plain)"
 refus "retour vers une adresse étrangère" "$(demande "https://exemple.invalid/" code --data-urlencode "code_challenge=$defi" --data-urlencode code_challenge_method=S256)"
+# Adresse de retour exacte (C75) : une autre page du site est refusée.
+refus "retour vers une autre page du site" "$(demande "$base/api/" code --data-urlencode "code_challenge=$defi" --data-urlencode code_challenge_method=S256)"
 refus "flux implicite" "$(demande "$base/" token --data-urlencode nonce=verifier)"
 erreur="$(http "$base/auth/realms/fidju/protocol/openid-connect/token" --data grant_type=password \
   --data client_id=fidju-backoffice --data username=verification --data password=verification |
@@ -175,8 +187,8 @@ else
   ko "back-office : connexion directe par mot de passe, réponse inattendue (${erreur:-aucune erreur})"
 fi
 
-# Journal d'accès du frontal (C61) : une requête porteuse de valeurs repérables, dans l'adresse
-# et dans l'en-tête Referer, ne doit y laisser aucune d'elles.
+# Journal d'accès du frontal (C61, C70) : des valeurs repérables, dans l'adresse, dans l'en-tête
+# Referer et dans l'en-tête Location d'une redirection de Keycloak, ne doivent pas y paraître.
 if [ "$journal_compose" = 1 ]; then
   # Chemin repérable (servi par le back-office) ; valeurs repérables, qui ne doivent pas paraître.
   chemin="/verification-journal-$(openssl rand -hex 6)"
@@ -198,6 +210,26 @@ if [ "$journal_compose" = 1 ]; then
     ok "journal du frontal : id_token_hint supprimé, code, state et session_state masqués (adresse et Referer)"
   else
     ko "journal du frontal : filtrage inattendu"
+  fi
+  # Location (C70) : sans session, `prompt=none` fait renvoyer à Keycloak une redirection
+  # `error=login_required&state=<valeur>` vers le site ; le state ne doit pas paraître au journal.
+  etat="etat$(openssl rand -hex 6)"
+  retour="$(demande "$base/" code --data-urlencode prompt=none --data-urlencode "state=$etat" \
+    --data-urlencode "code_challenge=$defi" --data-urlencode code_challenge_method=S256 | tail -n 1)"
+  ligne=""
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    ligne="$(docker compose logs --no-color frontal 2>/dev/null | grep -F '"Location":["' | grep -F 'error=login_required' | grep -F 'state=REDACTED' | tail -n 1)"
+    [ -z "$ligne" ] || break
+    sleep 1
+  done
+  if [[ "$retour" != 30[23]\ "$base/"*"state=$etat"* ]]; then
+    ko "journal du frontal : redirection prompt=none inattendue ($retour)"
+  elif docker compose logs --no-color frontal 2>/dev/null | grep -qF "$etat"; then
+    ko "journal du frontal : state visible dans l'en-tête Location"
+  elif [ -n "$ligne" ]; then
+    ok "journal du frontal : code, state et session_state masqués dans l'en-tête Location des redirections"
+  else
+    ko "journal du frontal : redirection prompt=none absente du journal"
   fi
 fi
 
