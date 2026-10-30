@@ -1,0 +1,32 @@
+package sn.fidju.notification;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+import sn.fidju.shared.Language;
+import sn.fidju.shared.PhoneNumber;
+
+/**
+ * Faux fournisseur SMS, actif par défaut ({@code fidju.notification.sms.provider} absent ou {@code fake}) en
+ * développement comme en recette : il n'envoie rien et ne journalise que le numéro masqué et la langue, jamais le
+ * code.
+ *
+ * <p>Toute autre valeur de {@code fidju.notification.sms.provider} désactive ce faux fournisseur : tant qu'aucun
+ * fournisseur réel n'existe, le cœur refuse alors de démarrer (aucune passerelle SMS), plutôt que de faire croire à
+ * un envoi.
+ */
+@Component
+@ConditionalOnProperty(prefix = "fidju.notification.sms", name = "provider", havingValue = "fake", matchIfMissing = true)
+class FakeSmsGateway implements SmsGateway {
+
+    private static final Logger log = LoggerFactory.getLogger(FakeSmsGateway.class);
+
+    @Override
+    public void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language) {
+        log.info(
+                "Faux fournisseur SMS : code de connexion non envoyé à {} (langue {}).",
+                recipient.masked(),
+                language == null ? "non précisée" : language.code());
+    }
+}

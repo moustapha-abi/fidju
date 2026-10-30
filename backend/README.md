@@ -1,6 +1,6 @@
 # Back-end FIDJU
 
-Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1) et la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et leurs routes REST (L1-FLT-01, partie 3), et le tarif unique de la course avec son historique (L1-PRC-01, partie 1).
+Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1), la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et leurs routes REST (L1-FLT-01, partie 3), le tarif unique de la course avec son historique (L1-PRC-01, partie 1) et le code SMS de connexion du passager (L1-ACC-01, partie 2).
 
 ## Versions
 
@@ -50,14 +50,15 @@ Les rôles et le schéma sont créés par `infra/recette/postgres/roles-coeur.sh
 | Rôle | Utilisé par | Droits |
 | --- | --- | --- |
 | `fidju_migration` | Flyway seulement (`spring.flyway.user`) | propriétaire du schéma `fidju` : crée et modifie les tables |
-| `fidju_app` | le cœur à l'exécution (`spring.datasource.username`) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` sur les tables du schéma, rien d'autre ; moins sur l'historique de Flyway (aucun droit) et sur `fares` (voir ci-dessous) |
+| `fidju_app` | le cœur à l'exécution (`spring.datasource.username`) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` sur les tables du schéma, rien d'autre ; moins sur l'historique de Flyway (aucun droit), sur `fares` et sur `otp_requests` (voir ci-dessous) |
 
 Flyway se connecte à l'adresse de `spring.datasource.url` sous `fidju_migration`. Les droits de `fidju_app` sur les tables créées par une migration viennent des droits par défaut posés par le script (`ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration`) : une migration n'écrit pas de `GRANT`. Les droits plus étroits sont posés par le rappel `db/migration/afterMigrate.sql`, joué sous `fidju_migration` à chaque démarrage (même sans migration en attente), car `roles-coeur.sh` réaccorde les droits complets à chaque déploiement :
 
 - **historique de Flyway** (`fidju.flyway_schema_history`, constat C44) : tous les droits de `fidju_app` retirés ; le rôle d'exécution ne peut ni lire ni modifier versions et sommes de contrôle ;
 - **historique du tarif** (`fidju.fares`, constat C78) : `UPDATE`, `DELETE` et `TRUNCATE` retirés, `UPDATE` rendu sur la seule colonne `effective_until`. `fidju_app` lit, insère une version, verrouille la version en vigueur (`SELECT ... FOR UPDATE` n'exige `UPDATE` que sur une colonne) et la clôt ; il ne peut ni supprimer une version, ni réécrire son prix, sa date d'effet ou son auteur. Le déclencheur `fares_history_guard` de V3 complète ces droits pour tous les rôles, propriétaire compris (voir « Tables »).
+- **demandes de code SMS** (`fidju.otp_requests`, réserve R104) : `UPDATE` et `TRUNCATE` retirés, `UPDATE` rendu sur les seules colonnes `consumed_at` et `superseded_at` ; `SELECT`, `INSERT` et `DELETE` (purge) gardés. `fidju_app` crée, consomme et remplace une demande ; il ne peut réécrire ni son numéro, ni son sel, ni son empreinte, ni son expiration. `otp_phone_states` garde les droits complets (essais, blocage et horodatage sont mis à jour par le cœur).
 
-Le rappel suppose que ces tables existent, ce qui est toujours le cas après une migration réussie (V3 incluse) ; une migration qui supprimerait ou renommerait l'une d'elles adapte `afterMigrate.sql` dans la même pull request, sinon le cœur ne démarre pas. Les extensions (`postgis`, `timescaledb`) sont créées par le superutilisateur à l'initialisation de la base, jamais par une migration.
+Le rappel suppose que ces tables existent, ce qui est toujours le cas après une migration réussie (V4 incluse) ; une migration qui supprimerait ou renommerait l'une d'elles adapte `afterMigrate.sql` dans la même pull request, sinon le cœur ne démarre pas. Les extensions (`postgis`, `timescaledb`) sont créées par le superutilisateur à l'initialisation de la base, jamais par une migration.
 
 ### Règles des migrations (ADR 0015)
 
@@ -71,7 +72,8 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | Migration | Tables | Contraintes |
 | --- | --- | --- |
 | `V1__vehicles_and_tablets.sql` (L1-FLT-01) | `vehicles`, `tablets` | immatriculation unique sans tenir compte de la casse (`vehicles_plate_number_uk`) ; statut `ACTIVE`, `MAINTENANCE` ou `RETIRED` ; capacité d'au moins une place ; kilométrage positif ou nul ; IMEI unique de 15 chiffres ; une seule colonne `vehicle_id` par tablette (une tablette n'a qu'un véhicule à la fois) et `vehicle_id` unique (un véhicule n'a qu'une tablette, `tablets_vehicle_uk`) ; date d'association présente si et seulement si la tablette est associée |
-| `V3__fares.sql` (L1-PRC-01) | `fares` | un seul tarif en vigueur (fin de validité nulle, index unique partiel `fares_current_uk`) ; prix d'au moins 1 XOF en `bigint` ; devise `XOF` ; fin de validité strictement après la date d'effet ; auteur `ADMIN` ou `SYSTEM`, sans compte pour `SYSTEM`, avec compte pour `ADMIN` (`fares_admin_author_ck`, C79). Déclencheur `fares_history_guard` (`BEFORE UPDATE OR DELETE`, et `fares_history_no_truncate` sur `TRUNCATE`), valable pour tous les rôles, propriétaire compris : refuse toute suppression, toute modification d'une version close (ni réouverture, ni nouvelle clôture) et toute modification d'une autre colonne que `effective_until` (code SQL `23000`, C78) ; fonction `fidju.fares_history_guard()` en plpgsql, `search_path` figé à `pg_catalog, pg_temp`. Une correction de l'historique demanderait une migration qui désactive explicitement le déclencheur. Insère le tarif initial de 500 XOF (ADR 0007), auteur `SYSTEM`. La version 2 est réservée par la pull request #97 |
+| `V3__fares.sql` (L1-PRC-01) | `fares` | un seul tarif en vigueur (fin de validité nulle, index unique partiel `fares_current_uk`) ; prix d'au moins 1 XOF en `bigint` ; devise `XOF` ; fin de validité strictement après la date d'effet ; auteur `ADMIN` ou `SYSTEM`, sans compte pour `SYSTEM`, avec compte pour `ADMIN` (`fares_admin_author_ck`, C79). Déclencheur `fares_history_guard` (`BEFORE UPDATE OR DELETE`, et `fares_history_no_truncate` sur `TRUNCATE`), valable pour tous les rôles, propriétaire compris : refuse toute suppression, toute modification d'une version close (ni réouverture, ni nouvelle clôture) et toute modification d'une autre colonne que `effective_until` (code SQL `23000`, C78) ; fonction `fidju.fares_history_guard()` en plpgsql, `search_path` figé à `pg_catalog, pg_temp`. Une correction de l'historique demanderait une migration qui désactive explicitement le déclencheur. Insère le tarif initial de 500 XOF (ADR 0007), auteur `SYSTEM`. |
+| `V4__otp_requests.sql` (L1-ACC-01) | `otp_requests`, `otp_phone_states` | demandes de code : numéro au format du contrat, sel de 16 octets et empreinte SHA-256 de 32 octets (jamais le code), langue `fr`, `wo` ou absente, expiration après la création, consommée ou remplacée mais pas les deux ; **un seul code actif par numéro** (index unique partiel `otp_requests_active_phone_number_uk`) ; index `(phone_number, created_at)` pour la limite par numéro. État par numéro : numéro unique (`otp_phone_states_phone_number_uk`), essais erronés positifs ou nuls, fin du blocage |
 
 ### Configuration par profil
 
@@ -119,7 +121,7 @@ Le service ouvert est lu par la SPI `VehicleShiftGuard`, que le module `driver` 
 - **Nombres** : un décimal n'est pas accepté pour un entier (`spring.jackson.deserialization.accept-float-as-int: false`) : une capacité de 2.5 est refusée, pas arrondie.
 - **`Idempotency-Key`** : facultatif sur ces routes (`IdempotencyKeyOptional`) ; contrôlé (UUID) mais pas encore mémorisé, faute du mécanisme commun d'idempotence HTTP (`docs/conception/evenements-modules.md`, règle 9). Un renvoi ne crée pas de doublon (immatriculation et IMEI uniques, association et dissociation sans effet quand elles sont déjà faites, `PATCH` qui réapplique les mêmes valeurs), mais il ne reçoit pas la réponse mémorisée ni l'en-tête `Idempotent-Replayed`.
 - **Journaux** : aucune route n'écrit de corps de requête ou de réponse dans les journaux ; les corps de requête des tablettes et la vue `Tablet` masquent IMEI et SIM dans leur `toString()`, qui est ce que Spring MVC écrit quand `org.springframework.web` est en `DEBUG` (vérifié par un test, R66).
-- **Ne jamais activer `org.hibernate.orm.jdbc.bind` hors du poste local** (ni en recette, ni en production, ni en CI) : ce journal écrit la valeur de chaque paramètre SQL lié, donc l'IMEI et le numéro de SIM en clair (R66). Même règle pour `org.hibernate.SQL` avec ses paramètres et pour `spring.jpa.show-sql`.
+- **Ne jamais activer `org.hibernate.orm.jdbc.bind` hors du poste local** (ni en recette, ni en production, ni en CI) : ce journal écrit la valeur de chaque paramètre SQL lié, donc l'IMEI, le numéro de SIM et les numéros de téléphone (ceux des demandes de code SMS, `otp_requests` et `otp_phone_states`) en clair (R66, R104). Même règle pour `org.hibernate.SQL` avec ses paramètres et pour `spring.jpa.show-sql`.
 - **Filtre de sécurité** (C57) : `/api/v1/vehicles/**` et `/api/v1/tablets/**` sont réservés aux rôles `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN` dès le filtre, avant toute lecture du corps, des paramètres ou du chemin : `PASSENGER`, `DRIVER` et `TABLET` reçoivent `403 FORBIDDEN`, même avec un corps illisible ou un identifiant qui n'est pas un UUID. `@PreAuthorize` précise ensuite chaque route ; pour un rôle du back-office refusé par la route, un corps illisible reste refusé en 400 avant le contrôle de la méthode.
 - **Pas encore** : `403 ACCOUNT_DISABLED` (compte désactivé, module `account`) ; relevés de kilométrage et entretiens (L1-FLT-02).
 
@@ -145,6 +147,51 @@ Tarif unique de la course (L1-PRC-01, partie 1 ; ADR 0007). API publique : `Fare
 - **Pagination** : par clé, comme la flotte ; `cursor` opaque (Base64 URL de la date d'effet et de l'identifiant de la dernière version de la page).
 - **`Idempotency-Key`** : facultatif sur `updateFare`, contrôlé (UUID) mais pas mémorisé, même limite que la flotte (pas de réponse rejouée ni d'en-tête `Idempotent-Replayed`) ; un renvoi ne crée pas de version grâce à la règle du même prix.
 - **Filtre de sécurité** : `/api/v1/admin/pricing/**` est réservé au rôle `ADMIN` dès le filtre, avant toute lecture de la requête (même principe que C57) : les autres rôles reçoivent `403 FORBIDDEN`, même avec un corps illisible.
+
+## Module Comptes : code SMS de connexion (`sn.fidju.account`)
+
+L1-ACC-01, partie 2 : génération, empreinte et vérification du code, blocage et limite par numéro. Règles du contrat : description du tag `account` de `docs/api/openapi.yaml` ; valeurs : ADR 0031.
+
+API publique : `OtpService` avec `request(phoneNumber, language)` (renvoie `OtpRequestCreated` : `otpRequestId`, `expiresAt`, `resendAvailableAt`) et `verify(otpRequestId, phoneNumber, code)` (renvoie `VerifiedPhoneNumber`, le numéro dont la possession est prouvée), et `OtpException`, dont le `code` (`OtpErrorCode`) reprend un code `ErrorCode` du contrat et son statut HTTP, et qui porte pour les `429` le nombre de secondes avant un nouvel essai (`retryAfterSeconds()`, arrondi à la seconde supérieure, pour l'en-tête `Retry-After`). Entités, dépôts et paramètres sont en visibilité package. Types partagés : `sn.fidju.shared.PhoneNumber` (format du contrat ; `toString()` masqué) et `sn.fidju.shared.Language`.
+
+| Cas | Code |
+| --- | --- |
+| numéro hors du motif `^\+221[0-9]{9}$`, code hors du motif `^[0-9]{4,8}$`, `otpRequestId` absent | `VALIDATION_ERROR` (champ en cause dans `field()`) |
+| numéro bloqué, à la demande comme à la vérification, même avec le bon code ; aucun code généré, aucun SMS | `OTP_LOCKED` (temps restant du blocage) |
+| plus de 3 demandes servies pour le numéro sur l'heure glissante | `RATE_LIMITED` (temps avant que la plus ancienne demande qui compte sorte de la fenêtre) |
+| nouvelle demande avant la fin du délai avant renvoi, s'il est paramétré | `OTP_RESEND_TOO_SOON` (temps restant) |
+| demande inconnue, expirée, consommée, remplacée, ou émise pour un autre numéro ; aucun essai compté | `OTP_EXPIRED` |
+| code faux (une autre longueur que celle paramétrée compte comme un code faux) ; essai compté sur le numéro | `OTP_INVALID` ; le 5e essai erroné bloque le numéro et reçoit déjà `OTP_LOCKED` |
+
+Ordre des contrôles d'une demande : blocage, limite par numéro, délai avant renvoi. Une demande servie remplace la précédente du même numéro. Le compteur d'essais erronés est rattaché au numéro : une nouvelle demande ne le remet pas à zéro, une vérification réussie si, et la fin du blocage aussi (ADR 0031). Le blocage dure toujours la même durée.
+
+**Empreinte du code.** SHA-256 d'une étiquette fixe, d'un sel aléatoire de 16 octets propre à la demande et du code ; comparaison en temps constant (`MessageDigest.isEqual`). Le code n'est jamais stocké, ni journalisé, ni renvoyé. Un hachage lent ou à clé n'est pas retenu : un code de 6 chiffres n'a qu'un million de valeurs, retrouvables en un instant par quiconque lirait la table, quel que soit le hachage ; la protection vient de sa durée de vie de 5 minutes, de son usage unique et de la limite d'essais. Un HMAC à clé secrète protégerait en plus contre la lecture de la table, au prix d'un secret de production à gérer : à décider avec l'agent `conformite`.
+
+**Concurrence.** Demandes et vérifications d'un même numéro verrouillent la ligne de `otp_phone_states` (créée par `INSERT ... ON CONFLICT DO NOTHING` à la première demande, puis `SELECT ... FOR UPDATE`) et passent l'une après l'autre. La consommation du code est en plus une mise à jour conditionnelle (`consumed_at IS NULL AND superseded_at IS NULL AND expires_at > now`) : de deux vérifications concurrentes du même code, une seule réussit, l'autre reçoit `OTP_EXPIRED`. L'index unique partiel garde un seul code actif même entre demandes concurrentes. Un refus valide la transaction (l'essai erroné et le blocage sont enregistrés) ; un échec de la passerelle SMS l'annule, quelle que soit l'exception levée, contrôlée ou non (`rollbackFor = Exception.class`) : la demande n'est pas enregistrée, la précédente reste active et vérifiable, l'état du numéro (essais, blocage, fin de blocage atteinte) est inchangé, aucune ligne « code émis » n'est journalisée et l'exception remonte à l'appelant (C81, `OtpSmsFailureIntegrationTests`). La demande échouée ne compte donc ni dans la limite par numéro ni pour le délai avant renvoi.
+
+**Journaux.** Jamais le code ni son empreinte ; le numéro n'apparaît que masqué (`+22177*****67`). Chaque blocage est journalisé (`WARN`) avec le numéro masqué et la fin du blocage. `org.hibernate.orm.jdbc.bind` écrirait le numéro en clair : jamais hors du poste local (voir « Module Flotte », « Routes »).
+
+### Paramètres (`fidju.account.otp`)
+
+Valeurs par défaut de l'ADR 0031, contrôlées au démarrage : une valeur hors bornes empêche le démarrage, avec un message qui nomme la propriété.
+
+| Propriété | Défaut | Bornes |
+| --- | --- | --- |
+| `code-length` | `6` | de 4 à 8 (motif `OtpVerification.code` du contrat) |
+| `validity` | `5m` | durée strictement positive |
+| `max-failed-attempts` | `5` | au moins 1 |
+| `lock-duration` | `15m` | durée strictement positive |
+| `max-requests-per-window` | `3` | au moins 1 |
+| `request-window` | `1h` (fenêtre glissante) | durée strictement positive |
+| `resend-delay` | **aucun** : aucune valeur n'est décidée. Absent, pas de délai minimal entre deux demandes (seule la limite par fenêtre s'applique) et `resendAvailableAt` vaut l'heure de la demande | durée strictement positive si présent |
+
+### Passerelle SMS (`sn.fidju.notification`)
+
+API publique : `SmsGateway.sendLoginCode(recipient, code, language)` et `LoginCode` (le code, dont `toString()` ne montre jamais les chiffres). La passerelle ne reçoit que le code et la langue ; le texte du SMS appartiendra au fournisseur réel, aucun libellé n'étant décidé. Aucun fournisseur réel n'est choisi (L0-H9) : seul le faux fournisseur existe, actif par défaut (`fidju.notification.sms.provider=fake`, `application.yml`) en développement comme en recette. Il n'envoie rien et ne journalise que le numéro masqué et la langue. Toute autre valeur de `fidju.notification.sms.provider` empêche le démarrage tant qu'aucune implémentation réelle n'existe. Le module `notification` ne dépend que de `shared`.
+
+### Reste pour la partie 3
+
+Création du compte Keycloak et émission des jetons à partir de `VerifiedPhoneNumber` ; routes `/api/v1/auth/otp/requests` et `/api/v1/auth/otp/verifications` (traduction de `OtpException` en Problem Details, en-tête `Retry-After`, ajout à `PUBLIC_API_ROUTES` et à `SecurityConfiguration`) ; idempotence de `requestOtp` ; limites par adresse IP et globale ; demande enregistrée sans SMS pour un numéro de chauffeur ou du back-office (ADR 0010) ; temps de réponse indépendant du compte. Avec le faux fournisseur, aucun code n'est visible : la façon de se connecter en développement et en recette reste à décider.
 
 ## Route de santé
 
@@ -262,6 +309,12 @@ Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec
 | `pricing.PricingSchemaIntegrationTests` | migration V3 appliquée par `fidju_migration`, droits de `fidju_app` sur `fares` (`SELECT`, `INSERT`, `UPDATE` de `effective_until` seulement ; ni `DELETE` ni `TRUNCATE` ; schéma non), droits réduits de nouveau après un déploiement (`roles-coeur.sh` rejoué puis Flyway), fonction du déclencheur dans `fidju` avec `search_path` figé ; sous `fidju_app` : verrou et clôture de la version en vigueur possibles, suppression et réécriture du prix, de la date ou de l'auteur refusées par les droits, réouverture et nouvelle clôture d'une version close refusées par le déclencheur ; sous `fidju_migration` (propriétaire) : suppression, vidage et réécriture refusés par le déclencheur ; tarif initial de 500 XOF par `SYSTEM`, colonnes `bigint` et `timestamptz` sans type flottant, contraintes en SQL : un seul tarif en vigueur, prix d'au moins 1, devise `XOF`, fin de validité après la date d'effet, auteur (dont `ADMIN` sans compte refusé), absence de valeur d'identifiant par défaut. La remise à zéro entre deux tests (`resetToInitialFare`) passe par `fidju_migration`, dans une seule transaction qui désactive le déclencheur, remet le tarif initial seul en vigueur et le réactive (`ALTER TABLE` est transactionnel : aucune autre session ne voit la table sans déclencheur) |
 | `pricing.FareServiceIntegrationTests` | API publique `currentFare()`, chaîne des versions sans trou ni chevauchement, six modifications concurrentes : toutes passées, une seule version en vigueur ; auteur non identifié (aucun jeton, `sub` qui n'est pas un UUID) refusé sans écriture |
 | `pricing.PricingApiIntegrationTests` | les trois routes du tag `pricing` (hors estimation) : 401 sans jeton, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`), refus au filtre des rôles autres qu'`ADMIN` sur `/api/v1/admin/pricing/**` même avec un corps illisible, y compris `/api/v1/admin/pricing` sans suffixe, `/api/v1/admin/pricing/fare/` avec barre finale, `HEAD` et `OPTIONS` (R87) ; tarif initial de 500 en entier JSON ; modification par `ADMIN` (nouvelle version en vigueur, ancienne close à sa date d'effet, historique ordonné, auteur), même prix sans nouvelle version, renvoi sans doublon ; `ADMIN` dont le `sub` n'est pas un UUID refusé en 403 sans nouvelle version, `sub` absent de la réponse et des journaux (C79) ; validations (`priceXof`, `limit`, `cursor`, `Idempotency-Key`) ; journal avec le `sub` et les montants seulement |
+| `shared.PhoneNumberTests`, `notification.SmsGatewayTests` | format du numéro et masquage, langues du contrat ; `LoginCode` ne montre jamais le code ; le faux fournisseur ne journalise que le numéro masqué ; sans base |
+| `account.OtpCodesTests`, `account.OtpPropertiesTests`, `account.OtpRequestEntityTests` | génération (longueur, chiffres, zéros de tête), sel, empreinte et comparaison, arrondi du temps avant réessai ; paramètres par défaut = ADR 0031, bornes contrôlées ; `consumed_at` et `superseded_at` seules colonnes modifiables de l'entité ; sans base |
+| `account.OtpSchemaIntegrationTests` | migration V4 : un seul code actif par numéro, formats et longueurs, fin de demande unique, état unique par numéro, identifiants sans valeur par défaut ; droits de `fidju_app` sur `otp_requests` (`SELECT`, `INSERT`, `DELETE`, `UPDATE` de `consumed_at` et `superseded_at` seulement ; réécriture de toute autre colonne et `TRUNCATE` refusés), réduits de nouveau après un déploiement (`roles-coeur.sh` rejoué puis Flyway) ; droits complets sur `otp_phone_states` |
+| `account.OtpServiceIntegrationTests` | service sur la vraie base, horloge réglable, faux fournisseur qui garde les codes : code jamais stocké en clair, succès et rejeu, code faux compté, blocage au 5e essai et `OTP_LOCKED` avec le bon code, demande refusée pendant le blocage sans SMS, fin du blocage et compteur remis à zéro, nouvelle demande sans remise à zéro, demande remplacée ou d'un autre numéro, expiration, 4e demande dans l'heure, vérifications et demandes concurrentes, saisies invalides, messages d'erreur sans code ni numéro |
+| `account.OtpConfiguredParametersIntegrationTests` | code de 8 chiffres et délai avant renvoi paramétrés ; journaux en `DEBUG` (SQL d'Hibernate compris) capturés sur tout le parcours : ni code, ni numéro complet |
+| `account.OtpSmsFailureIntegrationTests` | échec de la passerelle SMS (C81), exception non contrôlée puis contrôlée non déclarée : l'exception remonte, aucune nouvelle ligne, demande précédente ni remplacée ni modifiée et toujours vérifiable avec son code, ligne de `otp_phone_states` identique (essais, blocage, date de mise à jour), y compris quand la demande levait un blocage échu ; aucune ligne « code émis » ; premier envoi d'un numéro en échec : aucune ligne, nouvelle demande possible aussitôt ; journaux en `DEBUG` sans code (ni le non envoyé, ni le précédent) ni numéro complet |
 | `HealthEndpointTests` | la route de santé et les deux sondes répondent `UP` sur un vrai port HTTP ; `/actuator/env` n'est pas exposé (401 sans jeton) |
 | `account.security.ApiSecurityTests` | émetteur fixé par une propriété de test à une adresse `https://` fictive, jamais contactée ; jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |
 | `account.security.DevProfileSecurityTests` | profil `dev` : jeton du royaume local en `http://` accepté, `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée ; `fidju-dev-cli` avec `TABLET` seul refusé en 403 sur l'administration du tarif (R87) |
@@ -278,7 +331,7 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 
 | Module | Rôle |
 | --- | --- |
-| `shared` | Paquet technique partagé, module ouvert : `IdGenerator` (UUID v7), horloge `Clock` en UTC. Aucune règle métier |
+| `shared` | Paquet technique partagé, module ouvert : `IdGenerator` (UUID v7), horloge `Clock` en UTC, `PhoneNumber`, `Language`. Aucune règle métier |
 | `account` | Comptes, connexion par SMS, rôles |
 | `pricing` | Tarif unique de la course et son historique ; plus tard estimation du prix, zones, codes promotionnels ; ne dépend que de `shared` |
 | `ride` | Courses, cycle de statuts, événements de course |
@@ -288,7 +341,7 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 | `driver` | Services, pointage, remises de caisse |
 | `fleet` | Véhicules, tablettes ; ne dépend que de `shared` |
 | `safety` | Bouton d'alerte, notation, signalements |
-| `notification` | Push FCM, SMS, gabarits FR et WO |
+| `notification` | Push FCM, SMS, gabarits FR et WO ; ne dépend que de `shared` |
 
 ## Ce qui viendra avec les premières stories du lot 1
 

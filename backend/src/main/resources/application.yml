@@ -72,3 +72,15 @@ fidju:
       fidju-backoffice: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
     # Clients des tablettes embarquées : rôle TABLET seulement.
     tablet-client-pattern: '^fidju-tablette-[a-z0-9-]+$'
+  # Code SMS de connexion du passager (L1-ACC-01, ADR 0031). Valeurs par défaut dans sn.fidju.account.OtpProperties :
+  # code-length 6, validity 5m, max-failed-attempts 5, lock-duration 15m, max-requests-per-window 3,
+  # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun
+  # délai minimal entre deux demandes, seule la limite par fenêtre s'applique. Détail : backend/README.md.
+  # account:
+  #   otp:
+  #     resend-delay: 60s
+  notification:
+    sms:
+      # Fournisseur SMS. Seul « fake » existe (n'envoie rien, ne journalise jamais le code) : aucun fournisseur
+      # réel n'est choisi (L0-H9). Toute autre valeur empêche le démarrage tant qu'aucune implémentation n'existe.
+      provider: fake
