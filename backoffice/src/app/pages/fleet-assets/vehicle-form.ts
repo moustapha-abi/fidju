@@ -21,9 +21,9 @@ import {
 } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
-import { ErrorAlert } from './error-alert';
-import { integerValidator, trimmed } from './form-helpers';
-import { FieldMessage } from './field-message';
+import { ErrorAlert } from '../../shared/error-alert';
+import { integerValidator, trimmed } from '../../shared/form-helpers';
+import { FieldMessage } from '../../shared/field-message';
 
 /**
  * Création (`createVehicle`) ou modification (`updateVehicle`) d'un véhicule. Le kilométrage

@@ -65,9 +65,18 @@ export function toApiError(error: unknown): ApiError {
             !!item && typeof item.field === 'string' && typeof item.message === 'string',
         )
       : [],
-    traceId: typeof problem.traceId === 'string' ? problem.traceId : null,
+    traceId:
+      typeof problem.traceId === 'string' && TRACE_ID.test(problem.traceId)
+        ? problem.traceId
+        : null,
   };
 }
+
+/**
+ * Forme admise d'un identifiant de trace avant de l'afficher au support : lettres, chiffres et
+ * séparateurs courants seulement. Tout autre texte reçu n'est pas recopié à l'écran.
+ */
+const TRACE_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /** Messages propres à un code d'erreur du contrat (clés de `fr.json`). */
 const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {

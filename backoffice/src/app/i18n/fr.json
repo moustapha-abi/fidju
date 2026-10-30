@@ -70,7 +70,8 @@
     "invalid": "Valeur invalide.",
     "optional": "(facultatif)",
     "unchanged": "Aucune modification à enregistrer.",
-    "chooseVehicle": "Choisissez un véhicule."
+    "chooseVehicle": "Choisissez un véhicule.",
+    "tooLarge": "Ce nombre est trop grand."
   },
   "errors": {
     "network": "Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.",
@@ -179,6 +180,70 @@
       "tabletUpdated": "Tablette {{imei}} modifiée.",
       "tabletAssigned": "Tablette {{imei}} associée au véhicule {{plate}}.",
       "tabletUnassigned": "Tablette {{imei}} dissociée de son véhicule."
+    }
+  },
+  "pricing": {
+    "intro": "Le tarif unique d'une course FIDJU, identique pour tous les passagers, et les zones de service.",
+    "amount": "{{amount}} FCFA",
+    "amountUnavailable": "Montant non affichable",
+    "currency": "FCFA",
+    "fare": {
+      "title": "Tarif en vigueur",
+      "label": "Prix d'une course",
+      "loading": "Chargement du tarif…",
+      "since": "En vigueur depuis le {{date}}",
+      "rule": "Tarif unique, quels que soient la distance dans la zone de service et le nombre de passagers (jusqu'à 3).",
+      "readOnly": "Seul l'administrateur modifie le tarif et consulte son historique.",
+      "edit": "Modifier le tarif",
+      "amountUnavailableHelp": "Le montant enregistré est trop grand pour être affiché exactement par le navigateur. Faites-le vérifier par l'équipe technique avant toute modification."
+    },
+    "form": {
+      "title": "Modifier le tarif",
+      "current": "Tarif en vigueur : {{amount}}.",
+      "amount": "Nouveau prix d'une course, en FCFA",
+      "amountHelp": "Montant en francs CFA entiers, sans décimale ni espace, au moins 1.",
+      "review": "Vérifier la modification",
+      "unchanged": "Ce montant est déjà le tarif en vigueur : rien n'est enregistré.",
+      "serverRefused": "Le serveur a refusé ce montant. Vérifiez-le, puis réessayez."
+    },
+    "confirm": {
+      "title": "Vérifiez avant d'enregistrer",
+      "oldPrice": "Tarif actuel",
+      "newPrice": "Nouveau tarif",
+      "effect": "Le nouveau tarif s'applique dès l'enregistrement, aux seules courses créées ensuite. Les courses déjà créées gardent le prix annoncé au passager.",
+      "back": "Modifier le montant",
+      "submit": "Confirmer le nouveau tarif"
+    },
+    "history": {
+      "title": "Historique du tarif",
+      "caption": "Tarifs successifs, du plus récent au plus ancien",
+      "loading": "Chargement de l'historique…",
+      "empty": "Aucun tarif dans l'historique.",
+      "amount": "Prix d'une course",
+      "effectiveFrom": "En vigueur depuis",
+      "effectiveUntil": "Jusqu'au",
+      "current": "En vigueur",
+      "author": "Modifié par",
+      "more": "Afficher plus",
+      "loadingMore": "Chargement…"
+    },
+    "actorRole": {
+      "PASSENGER": "Passager",
+      "DRIVER": "Chauffeur",
+      "OPERATOR": "Opérateur d'exploitation",
+      "FLEET_MANAGER": "Gestionnaire de flotte",
+      "SUPPORT": "Support client",
+      "ADMIN": "Administrateur",
+      "SYSTEM": "Système",
+      "unknown": "Auteur inconnu"
+    },
+    "zones": {
+      "title": "Zones de service",
+      "message": "La gestion de la zone de service et des zones interdites arrivera dans une prochaine version du back-office."
+    },
+    "notice": {
+      "updated": "Nouveau tarif enregistré : {{amount}} FCFA par course, pour les courses créées à partir de maintenant.",
+      "updatedUnavailable": "Nouveau tarif enregistré, pour les courses créées à partir de maintenant. Le montant renvoyé par le serveur ne peut pas être affiché exactement."
     }
   },
   "comingSoon": {

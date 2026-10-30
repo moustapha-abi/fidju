@@ -2,7 +2,7 @@
 
 Application Angular d'exploitation : flotte en direct, courses, dispatch manuel, alertes, chauffeurs et caisse, tarifs et zones, comptes.
 
-Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) et l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office).
+Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) et l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2).
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/backoffice.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
@@ -57,9 +57,10 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 | `src/app/pages/coming-soon/` | Page vide en attendant les écrans du lot 1 |
 | `src/app/pages/access-denied/` | « Accès refusé » : compte sans rôle du back-office ou page réservée à d'autres rôles |
 | `src/app/pages/fleet-assets/` | « Véhicules et tablettes » : listes, formulaires dans un volet latéral, association et dissociation |
-| `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, service du tag `fleet`, erreurs Problem Details, clé d'idempotence |
-| `src/app/shared/` | Volet latéral (dialogue modal), affichage des dates en `Africa/Dakar` et des nombres |
-| `src/testing/` | Doublures pour les tests unitaires (session simulée) |
+| `src/app/pages/pricing-zones/` | « Tarifs et zones » : tarif en vigueur, modification avec confirmation, historique ; zones à venir |
+| `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet` et `pricing` (tarif), erreurs Problem Details, clé d'idempotence |
+| `src/app/shared/` | Volet latéral (dialogue modal), message d'erreur d'une requête, message sous un champ, validateurs de formulaire, affichage des dates en `Africa/Dakar` et des nombres |
+| `src/testing/` | Doublures pour les tests unitaires (session simulée, données fictives du contrat) |
 | `src/app/i18n/` | Fichier de traduction `fr.json`, chargeur, titre des onglets |
 | `src/styles.css` | Jetons de la charte (couleurs, police) et styles globaux |
 
@@ -101,6 +102,21 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - **Association** : une tablette associée se dissocie d'abord (`409 TABLET_ALREADY_ASSOCIATED`, message affiché tel que le décrit le contrat) ; un véhicule qui porte déjà une tablette n'est pas proposé.
 - **États** : chargement, liste vide, erreur réseau avec « Réessayer », refus 403 sans nouvel essai, session invalide (401) avec « Se reconnecter ». Les tableaux larges défilent dans leur propre zone, la colonne d'actions reste visible.
 - **Dates** : affichées en `Africa/Dakar` par le tube `fjDateTime` (ADR 0015), quel que soit le fuseau du poste.
+
+## Tarifs et zones : le tarif (L1-PRC-01, partie 2)
+
+- **Dépendance** : les routes du tarif sont livrées par le cœur dans la PR #102 (L1-PRC-01, partie 1), pas encore fusionnée à l'écriture de cet écran. L'écran est construit contre le contrat et testé avec `HttpTestingController` ; tant que le cœur ne sert pas ces routes, la page affiche l'erreur de chargement avec « Réessayer ».
+- **Contrat** : `getCurrentFare` (`GET /api/v1/pricing/fare`), `updateFare` (`PUT /api/v1/admin/pricing/fare`), `listFareHistory` (`GET /api/v1/admin/pricing/fares`) de `docs/api/openapi.yaml`. Types dans `src/app/api/pricing.models.ts`, client dans `src/app/api/pricing-api.service.ts`.
+- **Rôles** (`x-roles`) : le tarif en vigueur est lu par les quatre rôles du back-office ; la modification et l'historique sont réservés à l'administrateur. Les autres rôles voient le tarif sans bouton de modification ni historique, et l'écran n'appelle pas les routes d'administration pour eux. L'API reste la seule garantie.
+- **Affichage** : montant en gros, en francs CFA entiers avec séparateur des milliers (« 500 FCFA »), date d'effet en `Africa/Dakar`.
+- **Montants reçus hors des entiers exacts** : le contrat déclare `priceXof` en `int64` sans maximum, mais le décodage JSON du navigateur arrondit tout entier au-delà de 2^53 − 1 (`9007199254740993` devient `9007199254740992`). Tout montant reçu (tarif en vigueur, historique, ancien prix de la confirmation, réponse de l'enregistrement) passe par un seul contrôle, `isExactAmount` (`Number.isSafeInteger`, dans `src/app/api/pricing.models.ts`), et un seul affichage, le tube `fjFareAmount` (`src/app/pages/pricing-zones/fare-amount.ts`) : un montant non exact s'affiche « Montant non affichable », jamais sous sa valeur arrondie. La modification reste possible depuis un tel tarif ; la confirmation montre alors l'ancien prix comme non affichable, et un montant non exact n'est jamais jugé « identique » à la saisie.
+- **Modification** (ADR 0007) : volet latéral, champ texte en chiffres seuls. Sont refusés sans appel à l'API : vide, décimal (`500,5`, `500.5`), notation `5e2`, texte, négatif, zéro. Aucun plafond métier n'est appliqué (aucun dans le contrat, décision du product owner non prise) ; seul un nombre au-delà des entiers exacts du navigateur (2^53 − 1) est refusé, pour ne jamais envoyer un montant arrondi. Un montant égal au tarif en vigueur est signalé et n'est pas envoyé.
+- **Confirmation** : l'étape suivante montre l'ancien et le nouveau prix et rappelle que le nouveau tarif ne s'applique qu'aux courses créées ensuite (remarque R89 de la revue conformité de la PR #102). Après l'enregistrement, le tarif en vigueur et l'historique sont relus.
+- **Idempotence** : chaque confirmation envoie un `Idempotency-Key` ; la même clé pour un renvoi du même montant après une coupure ou une erreur serveur, une nouvelle clé pour un autre montant, après un refus du serveur, ou à la réouverture du volet.
+- **Erreurs** : Problem Details rendus par les briques communes (`shared/error-alert.ts`, `shared/field-message.ts`) : `400` sur `priceXof` signalé sous le champ, `403`, `409` (le tarif est alors relu), `422`, réseau. Aucun texte reçu du serveur (`detail`, message de champ) n'est affiché ; la référence de trace ne l'est que si elle a la forme d'un identifiant.
+- **Historique** : montant, date d'effet, fin de validité ou « En vigueur », auteur d'après `createdBy` (nom affiché s'il est fourni, sinon le rôle ; « Système » pour une action du système). Pages de 20 lignes, « Afficher plus » suit `nextCursor`.
+- **Clavier** : le focus va au champ du montant à l'ouverture du volet, au titre de la confirmation au passage à l'étape suivante, et revient au bouton « Modifier le tarif » à la fermeture (Échap ou « Fermer »).
+- **Zones** : encart « À venir » ; la gestion des zones relève d'une autre story.
 
 ## Hors du squelette
 

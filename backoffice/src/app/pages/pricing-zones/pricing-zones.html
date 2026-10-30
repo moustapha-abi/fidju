@@ -1,0 +1,191 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'nav.pricingZones' | translate }}</h1>
+  <p class="page-intro">{{ 'pricing.intro' | translate }}</p>
+</header>
+
+<div class="notice-zone" role="status" aria-live="polite">
+  @if (notice(); as current) {
+    <div class="alert alert-success">{{ current.key | translate: current.params }}</div>
+  }
+</div>
+
+<!-- Tarif en vigueur -->
+<section class="block" aria-labelledby="fare-title">
+  <div class="block-head">
+    <h2 id="fare-title" class="block-title">{{ 'pricing.fare.title' | translate }}</h2>
+    @if (isAdmin() && currentFare()) {
+      <button type="button" class="btn btn-primary" (click)="openEditor()">
+        {{ 'pricing.fare.edit' | translate }}
+      </button>
+    }
+  </div>
+
+  @if (fare().kind === 'loading') {
+    <div class="state state-loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'pricing.fare.loading' | translate }}</p>
+    </div>
+  } @else if (fareError(); as failure) {
+    <div class="state state-error" role="alert">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="loadFare()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  } @else if (currentFare(); as current) {
+    <div class="fare-card">
+      <p class="fare-label">{{ 'pricing.fare.label' | translate }}</p>
+      @let amount = current.priceXof | fjFareAmount;
+      <p class="fare-amount" data-testid="fare-amount">
+        {{ amount.key | translate: amount.params }}
+      </p>
+      @if (!isExact(current.priceXof)) {
+        <p class="fare-unavailable">{{ 'pricing.fare.amountUnavailableHelp' | translate }}</p>
+      }
+      <p class="fare-since">
+        {{ 'pricing.fare.since' | translate: { date: (current.effectiveFrom | fjDateTime) } }}
+      </p>
+      <p class="fare-rule">{{ 'pricing.fare.rule' | translate }}</p>
+    </div>
+    @if (!isAdmin()) {
+      <p class="read-only-note">{{ 'pricing.fare.readOnly' | translate }}</p>
+    }
+  }
+</section>
+
+<!-- Historique du tarif (administrateur) -->
+@if (isAdmin()) {
+  <section class="block" aria-labelledby="history-title">
+    <div class="block-head">
+      <h2 id="history-title" class="block-title">{{ 'pricing.history.title' | translate }}</h2>
+    </div>
+
+    @if (history().kind === 'loading') {
+      <div class="state state-loading" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'pricing.history.loading' | translate }}</p>
+      </div>
+    } @else if (history().kind === 'error' && history().error; as failure) {
+      <div class="state state-error" role="alert">
+        <p>{{ errorKey(failure) | translate }}</p>
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (failure.status !== 403) {
+          <button type="button" class="btn btn-secondary" (click)="loadHistory()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    } @else if (history().items.length === 0) {
+      <div class="state">
+        <p>{{ 'pricing.history.empty' | translate }}</p>
+      </div>
+    } @else {
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        [attr.aria-label]="'pricing.history.title' | translate"
+      >
+        <table class="table">
+          <caption class="visually-hidden">
+            {{
+              'pricing.history.caption' | translate
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col" class="num">{{ 'pricing.history.amount' | translate }}</th>
+              <th scope="col">{{ 'pricing.history.effectiveFrom' | translate }}</th>
+              <th scope="col">{{ 'pricing.history.effectiveUntil' | translate }}</th>
+              <th scope="col">{{ 'pricing.history.author' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (record of history().items; track record.id) {
+              <tr [class.row-current]="record.effectiveUntil === null">
+                @let amount = record.priceXof | fjFareAmount;
+                <th scope="row" class="num strong">
+                  {{ amount.key | translate: amount.params }}
+                </th>
+                <td>{{ record.effectiveFrom | fjDateTime }}</td>
+                <td>
+                  @if (record.effectiveUntil === null) {
+                    <span class="badge badge-current">{{
+                      'pricing.history.current' | translate
+                    }}</span>
+                  } @else {
+                    {{ record.effectiveUntil | fjDateTime }}
+                  }
+                </td>
+                <td>
+                  @if (authorName(record.createdBy); as name) {
+                    <span class="strong">{{ name }}</span>
+                    <span class="sub">{{ roleKey(record.createdBy) | translate }}</span>
+                  } @else {
+                    {{ roleKey(record.createdBy) | translate }}
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (history().error; as failure) {
+        <div class="history-error">
+          <fj-error-alert [error]="withoutFieldMessages(failure)" />
+          <button type="button" class="btn btn-secondary btn-small" (click)="retryHistory()">
+            {{ 'common.retry' | translate }}
+          </button>
+        </div>
+      }
+
+      @if (history().nextCursor) {
+        <div class="history-more">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [disabled]="history().loadingMore || history().reloading"
+            (click)="loadMore()"
+          >
+            {{
+              (history().loadingMore ? 'pricing.history.loadingMore' : 'pricing.history.more')
+                | translate
+            }}
+          </button>
+        </div>
+      }
+    }
+  </section>
+}
+
+<!-- Zones : story à venir -->
+<section class="block block-soon" aria-labelledby="zones-title">
+  <div class="block-head">
+    <h2 id="zones-title" class="block-title">{{ 'pricing.zones.title' | translate }}</h2>
+    <span class="badge badge-soon">{{ 'comingSoon.badge' | translate }}</span>
+  </div>
+  <p class="soon-text">{{ 'pricing.zones.message' | translate }}</p>
+</section>
+
+@if (editing() && currentFare(); as current) {
+  <fj-drawer [title]="'pricing.form.title' | translate" [busy]="saving()" (closed)="closeEditor()">
+    <fj-fare-form
+      [currentFare]="current"
+      (saved)="fareSaved($event)"
+      (cancelled)="closeEditor()"
+      (stale)="refresh()"
+      (busy)="saving.set($event)"
+      (uncertain)="outcomeUnknown = true"
+    />
+  </fj-drawer>
+}

@@ -20,9 +20,9 @@ import { FleetApi } from '../../api/fleet-api.service';
 import { FLEET_LIMITS, Tablet, TabletCreate, TabletUpdate } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
-import { ErrorAlert } from './error-alert';
-import { FieldMessage } from './field-message';
-import { trimmed } from './form-helpers';
+import { ErrorAlert } from '../../shared/error-alert';
+import { FieldMessage } from '../../shared/field-message';
+import { trimmed } from '../../shared/form-helpers';
 
 /**
  * Enregistrement (`createTablet`) ou modification (`updateTablet`) d'une tablette. L'IMEI ne

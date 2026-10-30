@@ -33,6 +33,7 @@ export function validationMessage(control: AbstractControl): ValidationMessage |
     return { key: 'form.maxLength', params: { max: errors['maxlength'].requiredLength } };
   if (errors['integer']) return { key: 'form.integer' };
   if (errors['min']) return { key: 'form.min', params: { min: errors['min'].min } };
+  if (errors['tooLarge']) return { key: 'form.tooLarge' };
   if (errors['pattern']) return { key: 'form.imei' };
   return { key: 'form.invalid' };
 }
