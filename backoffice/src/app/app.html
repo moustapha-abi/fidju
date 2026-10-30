@@ -1,35 +1,104 @@
-<a class="skip-link" href="#contenu" (click)="skipToContent($event)">
-  {{ 'app.skipToContent' | translate }}
-</a>
+@if (auth.status() === 'authenticated') {
+  <a class="skip-link" href="#contenu" (click)="skipToContent($event)">
+    {{ 'app.skipToContent' | translate }}
+  </a>
 
-<div class="shell">
-  <aside class="sidebar">
-    <div class="brand">
-      <span class="brand-name">{{ 'app.name' | translate }}</span>
-      <span class="brand-area">{{ 'app.area' | translate }}</span>
-    </div>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-name">{{ 'app.name' | translate }}</span>
+        <span class="brand-area">{{ 'app.area' | translate }}</span>
+      </div>
 
-    <nav class="nav" [attr.aria-label]="'nav.label' | translate">
-      <ul class="nav-list">
-        @for (item of navigation; track item.path) {
-          <li>
-            <a
-              class="nav-link"
-              [routerLink]="['/', item.path]"
-              routerLinkActive="is-active"
-              ariaCurrentWhenActive="page"
-            >
-              {{ item.labelKey | translate }}
-            </a>
-          </li>
+      <nav class="nav" [attr.aria-label]="'nav.label' | translate">
+        <ul class="nav-list">
+          @for (item of navigation(); track item.path) {
+            <li>
+              <a
+                class="nav-link"
+                [routerLink]="['/', item.path]"
+                routerLinkActive="is-active"
+                ariaCurrentWhenActive="page"
+              >
+                {{ item.labelKey | translate }}
+              </a>
+            </li>
+          }
+        </ul>
+      </nav>
+
+      <p class="context">{{ 'app.context' | translate }}</p>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        @if (auth.session(); as session) {
+          <div class="user">
+            <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+            <div class="user-text">
+              <span class="user-name">{{ session.displayName }}</span>
+              <ul class="user-roles" [attr.aria-label]="'auth.rolesLabel' | translate">
+                @for (role of session.roles; track role) {
+                  <li>{{ 'roles.' + role | translate }}</li>
+                } @empty {
+                  <li>{{ 'roles.none' | translate }}</li>
+                }
+              </ul>
+            </div>
+          </div>
         }
-      </ul>
-    </nav>
+        <button type="button" class="btn btn-secondary" (click)="logout()">
+          {{ 'auth.logout' | translate }}
+        </button>
+      </header>
 
-    <p class="context">{{ 'app.context' | translate }}</p>
-  </aside>
-
-  <main #main id="contenu" class="content" tabindex="-1">
-    <router-outlet />
+      <main #main id="contenu" class="content" tabindex="-1">
+        <router-outlet />
+      </main>
+    </div>
+  </div>
+} @else {
+  <main class="status-screen">
+    <div class="status-card" role="status" aria-live="polite">
+      <span class="brand-name">{{ 'app.name' | translate }}</span>
+      @switch (auth.status()) {
+        @case ('error') {
+          <h1 class="status-title">{{ 'auth.error.title' | translate }}</h1>
+          <p class="status-text">{{ 'auth.error.message' | translate }}</p>
+          <button type="button" class="btn btn-primary" (click)="login()">
+            {{ 'auth.error.retry' | translate }}
+          </button>
+        }
+        @case ('expired') {
+          <h1 class="status-title">{{ 'auth.expired.title' | translate }}</h1>
+          <p class="status-text">{{ 'auth.expired.message' | translate }}</p>
+          <button type="button" class="btn btn-primary" (click)="login()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        }
+        @case ('unauthenticated') {
+          <h1 class="status-title">{{ 'auth.signedOut.title' | translate }}</h1>
+          <p class="status-text">{{ 'auth.signedOut.message' | translate }}</p>
+          <button type="button" class="btn btn-primary" (click)="login()">
+            {{ 'auth.login' | translate }}
+          </button>
+        }
+        @case ('signingOut') {
+          <span class="spinner" aria-hidden="true"></span>
+          <p class="status-text">{{ 'auth.signingOut' | translate }}</p>
+        }
+        @case ('pending') {
+          <span class="spinner" aria-hidden="true"></span>
+          <p class="status-text">{{ 'auth.checking' | translate }}</p>
+        }
+        @default {
+          <span class="spinner" aria-hidden="true"></span>
+          <p class="status-text">{{ 'auth.redirecting' | translate }}</p>
+          <button type="button" class="btn btn-secondary" (click)="login()">
+            {{ 'auth.login' | translate }}
+          </button>
+        }
+      }
+    </div>
   </main>
-</div>
+}

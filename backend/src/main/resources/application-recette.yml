@@ -1,4 +1,8 @@
 # Profil de recette (infra/recette/compose.yaml).
+#
+# Base : rien ici. Le service `coeur` fournit SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME (fidju_app) et
+# SPRING_FLYWAY_USER (fidju_migration) ; les mots de passe arrivent par SPRING_CONFIG_IMPORT=configtree:/run/secrets/,
+# fichiers spring.datasource.password et spring.flyway.password (secrets Docker).
 fidju:
   security:
     oidc:

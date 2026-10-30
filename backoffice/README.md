@@ -2,7 +2,7 @@
 
 Application Angular d'exploitation : flotte en direct, courses, dispatch manuel, alertes, chauffeurs et caisse, tarifs et zones, comptes.
 
-Ce dossier contient pour l'instant la coquille de la story L0-04 : menu latéral de la maquette 5, charte FIDJU et une page « À venir » par entrée du menu. Aucune fonction métier.
+Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) et l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2).
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/backoffice.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
@@ -22,11 +22,13 @@ npm ci
 
 ## Lancer en local
 
+Démarrer d'abord la pile de développement (`infra/README.md`) : Keycloak doit répondre sur <http://localhost:8180>, et le cœur sur <http://localhost:8080> pour les écrans qui lisent l'API. Le serveur de développement relaie `/api/` vers le cœur (`proxy.conf.json`) : le back-office appelle l'API sur sa propre origine, comme en recette.
+
 ```bash
 npm start
 ```
 
-L'application est servie sur <http://localhost:4200/> et se recharge à chaque modification. Elle est prévue pour un écran d'au moins 1280 px de large.
+L'application est servie sur <http://localhost:4200/> et se recharge à chaque modification. Elle est prévue pour un écran d'au moins 1280 px de large. Toute page demande une session : le navigateur part vers la page de connexion de Keycloak (royaume `fidju`), puis revient sur la page demandée. Comptes de test du royaume de développement : `operateur-test`, `gestionnaire-test`, `support-test`, `admin-test` (mot de passe : variable `FIDJU_KC_TEST_USERS_PASSWORD` de la pile, jamais dans le dépôt) ; `passager-test` et `fdj-0001` n'ont aucun rôle du back-office et arrivent sur « Accès refusé ».
 
 Pour servir la configuration de production :
 
@@ -48,10 +50,18 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 
 | Chemin | Contenu |
 | --- | --- |
-| `src/app/app.*` | Coquille : lien d'évitement, menu latéral, zone de contenu |
-| `src/app/layout/navigation.ts` | Entrées du menu (chemin et clé de traduction) |
-| `src/app/app.routes.ts` | Une route par entrée du menu, page « À venir » chargée à la demande |
+| `src/app/app.*` | Coquille : lien d'évitement, menu latéral, en-tête (utilisateur, déconnexion), zone de contenu, écrans d'état de la connexion |
+| `src/app/auth/` | Connexion OIDC : configuration, stockage des jetons en mémoire, service de session, gardes, intercepteur |
+| `src/app/layout/navigation.ts` | Entrées du menu (chemin, clé de traduction, rôles) |
+| `src/app/app.routes.ts` | Une route par entrée du menu, sous la garde de session et la garde des rôles |
 | `src/app/pages/coming-soon/` | Page vide en attendant les écrans du lot 1 |
+| `src/app/pages/access-denied/` | « Accès refusé » : compte sans rôle du back-office ou page réservée à d'autres rôles |
+| `src/app/pages/fleet-assets/` | « Véhicules et tablettes » : listes, formulaires dans un volet latéral, association et dissociation |
+| `src/app/pages/drivers-shifts/` | « Chauffeurs et services » : liste des services filtrée par statut, véhicule et période ; chauffeurs et planning à venir |
+| `src/app/pages/pricing-zones/` | « Tarifs et zones » : tarif en vigueur, modification avec confirmation, historique ; zones à venir |
+| `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet`, `pricing` (tarif) et `driver` (services), erreurs Problem Details, clé d'idempotence |
+| `src/app/shared/` | Volet latéral (dialogue modal), message d'erreur d'une requête, message sous un champ, validateurs de formulaire, affichage des dates en `Africa/Dakar` et des nombres |
+| `src/testing/` | Doublures pour les tests unitaires (session simulée, données fictives du contrat) |
 | `src/app/i18n/` | Fichier de traduction `fr.json`, chargeur, titre des onglets |
 | `src/styles.css` | Jetons de la charte (couleurs, police) et styles globaux |
 
@@ -72,6 +82,53 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - Contrastes WCAG AA vérifiés pour chaque couple de couleurs utilisé (texte du menu 16,5:1, entrée active 11,1:1, badge vert 5,4:1).
 - Clavier : lien « Aller au contenu principal » en premier arrêt de tabulation, focus visible, entrée active annoncée (`aria-current="page"`), focus ramené sur le contenu à chaque changement de page.
 
+## Connexion (L1-ACC-02)
+
+- **Flux** : OpenID Connect, code d'autorisation avec PKCE (S256), client public `fidju-backoffice`, royaume `fidju`, bibliothèque [`angular-auth-oidc-client`](https://github.com/damienbod/angular-auth-oidc-client) en version épinglée. Le mot de passe et le double facteur (ADR 0020) se saisissent sur la page de Keycloak, jamais dans le back-office.
+- **Émetteur** (`src/app/auth/auth-config.ts`) : servi par `npm start` sur `http://localhost:4200`, le back-office utilise le Keycloak de la pile de développement (`http://localhost:8180/realms/fidju`). Partout ailleurs, il prend `<origine de la page>/auth/realms/fidju` : en recette, le frontal publie Keycloak sous `/auth` sur la même origine (`infra/recette/caddy/Caddyfile`). Aucune adresse de recette ni de production n'est écrite dans le code.
+- **Jetons** : en mémoire seulement (`src/app/auth/split-security-storage.ts`). Rien n'est écrit dans `localStorage` ; `sessionStorage` ne garde, pendant l'aller-retour vers Keycloak, que l'état, le nonce, le vérificateur PKCE et les adresses publiées par Keycloak. Ces copies sont effacées dès que le retour de Keycloak est traité, qu'il aboutisse ou qu'il soit refusé (erreur, état invalide) ; après un refus, la session locale est aussi fermée. Un rechargement de la page relance donc la connexion ; tant que la session Keycloak est ouverte, le retour est immédiat.
+- **Renouvellement** : par jeton de rafraîchissement, 30 s avant l'expiration du jeton d'accès, sans iframe. Si Keycloak refuse le renouvellement, l'écran « Votre session a expiré » propose de se reconnecter.
+- **Requêtes** : l'intercepteur `apiAuthInterceptor` ajoute `Authorization: Bearer` aux seules requêtes `/api/` de la même origine que la page.
+- **Déconnexion** : bouton de l'en-tête ; fin de la session Keycloak (`end_session_endpoint` avec `id_token_hint`), puis retour au back-office, qui redemande la connexion. Si Keycloak n'annonce pas de fin de session, la session est fermée dans le navigateur seulement et l'écran « Vous êtes déconnecté » s'affiche.
+- **Rôles** : lus dans `realm_access.roles` du jeton d'accès. Le menu n'affiche que les entrées ouvertes aux rôles de l'utilisateur (`src/app/layout/navigation.ts`) ; une page interdite, ou un compte sans rôle du back-office, mène à « Accès refusé ». Ce n'est qu'un confort d'affichage : l'API reste la seule garantie de sécurité.
+- **Échec** : si Keycloak renvoie une erreur ou si sa réponse ne se vérifie pas, l'écran « La connexion n'a pas abouti » s'affiche, sans nouvelle tentative automatique (pas de boucle entre le back-office et Keycloak).
+
+- **Content-Security-Policy** : le build de production ne met pas la CSS critique en ligne (`inlineCritical: false`) ; `index.html` ne contient donc ni script ni style en ligne, et une politique `script-src 'self'` s'applique sans exception. Les styles des composants restent injectés par Angular dans des balises `<style>` : `style-src` doit encore autoriser `'unsafe-inline'` (ou un nonce).
+
+## Véhicules et tablettes (L1-FLT-01)
+
+- **Contrat** : routes `listVehicles`, `createVehicle`, `updateVehicle`, `listTablets`, `createTablet`, `updateTablet`, `assignTabletToVehicle`, `unassignTabletFromVehicle` de `docs/api/openapi.yaml` (version 2.1.0). Les types de `src/app/api/fleet.models.ts` reprennent les schémas champ pour champ ; toute évolution passe d'abord par le contrat.
+- **Rôles** (`x-roles`) : les véhicules sont lus par les quatre rôles du back-office, les tablettes par le gestionnaire de flotte, le support et l'administrateur ; l'écriture est réservée au gestionnaire de flotte et à l'administrateur. L'opérateur voit les véhicules sans la liste des tablettes ; le support et l'opérateur sont en lecture seule.
+- **Écriture** : chaque création, modification, association ou dissociation envoie une clé `Idempotency-Key`, gardée pour un renvoi du même corps après une coupure et renouvelée après un refus du serveur. Une modification n'envoie que les champs changés.
+- **Association** : une tablette associée se dissocie d'abord (`409 TABLET_ALREADY_ASSOCIATED`, message affiché tel que le décrit le contrat) ; un véhicule qui porte déjà une tablette n'est pas proposé.
+- **États** : chargement, liste vide, erreur réseau avec « Réessayer », refus 403 sans nouvel essai, session invalide (401) avec « Se reconnecter ». Les tableaux larges défilent dans leur propre zone, la colonne d'actions reste visible.
+- **Dates** : affichées en `Africa/Dakar` par le tube `fjDateTime` (ADR 0015), quel que soit le fuseau du poste.
+
+## Chauffeurs et services : les services (L1-DRV-01, partie 2)
+
+- **Dépendance** : la route `listShifts` est développée en parallèle par le cœur. L'écran est construit contre le contrat et testé avec `HttpTestingController` ; tant que le cœur ne sert pas cette route, la page affiche l'erreur de chargement avec « Réessayer ».
+- **Contrat** : `listShifts` (`GET /api/v1/shifts`) de `docs/api/openapi.yaml`, schémas `Shift`, `ShiftStatus`, `ShiftPage`, `VehicleSummary`. Types dans `src/app/api/driver.models.ts`, client dans `src/app/api/driver-api.service.ts`. La liste des véhicules du filtre vient de `listVehicles`.
+- **Rôles** (`x-roles` de `listShifts`) : opérateur d'exploitation, gestionnaire de flotte, administrateur. L'entrée « Chauffeurs et services » du menu et sa route reprennent ces rôles ; le support est conduit à « Accès refusé ». À revoir quand la liste des chauffeurs (`listDrivers`, lue aussi par le support) rejoindra l'écran. L'API reste la seule garantie.
+- **Liste** : heure d'ouverture, chauffeur, véhicule (immatriculation et numéro), statut, heure de fin, durée (service fermé seulement), kilométrages de début et de fin. Ordre du serveur : heure d'ouverture décroissante. Heures en `Africa/Dakar` (tube `fjDateTime`). Pages de 20 lignes, « Afficher plus » suit `nextCursor` avec les mêmes filtres.
+- **Chauffeur** : désigné par son identifiant (`driverId`), seul champ de `Shift` sur le chauffeur. Le nom figure dans `listDrivers` (schéma `Driver`), que le cœur ne sert pas encore ; l'afficher dans cette liste demandera de joindre les deux routes, dans une story suivante.
+- **Filtres** : statut, véhicule, période. La période se saisit en jours de Dakar : « Du » devient le début de ce jour (`from`, borne incluse), « Au » le début du lendemain (`to`, borne exclue du contrat), de sorte que le dernier jour choisi est compris. Une fin avant le début est signalée sans appel à l'API. Si la liste des véhicules ne se charge pas, la liste des services reste utilisable et le filtre propose « Réessayer ».
+- **Erreurs** : chargement, liste vide (avec ou sans filtres), `401` (« Se reconnecter »), `403` (sans nouvel essai), réseau et autres erreurs (« Réessayer ») ; l'échec d'« Afficher plus » garde les lignes affichées.
+
+## Tarifs et zones : le tarif (L1-PRC-01, partie 2)
+
+- **Dépendance** : les routes du tarif sont livrées par le cœur dans la PR #102 (L1-PRC-01, partie 1), pas encore fusionnée à l'écriture de cet écran. L'écran est construit contre le contrat et testé avec `HttpTestingController` ; tant que le cœur ne sert pas ces routes, la page affiche l'erreur de chargement avec « Réessayer ».
+- **Contrat** : `getCurrentFare` (`GET /api/v1/pricing/fare`), `updateFare` (`PUT /api/v1/admin/pricing/fare`), `listFareHistory` (`GET /api/v1/admin/pricing/fares`) de `docs/api/openapi.yaml`. Types dans `src/app/api/pricing.models.ts`, client dans `src/app/api/pricing-api.service.ts`.
+- **Rôles** (`x-roles`) : le tarif en vigueur est lu par les quatre rôles du back-office ; la modification et l'historique sont réservés à l'administrateur. Les autres rôles voient le tarif sans bouton de modification ni historique, et l'écran n'appelle pas les routes d'administration pour eux. L'API reste la seule garantie.
+- **Affichage** : montant en gros, en francs CFA entiers avec séparateur des milliers (« 500 FCFA »), date d'effet en `Africa/Dakar`.
+- **Montants reçus hors des entiers exacts** : le contrat déclare `priceXof` en `int64` sans maximum, mais le décodage JSON du navigateur arrondit tout entier au-delà de 2^53 − 1 (`9007199254740993` devient `9007199254740992`). Tout montant reçu (tarif en vigueur, historique, ancien prix de la confirmation, réponse de l'enregistrement) passe par un seul contrôle, `isExactAmount` (`Number.isSafeInteger`, dans `src/app/api/pricing.models.ts`), et un seul affichage, le tube `fjFareAmount` (`src/app/pages/pricing-zones/fare-amount.ts`) : un montant non exact s'affiche « Montant non affichable », jamais sous sa valeur arrondie. La modification reste possible depuis un tel tarif ; la confirmation montre alors l'ancien prix comme non affichable, et un montant non exact n'est jamais jugé « identique » à la saisie.
+- **Modification** (ADR 0007) : volet latéral, champ texte en chiffres seuls. Sont refusés sans appel à l'API : vide, décimal (`500,5`, `500.5`), notation `5e2`, texte, négatif, zéro. Aucun plafond métier n'est appliqué (aucun dans le contrat, décision du product owner non prise) ; seul un nombre au-delà des entiers exacts du navigateur (2^53 − 1) est refusé, pour ne jamais envoyer un montant arrondi. Un montant égal au tarif en vigueur est signalé et n'est pas envoyé.
+- **Confirmation** : l'étape suivante montre l'ancien et le nouveau prix et rappelle que le nouveau tarif ne s'applique qu'aux courses créées ensuite (remarque R89 de la revue conformité de la PR #102). Après l'enregistrement, le tarif en vigueur et l'historique sont relus.
+- **Idempotence** : chaque confirmation envoie un `Idempotency-Key` ; la même clé pour un renvoi du même montant après une coupure ou une erreur serveur, une nouvelle clé pour un autre montant, après un refus du serveur, ou à la réouverture du volet.
+- **Erreurs** : Problem Details rendus par les briques communes (`shared/error-alert.ts`, `shared/field-message.ts`) : `400` sur `priceXof` signalé sous le champ, `403`, `409` (le tarif est alors relu), `422`, réseau. Aucun texte reçu du serveur (`detail`, message de champ) n'est affiché ; la référence de trace ne l'est que si elle a la forme d'un identifiant.
+- **Historique** : montant, date d'effet, fin de validité ou « En vigueur », auteur d'après `createdBy` (nom affiché s'il est fourni, sinon le rôle ; « Système » pour une action du système). Pages de 20 lignes, « Afficher plus » suit `nextCursor`.
+- **Clavier** : le focus va au champ du montant à l'ouverture du volet, au titre de la confirmation au passage à l'étape suivante, et revient au bouton « Modifier le tarif » à la fermeture (Échap ou « Fermer »).
+- **Zones** : encart « À venir » ; la gestion des zones relève d'une autre story.
+
 ## Hors du squelette
 
-MapLibre GL, l'authentification OIDC Keycloak, le client d'API et le WebSocket STOMP arrivent avec les stories du lot 1.
+MapLibre GL et le WebSocket STOMP arrivent avec les stories du lot 1.

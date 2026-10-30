@@ -3,20 +3,26 @@ import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, Router, TitleStrategy, withComponentInputBinding } from '@angular/router';
 
+import { FakeAuthService, provideFakeAuth } from '../testing/fake-auth';
 import { App } from './app';
 import { routes } from './app.routes';
+import { BackofficeRole } from './auth/roles';
 import { provideI18n } from './i18n/i18n';
 import { TranslatedTitleStrategy } from './i18n/translated-title-strategy';
 import { NAVIGATION } from './layout/navigation';
 
 describe('App', () => {
+  let auth: FakeAuthService;
+
   beforeEach(async () => {
+    auth = new FakeAuthService(['ADMIN', 'SUPPORT', 'OPERATOR', 'FLEET_MANAGER']);
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [
         provideRouter(routes, withComponentInputBinding()),
         { provide: TitleStrategy, useExisting: TranslatedTitleStrategy },
         provideI18n(),
+        provideFakeAuth(auth),
       ],
     }).compileComponents();
   });
@@ -29,13 +35,16 @@ describe('App', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('affiche les sept entrées du menu de la maquette 5, traduites en français', async () => {
-    const root = await render('/');
-    const labels = Array.from(root.querySelectorAll('nav .nav-link')).map((link) =>
+  function navLabels(root: HTMLElement) {
+    return Array.from(root.querySelectorAll('nav .nav-link')).map((link) =>
       link.textContent?.trim(),
     );
+  }
 
-    expect(labels).toEqual([
+  it('affiche les sept entrées du menu de la maquette 5 à un compte qui a tous les rôles', async () => {
+    const root = await render('/');
+
+    expect(navLabels(root)).toEqual([
       'Flotte en direct',
       'Courses',
       'Chauffeurs et services',
@@ -47,19 +56,80 @@ describe('App', () => {
     expect(root.querySelector('nav')?.getAttribute('aria-label')).toBe('Menu principal');
   });
 
+  it.each<[BackofficeRole, string[]]>([
+    [
+      'OPERATOR',
+      [
+        'Flotte en direct',
+        'Courses',
+        'Chauffeurs et services',
+        'Véhicules et tablettes',
+        'Tarifs et zones',
+      ],
+    ],
+    [
+      'FLEET_MANAGER',
+      [
+        'Flotte en direct',
+        'Courses',
+        'Chauffeurs et services',
+        'Caisse',
+        'Véhicules et tablettes',
+        'Tarifs et zones',
+      ],
+    ],
+    [
+      'SUPPORT',
+      ['Flotte en direct', 'Courses', 'Véhicules et tablettes', 'Tarifs et zones', 'Support'],
+    ],
+    [
+      'ADMIN',
+      [
+        'Flotte en direct',
+        'Chauffeurs et services',
+        'Caisse',
+        'Véhicules et tablettes',
+        'Tarifs et zones',
+        'Support',
+      ],
+    ],
+  ])('n’affiche au rôle %s que ses entrées', async (role, expected) => {
+    auth.signIn([role]);
+    const root = await render('/');
+
+    expect(navLabels(root)).toEqual(expected);
+  });
+
+  it('affiche le nom, les rôles et le bouton de déconnexion dans l’en-tête', async () => {
+    auth.signIn(['FLEET_MANAGER', 'ADMIN'], 'Awa Diatta');
+    const root = await render('/');
+    const header = root.querySelector('header.topbar') as HTMLElement;
+
+    expect(header.querySelector('.user-name')?.textContent?.trim()).toBe('Awa Diatta');
+    expect(header.querySelector('.avatar')?.textContent?.trim()).toBe('AD');
+    expect(
+      Array.from(header.querySelectorAll('.user-roles li')).map((li) => li.textContent?.trim()),
+    ).toEqual(['Gestionnaire de flotte', 'Administrateur']);
+
+    const logout = header.querySelector('button') as HTMLButtonElement;
+    expect(logout.textContent?.trim()).toBe('Se déconnecter');
+    logout.click();
+    expect(auth.logout).toHaveBeenCalledOnce();
+  });
+
   it('ouvre la flotte en direct par défaut et marque l’entrée active', async () => {
     const root = await render('/');
 
     expect(TestBed.inject(Location).path()).toBe('/flotte');
-    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Flotte en direct');
+    expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Flotte en direct');
     const active = root.querySelector('nav [aria-current="page"]');
     expect(active?.textContent?.trim()).toBe('Flotte en direct');
   });
 
-  it('affiche une page « à venir » pour chaque entrée et met à jour le titre de l’onglet', async () => {
+  it('affiche une page « à venir » et met à jour le titre de l’onglet', async () => {
     const root = await render('/caisse');
 
-    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Caisse');
+    expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Caisse');
     expect(root.querySelector('.badge')?.textContent?.trim()).toBe('À venir');
     expect(TestBed.inject(Title).getTitle()).toBe('Caisse · FIDJU');
   });
@@ -70,10 +140,84 @@ describe('App', () => {
     expect(TestBed.inject(Location).path()).toBe('/flotte');
   });
 
-  it('donne une route à chaque entrée du menu', () => {
-    const paths = routes.map((route) => route.path);
+  it('refuse une page réservée à d’autres rôles', async () => {
+    auth.signIn(['OPERATOR']);
+    const root = await render('/caisse');
+
+    expect(TestBed.inject(Location).path()).toBe('/acces-refuse');
+    expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Accès refusé');
+    expect(root.querySelector('.denied')?.textContent).toContain(
+      "Votre compte n'a pas accès à cet écran.",
+    );
+  });
+
+  it('affiche « Accès refusé » à un compte sans rôle du back-office, sans menu', async () => {
+    auth.signIn([], 'Passager Test');
+    const root = await render('/');
+
+    expect(TestBed.inject(Location).path()).toBe('/acces-refuse');
+    expect(navLabels(root)).toEqual([]);
+    expect(root.querySelector('.user-roles')?.textContent?.trim()).toBe(
+      'Aucun rôle du back-office',
+    );
+    const denied = root.querySelector('.denied') as HTMLElement;
+    expect(denied.textContent).toContain('aucun rôle du back-office');
+    (denied.querySelector('button') as HTMLButtonElement).click();
+    expect(auth.logout).toHaveBeenCalledOnce();
+  });
+
+  it('lance la connexion Keycloak sans session, sans afficher la coquille', async () => {
+    auth.status.set('unauthenticated');
+    const root = await render('/vehicules-tablettes');
+
+    expect(auth.login).toHaveBeenCalledWith('/vehicules-tablettes');
+    expect(root.querySelector('nav')).toBeNull();
+    expect(root.querySelector('.status-card')).not.toBeNull();
+  });
+
+  it('annonce la déconnexion locale et propose de se reconnecter', async () => {
+    auth.status.set('unauthenticated');
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Vous êtes déconnecté');
+    (root.querySelector('.status-card button') as HTMLButtonElement).click();
+    expect(auth.login).toHaveBeenCalledOnce();
+  });
+
+  it('propose de réessayer après un échec de connexion', async () => {
+    auth.status.set('error');
+    const root = await render('/');
+
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe("La connexion n'a pas abouti");
+    expect(auth.login).not.toHaveBeenCalled();
+    (root.querySelector('.status-card button') as HTMLButtonElement).click();
+    expect(auth.login).toHaveBeenCalledOnce();
+  });
+
+  it('propose de se reconnecter quand la session a expiré, avec retour sur la page', async () => {
+    const fixture = TestBed.createComponent(App);
+    await TestBed.inject(Router).navigateByUrl('/flotte');
+    await fixture.whenStable();
+
+    auth.status.set('expired');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('nav')).toBeNull();
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Votre session a expiré');
+    (root.querySelector('.status-card button') as HTMLButtonElement).click();
+    expect(auth.login).toHaveBeenCalledWith('/flotte');
+  });
+
+  it('donne une route et des rôles à chaque entrée du menu', () => {
+    const children = routes[0].children ?? [];
     for (const item of NAVIGATION) {
-      expect(paths).toContain(item.path);
+      const route = children.find((child) => child.path === item.path);
+      expect(route).toBeDefined();
+      expect(route?.data?.['roles']).toEqual(item.roles);
+      expect(item.roles.length).toBeGreaterThan(0);
     }
   });
 });

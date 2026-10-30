@@ -1,0 +1,74 @@
+package sn.fidju.account;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Duration;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+
+/** Paramètres du code SMS : valeurs par défaut de l'ADR 0031 et contrôles au démarrage ; sans contexte Spring. */
+class OtpPropertiesTests {
+
+    @Test
+    void defaultsAreThoseOfAdr0031WithoutResendDelay() {
+        OtpProperties properties = bind(Map.of());
+
+        assertThat(properties.codeLength()).isEqualTo(6);
+        assertThat(properties.validity()).isEqualTo(Duration.ofMinutes(5));
+        assertThat(properties.maxFailedAttempts()).isEqualTo(5);
+        assertThat(properties.lockDuration()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(properties.maxRequestsPerWindow()).isEqualTo(3);
+        assertThat(properties.requestWindow()).isEqualTo(Duration.ofHours(1));
+        assertThat(properties.resendDelay()).isNull();
+    }
+
+    @Test
+    void everyParameterCanBeSet() {
+        OtpProperties properties = bind(Map.of(
+                "fidju.account.otp.code-length", "8",
+                "fidju.account.otp.validity", "3m",
+                "fidju.account.otp.max-failed-attempts", "3",
+                "fidju.account.otp.lock-duration", "30m",
+                "fidju.account.otp.max-requests-per-window", "5",
+                "fidju.account.otp.request-window", "2h",
+                "fidju.account.otp.resend-delay", "45s"));
+
+        assertThat(properties.codeLength()).isEqualTo(8);
+        assertThat(properties.validity()).isEqualTo(Duration.ofMinutes(3));
+        assertThat(properties.maxFailedAttempts()).isEqualTo(3);
+        assertThat(properties.lockDuration()).isEqualTo(Duration.ofMinutes(30));
+        assertThat(properties.maxRequestsPerWindow()).isEqualTo(5);
+        assertThat(properties.requestWindow()).isEqualTo(Duration.ofHours(2));
+        assertThat(properties.resendDelay()).isEqualTo(Duration.ofSeconds(45));
+    }
+
+    @Test
+    void outOfBoundsValuesPreventStartupAndNameTheProperty() {
+        assertRefused("code-length", "3");
+        assertRefused("code-length", "9");
+        assertRefused("validity", "0s");
+        assertRefused("validity", "-1m");
+        assertRefused("max-failed-attempts", "0");
+        assertRefused("lock-duration", "0s");
+        assertRefused("max-requests-per-window", "0");
+        assertRefused("request-window", "0s");
+        assertRefused("resend-delay", "0s");
+    }
+
+    private static void assertRefused(String name, String value) {
+        assertThatThrownBy(() -> bind(Map.of("fidju.account.otp." + name, value)))
+                .isInstanceOf(BindException.class)
+                .rootCause()
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("fidju.account.otp." + name);
+    }
+
+    private static OtpProperties bind(Map<String, String> values) {
+        return new Binder(new MapConfigurationPropertySource(values))
+                .bindOrCreate("fidju.account.otp", OtpProperties.class);
+    }
+}

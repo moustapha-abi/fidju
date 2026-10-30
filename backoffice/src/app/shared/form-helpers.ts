@@ -1,0 +1,39 @@
+import { AbstractControl, ValidationErrors } from '@angular/forms';
+
+/** Nombre entier (le contrat déclare `type: integer`). Une valeur vide relève de `required`. */
+export function integerValidator(control: AbstractControl): ValidationErrors | null {
+  const value: unknown = control.value;
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+  return Number.isInteger(Number(value)) ? null : { integer: true };
+}
+
+/** Texte obligatoire non réduit à des espaces (`minLength: 1` du contrat, après nettoyage). */
+export function trimmed(control: AbstractControl): ValidationErrors | null {
+  const value: unknown = control.value;
+  return typeof value === 'string' && value.length > 0 && value.trim().length === 0
+    ? { required: true }
+    : null;
+}
+
+/** Message de validation à afficher sous un champ : clé de `fr.json` et paramètres. */
+export interface ValidationMessage {
+  readonly key: string;
+  readonly params?: Record<string, unknown>;
+}
+
+export function validationMessage(control: AbstractControl): ValidationMessage | null {
+  const errors = control.errors;
+  if (!errors || !(control.touched || control.dirty)) {
+    return null;
+  }
+  if (errors['required']) return { key: 'form.required' };
+  if (errors['maxlength'])
+    return { key: 'form.maxLength', params: { max: errors['maxlength'].requiredLength } };
+  if (errors['integer']) return { key: 'form.integer' };
+  if (errors['min']) return { key: 'form.min', params: { min: errors['min'].min } };
+  if (errors['tooLarge']) return { key: 'form.tooLarge' };
+  if (errors['pattern']) return { key: 'form.imei' };
+  return { key: 'form.invalid' };
+}

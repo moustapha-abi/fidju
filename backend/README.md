@@ -1,6 +1,6 @@
 # Back-end FIDJU
 
-Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04 et la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1). Aucune route métier pour l'instant.
+Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1), la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et leurs routes REST (L1-FLT-01, partie 3), le tarif unique de la course avec son historique (L1-PRC-01, partie 1), le code SMS de connexion du passager (L1-ACC-01, partie 2) et la prise et la fin de service des chauffeurs (L1-DRV-01, partie 1).
 
 ## Versions
 
@@ -10,6 +10,8 @@ Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006).
 | Spring Boot | 3.5.16 | dernière version libre publiée de la branche 3.x |
 | Spring Modulith | 1.4.13 | branche 1.4, compatible Spring Boot 3.5 |
 | Maven | 3.9.11 | fourni par le wrapper (`mvnw`) |
+| PostgreSQL (pilote, Flyway, Hibernate, Testcontainers) | versions de la nomenclature Spring Boot 3.5.16 | `flyway-database-postgresql` en plus de `flyway-core` |
+| java-uuid-generator | 5.1.0 | UUID version 7 (ADR 0015) |
 
 ## Pourquoi Maven
 
@@ -29,11 +31,249 @@ Depuis `backend/` :
 
 Sous Windows, remplacer `./mvnw` par `mvnw.cmd`. Le port se change avec la variable d'environnement `PORT`.
 
-Le cœur démarre sans base de données ni service externe ; Keycloak n'est contacté qu'à la première requête portant un jeton. Sur un poste de développeur, lancer avec le profil `dev`, qui fixe l'émetteur par défaut au royaume local (`http://localhost:8180/realms/fidju`) et accepte les jetons du client `fidju-dev-cli` ; sans ce profil ni `FIDJU_OIDC_ISSUER_URI`, tous les jetons sont refusés :
+Le cœur a besoin de la base PostgreSQL `fidju` (voir « Base de données ») ; Keycloak n'est contacté qu'à la première requête portant un jeton. Sur un poste de développeur, démarrer d'abord l'environnement de `infra/` (`docker compose up`, qui crée aussi les rôles de la base), puis lancer avec le profil `dev`. Ce profil vise la base de `infra/docker-compose.yml` avec ses valeurs de développement publiques, fixe l'émetteur par défaut au royaume local (`http://localhost:8180/realms/fidju`) et accepte les jetons du client `fidju-dev-cli` ; sans ce profil ni `FIDJU_OIDC_ISSUER_URI`, tous les jetons sont refusés :
 
 ```sh
 ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
+
+Les tests demandent Docker (Testcontainers, voir « Tests »).
+
+## Base de données
+
+PostgreSQL, base `fidju`, schéma `fidju`. Le schéma ne change que par les migrations Flyway de `src/main/resources/db/migration` (`V<n>__<sujet>.sql`) ; Hibernate se contente de vérifier, au démarrage, que les tables correspondent aux entités (`spring.jpa.hibernate.ddl-auto=validate`).
+
+### Deux rôles
+
+Les rôles et le schéma sont créés par `infra/recette/postgres/roles-coeur.sh`, rejoué à chaque `docker compose up` en développement comme en recette :
+
+| Rôle | Utilisé par | Droits |
+| --- | --- | --- |
+| `fidju_migration` | Flyway seulement (`spring.flyway.user`) | propriétaire du schéma `fidju` : crée et modifie les tables |
+| `fidju_app` | le cœur à l'exécution (`spring.datasource.username`) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` sur les tables du schéma, rien d'autre ; moins sur l'historique de Flyway (aucun droit), sur `fares` et sur `otp_requests` (voir ci-dessous) |
+
+Flyway se connecte à l'adresse de `spring.datasource.url` sous `fidju_migration`. Les droits de `fidju_app` sur les tables créées par une migration viennent des droits par défaut posés par le script (`ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration`) : une migration n'écrit pas de `GRANT`. Les droits plus étroits sont posés par le rappel `db/migration/afterMigrate.sql`, joué sous `fidju_migration` à chaque démarrage (même sans migration en attente), car `roles-coeur.sh` réaccorde les droits complets à chaque déploiement :
+
+- **historique de Flyway** (`fidju.flyway_schema_history`, constat C44) : tous les droits de `fidju_app` retirés ; le rôle d'exécution ne peut ni lire ni modifier versions et sommes de contrôle ;
+- **historique du tarif** (`fidju.fares`, constat C78) : `UPDATE`, `DELETE` et `TRUNCATE` retirés, `UPDATE` rendu sur la seule colonne `effective_until`. `fidju_app` lit, insère une version, verrouille la version en vigueur (`SELECT ... FOR UPDATE` n'exige `UPDATE` que sur une colonne) et la clôt ; il ne peut ni supprimer une version, ni réécrire son prix, sa date d'effet ou son auteur. Le déclencheur `fares_history_guard` de V3 complète ces droits pour tous les rôles, propriétaire compris (voir « Tables »).
+- **demandes de code SMS** (`fidju.otp_requests`, réserve R104) : `UPDATE` et `TRUNCATE` retirés, `UPDATE` rendu sur les seules colonnes `consumed_at` et `superseded_at` ; `SELECT`, `INSERT` et `DELETE` (purge) gardés. `fidju_app` crée, consomme et remplace une demande ; il ne peut réécrire ni son numéro, ni son sel, ni son empreinte, ni son expiration. `otp_phone_states` garde les droits complets (essais, blocage et horodatage sont mis à jour par le cœur).
+
+Le rappel suppose que ces tables existent, ce qui est toujours le cas après une migration réussie (V4 incluse) ; une migration qui supprimerait ou renommerait l'une d'elles adapte `afterMigrate.sql` dans la même pull request, sinon le cœur ne démarre pas. Les extensions (`postgis`, `timescaledb`) sont créées par le superutilisateur à l'initialisation de la base, jamais par une migration.
+
+### Règles des migrations (ADR 0015)
+
+- Clés `uuid` sans valeur par défaut : l'identifiant est un UUID version 7 généré par le cœur (`sn.fidju.shared.IdGenerator`) avant l'insertion ;
+- instants en `timestamptz` (jamais `timestamp` sans fuseau), écrits et lus en UTC (`hibernate.jdbc.time_zone=UTC`), tronqués à la milliseconde par le cœur ;
+- montants en `bigint` (XOF) ;
+- contraintes nommées (`<table>_<colonne>_uk`, `_ck`, `_fk`) : le cœur traduit une violation d'unicité en erreur métier par le nom de la contrainte.
+
+### Tables
+
+| Migration | Tables | Contraintes |
+| --- | --- | --- |
+| `V1__vehicles_and_tablets.sql` (L1-FLT-01) | `vehicles`, `tablets` | immatriculation unique sans tenir compte de la casse (`vehicles_plate_number_uk`) ; statut `ACTIVE`, `MAINTENANCE` ou `RETIRED` ; capacité d'au moins une place ; kilométrage positif ou nul ; IMEI unique de 15 chiffres ; une seule colonne `vehicle_id` par tablette (une tablette n'a qu'un véhicule à la fois) et `vehicle_id` unique (un véhicule n'a qu'une tablette, `tablets_vehicle_uk`) ; date d'association présente si et seulement si la tablette est associée |
+| `V3__fares.sql` (L1-PRC-01) | `fares` | un seul tarif en vigueur (fin de validité nulle, index unique partiel `fares_current_uk`) ; prix d'au moins 1 XOF en `bigint` ; devise `XOF` ; fin de validité strictement après la date d'effet ; auteur `ADMIN` ou `SYSTEM`, sans compte pour `SYSTEM`, avec compte pour `ADMIN` (`fares_admin_author_ck`, C79). Déclencheur `fares_history_guard` (`BEFORE UPDATE OR DELETE`, et `fares_history_no_truncate` sur `TRUNCATE`), valable pour tous les rôles, propriétaire compris : refuse toute suppression, toute modification d'une version close (ni réouverture, ni nouvelle clôture) et toute modification d'une autre colonne que `effective_until` (code SQL `23000`, C78) ; fonction `fidju.fares_history_guard()` en plpgsql, `search_path` figé à `pg_catalog, pg_temp`. Une correction de l'historique demanderait une migration qui désactive explicitement le déclencheur. Insère le tarif initial de 500 XOF (ADR 0007), auteur `SYSTEM`. |
+| `V4__otp_requests.sql` (L1-ACC-01) | `otp_requests`, `otp_phone_states` | demandes de code : numéro au format du contrat, sel de 16 octets et empreinte SHA-256 de 32 octets (jamais le code), langue `fr`, `wo` ou absente, expiration après la création, consommée ou remplacée mais pas les deux ; **un seul code actif par numéro** (index unique partiel `otp_requests_active_phone_number_uk`) ; index `(phone_number, created_at)` pour la limite par numéro. État par numéro : numéro unique (`otp_phone_states_phone_number_uk`), essais erronés positifs ou nuls, fin du blocage |
+| `V5__shifts.sql` (L1-DRV-01) | `shifts`, `driver_idempotent_requests` | services : **un seul service ouvert par chauffeur** (`shifts_open_driver_uk`) **et par véhicule** (`shifts_open_vehicle_uk`), index uniques partiels sur `status = 'OPEN'` ; statut `OPEN` ou `CLOSED` ; kilométrages `bigint` positifs ou nuls, fin jamais inférieure au début ; heure et kilométrage de fin présents si et seulement si le service est fermé (`shifts_closure_ck`), fin jamais avant le début ; véhicule connu (`shifts_vehicle_fk`) ; heures déclarées par l'appareil (`start_occurred_at`, `end_occurred_at`) à côté des heures de réception. Réponses mémorisées par clé d'idempotence : une par appelant et par clé (`driver_idempotent_requests_caller_key_uk`), empreinte SHA-256 de 32 octets, statut de 200 à 499 |
+| `V6__zones.sql` (L1-TRK-03) | `zones` | polygone `geography(Polygon, 4326)` de PostGIS, valide au sens de `ST_IsValid` (`zones_geometry_valid_ck`, dernier recours derrière le contrôle du cœur) ; type `SERVICE` ou `FORBIDDEN` ; nom non vide d'au plus 100 caractères ; date de modification jamais antérieure à la création ; index GiST sur le polygone, index `(name, id)` et `(type, name, id)` pour la liste. **Aucune zone insérée** : la zone de service est tracée au back-office. |
+| `V7__maintenance_plans.sql` (L1-FLT-02, partie 1) | `maintenance_plans` | véhicule existant (`maintenance_plans_vehicle_fk` : un véhicule qui a des plans ne se supprime pas) ; nature non vide ; au moins une échéance, kilométrage ou date (`maintenance_plans_due_ck`) ; échéance et préavis en kilomètres positifs ou nuls (`bigint`), préavis en jours positif ou nul, périodicités d'au moins 1 ; échéance par date en `date` ; aucune valeur par défaut (ni identifiant, ni seuil, ni préavis) |
+
+### Configuration par profil
+
+| Profil | Adresse et rôles | Mots de passe |
+| --- | --- | --- |
+| `dev` | `jdbc:postgresql://localhost:${FIDJU_POSTGRES_PORT:5432}/fidju`, `fidju_app`, `fidju_migration` par défaut (`application-dev.yml`) | `dev-fidju-app` et `dev-fidju-migration`, valeurs publiques de `infra/docker-compose.yml` |
+| `recette` | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_FLYWAY_USER` fournis par le service `coeur` de `infra/recette/compose.yaml` | secrets Docker `spring.datasource.password` et `spring.flyway.password`, lus par `SPRING_CONFIG_IMPORT=optional:configtree:/run/secrets/` |
+| aucun | rien par défaut : sans `SPRING_DATASOURCE_URL`, le cœur ne démarre pas | variables `SPRING_DATASOURCE_PASSWORD`, `SPRING_FLYWAY_PASSWORD` ou configtree |
+
+## Module Flotte (`sn.fidju.fleet`)
+
+API publique : `FleetService` (créer, lire, lister, modifier un véhicule ou une tablette ; associer et dissocier une tablette), les types de lecture `Vehicle` et `Tablet`, les types d'écriture `NewVehicle`, `VehicleChanges`, `NewTablet`, `TabletChanges`, et `FleetException`, dont le `code` (`FleetErrorCode`) reprend un code `ErrorCode` du contrat et son statut HTTP. Entités, dépôts, contrôleurs et corps de requête sont en visibilité package.
+
+| Règle | Code |
+| --- | --- |
+| champ absent ou hors des bornes du contrat, ou texte qui contient un caractère de contrôle Unicode (catégorie Cc : NUL, tabulation, retour à la ligne…, même en début ou en fin ; C58) | `VALIDATION_ERROR` |
+| véhicule ou tablette inconnu | `RESOURCE_NOT_FOUND` |
+| immatriculation déjà enregistrée (casse ignorée) | `VEHICLE_PLATE_ALREADY_EXISTS` |
+| IMEI déjà enregistré | `TABLET_IMEI_ALREADY_EXISTS` |
+| tablette déjà associée à un autre véhicule, ou véhicule qui a déjà une autre tablette | `TABLET_ALREADY_ASSOCIATED` |
+| passage à `MAINTENANCE` ou `RETIRED`, association ou dissociation pendant un service ouvert | `VEHICLE_IN_SHIFT` |
+
+Associer une tablette au véhicule qui la porte déjà, ou dissocier une tablette libre, est sans effet. Un véhicule créé sans statut est `ACTIVE`. Chaque modification verrouille la tablette puis le véhicule (`SELECT ... FOR UPDATE`) ; les contraintes de la base tiennent les mêmes règles en cas de requêtes concurrentes. Chaque écriture est journalisée dans le journal applicatif avec les identifiants concernés et le `sub` du jeton (identifiant technique du compte Keycloak, recopié seulement s'il a la forme d'un UUID, sinon `inconnu` ; jamais le nom, le matricule ni un numéro) ; une modification donne les noms des champs dont la valeur a changé, jamais leurs valeurs (C59). Ce n'est pas un journal d'audit : sa mise en place reste une décision du product owner.
+
+Le service ouvert est lu par la SPI `VehicleShiftGuard`, implémentée par le module `driver` (`OpenShiftVehicleGuard`) : un véhicule est en service tant qu'il porte un service ouvert. Pour l'ouverture d'un service, `FleetService.lockVehicle(vehicleId)` verrouille la ligne du véhicule dans la transaction de l'appelant (propagation `MANDATORY`, vide si le véhicule est inconnu, aucune exception métier) : ouverture du service et changement de statut passent par le même verrou.
+
+### Routes (tag `fleet` du contrat)
+
+| Route | Opération | Rôles (`x-roles`) | Succès |
+| --- | --- | --- | --- |
+| `GET /api/v1/vehicles` | `listVehicles` (filtre `status`, tri par immatriculation) | `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `VehiclePage` |
+| `POST /api/v1/vehicles` | `createVehicle` | `FLEET_MANAGER`, `ADMIN` | 201 `Vehicle` |
+| `GET /api/v1/vehicles/{vehicleId}` | `getVehicle` | `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `Vehicle` |
+| `PATCH /api/v1/vehicles/{vehicleId}` | `updateVehicle` (champs présents seulement) | `FLEET_MANAGER`, `ADMIN` | 200 `Vehicle` |
+| `GET /api/v1/tablets` | `listTablets` (filtre `associated`, plus récentes d'abord) | `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `TabletPage` |
+| `POST /api/v1/tablets` | `createTablet` (non associée) | `FLEET_MANAGER`, `ADMIN` | 201 `Tablet` |
+| `GET /api/v1/tablets/{tabletId}` | `getTablet` | `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `Tablet` |
+| `PATCH /api/v1/tablets/{tabletId}` | `updateTablet` (modèle, SIM, version de l'app) | `FLEET_MANAGER`, `ADMIN` | 200 `Tablet` |
+| `PUT /api/v1/tablets/{tabletId}/vehicle` | `assignTabletToVehicle` | `FLEET_MANAGER`, `ADMIN` | 200 `Tablet` |
+| `DELETE /api/v1/tablets/{tabletId}/vehicle` | `unassignTabletFromVehicle` | `FLEET_MANAGER`, `ADMIN` | 200 `Tablet` |
+| `GET /api/v1/maintenance-plans` | `listMaintenancePlans` (filtres `vehicleId`, `dueStatus` répétable, `active` ; échéance la plus proche d'abord) | `FLEET_MANAGER`, `ADMIN` | 200 `MaintenancePlanPage` |
+| `POST /api/v1/maintenance-plans` | `createMaintenancePlan` (plan actif) | `FLEET_MANAGER`, `ADMIN` | 201 `MaintenancePlan` |
+| `GET /api/v1/maintenance-plans/{maintenancePlanId}` | `getMaintenancePlan` | `FLEET_MANAGER`, `ADMIN` | 200 `MaintenancePlan` |
+| `PATCH /api/v1/maintenance-plans/{maintenancePlanId}` | `updateMaintenancePlan` (champs présents seulement ; `active: false` désactive) | `FLEET_MANAGER`, `ADMIN` | 200 `MaintenancePlan` |
+
+- **Erreurs** : Problem Details (`application/problem+json`) avec le `code` du contrat, rendus par `FleetProblemHandler` (401 et 403 par la sécurité du cœur). `VALIDATION_ERROR` porte le champ en cause dans `errors[0].field` : champ du corps (absent, `null` interdit, hors bornes, type invalide, statut inconnu), paramètre `limit`, `cursor`, `status` ou `associated`, en-tête `Idempotency-Key` qui n'est pas un UUID. Corps illisible ou absent, type de contenu autre que JSON, ou `PATCH` sans aucun champ du schéma : `400 VALIDATION_ERROR` sans `errors`. Un identifiant de chemin qui n'est pas un UUID reçoit `404 RESOURCE_NOT_FOUND`, comme un identifiant inconnu. Le `detail` est toujours un texte fixe du module, jamais le message d'une exception technique.
+- **`PATCH`** : un champ absent est inchangé ; seul `fleetNumber` admet `null` (il l'efface). Un champ hors du schéma (`odometerKm` d'un véhicule, `imei` d'une tablette) est ignoré.
+- **Pagination** : par clé, sans décalage. `limit` de 1 à 100 (20 par défaut) ; `cursor` opaque (Base64 URL de la clé du dernier élément : immatriculation et identifiant pour les véhicules, date d'enregistrement et identifiant pour les tablettes ; ni IMEI ni SIM), refusé s'il est illisible, trop long (plus de 512 caractères) ou issu de l'autre liste.
+- **Nombres** : un décimal n'est pas accepté pour un entier (`spring.jackson.deserialization.accept-float-as-int: false`) : une capacité de 2.5 est refusée, pas arrondie.
+- **`Idempotency-Key`** : facultatif sur ces routes (`IdempotencyKeyOptional`) ; contrôlé (UUID) mais pas encore mémorisé, faute du mécanisme commun d'idempotence HTTP (`docs/conception/evenements-modules.md`, règle 9). Un renvoi ne crée pas de doublon (immatriculation et IMEI uniques, association et dissociation sans effet quand elles sont déjà faites, `PATCH` qui réapplique les mêmes valeurs), mais il ne reçoit pas la réponse mémorisée ni l'en-tête `Idempotent-Replayed`.
+- **Journaux** : aucune route n'écrit de corps de requête ou de réponse dans les journaux ; les corps de requête des tablettes et la vue `Tablet` masquent IMEI et SIM dans leur `toString()`, qui est ce que Spring MVC écrit quand `org.springframework.web` est en `DEBUG` (vérifié par un test, R66).
+- **Ne jamais activer `org.hibernate.orm.jdbc.bind` hors du poste local** (ni en recette, ni en production, ni en CI) : ce journal écrit la valeur de chaque paramètre SQL lié, donc l'IMEI, le numéro de SIM et les numéros de téléphone (ceux des demandes de code SMS, `otp_requests` et `otp_phone_states`) en clair (R66, R104). Même règle pour `org.hibernate.SQL` avec ses paramètres et pour `spring.jpa.show-sql`.
+- **Filtre de sécurité** (C57) : `/api/v1/vehicles/**` et `/api/v1/tablets/**` sont réservés aux rôles `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN` dès le filtre, avant toute lecture du corps, des paramètres ou du chemin : `PASSENGER`, `DRIVER` et `TABLET` reçoivent `403 FORBIDDEN`, même avec un corps illisible ou un identifiant qui n'est pas un UUID. `@PreAuthorize` précise ensuite chaque route ; pour un rôle du back-office refusé par la route, un corps illisible reste refusé en 400 avant le contrôle de la méthode.
+- **Pas encore** : `403 ACCOUNT_DISABLED` (compte désactivé, module `account`) ; relevés de kilométrage, entretiens réalisés, état `COMPLETED`, alerte `MAINTENANCE_DUE` et événement `MaintenanceDueChanged` (L1-FLT-02, parties suivantes).
+
+### Plans d'entretien (L1-FLT-02, partie 1)
+
+API publique : `MaintenancePlanService` (planifier, lire, lister, modifier ou désactiver), les types `MaintenancePlan`, `MaintenanceDueStatus`, `NewMaintenancePlan` et `MaintenancePlanChanges`. Le gestionnaire fixe la nature (`label`, texte libre de 1 à 100 caractères) et l'échéance, par seuil de kilométrage (`dueOdometerKm`), par date (`dueDate`) ou les deux. Périodicité (`intervalKm`, `intervalDays`) et préavis (`noticeKm`, `noticeDays`) sont facultatifs et **sans valeur par défaut** : le code n'invente ni seuil, ni préavis, ni liste d'entretiens types.
+
+| Règle | Code |
+| --- | --- |
+| aucune échéance (ni `dueOdometerKm` ni `dueDate`), à la création ou après une modification ; champ hors des bornes du contrat (`label` vide ou de plus de 100 caractères, kilométrages ou préavis négatifs, périodicités inférieures à 1, date au-delà de l'an 9999) | `400 VALIDATION_ERROR` |
+| véhicule ou plan inconnu | `404 RESOURCE_NOT_FOUND` |
+| véhicule `RETIRED` à la création | `409 VEHICLE_NOT_AVAILABLE` |
+
+- **Échéance calculée à chaque lecture** (`MaintenanceDueRules`), jamais stockée. `remainingKm` = `dueOdometerKm` − dernier kilométrage connu du véhicule (`Vehicle.odometerKm`, colonne `vehicles.odometer_km`), négatif si l'échéance est dépassée ; `null` sans échéance par kilométrage. La date du jour est celle du fuseau métier (`fidju.business-zone`, `Africa/Dakar`), comptée en jours calendaires.
+- **`dueStatus`** : `INACTIVE` pour un plan désactivé ; sinon `OVERDUE` dès que l'échéance est **atteinte** (kilomètres restants ≤ 0, ou jour de l'échéance et après) ; `DUE_SOON` dans le préavis (kilomètres restants ≤ `noticeKm`, ou jours restants ≤ `noticeDays`) ; `UPCOMING` avant. Avec les deux échéances, la première atteinte compte (état le plus avancé). Sans préavis (ou préavis nul), l'état passe directement de `UPCOMING` à `OVERDUE` à l'échéance. `COMPLETED` n'est pas encore produit.
+- **Tri de la liste** (« échéance la plus proche ») : `OVERDUE`, `DUE_SOON`, `UPCOMING`, puis `INACTIVE` ; à état égal, le moins de kilomètres restants, puis la date d'échéance la plus proche (un plan sans l'échéance correspondante après) ; enfin l'identifiant. L'état dépendant du kilométrage courant et du jour, filtre `dueStatus` et tri sont faits en mémoire sur les plans qui passent les filtres `vehicleId` et `active` (volume du pilote : trois tricycles). Le curseur porte la clé de tri du dernier plan rendu (rang d'urgence, kilomètres restants, date, identifiant) : un plan dont l'état change entre deux pages peut être sauté ou revu.
+- **`PATCH`** : un champ absent est inchangé ; `null` efface un champ facultatif (échéance, périodicité, préavis) ; `label` et `active` n'admettent pas `null`. `vehicleId` n'est pas un champ du schéma : ignoré (le véhicule d'un plan ne change pas).
+- **Journal** : création, modification (noms des champs seulement) et désactivation, avec les identifiants du plan et du véhicule et le `sub` du compte ; jamais la nature saisie ni une valeur.
+- **`Idempotency-Key`** : contrôlé, pas mémorisé (voir plus haut). Contrairement aux véhicules et aux tablettes, rien n'est unique dans un plan : **un renvoi de `POST` crée un second plan** tant que le mécanisme commun d'idempotence n'existe pas.
+- **Filtre de sécurité** : `/api/v1/maintenance-plans/**` est réservé à `FLEET_MANAGER` et `ADMIN` dès le filtre (comme C57).
+- **`lastMaintenanceRecordId`** : toujours `null` (entretiens réalisés à venir).
+
+## Module Tarification (`sn.fidju.pricing`)
+
+Tarif unique de la course (L1-PRC-01, partie 1 ; ADR 0007). API publique : `FareService.currentFare()`, qui renvoie `CurrentFare` (identifiant de la version et prix en XOF, `long`), pour les modules `ride` et `dispatch` qui figent le prix d'une course à sa création. Entité, dépôt, service d'administration (`FareAdministration`), contrôleur et corps de requête et de réponse sont en visibilité package. Pas encore : estimation du prix (`/api/v1/pricing/estimates`), zones de service, codes promotionnels.
+
+- **Versions** : une ligne par version du tarif (table `fares`). La version en vigueur n'a pas de fin de validité. Une modification verrouille la ligne de la version en vigueur, la clôt (fin de validité = date d'effet de la nouvelle) et crée la nouvelle, dans une seule transaction ; une modification concurrente attend le verrou puis relit la version en vigueur. L'index unique `fares_current_uk` garantit qu'il ne reste qu'une version en vigueur. Les dates d'effet sont strictement croissantes (heure courante, ou une milliseconde après la version en vigueur si l'horloge ne l'a pas dépassée).
+- **Même prix** : un `PUT` avec le prix en vigueur ne crée pas de version et renvoie la version en vigueur (un renvoi ne crée pas de doublon).
+- **Auteur obligatoire** (C79) : une modification exige un `sub` de jeton qui soit un UUID (identifiant technique du compte Keycloak). Sinon, `403 FORBIDDEN` au format habituel de la sécurité du cœur, avant toute lecture ou écriture de la base : aucune version créée, et le `sub` reçu n'est recopié ni dans la réponse, ni dans les journaux. La base refuse aussi une version `ADMIN` sans compte (`fares_admin_author_ck`).
+- **Historique protégé** (C78) : une version n'est jamais supprimée ni réécrite ; seule la version en vigueur peut être close, une fois. Droits réduits de `fidju_app` (`afterMigrate.sql`) et déclencheur `fares_history_guard` (V3) : voir « Base de données ». `FareEntity` n'a que `effective_until` de modifiable (`updatable = false` ailleurs).
+- **Journal** : chaque modification écrit dans le journal applicatif le `sub` du compte (UUID), l'ancien et le nouveau montant et l'identifiant de la version ; rien d'autre. Ce n'est pas un journal d'audit. L'historique (`listFareHistory`) donne l'auteur de chaque version : `userId` (le `sub` de l'administrateur, `null` pour le système), `role` (`ADMIN` ou `SYSTEM`), `displayName` toujours `null` (le module ne connaît pas les noms).
+
+### Routes (tag `pricing` du contrat)
+
+| Route | Opération | Rôles (`x-roles`) | Succès |
+| --- | --- | --- | --- |
+| `GET /api/v1/pricing/fare` | `getCurrentFare` | `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `Fare` |
+| `PUT /api/v1/admin/pricing/fare` | `updateFare` | `ADMIN` | 200 `FareRecord` (version en vigueur après la modification) |
+| `GET /api/v1/admin/pricing/fares` | `listFareHistory` (date d'effet décroissante, tarif en vigueur en premier) | `ADMIN` | 200 `FareRecordPage` |
+
+- **Erreurs** : `400 VALIDATION_ERROR` (Problem Details, rendu par `PricingProblemHandler`) avec le champ dans `errors[0].field` : `priceXof` absent, `null`, inférieur à 1, décimal (même `500.0` ou `1e3`), texte (`"600"`), booléen ou au-delà d'un entier 64 bits (le prix est lu comme un nœud JSON, sans conversion ni arrondi) ; `limit` hors de 1 à 100 ou non entier ; `cursor` illisible, trop long ou d'une autre liste ; `Idempotency-Key` qui n'est pas un UUID. Corps illisible, qui n'est pas un objet JSON, ou type de contenu autre que JSON : `400 VALIDATION_ERROR` sans `errors`.
+- **Pagination** : par clé, comme la flotte ; `cursor` opaque (Base64 URL de la date d'effet et de l'identifiant de la dernière version de la page).
+- **`Idempotency-Key`** : facultatif sur `updateFare`, contrôlé (UUID) mais pas mémorisé, même limite que la flotte (pas de réponse rejouée ni d'en-tête `Idempotent-Replayed`) ; un renvoi ne crée pas de version grâce à la règle du même prix.
+- **Filtre de sécurité** : `/api/v1/admin/pricing/**` est réservé au rôle `ADMIN` dès le filtre, avant toute lecture de la requête (même principe que C57) : les autres rôles reçoivent `403 FORBIDDEN`, même avec un corps illisible.
+
+## Module Suivi : zones (`sn.fidju.tracking`)
+
+L1-TRK-03, partie 1 (issue #111) : zones de service et zones interdites, préalable de l'estimation du prix (`createPriceEstimate`, `422 OUTSIDE_SERVICE_AREA`). API publique : l'interface `ServiceZones`, `isInServiceArea(GeoPoint)` (type `sn.fidju.shared.GeoPoint`, latitude et longitude WGS84 bornées, `toString()` masqué). Service, dépôt, contrôleur, règles et corps de requête et de réponse sont en visibilité package. Le module ne dépend que de `shared`.
+
+- **Aucun polygone dans le code** : ni dans les migrations, ni en données d'amorçage. La zone de service est tracée au back-office ; tant qu'elle ne l'est pas, `isInServiceArea` renvoie `false` pour tout point (le contrat ne fixe pas ce cas : choix prudent) et écrit un avertissement sans coordonnée.
+- **Zone de service** : la réunion des zones `SERVICE` ; le contrat ne limite pas leur nombre, aucune unicité n'est imposée. Un point sur le bord est dans la zone (`ST_Covers`). Les zones `FORBIDDEN` sont enregistrées et listées, sans aucun traitement (lot 1).
+- **PostGIS sans dépendance Java** : le polygone est écrit et lu en SQL (`ST_GeomFromGeoJSON`, `ST_AsGeoJSON`, `ST_IsValid`, `ST_Covers`) par `JdbcTemplate`, sans Hibernate Spatial ni bibliothèque géométrique (nouvelle dépendance majeure soumise à l'architecte). Le GeoJSON écrit est reconstruit à partir des seuls nombres contrôlés.
+- **Contrôle du polygone**, dans cet ordre :
+  - forme du schéma `GeoJsonPolygon`, `400 VALIDATION_ERROR` avec le champ en cause : `geometry` absent ou pas un objet, `geometry.type` autre que `Polygon`, `geometry.coordinates` absent ou vide, anneau de moins de 4 positions (`geometry.coordinates[i]`), position qui n'est pas un tableau de exactement deux nombres (`geometry.coordinates[i][j]`) ;
+  - géométrie, `422 ZONE_GEOMETRY_INVALID` : longitude hors de -180 à 180 ou latitude hors de -90 à 90 (ordre GeoJSON `[lng, lat]`), anneau non fermé (première position différente de la dernière) ;
+  - validité PostGIS (`ST_IsValid`), `422 ZONE_GEOMETRY_INVALID` sur `geometry` : auto-intersection, anneau dégénéré (points alignés), trou hors de l'enveloppe…
+- **Nom** : obligatoire, de 1 à 100 caractères après retrait des espaces de début et de fin, sans caractère de contrôle (C58). Pas d'unicité (le contrat n'en prévoit pas).
+- **Type** : fixé à la création ; `updateZone` remplace le nom et le polygone, un champ `type` dans son corps est ignoré.
+- **Auteur obligatoire** (même règle que le tarif, C79) : une création ou une modification exige un `sub` de jeton qui soit un UUID. Sinon, `403 FORBIDDEN` au format habituel de la sécurité du cœur, avant tout contrôle et toute lecture de la base : rien n'est écrit, et le `sub` reçu n'est recopié ni dans la réponse, ni dans les journaux.
+- **Journal** : création et modification écrites dans le journal applicatif avec l'identifiant, le type et le `sub` du compte (UUID) ; une modification donne les noms des champs changés. Jamais le nom ni une coordonnée. Ce n'est pas un journal d'audit (même limite que la flotte et le tarif).
+
+### Routes (tag `tracking` du contrat)
+
+| Route | Opération | Rôles (`x-roles`) | Succès |
+| --- | --- | --- | --- |
+| `GET /api/v1/zones` | `listZones` (filtre `type`, tri par nom puis identifiant) | `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `ZonePage` |
+| `POST /api/v1/zones` | `createZone` | `FLEET_MANAGER`, `ADMIN` | 201 `Zone` |
+| `GET /api/v1/zones/{zoneId}` | `getZone` | `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `Zone` |
+| `PUT /api/v1/zones/{zoneId}` | `updateZone` (nom et polygone) | `FLEET_MANAGER`, `ADMIN` | 200 `Zone` |
+
+- **Erreurs** : Problem Details rendus par `ZoneProblemHandler` (401 et 403 par la sécurité du cœur) ; `errors[0].field` pour `VALIDATION_ERROR` et `ZONE_GEOMETRY_INVALID`. Corps illisible ou type de contenu autre que JSON : `400 VALIDATION_ERROR` sans `errors`. Zone inconnue ou identifiant de chemin qui n'est pas un UUID : `404 RESOURCE_NOT_FOUND`. Le `detail` est un texte fixe, qui ne cite jamais une coordonnée ni le nom.
+- **Pagination** : par clé (nom, identifiant), comme la flotte ; `cursor` opaque, Base64 URL de `z2:` suivi de l'identifiant de la dernière zone de la page, soit 52 caractères quel que soit le nom (sous les 512 du contrat). Le nom n'est pas dans le curseur : le cœur le relit en base. Un curseur d'une zone inconnue (supprimée en base) ou de l'ancien format `z1:` (avec le nom) est refusé en `400 VALIDATION_ERROR` sur `cursor`, avec le message habituel ; une zone renommée entre deux pages reprend la liste à son nouveau nom.
+- **`Idempotency-Key`** : facultatif, contrôlé (UUID) mais pas mémorisé, même limite que la flotte et le tarif. Un renvoi de `updateZone` est sans effet ; un renvoi de `createZone` crée une seconde zone identique (aucune unicité de zone dans le contrat).
+- **`409 Conflict`** : prévu par le contrat sur `createZone` et `updateZone` sans code propre aux zones ; aucun cas ne le produit aujourd'hui (il viendra avec l'idempotence mémorisée, `IDEMPOTENCY_REQUEST_IN_PROGRESS`).
+
+## Module Comptes : code SMS de connexion (`sn.fidju.account`)
+
+L1-ACC-01, partie 2 : génération, empreinte et vérification du code, blocage et limite par numéro. Règles du contrat : description du tag `account` de `docs/api/openapi.yaml` ; valeurs : ADR 0031.
+
+API publique : `OtpService` avec `request(phoneNumber, language)` (renvoie `OtpRequestCreated` : `otpRequestId`, `expiresAt`, `resendAvailableAt`) et `verify(otpRequestId, phoneNumber, code)` (renvoie `VerifiedPhoneNumber`, le numéro dont la possession est prouvée), et `OtpException`, dont le `code` (`OtpErrorCode`) reprend un code `ErrorCode` du contrat et son statut HTTP, et qui porte pour les `429` le nombre de secondes avant un nouvel essai (`retryAfterSeconds()`, arrondi à la seconde supérieure, pour l'en-tête `Retry-After`). Entités, dépôts et paramètres sont en visibilité package. Types partagés : `sn.fidju.shared.PhoneNumber` (format du contrat ; `toString()` masqué) et `sn.fidju.shared.Language`.
+
+| Cas | Code |
+| --- | --- |
+| numéro hors du motif `^\+221[0-9]{9}$`, code hors du motif `^[0-9]{4,8}$`, `otpRequestId` absent | `VALIDATION_ERROR` (champ en cause dans `field()`) |
+| numéro bloqué, à la demande comme à la vérification, même avec le bon code ; aucun code généré, aucun SMS | `OTP_LOCKED` (temps restant du blocage) |
+| plus de 3 demandes servies pour le numéro sur l'heure glissante | `RATE_LIMITED` (temps avant que la plus ancienne demande qui compte sorte de la fenêtre) |
+| nouvelle demande avant la fin du délai avant renvoi, s'il est paramétré | `OTP_RESEND_TOO_SOON` (temps restant) |
+| demande inconnue, expirée, consommée, remplacée, ou émise pour un autre numéro ; aucun essai compté | `OTP_EXPIRED` |
+| code faux (une autre longueur que celle paramétrée compte comme un code faux) ; essai compté sur le numéro | `OTP_INVALID` ; le 5e essai erroné bloque le numéro et reçoit déjà `OTP_LOCKED` |
+
+Ordre des contrôles d'une demande : blocage, limite par numéro, délai avant renvoi. Une demande servie remplace la précédente du même numéro. Le compteur d'essais erronés est rattaché au numéro : une nouvelle demande ne le remet pas à zéro, une vérification réussie si, et la fin du blocage aussi (ADR 0031). Le blocage dure toujours la même durée.
+
+**Empreinte du code.** SHA-256 d'une étiquette fixe, d'un sel aléatoire de 16 octets propre à la demande et du code ; comparaison en temps constant (`MessageDigest.isEqual`). Le code n'est jamais stocké, ni journalisé, ni renvoyé. Un hachage lent ou à clé n'est pas retenu : un code de 6 chiffres n'a qu'un million de valeurs, retrouvables en un instant par quiconque lirait la table, quel que soit le hachage ; la protection vient de sa durée de vie de 5 minutes, de son usage unique et de la limite d'essais. Un HMAC à clé secrète protégerait en plus contre la lecture de la table, au prix d'un secret de production à gérer : à décider avec l'agent `conformite`.
+
+**Concurrence.** Demandes et vérifications d'un même numéro verrouillent la ligne de `otp_phone_states` (créée par `INSERT ... ON CONFLICT DO NOTHING` à la première demande, puis `SELECT ... FOR UPDATE`) et passent l'une après l'autre. La consommation du code est en plus une mise à jour conditionnelle (`consumed_at IS NULL AND superseded_at IS NULL AND expires_at > now`) : de deux vérifications concurrentes du même code, une seule réussit, l'autre reçoit `OTP_EXPIRED`. L'index unique partiel garde un seul code actif même entre demandes concurrentes. Un refus valide la transaction (l'essai erroné et le blocage sont enregistrés) ; un échec de la passerelle SMS l'annule, quelle que soit l'exception levée, contrôlée ou non (`rollbackFor = Exception.class`) : la demande n'est pas enregistrée, la précédente reste active et vérifiable, l'état du numéro (essais, blocage, fin de blocage atteinte) est inchangé, aucune ligne « code émis » n'est journalisée et l'exception remonte à l'appelant (C81, `OtpSmsFailureIntegrationTests`). La demande échouée ne compte donc ni dans la limite par numéro ni pour le délai avant renvoi.
+
+**Journaux.** Jamais le code ni son empreinte ; le numéro n'apparaît que masqué (`+22177*****67`). Chaque blocage est journalisé (`WARN`) avec le numéro masqué et la fin du blocage. `org.hibernate.orm.jdbc.bind` écrirait le numéro en clair : jamais hors du poste local (voir « Module Flotte », « Routes »).
+
+### Paramètres (`fidju.account.otp`)
+
+Valeurs par défaut de l'ADR 0031, contrôlées au démarrage : une valeur hors bornes empêche le démarrage, avec un message qui nomme la propriété.
+
+| Propriété | Défaut | Bornes |
+| --- | --- | --- |
+| `code-length` | `6` | de 4 à 8 (motif `OtpVerification.code` du contrat) |
+| `validity` | `5m` | durée strictement positive |
+| `max-failed-attempts` | `5` | au moins 1 |
+| `lock-duration` | `15m` | durée strictement positive |
+| `max-requests-per-window` | `3` | au moins 1 |
+| `request-window` | `1h` (fenêtre glissante) | durée strictement positive |
+| `resend-delay` | **aucun** : aucune valeur n'est décidée. Absent, pas de délai minimal entre deux demandes (seule la limite par fenêtre s'applique) et `resendAvailableAt` vaut l'heure de la demande | durée strictement positive si présent |
+
+### Passerelle SMS (`sn.fidju.notification`)
+
+API publique : `SmsGateway.sendLoginCode(recipient, code, language)` et `LoginCode` (le code, dont `toString()` ne montre jamais les chiffres). La passerelle ne reçoit que le code et la langue ; le texte du SMS appartiendra au fournisseur réel, aucun libellé n'étant décidé. Aucun fournisseur réel n'est choisi (L0-H9) : seul le faux fournisseur existe, actif par défaut (`fidju.notification.sms.provider=fake`, `application.yml`) en développement comme en recette. Il n'envoie rien et ne journalise que le numéro masqué et la langue. Toute autre valeur de `fidju.notification.sms.provider` empêche le démarrage tant qu'aucune implémentation réelle n'existe. Le module `notification` ne dépend que de `shared`.
+
+### Reste pour la partie 3
+
+Création du compte Keycloak et émission des jetons à partir de `VerifiedPhoneNumber` ; routes `/api/v1/auth/otp/requests` et `/api/v1/auth/otp/verifications` (traduction de `OtpException` en Problem Details, en-tête `Retry-After`, ajout à `PUBLIC_API_ROUTES` et à `SecurityConfiguration`) ; idempotence de `requestOtp` ; limites par adresse IP et globale ; demande enregistrée sans SMS pour un numéro de chauffeur ou du back-office (ADR 0010) ; temps de réponse indépendant du compte. Avec le faux fournisseur, aucun code n'est visible : la façon de se connecter en développement et en recette reste à décider.
+
+## Module Chauffeurs : prise et fin de service (`sn.fidju.driver`)
+
+L1-DRV-01, partie 1. API publique : l'événement `ShiftOpened` (`shiftId`, `driverId`, `vehicleId`, `plannedShiftId`, `offSchedule`, `occurredAt`), publié à l'ouverture (`docs/conception/evenements-modules.md`, 3.3) ; implémentation de la SPI `VehicleShiftGuard` du module Flotte. Le reste (entités, dépôts, services, contrôleur, idempotence) est en visibilité package. Dépendances déclarées : `shared` et `fleet` (API publique seulement).
+
+- **Chauffeur** : le `sub` du jeton (identifiant du compte Keycloak, ADR 0015), qui doit être un UUID ; sinon `403 FORBIDDEN`, sans rien écrire ni recopier le `sub`.
+- **Ouverture** (`openShift`), contrôles dans cet ordre : véhicule verrouillé par `FleetService.lockVehicle` (inconnu : `404 RESOURCE_NOT_FOUND`) ; service ouvert du chauffeur (`409 SHIFT_ALREADY_OPEN`) ; service ouvert sur le véhicule (`409 VEHICLE_IN_SHIFT`) ; véhicule non `ACTIVE` (`409 VEHICLE_NOT_AVAILABLE`) ; kilométrage inférieur au dernier kilométrage connu (`422 ODOMETER_INVALID`). Insertion par `INSERT ... ON CONFLICT DO NOTHING` : une ouverture concurrente (autre clé) tranchée par les index uniques partiels reçoit `SHIFT_ALREADY_OPEN` ou `VEHICLE_IN_SHIFT` sans erreur SQL.
+- **Dernier kilométrage connu** : les relevés de kilométrage du module Flotte (L1-FLT-02) n'existent pas encore. Le service prend le plus grand de `Vehicle.odometerKm` (kilométrage tenu par la flotte) et du dernier relevé de service du véhicule (kilométrage de fin du dernier service ouvert sur ce véhicule, par heure d'ouverture). Le kilométrage du véhicule n'est pas mis à jour par le service : ce sera le rôle des relevés de L1-FLT-02.
+- **Fermeture** (`closeShift`) : service verrouillé ; inconnu ou d'un autre chauffeur, `404 RESOURCE_NOT_FOUND` (règle du contrat sur les ressources d'autrui) ; déjà fermé, `409 NO_OPEN_SHIFT` ; fin inférieure au début, `422 ODOMETER_INVALID`. Réponse `ShiftSummary` avec compteurs et montants à zéro (modules `ride` et `payment` absents) et `cashHandoverId` `null`.
+- **Pas encore** : création de la remise de caisse à la fermeture (ADR 0012, L1-DRV-02) ; refus `409 RIDE_IN_PROGRESS` (module `ride`) ; planning (`plannedShiftId` toujours `null`, `offSchedule` toujours `false`, L1-DRV-04) ; disponibilité du chauffeur (`AVAILABLE`, `OFF_DUTY`) ; fermeture automatique ou par le gestionnaire (ADR 0021) ; `403 ACCOUNT_DISABLED`.
+- **Heures** : `startedAt` et `endedAt` sont les heures de réception du serveur (ADR 0015, point 6) ; `occurredAt`, s'il est envoyé, est conservé à part (`start_occurred_at`, `end_occurred_at`), tronqué à la milliseconde. Une date sans fuseau est refusée (`400 VALIDATION_ERROR`). La fin n'est jamais antérieure au début, même si l'horloge du serveur recule.
+- **Journal** : chaque ouverture et fermeture est journalisée avec les identifiants du service, du chauffeur (`sub`) et du véhicule ; jamais un nom, un matricule ni un numéro.
+
+### Routes (tag `driver` du contrat)
+
+| Route | Opération | Rôles (`x-roles`) | Succès |
+| --- | --- | --- | --- |
+| `POST /api/v1/driver/shifts` | `openShift` (`Idempotency-Key` obligatoire) | `DRIVER` | 201 `Shift` |
+| `GET /api/v1/driver/shifts/current` | `getCurrentShift` | `DRIVER` | 200 `Shift`, 204 sans service ouvert |
+| `POST /api/v1/driver/shifts/{shiftId}/close` | `closeShift` (`Idempotency-Key` obligatoire) | `DRIVER` | 200 `ShiftSummary` |
+| `GET /api/v1/shifts` | `listShifts` (filtres `status`, `driverId`, `vehicleId`, `from` inclus, `to` exclu sur l'heure d'ouverture ; heure d'ouverture décroissante) | `OPERATOR`, `FLEET_MANAGER`, `ADMIN` | 200 `ShiftPage` |
+
+- **Erreurs** : Problem Details avec le `code` du contrat (`DriverProblemHandler`, et `ShiftIdempotency` pour les refus métier d'`openShift` et de `closeShift`). `VALIDATION_ERROR` porte le champ dans `errors[0].field` (`vehicleId`, `startOdometerKm`, `endOdometerKm`, `occurredAt`, `limit`, `cursor`, `status`, `driverId`, `vehicleId`, `from`, `to`, `Idempotency-Key`). Identifiant de chemin qui n'est pas un UUID : `404 RESOURCE_NOT_FOUND`.
+- **Pagination** : par clé, comme les autres listes ; `cursor` opaque (Base64 URL de l'heure d'ouverture et de l'identifiant du dernier service de la page).
+- **Idempotence** (`ShiftIdempotency`, section « Idempotence » du contrat) : aucun mécanisme commun n'existe encore dans `sn.fidju.shared` ; celui-ci est propre au module. La clé est rattachée au `sub` de l'appelant. Dans une transaction : verrou consultatif PostgreSQL (`pg_try_advisory_xact_lock`) sur (appelant, clé), déjà tenu → `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` ; réponse mémorisée avec la même empreinte (opération et corps) → même code, même corps et `Idempotent-Replayed: true`, sans retraitement ; autre empreinte → `422 IDEMPOTENCY_KEY_REUSED`. Sinon l'opération est traitée et sa réponse, succès ou erreur métier 4xx, est mémorisée dans la même transaction que ses écritures (table `driver_idempotent_requests`). Les erreurs 5xx ne sont pas mémorisées. `Idempotency-Key` absent : `400 IDEMPOTENCY_KEY_MISSING` ; pas un UUID : `400 VALIDATION_ERROR`. Un corps invalide reçoit `400 VALIDATION_ERROR` sans être mémorisé. Aucune purge : la durée de conservation des clés reste une question ouverte du contrat.
+- **Contrôle des rôles** : par `@PreAuthorize` sur chaque route, comme `/api/**`. Le corps est donc lu avant le contrôle du rôle : un rôle refusé qui envoie un corps illisible reçoit `400`, pas `403`. Un refus au filtre, comme pour la flotte (C57), demanderait de modifier `sn.fidju.account.security`.
 
 ## Route de santé
 
@@ -54,6 +294,9 @@ Le cœur est un serveur de ressources OAuth2 : il vérifie les jetons d'accès �
 | Routes | Accès |
 | --- | --- |
 | `/actuator/health`, `/actuator/health/**` | public |
+| `/api/v1/vehicles/**`, `/api/v1/tablets/**` | jeton valide et l'un des rôles `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`, vérifié par le filtre (C57) ; chaque route précise ensuite ses rôles |
+| `/api/v1/admin/pricing/**` | jeton valide et rôle `ADMIN`, vérifié par le filtre |
+| `/api/v1/zones/**` | jeton valide ; en `GET`, l'un des rôles `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` (pas `TABLET`) ; avec toute autre méthode (`HEAD` et `OPTIONS` compris), `FLEET_MANAGER` ou `ADMIN` ; vérifié par le filtre, avant toute lecture de la requête (même principe que C57) |
 | `/api/**` | jeton valide et au moins un des sept rôles du contrat ; chaque route précise ses rôles (voir plus bas) |
 | tout le reste | refusé |
 
@@ -111,7 +354,7 @@ Format Problem Details (RFC 9457), type `application/problem+json`, avec le cham
 | Statut | `code` | Cas |
 | --- | --- | --- |
 | 401 | `UNAUTHENTICATED` | jeton absent, mal formé, mal signé, expiré, d'un autre émetteur ou d'une autre audience, jeton d'identité, client émetteur absent, inconnu ou refusé. En-tête `WWW-Authenticate: Bearer` |
-| 403 | `FORBIDDEN` | jeton valide mais rôle non autorisé pour la route (ou retiré parce que non autorisé pour son client) |
+| 403 | `FORBIDDEN` | jeton valide mais rôle non autorisé pour la route (ou retiré parce que non autorisé pour son client) ; aussi, sur `updateFare`, administrateur dont le `sub` n'est pas un UUID (C79) |
 
 ### Variables d'environnement
 
@@ -121,23 +364,58 @@ Format Problem Details (RFC 9457), type `application/problem+json`, avec le cham
 | `FIDJU_OIDC_JWK_SET_URI` | vide : `<émetteur>/protocol/openid-connect/certs` | adresse des clés publiques, à régler quand le cœur joint Keycloak par une adresse interne (recette : `http://keycloak:8080/auth/realms/fidju/protocol/openid-connect/certs`). Une adresse interne en `http://` reste admise dans tous les profils |
 | `FIDJU_OIDC_AUDIENCE` | `fidju-backend` | audience attendue (`aud`). Vide : tous les jetons sont refusés |
 | `SPRING_PROFILES_ACTIVE` | aucun | `dev` sur le poste du développeur, `recette` en recette |
+| `SPRING_DATASOURCE_URL` | **aucun**, sauf en profil `dev` : `jdbc:postgresql://localhost:${FIDJU_POSTGRES_PORT}/fidju` | adresse JDBC de la base `fidju`, aussi utilisée par Flyway. Recette : `jdbc:postgresql://postgres:5432/fidju` |
+| `FIDJU_POSTGRES_PORT` | `5432` | profil `dev` seulement : port publié par le service `postgres` de `infra/docker-compose.yml` |
+| `SPRING_DATASOURCE_USERNAME` | **aucun**, sauf en profil `dev` : `fidju_app` | rôle d'exécution |
+| `SPRING_DATASOURCE_PASSWORD` | **aucun**, sauf en profil `dev` : `dev-fidju-app` | **secret hors développement** : en recette, fichier `spring.datasource.password` (configtree), jamais une variable |
+| `SPRING_FLYWAY_USER` | **aucun**, sauf en profil `dev` : `fidju_migration` | rôle des migrations ; absent, Flyway prend le rôle d'exécution, qui ne peut rien créer, et le démarrage échoue |
+| `SPRING_FLYWAY_PASSWORD` | **aucun**, sauf en profil `dev` : `dev-fidju-migration` | **secret hors développement** : en recette, fichier `spring.flyway.password` (configtree) |
+| `SPRING_CONFIG_IMPORT` | aucun | recette : `optional:configtree:/run/secrets/` (mots de passe en secrets Docker) |
 
-Aucune de ces variables n'est un secret. Le fichier `backend/.env.example` reste à créer (voir la pull request) : il reprendra ce tableau.
+Les seuls secrets sont les mots de passe de la base hors développement ; ils ne sont jamais écrits dans le dépôt. Le fichier `backend/.env.example` reste à créer (voir la pull request) : il reprendra ce tableau avec les valeurs de développement publiques.
 
 ## Tests
 
+Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec PostGIS (`postgis/postgis:17-3.5`, même version majeure que l'image de `infra/docker-compose.yml`) est démarrée une fois par Testcontainers pour toute l'exécution (`sn.fidju.TestDatabase`). Le script réel des rôles (`infra/recette/postgres/roles-coeur.sh`) y est joué, puis Flyway migre sous `fidju_migration` et le cœur tourne sous `fidju_app`, comme en recette : un droit manquant fait échouer les tests. Tout test qui démarre le cœur importe `sn.fidju.TestDatabaseConfiguration` (`@Import`) ; `@ServiceConnection` n'est pas utilisé, car il connecterait le cœur sous le superutilisateur du conteneur.
+
 | Test | Vérifie |
 | --- | --- |
-| `FidjuApplicationTests` | le contexte Spring démarre |
+| `FidjuApplicationTests` | le contexte Spring démarre sur la base de test : migrations appliquées, schéma validé par Hibernate |
+| `shared.IdGeneratorTests` | UUID version 7, variante RFC, heure de création incluse, strictement croissants (même dans une milliseconde), uniques entre fils d'exécution |
+| `fleet.FleetEntitiesTests`, `fleet.FleetServiceTests` | règles de saisie (bornes du contrat, caractères de contrôle refusés), modification partielle, association et dissociation, double association refusée (tablette déjà associée, véhicule qui a déjà une tablette), service ouvert, traduction des violations d'unicité concurrentes ; sans base |
+| `fleet.FleetSchemaIntegrationTests` | migration V1 appliquée par `fidju_migration`, droits de `fidju_app` (données oui, schéma non, historique Flyway fermé au premier démarrage et après un déploiement), contraintes de la base en SQL : unicités, statuts, bornes, double association refusée, cohérence de la date d'association, clé étrangère, absence de valeur d'identifiant par défaut |
+| `fleet.FleetRepositoryIntegrationTests` | dépôts sur la vraie base : aller-retour des champs (plans d'entretien compris, champs absents conservés), recherches, filtres et tris, lecture verrouillée, noms des contraintes violées |
+| `fleet.FleetCursorTests` | curseurs de pagination (aller-retour, curseur d'une autre liste, illisible, trop long, identifiant non canonique) et taille de page ; sans base |
+| `fleet.FleetApiIntegrationTests` | les dix routes du tag `fleet` sur la vraie base, avec des jetons signés localement : 401 sans jeton sur chaque route, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`) ; véhicule (immatriculation, modèle, capacité, statut) et tablette (IMEI, SIM, véhicule associé) ; une tablette associée à un seul véhicule à la fois (`409 TABLET_ALREADY_ASSOCIATED`) ; doublons (`409`), service ouvert (`409 VEHICLE_IN_SHIFT`), validations (`400` avec le champ), inconnus (`404`), tri, filtres et pagination ; `PASSENGER`, `DRIVER` et `TABLET` refusés en 403 par le filtre même avec un corps illisible ou un identifiant non UUID ; identifiants (`id`, `vehicleId`, `tabletId`) imposés dans un corps de création ignorés ; journal des écritures avec le `sub` du compte et les noms des champs modifiés ; IMEI et SIM absents des journaux (y compris `org.springframework.web` en `DEBUG`) et des réponses d'erreur |
+| `fleet.FleetServiceIntegrationTests` | service sur la vraie base : les 3 tricycles et leurs tablettes, doublons refusés, une tablette par véhicule et un véhicule par tablette, réassociation, associations concurrentes au même véhicule (une seule passe), service ouvert |
+| `fleet.MaintenanceDueRulesTests`, `fleet.MaintenancePlanEntityTests`, `shared.BusinessZoneTests` | calcul de l'échéance : kilomètres restants, `UPCOMING`, `DUE_SOON`, `OVERDUE` et `INACTIVE` aux bornes (seuil atteint, préavis nul ou absent, veille et jour de l'échéance, changement de mois et d'année), les deux échéances ensemble, minuit à Dakar, fuseau métier qui n'est pas UTC ; saisie d'un plan (bornes, caractères de contrôle, au moins une échéance, aucune valeur par défaut), modification partielle, effacement par `null`, désactivation ; curseur et ordre de la liste ; sans base |
+| `fleet.MaintenancePlanSchemaIntegrationTests` | migration V7 par `fidju_migration`, droits de `fidju_app`, types (`bigint`, `date`, `timestamptz`), aucune valeur par défaut, contraintes en SQL (au moins une échéance, bornes, nature non vide, véhicule existant, véhicule avec plans non supprimable) |
+| `fleet.MaintenancePlanApiIntegrationTests` | les quatre routes des plans d'entretien sur la vraie base, horloge réglable : 401 sans jeton, chaque route essayée avec les sept rôles (403 hors `FLEET_MANAGER` et `ADMIN`), refus au filtre même avec un corps illisible ; création par kilométrage, par date, ou les deux ; sans échéance (`400`), véhicule inconnu (`404`), véhicule `RETIRED` (`409 VEHICLE_NOT_AVAILABLE`), validations avec le champ ; identifiants imposés ignorés ; état d'après le kilométrage du véhicule et d'après le jour à Dakar (23 h 59 min 59,999 s puis minuit) ; modification partielle, effacement, dernière échéance non effaçable, désactivation (`INACTIVE`) et réactivation ; tri, pagination et filtres ; journal avec le `sub` et les noms des champs |
+| `pricing.FareRulesTests`, `pricing.FareCursorTests`, `pricing.FareEntityTests` | prix entier d'au moins 1 (décimal, texte, booléen, trop grand refusés), taille de page, curseur (aller-retour, illisible, d'une autre liste, trop long, identifiant non canonique), date d'effet suivante strictement croissante, clôture, montants en `long`, version sans administrateur refusée, `effective_until` seule colonne modifiable de l'entité ; sans base |
+| `pricing.PricingSchemaIntegrationTests` | migration V3 appliquée par `fidju_migration`, droits de `fidju_app` sur `fares` (`SELECT`, `INSERT`, `UPDATE` de `effective_until` seulement ; ni `DELETE` ni `TRUNCATE` ; schéma non), droits réduits de nouveau après un déploiement (`roles-coeur.sh` rejoué puis Flyway), fonction du déclencheur dans `fidju` avec `search_path` figé ; sous `fidju_app` : verrou et clôture de la version en vigueur possibles, suppression et réécriture du prix, de la date ou de l'auteur refusées par les droits, réouverture et nouvelle clôture d'une version close refusées par le déclencheur ; sous `fidju_migration` (propriétaire) : suppression, vidage et réécriture refusés par le déclencheur ; tarif initial de 500 XOF par `SYSTEM`, colonnes `bigint` et `timestamptz` sans type flottant, contraintes en SQL : un seul tarif en vigueur, prix d'au moins 1, devise `XOF`, fin de validité après la date d'effet, auteur (dont `ADMIN` sans compte refusé), absence de valeur d'identifiant par défaut. La remise à zéro entre deux tests (`resetToInitialFare`) passe par `fidju_migration`, dans une seule transaction qui désactive le déclencheur, remet le tarif initial seul en vigueur et le réactive (`ALTER TABLE` est transactionnel : aucune autre session ne voit la table sans déclencheur) |
+| `pricing.FareServiceIntegrationTests` | API publique `currentFare()`, chaîne des versions sans trou ni chevauchement, six modifications concurrentes : toutes passées, une seule version en vigueur ; auteur non identifié (aucun jeton, `sub` qui n'est pas un UUID) refusé sans écriture |
+| `pricing.PricingApiIntegrationTests` | les trois routes du tag `pricing` (hors estimation) : 401 sans jeton, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`), refus au filtre des rôles autres qu'`ADMIN` sur `/api/v1/admin/pricing/**` même avec un corps illisible, y compris `/api/v1/admin/pricing` sans suffixe, `/api/v1/admin/pricing/fare/` avec barre finale, `HEAD` et `OPTIONS` (R87) ; tarif initial de 500 en entier JSON ; modification par `ADMIN` (nouvelle version en vigueur, ancienne close à sa date d'effet, historique ordonné, auteur), même prix sans nouvelle version, renvoi sans doublon ; `ADMIN` dont le `sub` n'est pas un UUID refusé en 403 sans nouvelle version, `sub` absent de la réponse et des journaux (C79) ; validations (`priceXof`, `limit`, `cursor`, `Idempotency-Key`) ; journal avec le `sub` et les montants seulement |
+| `tracking.ZoneGeometryTests`, `tracking.ZoneRulesAndCursorTests`, `shared.GeoPointTests` | polygone : forme du schéma (`400` avec le champ : objet, `Polygon`, anneaux d'au moins 4 positions, positions de deux nombres) contrôlée sur tous les anneaux avant la géométrie (`422` : coordonnées hors bornes, inversion lat/lng, anneau non fermé), trou accepté, membres inconnus retirés, messages sans coordonnée ; nom (espaces, 100 caractères, caractères de contrôle), type, taille de page, curseur (aller-retour, longueur fixe, ancien format avec le nom, curseur forgé, d'une autre liste, identifiant non canonique, trop long) ; bornes et masquage de `GeoPoint` ; sans base. Polygones de test fictifs (carrés arbitraires autour du point 0, 0) |
+| `tracking.ZoneApiIntegrationTests` | les quatre routes des zones sur la vraie base avec PostGIS : 401 sans jeton, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`, zone inchangée) ; refus au filtre des rôles sans droit d'écriture (corps illisible, identifiant non UUID, `DELETE`, `HEAD` et `OPTIONS`, R87) et de `TABLET` en lecture ; `HEAD` et `OPTIONS` acceptés pour `FLEET_MANAGER` et `ADMIN` ; écriture par un `sub` qui n'est pas un UUID refusée en 403 sans écriture ni trace du `sub` (C79) ; création (`SERVICE`, `FORBIDDEN` avec trou), polygone stocké en `POLYGON` SRID 4326 ; validations `400` avec le champ, `422 ZONE_GEOMETRY_INVALID` (anneau non fermé, hors bornes, nœud papillon, anneau dégénéré, trou hors de l'enveloppe) ; `404` ; tri par nom, filtre par type, pagination ; curseur d'au plus 512 caractères et page suivante servie après une zone de 100 « 🚕 », curseur d'une zone inconnue ou supprimée et de l'ancien format refusés ; modification du nom et du polygone, type inchangé même s'il est envoyé, zone inchangée après une modification refusée ; journal avec le `sub`, sans nom ni coordonnée |
+| `tracking.ServiceZonesIntegrationTests` | écriture sans jeton ou avec un `sub` qui n'est pas un UUID refusée par le service, sans écriture ; `isInServiceArea` : sans zone `SERVICE`, tout point hors zone (avertissement journalisé) ; point dedans, dehors, sur le bord, dans un trou ; zone `FORBIDDEN` sans effet ; plusieurs zones `SERVICE` réunies ; polygone modifié pris en compte aussitôt ; point jamais journalisé. Contraintes V6 en SQL sous `fidju_app` : polygone invalide, type inconnu, nom vide, géométrie autre qu'un polygone refusés ; aucune zone insérée par la migration |
+| `shared.PhoneNumberTests`, `notification.SmsGatewayTests` | format du numéro et masquage, langues du contrat ; `LoginCode` ne montre jamais le code ; le faux fournisseur ne journalise que le numéro masqué ; sans base |
+| `account.OtpCodesTests`, `account.OtpPropertiesTests`, `account.OtpRequestEntityTests` | génération (longueur, chiffres, zéros de tête), sel, empreinte et comparaison, arrondi du temps avant réessai ; paramètres par défaut = ADR 0031, bornes contrôlées ; `consumed_at` et `superseded_at` seules colonnes modifiables de l'entité ; sans base |
+| `account.OtpSchemaIntegrationTests` | migration V4 : un seul code actif par numéro, formats et longueurs, fin de demande unique, état unique par numéro, identifiants sans valeur par défaut ; droits de `fidju_app` sur `otp_requests` (`SELECT`, `INSERT`, `DELETE`, `UPDATE` de `consumed_at` et `superseded_at` seulement ; réécriture de toute autre colonne et `TRUNCATE` refusés), réduits de nouveau après un déploiement (`roles-coeur.sh` rejoué puis Flyway) ; droits complets sur `otp_phone_states` |
+| `account.OtpServiceIntegrationTests` | service sur la vraie base, horloge réglable, faux fournisseur qui garde les codes : code jamais stocké en clair, succès et rejeu, code faux compté, blocage au 5e essai et `OTP_LOCKED` avec le bon code, demande refusée pendant le blocage sans SMS, fin du blocage et compteur remis à zéro, nouvelle demande sans remise à zéro, demande remplacée ou d'un autre numéro, expiration, 4e demande dans l'heure, vérifications et demandes concurrentes, saisies invalides, messages d'erreur sans code ni numéro |
+| `account.OtpConfiguredParametersIntegrationTests` | code de 8 chiffres et délai avant renvoi paramétrés ; journaux en `DEBUG` (SQL d'Hibernate compris) capturés sur tout le parcours : ni code, ni numéro complet |
+| `account.OtpSmsFailureIntegrationTests` | échec de la passerelle SMS (C81), exception non contrôlée puis contrôlée non déclarée : l'exception remonte, aucune nouvelle ligne, demande précédente ni remplacée ni modifiée et toujours vérifiable avec son code, ligne de `otp_phone_states` identique (essais, blocage, date de mise à jour), y compris quand la demande levait un blocage échu ; aucune ligne « code émis » ; premier envoi d'un numéro en échec : aucune ligne, nouvelle demande possible aussitôt ; journaux en `DEBUG` sans code (ni le non envoyé, ni le précédent) ni numéro complet |
+| `driver.ShiftRulesTests`, `driver.ShiftCursorAndEntityTests` | kilométrage obligatoire et positif, véhicule `ACTIVE` seul disponible, dernier kilométrage connu (flotte ou dernier service), début et fin égaux admis et inférieurs refusés, taille de page, troncature à la milliseconde, statuts HTTP des codes ; curseur (aller-retour, illisible, d'une autre liste, trop long, identifiant non canonique) ; fermeture (une seule fois, jamais sous le début, fin jamais avant le début) ; clé du verrou et empreinte ; sans base |
+| `driver.DriverSchemaIntegrationTests` | migration V5 par `fidju_migration`, droits de `fidju_app`, types (`uuid`, `timestamptz`, `bigint`), identifiant sans valeur par défaut ; en SQL : un seul service ouvert par chauffeur et par véhicule, plusieurs services fermés possibles, statut, kilométrages, cohérence de la fermeture, fin avant le début refusée, véhicule connu ; une réponse mémorisée par appelant et par clé, statut et empreinte contrôlés |
+| `driver.ShiftApiIntegrationTests` | les quatre routes sur la vraie base, avec des jetons signés localement : 401 sans jeton, chaque route essayée avec les sept rôles (403 hors `x-roles`), `sub` non UUID refusé ; ouverture (champs du schéma `Shift`, heure de l'appareil conservée, événement `ShiftOpened` publié une fois), service ouvert retrouvé (200) ou absent (204) ; `SHIFT_ALREADY_OPEN`, `VEHICLE_IN_SHIFT`, `VEHICLE_NOT_AVAILABLE` (`MAINTENANCE`, `RETIRED`), `404` véhicule inconnu, `ODOMETER_INVALID` sous le kilométrage du véhicule et sous la fin du dernier service ; fermeture (récapitulatif à zéro, `cashHandoverId` nul), service d'un autre chauffeur ou inconnu (404), déjà fermé (`NO_OPEN_SHIFT`), fin sous le début (`ODOMETER_INVALID`) ; passage en `MAINTENANCE` refusé pendant le service et accepté après (SPI `VehicleShiftGuard`) ; idempotence : clé absente ou invalide, rejeu identique avec `Idempotent-Replayed` sans doublon ni second événement, erreur métier mémorisée et rejouée, même clé avec un autre corps ou une autre opération (`IDEMPOTENCY_KEY_REUSED`), clé propre à chaque appelant, rejeu pendant le traitement (`IDEMPOTENCY_REQUEST_IN_PROGRESS`), deux ouvertures concurrentes du même chauffeur (une seule passe) ; liste triée, filtrée et paginée, paramètres invalides ; validations avec le champ en cause |
 | `HealthEndpointTests` | la route de santé et les deux sondes répondent `UP` sur un vrai port HTTP ; `/actuator/env` n'est pas exposé (401 sans jeton) |
 | `account.security.ApiSecurityTests` | émetteur fixé par une propriété de test à une adresse `https://` fictive, jamais contactée ; jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |
-| `account.security.DevProfileSecurityTests` | profil `dev` : jeton du royaume local en `http://` accepté, `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée |
+| `account.security.DevProfileSecurityTests` | profil `dev` : jeton du royaume local en `http://` accepté, `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée ; `fidju-dev-cli` avec `TABLET` seul refusé en 403 sur l'administration du tarif (R87) |
 | `account.security.DefaultProfileWithoutIssuerTests` | profil par défaut sans émetteur : aucun émetteur par défaut, le cœur démarre, les sondes répondent, tout jeton est refusé (401) |
 | `account.security.IssuerConfigurationTests` | hors du profil `dev`, émetteur vide ou en `https://` admis, toute autre valeur refusée ; profil par défaut avec un émetteur `http://` : le démarrage échoue ; émetteur `https://` et clés à une adresse interne `http://` : le cœur démarre |
 | `account.security.RecetteProfileSecurityTests` | profil `recette` sans émetteur : le cœur démarre, les sondes répondent, tout jeton est refusé ; `fidju-dev-cli` inconnu |
 | `account.security.ClientRolePolicyTests`, `KeycloakRoleConverterTests` | table client → rôles, motif des tablettes, filtrage des rôles |
 | `ApiRoutesDeclareRolesTests` | toute méthode de contrôleur sous `/api/` porte `@PreAuthorize` (méthode ou classe), hors liste blanche des routes publiques (vide) ; la règle elle-même est éprouvée sur des classes de test non enregistrées |
-| `ModularityTests` | `ApplicationModules.of(FidjuApplication.class).verify()` passe et les dix modules du domaine sont détectés |
+| `ModularityTests` | `ApplicationModules.of(FidjuApplication.class).verify()` passe ; les dix modules du domaine et le paquet partagé sont détectés |
 
 ## Modules (`sn.fidju`)
 
@@ -145,24 +423,25 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 
 | Module | Rôle |
 | --- | --- |
+| `shared` | Paquet technique partagé, module ouvert : `IdGenerator` (UUID v7), horloge `Clock` en UTC, fuseau métier `BusinessZone` (propriété `fidju.business-zone`, `Africa/Dakar` dans `application.yml` ; date du jour par `today(clock)`, ADR 0015 point 5), `PhoneNumber`, `Language`, `GeoPoint`. Aucune règle métier |
 | `account` | Comptes, connexion par SMS, rôles |
-| `pricing` | Zones, tarifs, estimation du prix |
+| `pricing` | Tarif unique de la course et son historique ; plus tard estimation du prix, zones, codes promotionnels ; ne dépend que de `shared` |
 | `ride` | Courses, cycle de statuts, événements de course |
 | `dispatch` | Recherche et proposition aux chauffeurs, bascule opérateur |
-| `tracking` | Positions GPS, géofences, alerte tablette silencieuse |
+| `tracking` | Zones de service et interdites (`ServiceZones`) ; plus tard positions GPS, alertes de géofence, tablette silencieuse ; ne dépend que de `shared` |
 | `payment` | Espèces, Wave, Orange Money, webhooks |
-| `driver` | Services, pointage, remises de caisse |
-| `fleet` | Véhicules, tablettes |
+| `driver` | Services, pointage, remises de caisse ; dépend de `fleet` (API publique) et de `shared` |
+| `fleet` | Véhicules, tablettes, plans d'entretien ; ne dépend que de `shared` |
 | `safety` | Bouton d'alerte, notation, signalements |
-| `notification` | Push FCM, SMS, gabarits FR et WO |
+| `notification` | Push FCM, SMS, gabarits FR et WO ; ne dépend que de `shared` |
 
 ## Ce qui viendra avec les premières stories du lot 1
 
-Ces dépendances, prévues au dossier de conception, ne sont pas dans le squelette. Elles arrivent avec la première story qui en a besoin, pour que le squelette reste démarrable et testable sans base :
+Ces dépendances, prévues au dossier de conception, arrivent avec la première story qui en a besoin :
 
-- PostgreSQL (PostGIS, TimescaleDB), Spring Data JPA et Flyway, avec la première migration ; tests d'intégration Testcontainers ;
+- hypertables TimescaleDB, avec les positions (les zones utilisent PostGIS en SQL, sans Hibernate Spatial ; son ajout reste à soumettre à l'architecte s'il devient utile) ; l'image de test passera alors à celle de `infra/docker-compose.yml` ;
 - WebSocket STOMP sous `/ws` ;
-- `backend/.env.example` pour les variables d'environnement (vérification des jetons d'abord, puis intégrations).
+- `backend/.env.example` pour les variables d'environnement (vérification des jetons, base, puis intégrations).
 
 ## Intégration continue
 

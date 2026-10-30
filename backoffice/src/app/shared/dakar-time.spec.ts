@@ -1,0 +1,38 @@
+import { dakarDayStartUtc, durationParts } from './dakar-time';
+
+describe('Jours et durées à l’heure de Dakar', () => {
+  it('donne l’instant UTC du début d’un jour de Dakar (UTC+0 toute l’année)', () => {
+    expect(dakarDayStartUtc('2026-10-30')).toBe('2026-10-30T00:00:00.000Z');
+    expect(dakarDayStartUtc('2026-03-29')).toBe('2026-03-29T00:00:00.000Z');
+  });
+
+  it('décale au lendemain, mois et année compris', () => {
+    expect(dakarDayStartUtc('2026-10-30', 1)).toBe('2026-10-31T00:00:00.000Z');
+    expect(dakarDayStartUtc('2026-10-31', 1)).toBe('2026-11-01T00:00:00.000Z');
+    expect(dakarDayStartUtc('2026-12-31', 1)).toBe('2027-01-01T00:00:00.000Z');
+  });
+
+  it('refuse un jour illisible ou inexistant', () => {
+    expect(dakarDayStartUtc('')).toBeNull();
+    expect(dakarDayStartUtc('30/10/2026')).toBeNull();
+    expect(dakarDayStartUtc('2026-02-30')).toBeNull();
+    expect(dakarDayStartUtc('2026-13-01')).toBeNull();
+  });
+
+  it('calcule une durée en heures et minutes entières', () => {
+    expect(durationParts('2026-10-29T07:00:00Z', '2026-10-29T15:05:59Z')).toEqual({
+      hours: 8,
+      minutes: 5,
+    });
+    expect(durationParts('2026-10-29T23:30:00Z', '2026-10-30T00:10:00Z')).toEqual({
+      hours: 0,
+      minutes: 40,
+    });
+  });
+
+  it('ne donne aucune durée sans fin, illisible ou négative', () => {
+    expect(durationParts('2026-10-29T07:00:00Z', null)).toBeNull();
+    expect(durationParts('2026-10-29T07:00:00Z', 'pas une date')).toBeNull();
+    expect(durationParts('2026-10-29T07:00:00Z', '2026-10-29T06:00:00Z')).toBeNull();
+  });
+});

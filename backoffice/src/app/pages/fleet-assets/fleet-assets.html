@@ -1,0 +1,352 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'nav.vehiclesTablets' | translate }}</h1>
+  <p class="page-intro">{{ 'fleet.intro' | translate }}</p>
+</header>
+
+<div class="notice-zone" role="status" aria-live="polite">
+  @if (notice(); as current) {
+    <div class="alert alert-success">{{ current.key | translate: current.params }}</div>
+  }
+</div>
+
+@if (!canWrite()) {
+  <p class="alert alert-info read-only">{{ 'fleet.readOnly' | translate }}</p>
+}
+
+<!-- Véhicules -->
+<section class="block" aria-labelledby="vehicles-title">
+  <div class="block-head">
+    <h2 id="vehicles-title" class="block-title">
+      {{ 'fleet.vehicles.title' | translate }}
+      @if (vehicles().kind === 'loaded') {
+        <span class="count">{{ vehicleItems().length }}</span>
+      }
+    </h2>
+    @if (canWrite()) {
+      <button
+        type="button"
+        class="btn btn-primary"
+        (click)="open({ kind: 'vehicle', vehicle: null })"
+      >
+        {{ 'fleet.vehicles.add' | translate }}
+      </button>
+    }
+  </div>
+
+  @if (vehicles().kind === 'loading') {
+    <div class="state state-loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'fleet.vehicles.loading' | translate }}</p>
+    </div>
+  } @else if (vehiclesError(); as failure) {
+    <div class="state state-error" role="alert">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="loadVehicles()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  } @else if (vehicleItems().length === 0) {
+    <div class="state state-empty">
+      <p>{{ 'fleet.vehicles.empty' | translate }}</p>
+      @if (canWrite()) {
+        <p class="state-help">{{ 'fleet.vehicles.emptyHelp' | translate }}</p>
+      }
+    </div>
+  } @else {
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="'fleet.vehicles.title' | translate"
+    >
+      <table class="table">
+        <caption class="visually-hidden">
+          {{
+            'fleet.vehicles.caption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'fleet.vehicle.fleetNumberShort' | translate }}</th>
+            <th scope="col">{{ 'fleet.vehicle.plateNumber' | translate }}</th>
+            <th scope="col">{{ 'fleet.vehicle.model' | translate }}</th>
+            <th scope="col" class="num">{{ 'fleet.vehicle.seatCapacity' | translate }}</th>
+            <th scope="col" class="num">{{ 'fleet.vehicle.odometerKm' | translate }}</th>
+            <th scope="col">{{ 'fleet.vehicle.status' | translate }}</th>
+            <th scope="col">{{ 'fleet.vehicle.tablet' | translate }}</th>
+            @if (canWrite()) {
+              <th scope="col" class="actions">
+                <span class="visually-hidden">{{ 'common.actions' | translate }}</span>
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (vehicle of vehicleItems(); track vehicle.id) {
+            <tr>
+              <td>{{ vehicle.fleetNumber || ('fleet.vehicle.noFleetNumber' | translate) }}</td>
+              <th scope="row" class="strong">{{ vehicle.plateNumber }}</th>
+              <td class="wrap">{{ vehicle.model }}</td>
+              <td class="num">{{ vehicle.seatCapacity }}</td>
+              <td class="num">
+                {{ 'fleet.vehicle.km' | translate: { km: (vehicle.odometerKm | fjInteger) } }}
+              </td>
+              <td>
+                <span class="badge" [class]="'status-' + vehicle.status">
+                  {{ 'fleet.status.' + vehicle.status | translate }}
+                </span>
+              </td>
+              <td>
+                @if (!vehicle.tabletId) {
+                  <span class="muted">{{ 'fleet.vehicle.noTablet' | translate }}</span>
+                } @else if (tabletOf(vehicle); as tablet) {
+                  <span class="mono">{{ tablet.imei }}</span>
+                } @else {
+                  {{ 'fleet.vehicle.tabletAssociated' | translate }}
+                }
+              </td>
+              @if (canWrite()) {
+                <td class="actions">
+                  <div class="actions-inner">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-small"
+                      [attr.aria-label]="
+                        'fleet.vehicles.editLabel' | translate: { plate: vehicle.plateNumber }
+                      "
+                      (click)="open({ kind: 'vehicle', vehicle })"
+                    >
+                      {{ 'common.edit' | translate }}
+                    </button>
+                  </div>
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+<!-- Tablettes -->
+<section class="block" aria-labelledby="tablets-title">
+  <div class="block-head">
+    <h2 id="tablets-title" class="block-title">
+      {{ 'fleet.tablets.title' | translate }}
+      @if (canReadTablets() && tablets().kind === 'loaded') {
+        <span class="count">{{ tabletItems().length }}</span>
+      }
+    </h2>
+    @if (canWrite()) {
+      <button
+        type="button"
+        class="btn btn-primary"
+        (click)="open({ kind: 'tablet', tablet: null })"
+      >
+        {{ 'fleet.tablets.add' | translate }}
+      </button>
+    }
+  </div>
+
+  @if (!canReadTablets()) {
+    <div class="state">
+      <p>{{ 'fleet.tablets.restricted' | translate }}</p>
+    </div>
+  } @else if (tablets().kind === 'loading') {
+    <div class="state state-loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'fleet.tablets.loading' | translate }}</p>
+    </div>
+  } @else if (tabletsError(); as failure) {
+    <div class="state state-error" role="alert">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="loadTablets()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  } @else if (tabletItems().length === 0) {
+    <div class="state state-empty">
+      <p>{{ 'fleet.tablets.empty' | translate }}</p>
+      @if (canWrite()) {
+        <p class="state-help">{{ 'fleet.tablets.emptyHelp' | translate }}</p>
+      }
+    </div>
+  } @else {
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="'fleet.tablets.title' | translate"
+    >
+      <table class="table">
+        <caption class="visually-hidden">
+          {{
+            'fleet.tablets.caption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'fleet.tablet.imei' | translate }}</th>
+            <th scope="col">{{ 'fleet.tablet.model' | translate }}</th>
+            <th scope="col">{{ 'fleet.tablet.simNumber' | translate }}</th>
+            <th scope="col">{{ 'fleet.tablet.appVersion' | translate }}</th>
+            <th scope="col">{{ 'fleet.tablet.vehicle' | translate }}</th>
+            <th scope="col">{{ 'fleet.tablet.createdAt' | translate }}</th>
+            @if (canWrite()) {
+              <th scope="col" class="actions">
+                <span class="visually-hidden">{{ 'common.actions' | translate }}</span>
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (tablet of tabletItems(); track tablet.id) {
+            <tr>
+              <th scope="row" class="strong mono">{{ tablet.imei }}</th>
+              <td class="wrap">{{ tablet.model }}</td>
+              <td class="mono">{{ tablet.simNumber }}</td>
+              <td>{{ tablet.appVersion || ('fleet.tablet.noAppVersion' | translate) }}</td>
+              <td>
+                @if (!tablet.vehicleId) {
+                  <span class="muted">{{ 'fleet.tablet.noVehicle' | translate }}</span>
+                } @else {
+                  <span class="strong">
+                    @if (vehicleOf(tablet); as vehicle) {
+                      {{ vehicle.plateNumber }}
+                    } @else {
+                      {{ 'fleet.tablet.vehicleAssociated' | translate }}
+                    }
+                  </span>
+                  @if (tablet.associatedAt) {
+                    <span class="sub">
+                      {{
+                        'fleet.tablet.since'
+                          | translate: { date: (tablet.associatedAt | fjDateTime) }
+                      }}
+                    </span>
+                  }
+                }
+              </td>
+              <td>{{ tablet.createdAt | fjDateTime }}</td>
+              @if (canWrite()) {
+                <td class="actions">
+                  <div class="actions-inner">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-small"
+                      [attr.aria-label]="
+                        'fleet.tablets.editLabel' | translate: { imei: tablet.imei }
+                      "
+                      (click)="open({ kind: 'tablet', tablet })"
+                    >
+                      {{ 'common.edit' | translate }}
+                    </button>
+                    @if (tablet.vehicleId) {
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-small"
+                        [attr.aria-label]="
+                          'fleet.tablets.unassignLabel' | translate: { imei: tablet.imei }
+                        "
+                        (click)="open({ kind: 'association', tabletId: tablet.id })"
+                      >
+                        {{ 'fleet.tablets.unassign' | translate }}
+                      </button>
+                    } @else {
+                      <button
+                        type="button"
+                        class="btn btn-dark btn-small"
+                        [attr.aria-label]="
+                          'fleet.tablets.assignLabel' | translate: { imei: tablet.imei }
+                        "
+                        (click)="open({ kind: 'association', tabletId: tablet.id })"
+                      >
+                        {{ 'fleet.tablets.assign' | translate }}
+                      </button>
+                    }
+                  </div>
+                </td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
+
+@if (panel(); as current) {
+  @switch (current.kind) {
+    @case ('vehicle') {
+      @if (current.kind === 'vehicle') {
+        <fj-drawer
+          [title]="
+            (current.vehicle ? 'fleet.vehicles.editTitle' : 'fleet.vehicles.addTitle') | translate
+          "
+          [subtitle]="current.vehicle?.plateNumber ?? ''"
+          (closed)="close()"
+        >
+          <fj-vehicle-form
+            [vehicle]="current.vehicle"
+            (saved)="vehicleSaved($event, !current.vehicle)"
+            (cancelled)="close()"
+          />
+        </fj-drawer>
+      }
+    }
+    @case ('tablet') {
+      @if (current.kind === 'tablet') {
+        <fj-drawer
+          [title]="
+            (current.tablet ? 'fleet.tablets.editTitle' : 'fleet.tablets.addTitle') | translate
+          "
+          [subtitle]="
+            current.tablet
+              ? ('fleet.tablets.imeiSubtitle' | translate: { imei: current.tablet.imei })
+              : ''
+          "
+          (closed)="close()"
+        >
+          <fj-tablet-form
+            [tablet]="current.tablet"
+            (saved)="tabletSaved($event, !current.tablet)"
+            (cancelled)="close()"
+          />
+        </fj-drawer>
+      }
+    }
+    @case ('association') {
+      @if (associationTablet(); as tablet) {
+        <fj-drawer
+          [title]="
+            (tablet.vehicleId ? 'fleet.association.unassignTitle' : 'fleet.association.assignTitle')
+              | translate
+          "
+          [subtitle]="'fleet.tablets.imeiSubtitle' | translate: { imei: tablet.imei }"
+          (closed)="close()"
+        >
+          <fj-tablet-association
+            [tablet]="tablet"
+            [vehicles]="vehicleItems()"
+            (done)="associationDone($event)"
+            (stale)="refreshAll()"
+            (cancelled)="close()"
+          />
+        </fj-drawer>
+      }
+    }
+  }
+}

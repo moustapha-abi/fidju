@@ -10,7 +10,7 @@ Ce dossier contient pour l'instant l'environnement de développement (story L0-0
 
 ## Recette
 
-La pile de recette et sa mise en ligne automatique sur https://recette.fidju.sn sont dans `infra/recette/` (issue #74). Documentation : `infra/recette/README.md`. Gestes du product owner : `docs/backlog/actions/recette-deploiement.md`.
+La pile de recette et sa mise en ligne automatique sur https://recette.fidju.sn sont dans `infra/recette/` (issue #74). Documentation : `infra/recette/README.md`. Gestes du product owner : `docs/backlog/actions/recette-deploiement.md` (mise en ligne) et `docs/backlog/actions/recette-compte-backoffice.md` (compte du back-office, double facteur).
 
 | Élément | Fichier |
 | --- | --- |

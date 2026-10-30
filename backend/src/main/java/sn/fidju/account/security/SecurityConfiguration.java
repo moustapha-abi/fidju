@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -44,6 +45,15 @@ import sn.fidju.account.Role;
  * <ul>
  *   <li>{@code /api/**} : jeton Bearer obligatoire et au moins un des sept rôles du contrat ; chaque route précise
  *       ses rôles par {@code @PreAuthorize("hasAnyRole(...)")}, conformément à son extension {@code x-roles} ;
+ *   <li>{@code /api/v1/vehicles/**} et {@code /api/v1/tablets/**} : en plus, l'un des rôles {@code OPERATOR},
+ *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre avant la lecture de la requête
+ *       (C57) ;
+ *   <li>{@code /api/v1/maintenance-plans/**} : en plus, l'un des rôles {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié
+ *       par le filtre de la même façon ;
+ *   <li>{@code /api/v1/admin/pricing/**} : en plus, le rôle {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
+ *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
+ *       même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -69,6 +79,37 @@ class SecurityConfiguration {
 
     private static final String KEYCLOAK_CERTS_PATH = "/protocol/openid-connect/certs";
 
+    /** Routes du tag {@code fleet} : aucune n'est ouverte à {@code PASSENGER}, {@code DRIVER} ni {@code TABLET}. */
+    static final String[] FLEET_PATHS = {
+        "/api/v1/vehicles", "/api/v1/vehicles/**", "/api/v1/tablets", "/api/v1/tablets/**"
+    };
+
+    /** Union des {@code x-roles} des routes de {@link #FLEET_PATHS} dans le contrat. */
+    static final String[] FLEET_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /** Plans d'entretien (tag {@code fleet}, L1-FLT-02) : {@code x-roles: [FLEET_MANAGER, ADMIN]} pour chacune. */
+    static final String[] MAINTENANCE_PLAN_PATHS = {"/api/v1/maintenance-plans", "/api/v1/maintenance-plans/**"};
+
+    /** Union des {@code x-roles} des routes de {@link #MAINTENANCE_PLAN_PATHS} dans le contrat. */
+    static final String[] MAINTENANCE_PLAN_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
+    /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
+    static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
+
+    /** Routes des zones (tag {@code tracking}) : {@code listZones}, {@code getZone}, {@code createZone}, etc. */
+    static final String[] ZONE_PATHS = {"/api/v1/zones", "/api/v1/zones/**"};
+
+    /** {@code x-roles} de {@code listZones} et {@code getZone} : tous les rôles du contrat sauf {@code TABLET}. */
+    static final String[] ZONE_READ_ROLES = {
+        Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
+        Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /** {@code x-roles} de {@code createZone} et {@code updateZone}. */
+    static final String[] ZONE_WRITE_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -79,6 +120,15 @@ class SecurityConfiguration {
                         // Une erreur déjà décidée par un filtre ou un contrôleur garde son statut.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Flotte (C57) : refus au filtre, avant toute lecture du corps ou des paramètres, pour les
+                        // rôles qui n'ont aucune route sous ces chemins ; @PreAuthorize précise ensuite chaque route.
+                        .requestMatchers(FLEET_PATHS).hasAnyRole(FLEET_ROLES)
+                        .requestMatchers(MAINTENANCE_PLAN_PATHS).hasAnyRole(MAINTENANCE_PLAN_ROLES)
+                        .requestMatchers(PRICING_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        // Zones : lecture ouverte à tous les rôles sauf TABLET ; toute autre méthode réservée aux rôles
+                        // d'écriture, avant toute lecture du corps (même principe que C57).
+                        .requestMatchers(HttpMethod.GET, ZONE_PATHS).hasAnyRole(ZONE_READ_ROLES)
+                        .requestMatchers(ZONE_PATHS).hasAnyRole(ZONE_WRITE_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRoles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

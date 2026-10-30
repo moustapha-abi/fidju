@@ -1,4 +1,15 @@
 # Profil de développement local (poste du développeur, royaume infra/keycloak/realm-fidju.json).
+spring:
+  # Base de infra/docker-compose.yml (service postgres, rôles posés par le service postgres-roles). Valeurs de
+  # développement publiques, les mêmes que dans infra/docker-compose.yml ; chaque variable les remplace.
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:${FIDJU_POSTGRES_PORT:5432}/fidju}
+    username: ${SPRING_DATASOURCE_USERNAME:fidju_app}
+    password: ${SPRING_DATASOURCE_PASSWORD:dev-fidju-app}
+  flyway:
+    user: ${SPRING_FLYWAY_USER:fidju_migration}
+    password: ${SPRING_FLYWAY_PASSWORD:dev-fidju-migration}
+
 fidju:
   security:
     oidc:

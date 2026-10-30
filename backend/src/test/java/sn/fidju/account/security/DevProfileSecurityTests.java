@@ -1,6 +1,7 @@
 package sn.fidju.account.security;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,8 +12,10 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import sn.fidju.TestDatabaseConfiguration;
 
 /**
  * Profil {@code dev} : le client {@code fidju-dev-cli} est reconnu, l'émetteur par défaut est le royaume local en
@@ -21,7 +24,7 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("dev")
-@Import(TestJwtDecoderConfiguration.class)
+@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
 class DevProfileSecurityTests {
 
     @Autowired
@@ -56,6 +59,24 @@ class DevProfileSecurityTests {
     void roleScopeOfApplicationClientsStillApplies() throws Exception {
         mvc.perform(get("/api/test/admin")
                         .header(HttpHeaders.AUTHORIZATION, devToken("fidju-driver-app", "ADMIN")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    /**
+     * Revue de #102 (R87) : le client de développement, qui peut faire valoir tous les rôles, n'obtient
+     * l'administration du tarif qu'avec {@code ADMIN} ; avec {@code TABLET} seul, refus au filtre.
+     */
+    @Test
+    void devCliWithoutAdminRoleCannotAdministerTheFare() throws Exception {
+        String tablet = devToken("fidju-dev-cli", "TABLET");
+        mvc.perform(put("/api/v1/admin/pricing/fare")
+                        .header(HttpHeaders.AUTHORIZATION, tablet)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"priceXof\":600}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        mvc.perform(get("/api/v1/admin/pricing/fares").header(HttpHeaders.AUTHORIZATION, tablet))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }

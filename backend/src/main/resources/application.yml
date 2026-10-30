@@ -1,6 +1,41 @@
 spring:
   application:
     name: fidju-core
+  # Base PostgreSQL `fidju` (story L1-FLT-01). Détail : backend/README.md, « Base de données ».
+  # Adresse et comptes sans valeur par défaut hors du profil dev : SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME
+  # (rôle d'exécution fidju_app), SPRING_DATASOURCE_PASSWORD, ou les fichiers de configtree en recette.
+  # Sans adresse, le cœur ne démarre pas.
+  datasource:
+    hikari:
+      data-source-properties:
+        # Le pilote ne recopie pas le DETAIL du serveur (« Key (imei)=(…) already exists ») dans le message des
+        # exceptions, que Hibernate journalise : ni IMEI ni immatriculation dans les journaux du cœur (constat C47).
+        # Le nom de la contrainte, utilisé pour traduire l'erreur, reste dans le message principal.
+        logServerErrorDetail: false
+  jackson:
+    deserialization:
+      # Un nombre décimal n'est pas accepté pour un champ entier du contrat (capacité 2.5 refusée, pas arrondie à 2).
+      accept-float-as-int: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Le schéma ne change que par Flyway ; Hibernate vérifie seulement qu'il correspond aux entités.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        default_schema: fidju
+        jdbc:
+          # Instants lus et écrits en UTC (ADR 0015).
+          time_zone: UTC
+  flyway:
+    # Migrations sous le rôle propriétaire du schéma (SPRING_FLYWAY_USER=fidju_migration, SPRING_FLYWAY_PASSWORD),
+    # sur l'adresse de spring.datasource.url. Sans ce rôle, Flyway se connecterait en fidju_app, qui ne peut rien
+    # créer : la migration échoue et le cœur ne démarre pas.
+    schemas: fidju
+    default-schema: fidju
+    # Le schéma est créé par infra/recette/postgres/roles-coeur.sh, propriété de fidju_migration.
+    create-schemas: false
+    locations: classpath:db/migration
 
 server:
   port: ${PORT:8080}
@@ -18,8 +53,11 @@ management:
         enabled: true
       show-details: never
 
-# Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
 fidju:
+  # Fuseau métier (ADR 0015, point 5) : date du jour d'une échéance d'entretien, journée de service. Les instants
+  # restent en UTC ; seul le raisonnement en jour local passe par ce fuseau (sn.fidju.shared.BusinessZone).
+  business-zone: Africa/Dakar
+  # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:
       # Émetteur attendu (claim iss). Pas de valeur par défaut : vide, le cœur démarre mais refuse tous les jetons.
@@ -37,3 +75,15 @@ fidju:
       fidju-backoffice: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
     # Clients des tablettes embarquées : rôle TABLET seulement.
     tablet-client-pattern: '^fidju-tablette-[a-z0-9-]+$'
+  # Code SMS de connexion du passager (L1-ACC-01, ADR 0031). Valeurs par défaut dans sn.fidju.account.OtpProperties :
+  # code-length 6, validity 5m, max-failed-attempts 5, lock-duration 15m, max-requests-per-window 3,
+  # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun
+  # délai minimal entre deux demandes, seule la limite par fenêtre s'applique. Détail : backend/README.md.
+  # account:
+  #   otp:
+  #     resend-delay: 60s
+  notification:
+    sms:
+      # Fournisseur SMS. Seul « fake » existe (n'envoie rien, ne journalise jamais le code) : aucun fournisseur
+      # réel n'est choisi (L0-H9). Toute autre valeur empêche le démarrage tant qu'aucune implémentation n'existe.
+      provider: fake

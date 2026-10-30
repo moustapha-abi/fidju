@@ -1,0 +1,87 @@
+@if (step() === 'edit') {
+  <form class="form" [formGroup]="form" (ngSubmit)="review()" novalidate>
+    @let current = currentFare().priceXof | fjFareAmount;
+    <p class="form-text">
+      {{
+        'pricing.form.current' | translate: { amount: (current.key | translate: current.params) }
+      }}
+    </p>
+
+    <div class="field">
+      <label class="field-label" for="fare-amount">{{ 'pricing.form.amount' | translate }}</label>
+      <div class="amount-field">
+        <input
+          #amountInput
+          id="fare-amount"
+          class="field-input amount-input"
+          type="text"
+          inputmode="numeric"
+          autocomplete="off"
+          formControlName="priceXof"
+          [attr.aria-invalid]="
+            serverRefused() || (form.controls.priceXof.invalid && form.controls.priceXof.touched)
+          "
+          aria-describedby="fare-amount-help fare-amount-error"
+        />
+        <span class="amount-unit" aria-hidden="true">{{ 'pricing.currency' | translate }}</span>
+      </div>
+      <p class="field-help" id="fare-amount-help">{{ 'pricing.form.amountHelp' | translate }}</p>
+      <fj-field-message
+        messageId="fare-amount-error"
+        [control]="form.controls.priceXof"
+        [serverKey]="serverRefused() ? 'pricing.form.serverRefused' : null"
+      />
+    </div>
+
+    @if (unchanged()) {
+      <div class="alert alert-info" role="status">{{ 'pricing.form.unchanged' | translate }}</div>
+    }
+    @if (serverRefused() && error(); as failure) {
+      <fj-error-alert [error]="failure" />
+    }
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+        {{ 'common.cancel' | translate }}
+      </button>
+      <button type="submit" class="btn btn-primary">
+        {{ 'pricing.form.review' | translate }}
+      </button>
+    </div>
+  </form>
+} @else {
+  <div class="form">
+    <h3 #confirmHeading class="confirm-title" tabindex="-1">
+      {{ 'pricing.confirm.title' | translate }}
+    </h3>
+
+    <dl class="compare">
+      <div class="compare-item">
+        <dt>{{ 'pricing.confirm.oldPrice' | translate }}</dt>
+        @let old = currentFare().priceXof | fjFareAmount;
+        <dd class="compare-old">{{ old.key | translate: old.params }}</dd>
+      </div>
+      <div class="compare-item compare-item-new">
+        <dt>{{ 'pricing.confirm.newPrice' | translate }}</dt>
+        <dd class="compare-new">
+          {{ 'pricing.amount' | translate: { amount: (newPrice() | fjInteger) } }}
+        </dd>
+      </div>
+    </dl>
+
+    <p class="alert alert-info">{{ 'pricing.confirm.effect' | translate }}</p>
+
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" />
+    }
+
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" [disabled]="saving()" (click)="back()">
+        {{ 'pricing.confirm.back' | translate }}
+      </button>
+      <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="confirm()">
+        {{ (saving() ? 'common.saving' : 'pricing.confirm.submit') | translate }}
+      </button>
+    </div>
+  </div>
+}
