@@ -11,7 +11,13 @@ name: Site public
 # crochets à trancher, la publication automatique est refusée (exécution verte, avertissement dans
 # le résumé). Pour mettre en ligne la version de travail malgré tout (par exemple pour contrôler le
 # domaine et le certificat HTTPS avant la version définitive), lancer le workflow à la main en
-# cochant « version_de_travail » : décision du product owner titulaire.
+# cochant « version_de_travail ». Seul le product owner titulaire lance cette exécution, après une
+# décision écrite dans l'issue #81 ; aucun agent ne la lance (revue conformité, R13). La page
+# publiée porte alors <meta name="robots" content="noindex">, exigé par verifier_site.py tant
+# qu'une marque de travail reste (crochet compris, R11).
+#
+# Toute pull request qui modifie site/confidentialite.html porte le label validation-humaine :
+# le job « Contrôles du site » échoue sinon (revue conformité, R16).
 #
 # Réglages faits une fois par un humain (fiche docs/backlog/actions/L0-08-domaine-github-pages.md) :
 # Settings > Pages > Source « GitHub Actions », domaine personnalisé fidju.sn, « Enforce HTTPS ».
@@ -27,6 +33,8 @@ on:
       - 'infra/site/**'
       - '.github/workflows/site.yml'
   pull_request:
+    # labeled et unlabeled : le contrôle du label validation-humaine est rejoué quand il change.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
     paths:
       - 'site/**'
       - 'infra/site/**'
@@ -34,7 +42,7 @@ on:
   workflow_dispatch:
     inputs:
       version_de_travail:
-        description: "Publier même si la politique porte encore la mention « Version de travail » ou des passages entre crochets (décision du product owner titulaire)"
+        description: "Publier même si la politique porte encore la mention « Version de travail » ou des passages entre crochets (product owner titulaire seul, après décision écrite dans #81)"
         type: boolean
         default: false
 
@@ -60,9 +68,30 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Historique complet en pull request, pour comparer à la base (contrôle du label).
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
 
-      - name: Contrôles bloquants (fichiers, liens, aucune ressource tierce)
+      - name: Tests du contrôle
+        run: python3 -I -m unittest discover -s infra/site -p 'test_*.py' -v
+
+      - name: Contrôles bloquants (fichiers, liens, CSP, aucune ressource tierce)
         run: python3 -I infra/site/verifier_site.py site
+
+      - name: Label validation-humaine si la politique change
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TETE: ${{ github.event.pull_request.head.sha }}
+          LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'validation-humaine') }}
+        run: |
+          if git diff --quiet "$BASE...$TETE" -- site/confidentialite.html; then
+            echo "site/confidentialite.html inchangé."
+          elif [ "$LABEL" = "true" ]; then
+            echo "site/confidentialite.html modifié, label validation-humaine présent."
+          else
+            echo "::error::site/confidentialite.html modifié sans le label validation-humaine (revue conformité, R16)."
+            exit 1
+          fi
 
       - name: Version définitive ou version de travail
         id: version

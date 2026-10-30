@@ -29,8 +29,11 @@ Le site public https://fidju.sn (story L0-08, ADR 0029) est publié par GitHub P
 
 | Élément | Fichier |
 | --- | --- |
-| Contrôles avant publication : fichiers attendus, liens, CSP, aucune ressource tierce ; refus de publier une version de travail (`--publication`) | `infra/site/verifier_site.py` |
-| Contrôle en ligne : HTTPS, `/confidentialite`, redirections HTTP et `www`, page 404, aucun cookie | `infra/site/verifier-en-ligne.sh` |
+| Contrôles avant publication : fichiers attendus, liens, CSP exacte, aucune ressource tierce ni redirection, `noindex` lié à la version de travail ; refus de publier une version de travail, crochets du texte compris (`--publication`) | `infra/site/verifier_site.py` |
+| Tests de ces contrôles : `python3 -I -m unittest discover -s infra/site -p 'test_*.py'` | `infra/site/test_verifier_site.py` |
+| Contrôle en ligne : HTTPS, `/confidentialite` (et pas la version de travail), redirections HTTP et `www`, page 404, aucun cookie | `infra/site/verifier-en-ligne.sh` |
+
+Toute pull request qui modifie `site/confidentialite.html` porte le label `validation-humaine` ; le workflow échoue sinon.
 
 Aperçu local, à la racine du dépôt : `python3 -m http.server --directory site 8000`, puis http://localhost:8000. Ce serveur ne sert ni `/confidentialite` sans `.html` ni la page 404, que GitHub Pages fournit.
 

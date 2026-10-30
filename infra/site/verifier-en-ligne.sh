@@ -8,6 +8,8 @@
 # Contrôles (critères de L0-08) :
 #   - https://<domaine>/ répond 200 avec un certificat valide (curl vérifie le certificat) ;
 #   - https://<domaine>/confidentialite (sans .html) répond 200 et donne la politique ;
+#   - la politique en ligne n'est plus la version de travail (bandeau « Version de travail ») :
+#     tant qu'elle l'est, ne pas transmettre son adresse à Apple, Google Play ni Wave (R13) ;
 #   - http://<domaine>/ redirige vers https:// (« Enforce HTTPS ») ;
 #   - https://www.<domaine>/ redirige vers https://<domaine>/ ;
 #   - une adresse inconnue répond 404 avec la page « Page introuvable » ;
@@ -44,6 +46,9 @@ else ko "accueil https://$domaine/ : statut $statut (000 = certificat ou DNS en 
 lire "https://$domaine/confidentialite"
 if [ "$statut" = 200 ] && grep -q 'Politique de confidentialité' "$corps"; then ok "/confidentialite sans .html"
 else ko "/confidentialite : statut $statut"; fi
+if grep -q 'Version de travail' "$corps"; then
+  ko "/confidentialite est la version de travail : ne pas transmettre son adresse à Apple, Google Play ni Wave"
+else ok "/confidentialite n'est pas la version de travail"; fi
 
 lire "http://$domaine/"
 if [[ "$statut" =~ ^30[178]$ ]] && [[ "$redirection" == https://$domaine/* ]]; then ok "HTTP redirige vers HTTPS"
