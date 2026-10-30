@@ -373,6 +373,8 @@ describe('Chauffeurs et services : services', () => {
 
       expect(rows()).toHaveLength(1);
       expect(root.textContent).toContain("La liste des véhicules n'a pas pu être chargée.");
+      // Bouton commun : la classe .btn garantit une zone cliquable d'au moins 48 × 48 px.
+      expect(button('Réessayer').classList).toContain('btn');
 
       button('Réessayer').click();
       await settle();

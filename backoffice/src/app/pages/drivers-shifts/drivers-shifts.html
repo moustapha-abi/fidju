@@ -55,12 +55,14 @@
       @if (vehicles().kind === 'loading') {
         <p class="field-help">{{ 'shifts.filters.vehiclesLoading' | translate }}</p>
       } @else if (vehicles().kind === 'error') {
-        <p class="field-error" id="shift-vehicle-error">
-          {{ 'shifts.filters.vehiclesError' | translate }}
-          <button type="button" class="link-button" (click)="loadVehicles()">
+        <div class="vehicles-error">
+          <p class="field-error" id="shift-vehicle-error">
+            {{ 'shifts.filters.vehiclesError' | translate }}
+          </p>
+          <button type="button" class="btn btn-secondary btn-small" (click)="loadVehicles()">
             {{ 'common.retry' | translate }}
           </button>
-        </p>
+        </div>
       }
     </div>
 

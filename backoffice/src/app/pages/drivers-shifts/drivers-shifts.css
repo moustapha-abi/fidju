@@ -173,15 +173,12 @@
   display: none;
 }
 
-.link-button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--fj-text);
-  font: inherit;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
+/* Reprise du chargement des véhicules : bouton commun, zone cliquable d'au moins 48 px. */
+.vehicles-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
 }
 
 .mono {
