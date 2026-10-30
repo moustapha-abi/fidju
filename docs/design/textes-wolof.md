@@ -6,7 +6,7 @@ Source unique : `prototype/js/i18n.js`. Ce tableau en est extrait ; en cas de co
 
 Points de relecture signalés : emprunts au français (« tricycle », « code promo », « matricule », « gestionnaire », « remise », « planning », « rezo »), formules de politesse, tutoiement ou vouvoiement, et longueur des libellés de bouton.
 
-Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise, masquage du numéro encore à décider) l'issue #60 (montant payé sur le reçu, écart rappelé sur la tablette) et la revue de conformité de la PR #67 (position annoncée à l'envoi d'une alerte sans réseau), à relire en priorité par un locuteur natif.
+Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise ; appels sans affichage du numéro, ADR 0019) l'issue #60 (montant payé sur le reçu, écart rappelé sur la tablette) et la revue de conformité de la PR #67 (position annoncée à l'envoi d'une alerte sans réseau), à relire en priorité par un locuteur natif.
 
 ## Commun aux deux apps (8 textes)
 
@@ -84,7 +84,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `p.suivi.partager` | Partager | Séddoo | [ ] |
 | `p.suivi.alerte` | Alerte | Alaarm | [ ] |
 | `p.suivi.apres` | à payer à l'arrivée | nga fey bu ngeen agsee | [ ] |
-| `p.suivi.appelToast` | Appel du chauffeur (masquage du numéro : à décider ; appel fictif) | Woote dawalkat bi (nëbb nimero bi : dogaluñu ko ba tey ; woote bu dul dëgg) | [ ] nouveau |
+| `p.suivi.appelToast` | Appel du chauffeur depuis l'app, sans affichage du numéro (appel fictif) | Woote dawalkat bi ci app bi, te nimero bi du feeñ (woote bu dul dëgg) | [ ] nouveau |
 | `p.suivi.partageToast` | Lien de suivi envoyé par SMS au contact choisi | Lien bi yónnee nañu ko ci SMS | [ ] |
 | `p.suivi.partageFile` | Pas de réseau : le lien de suivi partira au retour du réseau | Amul rezo : lien bi dina dem bu rezo bi délloo | [ ] |
 | `p.alerte.titre` | Déclencher une alerte ? | Yónnee alaarm ? | [ ] |
@@ -229,7 +229,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `d.vers.prise` | Prise en charge | Fi ngay jël passaasé bi | [ ] |
 | `d.vers.passager` | Passager : {p} | Passaasé : {p} | [ ] |
 | `d.vers.appeler` | Appeler le passager | Woo passaasé bi | [ ] |
-| `d.vers.appelToast` | Appel du passager (masquage du numéro : à décider ; appel fictif) | Woote passaasé bi (nëbb nimero bi : dogaluñu ko ba tey ; woote bu dul dëgg) | [ ] nouveau |
+| `d.vers.appelToast` | Appel du passager depuis l'app, sans affichage du numéro (appel fictif) | Woote passaasé bi ci app bi, te nimero bi du feeñ (woote bu dul dëgg) | [ ] nouveau |
 | `d.vers.arrive` | Je suis arrivé | Agsi naa | [ ] |
 | `d.vers.annuler` | Annuler la course | Neenal tukki bi | [ ] |
 | `d.nav.instr` | Dans 300 m, tournez à gauche | Ci 300 m, jaddal ci càmmoñ | [ ] |
