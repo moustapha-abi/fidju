@@ -3,6 +3,7 @@ package sn.fidju.pricing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.persistence.Column;
 import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.util.Arrays;
@@ -31,6 +32,26 @@ class FareEntityTests {
     void priceBelowOneIsRefused() {
         assertThatThrownBy(() -> FareEntity.create(ID, 0, FROM, ADMIN)).isInstanceOf(PricingException.class);
         assertThatThrownBy(() -> new CurrentFare(ID, 0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aVersionWithoutAdministratorIsRefused() {
+        assertThatThrownBy(() -> FareEntity.create(ID, 600, FROM, null)).isInstanceOf(NullPointerException.class);
+    }
+
+    /**
+     * Hibernate n'écrit que la fin de validité : c'est la seule colonne sur laquelle le rôle d'exécution a le droit
+     * {@code UPDATE}, et la seule que le déclencheur {@code fares_history_guard} laisse modifier (C78).
+     */
+    @Test
+    void onlyTheEndOfValidityIsUpdatable() {
+        List<String> updatable = Arrays.stream(FareEntity.class.getDeclaredFields())
+                .map(field -> field.getAnnotation(Column.class))
+                .filter(column -> column != null && column.updatable())
+                .map(Column::name)
+                .toList();
+
+        assertThat(updatable).containsExactly("effective_until");
     }
 
     @Test

@@ -75,7 +75,7 @@ class PricingApiIntegrationTests {
 
     @BeforeEach
     void keepOnlyTheInitialFare() {
-        PricingSchemaIntegrationTests.resetToInitialFare(jdbc);
+        PricingSchemaIntegrationTests.resetToInitialFare();
     }
 
     // ---------------------------------------------------------------- rôles (x-roles du contrat)
@@ -144,6 +144,13 @@ class PricingApiIntegrationTests {
                 .header("Idempotency-Key", "pas-un-uuid").content("{\"priceXof\":0}")));
         expectForbidden(as(role, get(HISTORY).param("limit", "dix").param("cursor", "pas un curseur !")));
         expectForbidden(as(role, get("/api/v1/admin/pricing/inconnu")));
+        // Revue de #102 (R87) : racine sans suffixe, barre finale, méthodes HEAD et OPTIONS.
+        expectForbidden(as(role, get("/api/v1/admin/pricing")));
+        expectForbidden(as(role, put("/api/v1/admin/pricing/fare/")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"priceXof\":600}")));
+        as(role, request(HttpMethod.HEAD, HISTORY)).andExpect(status().isForbidden());
+        as(role, request(HttpMethod.OPTIONS, HISTORY)).andExpect(status().isForbidden());
+        as(role, request(HttpMethod.OPTIONS, ADMIN_FARE)).andExpect(status().isForbidden());
         assertOnlyTheInitialFare();
     }
 
@@ -251,20 +258,26 @@ class PricingApiIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.fares", Integer.class)).isEqualTo(2);
     }
 
+    /**
+     * Constat C79 : un administrateur dont le {@code sub} n'est pas un identifiant de compte (UUID) ne modifie pas le
+     * tarif. Refus 403 au format habituel, aucune version créée, {@code sub} recopié ni dans la réponse ni dans les
+     * journaux.
+     */
     @Test
     void aSubjectThatIsNotAnAccountIdentifierIsNotRecordedNorLogged(CapturedOutput output) throws Exception {
-        mvc.perform(put(ADMIN_FARE)
+        String response = expectForbidden(mvc.perform(put(ADMIN_FARE)
                         .header(HttpHeaders.AUTHORIZATION, TestTokens.token("fidju-backoffice", "ADMIN")
                                 .subject("770000999").bearer())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"priceXof\":600}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.createdBy.userId").value(nullValue()))
-                .andExpect(jsonPath("$.createdBy.role").value("ADMIN"));
+                        .content("{\"priceXof\":600}")))
+                .andExpect(jsonPath("$.status").value(403))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
 
-        assertThat(output.getAll())
-                .contains("Tarif modifié par le compte inconnu : 500 XOF -> 600 XOF")
-                .doesNotContain("770000999");
+        assertThat(response).doesNotContain("770000999");
+        assertOnlyTheInitialFare();
+        assertThat(output.getAll()).doesNotContain("770000999").doesNotContain("Tarif modifié");
     }
 
     // ---------------------------------------------------------------- validations

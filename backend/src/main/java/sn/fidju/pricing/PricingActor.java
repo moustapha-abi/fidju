@@ -2,6 +2,7 @@ package sn.fidju.pricing;
 
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -30,6 +31,21 @@ final class PricingActor {
             }
         }
         return null;
+    }
+
+    /**
+     * Auteur obligatoire d'une modification du tarif (constat C79) : le {@code sub} du jeton de la requête en cours, qui
+     * doit être un UUID. Sinon, refus d'accès, rendu {@code 403 FORBIDDEN} par la sécurité du cœur, avec le corps
+     * habituel : le {@code sub} reçu n'est recopié ni dans l'exception, ni dans la réponse, ni dans les journaux.
+     *
+     * @throws AccessDeniedException si l'appel n'a pas de jeton ou si son {@code sub} n'est pas un UUID
+     */
+    static UUID requiredUserId() {
+        UUID userId = currentUserId();
+        if (userId == null) {
+            throw new AccessDeniedException("Auteur de la modification du tarif non identifié.");
+        }
+        return userId;
     }
 
     /** Valeur à écrire dans un journal pour l'auteur {@code userId}. */

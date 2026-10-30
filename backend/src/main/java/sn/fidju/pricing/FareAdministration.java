@@ -56,12 +56,16 @@ class FareAdministration {
      * en vigueur ne crée pas de version : la version en vigueur est renvoyée telle quelle (un renvoi de la même requête
      * ne crée pas de doublon).
      *
+     * <p>L'auteur est le {@code sub} du jeton, obligatoirement un UUID (constat C79) : sans lui, la modification est
+     * refusée avant toute lecture ou écriture de la base, et le {@code sub} reçu n'est écrit nulle part.
+     *
      * @return la version en vigueur après la modification
+     * @throws org.springframework.security.access.AccessDeniedException si l'auteur n'est pas identifié ({@code 403})
      * @throws PricingException {@code VALIDATION_ERROR} sur {@code priceXof} inférieur à 1
      */
     public FareRecord updatePrice(long priceXof) {
+        UUID author = PricingActor.requiredUserId();
         FareRules.priceXof(priceXof);
-        UUID author = PricingActor.currentUserId();
         FareEntity current = lockCurrent();
         if (current.priceXof() == priceXof) {
             log.info("Tarif inchangé ({} XOF), demandé par le compte {}.", priceXof, PricingActor.forLog(author));

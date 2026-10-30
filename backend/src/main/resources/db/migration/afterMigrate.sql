@@ -8,3 +8,16 @@
 -- migration. Le cœur n'en a pas besoin : seul Flyway le lit, sous fidju_migration. Les droits de fidju_app
 -- sur l'historique sont donc retirés ici, au premier démarrage comme après chaque déploiement.
 REVOKE ALL ON TABLE "${flyway:defaultSchema}"."${flyway:table}" FROM fidju_app;
+
+-- Historique du tarif (constat C78 de la revue conformité de #102). roles-coeur.sh redonne aussi UPDATE et DELETE
+-- sur fares à chaque déploiement. Le cœur n'y fait qu'insérer une version et clore la version en vigueur : fidju_app
+-- garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE sur la table, et ne reçoit que UPDATE de la colonne
+-- effective_until. Ce droit de colonne suffit au verrou de la version en vigueur (SELECT ... FOR UPDATE demande UPDATE
+-- sur au moins une colonne) et à sa clôture (seule colonne modifiable de FareEntity). Le déclencheur
+-- fares_history_guard (V3) refuse en plus, à tous les rôles, suppression, réouverture et réécriture d'une version.
+--
+-- La table existe toujours ici : afterMigrate n'est joué qu'après une migration réussie, et toute base migrée l'est
+-- au moins jusqu'à V3. Une migration qui supprimerait ou renommerait fares devra adapter ces lignes dans la même pull
+-- request : sinon ce rappel échoue et le cœur ne démarre pas, plutôt que de laisser des droits trop larges.
+REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".fares FROM fidju_app;
+GRANT UPDATE (effective_until) ON TABLE "${flyway:defaultSchema}".fares TO fidju_app;

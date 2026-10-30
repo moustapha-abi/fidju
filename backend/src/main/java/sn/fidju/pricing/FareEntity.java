@@ -17,6 +17,10 @@ import org.springframework.data.domain.Persistable;
 /**
  * Ligne de la table {@code fares} (migration V3) : une version du tarif. La version en vigueur n'a pas de fin de
  * validité ; la base n'en admet qu'une ({@code fares_current_uk}).
+ *
+ * <p>Seule la fin de validité est modifiable ({@code updatable = false} partout ailleurs) : le rôle d'exécution n'a le
+ * droit {@code UPDATE} que sur la colonne {@code effective_until}, et le déclencheur {@code fares_history_guard} refuse
+ * toute autre écriture après l'insertion (constat C78). Une mise à jour d'Hibernate n'écrit donc que cette colonne.
  */
 @Entity
 @Table(name = "fares")
@@ -55,14 +59,17 @@ class FareEntity implements Persistable<UUID> {
         // Pour JPA.
     }
 
-    /** Nouvelle version en vigueur, fixée par un administrateur ({@code userId} {@code null} s'il est inconnu). */
+    /**
+     * Nouvelle version en vigueur, fixée par l'administrateur {@code userId}, obligatoire (constat C79, contrainte
+     * {@code fares_admin_author_ck}).
+     */
     static FareEntity create(UUID id, long priceXof, Instant effectiveFrom, UUID userId) {
         FareEntity fare = new FareEntity();
         fare.id = Objects.requireNonNull(id, "id");
         fare.priceXof = FareRules.priceXof(priceXof);
         fare.currency = CURRENCY;
         fare.effectiveFrom = Objects.requireNonNull(effectiveFrom, "effectiveFrom");
-        fare.createdByUserId = userId;
+        fare.createdByUserId = Objects.requireNonNull(userId, "userId");
         fare.createdByRole = FareAuthorRole.ADMIN;
         return fare;
     }
