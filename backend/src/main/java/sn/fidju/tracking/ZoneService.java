@@ -24,7 +24,9 @@ import sn.fidju.shared.IdGenerator;
  * ({@code 404}). Aucun polygone n'est fixé par le cœur : la zone de service est tracée au back-office.
  *
  * <p>Journal : chaque création et chaque modification sont écrites dans le journal applicatif avec l'identifiant de la
- * zone, son type et le {@code sub} du compte ({@link TrackingActor}) ; jamais le nom ni une coordonnée. Ce n'est pas un
+ * zone, son type et le {@code sub} du compte ({@link TrackingActor}) ; jamais le nom ni une coordonnée. Une écriture
+ * sans auteur identifiable (pas de jeton, ou {@code sub} qui n'est pas un UUID) est refusée en {@code 403} avant tout
+ * contrôle et toute lecture de la base (même règle que le tarif, C79). Ce n'est pas un
  * journal d'audit (même limite que les modules Flotte et Tarification).
  */
 @Service
@@ -45,12 +47,13 @@ class ZoneService implements ServiceZones {
 
     /** {@code createZone}. */
     Zone create(String name, ZoneType type, JsonNode geometry) {
+        UUID author = TrackingActor.requiredUserId();
         String checkedName = ZoneRules.name(name);
         ZoneType checkedType = ZoneRules.type(type);
         String polygon = validPolygon(geometry);
         UUID id = ids.newId();
         zones.insert(id, checkedName, checkedType, polygon, now());
-        log.info("Zone {} créée par le compte {}, type {}.", id, TrackingActor.current(), checkedType);
+        log.info("Zone {} créée par le compte {}, type {}.", id, author, checkedType);
         return zones.findById(id).orElseThrow();
     }
 
@@ -62,6 +65,7 @@ class ZoneService implements ServiceZones {
 
     /** {@code updateZone} : remplace le nom et le polygone ; le type ne change pas. */
     Zone update(UUID id, String name, JsonNode geometry) {
+        UUID author = TrackingActor.requiredUserId();
         String checkedName = ZoneRules.name(name);
         String polygon = validPolygon(geometry);
         Zone before = zones.findByIdForUpdate(id).orElseThrow(ZoneException::notFound);
@@ -75,7 +79,7 @@ class ZoneService implements ServiceZones {
             changed.add("geometry");
         }
         // Noms des champs seulement, jamais leurs valeurs.
-        log.info("Zone {} ({}) modifiée par le compte {} : {}.", id, after.type(), TrackingActor.current(), changed);
+        log.info("Zone {} ({}) modifiée par le compte {} : {}.", id, after.type(), author, changed);
         return after;
     }
 

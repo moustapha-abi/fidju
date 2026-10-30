@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,6 +16,10 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.shared.GeoPoint;
 
@@ -58,8 +64,43 @@ class ServiceZonesIntegrationTests {
     private JdbcTemplate jdbc;
 
     @BeforeEach
-    void emptyZones() {
+    void emptyZonesAndAuthenticateAFleetManager() {
         jdbc.update("DELETE FROM fidju.zones");
+        authenticateAs(UUID.randomUUID().toString());
+    }
+
+    @AfterEach
+    void clearAuthentication() {
+        SecurityContextHolder.clearContext();
+    }
+
+    // ---------------------------------------------------------------- auteur obligatoire (même règle que C79)
+
+    @Test
+    void writingWithoutAnAuthorIsRefusedAndWritesNothing() throws Exception {
+        Zone zone = create("Zone de service de test", ZoneType.SERVICE, TEST_SQUARE);
+        String before = state(zone.id());
+
+        SecurityContextHolder.clearContext();
+        assertThatThrownBy(() -> create("Autre zone de test", ZoneType.SERVICE, OTHER_TEST_SQUARE))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> zones.update(zone.id(), "Autre nom", JSON.readTree(OTHER_TEST_SQUARE)))
+                .isInstanceOf(AccessDeniedException.class);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.zones", Long.class)).isEqualTo(1);
+        assertThat(state(zone.id())).isEqualTo(before);
+    }
+
+    @Test
+    void writingWithASubjectThatIsNotAnAccountIdentifierIsRefused(CapturedOutput output) throws Exception {
+        authenticateAs("770000999");
+
+        assertThatThrownBy(() -> create("Zone de service de test", ZoneType.SERVICE, TEST_SQUARE))
+                .isInstanceOf(AccessDeniedException.class)
+                .message()
+                .doesNotContain("770000999");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.zones", Long.class)).isZero();
+        assertThat(output.getAll()).doesNotContain("770000999");
     }
 
     // ---------------------------------------------------------------- appartenance à la zone de service
@@ -174,6 +215,17 @@ class ServiceZonesIntegrationTests {
 
     private Zone create(String name, ZoneType type, String geometry) throws Exception {
         return zones.create(name, type, JSON.readTree(geometry));
+    }
+
+    private static void authenticateAs(String subject) {
+        Jwt jwt = Jwt.withTokenValue("jeton-de-test").header("alg", "none").subject(subject).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    }
+
+    private String state(UUID id) {
+        return jdbc.queryForObject(
+                "SELECT name || '|' || ST_AsText(geometry) || '|' || updated_at FROM fidju.zones WHERE id = ?",
+                String.class, id);
     }
 
     private void insert(String type, String geometry) {

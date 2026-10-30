@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -176,6 +177,79 @@ class ZoneApiIntegrationTests {
         expectForbidden(as("TABLET", get(ZONES).param("limit", "dix").param("type", "PRICING")));
         expectForbidden(as("TABLET", get(ZONES + "/pas-un-uuid")));
         expectForbidden(as("TABLET", get(ZONES + "/")));
+    }
+
+    /**
+     * Règle R87 du tarif, reprise pour les zones : {@code HEAD} et {@code OPTIONS} ne sont pas des {@code GET}, ils
+     * relèvent donc de la règle d'écriture du filtre. Comportement constaté : refusés en 403 pour tout rôle sans droit
+     * d'écriture, y compris les rôles de lecture ; acceptés pour {@code FLEET_MANAGER} et {@code ADMIN} ({@code HEAD}
+     * répond comme le {@code GET}, {@code OPTIONS} renvoie les méthodes admises).
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"PASSENGER", "DRIVER", "OPERATOR", "SUPPORT", "TABLET"})
+    void headAndOptionsAreRefusedToRolesWithoutWriteAccess(String role) throws Exception {
+        insertExistingZone();
+        for (String path : List.of(ZONES, ZONES + "/" + EXISTING, ZONES + "/", ZONES + "/pas-un-uuid")) {
+            expectForbidden(as(role, request(HttpMethod.HEAD, path)));
+            expectForbidden(as(role, request(HttpMethod.OPTIONS, path)));
+        }
+        assertThat(zoneCount()).isEqualTo(1);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"FLEET_MANAGER", "ADMIN"})
+    void headAndOptionsAreAnsweredForWriters(String role) throws Exception {
+        insertExistingZone();
+        String before = existingZoneState();
+
+        as(role, request(HttpMethod.HEAD, ZONES)).andExpect(status().isOk());
+        as(role, request(HttpMethod.HEAD, ZONES + "/" + EXISTING)).andExpect(status().isOk());
+        as(role, request(HttpMethod.OPTIONS, ZONES))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ALLOW, containsString("POST")));
+        as(role, request(HttpMethod.OPTIONS, ZONES + "/" + EXISTING))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ALLOW, containsString("PUT")));
+
+        assertThat(zoneCount()).isEqualTo(1);
+        assertThat(existingZoneState()).isEqualTo(before);
+    }
+
+    // ---------------------------------------------------------------- auteur obligatoire (même règle que C79)
+
+    /**
+     * Un {@code FLEET_MANAGER} ou un {@code ADMIN} dont le {@code sub} n'est pas un identifiant de compte (UUID) ne
+     * crée ni ne modifie de zone : 403 au format habituel, rien d'écrit, {@code sub} absent de la réponse et des
+     * journaux.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"FLEET_MANAGER", "ADMIN"})
+    void aSubjectThatIsNotAnAccountIdentifierCannotWrite(String role, CapturedOutput output) throws Exception {
+        insertExistingZone();
+        String before = existingZoneState();
+        String token = TestTokens.token("fidju-backoffice", role).subject("770000999").bearer();
+
+        String created = expectForbidden(mvc.perform(post(ZONES)
+                        .header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(zoneJson("Zone de test", "SERVICE", TEST_SQUARE))))
+                .andExpect(jsonPath("$.status").value(403))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String updated = expectForbidden(mvc.perform(put(ZONES + "/" + EXISTING)
+                        .header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Autre nom\",\"geometry\":" + OTHER_TEST_SQUARE + "}")))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(created).doesNotContain("770000999");
+        assertThat(updated).doesNotContain("770000999");
+        assertThat(zoneCount()).isEqualTo(1);
+        assertThat(existingZoneState()).isEqualTo(before);
+        assertThat(output.getAll()).doesNotContain("770000999").doesNotContain("créée par").doesNotContain("modifiée par");
     }
 
     // ---------------------------------------------------------------- création
