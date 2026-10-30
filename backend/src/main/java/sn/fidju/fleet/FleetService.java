@@ -6,6 +6,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -18,6 +19,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.shared.IdGenerator;
 
@@ -165,6 +167,20 @@ public class FleetService {
                     FleetActor.current());
         }
         return vehicle.toView(tabletIdOf(vehicleId));
+    }
+
+    /**
+     * Véhicule verrouillé ({@code SELECT ... FOR UPDATE}) jusqu'à la fin de la transaction de l'appelant, pour
+     * l'ouverture d'un service par le module {@code driver} ({@code evenements-modules.md}, section 3.2) : l'ouverture
+     * et le changement de statut du véhicule passent par le même verrou, si bien qu'un service ne s'ouvre pas sur un
+     * véhicule qui passe en entretien, et qu'un véhicule ne passe pas en entretien pendant qu'un service s'ouvre.
+     *
+     * <p>Exige une transaction en cours ; ne lève aucune exception métier (véhicule inconnu : vide), pour ne pas marquer
+     * la transaction de l'appelant comme à annuler.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Vehicle> lockVehicle(UUID vehicleId) {
+        return vehicles.findByIdForUpdate(vehicleId).map(vehicle -> vehicle.toView(tabletIdOf(vehicleId)));
     }
 
     // ---------------------------------------------------------------- tablettes
