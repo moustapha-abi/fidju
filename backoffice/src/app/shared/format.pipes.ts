@@ -48,3 +48,22 @@ export class IntegerPipe implements PipeTransform {
     return value === null || value === undefined ? '' : INTEGER.format(value);
   }
 }
+
+/** Jour civil `AAAA-MM-JJ` du contrat (`format: date`). */
+const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Jour civil du contrat (`format: date`, déjà exprimé dans le fuseau `Africa/Dakar`) affiché au
+ * format de la charte, `23/10/2026`, sans conversion de fuseau. Chaîne vide si absent ou illisible.
+ */
+export function formatCalendarDay(value: string | null | undefined): string {
+  const match = value ? CALENDAR_DAY.exec(value) : null;
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
+}
+
+@Pipe({ name: 'fjDay' })
+export class CalendarDayPipe implements PipeTransform {
+  transform(value: string | null | undefined): string {
+    return formatCalendarDay(value);
+  }
+}

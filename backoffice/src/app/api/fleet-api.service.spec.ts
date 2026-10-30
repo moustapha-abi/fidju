@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
-import { tablet, vehicle } from '../../testing/fleet-fixtures';
+import { maintenancePlan, tablet, vehicle } from '../../testing/fleet-fixtures';
 import { FleetApi } from './fleet-api.service';
 
 describe('FleetApi', () => {
@@ -113,5 +113,34 @@ describe('FleetApi', () => {
     http.expectOne({ method: 'GET', url: '/api/v1/vehicles/v1' }).flush(vehicle());
     api.getTablet('t1').subscribe();
     http.expectOne({ method: 'GET', url: '/api/v1/tablets/t1' }).flush(tablet());
+  });
+
+  it('lit une page de plans d’entretien avec curseur, limite et véhicule', () => {
+    api.listMaintenancePlans({ cursor: 'c2', limit: 20, vehicleId: 'v1' }).subscribe();
+
+    const request = http.expectOne((r) => r.url === '/api/v1/maintenance-plans');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('cursor')).toBe('c2');
+    expect(request.request.params.get('limit')).toBe('20');
+    expect(request.request.params.get('vehicleId')).toBe('v1');
+    expect(request.request.params.has('active')).toBe(false);
+    request.flush({ items: [], nextCursor: null });
+  });
+
+  it('planifie un entretien par POST et le modifie par PATCH', () => {
+    const body = { vehicleId: 'v1', label: 'Entretien', dueDate: '2026-12-01' };
+    api.createMaintenancePlan(body, 'cle-6').subscribe();
+    const create = http.expectOne('/api/v1/maintenance-plans');
+    expect(create.request.method).toBe('POST');
+    expect(create.request.body).toEqual(body);
+    expect(create.request.headers.get('Idempotency-Key')).toBe('cle-6');
+    create.flush(maintenancePlan(), { status: 201, statusText: 'Created' });
+
+    api.updateMaintenancePlan('p1', { noticeKm: null, active: false }, 'cle-7').subscribe();
+    const update = http.expectOne('/api/v1/maintenance-plans/p1');
+    expect(update.request.method).toBe('PATCH');
+    expect(update.request.body).toEqual({ noticeKm: null, active: false });
+    expect(update.request.headers.get('Idempotency-Key')).toBe('cle-7');
+    update.flush(maintenancePlan({ active: false, dueStatus: 'INACTIVE' }));
   });
 });

@@ -288,6 +288,9 @@
   }
 </section>
 
+<!-- Plans d'entretien -->
+<fj-maintenance-plans [vehicles]="vehicleItems()" (vehiclesStale)="loadVehicles()" />
+
 @if (panel(); as current) {
   @switch (current.kind) {
     @case ('vehicle') {

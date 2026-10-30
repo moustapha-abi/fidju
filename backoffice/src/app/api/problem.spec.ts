@@ -79,6 +79,7 @@ describe('Erreurs de l’API', () => {
     [409, 'TABLET_IMEI_ALREADY_EXISTS', 'errors.imeiAlreadyExists'],
     [409, 'TABLET_NOT_ASSOCIATED', 'errors.tabletNotAssociated'],
     [409, 'VEHICLE_IN_SHIFT', 'errors.vehicleInShift'],
+    [409, 'VEHICLE_NOT_AVAILABLE', 'errors.vehicleNotAvailable'],
     [403, 'ACCOUNT_DISABLED', 'errors.accountDisabled'],
     [409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS', 'errors.requestInProgress'],
     [429, 'RATE_LIMITED', 'errors.rateLimited'],

@@ -1,0 +1,270 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (plan()) {
+    <div class="field">
+      <span class="field-label">{{ 'maintenance.plan.vehicle' | translate }}</span>
+      <p class="form-text">
+        @if (selectedVehicle(); as vehicle) {
+          {{ vehicle.plateNumber }}
+          @if (vehicle.fleetNumber) {
+            · {{ 'maintenance.fleetNumber' | translate: { fleet: vehicle.fleetNumber } }}
+          }
+        } @else {
+          {{ 'maintenance.unknownVehicle' | translate }}
+        }
+      </p>
+      <p class="field-help">{{ 'maintenance.form.vehicleFixed' | translate }}</p>
+    </div>
+  } @else {
+    <div class="field">
+      <label class="field-label" for="plan-vehicle">{{
+        'maintenance.plan.vehicle' | translate
+      }}</label>
+      <select
+        id="plan-vehicle"
+        class="field-input"
+        formControlName="vehicleId"
+        [attr.aria-invalid]="
+          vehicleRefused() || (form.controls.vehicleId.invalid && form.controls.vehicleId.touched)
+        "
+        aria-describedby="plan-vehicle-help plan-vehicle-error"
+      >
+        <option value="">{{ 'maintenance.form.chooseVehicle' | translate }}</option>
+        @for (vehicle of selectableVehicles(); track vehicle.id) {
+          <option [value]="vehicle.id">
+            @if (vehicle.fleetNumber) {
+              {{
+                'maintenance.vehicleOption'
+                  | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+              }}
+            } @else {
+              {{ vehicle.plateNumber }}
+            }
+          </option>
+        }
+      </select>
+      <p class="field-help" id="plan-vehicle-help">
+        {{ 'maintenance.form.vehicleHelp' | translate }}
+      </p>
+      <fj-field-message
+        messageId="plan-vehicle-error"
+        [control]="form.controls.vehicleId"
+        [serverKey]="vehicleRefused() ? 'maintenance.form.vehicleRetired' : null"
+      />
+    </div>
+  }
+
+  <div class="field">
+    <label class="field-label" for="plan-label">{{ 'maintenance.plan.label' | translate }}</label>
+    <input
+      id="plan-label"
+      class="field-input"
+      type="text"
+      formControlName="label"
+      autocomplete="off"
+      [attr.maxlength]="limits.maintenanceLabelMax"
+      [attr.aria-invalid]="form.controls.label.invalid && form.controls.label.touched"
+      aria-describedby="plan-label-help plan-label-error"
+    />
+    <p class="field-help" id="plan-label-help">{{ 'maintenance.form.labelHelp' | translate }}</p>
+    <fj-field-message messageId="plan-label-error" [control]="form.controls.label" />
+  </div>
+
+  <fieldset class="form-fieldset" aria-describedby="plan-due-help plan-due-error">
+    <legend class="form-legend">{{ 'maintenance.form.due' | translate }}</legend>
+    <p class="field-help" id="plan-due-help">{{ 'maintenance.form.dueHelp' | translate }}</p>
+    @if (selectedVehicle(); as vehicle) {
+      <p class="field-help">
+        {{
+          'maintenance.form.currentOdometer' | translate: { km: (vehicle.odometerKm | fjInteger) }
+        }}
+      </p>
+    }
+
+    <div class="field">
+      <label class="field-label" for="plan-due-km">{{
+        'maintenance.plan.dueOdometerKm' | translate
+      }}</label>
+      <input
+        id="plan-due-km"
+        class="field-input"
+        type="number"
+        inputmode="numeric"
+        formControlName="dueOdometerKm"
+        [attr.min]="limits.maintenanceKmMin"
+        step="1"
+        [attr.aria-invalid]="
+          dueMissing() ||
+          (form.controls.dueOdometerKm.invalid && form.controls.dueOdometerKm.touched)
+        "
+        aria-describedby="plan-due-km-error"
+      />
+      <fj-field-message messageId="plan-due-km-error" [control]="form.controls.dueOdometerKm" />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="plan-due-date">{{
+        'maintenance.plan.dueDate' | translate
+      }}</label>
+      <input
+        id="plan-due-date"
+        class="field-input"
+        type="date"
+        formControlName="dueDate"
+        [attr.aria-invalid]="
+          dueMissing() || (form.controls.dueDate.invalid && form.controls.dueDate.touched)
+        "
+        aria-describedby="plan-due-date-error"
+      />
+      <fj-field-message messageId="plan-due-date-error" [control]="form.controls.dueDate" />
+    </div>
+
+    <div id="plan-due-error" role="alert">
+      @if (dueMissing()) {
+        <p class="field-error">{{ 'maintenance.form.dueRequired' | translate }}</p>
+      }
+    </div>
+  </fieldset>
+
+  <fieldset class="form-fieldset" aria-describedby="plan-interval-help">
+    <legend class="form-legend">
+      {{ 'maintenance.form.interval' | translate }}
+      <span class="field-optional">{{ 'form.optional' | translate }}</span>
+    </legend>
+    <p class="field-help" id="plan-interval-help">
+      {{ 'maintenance.form.intervalHelp' | translate }}
+    </p>
+    <div class="field-row">
+      <div class="field">
+        <label class="field-label" for="plan-interval-km">{{
+          'maintenance.form.intervalKm' | translate
+        }}</label>
+        <input
+          id="plan-interval-km"
+          class="field-input"
+          type="number"
+          inputmode="numeric"
+          formControlName="intervalKm"
+          [attr.min]="limits.maintenanceIntervalMin"
+          step="1"
+          [attr.aria-invalid]="form.controls.intervalKm.invalid && form.controls.intervalKm.touched"
+          aria-describedby="plan-interval-km-error"
+        />
+        <fj-field-message messageId="plan-interval-km-error" [control]="form.controls.intervalKm" />
+      </div>
+      <div class="field">
+        <label class="field-label" for="plan-interval-days">{{
+          'maintenance.form.intervalDays' | translate
+        }}</label>
+        <input
+          id="plan-interval-days"
+          class="field-input"
+          type="number"
+          inputmode="numeric"
+          formControlName="intervalDays"
+          [attr.min]="limits.maintenanceIntervalMin"
+          step="1"
+          [attr.aria-invalid]="
+            form.controls.intervalDays.invalid && form.controls.intervalDays.touched
+          "
+          aria-describedby="plan-interval-days-error"
+        />
+        <fj-field-message
+          messageId="plan-interval-days-error"
+          [control]="form.controls.intervalDays"
+        />
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="form-fieldset" aria-describedby="plan-notice-help">
+    <legend class="form-legend">
+      {{ 'maintenance.form.notice' | translate }}
+      <span class="field-optional">{{ 'form.optional' | translate }}</span>
+    </legend>
+    <p class="field-help" id="plan-notice-help">
+      {{ 'maintenance.form.noticeHelp' | translate }}
+    </p>
+    <div class="field-row">
+      <div class="field">
+        <label class="field-label" for="plan-notice-km">{{
+          'maintenance.form.noticeKm' | translate
+        }}</label>
+        <input
+          id="plan-notice-km"
+          class="field-input"
+          type="number"
+          inputmode="numeric"
+          formControlName="noticeKm"
+          [attr.min]="limits.maintenanceKmMin"
+          step="1"
+          [attr.aria-invalid]="form.controls.noticeKm.invalid && form.controls.noticeKm.touched"
+          aria-describedby="plan-notice-km-error"
+        />
+        <fj-field-message messageId="plan-notice-km-error" [control]="form.controls.noticeKm" />
+      </div>
+      <div class="field">
+        <label class="field-label" for="plan-notice-days">{{
+          'maintenance.form.noticeDays' | translate
+        }}</label>
+        <input
+          id="plan-notice-days"
+          class="field-input"
+          type="number"
+          inputmode="numeric"
+          formControlName="noticeDays"
+          [attr.min]="limits.maintenanceNoticeDaysMin"
+          step="1"
+          [attr.aria-invalid]="form.controls.noticeDays.invalid && form.controls.noticeDays.touched"
+          aria-describedby="plan-notice-days-error"
+        />
+        <fj-field-message messageId="plan-notice-days-error" [control]="form.controls.noticeDays" />
+      </div>
+    </div>
+  </fieldset>
+
+  @if (plan()) {
+    <div class="field">
+      <label class="field-check" for="plan-active">
+        <input id="plan-active" type="checkbox" formControlName="active" />
+        <span class="field-label">{{ 'maintenance.form.active' | translate }}</span>
+      </label>
+      <p class="field-help">{{ 'maintenance.form.activeHelp' | translate }}</p>
+    </div>
+  }
+
+  @if (unchanged()) {
+    <div class="alert alert-info" role="status">{{ 'form.unchanged' | translate }}</div>
+  }
+  @if (error(); as failure) {
+    @if (!vehicleRefused()) {
+      <fj-error-alert
+        [error]="failure"
+        [fieldLabels]="{
+          vehicleId: 'maintenance.plan.vehicle',
+          label: 'maintenance.plan.label',
+          dueOdometerKm: 'maintenance.plan.dueOdometerKm',
+          dueDate: 'maintenance.plan.dueDate',
+          intervalKm: 'maintenance.form.intervalKm',
+          intervalDays: 'maintenance.form.intervalDays',
+          noticeKm: 'maintenance.form.noticeKm',
+          noticeDays: 'maintenance.form.noticeDays',
+          active: 'maintenance.form.active',
+        }"
+      />
+    }
+  }
+
+  <div class="form-actions">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="saving()"
+      (click)="cancelled.emit()"
+    >
+      {{ 'common.cancel' | translate }}
+    </button>
+    <button type="submit" class="btn btn-primary" [disabled]="saving()">
+      {{ (saving() ? 'common.saving' : 'common.save') | translate }}
+    </button>
+  </div>
+</form>

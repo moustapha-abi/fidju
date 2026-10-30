@@ -36,6 +36,7 @@ export type FleetErrorCode =
   | 'TABLET_ALREADY_ASSOCIATED'
   | 'TABLET_NOT_ASSOCIATED'
   | 'VEHICLE_IN_SHIFT'
+  | 'VEHICLE_NOT_AVAILABLE'
   | 'RATE_LIMITED';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
@@ -87,6 +88,7 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   TABLET_ALREADY_ASSOCIATED: 'errors.tabletAlreadyAssociated',
   TABLET_NOT_ASSOCIATED: 'errors.tabletNotAssociated',
   VEHICLE_IN_SHIFT: 'errors.vehicleInShift',
+  VEHICLE_NOT_AVAILABLE: 'errors.vehicleNotAvailable',
   RATE_LIMITED: 'errors.rateLimited',
 };
 
