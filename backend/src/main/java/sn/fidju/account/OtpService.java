@@ -1,0 +1,244 @@
+package sn.fidju.account;
+
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.notification.LoginCode;
+import sn.fidju.notification.SmsGateway;
+import sn.fidju.shared.IdGenerator;
+import sn.fidju.shared.Language;
+import sn.fidju.shared.PhoneNumber;
+
+/**
+ * Code SMS de connexion du passager (L1-ACC-01, partie 2 ; opérations {@code requestOtp} et {@code verifyOtp} du
+ * contrat, description du tag {@code account} ; paramètres : ADR 0031 et {@link OtpProperties}).
+ *
+ * <p>Règles :
+ *
+ * <ul>
+ *   <li><b>Un seul code actif par numéro</b> : une demande servie remplace la précédente du même numéro, même non
+ *       expirée ({@code otp_requests_active_phone_number_uk}).
+ *   <li><b>Essais erronés et blocage par numéro</b>, pas par demande : une nouvelle demande ne remet pas le compteur
+ *       à zéro ; une vérification réussie le remet à zéro ; au {@code maxFailedAttempts}-ième essai erroné, le numéro
+ *       est bloqué pour {@code lockDuration} (durée fixe) et cet essai reçoit déjà {@code OTP_LOCKED} ; à la fin du
+ *       blocage, le compteur repart de zéro (ADR 0031). Pendant le blocage, demande et vérification reçoivent
+ *       {@code OTP_LOCKED}, même avec le bon code, sans générer de code ni envoyer de SMS.
+ *   <li><b>Demande invalide</b> (inconnue, expirée, consommée, remplacée, émise pour un autre numéro) :
+ *       {@code OTP_EXPIRED}, sans comparer le code ni compter d'essai.
+ *   <li><b>Limite par numéro</b> : au plus {@code maxRequestsPerWindow} demandes servies sur une fenêtre glissante
+ *       de {@code requestWindow} ({@code RATE_LIMITED}, avec le temps avant la sortie de fenêtre de la plus ancienne
+ *       demande qui compte). Les demandes refusées ne comptent pas.
+ *   <li><b>Délai avant renvoi</b>, s'il est paramétré : {@code OTP_RESEND_TOO_SOON}. Ordre des refus d'une demande :
+ *       blocage, limite par numéro, délai avant renvoi.
+ * </ul>
+ *
+ * <p><b>Concurrence</b> : demandes et vérifications d'un même numéro verrouillent la ligne {@code otp_phone_states}
+ * du numéro et passent l'une après l'autre. La consommation du code est en plus une mise à jour conditionnelle
+ * ({@link OtpRequestRepository#consume}) : de deux vérifications concurrentes du même code, une seule réussit,
+ * l'autre reçoit {@code OTP_EXPIRED}.
+ *
+ * <p><b>Transactions</b> : un refus ({@link OtpException}) valide quand même la transaction, pour que l'essai
+ * erroné et le blocage soient enregistrés. Un échec de la passerelle SMS l'annule : la demande n'est pas
+ * enregistrée et la précédente reste active.
+ *
+ * <p><b>Journaux</b> : jamais le code ni son empreinte ; le numéro seulement masqué.
+ *
+ * <p>Hors de cette partie (partie 3) : création du compte Keycloak et jetons, routes HTTP, idempotence, limites par
+ * adresse IP et globale, demande enregistrée sans SMS pour un numéro de chauffeur ou du back-office.
+ */
+@Service
+@Transactional(noRollbackFor = OtpException.class)
+public class OtpService {
+
+    private static final Logger log = LoggerFactory.getLogger(OtpService.class);
+
+    /** Motif de {@code OtpVerification.code} du contrat. */
+    private static final Pattern CODE_FORMAT = Pattern.compile("[0-9]{4,8}");
+
+    private final OtpRequestRepository requests;
+    private final OtpPhoneStateRepository states;
+    private final IdGenerator ids;
+    private final Clock clock;
+    private final OtpProperties properties;
+    private final SmsGateway sms;
+    private final OtpCodes codes = new OtpCodes(new SecureRandom());
+
+    OtpService(
+            OtpRequestRepository requests,
+            OtpPhoneStateRepository states,
+            IdGenerator ids,
+            Clock clock,
+            OtpProperties properties,
+            SmsGateway sms) {
+        this.requests = requests;
+        this.states = states;
+        this.ids = ids;
+        this.clock = clock;
+        this.properties = properties;
+        this.sms = sms;
+    }
+
+    /**
+     * Génère un code pour le numéro, en garde l'empreinte et l'envoie par SMS.
+     *
+     * @param phoneNumber numéro au format {@code PhoneNumber} du contrat
+     * @param language langue du SMS, {@code null} si l'app ne l'a pas précisée
+     * @throws OtpException {@code VALIDATION_ERROR}, {@code OTP_LOCKED}, {@code RATE_LIMITED},
+     *     {@code OTP_RESEND_TOO_SOON}
+     */
+    public OtpRequestCreated request(String phoneNumber, Language language) {
+        PhoneNumber phone = parsePhoneNumber(phoneNumber);
+        Instant now = now();
+
+        states.insertIfAbsent(ids.newId(), phone.value(), now);
+        OtpPhoneStateEntity state = states.findByPhoneNumberForUpdate(phone.value())
+                .orElseThrow(() -> new IllegalStateException("État du numéro introuvable après sa création."));
+        state.releaseExpiredLock(now);
+        rejectIfLocked(state, now);
+        rejectIfTooManyRequests(phone, now);
+        rejectIfTooSoon(phone, now);
+
+        requests.supersedeActive(phone.value(), now);
+        String code = codes.newCode(properties.codeLength());
+        byte[] salt = codes.newSalt();
+        OtpRequestEntity created = OtpRequestEntity.create(
+                ids.newId(),
+                phone.value(),
+                salt,
+                OtpCodes.hash(salt, code),
+                language,
+                now,
+                truncate(now.plus(properties.validity())));
+        requests.saveAndFlush(created);
+
+        sms.sendLoginCode(phone, new LoginCode(code), language);
+        log.info("Code de connexion émis pour {} (demande {}).", phone.masked(), created.getId());
+
+        Instant resendAvailableAt =
+                properties.resendDelay() == null ? now : truncate(now.plus(properties.resendDelay()));
+        return new OtpRequestCreated(created.getId(), created.expiresAt(), resendAvailableAt);
+    }
+
+    /**
+     * Vérifie le code d'une demande et le consomme s'il est correct.
+     *
+     * @param otpRequestId demande renvoyée par {@link #request}
+     * @param phoneNumber numéro de la demande, au format {@code PhoneNumber} du contrat
+     * @param code chiffres reçus par SMS
+     * @return le numéro vérifié
+     * @throws OtpException {@code VALIDATION_ERROR}, {@code OTP_LOCKED}, {@code OTP_EXPIRED}, {@code OTP_INVALID}
+     */
+    public VerifiedPhoneNumber verify(UUID otpRequestId, String phoneNumber, String code) {
+        PhoneNumber phone = parsePhoneNumber(phoneNumber);
+        if (otpRequestId == null) {
+            throw OtpException.invalidField("otpRequestId", "Identifiant de la demande de code absent.");
+        }
+        if (code == null || !CODE_FORMAT.matcher(code).matches()) {
+            throw OtpException.invalidField("code", "Code attendu : de 4 à 8 chiffres.");
+        }
+        Instant now = now();
+
+        // Aucun état : aucune demande n'a jamais été servie pour ce numéro, donc aucune demande valide.
+        OtpPhoneStateEntity state = states.findByPhoneNumberForUpdate(phone.value()).orElseThrow(OtpService::expired);
+        state.releaseExpiredLock(now);
+        rejectIfLocked(state, now);
+
+        OtpRequestEntity request = requests.findById(otpRequestId)
+                .filter(candidate -> candidate.isVerifiableFor(phone.value(), now))
+                .orElseThrow(OtpService::expired);
+
+        if (!request.codeMatches(code)) {
+            if (state.recordFailure(now, properties.maxFailedAttempts(), properties.lockDuration())) {
+                log.warn(
+                        "Numéro {} bloqué jusqu'à {} après {} essais erronés de code de connexion.",
+                        phone.masked(),
+                        state.lockedUntil(),
+                        state.failedAttempts());
+                throw locked(Duration.between(now, state.lockedUntil()));
+            }
+            throw OtpException.of(OtpErrorCode.OTP_INVALID, "Code incorrect.");
+        }
+
+        if (requests.consume(otpRequestId, now) != 1) {
+            throw expired();
+        }
+        state.recordSuccess(now);
+        log.info("Numéro {} vérifié par code de connexion (demande {}).", phone.masked(), otpRequestId);
+        return new VerifiedPhoneNumber(phone, otpRequestId);
+    }
+
+    // ---------------------------------------------------------------- refus
+
+    private static void rejectIfLocked(OtpPhoneStateEntity state, Instant now) {
+        Optional<Duration> remaining = state.remainingLock(now);
+        if (remaining.isPresent()) {
+            throw locked(remaining.get());
+        }
+    }
+
+    private void rejectIfTooManyRequests(PhoneNumber phone, Instant now) {
+        List<OtpRequestEntity> inWindow = requests.findByPhoneNumberAndCreatedAtAfterOrderByCreatedAtAsc(
+                phone.value(), now.minus(properties.requestWindow()));
+        int max = properties.maxRequestsPerWindow();
+        if (inWindow.size() >= max) {
+            // Une demande redevient possible quand assez de demandes sont sorties de la fenêtre glissante.
+            Instant leavesWindow = inWindow.get(inWindow.size() - max).createdAt().plus(properties.requestWindow());
+            throw OtpException.retryLater(
+                    OtpErrorCode.RATE_LIMITED,
+                    "Trop de demandes de code pour ce numéro : réessayer plus tard.",
+                    Duration.between(now, leavesWindow));
+        }
+    }
+
+    private void rejectIfTooSoon(PhoneNumber phone, Instant now) {
+        Duration delay = properties.resendDelay();
+        if (delay == null) {
+            return;
+        }
+        Optional<Instant> availableAt = requests.findFirstByPhoneNumberOrderByCreatedAtDescIdDesc(phone.value())
+                .map(last -> last.createdAt().plus(delay))
+                .filter(now::isBefore);
+        if (availableAt.isPresent()) {
+            throw OtpException.retryLater(
+                    OtpErrorCode.OTP_RESEND_TOO_SOON,
+                    "Nouveau code demandé trop tôt : patienter avant de redemander.",
+                    Duration.between(now, availableAt.get()));
+        }
+    }
+
+    private static OtpException locked(Duration remaining) {
+        return OtpException.retryLater(
+                OtpErrorCode.OTP_LOCKED, "Trop d'essais erronés : numéro bloqué temporairement.", remaining);
+    }
+
+    private static OtpException expired() {
+        return OtpException.of(OtpErrorCode.OTP_EXPIRED, "Code expiré ou remplacé : demander un nouveau code.");
+    }
+
+    // ---------------------------------------------------------------- outils
+
+    private static PhoneNumber parsePhoneNumber(String phoneNumber) {
+        if (!PhoneNumber.isValid(phoneNumber)) {
+            throw OtpException.invalidField("phoneNumber", "Numéro attendu au format +221 suivi de 9 chiffres.");
+        }
+        return PhoneNumber.of(phoneNumber);
+    }
+
+    private Instant now() {
+        return truncate(clock.instant());
+    }
+
+    private static Instant truncate(Instant instant) {
+        return instant.truncatedTo(ChronoUnit.MILLIS);
+    }
+}

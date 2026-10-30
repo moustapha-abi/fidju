@@ -1,6 +1,6 @@
 # Back-end FIDJU
 
-Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1) et la persistance des véhicules et des tablettes (L1-FLT-01, partie 2). Aucune route métier pour l'instant.
+Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1), la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et le code SMS de connexion du passager (L1-ACC-01, partie 2). Aucune route métier pour l'instant.
 
 ## Versions
 
@@ -66,6 +66,7 @@ Flyway se connecte à l'adresse de `spring.datasource.url` sous `fidju_migration
 | Migration | Tables | Contraintes |
 | --- | --- | --- |
 | `V1__vehicles_and_tablets.sql` (L1-FLT-01) | `vehicles`, `tablets` | immatriculation unique sans tenir compte de la casse (`vehicles_plate_number_uk`) ; statut `ACTIVE`, `MAINTENANCE` ou `RETIRED` ; capacité d'au moins une place ; kilométrage positif ou nul ; IMEI unique de 15 chiffres ; une seule colonne `vehicle_id` par tablette (une tablette n'a qu'un véhicule à la fois) et `vehicle_id` unique (un véhicule n'a qu'une tablette, `tablets_vehicle_uk`) ; date d'association présente si et seulement si la tablette est associée |
+| `V2__otp_requests.sql` (L1-ACC-01) | `otp_requests`, `otp_phone_states` | demandes de code : numéro au format du contrat, sel de 16 octets et empreinte SHA-256 de 32 octets (jamais le code), langue `fr`, `wo` ou absente, expiration après la création, consommée ou remplacée mais pas les deux ; **un seul code actif par numéro** (index unique partiel `otp_requests_active_phone_number_uk`) ; index `(phone_number, created_at)` pour la limite par numéro. État par numéro : numéro unique (`otp_phone_states_phone_number_uk`), essais erronés positifs ou nuls, fin du blocage |
 
 ### Configuration par profil
 
@@ -91,6 +92,51 @@ API publique : `FleetService` (créer, lire, lister, modifier un véhicule ou un
 Associer une tablette au véhicule qui la porte déjà, ou dissocier une tablette libre, est sans effet. Un véhicule créé sans statut est `ACTIVE`. Chaque modification verrouille la tablette puis le véhicule (`SELECT ... FOR UPDATE`) ; les contraintes de la base tiennent les mêmes règles en cas de requêtes concurrentes. Les changements de statut d'un véhicule, les associations et les dissociations sont journalisés (identifiants seulement).
 
 Le service ouvert est lu par la SPI `VehicleShiftGuard`, que le module `driver` implémentera avec les services : tant qu'elle n'a pas d'implémentation, aucun véhicule n'est en service.
+
+## Module Comptes : code SMS de connexion (`sn.fidju.account`)
+
+L1-ACC-01, partie 2 : génération, empreinte et vérification du code, blocage et limite par numéro. Règles du contrat : description du tag `account` de `docs/api/openapi.yaml` ; valeurs : ADR 0031.
+
+API publique : `OtpService` avec `request(phoneNumber, language)` (renvoie `OtpRequestCreated` : `otpRequestId`, `expiresAt`, `resendAvailableAt`) et `verify(otpRequestId, phoneNumber, code)` (renvoie `VerifiedPhoneNumber`, le numéro dont la possession est prouvée), et `OtpException`, dont le `code` (`OtpErrorCode`) reprend un code `ErrorCode` du contrat et son statut HTTP, et qui porte pour les `429` le nombre de secondes avant un nouvel essai (`retryAfterSeconds()`, arrondi à la seconde supérieure, pour l'en-tête `Retry-After`). Entités, dépôts et paramètres sont en visibilité package. Types partagés : `sn.fidju.shared.PhoneNumber` (format du contrat ; `toString()` masqué) et `sn.fidju.shared.Language`.
+
+| Cas | Code |
+| --- | --- |
+| numéro hors du motif `^\+221[0-9]{9}$`, code hors du motif `^[0-9]{4,8}$`, `otpRequestId` absent | `VALIDATION_ERROR` (champ en cause dans `field()`) |
+| numéro bloqué, à la demande comme à la vérification, même avec le bon code ; aucun code généré, aucun SMS | `OTP_LOCKED` (temps restant du blocage) |
+| plus de 3 demandes servies pour le numéro sur l'heure glissante | `RATE_LIMITED` (temps avant que la plus ancienne demande qui compte sorte de la fenêtre) |
+| nouvelle demande avant la fin du délai avant renvoi, s'il est paramétré | `OTP_RESEND_TOO_SOON` (temps restant) |
+| demande inconnue, expirée, consommée, remplacée, ou émise pour un autre numéro ; aucun essai compté | `OTP_EXPIRED` |
+| code faux (une autre longueur que celle paramétrée compte comme un code faux) ; essai compté sur le numéro | `OTP_INVALID` ; le 5e essai erroné bloque le numéro et reçoit déjà `OTP_LOCKED` |
+
+Ordre des contrôles d'une demande : blocage, limite par numéro, délai avant renvoi. Une demande servie remplace la précédente du même numéro. Le compteur d'essais erronés est rattaché au numéro : une nouvelle demande ne le remet pas à zéro, une vérification réussie si, et la fin du blocage aussi (ADR 0031). Le blocage dure toujours la même durée.
+
+**Empreinte du code.** SHA-256 d'une étiquette fixe, d'un sel aléatoire de 16 octets propre à la demande et du code ; comparaison en temps constant (`MessageDigest.isEqual`). Le code n'est jamais stocké, ni journalisé, ni renvoyé. Un hachage lent ou à clé n'est pas retenu : un code de 6 chiffres n'a qu'un million de valeurs, retrouvables en un instant par quiconque lirait la table, quel que soit le hachage ; la protection vient de sa durée de vie de 5 minutes, de son usage unique et de la limite d'essais. Un HMAC à clé secrète protégerait en plus contre la lecture de la table, au prix d'un secret de production à gérer : à décider avec l'agent `conformite`.
+
+**Concurrence.** Demandes et vérifications d'un même numéro verrouillent la ligne de `otp_phone_states` (créée par `INSERT ... ON CONFLICT DO NOTHING` à la première demande, puis `SELECT ... FOR UPDATE`) et passent l'une après l'autre. La consommation du code est en plus une mise à jour conditionnelle (`consumed_at IS NULL AND superseded_at IS NULL AND expires_at > now`) : de deux vérifications concurrentes du même code, une seule réussit, l'autre reçoit `OTP_EXPIRED`. L'index unique partiel garde un seul code actif même entre demandes concurrentes. Un refus valide la transaction (l'essai erroné et le blocage sont enregistrés) ; un échec de la passerelle SMS l'annule (la demande n'est pas enregistrée, la précédente reste active).
+
+**Journaux.** Jamais le code ni son empreinte ; le numéro n'apparaît que masqué (`+22177*****67`). Chaque blocage est journalisé (`WARN`) avec le numéro masqué et la fin du blocage.
+
+### Paramètres (`fidju.account.otp`)
+
+Valeurs par défaut de l'ADR 0031, contrôlées au démarrage : une valeur hors bornes empêche le démarrage, avec un message qui nomme la propriété.
+
+| Propriété | Défaut | Bornes |
+| --- | --- | --- |
+| `code-length` | `6` | de 4 à 8 (motif `OtpVerification.code` du contrat) |
+| `validity` | `5m` | durée strictement positive |
+| `max-failed-attempts` | `5` | au moins 1 |
+| `lock-duration` | `15m` | durée strictement positive |
+| `max-requests-per-window` | `3` | au moins 1 |
+| `request-window` | `1h` (fenêtre glissante) | durée strictement positive |
+| `resend-delay` | **aucun** : aucune valeur n'est décidée. Absent, pas de délai minimal entre deux demandes (seule la limite par fenêtre s'applique) et `resendAvailableAt` vaut l'heure de la demande | durée strictement positive si présent |
+
+### Passerelle SMS (`sn.fidju.notification`)
+
+API publique : `SmsGateway.sendLoginCode(recipient, code, language)` et `LoginCode` (le code, dont `toString()` ne montre jamais les chiffres). La passerelle ne reçoit que le code et la langue ; le texte du SMS appartiendra au fournisseur réel, aucun libellé n'étant décidé. Aucun fournisseur réel n'est choisi (L0-H9) : seul le faux fournisseur existe, actif par défaut (`fidju.notification.sms.provider=fake`, `application.yml`) en développement comme en recette. Il n'envoie rien et ne journalise que le numéro masqué et la langue. Toute autre valeur de `fidju.notification.sms.provider` empêche le démarrage tant qu'aucune implémentation réelle n'existe. Le module `notification` ne dépend que de `shared`.
+
+### Reste pour la partie 3
+
+Création du compte Keycloak et émission des jetons à partir de `VerifiedPhoneNumber` ; routes `/api/v1/auth/otp/requests` et `/api/v1/auth/otp/verifications` (traduction de `OtpException` en Problem Details, en-tête `Retry-After`, ajout à `PUBLIC_API_ROUTES` et à `SecurityConfiguration`) ; idempotence de `requestOtp` ; limites par adresse IP et globale ; demande enregistrée sans SMS pour un numéro de chauffeur ou du back-office (ADR 0010) ; temps de réponse indépendant du compte. Avec le faux fournisseur, aucun code n'est visible : la façon de se connecter en développement et en recette reste à décider.
 
 ## Route de santé
 
@@ -200,6 +246,11 @@ Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec
 | `fleet.FleetSchemaIntegrationTests` | migration V1 appliquée par `fidju_migration`, droits de `fidju_app` (données oui, schéma non, historique Flyway fermé au premier démarrage et après un déploiement), contraintes de la base en SQL : unicités, statuts, bornes, double association refusée, cohérence de la date d'association, clé étrangère, absence de valeur d'identifiant par défaut |
 | `fleet.FleetRepositoryIntegrationTests` | dépôts sur la vraie base : aller-retour des champs, recherches, filtres et tris, lecture verrouillée, noms des contraintes violées |
 | `fleet.FleetServiceIntegrationTests` | service sur la vraie base : les 3 tricycles et leurs tablettes, doublons refusés, une tablette par véhicule et un véhicule par tablette, réassociation, associations concurrentes au même véhicule (une seule passe), service ouvert |
+| `shared.PhoneNumberTests`, `notification.SmsGatewayTests` | format du numéro et masquage, langues du contrat ; `LoginCode` ne montre jamais le code ; le faux fournisseur ne journalise que le numéro masqué ; sans base |
+| `account.OtpCodesTests`, `account.OtpPropertiesTests` | génération (longueur, chiffres, zéros de tête), sel, empreinte et comparaison, arrondi du temps avant réessai ; paramètres par défaut = ADR 0031, bornes contrôlées ; sans base |
+| `account.OtpSchemaIntegrationTests` | migration V2 : un seul code actif par numéro, formats et longueurs, fin de demande unique, état unique par numéro, identifiants sans valeur par défaut |
+| `account.OtpServiceIntegrationTests` | service sur la vraie base, horloge réglable, faux fournisseur qui garde les codes : code jamais stocké en clair, succès et rejeu, code faux compté, blocage au 5e essai et `OTP_LOCKED` avec le bon code, demande refusée pendant le blocage sans SMS, fin du blocage et compteur remis à zéro, nouvelle demande sans remise à zéro, demande remplacée ou d'un autre numéro, expiration, 4e demande dans l'heure, vérifications et demandes concurrentes, saisies invalides, messages d'erreur sans code ni numéro |
+| `account.OtpConfiguredParametersIntegrationTests` | code de 8 chiffres et délai avant renvoi paramétrés ; journaux en `DEBUG` (SQL d'Hibernate compris) capturés sur tout le parcours : ni code, ni numéro complet |
 | `HealthEndpointTests` | la route de santé et les deux sondes répondent `UP` sur un vrai port HTTP ; `/actuator/env` n'est pas exposé (401 sans jeton) |
 | `account.security.ApiSecurityTests` | émetteur fixé par une propriété de test à une adresse `https://` fictive, jamais contactée ; jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |
 | `account.security.DevProfileSecurityTests` | profil `dev` : jeton du royaume local en `http://` accepté, `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée |
@@ -216,7 +267,7 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 
 | Module | Rôle |
 | --- | --- |
-| `shared` | Paquet technique partagé, module ouvert : `IdGenerator` (UUID v7), horloge `Clock` en UTC. Aucune règle métier |
+| `shared` | Paquet technique partagé, module ouvert : `IdGenerator` (UUID v7), horloge `Clock` en UTC, `PhoneNumber`, `Language`. Aucune règle métier |
 | `account` | Comptes, connexion par SMS, rôles |
 | `pricing` | Zones, tarifs, estimation du prix |
 | `ride` | Courses, cycle de statuts, événements de course |
@@ -226,7 +277,7 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 | `driver` | Services, pointage, remises de caisse |
 | `fleet` | Véhicules, tablettes ; ne dépend que de `shared` |
 | `safety` | Bouton d'alerte, notation, signalements |
-| `notification` | Push FCM, SMS, gabarits FR et WO |
+| `notification` | Push FCM, SMS, gabarits FR et WO ; ne dépend que de `shared` |
 
 ## Ce qui viendra avec les premières stories du lot 1
 
