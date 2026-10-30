@@ -67,6 +67,12 @@ public final class TestTokens {
             }
         }
 
+        /** Identifiant du compte ({@code sub}) ; aléatoire par défaut. */
+        public Builder subject(String subject) {
+            claims.subject(subject);
+            return this;
+        }
+
         Builder issuer(String issuer) {
             claims.issuer(issuer);
             return this;

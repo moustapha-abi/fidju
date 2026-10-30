@@ -8,6 +8,8 @@ import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Persistable;
@@ -66,14 +68,23 @@ class TabletEntity implements Persistable<UUID> {
         return tablet;
     }
 
-    /** Applique les champs présents, après les avoir tous contrôlés. */
-    void apply(TabletChanges changes) {
+    /**
+     * Applique les champs présents, après les avoir tous contrôlés.
+     *
+     * @return noms des champs dont la valeur a changé (pour le journal, jamais les valeurs), dans l'ordre du schéma
+     */
+    List<String> apply(TabletChanges changes) {
         String newModel = changes.model() == null ? model : FleetRules.model(changes.model());
         String newSim = changes.simNumber() == null ? simNumber : FleetRules.simNumber(changes.simNumber());
         String newAppVersion = changes.appVersion() == null ? appVersion : FleetRules.appVersion(changes.appVersion());
+        List<String> changed = new ArrayList<>();
+        VehicleEntity.addIfChanged(changed, "model", model, newModel);
+        VehicleEntity.addIfChanged(changed, "simNumber", simNumber, newSim);
+        VehicleEntity.addIfChanged(changed, "appVersion", appVersion, newAppVersion);
         model = newModel;
         simNumber = newSim;
         appVersion = newAppVersion;
+        return List.copyOf(changed);
     }
 
     /**

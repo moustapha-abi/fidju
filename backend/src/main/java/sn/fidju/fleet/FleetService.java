@@ -35,6 +35,9 @@ import sn.fidju.shared.IdGenerator;
  *   <li>refusé pendant un service ouvert sur l'un des véhicules concernés ({@code VEHICLE_IN_SHIFT}).
  * </ul>
  *
+ * <p>Journaux : chaque modification est journalisée avec les identifiants concernés, le {@code sub} du compte qui l'a
+ * faite ({@link FleetActor}) et, pour une mise à jour, les noms des champs modifiés ; jamais une valeur saisie.
+ *
  * <p>Chaque modification verrouille les lignes concernées (tablette, puis véhicule) jusqu'à la fin de la transaction ;
  * les contraintes de la base ({@code tablets_vehicle_uk}, {@code tablets_imei_uk}, {@code vehicles_plate_number_uk})
  * tiennent les mêmes règles en cas de requêtes concurrentes.
@@ -76,7 +79,8 @@ public class FleetService {
             throw plateAlreadyExists();
         }
         saveAndFlush(() -> vehicles.saveAndFlush(vehicle));
-        log.info("Véhicule {} enregistré, statut {}.", vehicle.getId(), vehicle.status());
+        log.info("Véhicule {} enregistré par le compte {}, statut {}.", vehicle.getId(), FleetActor.current(),
+                vehicle.status());
         return vehicle.toView(null);
     }
 
@@ -150,10 +154,15 @@ public class FleetService {
             throw inShift();
         }
 
-        vehicle.apply(changes);
+        List<String> changed = vehicle.apply(changes);
         saveAndFlush(() -> vehicles.saveAndFlush(vehicle));
+        if (!changed.isEmpty()) {
+            // Noms des champs seulement, jamais leurs valeurs (C59).
+            log.info("Véhicule {} modifié par le compte {} : {}.", vehicleId, FleetActor.current(), changed);
+        }
         if (vehicle.status() != previousStatus) {
-            log.info("Véhicule {} : statut {} -> {}.", vehicleId, previousStatus, vehicle.status());
+            log.info("Véhicule {} : statut {} -> {}, par le compte {}.", vehicleId, previousStatus, vehicle.status(),
+                    FleetActor.current());
         }
         return vehicle.toView(tabletIdOf(vehicleId));
     }
@@ -167,7 +176,7 @@ public class FleetService {
             throw imeiAlreadyExists();
         }
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
-        log.info("Tablette {} enregistrée.", tablet.getId());
+        log.info("Tablette {} enregistrée par le compte {}.", tablet.getId(), FleetActor.current());
         return tablet.toView();
     }
 
@@ -228,8 +237,12 @@ public class FleetService {
     /** Modifie le modèle, le numéro de SIM ou la version de l'app. */
     public Tablet updateTablet(UUID tabletId, TabletChanges changes) {
         TabletEntity tablet = tablets.findByIdForUpdate(tabletId).orElseThrow(() -> notFound("Tablette inconnue."));
-        tablet.apply(changes);
+        List<String> changed = tablet.apply(changes);
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        if (!changed.isEmpty()) {
+            // Noms des champs seulement, jamais leurs valeurs : ni numéro de SIM ni IMEI (C47, C59).
+            log.info("Tablette {} modifiée par le compte {} : {}.", tabletId, FleetActor.current(), changed);
+        }
         return tablet.toView();
     }
 
@@ -258,7 +271,7 @@ public class FleetService {
 
         tablet.assignTo(vehicleId, now());
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
-        log.info("Tablette {} associée au véhicule {}.", tabletId, vehicleId);
+        log.info("Tablette {} associée au véhicule {} par le compte {}.", tabletId, vehicleId, FleetActor.current());
         return tablet.toView();
     }
 
@@ -276,7 +289,7 @@ public class FleetService {
         }
         tablet.unassign();
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
-        log.info("Tablette {} dissociée du véhicule {}.", tabletId, vehicleId);
+        log.info("Tablette {} dissociée du véhicule {} par le compte {}.", tabletId, vehicleId, FleetActor.current());
         return tablet.toView();
     }
 

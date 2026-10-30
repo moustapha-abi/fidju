@@ -81,14 +81,14 @@ API publique : `FleetService` (créer, lire, lister, modifier un véhicule ou un
 
 | Règle | Code |
 | --- | --- |
-| champ absent ou hors des bornes du contrat | `VALIDATION_ERROR` |
+| champ absent ou hors des bornes du contrat, ou texte qui contient un caractère de contrôle Unicode (catégorie Cc : NUL, tabulation, retour à la ligne…, même en début ou en fin ; C58) | `VALIDATION_ERROR` |
 | véhicule ou tablette inconnu | `RESOURCE_NOT_FOUND` |
 | immatriculation déjà enregistrée (casse ignorée) | `VEHICLE_PLATE_ALREADY_EXISTS` |
 | IMEI déjà enregistré | `TABLET_IMEI_ALREADY_EXISTS` |
 | tablette déjà associée à un autre véhicule, ou véhicule qui a déjà une autre tablette | `TABLET_ALREADY_ASSOCIATED` |
 | passage à `MAINTENANCE` ou `RETIRED`, association ou dissociation pendant un service ouvert | `VEHICLE_IN_SHIFT` |
 
-Associer une tablette au véhicule qui la porte déjà, ou dissocier une tablette libre, est sans effet. Un véhicule créé sans statut est `ACTIVE`. Chaque modification verrouille la tablette puis le véhicule (`SELECT ... FOR UPDATE`) ; les contraintes de la base tiennent les mêmes règles en cas de requêtes concurrentes. Les changements de statut d'un véhicule, les associations et les dissociations sont journalisés (identifiants seulement).
+Associer une tablette au véhicule qui la porte déjà, ou dissocier une tablette libre, est sans effet. Un véhicule créé sans statut est `ACTIVE`. Chaque modification verrouille la tablette puis le véhicule (`SELECT ... FOR UPDATE`) ; les contraintes de la base tiennent les mêmes règles en cas de requêtes concurrentes. Chaque écriture est journalisée dans le journal applicatif avec les identifiants concernés et le `sub` du jeton (identifiant technique du compte Keycloak, recopié seulement s'il a la forme d'un UUID, sinon `inconnu` ; jamais le nom, le matricule ni un numéro) ; une modification donne les noms des champs dont la valeur a changé, jamais leurs valeurs (C59). Ce n'est pas un journal d'audit : sa mise en place reste une décision du product owner.
 
 Le service ouvert est lu par la SPI `VehicleShiftGuard`, que le module `driver` implémentera avec les services : tant qu'elle n'a pas d'implémentation, aucun véhicule n'est en service.
 
@@ -112,7 +112,9 @@ Le service ouvert est lu par la SPI `VehicleShiftGuard`, que le module `driver` 
 - **Pagination** : par clé, sans décalage. `limit` de 1 à 100 (20 par défaut) ; `cursor` opaque (Base64 URL de la clé du dernier élément : immatriculation et identifiant pour les véhicules, date d'enregistrement et identifiant pour les tablettes ; ni IMEI ni SIM), refusé s'il est illisible, trop long (plus de 512 caractères) ou issu de l'autre liste.
 - **Nombres** : un décimal n'est pas accepté pour un entier (`spring.jackson.deserialization.accept-float-as-int: false`) : une capacité de 2.5 est refusée, pas arrondie.
 - **`Idempotency-Key`** : facultatif sur ces routes (`IdempotencyKeyOptional`) ; contrôlé (UUID) mais pas encore mémorisé, faute du mécanisme commun d'idempotence HTTP (`docs/conception/evenements-modules.md`, règle 9). Un renvoi ne crée pas de doublon (immatriculation et IMEI uniques, association et dissociation sans effet quand elles sont déjà faites, `PATCH` qui réapplique les mêmes valeurs), mais il ne reçoit pas la réponse mémorisée ni l'en-tête `Idempotent-Replayed`.
-- **Journaux** : aucune route n'écrit de corps de requête ou de réponse dans les journaux ; les corps de requête des tablettes masquent IMEI et SIM dans leur `toString()`.
+- **Journaux** : aucune route n'écrit de corps de requête ou de réponse dans les journaux ; les corps de requête des tablettes et la vue `Tablet` masquent IMEI et SIM dans leur `toString()`, qui est ce que Spring MVC écrit quand `org.springframework.web` est en `DEBUG` (vérifié par un test, R66).
+- **Ne jamais activer `org.hibernate.orm.jdbc.bind` hors du poste local** (ni en recette, ni en production, ni en CI) : ce journal écrit la valeur de chaque paramètre SQL lié, donc l'IMEI et le numéro de SIM en clair (R66). Même règle pour `org.hibernate.SQL` avec ses paramètres et pour `spring.jpa.show-sql`.
+- **Filtre de sécurité** (C57) : `/api/v1/vehicles/**` et `/api/v1/tablets/**` sont réservés aux rôles `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN` dès le filtre, avant toute lecture du corps, des paramètres ou du chemin : `PASSENGER`, `DRIVER` et `TABLET` reçoivent `403 FORBIDDEN`, même avec un corps illisible ou un identifiant qui n'est pas un UUID. `@PreAuthorize` précise ensuite chaque route ; pour un rôle du back-office refusé par la route, un corps illisible reste refusé en 400 avant le contrôle de la méthode.
 - **Pas encore** : `403 ACCOUNT_DISABLED` (compte désactivé, module `account`) ; relevés de kilométrage et entretiens (L1-FLT-02).
 
 ## Route de santé
@@ -134,6 +136,7 @@ Le cœur est un serveur de ressources OAuth2 : il vérifie les jetons d'accès �
 | Routes | Accès |
 | --- | --- |
 | `/actuator/health`, `/actuator/health/**` | public |
+| `/api/v1/vehicles/**`, `/api/v1/tablets/**` | jeton valide et l'un des rôles `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`, vérifié par le filtre (C57) ; chaque route précise ensuite ses rôles |
 | `/api/**` | jeton valide et au moins un des sept rôles du contrat ; chaque route précise ses rôles (voir plus bas) |
 | tout le reste | refusé |
 
@@ -219,11 +222,11 @@ Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec
 | --- | --- |
 | `FidjuApplicationTests` | le contexte Spring démarre sur la base de test : migrations appliquées, schéma validé par Hibernate |
 | `shared.IdGeneratorTests` | UUID version 7, variante RFC, heure de création incluse, strictement croissants (même dans une milliseconde), uniques entre fils d'exécution |
-| `fleet.FleetEntitiesTests`, `fleet.FleetServiceTests` | règles de saisie (bornes du contrat), modification partielle, association et dissociation, double association refusée (tablette déjà associée, véhicule qui a déjà une tablette), service ouvert, traduction des violations d'unicité concurrentes ; sans base |
+| `fleet.FleetEntitiesTests`, `fleet.FleetServiceTests` | règles de saisie (bornes du contrat, caractères de contrôle refusés), modification partielle, association et dissociation, double association refusée (tablette déjà associée, véhicule qui a déjà une tablette), service ouvert, traduction des violations d'unicité concurrentes ; sans base |
 | `fleet.FleetSchemaIntegrationTests` | migration V1 appliquée par `fidju_migration`, droits de `fidju_app` (données oui, schéma non, historique Flyway fermé au premier démarrage et après un déploiement), contraintes de la base en SQL : unicités, statuts, bornes, double association refusée, cohérence de la date d'association, clé étrangère, absence de valeur d'identifiant par défaut |
 | `fleet.FleetRepositoryIntegrationTests` | dépôts sur la vraie base : aller-retour des champs, recherches, filtres et tris, lecture verrouillée, noms des contraintes violées |
 | `fleet.FleetCursorTests` | curseurs de pagination (aller-retour, curseur d'une autre liste, illisible, trop long, identifiant non canonique) et taille de page ; sans base |
-| `fleet.FleetApiIntegrationTests` | les dix routes du tag `fleet` sur la vraie base, avec des jetons signés localement : 401 sans jeton sur chaque route, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`) ; véhicule (immatriculation, modèle, capacité, statut) et tablette (IMEI, SIM, véhicule associé) ; une tablette associée à un seul véhicule à la fois (`409 TABLET_ALREADY_ASSOCIATED`) ; doublons (`409`), service ouvert (`409 VEHICLE_IN_SHIFT`), validations (`400` avec le champ), inconnus (`404`), tri, filtres et pagination ; IMEI et SIM absents des journaux et des réponses d'erreur |
+| `fleet.FleetApiIntegrationTests` | les dix routes du tag `fleet` sur la vraie base, avec des jetons signés localement : 401 sans jeton sur chaque route, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`) ; véhicule (immatriculation, modèle, capacité, statut) et tablette (IMEI, SIM, véhicule associé) ; une tablette associée à un seul véhicule à la fois (`409 TABLET_ALREADY_ASSOCIATED`) ; doublons (`409`), service ouvert (`409 VEHICLE_IN_SHIFT`), validations (`400` avec le champ), inconnus (`404`), tri, filtres et pagination ; `PASSENGER`, `DRIVER` et `TABLET` refusés en 403 par le filtre même avec un corps illisible ou un identifiant non UUID ; identifiants (`id`, `vehicleId`, `tabletId`) imposés dans un corps de création ignorés ; journal des écritures avec le `sub` du compte et les noms des champs modifiés ; IMEI et SIM absents des journaux (y compris `org.springframework.web` en `DEBUG`) et des réponses d'erreur |
 | `fleet.FleetServiceIntegrationTests` | service sur la vraie base : les 3 tricycles et leurs tablettes, doublons refusés, une tablette par véhicule et un véhicule par tablette, réassociation, associations concurrentes au même véhicule (une seule passe), service ouvert |
 | `HealthEndpointTests` | la route de santé et les deux sondes répondent `UP` sur un vrai port HTTP ; `/actuator/env` n'est pas exposé (401 sans jeton) |
 | `account.security.ApiSecurityTests` | émetteur fixé par une propriété de test à une adresse `https://` fictive, jamais contactée ; jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |

@@ -49,6 +49,7 @@ final class FleetRules {
     }
 
     static String imei(String value) {
+        rejectControlCharacters("imei", value);
         String imei = value == null ? null : value.strip();
         if (imei == null || !IMEI.matcher(imei).matches()) {
             throw FleetException.invalid("imei", "L'IMEI doit compter exactement 15 chiffres.");
@@ -77,6 +78,7 @@ final class FleetRules {
     }
 
     private static String requiredText(String field, String value, int max) {
+        rejectControlCharacters(field, value);
         String text = value == null ? "" : value.strip();
         if (text.isEmpty()) {
             throw FleetException.invalid(field, "Le champ " + field + " est obligatoire.");
@@ -85,8 +87,19 @@ final class FleetRules {
     }
 
     private static String optionalText(String field, String value, int max) {
+        rejectControlCharacters(field, value);
         String text = value == null ? "" : value.strip();
         return text.isEmpty() ? null : checkLength(field, text, max);
+    }
+
+    /**
+     * Refuse tout caractère de contrôle Unicode (catégorie Cc : NUL, tabulation, retour à la ligne…), même en début ou
+     * en fin de texte, avant le retrait des espaces (C58). Le message ne recopie pas la valeur.
+     */
+    private static void rejectControlCharacters(String field, String value) {
+        if (value != null && value.codePoints().anyMatch(c -> Character.getType(c) == Character.CONTROL)) {
+            throw FleetException.invalid(field, "Le champ " + field + " contient un caractère de contrôle.");
+        }
     }
 
     private static String checkLength(String field, String text, int max) {

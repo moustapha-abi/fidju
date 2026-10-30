@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -31,7 +32,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -66,6 +70,7 @@ class FleetApiIntegrationTests {
     private static final String VEHICLES = "/api/v1/vehicles";
     private static final String TABLETS = "/api/v1/tablets";
     private static final String PROBLEMS = "https://fidju.sn/problems/";
+    private static final String SPRING_WEB = "org.springframework.web";
     private static final String UUID_V7 = "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}";
 
     private static final String IMEI = "356938035643801";
@@ -88,6 +93,9 @@ class FleetApiIntegrationTests {
 
     @Autowired
     private SwitchableShiftGuard shiftGuard;
+
+    @Autowired
+    private LoggingSystem loggingSystem;
 
     @BeforeEach
     void emptyTables() {
@@ -218,6 +226,9 @@ class FleetApiIntegrationTests {
             {"plateNumber":"ZG-001","model":"Bajaj RE","seatCapacity":3}                               | odometerKm
             {"plateNumber":"ZG-001","model":"Bajaj RE","seatCapacity":3,"odometerKm":-1}               | odometerKm
             {"plateNumber":"ZG-001","model":"Bajaj RE","seatCapacity":3,"odometerKm":0,"status":"EN_PANNE"} | status
+            {"plateNumber":"ZG\\u0000001","model":"Bajaj RE","seatCapacity":3,"odometerKm":0}          | plateNumber
+            {"plateNumber":"ZG-001\\n","model":"Bajaj RE","seatCapacity":3,"odometerKm":0}             | plateNumber
+            {"plateNumber":"ZG-001","model":"Bajaj\\nRE","seatCapacity":3,"odometerKm":0}              | model
             """)
     void invalidVehicleIsRefusedWithTheFieldInError(String body, String field) throws Exception {
         expectValidationError(as("FLEET_MANAGER", post(VEHICLES).contentType(MediaType.APPLICATION_JSON).content(body)),
@@ -462,6 +473,9 @@ class FleetApiIntegrationTests {
             {"imei":"356938035643801","model":"Galaxy Tab A9"}                                 | simNumber
             {"imei":"356938035643801","model":"Galaxy Tab A9","simNumber":"779990001779990001779"} | simNumber
             {"imei":"356938035643801","model":"Galaxy Tab A9","simNumber":"779990001","appVersion":"1.0.0-1.0.0-1.0.0-1.0.0-1.0.0-1"} | appVersion
+            {"imei":"356938035643801","model":"Galaxy Tab A9","simNumber":"77999\\u00000001"}          | simNumber
+            {"imei":"356938035643801","model":"Galaxy Tab A9","simNumber":"779990001\\n"}              | simNumber
+            {"imei":"356938035643801\\n","model":"Galaxy Tab A9","simNumber":"779990001"}              | imei
             """)
     void invalidTabletIsRefusedWithTheFieldInError(String body, String field) throws Exception {
         expectValidationError(as("ADMIN", post(TABLETS).contentType(MediaType.APPLICATION_JSON).content(body)), field);
@@ -552,6 +566,39 @@ class FleetApiIntegrationTests {
 
     @Test
     void imeiAndSimNumberNeverAppearInLogsNorInErrors(CapturedOutput output) throws Exception {
+        List<String> errorBodies = exerciseTabletScenario();
+
+        assertThat(errorBodies).allSatisfy(body ->
+                assertThat(body).doesNotContain(IMEI).doesNotContain(SIM).doesNotContain(NEW_SIM));
+        assertThat(output.getAll()).doesNotContain(IMEI).doesNotContain(SIM).doesNotContain(NEW_SIM);
+    }
+
+    /**
+     * Même scénario avec {@code org.springframework.web} en DEBUG (R66), niveau qui écrit les corps lus et écrits par
+     * Spring MVC sous la forme de leur {@code toString()} : les corps de requête et la vue {@code Tablet} masquent
+     * l'IMEI et le numéro de SIM.
+     */
+    @Test
+    void imeiAndSimNumberStayOutOfSpringWebDebugLogs(CapturedOutput output) throws Exception {
+        loggingSystem.setLogLevel(SPRING_WEB, LogLevel.DEBUG);
+        List<String> errorBodies;
+        try {
+            errorBodies = exerciseTabletScenario();
+            as("SUPPORT", get(TABLETS)).andExpect(status().isOk());
+            as("SUPPORT", get(TABLETS).param("associated", "false")).andExpect(status().isOk());
+        } finally {
+            loggingSystem.setLogLevel(SPRING_WEB, null);
+        }
+
+        // Preuve que le niveau DEBUG était actif : Spring MVC a journalisé les corps écrits.
+        assertThat(output.getAll()).contains("Writing [").contains("imei=***");
+        assertThat(errorBodies).allSatisfy(body ->
+                assertThat(body).doesNotContain(IMEI).doesNotContain(SIM).doesNotContain(NEW_SIM));
+        assertThat(output.getAll()).doesNotContain(IMEI).doesNotContain(SIM).doesNotContain(NEW_SIM);
+    }
+
+    /** Écritures d'une tablette, réussies et refusées ; rend les corps des réponses d'erreur. */
+    private List<String> exerciseTabletScenario() throws Exception {
         String tablet = createTablet(IMEI);
         String vehicle = createVehicle("ZG-001");
 
@@ -567,12 +614,129 @@ class FleetApiIntegrationTests {
                 "simNumber")
                 .andReturn().getResponse().getContentAsString();
         patchJson(TABLETS + "/" + tablet, "{\"simNumber\":\"" + NEW_SIM + "\"}").andExpect(status().isOk());
+        as("ADMIN", get(TABLETS + "/" + tablet)).andExpect(status().isOk());
         assign(tablet, vehicle).andExpect(status().isOk());
         as("ADMIN", delete(TABLETS + "/" + tablet + "/vehicle")).andExpect(status().isOk());
+        return List.of(duplicate, badImei, badSim);
+    }
 
-        assertThat(List.of(duplicate, badImei, badSim)).allSatisfy(body ->
-                assertThat(body).doesNotContain(IMEI).doesNotContain(SIM).doesNotContain(NEW_SIM));
-        assertThat(output.getAll()).doesNotContain(IMEI).doesNotContain(SIM).doesNotContain(NEW_SIM);
+    /** Journal applicatif (C59) : {@code sub} du compte et noms des champs modifiés, jamais leurs valeurs. */
+    @Test
+    void modificationsAreLoggedWithTheAccountSubAndFieldNamesOnly(CapturedOutput output) throws Exception {
+        String sub = UUID.randomUUID().toString();
+        String token = TestTokens.token("fidju-backoffice", "FLEET_MANAGER").subject(sub).bearer();
+
+        String vehicle = idOf(mvc.perform(post(VEHICLES).header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON).content(vehicleJson("ZG-001")))
+                .andExpect(status().isCreated()));
+        String tablet = idOf(mvc.perform(post(TABLETS).header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON).content(tabletJson(IMEI)))
+                .andExpect(status().isCreated()));
+        mvc.perform(patch(TABLETS + "/" + tablet).header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"simNumber\":\"" + NEW_SIM
+                                + "\",\"appVersion\":\"1.1.0\",\"model\":\"Galaxy Tab A9\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(patch(VEHICLES + "/" + vehicle).header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"plateNumber\":\"ZG-909\",\"status\":\"MAINTENANCE\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(put(TABLETS + "/" + tablet + "/vehicle").header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"vehicleId\":\"" + vehicle + "\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(delete(TABLETS + "/" + tablet + "/vehicle").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk());
+
+        assertThat(output.getAll())
+                .contains("Véhicule " + vehicle + " enregistré par le compte " + sub)
+                .contains("Tablette " + tablet + " enregistrée par le compte " + sub)
+                // Le modèle, inchangé, n'est pas cité.
+                .contains("Tablette " + tablet + " modifiée par le compte " + sub + " : [simNumber, appVersion]")
+                .contains("Véhicule " + vehicle + " modifié par le compte " + sub + " : [plateNumber, status]")
+                .contains("Tablette " + tablet + " associée au véhicule " + vehicle + " par le compte " + sub)
+                .contains("Tablette " + tablet + " dissociée du véhicule " + vehicle + " par le compte " + sub)
+                .doesNotContain(IMEI)
+                .doesNotContain(SIM)
+                .doesNotContain(NEW_SIM)
+                .doesNotContain("ZG-909");
+    }
+
+    @Test
+    void aSubjectThatIsNotAnAccountIdentifierIsNotLogged(CapturedOutput output) throws Exception {
+        String token = TestTokens.token("fidju-backoffice", "ADMIN").subject("770000999").bearer();
+
+        String vehicle = idOf(mvc.perform(post(VEHICLES).header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON).content(vehicleJson("ZG-001")))
+                .andExpect(status().isCreated()));
+
+        assertThat(output.getAll())
+                .contains("Véhicule " + vehicle + " enregistré par le compte inconnu")
+                .doesNotContain("770000999");
+    }
+
+    // ---------------------------------------------------------------- filtre de sécurité (C57)
+
+    /**
+     * Les rôles sans aucune route de la flotte sont refusés par le filtre de sécurité, avant toute lecture de la
+     * requête : un corps illisible, un identifiant qui n'est pas un UUID ou un paramètre invalide reçoivent 403, pas
+     * 400 ni 404.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"PASSENGER", "DRIVER", "TABLET"})
+    void rolesWithoutAnyFleetRouteAreRefusedBeforeTheRequestIsRead(String role) throws Exception {
+        expectForbidden(as(role, post(VEHICLES).contentType(MediaType.APPLICATION_JSON).content("{")));
+        expectForbidden(as(role, post(TABLETS).contentType(MediaType.TEXT_PLAIN).content("imei")));
+        expectForbidden(as(role, get(VEHICLES + "/pas-un-uuid")));
+        expectForbidden(as(role, get(TABLETS + "/pas-un-uuid")));
+        expectForbidden(as(role, patch(VEHICLES + "/pas-un-uuid").contentType(MediaType.APPLICATION_JSON)
+                .content("{")));
+        expectForbidden(as(role, put(TABLETS + "/pas-un-uuid/vehicle").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"vehicleId\":\"pas-un-uuid\"}")));
+        expectForbidden(as(role, delete(TABLETS + "/pas-un-uuid/vehicle")));
+        expectForbidden(as(role, get(VEHICLES).param("limit", "dix").param("cursor", "pas un curseur !")));
+        expectForbidden(as(role, get(TABLETS).param("associated", "peut-etre")));
+        // Chemin sans route sous le préfixe de la flotte : refusé lui aussi par le filtre.
+        expectForbidden(as(role, get(VEHICLES + "/" + UUID.randomUUID() + "/inconnu")));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicles", Integer.class)).isZero();
+    }
+
+    // ---------------------------------------------------------------- identifiants imposés par le client (R67)
+
+    @Test
+    void identifiersInCreationBodiesAreIgnored() throws Exception {
+        String vehicle = createVehicle("ZG-001");
+        String forcedTabletId = UUID.randomUUID().toString();
+
+        String tabletBody = """
+                {"id":"%s","vehicleId":"%s","imei":"%s","model":"Galaxy Tab A9","simNumber":"%s"}"""
+                .formatted(forcedTabletId, vehicle, IMEI, SIM);
+        String tablet = idOf(as("FLEET_MANAGER", post(TABLETS).contentType(MediaType.APPLICATION_JSON)
+                        .content(tabletBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(not(forcedTabletId)))
+                .andExpect(jsonPath("$.vehicleId").value(nullValue()))
+                .andExpect(jsonPath("$.associatedAt").value(nullValue())));
+        as("ADMIN", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.tabletId").value(nullValue()));
+
+        String forcedVehicleId = UUID.randomUUID().toString();
+        String vehicleBody = """
+                {"id":"%s","tabletId":"%s","plateNumber":"ZG-002","model":"Bajaj RE","seatCapacity":3,\
+                "odometerKm":0}""".formatted(forcedVehicleId, tablet);
+        String other = idOf(as("FLEET_MANAGER", post(VEHICLES).contentType(MediaType.APPLICATION_JSON)
+                        .content(vehicleBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(not(forcedVehicleId)))
+                .andExpect(jsonPath("$.tabletId").value(nullValue())));
+
+        as("ADMIN", get(TABLETS + "/" + tablet)).andExpect(jsonPath("$.vehicleId").value(nullValue()));
+        as("ADMIN", get(VEHICLES + "/" + other)).andExpect(jsonPath("$.tabletId").value(nullValue()));
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.tablets WHERE id = ?::uuid OR vehicle_id IS NOT NULL",
+                        Integer.class, forcedTabletId))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.vehicles WHERE id = ?::uuid", Integer.class, forcedVehicleId))
+                .isZero();
     }
 
     // ---------------------------------------------------------------- outils
@@ -640,6 +804,16 @@ class FleetApiIntegrationTests {
                 .andExpect(jsonPath("$.type").value(PROBLEMS + code.toLowerCase().replace('_', '-')))
                 .andExpect(jsonPath("$.title").value(notNullValue()))
                 .andExpect(jsonPath("$.detail").value(notNullValue()));
+    }
+
+    private static ResultActions expectForbidden(ResultActions actions) throws Exception {
+        return actions.andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    private static String idOf(ResultActions actions) throws Exception {
+        return JsonPath.read(actions.andReturn().getResponse().getContentAsString(), "$.id");
     }
 
     private static ResultActions expectValidationError(ResultActions actions, String field) throws Exception {
