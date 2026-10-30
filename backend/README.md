@@ -1,6 +1,6 @@
 # Back-end FIDJU
 
-Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1) et la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et leurs routes REST (L1-FLT-01, partie 3).
+Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1) et la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et leurs routes REST (L1-FLT-01, partie 3), et le tarif unique de la course avec son historique (L1-PRC-01, partie 1).
 
 ## Versions
 
@@ -50,9 +50,14 @@ Les rôles et le schéma sont créés par `infra/recette/postgres/roles-coeur.sh
 | Rôle | Utilisé par | Droits |
 | --- | --- | --- |
 | `fidju_migration` | Flyway seulement (`spring.flyway.user`) | propriétaire du schéma `fidju` : crée et modifie les tables |
-| `fidju_app` | le cœur à l'exécution (`spring.datasource.username`) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` sur les tables du schéma, rien d'autre |
+| `fidju_app` | le cœur à l'exécution (`spring.datasource.username`) | `SELECT`, `INSERT`, `UPDATE`, `DELETE` sur les tables du schéma, rien d'autre ; moins sur l'historique de Flyway (aucun droit) et sur `fares` (voir ci-dessous) |
 
-Flyway se connecte à l'adresse de `spring.datasource.url` sous `fidju_migration`. Les droits de `fidju_app` sur les tables créées par une migration viennent des droits par défaut posés par le script (`ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration`) : une migration n'écrit pas de `GRANT`. Seule exception, l'historique de Flyway (`fidju.flyway_schema_history`) : le rappel `db/migration/afterMigrate.sql`, joué sous `fidju_migration` à chaque démarrage, retire à `fidju_app` tous ses droits sur cette table, que `roles-coeur.sh` lui réaccorde à chaque déploiement (constat C44). Le rôle d'exécution ne peut ni lire ni modifier versions et sommes de contrôle. Les extensions (`postgis`, `timescaledb`) sont créées par le superutilisateur à l'initialisation de la base, jamais par une migration.
+Flyway se connecte à l'adresse de `spring.datasource.url` sous `fidju_migration`. Les droits de `fidju_app` sur les tables créées par une migration viennent des droits par défaut posés par le script (`ALTER DEFAULT PRIVILEGES FOR ROLE fidju_migration`) : une migration n'écrit pas de `GRANT`. Les droits plus étroits sont posés par le rappel `db/migration/afterMigrate.sql`, joué sous `fidju_migration` à chaque démarrage (même sans migration en attente), car `roles-coeur.sh` réaccorde les droits complets à chaque déploiement :
+
+- **historique de Flyway** (`fidju.flyway_schema_history`, constat C44) : tous les droits de `fidju_app` retirés ; le rôle d'exécution ne peut ni lire ni modifier versions et sommes de contrôle ;
+- **historique du tarif** (`fidju.fares`, constat C78) : `UPDATE`, `DELETE` et `TRUNCATE` retirés, `UPDATE` rendu sur la seule colonne `effective_until`. `fidju_app` lit, insère une version, verrouille la version en vigueur (`SELECT ... FOR UPDATE` n'exige `UPDATE` que sur une colonne) et la clôt ; il ne peut ni supprimer une version, ni réécrire son prix, sa date d'effet ou son auteur. Le déclencheur `fares_history_guard` de V3 complète ces droits pour tous les rôles, propriétaire compris (voir « Tables »).
+
+Le rappel suppose que ces tables existent, ce qui est toujours le cas après une migration réussie (V3 incluse) ; une migration qui supprimerait ou renommerait l'une d'elles adapte `afterMigrate.sql` dans la même pull request, sinon le cœur ne démarre pas. Les extensions (`postgis`, `timescaledb`) sont créées par le superutilisateur à l'initialisation de la base, jamais par une migration.
 
 ### Règles des migrations (ADR 0015)
 
@@ -66,6 +71,7 @@ Flyway se connecte à l'adresse de `spring.datasource.url` sous `fidju_migration
 | Migration | Tables | Contraintes |
 | --- | --- | --- |
 | `V1__vehicles_and_tablets.sql` (L1-FLT-01) | `vehicles`, `tablets` | immatriculation unique sans tenir compte de la casse (`vehicles_plate_number_uk`) ; statut `ACTIVE`, `MAINTENANCE` ou `RETIRED` ; capacité d'au moins une place ; kilométrage positif ou nul ; IMEI unique de 15 chiffres ; une seule colonne `vehicle_id` par tablette (une tablette n'a qu'un véhicule à la fois) et `vehicle_id` unique (un véhicule n'a qu'une tablette, `tablets_vehicle_uk`) ; date d'association présente si et seulement si la tablette est associée |
+| `V3__fares.sql` (L1-PRC-01) | `fares` | un seul tarif en vigueur (fin de validité nulle, index unique partiel `fares_current_uk`) ; prix d'au moins 1 XOF en `bigint` ; devise `XOF` ; fin de validité strictement après la date d'effet ; auteur `ADMIN` ou `SYSTEM`, sans compte pour `SYSTEM`, avec compte pour `ADMIN` (`fares_admin_author_ck`, C79). Déclencheur `fares_history_guard` (`BEFORE UPDATE OR DELETE`, et `fares_history_no_truncate` sur `TRUNCATE`), valable pour tous les rôles, propriétaire compris : refuse toute suppression, toute modification d'une version close (ni réouverture, ni nouvelle clôture) et toute modification d'une autre colonne que `effective_until` (code SQL `23000`, C78) ; fonction `fidju.fares_history_guard()` en plpgsql, `search_path` figé à `pg_catalog, pg_temp`. Une correction de l'historique demanderait une migration qui désactive explicitement le déclencheur. Insère le tarif initial de 500 XOF (ADR 0007), auteur `SYSTEM`. La version 2 est réservée par la pull request #97 |
 
 ### Configuration par profil
 
@@ -117,6 +123,29 @@ Le service ouvert est lu par la SPI `VehicleShiftGuard`, que le module `driver` 
 - **Filtre de sécurité** (C57) : `/api/v1/vehicles/**` et `/api/v1/tablets/**` sont réservés aux rôles `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN` dès le filtre, avant toute lecture du corps, des paramètres ou du chemin : `PASSENGER`, `DRIVER` et `TABLET` reçoivent `403 FORBIDDEN`, même avec un corps illisible ou un identifiant qui n'est pas un UUID. `@PreAuthorize` précise ensuite chaque route ; pour un rôle du back-office refusé par la route, un corps illisible reste refusé en 400 avant le contrôle de la méthode.
 - **Pas encore** : `403 ACCOUNT_DISABLED` (compte désactivé, module `account`) ; relevés de kilométrage et entretiens (L1-FLT-02).
 
+## Module Tarification (`sn.fidju.pricing`)
+
+Tarif unique de la course (L1-PRC-01, partie 1 ; ADR 0007). API publique : `FareService.currentFare()`, qui renvoie `CurrentFare` (identifiant de la version et prix en XOF, `long`), pour les modules `ride` et `dispatch` qui figent le prix d'une course à sa création. Entité, dépôt, service d'administration (`FareAdministration`), contrôleur et corps de requête et de réponse sont en visibilité package. Pas encore : estimation du prix (`/api/v1/pricing/estimates`), zones de service, codes promotionnels.
+
+- **Versions** : une ligne par version du tarif (table `fares`). La version en vigueur n'a pas de fin de validité. Une modification verrouille la ligne de la version en vigueur, la clôt (fin de validité = date d'effet de la nouvelle) et crée la nouvelle, dans une seule transaction ; une modification concurrente attend le verrou puis relit la version en vigueur. L'index unique `fares_current_uk` garantit qu'il ne reste qu'une version en vigueur. Les dates d'effet sont strictement croissantes (heure courante, ou une milliseconde après la version en vigueur si l'horloge ne l'a pas dépassée).
+- **Même prix** : un `PUT` avec le prix en vigueur ne crée pas de version et renvoie la version en vigueur (un renvoi ne crée pas de doublon).
+- **Auteur obligatoire** (C79) : une modification exige un `sub` de jeton qui soit un UUID (identifiant technique du compte Keycloak). Sinon, `403 FORBIDDEN` au format habituel de la sécurité du cœur, avant toute lecture ou écriture de la base : aucune version créée, et le `sub` reçu n'est recopié ni dans la réponse, ni dans les journaux. La base refuse aussi une version `ADMIN` sans compte (`fares_admin_author_ck`).
+- **Historique protégé** (C78) : une version n'est jamais supprimée ni réécrite ; seule la version en vigueur peut être close, une fois. Droits réduits de `fidju_app` (`afterMigrate.sql`) et déclencheur `fares_history_guard` (V3) : voir « Base de données ». `FareEntity` n'a que `effective_until` de modifiable (`updatable = false` ailleurs).
+- **Journal** : chaque modification écrit dans le journal applicatif le `sub` du compte (UUID), l'ancien et le nouveau montant et l'identifiant de la version ; rien d'autre. Ce n'est pas un journal d'audit. L'historique (`listFareHistory`) donne l'auteur de chaque version : `userId` (le `sub` de l'administrateur, `null` pour le système), `role` (`ADMIN` ou `SYSTEM`), `displayName` toujours `null` (le module ne connaît pas les noms).
+
+### Routes (tag `pricing` du contrat)
+
+| Route | Opération | Rôles (`x-roles`) | Succès |
+| --- | --- | --- | --- |
+| `GET /api/v1/pricing/fare` | `getCurrentFare` | `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` | 200 `Fare` |
+| `PUT /api/v1/admin/pricing/fare` | `updateFare` | `ADMIN` | 200 `FareRecord` (version en vigueur après la modification) |
+| `GET /api/v1/admin/pricing/fares` | `listFareHistory` (date d'effet décroissante, tarif en vigueur en premier) | `ADMIN` | 200 `FareRecordPage` |
+
+- **Erreurs** : `400 VALIDATION_ERROR` (Problem Details, rendu par `PricingProblemHandler`) avec le champ dans `errors[0].field` : `priceXof` absent, `null`, inférieur à 1, décimal (même `500.0` ou `1e3`), texte (`"600"`), booléen ou au-delà d'un entier 64 bits (le prix est lu comme un nœud JSON, sans conversion ni arrondi) ; `limit` hors de 1 à 100 ou non entier ; `cursor` illisible, trop long ou d'une autre liste ; `Idempotency-Key` qui n'est pas un UUID. Corps illisible, qui n'est pas un objet JSON, ou type de contenu autre que JSON : `400 VALIDATION_ERROR` sans `errors`.
+- **Pagination** : par clé, comme la flotte ; `cursor` opaque (Base64 URL de la date d'effet et de l'identifiant de la dernière version de la page).
+- **`Idempotency-Key`** : facultatif sur `updateFare`, contrôlé (UUID) mais pas mémorisé, même limite que la flotte (pas de réponse rejouée ni d'en-tête `Idempotent-Replayed`) ; un renvoi ne crée pas de version grâce à la règle du même prix.
+- **Filtre de sécurité** : `/api/v1/admin/pricing/**` est réservé au rôle `ADMIN` dès le filtre, avant toute lecture de la requête (même principe que C57) : les autres rôles reçoivent `403 FORBIDDEN`, même avec un corps illisible.
+
 ## Route de santé
 
 | Route | Rôle |
@@ -137,6 +166,7 @@ Le cœur est un serveur de ressources OAuth2 : il vérifie les jetons d'accès �
 | --- | --- |
 | `/actuator/health`, `/actuator/health/**` | public |
 | `/api/v1/vehicles/**`, `/api/v1/tablets/**` | jeton valide et l'un des rôles `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`, vérifié par le filtre (C57) ; chaque route précise ensuite ses rôles |
+| `/api/v1/admin/pricing/**` | jeton valide et rôle `ADMIN`, vérifié par le filtre |
 | `/api/**` | jeton valide et au moins un des sept rôles du contrat ; chaque route précise ses rôles (voir plus bas) |
 | tout le reste | refusé |
 
@@ -194,7 +224,7 @@ Format Problem Details (RFC 9457), type `application/problem+json`, avec le cham
 | Statut | `code` | Cas |
 | --- | --- | --- |
 | 401 | `UNAUTHENTICATED` | jeton absent, mal formé, mal signé, expiré, d'un autre émetteur ou d'une autre audience, jeton d'identité, client émetteur absent, inconnu ou refusé. En-tête `WWW-Authenticate: Bearer` |
-| 403 | `FORBIDDEN` | jeton valide mais rôle non autorisé pour la route (ou retiré parce que non autorisé pour son client) |
+| 403 | `FORBIDDEN` | jeton valide mais rôle non autorisé pour la route (ou retiré parce que non autorisé pour son client) ; aussi, sur `updateFare`, administrateur dont le `sub` n'est pas un UUID (C79) |
 
 ### Variables d'environnement
 
@@ -228,9 +258,13 @@ Les tests qui démarrent le cœur demandent Docker : une base PostgreSQL 17 avec
 | `fleet.FleetCursorTests` | curseurs de pagination (aller-retour, curseur d'une autre liste, illisible, trop long, identifiant non canonique) et taille de page ; sans base |
 | `fleet.FleetApiIntegrationTests` | les dix routes du tag `fleet` sur la vraie base, avec des jetons signés localement : 401 sans jeton sur chaque route, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`) ; véhicule (immatriculation, modèle, capacité, statut) et tablette (IMEI, SIM, véhicule associé) ; une tablette associée à un seul véhicule à la fois (`409 TABLET_ALREADY_ASSOCIATED`) ; doublons (`409`), service ouvert (`409 VEHICLE_IN_SHIFT`), validations (`400` avec le champ), inconnus (`404`), tri, filtres et pagination ; `PASSENGER`, `DRIVER` et `TABLET` refusés en 403 par le filtre même avec un corps illisible ou un identifiant non UUID ; identifiants (`id`, `vehicleId`, `tabletId`) imposés dans un corps de création ignorés ; journal des écritures avec le `sub` du compte et les noms des champs modifiés ; IMEI et SIM absents des journaux (y compris `org.springframework.web` en `DEBUG`) et des réponses d'erreur |
 | `fleet.FleetServiceIntegrationTests` | service sur la vraie base : les 3 tricycles et leurs tablettes, doublons refusés, une tablette par véhicule et un véhicule par tablette, réassociation, associations concurrentes au même véhicule (une seule passe), service ouvert |
+| `pricing.FareRulesTests`, `pricing.FareCursorTests`, `pricing.FareEntityTests` | prix entier d'au moins 1 (décimal, texte, booléen, trop grand refusés), taille de page, curseur (aller-retour, illisible, d'une autre liste, trop long, identifiant non canonique), date d'effet suivante strictement croissante, clôture, montants en `long`, version sans administrateur refusée, `effective_until` seule colonne modifiable de l'entité ; sans base |
+| `pricing.PricingSchemaIntegrationTests` | migration V3 appliquée par `fidju_migration`, droits de `fidju_app` sur `fares` (`SELECT`, `INSERT`, `UPDATE` de `effective_until` seulement ; ni `DELETE` ni `TRUNCATE` ; schéma non), droits réduits de nouveau après un déploiement (`roles-coeur.sh` rejoué puis Flyway), fonction du déclencheur dans `fidju` avec `search_path` figé ; sous `fidju_app` : verrou et clôture de la version en vigueur possibles, suppression et réécriture du prix, de la date ou de l'auteur refusées par les droits, réouverture et nouvelle clôture d'une version close refusées par le déclencheur ; sous `fidju_migration` (propriétaire) : suppression, vidage et réécriture refusés par le déclencheur ; tarif initial de 500 XOF par `SYSTEM`, colonnes `bigint` et `timestamptz` sans type flottant, contraintes en SQL : un seul tarif en vigueur, prix d'au moins 1, devise `XOF`, fin de validité après la date d'effet, auteur (dont `ADMIN` sans compte refusé), absence de valeur d'identifiant par défaut. La remise à zéro entre deux tests (`resetToInitialFare`) passe par `fidju_migration`, dans une seule transaction qui désactive le déclencheur, remet le tarif initial seul en vigueur et le réactive (`ALTER TABLE` est transactionnel : aucune autre session ne voit la table sans déclencheur) |
+| `pricing.FareServiceIntegrationTests` | API publique `currentFare()`, chaîne des versions sans trou ni chevauchement, six modifications concurrentes : toutes passées, une seule version en vigueur ; auteur non identifié (aucun jeton, `sub` qui n'est pas un UUID) refusé sans écriture |
+| `pricing.PricingApiIntegrationTests` | les trois routes du tag `pricing` (hors estimation) : 401 sans jeton, chaque route essayée avec les sept rôles (403 `FORBIDDEN` hors `x-roles`), refus au filtre des rôles autres qu'`ADMIN` sur `/api/v1/admin/pricing/**` même avec un corps illisible, y compris `/api/v1/admin/pricing` sans suffixe, `/api/v1/admin/pricing/fare/` avec barre finale, `HEAD` et `OPTIONS` (R87) ; tarif initial de 500 en entier JSON ; modification par `ADMIN` (nouvelle version en vigueur, ancienne close à sa date d'effet, historique ordonné, auteur), même prix sans nouvelle version, renvoi sans doublon ; `ADMIN` dont le `sub` n'est pas un UUID refusé en 403 sans nouvelle version, `sub` absent de la réponse et des journaux (C79) ; validations (`priceXof`, `limit`, `cursor`, `Idempotency-Key`) ; journal avec le `sub` et les montants seulement |
 | `HealthEndpointTests` | la route de santé et les deux sondes répondent `UP` sur un vrai port HTTP ; `/actuator/env` n'est pas exposé (401 sans jeton) |
 | `account.security.ApiSecurityTests` | émetteur fixé par une propriété de test à une adresse `https://` fictive, jamais contactée ; jetons signés localement par une clé RSA de test, contrôles réels du cœur : 401 `UNAUTHENTICATED` (jeton absent, mal formé, expiré, sans `exp`, mal signé, autre émetteur, autre audience, jeton d'identité, `azp` absent ou inconnu, `fidju-dev-cli` hors `dev`) ; 200 avec le bon rôle et le bon client ; 403 `FORBIDDEN` (mauvais rôle, `ADMIN` par `fidju-driver-app`, rôles hors contrat seulement) ; santé publique ; autres routes fermées ; aucune session ; jeton absent des réponses et des journaux |
-| `account.security.DevProfileSecurityTests` | profil `dev` : jeton du royaume local en `http://` accepté, `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée |
+| `account.security.DevProfileSecurityTests` | profil `dev` : jeton du royaume local en `http://` accepté, `fidju-dev-cli` accepté, rôles hors contrat toujours ignorés, portée des autres clients inchangée ; `fidju-dev-cli` avec `TABLET` seul refusé en 403 sur l'administration du tarif (R87) |
 | `account.security.DefaultProfileWithoutIssuerTests` | profil par défaut sans émetteur : aucun émetteur par défaut, le cœur démarre, les sondes répondent, tout jeton est refusé (401) |
 | `account.security.IssuerConfigurationTests` | hors du profil `dev`, émetteur vide ou en `https://` admis, toute autre valeur refusée ; profil par défaut avec un émetteur `http://` : le démarrage échoue ; émetteur `https://` et clés à une adresse interne `http://` : le cœur démarre |
 | `account.security.RecetteProfileSecurityTests` | profil `recette` sans émetteur : le cœur démarre, les sondes répondent, tout jeton est refusé ; `fidju-dev-cli` inconnu |
@@ -246,7 +280,7 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 | --- | --- |
 | `shared` | Paquet technique partagé, module ouvert : `IdGenerator` (UUID v7), horloge `Clock` en UTC. Aucune règle métier |
 | `account` | Comptes, connexion par SMS, rôles |
-| `pricing` | Zones, tarifs, estimation du prix |
+| `pricing` | Tarif unique de la course et son historique ; plus tard estimation du prix, zones, codes promotionnels ; ne dépend que de `shared` |
 | `ride` | Courses, cycle de statuts, événements de course |
 | `dispatch` | Recherche et proposition aux chauffeurs, bascule opérateur |
 | `tracking` | Positions GPS, géofences, alerte tablette silencieuse |

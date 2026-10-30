@@ -47,6 +47,7 @@ import sn.fidju.account.Role;
  *   <li>{@code /api/v1/vehicles/**} et {@code /api/v1/tablets/**} : en plus, l'un des rôles {@code OPERATOR},
  *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre avant la lecture de la requête
  *       (C57) ;
+ *   <li>{@code /api/v1/admin/pricing/**} : en plus, le rôle {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -82,6 +83,9 @@ class SecurityConfiguration {
         Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
     };
 
+    /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
+    static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -95,6 +99,7 @@ class SecurityConfiguration {
                         // Flotte (C57) : refus au filtre, avant toute lecture du corps ou des paramètres, pour les
                         // rôles qui n'ont aucune route sous ces chemins ; @PreAuthorize précise ensuite chaque route.
                         .requestMatchers(FLEET_PATHS).hasAnyRole(FLEET_ROLES)
+                        .requestMatchers(PRICING_ADMIN_PATHS).hasRole(Role.ADMIN.name())
                         .requestMatchers("/api/**").hasAnyRole(contractRoles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
