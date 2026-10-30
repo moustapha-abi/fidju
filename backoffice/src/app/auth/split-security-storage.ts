@@ -47,10 +47,8 @@ export class SplitSecurityStorage implements AbstractSecurityStorage {
   }
 
   clear(): void {
-    for (const key of this.memory.keys()) {
-      this.removeTransient(key);
-    }
     this.memory.clear();
+    clearLoginTransients();
   }
 
   private writeTransient(key: string, value: string): void {
@@ -78,8 +76,30 @@ export class SplitSecurityStorage implements AbstractSecurityStorage {
   }
 }
 
+const TRANSIENT_PREFIX = 'fidju.oidc.login.';
+
 function transientKey(key: string): string {
-  return `fidju.oidc.login.${key}`;
+  return `${TRANSIENT_PREFIX}${key}`;
+}
+
+/**
+ * Efface de `sessionStorage` toute copie de connexion en cours (`fidju.oidc.login.*`), par
+ * exemple après un retour de Keycloak refusé : l'état non vide d'une tentative avortée n'y
+ * reste pas.
+ */
+export function clearLoginTransients(): void {
+  safeSession((storage) => {
+    const keys: string[] = [];
+    for (let index = 0; index < storage.length; index++) {
+      const key = storage.key(index);
+      if (key?.startsWith(TRANSIENT_PREFIX)) {
+        keys.push(key);
+      }
+    }
+    for (const key of keys) {
+      storage.removeItem(key);
+    }
+  });
 }
 
 function parse(value: string): StoredEntries | null {

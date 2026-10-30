@@ -23,6 +23,8 @@ const ID_CLAIMS = {
   given_name: 'Awa',
   family_name: 'Diatta',
 };
+const END_SESSION_URL =
+  'https://recette.fidju.sn/auth/realms/fidju/protocol/openid-connect/logout?id_token_hint=x';
 const ACCESS_CLAIMS = { realm_access: { roles: ['default-roles-fidju', 'FLEET_MANAGER'] } };
 
 class FakeOidc {
@@ -38,7 +40,13 @@ class FakeOidc {
 
   checkAuth = vi.fn(() => this.response);
   authorize = vi.fn();
-  logoff = vi.fn((): Observable<unknown> => of(null));
+  /** Par défaut, Keycloak annonce une fin de session : la bibliothèque appelle `urlHandler`. */
+  logoff = vi.fn(
+    (_configId?: string, options?: { urlHandler?: (url: string) => void }): Observable<unknown> => {
+      options?.urlHandler?.(END_SESSION_URL);
+      return of(null);
+    },
+  );
   logoffLocal = vi.fn();
   getAccessToken = vi.fn(() => of(this.token));
   getPayloadFromIdToken = vi.fn(() => of(this.idClaims));
@@ -51,14 +59,19 @@ function notAuthenticated(): Observable<LoginResponse> {
 
 describe('AuthService', () => {
   let oidc: FakeOidc;
+  let assign: ReturnType<typeof vi.fn>;
 
   function setup(search = '') {
     oidc = new FakeOidc();
+    assign = vi.fn();
     TestBed.configureTestingModule({
       providers: [
         provideLocationMocks(),
         { provide: OidcSecurityService, useValue: oidc },
-        { provide: APP_LOCATION, useValue: { origin: 'https://recette.fidju.sn', search } },
+        {
+          provide: APP_LOCATION,
+          useValue: { origin: 'https://recette.fidju.sn', search, assign },
+        },
       ],
     });
     return TestBed.inject(AuthService);
@@ -114,6 +127,21 @@ describe('AuthService', () => {
     expect(TestBed.inject(Location).path()).toBe('/');
   });
 
+  it('ne laisse rien de la tentative refusée dans le navigateur', async () => {
+    const auth = setup('?error=access_denied&state=xyz');
+    oidc.response = notAuthenticated();
+    sessionStorage.setItem(
+      'fidju.oidc.login.fidju-backoffice',
+      JSON.stringify({ authStateControl: 'xyz', authNonce: 'n', codeVerifier: 'v' }),
+    );
+    sessionStorage.setItem(RETURN_URL_STORAGE_KEY, '/caisse');
+
+    await auth.initialize();
+
+    expect(oidc.logoffLocal).toHaveBeenCalledOnce();
+    expect(sessionStorage.length).toBe(0);
+  });
+
   it('passe en erreur quand la vérification du code échoue', async () => {
     const auth = setup('?code=abc&state=xyz');
     oidc.response = throwError(() => new Error('jeton invalide'));
@@ -148,7 +176,25 @@ describe('AuthService', () => {
     auth.logout();
 
     expect(oidc.logoff).toHaveBeenCalledOnce();
+    expect(assign).toHaveBeenCalledWith(END_SESSION_URL);
+    expect(oidc.logoffLocal).not.toHaveBeenCalled();
     expect(auth.status()).toBe('signingOut');
+  });
+
+  it('ferme la session localement quand Keycloak n’annonce pas de fin de session', async () => {
+    const auth = setup();
+    await auth.initialize();
+    // Pas d'`end_session_endpoint` : la bibliothèque termine sans appeler `urlHandler`.
+    oidc.logoff.mockReturnValue(of(null));
+    sessionStorage.setItem('fidju.oidc.login.fidju-backoffice', '{"authStateControl":"x"}');
+
+    auth.logout();
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(oidc.logoffLocal).toHaveBeenCalledOnce();
+    expect(auth.status()).toBe('unauthenticated');
+    expect(auth.session()).toBeNull();
+    expect(sessionStorage.length).toBe(0);
   });
 
   it('efface la session locale si la déconnexion par Keycloak échoue', async () => {

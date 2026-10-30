@@ -1,4 +1,4 @@
-import { SplitSecurityStorage } from './split-security-storage';
+import { clearLoginTransients, SplitSecurityStorage } from './split-security-storage';
 
 const KEY = 'fidju-backoffice';
 const SESSION_KEY = `fidju.oidc.login.${KEY}`;
@@ -98,6 +98,17 @@ describe('Stockage des jetons', () => {
     storage.clear();
     expect(storage.read(KEY)).toBeNull();
     expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+  });
+
+  it('efface toutes les copies de connexion, et elles seules', () => {
+    sessionStorage.setItem(SESSION_KEY, '{}');
+    sessionStorage.setItem('fidju.oidc.login.autre', '{}');
+    sessionStorage.setItem('autre.cle', 'garde');
+
+    clearLoginTransients();
+
+    expect(sessionStorage.length).toBe(1);
+    expect(sessionStorage.getItem('autre.cle')).toBe('garde');
   });
 
   it('ignore une valeur illisible sans la recopier', () => {

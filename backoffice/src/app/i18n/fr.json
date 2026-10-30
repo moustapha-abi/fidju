@@ -35,6 +35,10 @@
       "message": "La page de connexion n'a pas validé votre connexion, ou sa réponse n'a pas pu être vérifiée. Réessayez ; si le problème continue, prévenez l'administrateur.",
       "retry": "Réessayer la connexion"
     },
+    "signedOut": {
+      "title": "Vous êtes déconnecté",
+      "message": "La session du back-office est fermée sur ce navigateur."
+    },
     "expired": {
       "title": "Votre session a expiré",
       "message": "Pour continuer, reconnectez-vous. Vous reviendrez sur la page où vous étiez.",

@@ -182,6 +182,17 @@ describe('App', () => {
     expect(root.querySelector('.status-card')).not.toBeNull();
   });
 
+  it('annonce la déconnexion locale et propose de se reconnecter', async () => {
+    auth.status.set('unauthenticated');
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Vous êtes déconnecté');
+    (root.querySelector('.status-card button') as HTMLButtonElement).click();
+    expect(auth.login).toHaveBeenCalledOnce();
+  });
+
   it('propose de réessayer après un échec de connexion', async () => {
     auth.status.set('error');
     const root = await render('/');

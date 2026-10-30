@@ -10,6 +10,7 @@ import { catchError, filter, firstValueFrom, Observable, of, take } from 'rxjs';
 
 import { APP_LOCATION } from './app-location';
 import { backofficeRolesFromClaims, BackofficeRole } from './roles';
+import { clearLoginTransients } from './split-security-storage';
 
 /**
  * État de la session du back-office.
@@ -99,8 +100,10 @@ export class AuthService {
     }
 
     if (callback) {
-      // Retour de Keycloak refusé (erreur, état ou jeton invalide) : pas de nouvel essai
-      // automatique, pour ne jamais boucler entre le back-office et Keycloak.
+      // Retour de Keycloak refusé (erreur, état ou jeton invalide) : rien de la tentative ne
+      // reste dans le navigateur, et pas de nouvel essai automatique, pour ne jamais boucler
+      // entre le back-office et Keycloak.
+      this.endLocally();
       this.location.replaceState('/');
       this.statusState.set('error');
       return;
@@ -115,17 +118,30 @@ export class AuthService {
     this.oidc.authorize();
   }
 
-  /** Ferme la session Keycloak puis revient au back-office, qui redemande la connexion. */
+  /**
+   * Ferme la session Keycloak puis revient au back-office, qui redemande la connexion. Sans
+   * redirection possible (Keycloak n'annonce pas de fin de session, ou erreur), la session est
+   * fermée dans le navigateur seulement et l'écran « Vous êtes déconnecté » s'affiche.
+   */
   logout(): void {
     clearReturnUrl();
     this.statusState.set('signingOut');
-    this.oidc.logoff().subscribe({
-      error: () => {
-        this.oidc.logoffLocal();
-        this.sessionState.set(null);
-        this.statusState.set('unauthenticated');
-      },
-    });
+    let redirected = false;
+    this.oidc
+      .logoff(undefined, {
+        urlHandler: (endSessionUrl) => {
+          redirected = true;
+          this.appLocation.assign(endSessionUrl);
+        },
+      })
+      .subscribe({
+        complete: () => {
+          if (!redirected) {
+            this.signOutLocally();
+          }
+        },
+        error: () => this.signOutLocally(),
+      });
   }
 
   /** Jeton d'accès courant, ou chaîne vide sans session. */
@@ -136,6 +152,19 @@ export class AuthService {
   hasAnyRole(roles: readonly BackofficeRole[]): boolean {
     const own = this.roles();
     return roles.some((role) => own.includes(role));
+  }
+
+  private signOutLocally(): void {
+    this.endLocally();
+    this.sessionState.set(null);
+    this.statusState.set('unauthenticated');
+  }
+
+  /** Jetons, état de connexion et page à rouvrir effacés du navigateur. */
+  private endLocally(): void {
+    this.oidc.logoffLocal();
+    clearLoginTransients();
+    clearReturnUrl();
   }
 
   private markExpired(): void {

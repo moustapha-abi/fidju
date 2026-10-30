@@ -76,6 +76,13 @@
             {{ 'auth.expired.reconnect' | translate }}
           </button>
         }
+        @case ('unauthenticated') {
+          <h1 class="status-title">{{ 'auth.signedOut.title' | translate }}</h1>
+          <p class="status-text">{{ 'auth.signedOut.message' | translate }}</p>
+          <button type="button" class="btn btn-primary" (click)="login()">
+            {{ 'auth.login' | translate }}
+          </button>
+        }
         @case ('signingOut') {
           <span class="spinner" aria-hidden="true"></span>
           <p class="status-text">{{ 'auth.signingOut' | translate }}</p>
