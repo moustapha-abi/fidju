@@ -111,7 +111,8 @@ jobs:
 
       - name: Contrôler les fichiers
         run: |
-          shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh
+          shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
+            infra/scripts/essayer-connexion-backoffice.sh
           infra/scripts/controler-royaume-recette.sh
           # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
           infra/scripts/tester-fidju-deploiement.sh
@@ -182,7 +183,7 @@ jobs:
         env:
           FIDJU_VERIFIER_DELAI: '420'
         run: |
-          infra/recette/verifier.sh https://localhost --insecure
+          infra/recette/verifier.sh https://localhost --insecure --journal-compose
           # Console d'administration Keycloak par 127.0.0.1:8180 (adresse du tunnel SSH) : connexion
           # de bout en bout avec le compte d'amorçage (flux PKCE de la console, OTP exigé et enrôlé,
           # jeton, API), puis réglages du royaume master : OTP requis dans les flux, blocage après
@@ -192,6 +193,51 @@ jobs:
           # existant (redéploiement) sans erreur.
           test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq postgres-roles)")" = 0
           docker compose run --rm --no-deps postgres-roles
+
+      # Client fidju-backoffice et double facteur du royaume fidju (L1-ACC-02, ADR 0020), réglés par
+      # keycloak/demarrer.sh à chaque démarrage. Trois démarrages : base neuve (étape précédente),
+      # même base (réglages rejoués), puis base « comme le serveur de recette » : royaume importé
+      # sans client ni double facteur, royaume master déjà réglé, compte amorce supprimé.
+      - name: Connexion au back-office, sur base neuve puis sur royaume déjà importé
+        timeout-minutes: 20
+        env:
+          FIDJU_VERIFIER_DELAI: '420'
+        run: |
+          # Fin des réglages de demarrer.sh, lue dans le journal de Keycloak depuis l'instant $1.
+          attendre_reglages() {
+            local fin=$((SECONDS + 420)) lignes
+            until lignes="$(docker compose logs --no-color --since "$1" keycloak | grep -F '[fidju-keycloak]')" &&
+              grep -qF 'réglages terminés' <<<"$lignes"; do
+              if grep -qF 'ATTENTION' <<<"${lignes:-}" || [ "$SECONDS" -ge "$fin" ]; then
+                printf '%s\n' "${lignes:-aucune ligne [fidju-keycloak]}"
+                return 1
+              fi
+              sleep 5
+            done
+            printf '%s\n' "$lignes"
+          }
+          # Compte de service d'essai, créé comme dans la procédure de reprise de
+          # infra/recette/README.md : Keycloak arrêté, kc.sh bootstrap-admin service. Secret jetable,
+          # dans un fichier du runner, jamais affiché ni passé en argument.
+          KC_ESSAI_SECRET="$(openssl rand -hex 32)"
+          export KC_ESSAI_SECRET
+          printf '%s' "$KC_ESSAI_SECRET" > "$RUNNER_TEMP/essai-ci"
+          docker compose stop keycloak
+          docker compose run --rm --no-deps -e KC_ESSAI_SECRET --entrypoint /bin/bash keycloak -c \
+            'KC_DB_PASSWORD="$(</run/secrets/keycloak_db_password)" exec env -u KC_BOOTSTRAP_ADMIN_USERNAME /opt/keycloak/bin/kc.sh bootstrap-admin service --client-id fidju-essai-ci --client-secret:env KC_ESSAI_SECRET --no-prompt'
+          # Second démarrage sur la même base : réglages rejoués sans erreur.
+          debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker compose up -d keycloak
+          attendre_reglages "$debut"
+          essai() { infra/scripts/essayer-connexion-backoffice.sh "$1" https://localhost http://localhost:8180/auth fidju-essai-ci --insecure < "$RUNNER_TEMP/essai-ci"; }
+          essai verifier
+          # Royaume ramené à l'état du serveur de recette avant cette version, puis redémarrage.
+          essai defaire
+          debut="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker compose restart keycloak
+          attendre_reglages "$debut"
+          infra/recette/verifier.sh https://localhost --insecure --journal-compose
+          essai verifier
 
       - name: Journaux des services
         if: failure()
