@@ -227,6 +227,7 @@ class PriceEstimatesIntegrationTests {
         UUID id = insert(ACCOUNT, "PASSENGER", null, "now()", "now() + interval '10 minutes'");
         assertThatThrownBy(() -> jdbc.update("UPDATE fidju.price_estimates SET price_xof = 1 WHERE id = ?", id))
                 .isInstanceOf(DataAccessException.class)
+                .rootCause()
                 .hasMessageContaining("permission denied");
     }
 

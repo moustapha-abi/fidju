@@ -203,7 +203,9 @@ class PricingSchemaIntegrationTests {
         assertDenied(() -> jdbc.execute("TRUNCATE fidju.fares"));
         // Le propriétaire de la table a le droit de supprimer, le déclencheur l'en empêche.
         assertGuarded(() -> asMigrationRole().update("DELETE FROM fidju.fares WHERE id = ?", INITIAL_FARE));
-        assertGuarded(() -> asMigrationRole().execute("TRUNCATE fidju.fares"));
+        // TRUNCATE de fares seule est déjà refusé par la clé étrangère des estimations (price_estimates_fare_fk, V8) ;
+        // avec la table qui la référence, le déclencheur refuse à son tour.
+        assertGuarded(() -> asMigrationRole().execute("TRUNCATE fidju.fares, fidju.price_estimates"));
         assertOnlyTheInitialFareInForce();
     }
 
