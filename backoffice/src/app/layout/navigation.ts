@@ -19,8 +19,13 @@ export const NAVIGATION: readonly NavigationItem[] = [
   { path: 'flotte', labelKey: 'nav.fleet', roles: BACKOFFICE_ROLES },
   // listRides : sans ADMIN.
   { path: 'courses', labelKey: 'nav.rides', roles: ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'] },
-  // listDrivers.
-  { path: 'chauffeurs-services', labelKey: 'nav.driversShifts', roles: BACKOFFICE_ROLES },
+  // listShifts : sans SUPPORT. À revoir avec la liste des chauffeurs (listDrivers, lue aussi
+  // par SUPPORT) quand son écran arrivera.
+  {
+    path: 'chauffeurs-services',
+    labelKey: 'nav.driversShifts',
+    roles: ['OPERATOR', 'FLEET_MANAGER', 'ADMIN'],
+  },
   // listCashHandovers : gestionnaire et administrateur (ADR 0012).
   { path: 'caisse', labelKey: 'nav.cash', roles: ['FLEET_MANAGER', 'ADMIN'] },
   // listVehicles (la liste des tablettes exclut OPERATOR, voir l'écran).

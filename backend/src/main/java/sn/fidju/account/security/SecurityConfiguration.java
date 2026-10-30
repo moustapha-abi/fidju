@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -50,6 +51,9 @@ import sn.fidju.account.Role;
  *   <li>{@code /api/v1/maintenance-plans/**} : en plus, l'un des rôles {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié
  *       par le filtre de la même façon ;
  *   <li>{@code /api/v1/admin/pricing/**} : en plus, le rôle {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
+ *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
+ *       même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -94,6 +98,18 @@ class SecurityConfiguration {
     /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
     static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
 
+    /** Routes des zones (tag {@code tracking}) : {@code listZones}, {@code getZone}, {@code createZone}, etc. */
+    static final String[] ZONE_PATHS = {"/api/v1/zones", "/api/v1/zones/**"};
+
+    /** {@code x-roles} de {@code listZones} et {@code getZone} : tous les rôles du contrat sauf {@code TABLET}. */
+    static final String[] ZONE_READ_ROLES = {
+        Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
+        Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /** {@code x-roles} de {@code createZone} et {@code updateZone}. */
+    static final String[] ZONE_WRITE_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -109,6 +125,10 @@ class SecurityConfiguration {
                         .requestMatchers(FLEET_PATHS).hasAnyRole(FLEET_ROLES)
                         .requestMatchers(MAINTENANCE_PLAN_PATHS).hasAnyRole(MAINTENANCE_PLAN_ROLES)
                         .requestMatchers(PRICING_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        // Zones : lecture ouverte à tous les rôles sauf TABLET ; toute autre méthode réservée aux rôles
+                        // d'écriture, avant toute lecture du corps (même principe que C57).
+                        .requestMatchers(HttpMethod.GET, ZONE_PATHS).hasAnyRole(ZONE_READ_ROLES)
+                        .requestMatchers(ZONE_PATHS).hasAnyRole(ZONE_WRITE_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRoles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

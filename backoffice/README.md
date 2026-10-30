@@ -2,7 +2,7 @@
 
 Application Angular d'exploitation : flotte en direct, courses, dispatch manuel, alertes, chauffeurs et caisse, tarifs et zones, comptes.
 
-Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) et l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2).
+Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) et l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2).
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/backoffice.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
@@ -57,8 +57,9 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 | `src/app/pages/coming-soon/` | Page vide en attendant les écrans du lot 1 |
 | `src/app/pages/access-denied/` | « Accès refusé » : compte sans rôle du back-office ou page réservée à d'autres rôles |
 | `src/app/pages/fleet-assets/` | « Véhicules et tablettes » : listes, formulaires dans un volet latéral, association et dissociation |
+| `src/app/pages/drivers-shifts/` | « Chauffeurs et services » : liste des services filtrée par statut, véhicule et période ; chauffeurs et planning à venir |
 | `src/app/pages/pricing-zones/` | « Tarifs et zones » : tarif en vigueur, modification avec confirmation, historique ; zones à venir |
-| `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet` et `pricing` (tarif), erreurs Problem Details, clé d'idempotence |
+| `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet`, `pricing` (tarif) et `driver` (services), erreurs Problem Details, clé d'idempotence |
 | `src/app/shared/` | Volet latéral (dialogue modal), message d'erreur d'une requête, message sous un champ, validateurs de formulaire, affichage des dates en `Africa/Dakar` et des nombres |
 | `src/testing/` | Doublures pour les tests unitaires (session simulée, données fictives du contrat) |
 | `src/app/i18n/` | Fichier de traduction `fr.json`, chargeur, titre des onglets |
@@ -102,6 +103,16 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - **Association** : une tablette associée se dissocie d'abord (`409 TABLET_ALREADY_ASSOCIATED`, message affiché tel que le décrit le contrat) ; un véhicule qui porte déjà une tablette n'est pas proposé.
 - **États** : chargement, liste vide, erreur réseau avec « Réessayer », refus 403 sans nouvel essai, session invalide (401) avec « Se reconnecter ». Les tableaux larges défilent dans leur propre zone, la colonne d'actions reste visible.
 - **Dates** : affichées en `Africa/Dakar` par le tube `fjDateTime` (ADR 0015), quel que soit le fuseau du poste.
+
+## Chauffeurs et services : les services (L1-DRV-01, partie 2)
+
+- **Dépendance** : la route `listShifts` est développée en parallèle par le cœur. L'écran est construit contre le contrat et testé avec `HttpTestingController` ; tant que le cœur ne sert pas cette route, la page affiche l'erreur de chargement avec « Réessayer ».
+- **Contrat** : `listShifts` (`GET /api/v1/shifts`) de `docs/api/openapi.yaml`, schémas `Shift`, `ShiftStatus`, `ShiftPage`, `VehicleSummary`. Types dans `src/app/api/driver.models.ts`, client dans `src/app/api/driver-api.service.ts`. La liste des véhicules du filtre vient de `listVehicles`.
+- **Rôles** (`x-roles` de `listShifts`) : opérateur d'exploitation, gestionnaire de flotte, administrateur. L'entrée « Chauffeurs et services » du menu et sa route reprennent ces rôles ; le support est conduit à « Accès refusé ». À revoir quand la liste des chauffeurs (`listDrivers`, lue aussi par le support) rejoindra l'écran. L'API reste la seule garantie.
+- **Liste** : heure d'ouverture, chauffeur, véhicule (immatriculation et numéro), statut, heure de fin, durée (service fermé seulement), kilométrages de début et de fin. Ordre du serveur : heure d'ouverture décroissante. Heures en `Africa/Dakar` (tube `fjDateTime`). Pages de 20 lignes, « Afficher plus » suit `nextCursor` avec les mêmes filtres.
+- **Chauffeur** : désigné par son identifiant (`driverId`), seul champ de `Shift` sur le chauffeur. Le nom figure dans `listDrivers` (schéma `Driver`), que le cœur ne sert pas encore ; l'afficher dans cette liste demandera de joindre les deux routes, dans une story suivante.
+- **Filtres** : statut, véhicule, période. La période se saisit en jours de Dakar : « Du » devient le début de ce jour (`from`, borne incluse), « Au » le début du lendemain (`to`, borne exclue du contrat), de sorte que le dernier jour choisi est compris. Une fin avant le début est signalée sans appel à l'API. Si la liste des véhicules ne se charge pas, la liste des services reste utilisable et le filtre propose « Réessayer ».
+- **Erreurs** : chargement, liste vide (avec ou sans filtres), `401` (« Se reconnecter »), `403` (sans nouvel essai), réseau et autres erreurs (« Réessayer ») ; l'échec d'« Afficher plus » garde les lignes affichées.
 
 ## Tarifs et zones : le tarif (L1-PRC-01, partie 2)
 

@@ -45,6 +45,9 @@ class FleetServiceIntegrationTests {
 
     @BeforeEach
     void emptyTables() {
+        // Les services (module driver) et les plans d'entretien référencent les véhicules
+        // (shifts_vehicle_fk, maintenance_plans_vehicle_fk) : supprimés d'abord.
+        jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
         jdbc.update("DELETE FROM fidju.vehicles");

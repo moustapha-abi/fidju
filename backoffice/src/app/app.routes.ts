@@ -5,6 +5,8 @@ import { HOME_PATH, NAVIGATION } from './layout/navigation';
 
 /** Écrans livrés ; les autres entrées du menu ouvrent la page « À venir ». */
 const SCREENS: Record<string, Routes[number]['loadComponent']> = {
+  'chauffeurs-services': () =>
+    import('./pages/drivers-shifts/drivers-shifts').then((m) => m.DriversShifts),
   'vehicules-tablettes': () =>
     import('./pages/fleet-assets/fleet-assets').then((m) => m.FleetAssets),
   'tarifs-zones': () => import('./pages/pricing-zones/pricing-zones').then((m) => m.PricingZones),
