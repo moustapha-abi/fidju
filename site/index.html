@@ -7,8 +7,9 @@
   <meta name="referrer" content="no-referrer">
   <title>FIDJU · Le tricycle à petit prix à Ziguinchor</title>
   <meta name="description" content="FIDJU, transport de passagers en tricycle à Ziguinchor : 500 FCFA la course, jusqu'à 3 passagers. Service exploité par Kanuuren SUARL.">
-  <meta name="theme-color" content="#141414">
+  <meta name="theme-color" content="#FFFFFF">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preload" href="fonts/outfit-latin-wght.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -17,9 +18,8 @@
 
   <header class="entete">
     <div class="conteneur">
-      <a class="logotype" href="index.html" aria-label="FIDJU, accueil">
-        <span class="logotype-marque" aria-hidden="true">F</span>
-        <span aria-hidden="true">FIDJU</span>
+      <a class="logo" href="index.html" aria-label="FIDJU, accueil">
+        <img src="images/logo-fidju-entete.webp" srcset="images/logo-fidju-entete.webp 1x, images/logo-fidju-entete-2x.webp 2x" width="199" height="48" alt="FIDJU">
       </a>
       <nav class="entete-nav" aria-label="Navigation principale">
         <a href="confidentialite.html">Confidentialité</a>
@@ -31,6 +31,9 @@
     <section class="ouverture" aria-labelledby="titre-ouverture">
       <div class="conteneur">
         <div>
+          <p class="vitrine">
+            <img src="images/logo-fidju-complet-480.webp" srcset="images/logo-fidju-complet-480.webp 480w, images/logo-fidju-complet-960.webp 960w" sizes="(min-width: 32rem) 26rem, calc(100vw - 4.5rem)" width="480" height="172" alt="FIDJU. Petit prix, grand confort&nbsp;!">
+          </p>
           <p class="etiquette">
             <svg class="icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
             Ziguinchor ville
@@ -87,6 +90,28 @@
             <p>Rien n'est débité à la commande. Vous payez après la course, par Wave ou en espèces.</p>
           </li>
         </ol>
+      </div>
+    </section>
+
+    <section class="section apercu" aria-labelledby="titre-apercu">
+      <div class="conteneur">
+        <div class="apercu-texte">
+          <h2 class="section-titre" id="titre-apercu">L'application passager</h2>
+          <p class="section-intro">Le prix s'affiche avant de commander, puis vous suivez votre chauffeur sur la carte jusqu'au point de départ.</p>
+        </div>
+        <figure class="apercu-figure">
+          <div class="apercu-ecrans">
+            <figure class="ecran">
+              <img src="images/apercu-commande-280.webp" srcset="images/apercu-commande-280.webp 280w, images/apercu-commande-560.webp 560w" sizes="(min-width: 48rem) 15rem, calc(50vw - 1.5rem)" width="280" height="584" loading="lazy" decoding="async" alt="Écran de commande : départ « Ma position » à Boucotte, arrivée au marché Saint-Maur, tricycle FIDJU de 3 places à 500 FCFA, prix fixé avant le départ ; paiement après la course par Wave ou en espèces, Orange Money bientôt ; bouton « Commander le tricycle ».">
+              <figcaption>Le prix avant de commander</figcaption>
+            </figure>
+            <figure class="ecran">
+              <img src="images/apercu-suivi-280.webp" srcset="images/apercu-suivi-280.webp 280w, images/apercu-suivi-560.webp 560w" sizes="(min-width: 48rem) 15rem, calc(50vw - 1.5rem)" width="280" height="584" loading="lazy" decoding="async" alt="Écran de suivi : « Votre chauffeur arrive dans 4 min », le tricycle approche sur la carte ; course acceptée, chauffeur et tricycle de démonstration, boutons Appeler, Partager et Alerte ; 500 FCFA par Wave, à payer à l'arrivée.">
+              <figcaption>Le chauffeur qui arrive</figcaption>
+            </figure>
+          </div>
+          <figcaption class="apercu-legende">Aperçu de l'application passager, en préparation.</figcaption>
+        </figure>
       </div>
     </section>
 
@@ -153,9 +178,8 @@
 
   <footer class="pied">
     <div class="conteneur">
-      <a class="logotype" href="index.html" aria-label="FIDJU, accueil">
-        <span class="logotype-marque" aria-hidden="true">F</span>
-        <span aria-hidden="true">FIDJU</span>
+      <a class="logo logo-plaque" href="index.html" aria-label="FIDJU, accueil">
+        <img src="images/logo-fidju-entete.webp" srcset="images/logo-fidju-entete.webp 1x, images/logo-fidju-entete-2x.webp 2x" width="199" height="48" alt="FIDJU" loading="lazy">
       </a>
       <ul class="pied-liens">
         <li><a href="confidentialite.html">Politique de confidentialité</a></li>
