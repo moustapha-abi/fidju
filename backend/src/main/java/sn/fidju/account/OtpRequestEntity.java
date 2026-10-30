@@ -14,7 +14,7 @@ import org.springframework.data.domain.Persistable;
 import sn.fidju.shared.Language;
 
 /**
- * Ligne de la table {@code otp_requests} (migration V2) : une demande de code. Le code n'y est jamais : seulement son
+ * Ligne de la table {@code otp_requests} (migration V4) : une demande de code. Le code n'y est jamais : seulement son
  * sel et son empreinte ({@link OtpCodes}). Pas de {@code toString} : ni numéro, ni sel, ni empreinte dans un journal.
  */
 @Entity

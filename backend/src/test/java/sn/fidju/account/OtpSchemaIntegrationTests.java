@@ -15,7 +15,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import sn.fidju.TestDatabaseConfiguration;
 
-/** Migration V2 : contraintes de la base en SQL, sous le rôle d'exécution {@code fidju_app}. */
+/** Migration V4 : contraintes de la base en SQL, sous le rôle d'exécution {@code fidju_app}. */
 @SpringBootTest
 @Import(TestDatabaseConfiguration.class)
 class OtpSchemaIntegrationTests {

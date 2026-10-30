@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Ligne de la table {@code otp_phone_states} (migration V2) : essais erronés et blocage d'un numéro. Créée par
+ * Ligne de la table {@code otp_phone_states} (migration V4) : essais erronés et blocage d'un numéro. Créée par
  * {@link OtpPhoneStateRepository#insertIfAbsent} à la première demande de code du numéro, puis lue verrouillée.
  * Pas de {@code toString} : pas de numéro dans un journal.
  */
