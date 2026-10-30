@@ -1,13 +1,9 @@
 @if (step() === 'edit') {
   <form class="form" [formGroup]="form" (ngSubmit)="review()" novalidate>
+    @let current = currentFare().priceXof | fjFareAmount;
     <p class="form-text">
       {{
-        'pricing.form.current'
-          | translate
-            : {
-                amount:
-                  ('pricing.amount' | translate: { amount: (currentFare().priceXof | fjInteger) }),
-              }
+        'pricing.form.current' | translate: { amount: (current.key | translate: current.params) }
       }}
     </p>
 
@@ -62,9 +58,8 @@
     <dl class="compare">
       <div class="compare-item">
         <dt>{{ 'pricing.confirm.oldPrice' | translate }}</dt>
-        <dd class="compare-old">
-          {{ 'pricing.amount' | translate: { amount: (currentFare().priceXof | fjInteger) } }}
-        </dd>
+        @let old = currentFare().priceXof | fjFareAmount;
+        <dd class="compare-old">{{ old.key | translate: old.params }}</dd>
       </div>
       <div class="compare-item compare-item-new">
         <dt>{{ 'pricing.confirm.newPrice' | translate }}</dt>

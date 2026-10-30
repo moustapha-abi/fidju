@@ -73,6 +73,12 @@
   white-space: nowrap;
 }
 
+.fare-unavailable {
+  margin-bottom: 8px;
+  color: var(--fj-text);
+  line-height: 1.45;
+}
+
 .fare-since {
   color: var(--fj-text);
   font-weight: 600;

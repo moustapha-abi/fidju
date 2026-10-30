@@ -41,6 +41,21 @@ const INITIAL = fareRecord({
   createdBy: { userId: null, role: 'SYSTEM', displayName: null },
 });
 
+/**
+ * Réponse décodée comme par `HttpClient` (`JSON.parse` du texte reçu) : un entier au-delà de
+ * 2^53 − 1 y est réellement arrondi, comme dans le navigateur.
+ */
+function decoded<T>(json: string): T {
+  return JSON.parse(json) as T;
+}
+
+/** Montant permis par le contrat (`int64` sans maximum) mais hors des entiers exacts. */
+const HUGE_JSON = '9007199254740993';
+const HUGE_FARE = decoded<FareRecord>(
+  `{"id":"f9","priceXof":${HUGE_JSON},"currency":"XOF","effectiveFrom":"2026-10-28T10:00:00Z",` +
+    `"effectiveUntil":null,"createdBy":{"userId":null,"role":"SYSTEM","displayName":null}}`,
+);
+
 /** Espaces insécables (séparateur des milliers à la française) ramenées à des espaces simples. */
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -752,6 +767,98 @@ describe('Tarifs et zones', () => {
       drawer().dispatchEvent(new Event('cancel', { cancelable: true }));
       await settle();
       expect(root.querySelector('dialog')).toBeNull();
+    });
+  });
+
+  describe('montant hors des entiers exacts du navigateur', () => {
+    it('décode bien un montant arrondi (prérequis des tests suivants)', () => {
+      expect(HUGE_FARE.priceXof).toBe(9007199254740992);
+      expect(Number.isSafeInteger(HUGE_FARE.priceXof)).toBe(false);
+    });
+
+    it('n’affiche pas le tarif en vigueur arrondi', async () => {
+      await render(['OPERATOR']);
+      expectFare().flush(HUGE_FARE);
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="fare-amount"]'))).toBe(
+        'Montant non affichable',
+      );
+      expect(root.textContent).toContain('trop grand pour être affiché exactement');
+      expect(text(root)).not.toMatch(/9 ?007 ?199/);
+    });
+
+    it('n’affiche pas une ligne d’historique arrondie, les autres restent exactes', async () => {
+      await loadAdmin(CURRENT, [HUGE_FARE, PREVIOUS]);
+
+      const rows = historyRows();
+      expect(rows[0]).toContain('Montant non affichable');
+      expect(rows[0]).not.toMatch(/9 ?007 ?199/);
+      expect(rows[1]).toContain('450 FCFA');
+    });
+
+    it('permet la modification et montre l’ancien prix comme non affichable', async () => {
+      await loadAdmin(HUGE_FARE, [HUGE_FARE]);
+      await openEditor();
+      expect(text(drawer())).toContain('Tarif en vigueur : Montant non affichable.');
+
+      await typeAmount('600');
+      await review();
+
+      const dialog = drawer();
+      expect(text(dialog.querySelector('.compare-old'))).toBe('Montant non affichable');
+      expect(text(dialog.querySelector('.compare-new'))).toBe('600 FCFA');
+      expect(text(dialog)).not.toMatch(/9 ?007 ?199/);
+
+      await confirm();
+      const update = expectUpdate();
+      expect(update.request.body).toEqual({ priceXof: 600 });
+      const saved = fareRecord({ id: 'f10', priceXof: 600 });
+      update.flush(decoded<FareRecord>(JSON.stringify(saved)));
+      await settle();
+      expect(root.querySelector('.notice-zone')?.textContent).toContain(
+        'Nouveau tarif enregistré : 600 FCFA',
+      );
+      expectFare().flush(saved);
+      expectHistory().flush({ items: [saved], nextCursor: null });
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="fare-amount"]'))).toBe('600 FCFA');
+    });
+
+    it('n’annonce pas un montant arrondi renvoyé par l’enregistrement', async () => {
+      await loadAdmin();
+      await goToConfirmation('600');
+      await confirm();
+      expectUpdate().flush(HUGE_FARE);
+      await settle();
+
+      const notice = text(root.querySelector('.notice-zone'));
+      expect(notice).toContain('Nouveau tarif enregistré');
+      expect(notice).toContain('ne peut pas être affiché exactement');
+      expect(notice).not.toMatch(/\d/);
+      expect(text(root.querySelector('[data-testid="fare-amount"]'))).toBe(
+        'Montant non affichable',
+      );
+      expectFare().flush(HUGE_FARE);
+      expectHistory().flush({ items: [HUGE_FARE, CURRENT], nextCursor: null });
+      await settle();
+      expect(historyRows()[0]).toContain('Montant non affichable');
+    });
+
+    it('affiche normalement le plus grand entier exact', async () => {
+      const largest = decoded<Fare>(
+        '{"id":"f11","priceXof":9007199254740991,"currency":"XOF",' +
+          '"effectiveFrom":"2026-10-28T10:00:00Z"}',
+      );
+      await render(['SUPPORT']);
+      expectFare().flush(largest);
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="fare-amount"]'))).toBe(
+        '9 007 199 254 740 991 FCFA',
+      );
+      expect(root.textContent).not.toContain('trop grand');
     });
   });
 });

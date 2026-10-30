@@ -1,6 +1,8 @@
+import { Pipe, PipeTransform } from '@angular/core';
 import { AbstractControl, ValidationErrors } from '@angular/forms';
 
-import { FARE_LIMITS } from '../../api/pricing.models';
+import { FARE_LIMITS, isExactAmount } from '../../api/pricing.models';
+import { IntegerPipe } from '../../shared/format.pipes';
 
 /** Chiffres seuls, signe moins éventuel (pour annoncer « au moins 1 » plutôt que « entier »). */
 const WHOLE_NUMBER = /^-?\d+$/;
@@ -40,4 +42,33 @@ export function parseFareAmount(value: unknown): number | null {
   }
   const amount = Number(text);
   return Number.isSafeInteger(amount) && amount >= FARE_LIMITS.priceXofMin ? amount : null;
+}
+
+/** Texte d'un montant reçu : clé de traduction et paramètres. */
+export interface FareAmountText {
+  readonly key: string;
+  readonly params: Readonly<Record<string, string>>;
+}
+
+const INTEGER = new IntegerPipe();
+
+/** Seul texte d'un montant reçu du serveur : « 500 FCFA », ou « Montant non affichable ». */
+export const UNAVAILABLE_AMOUNT: FareAmountText = { key: 'pricing.amountUnavailable', params: {} };
+
+/**
+ * Montant reçu du serveur, affiché en FCFA s'il est exact ; sinon un texte fixe, jamais une
+ * valeur arrondie par le décodage JSON (voir `isExactAmount`).
+ */
+export function fareAmountText(value: unknown): FareAmountText {
+  return isExactAmount(value)
+    ? { key: 'pricing.amount', params: { amount: INTEGER.transform(value) } }
+    : UNAVAILABLE_AMOUNT;
+}
+
+/** Tube d'affichage de tout montant reçu (tarif, historique, confirmation). */
+@Pipe({ name: 'fjFareAmount' })
+export class FareAmountPipe implements PipeTransform {
+  transform(value: unknown): FareAmountText {
+    return fareAmountText(value);
+  }
 }

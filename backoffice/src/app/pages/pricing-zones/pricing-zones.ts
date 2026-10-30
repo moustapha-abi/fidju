@@ -11,13 +11,14 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
 import { PricingApi } from '../../api/pricing-api.service';
-import { Actor, ACTOR_ROLES, Fare, FareRecord } from '../../api/pricing.models';
+import { Actor, ACTOR_ROLES, Fare, FareRecord, isExactAmount } from '../../api/pricing.models';
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { FareAmountPipe } from './fare-amount';
 import { FareForm } from './fare-form';
 
 /** Rôles du contrat (`x-roles`) de `updateFare` et de `listFareHistory`. */
@@ -65,7 +66,7 @@ const EMPTY_HISTORY: HistoryState = {
  */
 @Component({
   selector: 'fj-pricing-zones',
-  imports: [TranslatePipe, DakarDateTimePipe, IntegerPipe, Drawer, ErrorAlert, FareForm],
+  imports: [TranslatePipe, DakarDateTimePipe, FareAmountPipe, Drawer, ErrorAlert, FareForm],
   templateUrl: './pricing-zones.html',
   styleUrl: './pricing-zones.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -102,6 +103,7 @@ export class PricingZones implements OnInit {
   });
 
   protected readonly errorKey = errorMessageKey;
+  protected readonly isExact = isExactAmount;
 
   ngOnInit(): void {
     this.loadFare();
@@ -225,10 +227,15 @@ export class PricingZones implements OnInit {
     this.outcomeUnknown = false;
     this.editing.set(false);
     this.fare.set({ kind: 'loaded', fare: record });
-    this.notice.set({
-      key: 'pricing.notice.updated',
-      params: { amount: new IntegerPipe().transform(record.priceXof) },
-    });
+    // Montant de la réponse annoncé seulement s'il est exact (voir `isExactAmount`).
+    this.notice.set(
+      isExactAmount(record.priceXof)
+        ? {
+            key: 'pricing.notice.updated',
+            params: { amount: new IntegerPipe().transform(record.priceXof) },
+          }
+        : { key: 'pricing.notice.updatedUnavailable', params: {} },
+    );
     this.loadFare();
     this.loadHistory();
   }

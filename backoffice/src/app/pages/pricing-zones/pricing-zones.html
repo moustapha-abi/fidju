@@ -41,9 +41,13 @@
   } @else if (currentFare(); as current) {
     <div class="fare-card">
       <p class="fare-label">{{ 'pricing.fare.label' | translate }}</p>
+      @let amount = current.priceXof | fjFareAmount;
       <p class="fare-amount" data-testid="fare-amount">
-        {{ 'pricing.amount' | translate: { amount: (current.priceXof | fjInteger) } }}
+        {{ amount.key | translate: amount.params }}
       </p>
+      @if (!isExact(current.priceXof)) {
+        <p class="fare-unavailable">{{ 'pricing.fare.amountUnavailableHelp' | translate }}</p>
+      }
       <p class="fare-since">
         {{ 'pricing.fare.since' | translate: { date: (current.effectiveFrom | fjDateTime) } }}
       </p>
@@ -108,8 +112,9 @@
           <tbody>
             @for (record of history().items; track record.id) {
               <tr [class.row-current]="record.effectiveUntil === null">
+                @let amount = record.priceXof | fjFareAmount;
                 <th scope="row" class="num strong">
-                  {{ 'pricing.amount' | translate: { amount: (record.priceXof | fjInteger) } }}
+                  {{ amount.key | translate: amount.params }}
                 </th>
                 <td>{{ record.effectiveFrom | fjDateTime }}</td>
                 <td>

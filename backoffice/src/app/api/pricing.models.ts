@@ -60,3 +60,14 @@ export interface FareUpdate {
 export const FARE_LIMITS = {
   priceXofMin: 1,
 } as const;
+
+/**
+ * Montant reçu (`priceXof` du tarif, de l'historique ou de la réponse de `updateFare`)
+ * représentable exactement par le navigateur. Le contrat déclare `int64` sans maximum : un
+ * entier au-delà de `Number.MAX_SAFE_INTEGER` (2^53 − 1) est arrondi par le décodage JSON
+ * (`9007199254740993` devient `9007199254740992`) et n'est jamais « sûr ». Un tel montant n'est
+ * ni affiché ni comparé comme s'il était exact.
+ */
+export function isExactAmount(value: unknown): value is number {
+  return Number.isSafeInteger(value);
+}

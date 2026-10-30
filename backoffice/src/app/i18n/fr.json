@@ -185,6 +185,7 @@
   "pricing": {
     "intro": "Le tarif unique d'une course FIDJU, identique pour tous les passagers, et les zones de service.",
     "amount": "{{amount}} FCFA",
+    "amountUnavailable": "Montant non affichable",
     "currency": "FCFA",
     "fare": {
       "title": "Tarif en vigueur",
@@ -193,7 +194,8 @@
       "since": "En vigueur depuis le {{date}}",
       "rule": "Tarif unique, quels que soient la distance dans la zone de service et le nombre de passagers (jusqu'à 3).",
       "readOnly": "Seul l'administrateur modifie le tarif et consulte son historique.",
-      "edit": "Modifier le tarif"
+      "edit": "Modifier le tarif",
+      "amountUnavailableHelp": "Le montant enregistré est trop grand pour être affiché exactement par le navigateur. Faites-le vérifier par l'équipe technique avant toute modification."
     },
     "form": {
       "title": "Modifier le tarif",
@@ -240,7 +242,8 @@
       "message": "La gestion de la zone de service et des zones interdites arrivera dans une prochaine version du back-office."
     },
     "notice": {
-      "updated": "Nouveau tarif enregistré : {{amount}} FCFA par course, pour les courses créées à partir de maintenant."
+      "updated": "Nouveau tarif enregistré : {{amount}} FCFA par course, pour les courses créées à partir de maintenant.",
+      "updatedUnavailable": "Nouveau tarif enregistré, pour les courses créées à partir de maintenant. Le montant renvoyé par le serveur ne peut pas être affiché exactement."
     }
   },
   "comingSoon": {

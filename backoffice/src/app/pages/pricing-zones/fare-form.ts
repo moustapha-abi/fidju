@@ -15,12 +15,12 @@ import { TranslatePipe } from '@ngx-translate/core';
 
 import { IdempotencyKey } from '../../api/idempotency';
 import { PricingApi } from '../../api/pricing-api.service';
-import { Fare, FareRecord, FareUpdate } from '../../api/pricing.models';
+import { Fare, FareRecord, FareUpdate, isExactAmount } from '../../api/pricing.models';
 import { ApiError, toApiError } from '../../api/problem';
 import { ErrorAlert } from '../../shared/error-alert';
 import { FieldMessage } from '../../shared/field-message';
 import { IntegerPipe } from '../../shared/format.pipes';
-import { fareAmountValidator, parseFareAmount } from './fare-amount';
+import { FareAmountPipe, fareAmountValidator, parseFareAmount } from './fare-amount';
 
 type Step = 'edit' | 'confirm';
 
@@ -42,7 +42,14 @@ function isOutcomeUnknown(error: ApiError): boolean {
  */
 @Component({
   selector: 'fj-fare-form',
-  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, IntegerPipe],
+  imports: [
+    ReactiveFormsModule,
+    TranslatePipe,
+    FieldMessage,
+    ErrorAlert,
+    IntegerPipe,
+    FareAmountPipe,
+  ],
   templateUrl: './fare-form.html',
   styleUrl: './fare-form.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -104,7 +111,7 @@ export class FareForm {
     if (price === null) {
       return;
     }
-    if (price === this.currentFare().priceXof) {
+    if (this.isCurrentPrice(price)) {
       this.unchanged.set(true);
       return;
     }
@@ -126,7 +133,7 @@ export class FareForm {
     if (price === null || this.saving()) {
       return;
     }
-    if (price === this.currentFare().priceXof) {
+    if (this.isCurrentPrice(price)) {
       // Le tarif en vigueur a été relu entre-temps et vaut déjà ce montant.
       this.unchanged.set(true);
       this.back();
@@ -145,6 +152,15 @@ export class FareForm {
       },
       error: (failure: unknown) => this.failed(toApiError(failure)),
     });
+  }
+
+  /**
+   * Montant saisi égal au tarif en vigueur. Un tarif en vigueur non représentable exactement
+   * n'est jamais égal à une saisie : sa valeur décodée est arrondie, la comparer serait faux.
+   */
+  private isCurrentPrice(price: number): boolean {
+    const current = this.currentFare().priceXof;
+    return isExactAmount(current) && price === current;
   }
 
   private failed(error: ApiError): void {
