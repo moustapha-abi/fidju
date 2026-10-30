@@ -25,9 +25,10 @@
 
 {$FIDJU_DOMAIN} {
 	# Journal d'accès en JSON sur la sortie standard (journal Docker borné en taille). Les en-têtes
-	# Authorization et Cookie sont masqués par Caddy. Paramètres OIDC filtrés (C61, revue de la PR
-	# #99), dans l'adresse demandée comme dans l'en-tête Referer : jeton d'identité de la
-	# déconnexion (id_token_hint) supprimé ; code d'autorisation, state et session_state masqués.
+	# Authorization et Cookie sont masqués par Caddy. Paramètres OIDC filtrés (C61 et C70, revues des
+	# PR #99 et #101), dans l'adresse demandée, l'en-tête Referer et l'en-tête Location des
+	# réponses : jeton d'identité de la déconnexion (id_token_hint) supprimé ; code d'autorisation,
+	# state et session_state masqués.
 	log {
 		output stdout
 		format filter {
@@ -39,6 +40,14 @@
 				replace session_state REDACTED
 			}
 			request>headers>Referer query {
+				delete id_token_hint
+				replace code REDACTED
+				replace state REDACTED
+				replace session_state REDACTED
+			}
+			# Redirection de Keycloak vers le back-office (après le mot de passe, l'OTP ou par la
+			# session déjà ouverte) : le code y figure aussi (C70, revue de la PR #101).
+			resp_headers>Location query {
 				delete id_token_hint
 				replace code REDACTED
 				replace state REDACTED
