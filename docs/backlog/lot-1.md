@@ -6,6 +6,8 @@ Arbitrages du 23 octobre 2026 intégrés : ADR 0009 à 0013.
 
 Les stories P1 ajoutées par l'ADR 0013 (L1-PRC-02, L1-PAY-03, L1-PAY-04, L1-DRV-03, L1-DRV-04, L1-FLT-02) ne changent pas les critères de sortie G2 du lot 1.
 
+Story ajoutée par décision du product owner titulaire du 30 octobre 2026 : L1-ACC-03, suppression du compte passager, exigée par l'App Store et par Google Play (constat B5 de la revue du contrat v1).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -54,6 +56,83 @@ Questions ouvertes
 - Expiration pendant un service ouvert : la session expire selon l'ADR 0010, même pendant un service, pour que la tablette partagée ne reste pas au nom d'un chauffeur absent ; l'envoi des positions continue sous l'identité de la tablette (rôle `TABLET`). Recommandation de la conformité (revue de la PR #22, issue #24) : verrouillage après une période d'inactivité hors course, durée maximale de session, fermeture automatique du service en fin de créneau. Valeurs à fixer par le product owner.
 - Déconnexion en fin de service : automatique à la fermeture du service (proposition ci-dessus) ou geste explicite du chauffeur. À confirmer à la validation des maquettes (L0-05).
 - Remise du mot de passe initial au chauffeur et changement obligatoire à la première connexion : à fixer avec l'architecte (question 17 du contrat d'API).
+
+### L1-ACC-03 — Suppression du compte passager
+
+- Module : account
+- Agents : backend, mobile, backoffice, design, conformite
+- Priorité : P0
+- Validation humaine : oui (données personnelles, authentification)
+
+En tant que passager, je veux supprimer mon compte depuis l'application, ou en faire la demande sans l'application, afin que FIDJU ne garde plus mes données au-delà de ce que la loi impose (décision du product owner titulaire du 30 octobre 2026).
+
+Pourquoi P0 : sans cette fonction, l'app passager ne peut pas passer la revue de l'App Store ni être publiée sur Google Play, ce qui bloque le premier critère de sortie du lot 1 (app installable en test sur Google Play et sur TestFlight). Constat B5 de `docs/conformite/revue-contrat-api-v1.md`, fiche T1 et section 6 du registre des traitements, dossier de conception §8 « Droits ».
+
+Exigences des stores (textes à revérifier sur les pages officielles avant chaque soumission ; pages non consultées en ligne le 30 octobre 2026)
+- Apple, App Store Review Guidelines, règle 5.1.1(v) « Account Sign-In » : « If your app supports account creation, you must also offer account deletion within the app. » (https://developer.apple.com/app-store/review/guidelines/#data-collection-and-storage). La page « Offering account deletion in your app » (https://developer.apple.com/support/offering-account-deletion-in-your-app/) précise : l'option doit être facile à trouver ; proposer seulement une désactivation temporaire ne suffit pas ; si la suppression s'achève sur un site web, l'app donne un lien direct vers la page concernée ; des étapes de confirmation sont permises ; si la suppression n'est pas immédiate, l'utilisateur est informé du délai ; les données gardées par obligation légale sont annoncées.
+- Google Play, règles relatives aux données utilisateur, exigence de suppression de compte (https://support.google.com/googleplay/android-developer/answer/10144311) : « If your app allows users to create an account from within your app, then it must also allow users to request for their account to be deleted. Users must have a readily discoverable option to initiate app account deletion from within your app and outside of your app (for example, by visiting your website). » et « Temporary account deactivation, disabling, or "freezing" the app account does not qualify as account deletion. » La page d'aide « Understanding Google Play's app account deletion requirements » (https://support.google.com/googleplay/android-developer/answer/13327111) demande une adresse web, déclarée dans la section « Sécurité des données » de la Play Console, qui : cite le nom de l'app ou du développeur tel qu'il figure sur la fiche du store ; présente en évidence les étapes de la demande ; précise les données supprimées et celles gardées, avec leur durée de conservation.
+
+Critères d'acceptation
+
+Dans l'app passager
+- Étant donné un passager connecté, quand il ouvre l'onglet « Compte », alors il voit « Supprimer mon compte », avec un pictogramme, en français ou en wolof selon son profil, à deux appuis au plus de l'accueil.
+- Étant donné un passager qui appuie sur « Supprimer mon compte », alors un écran de confirmation dit, en phrases courtes avec pictogrammes : ce qui est supprimé, ce qui est gardé et pendant combien de temps (pièces comptables), le délai de traitement, et que la suppression est définitive. Il propose « Annuler » et « Supprimer définitivement », distincts par la couleur et la position, zones tactiles d'au moins 48 dp.
+- Étant donné l'écran de confirmation, quand le passager appuie sur « Annuler », alors rien ne change et il revient à « Compte ».
+- Étant donné un passager qui confirme, quand le serveur accepte la demande, alors l'app affiche « Compte supprimé » avec le délai d'effacement, efface du téléphone les jetons, l'historique en cache et la file locale du compte, et revient à l'écran de connexion. Le parcours tient en 3 écrans : « Compte », confirmation, résultat.
+- Étant donné une course du passager dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) ou terminée non payée (`TERMINEE`), quand il demande la suppression, alors l'app applique la règle retenue à la question ouverte 2 et en affiche la raison en français et en wolof.
+- Les libellés sont dans les fichiers de traduction `fr` et `wo`, jamais en dur.
+
+Réseau dégradé et erreurs
+- Étant donné une app sans réseau, quand le passager confirme la suppression, alors l'app l'indique clairement et applique la règle retenue à la question ouverte 3 ; elle n'affiche jamais « Compte supprimé » sans réponse du serveur.
+- Étant donné une réponse perdue après la confirmation, quand l'app renvoie la demande avec la même clé `Idempotency-Key`, alors la demande est traitée une seule fois et l'app reçoit le même résultat.
+- Étant donné une erreur du serveur, alors l'app affiche un message en français et en wolof, le compte reste actif et le passager peut réessayer.
+- Étant donné un compte supprimé, quand une autre installation de l'app (autre téléphone) appelle l'API avec un ancien jeton, alors l'appel est refusé et l'app revient à l'écran de connexion.
+
+Effets sur le serveur
+- Étant donné une demande acceptée, alors, immédiatement : le compte est désactivé dans Keycloak ; ses sessions et jetons de renouvellement sont révoqués ; ses jetons de notification sont supprimés ; ses liens de partage de trajet actifs cessent de fonctionner ; plus aucune notification ni SMS de course ne lui est envoyé.
+- La désactivation n'est qu'une première étape : étant donné le délai de traitement écoulé (question ouverte 4), alors les données du compte sont effacées ou rendues anonymes selon les durées de conservation de la politique de confidentialité (§7) et du registre des traitements (T1, T2, T5, T6, T7, T8). Le compte et le profil (numéro, nom d'affichage, langue) sont supprimés, compte Keycloak compris ; les courses ne sont plus rattachées au passager.
+- Les pièces comptables (reçus, paiements, remboursements, remises de caisse) sont gardées pendant la durée légale de conservation, sans départ ni arrivée au-delà de la durée retenue pour les courses, et sans numéro de téléphone ni nom du passager (question ouverte 8). Les montants des courses, les remises de caisse validées et leurs totaux ne changent pas.
+- Les durées de conservation et le délai de traitement sont des paramètres ; aucune valeur n'est fixée dans le code.
+- Étant donné un échec de l'effacement (traitement planifié interrompu), alors il est journalisé et repris automatiquement ; un compte dont l'effacement dépasse le délai retenu apparaît au back-office.
+- Étant donné une restauration de sauvegarde, alors les suppressions intervenues depuis la sauvegarde sont rejouées (registre, T10) ; la liste qui le permet ne contient ni numéro ni nom.
+- Étant donné le même numéro, quand il se reconnecte après l'effacement, alors un nouveau compte est créé sans historique (L1-ACC-01). Pendant le délai de traitement : règle de la question ouverte 4.
+- Les courses saisies par l'opérateur et les courses hélées liées au même numéro sans compte ne sont pas concernées : elles suivent leurs propres durées (registre, T2).
+- Un test automatique couvre la désactivation immédiate, l'effacement à l'échéance, la conservation des pièces comptables, l'absence du numéro et du nom dans les données restantes, et le traitement unique d'une demande renvoyée.
+
+Demande sans l'application (fidju.sn)
+- Étant donné un visiteur de `https://fidju.sn`, quand il cherche comment supprimer son compte, alors une page dédiée, liée depuis l'accueil et depuis la politique de confidentialité, présente : le nom « FIDJU » tel qu'il figure sur les fiches des stores et l'exploitant Kanuuren SUARL ; les étapes pour supprimer le compte depuis l'app ; la façon d'en faire la demande sans l'app (option retenue à la question ouverte 1) ; les données supprimées, celles gardées et leurs durées ; le délai de traitement.
+- La page ne dépose aucun cookie, n'utilise aucun traceur et ne charge ni police, ni script, ni image d'un autre site (politique §11, ADR 0029, L0-08).
+- Étant donné une demande reçue hors de l'app, quand un utilisateur du rôle support ou administrateur la traite au back-office, alors il retrouve le compte par son numéro, vérifie que la demande vient du titulaire selon la procédure retenue (question ouverte 6), lance la suppression en indiquant le canal et la référence de la demande ; les effets sont ceux d'une suppression depuis l'app ; tout autre rôle reçoit un refus.
+- Étant donné une demande traitée, alors le demandeur reçoit une réponse dans le délai retenu (question ouverte 4).
+- Le back-office suit chaque demande et son état (reçue, compte désactivé, données effacées) avec ses dates ; le numéro complet n'y est plus affiché une fois la demande traitée.
+
+Journalisation
+- Chaque demande et chaque étape (demande, désactivation, effacement, échec, reprise) entrent au journal d'audit : quand, canal (app ou demande hors de l'app), auteur (le passager ou l'utilisateur du back-office), identifiant interne du compte, résultat.
+- Le journal d'audit et les journaux techniques ne contiennent ni numéro de téléphone complet, ni nom, ni contenu du message du demandeur.
+
+Documents à mettre à jour
+- Politique de confidentialité (§7 et §9, passage entre crochets sur la suppression depuis l'app) et registre des traitements (T1, section 6) : libellé du menu, adresse de la page, délai, données gardées (agent `conformite`).
+- Contrat d'API : route de suppression du compte passager et route du back-office pour les demandes reçues hors de l'app (agent `architecte`), avant le codage.
+- Adresse de la page déclarée dans la Play Console, section « Sécurité des données », au moment de la soumission (action humaine L0-H2, issue #11).
+
+Questions ouvertes
+1. Demande sans l'application : quelle option sur fidju.sn ?
+   - Option A, formulaire sans traceur. Le site est statique sur GitHub Pages (ADR 0029) : le formulaire doit envoyer la demande à une route publique du cœur FIDJU (nouvelle route sans authentification, à protéger contre l'envoi massif, avec vérification du numéro par code SMS payant) ou à un service tiers (nouveau sous-traitant à déclarer). La politique (§11) dit aujourd'hui « pas de formulaire » : elle et le registre (T12) seraient à modifier. Travail en plus pour le back-end, le site et la conformité.
+   - Option B, procédure par e-mail à `contact@fidju.sn`. Page statique seule, aucune donnée collectée par le site ; le support traite la demande au back-office. Dépend de la messagerie de fidju.sn (hébergeur à préciser, politique §11) et de la procédure de vérification du titulaire (question 6).
+   - Recommandation : option B pour le pilote (3 tricycles, faible volume attendu, aucune surface d'attaque nouvelle) ; option A à reconsidérer au lot 2 si le volume le justifie. À trancher par le product owner.
+2. Course active ou terminée non payée au moment de la demande : suppression refusée jusqu'à la fin de la course et son paiement ou son annulation (proposition), ou suppression enregistrée et appliquée après la course.
+3. Demande confirmée sans réseau : mise en file locale et envoi au retour du réseau, comme le veut la règle générale du `CLAUDE.md` (« file locale et renvoi »), ou refus avec message, au motif qu'une action définitive doit être confirmée en ligne (proposition). L'écart avec la règle générale est à trancher par le product owner.
+4. Délai de traitement entre la désactivation et l'effacement, et délai de réponse à une demande hors de l'app : délai légal de la loi n° 2008-12 à vérifier par le juriste (politique §9). Délai pendant lequel le passager peut revenir sur sa demande : oui ou non, et comment (par exemple en se reconnectant).
+5. Nouvelle vérification par code SMS avant la confirmation dans l'app (téléphone prêté ou volé) : oui ou non. Coût d'un SMS par demande.
+6. Vérification du titulaire pour une demande hors de l'app : code SMS envoyé par le support, rappel au numéro du compte, autre. Réponse identique au demandeur, qu'un compte existe ou non pour ce numéro : à confirmer avec la conformité.
+7. Durées de conservation du compte, des courses, des notes, des alertes, des journaux et des sauvegardes : non fixées (politique §7, registre §8). L'effacement ne peut pas être paramétré en production avant ces décisions.
+8. Pièces comptables gardées : ce qui reste rattaché à la pièce (aucun identifiant, référence interne, numéro masqué) ; durée légale à confirmer par le comptable (10 ans selon l'Acte uniforme OHADA relatif au droit comptable, à confirmer).
+9. Notes données et reçues par le passager, signalements, alertes de sécurité en cours de traitement : supprimées, rendues anonymes ou gardées pour leur propre durée (T7, T8). Note moyenne du chauffeur recalculée ou non.
+10. Limite d'usage par passager des codes promotionnels (L1-PRC-02) : un passager qui supprime son compte puis en recrée un retrouve ses usages. Garder une empreinte du numéro pour cette seule limite, ou accepter ce risque.
+11. SMS de confirmation après la suppression : oui ou non.
+12. Langue de la page web : français seul, comme le reste du site (L0-08), ou français et wolof.
+13. Suppression d'une partie des données sans supprimer le compte : permise mais non exigée par Google Play ; hors périmètre du lot 1, sauf avis contraire.
+14. Libellés, pictogrammes et emplacement dans l'onglet « Compte » : à faire figurer dans les maquettes et le prototype (agent `design`) ; l'écran « Compte » n'est pas encore décrit dans `docs/conception/maquettes.md`.
 
 ## Flotte et services
 
