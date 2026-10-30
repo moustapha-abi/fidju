@@ -70,11 +70,19 @@ class ZoneRulesAndCursorTests {
     // ---------------------------------------------------------------- curseur
 
     @Test
-    void cursorRoundTrips() {
-        String cursor = ZoneCursor.of("Zone : test, avec deux-points", ID);
+    void cursorRoundTripsAndCarriesOnlyTheIdentifier() {
+        String cursor = ZoneCursor.of(ID);
 
-        assertThat(cursor).matches("[A-Za-z0-9_-]+");
-        assertThat(ZoneCursor.read(cursor)).isEqualTo(new ZoneCursor.Key("Zone : test, avec deux-points", ID));
+        assertThat(cursor).matches("[A-Za-z0-9_-]+").hasSize(52);
+        assertThat(decode(cursor)).isEqualTo("z2:" + ID);
+        assertThat(ZoneCursor.read(cursor)).isEqualTo(ID);
+    }
+
+    @Test
+    void cursorLengthIsFixedWhateverTheZone() {
+        UUID other = UUID.fromString("ffffffff-ffff-7fff-bfff-ffffffffffff");
+        assertThat(ZoneCursor.of(other)).hasSize(ZoneCursor.of(ID).length()).hasSizeLessThanOrEqualTo(
+                ZoneCursor.MAX_LENGTH);
     }
 
     @Test
@@ -92,18 +100,27 @@ class ZoneRulesAndCursorTests {
     @Test
     void cursorOfAnotherListIsRefused() {
         expectInvalid(() -> ZoneCursor.read(encode("v1:" + ID + ":DK-1234-A")), "cursor");
+        expectInvalid(() -> ZoneCursor.read(encode("v1:" + ID)), "cursor");
+    }
+
+    @Test
+    void cursorOfThePreviousFormatWithTheNameIsRefused() {
+        expectInvalid(() -> ZoneCursor.read(encode("z1:" + ID + ":Zone de test")), "cursor");
+        expectInvalid(() -> ZoneCursor.read(encode("z1:" + ID)), "cursor");
+    }
+
+    @Test
+    void forgedCursorIsRefused() {
+        expectInvalid(() -> ZoneCursor.read(encode("z2:" + ID + ":Zone")), "cursor");
+        expectInvalid(() -> ZoneCursor.read(encode("z2:" + ID.toString().substring(1))), "cursor");
+        expectInvalid(() -> ZoneCursor.read(encode("z2:")), "cursor");
+        expectInvalid(() -> ZoneCursor.read(encode("z2:" + "x".repeat(36))), "cursor");
+        expectInvalid(() -> ZoneCursor.read(encode("z2:" + "🚕".repeat(18))), "cursor");
     }
 
     @Test
     void cursorWithANonCanonicalIdIsRefused() {
-        expectInvalid(() -> ZoneCursor.read(encode("z1:" + ID.toString().toUpperCase() + ":Zone")), "cursor");
-    }
-
-    @Test
-    void cursorWithAnEmptyOrTooLongNameIsRefused() {
-        expectInvalid(() -> ZoneCursor.read(encode("z1:" + ID + ":")), "cursor");
-        expectInvalid(() -> ZoneCursor.read(encode("z1:" + ID + ":" + "a".repeat(101))), "cursor");
-        expectInvalid(() -> ZoneCursor.read(encode("z1:" + ID + ":a\u0000b")), "cursor");
+        expectInvalid(() -> ZoneCursor.read(encode("z2:" + ID.toString().toUpperCase())), "cursor");
     }
 
     @Test
@@ -111,7 +128,20 @@ class ZoneRulesAndCursorTests {
         expectInvalid(() -> ZoneCursor.read("A".repeat(513)), "cursor");
     }
 
+    @Test
+    void unknownZoneRefusalUsesTheSameFieldAndMessage() {
+        ZoneException unknown = ZoneCursor.invalid();
+        assertThat(unknown.code()).isEqualTo(ZoneErrorCode.VALIDATION_ERROR);
+        assertThat(unknown.field()).isEqualTo("cursor");
+        assertThatThrownBy(() -> ZoneCursor.read("pas un curseur !"))
+                .hasMessage(unknown.getMessage());
+    }
+
     // ---------------------------------------------------------------- outils
+
+    private static String decode(String cursor) {
+        return new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
+    }
 
     private static String encode(String raw) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));

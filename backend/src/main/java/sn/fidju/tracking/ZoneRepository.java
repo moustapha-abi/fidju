@@ -86,6 +86,11 @@ class ZoneRepository {
         return jdbc.query("SELECT " + COLUMNS + " FROM zones WHERE id = ?", zoneMapper, id).stream().findFirst();
     }
 
+    /** Nom de la zone, clé de tri de la liste, pour reprendre la pagination après un curseur. */
+    Optional<String> findNameById(UUID id) {
+        return jdbc.queryForList("SELECT name FROM zones WHERE id = ?", String.class, id).stream().findFirst();
+    }
+
     /**
      * Au plus {@code limit} zones situées après la clé ({@code afterName}, {@code afterId}) dans l'ordre (nom,
      * identifiant), toutes ou d'un seul type. Clé {@code null} : depuis le début.

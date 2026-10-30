@@ -83,19 +83,22 @@ class ZoneService implements ServiceZones {
         return after;
     }
 
-    /** {@code listZones} : tri par nom, puis par identifiant. */
+    /**
+     * {@code listZones} : tri par nom, puis par identifiant. Le curseur ne porte que l'identifiant de la dernière zone
+     * de la page ; son nom, clé de tri, est relu en base. Une zone renommée entre deux pages reprend la liste à son
+     * nouveau nom (pas de verrou entre deux requêtes) ; une zone inconnue rend le curseur invalide.
+     */
     @Transactional(readOnly = true)
     Zone.Page list(ZoneType type, String cursor, Integer limit) {
         int size = ZoneRules.pageLimit(limit);
-        ZoneCursor.Key after = ZoneCursor.read(cursor);
-        List<Zone> found = zones.findPage(
-                type, after == null ? null : after.name(), after == null ? null : after.id(), size + 1);
+        UUID afterId = ZoneCursor.read(cursor);
+        String afterName = afterId == null ? null : zones.findNameById(afterId).orElseThrow(ZoneCursor::invalid);
+        List<Zone> found = zones.findPage(type, afterName, afterId, size + 1);
         if (found.size() <= size) {
             return new Zone.Page(found, null);
         }
         List<Zone> items = found.subList(0, size);
-        Zone last = items.get(size - 1);
-        return new Zone.Page(items, ZoneCursor.of(last.name(), last.id()));
+        return new Zone.Page(items, ZoneCursor.of(items.get(size - 1).id()));
     }
 
     @Override

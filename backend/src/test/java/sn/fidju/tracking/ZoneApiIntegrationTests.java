@@ -15,7 +15,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -449,6 +451,61 @@ class ZoneApiIntegrationTests {
         as("PASSENGER", get(ZONES).param("type", "FORBIDDEN"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[*].id").value(org.hamcrest.Matchers.contains(a)));
+    }
+
+    @Test
+    void cursorStaysWithinTheContractLimitForTheLongestNameAndTheNextPageIsServed() throws Exception {
+        // 100 caractères hors du plan de base (4 octets chacun en UTF-8) : le plus long nom accepté en octets, qui
+        // donnait un curseur de 587 caractères avec l'ancien format. Les deux zones portent ce même nom : quelle que
+        // soit la collation de la base, la première page se termine par une zone à ce nom, et le départage se fait
+        // par l'identifiant.
+        String longestName = "🚕".repeat(ZoneRules.NAME_MAX);
+        String one = createZone(longestName, "SERVICE", TEST_SQUARE);
+        String two = createZone(longestName, "FORBIDDEN", OTHER_TEST_SQUARE);
+
+        String first = as("PASSENGER", get(ZONES).param("limit", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(1)))
+                .andExpect(jsonPath("$.items[0].name").value(longestName))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String firstId = JsonPath.read(first, "$.items[0].id");
+        String cursor = JsonPath.read(first, "$.nextCursor");
+
+        assertThat(cursor).isNotNull().hasSizeLessThanOrEqualTo(ZoneCursor.MAX_LENGTH);
+        assertThat(new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8))
+                .isEqualTo("z2:" + firstId)
+                .doesNotContain("🚕");
+        as("PASSENGER", get(ZONES).param("limit", "1").param("cursor", cursor))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].id")
+                        .value(org.hamcrest.Matchers.contains(firstId.equals(one) ? two : one)))
+                .andExpect(content().string(containsString("\"nextCursor\":null")));
+    }
+
+    @Test
+    void cursorOfAnUnknownOrDeletedZoneIsRefused() throws Exception {
+        createZone("A zone de test", "SERVICE", TEST_SQUARE);
+        createZone("B zone de test", "SERVICE", OTHER_TEST_SQUARE);
+        String first = as("DRIVER", get(ZONES).param("limit", "1"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String cursor = JsonPath.read(first, "$.nextCursor");
+        jdbc.update("DELETE FROM fidju.zones WHERE id = ?::uuid", (String) JsonPath.read(first, "$.items[0].id"));
+
+        expectValidationError(as("DRIVER", get(ZONES).param("cursor", cursor)), "cursor");
+        expectValidationError(as("DRIVER", get(ZONES).param("cursor", ZoneCursor.of(UUID.randomUUID()))), "cursor");
+    }
+
+    @Test
+    void cursorOfThePreviousFormatIsRefused() throws Exception {
+        String id = createZone("A zone de test", "SERVICE", TEST_SQUARE);
+        String previous = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ("z1:" + id + ":A zone de test").getBytes(StandardCharsets.UTF_8));
+
+        expectValidationError(as("DRIVER", get(ZONES).param("cursor", previous)), "cursor");
     }
 
     @Test
