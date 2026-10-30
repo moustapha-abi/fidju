@@ -67,6 +67,8 @@ class PricingSchemaIntegrationTests {
                 TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER, TestDatabase.MIGRATION_PASSWORD)) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
+                // Les estimations référencent une version du tarif (price_estimates_fare_fk, V8).
+                statement.execute("DELETE FROM fidju.price_estimates");
                 statement.execute("ALTER TABLE fidju.fares DISABLE TRIGGER " + GUARD);
                 statement.execute("DELETE FROM fidju.fares WHERE id <> '" + INITIAL_FARE + "'");
                 statement.execute("UPDATE fidju.fares SET effective_until = NULL WHERE id = '" + INITIAL_FARE + "'");
