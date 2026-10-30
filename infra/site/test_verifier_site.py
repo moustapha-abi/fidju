@@ -12,7 +12,6 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
-import re
 import shutil
 import tempfile
 import unittest
@@ -25,14 +24,17 @@ _spec = importlib.util.spec_from_file_location("verifier_site", ICI / "verifier_
 verifier_site = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(verifier_site)
 
-BANDEAU = re.compile(r'\s*<p class="avertissement-brouillon">.*?</p>', re.DOTALL)
-MARK_OUVRANTE = re.compile(r'<mark class="a-trancher">')
-MARK_ENTIER = re.compile(r'<mark class="a-trancher">.*?</mark>', re.DOTALL)
-COMMENTAIRE = re.compile(r"\s*<!--.*?-->", re.DOTALL)
-NOINDEX = '  <meta name="robots" content="noindex">\n'
+NOINDEX = '<meta name="robots" content="noindex">'
+BANDEAU = '<p class="avertissement-brouillon">Version de travail : le texte de cette politique est en cours de rédaction.</p>'
+PASSAGE = '<mark class="a-trancher">[à trancher]</mark>'
+COMMENTAIRE_BROUILLON = "<!-- BROUILLON : bandeau à retirer avant la publication. -->"
 
 
 class VerifierSite(unittest.TestCase):
+    """Le dépôt porte la version publiée de la politique (31 octobre 2026). Les essais de version
+    de travail injectent eux-mêmes les marques (bandeau, passage à trancher, crochet, commentaire
+    interne, noindex) dans une copie du site."""
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.racine = Path(self._tmp.name) / "site"
@@ -56,22 +58,20 @@ class VerifierSite(unittest.TestCase):
             texte = nouveau
         page.write_text(texte, encoding="utf-8")
 
-    def version_definitive(self, garder_noindex: bool = False) -> None:
-        """Bandeau, passages à trancher (texte compris), commentaires et noindex retirés.
+    def ajouter_noindex(self) -> None:
+        """Pour les essais qui introduisent une marque de travail : le code 3 (version de travail)
+        ne doit pas être masqué par l'anomalie « noindex absent »."""
+        self.modifier(self.politique, ('<meta name="referrer"', NOINDEX + '\n  <meta name="referrer"'))
 
-        garder_noindex : pour les essais qui réintroduisent une marque de travail, afin que le
-        code 3 (version de travail) ne soit pas masqué par l'anomalie « noindex absent ».
-        """
-        # Commentaires d'abord : l'un d'eux cite « <mark class="a-trancher"> ».
-        remplacements = [(COMMENTAIRE, ""), (BANDEAU, ""), (MARK_ENTIER, "")]
-        if not garder_noindex:
-            remplacements.append((NOINDEX, ""))
-        self.modifier(self.politique, *remplacements)
-        if garder_noindex:
-            self.modifier(
-                self.politique,
-                ('<meta name="referrer"', NOINDEX.strip() + '\n  <meta name="referrer"'),
-            )
+    def version_de_travail(self, noindex: bool = True) -> None:
+        """Bandeau, commentaire interne et passage à trancher, comme dans le projet du 30 octobre."""
+        self.modifier(
+            self.politique,
+            ('<a class="evitement"', COMMENTAIRE_BROUILLON + "\n  " + BANDEAU + '\n  <a class="evitement"'),
+            ("</h1>", "</h1>\n        <p>" + PASSAGE + "</p>"),
+        )
+        if noindex:
+            self.ajouter_noindex()
 
     # --- État du dépôt ---
 
@@ -79,39 +79,50 @@ class VerifierSite(unittest.TestCase):
         code, sortie = self.lancer(publication=False)
         self.assertEqual(code, 0, sortie)
 
-    def test_site_du_depot_version_de_travail_refusee(self) -> None:
+    def test_site_du_depot_publiable(self) -> None:
+        # Version publiée du 31 octobre 2026 : ni bandeau, ni crochet, ni commentaire interne.
+        code, sortie = self.lancer()
+        self.assertEqual(code, 0, sortie)
+        self.assertIn("version publiable", sortie)
+
+    def test_version_de_travail_refusee(self) -> None:
+        self.version_de_travail()
         code, sortie = self.lancer()
         self.assertEqual(code, 3, sortie)
+        self.assertIn("bandeau", sortie)
+        self.assertIn("a-trancher", sortie)
+
+    def test_version_de_travail_controles_bloquants_ok(self) -> None:
+        # Sans --publication, une version de travail avec noindex passe les contrôles bloquants.
+        self.version_de_travail()
+        code, sortie = self.lancer(publication=False)
+        self.assertEqual(code, 0, sortie)
 
     # --- R11 : crochets dans le texte, sans bandeau ni <mark> ---
 
     def test_r11_crochets_sans_bandeau_ni_mark_refuses(self) -> None:
-        # Essai de la revue : bandeau et balises <mark> retirés, texte entre crochets gardé.
-        # Avant la correction, le script rendait 0 (« version publiable »).
+        # Essai de la revue : texte entre crochets sans bandeau ni balise <mark>, commentaire
+        # interne présent. Avant la correction, le script rendait 0 (« version publiable »).
+        self.ajouter_noindex()
         self.modifier(
             self.politique,
-            (BANDEAU, ""),
-            (MARK_OUVRANTE, ""),
+            ("</h1>", "</h1>\n        " + COMMENTAIRE_BROUILLON + "\n        <p>[à trancher]</p>"),
         )
         code, sortie = self.lancer()
         self.assertEqual(code, 3, sortie)
         self.assertIn("crochet dans le texte visible", sortie)
 
     def test_r11_crochets_seuls_sans_commentaire_refuses(self) -> None:
-        # Même essai, commentaires internes retirés aussi : seuls les crochets restent.
-        self.modifier(
-            self.politique,
-            (BANDEAU, ""),
-            (MARK_OUVRANTE, ""),
-            (COMMENTAIRE, ""),
-        )
+        # Même essai sans commentaire interne : seuls les crochets restent.
+        self.ajouter_noindex()
+        self.modifier(self.politique, ("</h1>", "</h1>\n        <p>[à trancher]</p>"))
         code, sortie = self.lancer()
         self.assertEqual(code, 3, sortie)
         self.assertIn("crochet dans le texte visible", sortie)
         self.assertNotIn("commentaire interne", sortie)
 
     def test_r11_un_seul_crochet_oublie_refuse_avec_sa_ligne(self) -> None:
-        self.version_definitive(garder_noindex=True)
+        self.ajouter_noindex()
         self.modifier(self.politique, ("<h1>", "<h1>[à vérifier] "))
         ligne = next(
             i
@@ -123,28 +134,21 @@ class VerifierSite(unittest.TestCase):
         self.assertIn(f"1 ligne(s) : {ligne}", sortie)
 
     def test_r11_crochet_en_entite_refuse(self) -> None:
-        self.version_definitive(garder_noindex=True)
+        self.ajouter_noindex()
         self.modifier(self.politique, ("<h1>", "<h1>&#91;à vérifier&#93; "))
         code, sortie = self.lancer()
         self.assertEqual(code, 3, sortie)
 
     def test_r11_crochet_dans_un_attribut_lu_refuse(self) -> None:
-        self.version_definitive(garder_noindex=True)
+        self.ajouter_noindex()
         self.modifier(self.politique, ('aria-label="FIDJU, accueil"', 'aria-label="FIDJU [accueil]"'))
         code, sortie = self.lancer()
         self.assertEqual(code, 3, sortie)
 
     def test_r11_crochet_dans_un_commentaire_ignore(self) -> None:
-        self.version_definitive()
         self.modifier(self.politique, ("<main", "<!-- note [hors texte] -->\n  <main"))
         code, sortie = self.lancer()
         self.assertEqual(code, 0, sortie)
-
-    def test_version_definitive_publiable(self) -> None:
-        self.version_definitive()
-        code, sortie = self.lancer()
-        self.assertEqual(code, 0, sortie)
-        self.assertIn("version publiable", sortie)
 
     # --- R12 : CSP exacte, pas de redirection meta ---
 
@@ -177,14 +181,13 @@ class VerifierSite(unittest.TestCase):
     # --- R13 : noindex lié à la version de travail ---
 
     def test_r13_version_de_travail_sans_noindex_refusee(self) -> None:
-        self.modifier(self.politique, (NOINDEX, ""))
+        self.version_de_travail(noindex=False)
         code, sortie = self.lancer(publication=False)
         self.assertEqual(code, 1, sortie)
         self.assertIn("noindex", sortie)
 
     def test_r13_version_definitive_avec_noindex_refusee(self) -> None:
-        self.version_definitive()
-        self.modifier(self.politique, ('<meta name="referrer"', NOINDEX.strip() + '\n  <meta name="referrer"'))
+        self.ajouter_noindex()
         code, sortie = self.lancer(publication=False)
         self.assertEqual(code, 1, sortie)
         self.assertIn("à retirer", sortie)
@@ -192,7 +195,7 @@ class VerifierSite(unittest.TestCase):
     # --- R15 : commentaires internes ---
 
     def test_r15_commentaire_interne_seul_refuse(self) -> None:
-        self.version_definitive(garder_noindex=True)
+        self.ajouter_noindex()
         self.modifier(self.politique, ("<main", "<!-- TEXTE-POLITIQUE : à relire -->\n  <main"))
         code, sortie = self.lancer()
         self.assertEqual(code, 3, sortie)

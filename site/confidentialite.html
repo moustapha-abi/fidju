@@ -5,9 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
-  <!-- BROUILLON : noindex tant que la page porte une marque de version de travail ; à retirer avec
-       le bandeau (infra/site/verifier_site.py l'exige, revue conformité R13). -->
-  <meta name="robots" content="noindex">
   <title>Politique de confidentialité · FIDJU</title>
   <meta name="description" content="Politique de confidentialité des applications FIDJU passager et chauffeur et du site fidju.sn.">
   <meta name="theme-color" content="#141414">
@@ -18,11 +15,6 @@
 </head>
 <body>
   <a class="evitement" href="#contenu">Aller au contenu</a>
-
-  <!-- BROUILLON : bandeau à retirer quand le texte définitif de la politique est inséré et validé.
-       Le workflow .github/workflows/site.yml refuse la publication automatique tant que ce bandeau
-       ou un passage « a-trancher » reste dans la page. -->
-  <p class="avertissement-brouillon">Version de travail : le texte de cette politique est en cours de rédaction.</p>
 
   <header class="entete">
     <div class="conteneur">
@@ -41,8 +33,7 @@
       <div class="conteneur">
         <h1>Politique de confidentialité de FIDJU</h1>
         <p>Applications FIDJU (passager et chauffeur) et site fidju.sn</p>
-        <!-- TEXTE-POLITIQUE : date de la version publiée. -->
-        <p class="maj">Dernière mise à jour : <mark class="a-trancher">[date de mise en ligne]</mark></p>
+        <p class="maj">Dernière mise à jour : <time datetime="2026-10-31">31 octobre 2026</time></p>
       </div>
     </div>
 
@@ -68,18 +59,6 @@
       </nav>
 
       <div class="texte">
-        <!-- ================================================================
-             TEXTE-POLITIQUE : DÉBUT
-             Texte fourni par la conformité dans
-             docs/conformite/politique-confidentialite-site.md (version du
-             30 octobre 2026), sans le bloc réservé à l'équipe.
-             Les passages entre crochets restent à trancher par le product
-             owner titulaire : ils sont signalés par <mark class="a-trancher">.
-             Aucun crochet ne doit rester dans la version mise en ligne : un
-             passage non tranché est retiré. Toute modification de fond revient
-             à la conformité.
-             ================================================================ -->
-
         <section id="en-bref" aria-labelledby="t-en-bref">
           <h2 id="t-en-bref">En bref</h2>
           <ul>
@@ -127,31 +106,30 @@
               </thead>
               <tbody>
                 <tr><td>Votre numéro de téléphone, qui sert à vous connecter par un code reçu par SMS</td><td>Vous</td></tr>
-                <tr><td>Un prénom ou un nom, facultatif <mark class="a-trancher">[nom d'affichage seul&nbsp;: à confirmer]</mark>, et votre langue (français ou wolof)</td><td>Vous</td></tr>
-                <tr><td>Votre point de départ et votre destination. Le départ est proposé à partir de la position de votre téléphone&nbsp;; vous pouvez le modifier <mark class="a-trancher">[départ saisi sans autoriser la localisation&nbsp;: à confirmer]</mark></td><td>Vous, votre téléphone</td></tr>
+                <tr><td>Un nom d'affichage (prénom ou nom, facultatif) et votre langue (français ou wolof)</td><td>Vous</td></tr>
+                <tr><td>Votre point de départ et votre destination. Le départ est proposé à partir de la position de votre téléphone&nbsp;; vous pouvez le modifier</td><td>Vous, votre téléphone</td></tr>
                 <tr><td>Votre course&nbsp;: heure de chaque étape, prix annoncé, réduction d'un code promotionnel, mode de paiement choisi, chauffeur et tricycle</td><td>Le service</td></tr>
                 <tr><td>Les positions du tricycle pendant votre course, qui montrent son trajet</td><td>La tablette du tricycle</td></tr>
-                <tr><td>Votre paiement&nbsp;: montant, mode (Wave, espèces <mark class="a-trancher">[Orange Money, quand il sera proposé]</mark>), référence de la transaction, statut, reçu, remboursement éventuel</td><td>Vous, l'opérateur de paiement, le service</td></tr>
+                <tr><td>Votre paiement&nbsp;: montant, mode (Wave, espèces, et Orange Money quand il sera proposé), référence de la transaction, statut, reçu, remboursement éventuel</td><td>Vous, l'opérateur de paiement, le service</td></tr>
                 <tr><td>Les notes et commentaires que vous donnez ou recevez après une course, et les problèmes que vous signalez</td><td>Vous, le chauffeur</td></tr>
                 <tr><td>Vos alertes de sécurité&nbsp;: course, position au moment de l'alerte, positions du tricycle pendant l'alerte, suite donnée</td><td>Vous, la tablette, l'opérateur</td></tr>
                 <tr><td>Les informations nécessaires aux notifications&nbsp;: identifiant de l'installation de l'app, jeton de notification, type de téléphone, version de l'app</td><td>Votre téléphone</td></tr>
-                <tr><td><mark class="a-trancher">[Les rapports de plantage de l'app&nbsp;: modèle de téléphone, version, déroulé technique de l'erreur, sans donnée de course ni numéro. Usage de Firebase Crashlytics à confirmer&nbsp;; à retirer s'il n'est pas retenu.]</mark></td><td>Votre téléphone</td></tr>
               </tbody>
             </table>
           </div>
 
-          <p><strong>Votre position.</strong> L'app vous demande l'accès à la localisation de votre téléphone. Elle n'envoie votre position qu'à trois moments&nbsp;: quand vous commandez (pour fixer le point de départ), quand vous annulez une course et quand vous déclenchez une alerte. Elle ne vous suit pas en continu. <mark class="a-trancher">[Comportement à confirmer à l'implémentation, et autorisation demandée «&nbsp;pendant l'utilisation de l'app&nbsp;» seulement&nbsp;: à confirmer.]</mark></p>
+          <p><strong>Votre position.</strong> L'app vous demande l'accès à la localisation de votre téléphone pendant l'utilisation de l'app seulement. Elle n'envoie votre position qu'à trois moments&nbsp;: quand vous commandez (pour fixer le point de départ), quand vous annulez une course et quand vous déclenchez une alerte. Elle ne vous suit pas en continu.</p>
 
-          <p><strong>Ce que voit le chauffeur.</strong> Pendant votre course, le chauffeur voit votre prénom ou votre nom d'affichage, votre départ et votre arrivée. Votre numéro de téléphone n'est pas affiché sur la tablette&nbsp;: l'appel entre vous et le chauffeur est lancé depuis l'application, et le journal d'appels de la tablette est effacé à la fin de chaque course. Votre numéro n'est transmis à la tablette que de l'acceptation de la course jusqu'à l'arrivée du tricycle au point de départ. <mark class="a-trancher">[Fonctionnement à confirmer après l'essai sur une tablette réelle.]</mark></p>
+          <p><strong>Ce que voit le chauffeur.</strong> Pendant votre course, le chauffeur voit votre nom d'affichage, votre départ et votre arrivée. Votre numéro de téléphone n'est pas affiché sur la tablette&nbsp;: l'appel entre vous et le chauffeur est lancé depuis l'application, et le journal d'appels de la tablette est effacé à la fin de chaque course. Votre numéro n'est transmis à la tablette que de l'acceptation de la course jusqu'à l'arrivée du tricycle au point de départ.</p>
 
-          <p><strong>Ce que vous voyez du chauffeur.</strong> Pendant votre course, vous voyez la position du tricycle, le prénom du chauffeur <mark class="a-trancher">[et sa photo, si elle est retenue]</mark> et le tricycle. Vous ne voyez ni son nom de famille, ni sa note.</p>
+          <p><strong>Ce que vous voyez du chauffeur.</strong> Pendant votre course, vous voyez la position du tricycle, le prénom du chauffeur et le tricycle. Vous ne voyez ni son nom de famille, ni sa note.</p>
 
           <p><strong>Cartes et adresses.</strong> Les cartes, la recherche d'adresses et le calcul des itinéraires fonctionnent sur les serveurs de FIDJU. Votre position n'est envoyée à aucun service de cartographie extérieur.</p>
 
           <h3 id="donnees-telephone">3.2 Commande par téléphone et lien de partage</h3>
           <ul>
             <li><strong>Commande par téléphone</strong>&nbsp;: l'opérateur enregistre votre numéro, votre départ et votre arrivée. Vous recevez par SMS le suivi de la course et le reçu. Votre numéro n'est plus affiché à l'opérateur une fois la course payée ou annulée.</li>
-            <li><strong>Lien de partage</strong>&nbsp;: un passager peut envoyer à un proche, par SMS, un lien pour suivre son trajet. Le proche reçoit le lien sur son numéro&nbsp;; la page du lien n'affiche aucun numéro. <mark class="a-trancher">[Le lien cesse de fonctionner à la fin de la course et le numéro du proche n'est pas gardé après l'envoi&nbsp;: à confirmer.]</mark></li>
+            <li><strong>Lien de partage</strong>&nbsp;: un passager peut envoyer à un proche, par SMS, un lien pour suivre son trajet. Le proche reçoit le lien sur son numéro&nbsp;; la page du lien n'affiche aucun numéro. Le lien cesse de fonctionner à la fin de la course. Le numéro du proche n'est pas gardé après l'envoi&nbsp;: seul le journal des SMS en garde une forme masquée (section&nbsp;7).</li>
           </ul>
 
           <h3 id="donnees-chauffeur">3.3 Application chauffeur et tablette du tricycle</h3>
@@ -162,8 +140,8 @@
                 <tr><th scope="col">Données</th><th scope="col">Détail</th></tr>
               </thead>
               <tbody>
-                <tr><td>Identité et connexion</td><td>Nom, prénom, matricule, qui sert d'identifiant de connexion, <mark class="a-trancher">[numéro de téléphone&nbsp;: à confirmer]</mark>, langue. Le mot de passe n'est ni affiché ni enregistré en clair.</td></tr>
-                <tr><td>Dossier du chauffeur</td><td>Permis de conduire (numéro, dates, copie), pièce d'identité (numéro, dates, copie), photo. <mark class="a-trancher">[À mettre à jour si une nouvelle décision retire la copie de la pièce d'identité.]</mark></td></tr>
+                <tr><td>Identité et connexion</td><td>Nom, prénom, matricule, qui sert d'identifiant de connexion, numéro de téléphone, langue. Le mot de passe n'est ni affiché ni enregistré en clair.</td></tr>
+                <tr><td>Dossier du chauffeur</td><td>Permis de conduire (numéro, dates, copie), pièce d'identité (numéro, dates, copie), photo.</td></tr>
                 <tr><td>Activité</td><td>Planning, prises et fins de service, tricycle utilisé, kilométrage saisi, courses réalisées.</td></tr>
                 <tr><td>Encaissements</td><td>Paiements en espèces encaissés, écarts déclarés, remise de caisse en fin de service.</td></tr>
                 <tr><td>Qualité de service</td><td>Notes et commentaires des passagers. La note n'est pas montrée aux passagers.</td></tr>
@@ -190,26 +168,27 @@
 
         <section id="finalites" aria-labelledby="t-finalites">
           <h2 id="t-finalites">4. Pourquoi nous utilisons ces données</h2>
-          <div class="tableau tableau-large" role="region" aria-label="Finalités et bases légales" tabindex="0">
+          <div class="tableau" role="region" aria-label="Finalités" tabindex="0">
             <table>
               <thead>
-                <tr><th scope="col">Finalité</th><th scope="col">Personnes</th><th scope="col">Base légale <mark class="a-trancher">[à vérifier par le juriste au regard de la loi n°&nbsp;2008-12]</mark></th></tr>
+                <tr><th scope="col">Finalité</th><th scope="col">Personnes</th></tr>
               </thead>
               <tbody>
-                <tr><td>Créer votre compte et vous connecter</td><td>Passagers, chauffeurs</td><td>Exécution des conditions d'utilisation du service (passagers)&nbsp;; contrat de travail (chauffeurs)</td></tr>
-                <tr><td>Commander, attribuer et suivre une course, tenir l'historique «&nbsp;Mes courses&nbsp;»</td><td>Passagers, clients par téléphone</td><td>Exécution du contrat de transport</td></tr>
-                <tr><td>Encaisser le prix, émettre le reçu, rembourser</td><td>Passagers, clients par téléphone, chauffeurs</td><td>Exécution du contrat de transport&nbsp;; obligations comptables de Kanuuren SUARL</td></tr>
-                <tr><td>Vous informer des étapes de la course, par notification ou par SMS</td><td>Passagers, clients par téléphone</td><td>Exécution du contrat de transport</td></tr>
-                <tr><td>Porter secours lors d'une alerte</td><td>Passagers, chauffeurs</td><td>Sécurité des personnes&nbsp;; exécution du contrat de transport</td></tr>
-                <tr><td>Suivre la qualité du service (notes, signalements)</td><td>Passagers, chauffeurs</td><td>Exécution du contrat de transport&nbsp;; contrat de travail</td></tr>
-                <tr><td>Gérer les chauffeurs&nbsp;: permis valide, planning, services, remise de caisse</td><td>Chauffeurs</td><td>Contrat de travail&nbsp;; obligations de l'employeur</td></tr>
-                <tr><td>Géolocaliser les tricycles en service</td><td>Chauffeurs&nbsp;; passagers pendant la course</td><td>Contrat de travail&nbsp;; exécution du contrat de transport</td></tr>
-                <tr><td>Repérer un déplacement du tricycle hors service, pendant les heures d'ouverture</td><td>Chauffeurs</td><td>Protection des véhicules et des recettes de l'employeur</td></tr>
-                <tr><td>Assurer la sécurité de la plateforme&nbsp;: journaux techniques, journal des actions sensibles, sauvegardes</td><td>Toutes les personnes</td><td>Obligation de sécurité du responsable de traitement</td></tr>
+                <tr><td>Créer votre compte et vous connecter</td><td>Passagers, chauffeurs</td></tr>
+                <tr><td>Commander, attribuer et suivre une course, tenir l'historique «&nbsp;Mes courses&nbsp;»</td><td>Passagers, clients par téléphone</td></tr>
+                <tr><td>Encaisser le prix, émettre le reçu, rembourser</td><td>Passagers, clients par téléphone, chauffeurs</td></tr>
+                <tr><td>Vous informer des étapes de la course, par notification ou par SMS</td><td>Passagers, clients par téléphone</td></tr>
+                <tr><td>Porter secours lors d'une alerte</td><td>Passagers, chauffeurs</td></tr>
+                <tr><td>Suivre la qualité du service (notes, signalements)</td><td>Passagers, chauffeurs</td></tr>
+                <tr><td>Gérer les chauffeurs&nbsp;: permis valide, planning, services, remise de caisse</td><td>Chauffeurs</td></tr>
+                <tr><td>Géolocaliser les tricycles en service</td><td>Chauffeurs&nbsp;; passagers pendant la course</td></tr>
+                <tr><td>Repérer un déplacement du tricycle hors service, pendant les heures d'ouverture</td><td>Chauffeurs</td></tr>
+                <tr><td>Assurer la sécurité de la plateforme&nbsp;: journaux techniques, journal des actions sensibles, sauvegardes</td><td>Toutes les personnes</td></tr>
               </tbody>
             </table>
           </div>
-          <p>Le consentement des chauffeurs n'est pas la base de la géolocalisation des tricycles&nbsp;: dans une relation de travail, il ne serait pas libre. Les chauffeurs en sont informés par écrit avant le démarrage.</p>
+          <p>Nous utilisons ces données parce qu'elles sont nécessaires pour fournir le service que vous demandez et, pour les chauffeurs, pour leur travail de salarié de Kanuuren SUARL&nbsp;; pour respecter nos obligations légales, comptables notamment&nbsp;; et pour assurer la sécurité des personnes, des tricycles et de la plateforme.</p>
+          <p>Les chauffeurs sont informés par écrit de la géolocalisation des tricycles avant le démarrage.</p>
           <p>Messages promotionnels, par exemple un code promotionnel envoyé par SMS&nbsp;: ils ne vous sont envoyés qu'avec votre accord préalable.</p>
           <p>FIDJU ne vend pas vos données.</p>
         </section>
@@ -221,7 +200,7 @@
           <p>Chacun ne voit que ce dont il a besoin&nbsp;:</p>
           <ul>
             <li><strong>le passager</strong>&nbsp;: ses courses, ses paiements et ses reçus&nbsp;; la position du tricycle pendant sa course&nbsp;;</li>
-            <li><strong>le chauffeur</strong>&nbsp;: pendant la course, le prénom ou le nom d'affichage du passager, le départ et l'arrivée&nbsp;; son planning, ses encaissements et ses remises de caisse&nbsp;;</li>
+            <li><strong>le chauffeur</strong>&nbsp;: pendant la course, le nom d'affichage du passager, le départ et l'arrivée&nbsp;; son planning, ses encaissements et ses remises de caisse&nbsp;;</li>
             <li><strong>l'opérateur</strong>&nbsp;: les courses en cours, les tricycles en service sur la carte, les alertes de sécurité&nbsp;;</li>
             <li><strong>le gestionnaire de flotte</strong>&nbsp;: les tricycles en service, les alertes de la flotte, le dossier et l'activité des chauffeurs, les remises de caisse&nbsp;;</li>
             <li><strong>le support et l'administrateur</strong>&nbsp;: l'assistance aux utilisateurs, les remboursements, la gestion des comptes&nbsp;;</li>
@@ -233,27 +212,24 @@
           <div class="tableau tableau-large" role="region" aria-label="Prestataires" tabindex="0">
             <table>
               <thead>
-                <tr><th scope="col">Prestataire</th><th scope="col">Ce qu'il fait</th><th scope="col">Données reçues</th><th scope="col">Lieu</th></tr>
+                <tr><th scope="col">Prestataire</th><th scope="col">Ce qu'il fait</th><th scope="col">Données reçues</th></tr>
               </thead>
               <tbody>
-                <tr><td>Africa Blue Interaction SARL (ABI)</td><td>Maintenance et exploitation technique de la plateforme</td><td>Accès technique, limité aux besoins de maintenance et aux incidents</td><td>Sénégal (accès à distance)</td></tr>
-                <tr><td>OVHcloud</td><td>Hébergement des serveurs et des sauvegardes</td><td>Toutes les données de la plateforme</td><td>France <mark class="a-trancher">[Gravelines pour les serveurs, Strasbourg pour la copie de sauvegarde&nbsp;: à confirmer à la commande de production]</mark></td></tr>
-                <tr><td>Wave <mark class="a-trancher">[et Orange Money, quand il sera proposé]</mark></td><td>Paiement mobile de la course</td><td>Montant et référence de la course&nbsp;; FIDJU reçoit en retour la référence et le statut de la transaction</td><td><mark class="a-trancher">[À vérifier dans le contrat marchand]</mark></td></tr>
-                <tr><td>Prestataire d'envoi de SMS <mark class="a-trancher">[en cours de désignation]</mark></td><td>Envoi des codes de connexion, des SMS de course, des reçus et des liens de partage</td><td>Numéro de téléphone et texte du message</td><td><mark class="a-trancher">[À préciser après le choix du prestataire]</mark></td></tr>
-                <tr><td>Google (Firebase Cloud Messaging) <mark class="a-trancher">[et Apple, pour les iPhone&nbsp;: à vérifier]</mark></td><td>Envoi des notifications des apps</td><td>Identifiant de l'installation, jeton de notification, texte de la notification, sans adresse ni numéro</td><td>Hors du Sénégal <mark class="a-trancher">[pays à vérifier]</mark></td></tr>
-                <tr><td><mark class="a-trancher">[Google (Firebase Crashlytics)&nbsp;: si l'usage est confirmé]</mark></td><td><mark class="a-trancher">[Rapports de plantage des apps]</mark></td><td><mark class="a-trancher">[Données techniques du plantage]</mark></td><td><mark class="a-trancher">[Hors du Sénégal, pays à vérifier]</mark></td></tr>
-                <tr><td><mark class="a-trancher">[Fournisseur de gestion des tablettes&nbsp;: à désigner]</mark></td><td>Mode kiosque, mises à jour, verrouillage et effacement à distance des tablettes</td><td>Identifiants de la tablette</td><td><mark class="a-trancher">[À préciser]</mark></td></tr>
+                <tr><td>Africa Blue Interaction SARL (ABI)</td><td>Maintenance et exploitation technique de la plateforme, à distance depuis le Sénégal</td><td>Accès technique, limité aux besoins de maintenance et aux incidents</td></tr>
+                <tr><td>OVHcloud</td><td>Hébergement des serveurs et des sauvegardes, en France</td><td>Toutes les données de la plateforme</td></tr>
+                <tr><td>Wave, et Orange Money quand il sera proposé</td><td>Paiement mobile de la course</td><td>Montant et référence de la course&nbsp;; FIDJU reçoit en retour la référence et le statut de la transaction</td></tr>
+                <tr><td>Fournisseur d'envoi de SMS</td><td>Envoi des codes de connexion, des SMS de course, des reçus et des liens de partage</td><td>Numéro de téléphone et texte du message</td></tr>
+                <tr><td>Google (Firebase Cloud Messaging) et Apple, pour les iPhone</td><td>Envoi des notifications des apps</td><td>Identifiant de l'installation, jeton de notification, texte de la notification, sans adresse ni numéro</td></tr>
               </tbody>
             </table>
           </div>
-          <p>Wave et Orange Money traitent aussi vos données pour leurs propres opérations de paiement, selon leurs propres conditions. <mark class="a-trancher">[Qualification exacte de leur rôle&nbsp;: à confirmer par le juriste.]</mark> L'opérateur télécom de la carte SIM des tablettes traite les données de connexion qui relèvent de son métier d'opérateur.</p>
-          <p><mark class="a-trancher">[Autorités et secours&nbsp;: transmission en cas d'alerte de sécurité, ou sur demande d'une autorité habilitée, dans les cas prévus par la loi. Procédure à écrire et formulation à valider par le juriste.]</mark></p>
+          <p>Wave, et Orange Money quand il sera proposé, traitent aussi vos données pour leurs propres opérations de paiement, selon leurs propres conditions. L'opérateur télécom de la carte SIM des tablettes traite les données de connexion qui relèvent de son métier d'opérateur.</p>
         </section>
 
         <section id="hebergement" aria-labelledby="t-hebergement">
           <h2 id="t-hebergement">6. Où sont vos données</h2>
           <p>Les données de la plateforme FIDJU sont hébergées par OVHcloud, sur des serveurs situés <strong>en France</strong>. Il n'existait pas d'offre de cet hébergeur au Sénégal au lancement du service. Un transfert vers une région africaine reste possible plus tard&nbsp;; cette politique sera alors mise à jour.</p>
-          <p>Certaines données sont aussi traitées hors du Sénégal par nos prestataires&nbsp;: les notifications par Google <mark class="a-trancher">[pays à vérifier]</mark>, les SMS par notre prestataire d'envoi <mark class="a-trancher">[pays à préciser]</mark>, les journaux de visite du site par GitHub (section&nbsp;11).</p>
+          <p>Nos autres prestataires peuvent traiter certaines données hors du Sénégal, dans les pays où ils exercent leur activité&nbsp;: les opérateurs de paiement, le fournisseur d'envoi de SMS, Google et Apple pour les notifications, et GitHub pour les journaux de visite du site (section&nbsp;11). Ces transferts sont soumis aux règles que la loi n°&nbsp;2008-12 fixe pour les transferts de données hors du Sénégal.</p>
         </section>
 
         <section id="conservation" aria-labelledby="t-conservation">
@@ -269,10 +245,10 @@
                 <tr><td>Positions du tricycle hors service</td><td>7 jours&nbsp;; si elles ont déclenché une alerte de déplacement, 30 jours après la fermeture de l'alerte</td></tr>
                 <tr><td>Compte passager</td><td>Jusqu'à sa suppression, ou 24&nbsp;mois sans connexion</td></tr>
                 <tr><td>Courses</td><td>12&nbsp;mois&nbsp;; ensuite, le départ et l'arrivée sont supprimés ou arrondis au quartier</td></tr>
-                <tr><td>Reçus, paiements, remboursements, remises de caisse</td><td>Durée légale de conservation des pièces comptables <mark class="a-trancher">[à confirmer par le comptable]</mark>, sans départ ni arrivée</td></tr>
+                <tr><td>Reçus, paiements, remboursements, remises de caisse</td><td>Durée légale de conservation des pièces comptables, sans départ ni arrivée</td></tr>
                 <tr><td>Notes, commentaires et signalements</td><td>12&nbsp;mois</td></tr>
                 <tr><td>Alertes de sécurité</td><td>12&nbsp;mois après leur clôture</td></tr>
-                <tr><td>Dossier du chauffeur</td><td>Pendant l'emploi&nbsp;; après le départ&nbsp;: <mark class="a-trancher">[durée à fixer par le juriste]</mark>. Une pièce remplacée est supprimée dans les 30&nbsp;jours</td></tr>
+                <tr><td>Dossier du chauffeur</td><td>Pendant l'emploi&nbsp;; après son départ, pendant une durée limitée au besoin, puis suppression. Une pièce remplacée est supprimée dans les 30&nbsp;jours</td></tr>
                 <tr><td>Journal des SMS et notifications</td><td>3&nbsp;mois, numéro masqué, sans le texte du message</td></tr>
                 <tr><td>Journaux techniques</td><td>30&nbsp;jours</td></tr>
                 <tr><td>Sauvegardes</td><td>30&nbsp;jours glissants</td></tr>
@@ -289,16 +265,15 @@
             <li>Chaque personne n'accède qu'aux données dont son rôle a besoin. Le personnel de FIDJU se connecte au back-office avec un mot de passe et un second facteur d'authentification.</li>
             <li>Les actions sensibles (remboursements, validations de caisse, consultation des trajets d'un passager ou du dossier d'un chauffeur) sont enregistrées dans un journal.</li>
             <li>Les journaux techniques ne contiennent ni numéro de téléphone complet, ni code de connexion, ni mot de passe.</li>
-            <li>Les tablettes sont verrouillées sur l'application FIDJU et peuvent être bloquées ou effacées à distance en cas de vol.</li>
+            <li>Les tablettes sont verrouillées sur l'application FIDJU.</li>
             <li>Aucune donnée de carte bancaire ni de compte Wave ou Orange Money n'est conservée&nbsp;: seulement la référence de la transaction.</li>
-            <li><mark class="a-trancher">[Les copies des pièces du dossier chauffeur et les sauvegardes sont chiffrées&nbsp;: à confirmer à l'implémentation.]</mark></li>
             <li>Les environnements de test n'utilisent que des données fictives.</li>
           </ul>
         </section>
 
         <section id="droits" aria-labelledby="t-droits">
           <h2 id="t-droits">9. Vos droits</h2>
-          <p>La loi sénégalaise n°&nbsp;2008-12 du 25 janvier 2008 sur la protection des données à caractère personnel vous donne des droits sur les données qui vous concernent <mark class="a-trancher">[liste et délais à vérifier par le juriste]</mark>. Vous pouvez notamment&nbsp;:</p>
+          <p>La loi sénégalaise n°&nbsp;2008-12 du 25 janvier 2008 sur la protection des données à caractère personnel vous donne des droits sur les données qui vous concernent. Vous pouvez notamment&nbsp;:</p>
           <ul>
             <li>être informé de l'usage de vos données (c'est l'objet de cette politique)&nbsp;;</li>
             <li>demander à accéder à vos données&nbsp;;</li>
@@ -310,14 +285,14 @@
           <ul>
             <li>écrivez à <strong><a href="mailto:contact@fidju.sn">contact@fidju.sn</a></strong>, ou par courrier à Kanuuren SUARL, quartier Santhiaba, lot n°&nbsp;51, Ziguinchor, Sénégal&nbsp;;</li>
             <li><strong>passagers</strong>&nbsp;: vous pouvez aussi supprimer votre compte depuis l'application, avec le bouton «&nbsp;Supprimer mon compte&nbsp;», ou en faire la demande depuis la page prévue à cet effet sur le site fidju.sn. Tant que ces deux moyens ne sont pas en service, écrivez à <a href="mailto:contact@fidju.sn">contact@fidju.sn</a>. La suppression efface votre compte&nbsp;; les pièces comptables (reçus, paiements, remboursements) sont gardées pendant la durée légale, sans départ ni arrivée (section&nbsp;7)&nbsp;;</li>
-            <li><strong>chauffeurs</strong>&nbsp;: vous pouvez aussi vous adresser à <mark class="a-trancher">[nom ou fonction du contact désigné]</mark> ou venir en parler au dépôt.</li>
+            <li><strong>chauffeurs</strong>&nbsp;: vous pouvez aussi venir en parler au dépôt.</li>
           </ul>
-          <p>Pour protéger vos données, nous pouvons vous demander de confirmer que la demande vient bien de vous, sans vous demander plus d'informations que nécessaire. Nous répondons dans un délai de <mark class="a-trancher">[délai à vérifier]</mark>.</p>
+          <p>Pour protéger vos données, nous pouvons vous demander de confirmer que la demande vient bien de vous, sans vous demander plus d'informations que nécessaire.</p>
         </section>
 
         <section id="reclamation" aria-labelledby="t-reclamation">
           <h2 id="t-reclamation">10. Réclamation auprès de la CDP</h2>
-          <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la <strong>Commission de protection des Données Personnelles (CDP)</strong>, autorité sénégalaise chargée de la protection des données personnelles, à Dakar <mark class="a-trancher">[coordonnées et site officiel à vérifier]</mark>. Nous vous invitons à nous écrire d'abord&nbsp;: nous ferons notre possible pour répondre à votre demande.</p>
+          <p>Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la <strong>Commission de Protection des Données Personnelles (CDP)</strong>, autorité de contrôle du Sénégal, <a href="https://www.cdp.sn">www.cdp.sn</a>. Nous vous invitons à nous écrire d'abord&nbsp;: nous ferons notre possible pour répondre à votre demande.</p>
         </section>
 
         <section id="site" aria-labelledby="t-site">
@@ -325,14 +300,14 @@
           <ul>
             <li>Le site fidju.sn présente le service et publie cette politique. Il ne demande aucune donnée&nbsp;: pas de formulaire, pas de compte.</li>
             <li>Il ne dépose <strong>aucun cookie</strong> et n'utilise <strong>aucun traceur</strong> ni outil de mesure d'audience. Il ne charge ni police, ni script, ni image depuis un autre site.</li>
-            <li>Il est hébergé par <strong>GitHub Pages</strong>, un service de la société GitHub, Inc. <mark class="a-trancher">[États-Unis&nbsp;: à vérifier]</mark>. Comme tout hébergeur, GitHub enregistre des journaux techniques des visites, dont l'adresse IP du visiteur, pour la sécurité et le bon fonctionnement de son service, selon sa propre déclaration de confidentialité <mark class="a-trancher">[à vérifier, avec la durée de conservation de ces journaux]</mark>. Ces journaux sont traités hors du Sénégal et hors d'Europe. <mark class="a-trancher">[FIDJU n'a pas accès à ces journaux&nbsp;: à confirmer.]</mark></li>
-            <li>Si vous nous écrivez à <a href="mailto:contact@fidju.sn">contact@fidju.sn</a>, nous utilisons votre adresse et votre message seulement pour vous répondre. <mark class="a-trancher">[Hébergeur de la messagerie de fidju.sn et durée de conservation des messages&nbsp;: à préciser.]</mark></li>
+            <li>Il est hébergé par <strong>GitHub Pages</strong>, un service de la société GitHub, Inc. En tant qu'hébergeur, GitHub enregistre des journaux techniques des visites, dont l'adresse IP du visiteur, selon ses propres règles de confidentialité. Ces journaux peuvent être traités hors du Sénégal.</li>
+            <li>Si vous nous écrivez à <a href="mailto:contact@fidju.sn">contact@fidju.sn</a>, nous utilisons votre adresse et votre message seulement pour vous répondre. Les messages adressés à <a href="mailto:contact@fidju.sn">contact@fidju.sn</a> sont reçus par une redirection gérée chez OVHcloud vers les boîtes de Kanuuren SUARL, l'exploitant, et d'ABI, son sous-traitant.</li>
           </ul>
         </section>
 
         <section id="modifications" aria-labelledby="t-modifications">
           <h2 id="t-modifications">12. Modifications de cette politique</h2>
-          <p>Nous mettons cette politique à jour quand le service change&nbsp;: nouvelle fonction, nouveau prestataire, nouveau lieu d'hébergement, nouvelle durée de conservation. La date de dernière mise à jour figure en haut de la page. <mark class="a-trancher">[En cas de changement important, les utilisateurs des apps en sont informés dans l'application&nbsp;: à confirmer.]</mark></p>
+          <p>Nous mettons cette politique à jour quand le service change&nbsp;: nouvelle fonction, nouveau prestataire, nouveau lieu d'hébergement, nouvelle durée de conservation. La date de dernière mise à jour figure en haut de la page. En cas de changement important, les utilisateurs des apps en sont informés dans l'application.</p>
         </section>
 
         <section id="contact" aria-labelledby="t-contact">
@@ -343,8 +318,6 @@
             <a href="mailto:contact@fidju.sn">contact@fidju.sn</a>
           </p>
         </section>
-
-        <!-- TEXTE-POLITIQUE : FIN -->
       </div>
     </div>
   </main>
