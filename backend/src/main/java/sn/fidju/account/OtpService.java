@@ -45,7 +45,8 @@ import sn.fidju.shared.PhoneNumber;
  * <p><b>Concurrence</b> : demandes et vérifications d'un même numéro verrouillent la ligne {@code otp_phone_states}
  * du numéro et passent l'une après l'autre. La consommation du code est en plus une mise à jour conditionnelle
  * ({@link OtpRequestRepository#consume}) : de deux vérifications concurrentes du même code, une seule réussit,
- * l'autre reçoit {@code OTP_EXPIRED}.
+ * l'autre reçoit {@code OTP_EXPIRED}. L'heure qui fonde les décisions et les horodatages est relevée après
+ * l'acquisition de ce verrou : une attente du verrou ne fait ni accepter un code expiré ni antidater une demande.
  *
  * <p><b>Transactions</b> : un refus ({@link OtpException}) valide quand même la transaction, pour que l'essai
  * erroné et le blocage soient enregistrés. Un échec de la passerelle SMS l'annule : la demande n'est pas
@@ -98,11 +99,11 @@ public class OtpService {
      */
     public OtpRequestCreated request(String phoneNumber, Language language) {
         PhoneNumber phone = parsePhoneNumber(phoneNumber);
-        Instant now = now();
-
-        states.insertIfAbsent(ids.newId(), phone.value(), now);
+        states.insertIfAbsent(ids.newId(), phone.value(), now());
         OtpPhoneStateEntity state = states.findByPhoneNumberForUpdate(phone.value())
                 .orElseThrow(() -> new IllegalStateException("État du numéro introuvable après sa création."));
+        // Heure relevée une fois le verrou acquis : l'attente d'une transaction concurrente n'antidate rien.
+        Instant now = now();
         state.releaseExpiredLock(now);
         rejectIfLocked(state, now);
         rejectIfTooManyRequests(phone, now);
@@ -146,10 +147,11 @@ public class OtpService {
         if (code == null || !CODE_FORMAT.matcher(code).matches()) {
             throw OtpException.invalidField("code", "Code attendu : de 4 à 8 chiffres.");
         }
-        Instant now = now();
 
         // Aucun état : aucune demande n'a jamais été servie pour ce numéro, donc aucune demande valide.
         OtpPhoneStateEntity state = states.findByPhoneNumberForUpdate(phone.value()).orElseThrow(OtpService::expired);
+        // Heure relevée une fois le verrou acquis : un code expiré pendant l'attente n'est ni accepté ni compté.
+        Instant now = now();
         state.releaseExpiredLock(now);
         rejectIfLocked(state, now);
 

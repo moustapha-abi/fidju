@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.shared.Language;
 
@@ -50,6 +53,9 @@ class OtpServiceIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
 
     @BeforeEach
     void reset() {
@@ -165,6 +171,25 @@ class OtpServiceIntegrationTests {
         }
         assertThat(failedAttempts(PHONE)).isZero();
         assertThat(lockedUntilIsSet(PHONE)).isFalse();
+    }
+
+    @Test
+    void requestThatWaitedForTheNumberLockIsDatedAfterTheWait() throws Exception {
+        otp.request(PHONE, null);
+        clock.advance(Duration.ofMinutes(2));
+        Instant afterWait = OtpTestConfiguration.START.plus(Duration.ofMinutes(10));
+
+        Object result = afterWaitingForTheNumberLock(PHONE, () -> otp.request(PHONE, null), afterWait);
+
+        assertThat(result).isInstanceOf(OtpRequestCreated.class);
+        OtpRequestCreated created = (OtpRequestCreated) result;
+        assertThat(created.expiresAt()).isEqualTo(afterWait.plus(Duration.ofMinutes(5)));
+        assertThat(created.resendAvailableAt()).isEqualTo(afterWait);
+        assertThat(jdbc.queryForObject(
+                        "SELECT (extract(epoch FROM created_at) * 1000)::bigint FROM fidju.otp_requests WHERE id = ?",
+                        Long.class,
+                        created.otpRequestId()))
+                .isEqualTo(afterWait.toEpochMilli());
     }
 
     @Test
@@ -410,6 +435,31 @@ class OtpServiceIntegrationTests {
     }
 
     @Test
+    void codeThatExpiresWhileWaitingForTheNumberLockIsExpiredAndCountsNothing() throws Exception {
+        OtpRequestCreated created = otp.request(PHONE, null);
+        String code = sms.lastCode();
+        // La vérification arrive avant l'expiration, mais n'obtient le verrou du numéro qu'après.
+        clock.advance(Duration.ofMinutes(4));
+        Instant afterWait = created.expiresAt().plusMillis(1);
+
+        Object rightCode = afterWaitingForTheNumberLock(
+                PHONE, () -> otp.verify(created.otpRequestId(), PHONE, code), afterWait);
+        Object wrongCode = afterWaitingForTheNumberLock(
+                PHONE, () -> otp.verify(created.otpRequestId(), PHONE, wrong(code)), afterWait);
+
+        assertThat(rightCode).isInstanceOfSatisfying(OtpException.class, failure -> assertThat(failure.code())
+                .isEqualTo(OtpErrorCode.OTP_EXPIRED));
+        assertThat(wrongCode).isInstanceOfSatisfying(OtpException.class, failure -> assertThat(failure.code())
+                .isEqualTo(OtpErrorCode.OTP_EXPIRED));
+        assertThat(failedAttempts(PHONE)).isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT consumed_at IS NULL FROM fidju.otp_requests WHERE id = ?",
+                        Boolean.class,
+                        created.otpRequestId()))
+                .isTrue();
+    }
+
+    @Test
     void concurrentVerificationsOfTheSameCodeSucceedOnlyOnce() throws Exception {
         for (int round = 0; round < 5; round++) {
             clock.advance(Duration.ofHours(1));
@@ -516,6 +566,66 @@ class OtpServiceIntegrationTests {
     private int requestCount(String phone) {
         return jdbc.queryForObject(
                 "SELECT count(*) FROM fidju.otp_requests WHERE phone_number = ?", Integer.class, phone);
+    }
+
+    /**
+     * Lance {@code task} pendant qu'une autre transaction tient le verrou du numéro ({@code SELECT ... FOR UPDATE}
+     * sur {@code otp_phone_states}) ; une fois la tâche en attente de ce verrou, règle l'horloge sur {@code
+     * releasedAt}, puis libère le verrou. Rend la valeur de la tâche ou l'exception {@link OtpException} levée.
+     */
+    private Object afterWaitingForTheNumberLock(String phone, Callable<Object> task, Instant releasedAt)
+            throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch held = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            Future<?> holder = executor.submit(() -> new TransactionTemplate(transactions).executeWithoutResult(tx -> {
+                jdbc.queryForList("SELECT id FROM fidju.otp_phone_states WHERE phone_number = ? FOR UPDATE", phone);
+                held.countDown();
+                awaitQuietly(release);
+            }));
+            assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<Object> waiting = executor.submit(() -> {
+                try {
+                    return task.call();
+                } catch (OtpException e) {
+                    return e;
+                }
+            });
+            awaitATransactionWaitingForTheNumberLock(waiting);
+            clock.set(releasedAt);
+            release.countDown();
+            holder.get(30, TimeUnit.SECONDS);
+            return waiting.get(30, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private void awaitATransactionWaitingForTheNumberLock(Future<Object> waiting) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (jdbc.queryForObject(
+                        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                                + " AND wait_event_type = 'Lock' AND query ILIKE '%otp_phone_states%'",
+                        Integer.class)
+                == 0) {
+            if (waiting.isDone() || System.nanoTime() > deadline) {
+                throw new AssertionError("La tâche n'a pas attendu le verrou du numéro.");
+            }
+            Thread.sleep(10);
+        }
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            if (!latch.await(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Verrou du numéro tenu trop longtemps.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Lance les tâches en même temps ; chaque résultat est la valeur rendue ou l'exception levée. */
