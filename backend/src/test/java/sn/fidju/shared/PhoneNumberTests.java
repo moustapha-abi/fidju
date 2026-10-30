@@ -5,7 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 
-/** Numéro de téléphone du contrat, masquage et langue ; numéros fictifs. */
+/**
+ * Numéro de téléphone du contrat, masquage et langue. Numéros fictifs : {@code +22177000xxxx}, et pour un numéro
+ * étranger {@code +33000000000}, qu'aucun plan de numérotation n'attribue (aucun numéro français ne commence par 0
+ * après l'indicatif).
+ */
 class PhoneNumberTests {
 
     @Test
@@ -19,7 +23,7 @@ class PhoneNumberTests {
 
     @Test
     void refusesAnythingElseWithoutEchoingTheValue() {
-        for (String value : new String[] {null, "", "770000101", "+33612345678", "+22177000010", "+2217700001011",
+        for (String value : new String[] {null, "", "770000101", "+33000000000","+22177000010", "+2217700001011",
             "+221 770000101", "+221-770000101", "00221770000101", "+221770000101\n", "+22177000010a"}) {
             assertThat(PhoneNumber.isValid(value)).as("%s", value).isFalse();
             assertThatThrownBy(() -> PhoneNumber.of(value))
@@ -34,10 +38,10 @@ class PhoneNumberTests {
 
     @Test
     void maskKeepsCountryOperatorAndLastTwoDigits() {
-        PhoneNumber phone = PhoneNumber.of("+221771234567");
+        PhoneNumber phone = PhoneNumber.of("+221770000167");
 
         assertThat(phone.masked()).isEqualTo("+22177*****67");
-        assertThat(phone.toString()).isEqualTo("+22177*****67").doesNotContain("12345");
+        assertThat(phone.toString()).isEqualTo("+22177*****67").doesNotContain("00001");
     }
 
     @Test

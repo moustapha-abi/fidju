@@ -485,8 +485,8 @@ class OtpServiceIntegrationTests {
 
     @Test
     void malformedInputsAreValidationErrors() {
-        for (String phone : new String[] {null, "", "771234567", "+33612345678", "+22177123456", "+2217712345678",
-            "+221 771234567", "+221771234567\n"}) {
+        for (String phone : new String[] {null, "", "770000101", "+33000000000", "+22177000010", "+2217700001011",
+            "+221 770000101", "+221770000101\n"}) {
             OtpException onRequest = error(() -> otp.request(phone, null));
             assertThat(onRequest.code()).isEqualTo(OtpErrorCode.VALIDATION_ERROR);
             assertThat(onRequest.code().httpStatus()).isEqualTo(400);
