@@ -54,8 +54,10 @@ class EstimateController {
         GeoPoint dropoff = request.dropoffPoint();
         PhoneNumber customerPhone = EstimateRules.customerPhone(role, request.customerPhone());
         String promoCode = EstimateRules.promoCode(role, request.promoCode(), customerPhone);
-        String fingerprint =
-                EstimateRules.fingerprint(pickup, dropoff, request.promoCode(), request.customerPhone());
+        // Empreinte sur le numéro retenu seulement (null pour le passager et le chauffeur) : un numéro ignoré n'entre ni
+        // dans la base ni dans l'empreinte mémorisée, qu'une recherche exhaustive pourrait inverser.
+        String fingerprint = EstimateRules.fingerprint(
+                pickup, dropoff, request.promoCode(), customerPhone == null ? null : customerPhone.value());
         return idempotency.execute(
                 new EstimateIdempotency.Call(
                         callerId,

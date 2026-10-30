@@ -390,6 +390,34 @@ class EstimateApiIntegrationTests {
     }
 
     @Test
+    void aCustomerPhoneIgnoredForAPassengerIsNotPartOfTheFingerprint() throws Exception {
+        String sub = UUID.randomUUID().toString();
+        UUID key = UUID.randomUUID();
+        String first = as(sub, "PASSENGER", estimate(key, bodyWith(INSIDE, INSIDE_TOO, null, PHONE)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        // Même clé, seul le numéro (ignoré pour un passager) diffère : la même requête, rejouée.
+        String replayed = as(sub, "PASSENGER", estimate(key, bodyWith(INSIDE, INSIDE_TOO, null, OTHER_PHONE)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(EstimateIdempotency.REPLAYED_HEADER, "true"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(replayed).isEqualTo(first);
+        as(sub, "PASSENGER", estimate(key, body(INSIDE, INSIDE_TOO)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(EstimateIdempotency.REPLAYED_HEADER, "true"));
+        assertEstimateCount(1);
+
+        // L'empreinte mémorisée est celle de la requête sans numéro.
+        byte[] stored = jdbc.queryForObject(
+                "SELECT request_hash FROM fidju.pricing_idempotent_requests", byte[].class);
+        assertThat(stored).isEqualTo(EstimateIdempotency.sha256(EstimateController.OPERATION + "\n"
+                + EstimateRules.fingerprint(
+                        new sn.fidju.shared.GeoPoint(0.5, 0.5), new sn.fidju.shared.GeoPoint(0.271828, 0.314159),
+                        null, null)));
+    }
+
+    @Test
     void aBusinessErrorIsStoredAndReplayed() throws Exception {
         String sub = UUID.randomUUID().toString();
         UUID key = UUID.randomUUID();

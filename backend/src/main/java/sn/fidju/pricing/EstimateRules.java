@@ -112,7 +112,8 @@ final class EstimateRules {
     /**
      * Forme canonique d'une demande d'estimation, pour l'empreinte d'idempotence : deux demandes de même forme sont la
      * même. Chaque texte est précédé de sa longueur ({@code -} s'il est absent), pour qu'aucun contenu ne puisse imiter
-     * un séparateur.
+     * un séparateur. {@code customerPhone} est le numéro retenu ({@link #customerPhone}), jamais un numéro ignoré :
+     * pour le passager et le chauffeur, {@code null}.
      */
     static String fingerprint(GeoPoint pickup, GeoPoint dropoff, String promoCode, String customerPhone) {
         return pickup.lat() + "|" + pickup.lng() + "|" + dropoff.lat() + "|" + dropoff.lng() + "|" + text(promoCode)
