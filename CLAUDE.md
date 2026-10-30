@@ -31,6 +31,7 @@ Si deux sources se contredisent, s'arrêter et le signaler dans l'issue concern�
 | `docs/` | Conception, décisions, backlog, API, rapports | `product-owner`, `architecte` |
 | `docs/design/` | Charte, maquettes détaillées, prototype cliquable | `design` |
 | `tests/e2e/` | Scénarios de bout en bout (à créer) | `qa` |
+| `site/` | Site public `fidju.sn` publié par GitHub Pages (ADR 0029) : pages, feuille de style, police, politique de confidentialité | `design` (pages), `conformite` (texte de la politique), `devops` (publication, `.github/workflows/site.yml`) |
 
 Un agent ne modifie pas le dossier d'un autre agent sans issue qui le demande explicitement.
 
