@@ -205,9 +205,15 @@
     @if (shifts().error; as failure) {
       <div class="more-error">
         <fj-error-alert [error]="withoutFieldMessages(failure)" />
-        <button type="button" class="btn btn-secondary btn-small" (click)="retryShifts()">
-          {{ 'common.retry' | translate }}
-        </button>
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else {
+          <button type="button" class="btn btn-secondary btn-small" (click)="retryShifts()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
       </div>
     }
 

@@ -277,6 +277,46 @@ describe('Chauffeurs et services : services', () => {
       expect(rows()).toHaveLength(3);
       expect(root.textContent).not.toContain('Le serveur ne répond pas');
     });
+    it('propose de se reconnecter sur un 401 de la page suivante et garde la liste', async () => {
+      await load([OPEN, CLOSED], 'curseur-2');
+
+      button('Afficher plus').click();
+      await settle();
+      expectShifts().flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(rows()).toHaveLength(2);
+      expect(rows()[0]).toContain('chauffeur-demo-3');
+      expect(hasButton('Réessayer')).toBe(false);
+
+      const reconnect = button('Se reconnecter');
+      expect(reconnect.classList).toContain('btn');
+      reconnect.click();
+      expect(auth.login).toHaveBeenCalledOnce();
+      http.expectNone((r) => r.url === SHIFTS_URL);
+      await settle();
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('propose de réessayer, sans reconnexion, sur une autre erreur de la page suivante', async () => {
+      await load([OPEN, CLOSED], 'curseur-2');
+
+      button('Afficher plus').click();
+      await settle();
+      expectShifts().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+
+      expect(rows()).toHaveLength(2);
+      expect(hasButton('Se reconnecter')).toBe(false);
+      expect(button('Réessayer').classList).toContain('btn');
+      expect(auth.login).not.toHaveBeenCalled();
+    });
   });
 
   describe('filtres', () => {
