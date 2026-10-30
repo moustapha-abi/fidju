@@ -19,6 +19,19 @@ Ce fichier est lu au début de chaque session de travail. Il s'impose à tous le
 
 Si deux sources se contredisent, s'arrêter et le signaler dans l'issue concernée, sans trancher seul.
 
+## Ressources fournies par le client
+
+Tout ce que le client ou le product owner fournit (logo, visuels, textes, documents officiels) est versé au dépôt dès réception, à l'endroit indiqué ci-dessous, et signalé à l'agent concerné. Avant de produire un livrable, l'agent vérifie cette liste : il n'utilise jamais un substitut (nom en texte, image provisoire) quand la ressource existe.
+
+| Ressource | Où | Utilisée par |
+| --- | --- | --- |
+| Logo FIDJU et slogan « Petit prix, grand confort ! » | `docs/design/logo/` (original et déclinaisons) | site public, apps, back-office, visuels des stores |
+| Charte (couleurs, typographie, composants) | `docs/design/charte.md` | tous les écrans |
+| Entité exploitante (Kanuuren SUARL : RCCM, NINEA, adresse) | `docs/backlog/actions/` et issue #11 | site public, stores, contrats |
+| Domaines `fidju.sn` (site public, recette) et `fidju.app` | zone DNS chez OVHcloud | site, apps, courriels |
+
+Une ressource encore attendue est notée dans l'issue concernée avec la personne qui doit la fournir ; elle ne bloque pas le travail, mais elle est rappelée à chaque point quotidien.
+
 ## Structure du dépôt
 
 | Dossier | Contenu | Agent responsable |
@@ -111,6 +124,8 @@ Toute pull request qui touche au **paiement**, à l'**authentification**, aux **
 - Les critères d'acceptation de la story sont tous vérifiés, et la preuve est dans la pull request (test, capture, journal).
 - Tests automatiques ajoutés et CI verte.
 - Documentation mise à jour si le comportement visible, l'API ou le modèle de données change.
+- Tout écran ou visuel modifié (apps, back-office, site public) : captures jointes à la pull request et relecture de l'agent `design` contre la charte et les ressources du client (logo, couleurs, textes). Une capture provisoire ou de débogage n'est jamais publiée.
+- Avant toute mise en ligne publique (site, fiche des stores) : contrôle en ligne après publication (page affichée, liens, HTTPS), avec la preuve dans la pull request ou l'issue.
 - Revue de l'agent `conformite` faite si la pull request porte le label `validation-humaine`.
 - Boucle de revue Codex terminée ; accord du product owner titulaire si `validation-humaine` ; pull request fusionnée par l'agent `product-owner`.
 
