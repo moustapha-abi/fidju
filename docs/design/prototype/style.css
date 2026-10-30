@@ -303,13 +303,14 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .etapes li.cours { color: var(--noir); font-weight: 700; }
 .etapes li.cours .pastille-etape { background: var(--jaune); box-shadow: inset 0 0 0 2px var(--noir); }
 .chauffeur { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 18px; box-shadow: inset 0 0 0 1.5px var(--gris-200); }
-.chauffeur > div b { display: block; font-size: 17px; }
-.chauffeur > div span { display: block; font-size: 14px; color: var(--gris-600); }
-.chauffeur > div { flex: 1; }
+.chauffeur > div { flex: 1; min-width: 0; }
+.chauffeur .ch-nom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; }
+.chauffeur .ch-nom b { font-size: 17px; }
+.chauffeur .ch-tricycle { display: block; font-size: 14px; color: var(--gris-600); }
 /* Note du chauffeur (ADR 0033) : étoile pleine jaune à contour noir, placée après le chiffre ; le contour noir porte le contraste (18,4:1) */
 .note-ch { display: flex; align-items: center; gap: 4px; font-size: 17px; font-weight: 700; color: var(--noir); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .note-ch svg path { fill: var(--jaune); }
-.note-nouveau { flex: none; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 13px; }
+.note-nouveau { height: 26px; padding: 0 10px; border-radius: 13px; font-size: 13px; }
 .actions3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .act { height: 72px; border-radius: 16px; box-shadow: inset 0 0 0 1.5px var(--gris-300); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; font-size: 14px; font-weight: 700; }
 .act.rouge { background: var(--rouge); color: var(--blanc); box-shadow: none; }
