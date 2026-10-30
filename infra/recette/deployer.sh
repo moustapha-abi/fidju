@@ -18,7 +18,8 @@
 #      préparation des données OSRM, quelques minutes). Le service ponctuel `postgres-roles`
 #      remet à jour les rôles du cœur dans la base (postgres/roles-coeur.sh) avant le démarrage
 #      du cœur ;
-#   5. attente de la santé de chaque service, contrôle local de la console Keycloak (tunnel) ;
+#   5. attente de la santé de chaque service, puis de la fin des réglages des royaumes Keycloak
+#      (keycloak/demarrer.sh), contrôle local de la console Keycloak (tunnel) ;
 #   6. nettoyage des images (nettoyer-images.sh) : celles de la version en service et de
 #      /opt/fidju/infra.precedent restent sur le serveur, comparées par empreinte.
 #
@@ -84,6 +85,8 @@ mv "$nouveau" "$actuel"
 cd "$actuel/recette"
 
 log "4. Démarrage de la pile"
+# Début du démarrage, pour ne lire que les journaux de Keycloak de cette mise en ligne (étape 5).
+debut_demarrage="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 if ! docker compose up -d --force-recreate --remove-orphans; then
   docker compose ps -a
   # Rôles du cœur : journal sans secret (les mots de passe ne sont jamais affichés).
@@ -115,6 +118,22 @@ for service in "${services_sante[@]}"; do
 done
 [ "$(etat frontal)" = running ] || die "le frontal ne tourne pas."
 log "   frontal : en service"
+
+# Réglages des royaumes par keycloak/demarrer.sh (fidju : double facteur du back-office et client
+# fidju-backoffice ; puis master), faits en arrière-plan une fois Keycloak prêt. Leur fin est inscrite au
+# journal du service, sans aucun secret : « réglages terminés », ou une ligne « ATTENTION ».
+reglages() {
+  docker compose logs --no-color --since "$debut_demarrage" keycloak 2>/dev/null | grep -F '[fidju-keycloak]'
+}
+fin=$((SECONDS + 300))
+until reglages | grep -qF 'réglages terminés'; do
+  if reglages | grep -qF 'ATTENTION' || [ "$SECONDS" -ge "$fin" ]; then
+    reglages || true
+    die "réglages des royaumes Keycloak incomplets (voir les lignes [fidju-keycloak] ci-dessus et infra/recette/README.md)."
+  fi
+  sleep 5
+done
+log "   Keycloak : royaumes master et fidju réglés (double facteur du back-office, client fidju-backoffice)"
 
 # Console d'administration Keycloak : servie sur 127.0.0.1:8180 (tunnel SSH), jamais publique.
 # Le royaume master doit annoncer l'adresse du tunnel (réglage de keycloak/demarrer.sh), sinon la
