@@ -1,0 +1,234 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'nav.driversShifts' | translate }}</h1>
+  <p class="page-intro">{{ 'shifts.intro' | translate }}</p>
+</header>
+
+<!-- Services -->
+<section class="block" aria-labelledby="shifts-title">
+  <div class="block-head">
+    <h2 id="shifts-title" class="block-title">{{ 'shifts.title' | translate }}</h2>
+  </div>
+
+  <form
+    class="filters"
+    [formGroup]="filters"
+    (ngSubmit)="applyFilters()"
+    novalidate
+    [attr.aria-label]="'shifts.filters.label' | translate"
+  >
+    <div class="field">
+      <label class="field-label" for="shift-status">{{
+        'shifts.filters.status' | translate
+      }}</label>
+      <select id="shift-status" class="field-input" formControlName="status">
+        <option value="">{{ 'shifts.filters.allStatuses' | translate }}</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusKey(status) | translate }}</option>
+        }
+      </select>
+    </div>
+
+    <div class="field field-vehicle">
+      <label class="field-label" for="shift-vehicle">{{
+        'shifts.filters.vehicle' | translate
+      }}</label>
+      <select
+        id="shift-vehicle"
+        class="field-input"
+        formControlName="vehicleId"
+        [attr.aria-describedby]="vehicles().kind === 'error' ? 'shift-vehicle-error' : null"
+      >
+        <option value="">{{ 'shifts.filters.allVehicles' | translate }}</option>
+        @for (vehicle of vehicleItems(); track vehicle.id) {
+          <option [value]="vehicle.id">
+            @if (vehicle.fleetNumber) {
+              {{
+                'shifts.filters.vehicleOption'
+                  | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+              }}
+            } @else {
+              {{ vehicle.plateNumber }}
+            }
+          </option>
+        }
+      </select>
+      @if (vehicles().kind === 'loading') {
+        <p class="field-help">{{ 'shifts.filters.vehiclesLoading' | translate }}</p>
+      } @else if (vehicles().kind === 'error') {
+        <p class="field-error" id="shift-vehicle-error">
+          {{ 'shifts.filters.vehiclesError' | translate }}
+          <button type="button" class="link-button" (click)="loadVehicles()">
+            {{ 'common.retry' | translate }}
+          </button>
+        </p>
+      }
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="shift-from">{{ 'shifts.filters.from' | translate }}</label>
+      <input
+        id="shift-from"
+        class="field-input"
+        type="date"
+        formControlName="from"
+        [attr.aria-invalid]="periodError() === 'invalidFrom' || periodError() === 'toBeforeFrom'"
+        aria-describedby="shift-period-help shift-period-error"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="shift-to">{{ 'shifts.filters.to' | translate }}</label>
+      <input
+        id="shift-to"
+        class="field-input"
+        type="date"
+        formControlName="to"
+        [attr.aria-invalid]="periodError() === 'invalidTo' || periodError() === 'toBeforeFrom'"
+        aria-describedby="shift-period-help shift-period-error"
+      />
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-dark">{{ 'shifts.filters.apply' | translate }}</button>
+      <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+        {{ 'shifts.filters.reset' | translate }}
+      </button>
+    </div>
+
+    <p class="field-help period-help" id="shift-period-help">
+      {{ 'shifts.filters.periodHelp' | translate }}
+    </p>
+    <div id="shift-period-error" class="period-error" role="alert">
+      @if (periodError(); as failure) {
+        <p class="field-error">{{ 'shifts.filters.' + failure | translate }}</p>
+      }
+    </div>
+  </form>
+
+  @if (shifts().kind === 'loading') {
+    <div class="state state-loading" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'shifts.loading' | translate }}</p>
+    </div>
+  } @else if (shifts().kind === 'error' && shifts().error; as failure) {
+    <div class="state state-error" role="alert">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="loadShifts()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  } @else if (shifts().items.length === 0) {
+    <div class="state state-empty" role="status">
+      <p>{{ (filtered() ? 'shifts.emptyFiltered' : 'shifts.empty') | translate }}</p>
+    </div>
+  } @else {
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="'shifts.title' | translate"
+    >
+      <table class="table">
+        <caption class="visually-hidden">
+          {{
+            'shifts.caption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'shifts.table.startedAt' | translate }}</th>
+            <th scope="col">{{ 'shifts.table.driver' | translate }}</th>
+            <th scope="col">{{ 'shifts.table.vehicle' | translate }}</th>
+            <th scope="col">{{ 'shifts.table.status' | translate }}</th>
+            <th scope="col">{{ 'shifts.table.endedAt' | translate }}</th>
+            <th scope="col" class="num">{{ 'shifts.table.duration' | translate }}</th>
+            <th scope="col" class="num">{{ 'shifts.table.startOdometer' | translate }}</th>
+            <th scope="col" class="num">{{ 'shifts.table.endOdometer' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (shift of shifts().items; track shift.id) {
+            <tr>
+              <th scope="row" class="strong">{{ shift.startedAt | fjDateTime }}</th>
+              <td class="mono driver-id">{{ shift.driverId }}</td>
+              <td>
+                <span class="strong">{{ shift.vehicle.plateNumber }}</span>
+                @if (shift.vehicle.fleetNumber) {
+                  <span class="sub">{{
+                    'shifts.table.fleetNumber' | translate: { fleet: shift.vehicle.fleetNumber }
+                  }}</span>
+                }
+              </td>
+              <td>
+                <span class="badge" [class]="'status-' + shift.status">
+                  {{ statusKey(shift.status) | translate }}
+                </span>
+              </td>
+              <td>
+                @if (shift.endedAt) {
+                  {{ shift.endedAt | fjDateTime }}
+                } @else {
+                  <span class="muted">{{ 'shifts.table.notEnded' | translate }}</span>
+                }
+              </td>
+              <td class="num">
+                @if (duration(shift); as length) {
+                  {{ 'shifts.table.durationValue' | translate: length }}
+                } @else {
+                  <span class="muted">{{ 'shifts.table.noValue' | translate }}</span>
+                }
+              </td>
+              <td class="num">
+                {{ 'shifts.table.km' | translate: { km: (shift.startOdometerKm | fjInteger) } }}
+              </td>
+              <td class="num">
+                @if (shift.endOdometerKm !== null && shift.endOdometerKm !== undefined) {
+                  {{ 'shifts.table.km' | translate: { km: (shift.endOdometerKm | fjInteger) } }}
+                } @else {
+                  <span class="muted">{{ 'shifts.table.noValue' | translate }}</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (shifts().error; as failure) {
+      <div class="more-error">
+        <fj-error-alert [error]="withoutFieldMessages(failure)" />
+        <button type="button" class="btn btn-secondary btn-small" (click)="retryShifts()">
+          {{ 'common.retry' | translate }}
+        </button>
+      </div>
+    }
+
+    @if (shifts().nextCursor) {
+      <div class="more">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="shifts().loadingMore"
+          (click)="loadMore()"
+        >
+          {{ (shifts().loadingMore ? 'shifts.loadingMore' : 'shifts.more') | translate }}
+        </button>
+      </div>
+    }
+  }
+</section>
+
+<!-- Chauffeurs et planning : stories à venir -->
+<section class="block block-soon" aria-labelledby="drivers-title">
+  <div class="block-head">
+    <h2 id="drivers-title" class="block-title">{{ 'shifts.drivers.title' | translate }}</h2>
+    <span class="badge badge-soon">{{ 'comingSoon.badge' | translate }}</span>
+  </div>
+  <p class="soon-text">{{ 'shifts.drivers.message' | translate }}</p>
+</section>

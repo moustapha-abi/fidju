@@ -80,14 +80,7 @@ describe('App', () => {
     ],
     [
       'SUPPORT',
-      [
-        'Flotte en direct',
-        'Courses',
-        'Chauffeurs et services',
-        'Véhicules et tablettes',
-        'Tarifs et zones',
-        'Support',
-      ],
+      ['Flotte en direct', 'Courses', 'Véhicules et tablettes', 'Tarifs et zones', 'Support'],
     ],
     [
       'ADMIN',
