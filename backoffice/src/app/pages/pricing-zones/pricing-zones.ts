@@ -1,0 +1,237 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
+import { Router } from '@angular/router';
+import { TranslatePipe } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
+
+import { PricingApi } from '../../api/pricing-api.service';
+import { Actor, ACTOR_ROLES, Fare, FareRecord } from '../../api/pricing.models';
+import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
+import { AuthService } from '../../auth/auth.service';
+import { BackofficeRole } from '../../auth/roles';
+import { Drawer } from '../../shared/drawer';
+import { ErrorAlert } from '../../shared/error-alert';
+import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { FareForm } from './fare-form';
+
+/** Rôles du contrat (`x-roles`) de `updateFare` et de `listFareHistory`. */
+export const FARE_ADMIN_ROLES: readonly BackofficeRole[] = ['ADMIN'];
+
+/** Taille d'une page de l'historique (`limit`, de 1 à 100 dans le contrat). */
+export const FARE_HISTORY_PAGE_SIZE = 20;
+
+type FareState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'loaded'; readonly fare: Fare }
+  | { readonly kind: 'error'; readonly error: ApiError };
+
+interface HistoryState {
+  readonly kind: 'loading' | 'loaded' | 'error';
+  readonly items: readonly FareRecord[];
+  readonly nextCursor: string | null;
+  /** Échec du premier chargement ou d'« Afficher plus ». */
+  readonly error: ApiError | null;
+  /** Requête à relancer après un échec : première page ou page suivante. */
+  readonly retry: 'first' | 'more';
+  /** « Afficher plus » en cours. */
+  readonly loadingMore: boolean;
+}
+
+const EMPTY_HISTORY: HistoryState = {
+  kind: 'loading',
+  items: [],
+  nextCursor: null,
+  error: null,
+  retry: 'first',
+  loadingMore: false,
+};
+
+/**
+ * « Tarifs et zones » (L1-PRC-01, partie back-office ; ADR 0007) : tarif unique en vigueur pour
+ * tous les rôles du back-office ; modification et historique pour l'administrateur seulement.
+ * Les zones viennent avec leur propre story.
+ */
+@Component({
+  selector: 'fj-pricing-zones',
+  imports: [TranslatePipe, DakarDateTimePipe, IntegerPipe, Drawer, ErrorAlert, FareForm],
+  templateUrl: './pricing-zones.html',
+  styleUrl: './pricing-zones.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class PricingZones implements OnInit {
+  private readonly api = inject(PricingApi);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  private fareRequest?: Subscription;
+  private historyRequest?: Subscription;
+
+  protected readonly isAdmin = computed(() => this.auth.hasAnyRole(FARE_ADMIN_ROLES));
+
+  protected readonly fare = signal<FareState>({ kind: 'loading' });
+  protected readonly history = signal<HistoryState>(EMPTY_HISTORY);
+  protected readonly editing = signal(false);
+  /** Dernière modification réussie, annoncée par la zone d'état de la page. */
+  protected readonly notice = signal<{ key: string; params: Record<string, string> } | null>(null);
+
+  protected readonly currentFare = computed(() => {
+    const state = this.fare();
+    return state.kind === 'loaded' ? state.fare : null;
+  });
+  protected readonly fareError = computed(() => {
+    const state = this.fare();
+    return state.kind === 'error' ? state.error : null;
+  });
+
+  protected readonly errorKey = errorMessageKey;
+
+  ngOnInit(): void {
+    this.loadFare();
+    if (this.isAdmin()) {
+      this.loadHistory();
+    }
+  }
+
+  protected loadFare(): void {
+    if (this.fare().kind !== 'loaded') {
+      this.fare.set({ kind: 'loading' });
+    }
+    this.fareRequest?.unsubscribe();
+    this.fareRequest = this.api.getCurrentFare().subscribe({
+      next: (fare) => this.fare.set({ kind: 'loaded', fare }),
+      error: (failure: unknown) => this.fare.set({ kind: 'error', error: toApiError(failure) }),
+    });
+  }
+
+  /**
+   * Première page de l'historique ; au rechargement, le tableau reste affiché. Toute requête
+   * de l'historique encore en cours (« Afficher plus ») est abandonnée.
+   */
+  protected loadHistory(): void {
+    const current = this.history();
+    this.history.set(
+      current.kind === 'loaded'
+        ? { ...current, error: null, loadingMore: false }
+        : { ...EMPTY_HISTORY },
+    );
+    this.historyRequest?.unsubscribe();
+    this.historyRequest = this.api.listFareHistory({ limit: FARE_HISTORY_PAGE_SIZE }).subscribe({
+      next: (page) =>
+        this.history.set({
+          kind: 'loaded',
+          items: page.items,
+          nextCursor: page.nextCursor,
+          error: null,
+          retry: 'first',
+          loadingMore: false,
+        }),
+      error: (failure: unknown) => {
+        const error = toApiError(failure);
+        const state = this.history();
+        this.history.set(
+          state.kind === 'loaded'
+            ? { ...state, error, retry: 'first' }
+            : { ...EMPTY_HISTORY, kind: 'error', error },
+        );
+      },
+    });
+  }
+
+  /** Page suivante (curseur `nextCursor`), ajoutée sous les lignes déjà affichées. */
+  protected loadMore(): void {
+    const state = this.history();
+    if (state.kind !== 'loaded' || !state.nextCursor || state.loadingMore) {
+      return;
+    }
+    const cursor = state.nextCursor;
+    this.history.set({ ...state, error: null, loadingMore: true });
+    this.historyRequest?.unsubscribe();
+    this.historyRequest = this.api
+      .listFareHistory({ cursor, limit: FARE_HISTORY_PAGE_SIZE })
+      .subscribe({
+        next: (page) => {
+          const latest = this.history();
+          this.history.set({
+            ...latest,
+            items: [...latest.items, ...page.items],
+            nextCursor: page.nextCursor,
+            loadingMore: false,
+          });
+        },
+        error: (failure: unknown) =>
+          this.history.set({
+            ...this.history(),
+            error: toApiError(failure),
+            retry: 'more',
+            loadingMore: false,
+          }),
+      });
+  }
+
+  /** Nouvel essai de la requête de l'historique qui a échoué. */
+  protected retryHistory(): void {
+    if (this.history().retry === 'more') {
+      this.loadMore();
+    } else {
+      this.loadHistory();
+    }
+  }
+
+  protected openEditor(): void {
+    this.notice.set(null);
+    this.editing.set(true);
+  }
+
+  protected closeEditor(): void {
+    this.editing.set(false);
+  }
+
+  /** Nouveau tarif enregistré : tarif en vigueur et historique relus auprès du serveur. */
+  protected fareSaved(record: FareRecord): void {
+    this.editing.set(false);
+    this.fare.set({ kind: 'loaded', fare: record });
+    this.notice.set({
+      key: 'pricing.notice.updated',
+      params: { amount: new IntegerPipe().transform(record.priceXof) },
+    });
+    this.loadFare();
+    this.loadHistory();
+  }
+
+  /** Après un conflit, le tarif affiché (et dans la confirmation) est relu. */
+  protected refresh(): void {
+    this.loadFare();
+    if (this.isAdmin()) {
+      this.loadHistory();
+    }
+  }
+
+  protected reconnect(): void {
+    this.auth.login(this.router.url);
+  }
+
+  /**
+   * Auteur d'une version du tarif, d'après `Actor` seulement : nom affiché s'il est fourni, sinon
+   * le rôle. Aucune autre donnée n'est recherchée.
+   */
+  protected authorName(actor: Actor): string | null {
+    const name = typeof actor.displayName === 'string' ? actor.displayName.trim() : '';
+    return name || null;
+  }
+
+  protected roleKey(actor: Actor): string {
+    return ACTOR_ROLES.includes(actor.role)
+      ? `pricing.actorRole.${actor.role}`
+      : 'pricing.actorRole.unknown';
+  }
+
+  /** Erreur de l'historique sans les messages de champ reçus du serveur. */
+  protected withoutFieldMessages(error: ApiError): ApiError {
+    return { ...error, fieldErrors: [] };
+  }
+}

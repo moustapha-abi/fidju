@@ -39,6 +39,16 @@ describe('Erreurs de l’API', () => {
     });
   });
 
+  it('n’affiche pas une trace qui n’a pas la forme d’un identifiant', () => {
+    const traceOf = (traceId: unknown) =>
+      toApiError(problemResponse(500, { code: 'INTERNAL_ERROR', traceId })).traceId;
+
+    expect(traceOf('4bf92f3577b34da6a3ce929d0e0e4736')).toBe('4bf92f3577b34da6a3ce929d0e0e4736');
+    expect(traceOf('<b>appelez le 77 000 00 00</b>')).toBeNull();
+    expect(traceOf('x'.repeat(129))).toBeNull();
+    expect(traceOf(42)).toBeNull();
+  });
+
   it('tolère une réponse sans corps et une erreur réseau', () => {
     expect(toApiError(problemResponse(502, null))).toEqual({
       status: 502,

@@ -7,6 +7,7 @@ import { HOME_PATH, NAVIGATION } from './layout/navigation';
 const SCREENS: Record<string, Routes[number]['loadComponent']> = {
   'vehicules-tablettes': () =>
     import('./pages/fleet-assets/fleet-assets').then((m) => m.FleetAssets),
+  'tarifs-zones': () => import('./pages/pricing-zones/pricing-zones').then((m) => m.PricingZones),
 };
 
 const comingSoon: Routes[number]['loadComponent'] = () =>
