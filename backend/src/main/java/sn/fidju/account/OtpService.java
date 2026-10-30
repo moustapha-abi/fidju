@@ -49,8 +49,11 @@ import sn.fidju.shared.PhoneNumber;
  * l'acquisition de ce verrou : une attente du verrou ne fait ni accepter un code expiré ni antidater une demande.
  *
  * <p><b>Transactions</b> : un refus ({@link OtpException}) valide quand même la transaction, pour que l'essai
- * erroné et le blocage soient enregistrés. Un échec de la passerelle SMS l'annule : la demande n'est pas
- * enregistrée et la précédente reste active.
+ * erroné et le blocage soient enregistrés. Un échec de la passerelle SMS l'annule, quelle que soit l'exception
+ * levée, contrôlée comme non contrôlée ({@code rollbackFor = Exception.class} : par défaut, Spring validerait la
+ * transaction sur une exception contrôlée) : la demande n'est pas enregistrée, la précédente reste active et
+ * vérifiable, l'état du numéro (essais, blocage) est inchangé, et l'exception de la passerelle remonte à l'appelant
+ * (enveloppée dans une {@link java.lang.reflect.UndeclaredThrowableException} par le proxy si elle est contrôlée).
  *
  * <p><b>Journaux</b> : jamais le code ni son empreinte ; le numéro seulement masqué.
  *
@@ -58,7 +61,7 @@ import sn.fidju.shared.PhoneNumber;
  * adresse IP et globale, demande enregistrée sans SMS pour un numéro de chauffeur ou du back-office.
  */
 @Service
-@Transactional(noRollbackFor = OtpException.class)
+@Transactional(rollbackFor = Exception.class, noRollbackFor = OtpException.class)
 public class OtpService {
 
     private static final Logger log = LoggerFactory.getLogger(OtpService.class);

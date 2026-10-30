@@ -18,7 +18,8 @@ public interface SmsGateway {
      * encore décidé) ; la passerelle ne reçoit que le code et la langue.
      *
      * @param language langue du SMS ; {@code null} si l'app ne l'a pas précisée
-     * @throws RuntimeException si le fournisseur refuse l'envoi : la demande de code est alors annulée
+     * @throws RuntimeException si le fournisseur refuse l'envoi : la demande de code est alors annulée (une exception
+     *     contrôlée levée sans être déclarée l'annule aussi) ; son message ne contient jamais le code
      */
     void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language);
 }
