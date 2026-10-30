@@ -1,0 +1,220 @@
+package sn.fidju.driver;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.driver.ShiftViews.Shift;
+import sn.fidju.driver.ShiftViews.ShiftPage;
+import sn.fidju.driver.ShiftViews.ShiftSummary;
+import sn.fidju.driver.ShiftViews.VehicleSummary;
+import sn.fidju.fleet.FleetService;
+import sn.fidju.fleet.Vehicle;
+import sn.fidju.shared.IdGenerator;
+
+/**
+ * Services des chauffeurs (L1-DRV-01, partie 1) : ouverture, service ouvert, fermeture et liste.
+ *
+ * <p>L'ouverture et la fermeture exigent une transaction en cours, celle de {@link ShiftIdempotency}, qui mémorise la
+ * réponse avec la clé {@code Idempotency-Key}. Elles font tous leurs contrôles avant d'écrire, et un refus
+ * ({@link DriverException}) ne marque pas la transaction comme à annuler : le refus est mémorisé dans la même
+ * transaction.
+ *
+ * <p>Ouverture ({@code openShift}), dans cet ordre : véhicule verrouillé par le module Flotte (inconnu :
+ * {@code 404 RESOURCE_NOT_FOUND}) ; service déjà ouvert du chauffeur ({@code SHIFT_ALREADY_OPEN}) ; service ouvert sur
+ * le véhicule ({@code VEHICLE_IN_SHIFT}) ; véhicule non {@code ACTIVE} ({@code VEHICLE_NOT_AVAILABLE}) ; kilométrage
+ * inférieur au dernier kilométrage connu ({@code ODOMETER_INVALID}, voir {@link ShiftRules#lastKnownOdometerKm}).
+ *
+ * <p>Fermeture ({@code closeShift}) : service inconnu ou d'un autre chauffeur ({@code 404 RESOURCE_NOT_FOUND}) ;
+ * service déjà fermé ({@code NO_OPEN_SHIFT}) ; kilométrage de fin inférieur au début ({@code ODOMETER_INVALID}).
+ *
+ * <p>Journaux : identifiants du service, du chauffeur ({@code sub} du compte) et du véhicule ; jamais un nom, un
+ * matricule ni un numéro.
+ */
+@Service
+class ShiftService {
+
+    private static final Logger log = LoggerFactory.getLogger(ShiftService.class);
+
+    private final ShiftRepository shifts;
+    private final ShiftInsertion insertion;
+    private final FleetService fleet;
+    private final IdGenerator ids;
+    private final Clock clock;
+    private final ApplicationEventPublisher events;
+    private final EntityManager entityManager;
+
+    ShiftService(
+            ShiftRepository shifts,
+            ShiftInsertion insertion,
+            FleetService fleet,
+            IdGenerator ids,
+            Clock clock,
+            ApplicationEventPublisher events,
+            EntityManager entityManager) {
+        this.shifts = shifts;
+        this.insertion = insertion;
+        this.fleet = fleet;
+        this.ids = ids;
+        this.clock = clock;
+        this.events = events;
+        this.entityManager = entityManager;
+    }
+
+    /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
+    public Shift open(UUID driverId, UUID vehicleId, long startOdometerKm, Instant occurredAt) {
+        Vehicle vehicle = fleet.lockVehicle(vehicleId)
+                .orElseThrow(() -> new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Véhicule inconnu."));
+        if (shifts.existsByDriverIdAndStatus(driverId, ShiftStatus.OPEN)) {
+            throw alreadyOpen();
+        }
+        if (shifts.existsByVehicleIdAndStatus(vehicleId, ShiftStatus.OPEN)) {
+            throw vehicleInShift();
+        }
+        ShiftRules.requireAvailable(vehicle);
+        ShiftEntity lastShift = shifts.findLatestOfVehicle(vehicleId, PageRequest.of(0, 1)).stream()
+                .findFirst()
+                .orElse(null);
+        ShiftRules.requireStartNotBelow(startOdometerKm, ShiftRules.lastKnownOdometerKm(vehicle, lastShift));
+
+        UUID shiftId = ids.newId();
+        Instant startedAt = now();
+        boolean inserted = insertion.insertIfNoOpenShift(
+                shiftId, driverId, vehicleId, startedAt, startOdometerKm, ShiftRules.truncated(occurredAt));
+        if (!inserted) {
+            // Ouverture concurrente validée entre les contrôles et l'insertion (autre clé d'idempotence).
+            throw shifts.existsByDriverIdAndStatus(driverId, ShiftStatus.OPEN) ? alreadyOpen() : vehicleInShift();
+        }
+        ShiftEntity shift = shifts.findById(shiftId).orElseThrow();
+        log.info("Service {} ouvert par le chauffeur {} sur le véhicule {}.", shiftId, driverId, vehicleId);
+        events.publishEvent(new ShiftOpened(shiftId, driverId, vehicleId, null, false, startedAt));
+        return Shift.of(shift, VehicleSummary.of(vehicle));
+    }
+
+    /** Fermeture du service du chauffeur ; récapitulatif sans courses tant que les modules ride et payment manquent. */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
+    public ShiftSummary close(UUID driverId, UUID shiftId, long endOdometerKm, Instant occurredAt) {
+        ShiftEntity shift = shifts.findByIdForUpdate(shiftId)
+                .filter(found -> found.belongsTo(driverId))
+                .orElseThrow(ShiftService::shiftNotFound);
+        if (!shift.isOpen()) {
+            throw new DriverException(DriverErrorCode.NO_OPEN_SHIFT, "Ce service est déjà fermé.");
+        }
+        ShiftRules.requireEndNotBelowStart(endOdometerKm, shift.startOdometerKm());
+
+        shift.close(now(), endOdometerKm, ShiftRules.truncated(occurredAt));
+        shifts.saveAndFlush(shift);
+        log.info("Service {} fermé par le chauffeur {} sur le véhicule {}.", shiftId, driverId, shift.vehicleId());
+        return ShiftSummary.withoutRides(Shift.of(shift, vehicleSummary(shift.vehicleId())));
+    }
+
+    /** Service ouvert du chauffeur ({@code getCurrentShift}). */
+    @Transactional(readOnly = true)
+    public Optional<Shift> current(UUID driverId) {
+        return shifts.findByDriverIdAndStatus(driverId, ShiftStatus.OPEN)
+                .map(shift -> Shift.of(shift, vehicleSummary(shift.vehicleId())));
+    }
+
+    /** Vrai si un service est ouvert sur le véhicule (SPI {@code VehicleShiftGuard} du module Flotte). */
+    @Transactional(readOnly = true)
+    public boolean hasOpenShift(UUID vehicleId) {
+        return shifts.existsByVehicleIdAndStatus(vehicleId, ShiftStatus.OPEN);
+    }
+
+    /** Filtres de {@code listShifts} ; chacun est facultatif. {@code from} inclus, {@code to} exclu (heure d'ouverture). */
+    record ShiftFilter(ShiftStatus status, UUID driverId, UUID vehicleId, Instant from, Instant to) {}
+
+    /**
+     * Page de services, du plus récemment ouvert au plus ancien (heure d'ouverture décroissante, puis identifiant
+     * décroissant), pagination par clé.
+     *
+     * @throws DriverException {@code VALIDATION_ERROR} sur {@code cursor} ou {@code limit} invalide
+     */
+    @Transactional(readOnly = true)
+    public ShiftPage list(ShiftFilter filter, String cursor, Integer limit) {
+        int size = ShiftRules.pageLimit(limit);
+        ShiftCursor.Key before = ShiftCursor.read(cursor);
+
+        StringBuilder jpql = new StringBuilder("select s from ShiftEntity s where 1 = 1");
+        Map<String, Object> parameters = new HashMap<>();
+        if (filter.status() != null) {
+            jpql.append(" and s.status = :status");
+            parameters.put("status", filter.status());
+        }
+        if (filter.driverId() != null) {
+            jpql.append(" and s.driverId = :driverId");
+            parameters.put("driverId", filter.driverId());
+        }
+        if (filter.vehicleId() != null) {
+            jpql.append(" and s.vehicleId = :vehicleId");
+            parameters.put("vehicleId", filter.vehicleId());
+        }
+        if (filter.from() != null) {
+            jpql.append(" and s.startedAt >= :from");
+            parameters.put("from", filter.from());
+        }
+        if (filter.to() != null) {
+            jpql.append(" and s.startedAt < :to");
+            parameters.put("to", filter.to());
+        }
+        if (before != null) {
+            jpql.append(" and (s.startedAt < :beforeStartedAt or (s.startedAt = :beforeStartedAt and s.id < :beforeId))");
+            parameters.put("beforeStartedAt", before.startedAt());
+            parameters.put("beforeId", before.id());
+        }
+        jpql.append(" order by s.startedAt desc, s.id desc");
+
+        TypedQuery<ShiftEntity> query = entityManager.createQuery(jpql.toString(), ShiftEntity.class);
+        parameters.forEach(query::setParameter);
+        List<ShiftEntity> found = query.setMaxResults(size + 1).getResultList();
+
+        boolean more = found.size() > size;
+        List<ShiftEntity> items = more ? found.subList(0, size) : found;
+        Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        List<Shift> views = items.stream()
+                .map(shift -> Shift.of(
+                        shift, vehicles.computeIfAbsent(shift.vehicleId(), this::vehicleSummary)))
+                .toList();
+        String next = null;
+        if (more) {
+            ShiftEntity last = items.get(size - 1);
+            next = ShiftCursor.of(last.startedAt(), last.getId());
+        }
+        return new ShiftPage(views, next);
+    }
+
+    private VehicleSummary vehicleSummary(UUID vehicleId) {
+        // Le véhicule existe toujours : clé étrangère shifts_vehicle_fk, et la flotte ne supprime aucun véhicule.
+        return VehicleSummary.of(fleet.getVehicle(vehicleId));
+    }
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    private static DriverException alreadyOpen() {
+        return new DriverException(DriverErrorCode.SHIFT_ALREADY_OPEN, "Vous avez déjà un service ouvert.");
+    }
+
+    private static DriverException vehicleInShift() {
+        return new DriverException(DriverErrorCode.VEHICLE_IN_SHIFT, "Un service est déjà ouvert sur ce véhicule.");
+    }
+
+    private static DriverException shiftNotFound() {
+        return new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Service inconnu.");
+    }
+}

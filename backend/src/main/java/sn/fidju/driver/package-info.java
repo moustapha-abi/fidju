@@ -1,9 +1,19 @@
 /**
  * Module Chauffeurs : services, pointage, remises de caisse.
  *
- * <p>Squelette du lot 0 : aucune fonction métier pour l'instant.
+ * <p>L1-DRV-01, partie 1 : prise et fin de service (routes {@code /api/v1/driver/shifts},
+ * {@code /api/v1/driver/shifts/current}, {@code /api/v1/driver/shifts/{shiftId}/close} et {@code /api/v1/shifts}).
+ *
+ * <p>API publique : l'événement {@link sn.fidju.driver.ShiftOpened}, publié à l'ouverture d'un service
+ * ({@code docs/conception/evenements-modules.md}, section 3.3). Implémente la SPI
+ * {@link sn.fidju.fleet.VehicleShiftGuard} du module Flotte. Entités, dépôts, services, contrôleur et corps de requête
+ * et de réponse restent en visibilité package.
+ *
+ * <p>Dépend du module Flotte par son API publique ({@link sn.fidju.fleet.FleetService}, {@link sn.fidju.fleet.Vehicle},
+ * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard}) et du paquet technique partagé. La
+ * dépendance au module Comptes prévue par {@code evenements-modules.md} (section 2) viendra avec le profil chauffeur.
  */
-@ApplicationModule(displayName = "Chauffeurs")
+@ApplicationModule(displayName = "Chauffeurs", allowedDependencies = {"shared", "fleet"})
 package sn.fidju.driver;
 
 import org.springframework.modulith.ApplicationModule;
