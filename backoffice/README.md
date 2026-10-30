@@ -91,6 +91,7 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - **Rôles** : lus dans `realm_access.roles` du jeton d'accès. Le menu n'affiche que les entrées ouvertes aux rôles de l'utilisateur (`src/app/layout/navigation.ts`) ; une page interdite, ou un compte sans rôle du back-office, mène à « Accès refusé ». Ce n'est qu'un confort d'affichage : l'API reste la seule garantie de sécurité.
 - **Échec** : si Keycloak renvoie une erreur ou si sa réponse ne se vérifie pas, l'écran « La connexion n'a pas abouti » s'affiche, sans nouvelle tentative automatique (pas de boucle entre le back-office et Keycloak).
 
+- **Content-Security-Policy** : le build de production ne met pas la CSS critique en ligne (`inlineCritical: false`) ; `index.html` ne contient donc ni script ni style en ligne, et une politique `script-src 'self'` s'applique sans exception. Les styles des composants restent injectés par Angular dans des balises `<style>` : `style-src` doit encore autoriser `'unsafe-inline'` (ou un nonce).
 
 ## Véhicules et tablettes (L1-FLT-01)
 
