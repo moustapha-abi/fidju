@@ -47,6 +47,9 @@ class FleetRepositoryIntegrationTests {
 
     @BeforeEach
     void emptyTables() {
+        // Les services (module driver) référencent les véhicules (shifts_vehicle_fk) : supprimés d'abord, en SQL
+        // puisque leur dépôt est interne au module driver.
+        entityManager.createNativeQuery("DELETE FROM fidju.shifts").executeUpdate();
         plans.deleteAllInBatch();
         tablets.deleteAllInBatch();
         vehicles.deleteAllInBatch();

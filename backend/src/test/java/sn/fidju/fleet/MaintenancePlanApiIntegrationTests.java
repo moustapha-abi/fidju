@@ -103,6 +103,8 @@ class MaintenancePlanApiIntegrationTests {
     }
 
     private void deleteAll() {
+        // Les services (module driver) référencent aussi les véhicules (shifts_vehicle_fk) : supprimés d'abord.
+        jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
         jdbc.update("DELETE FROM fidju.vehicles");
