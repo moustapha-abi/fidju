@@ -14,6 +14,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -89,6 +91,35 @@ public class FleetService {
     public List<Vehicle> listVehicles(VehicleStatus status) {
         List<VehicleEntity> found =
                 status == null ? vehicles.findAll(VEHICLE_ORDER) : vehicles.findByStatus(status, VEHICLE_ORDER);
+        return withTablets(found);
+    }
+
+    /**
+     * Page de véhicules triés par immatriculation (opération {@code listVehicles} du contrat), tous ou d'un seul statut.
+     *
+     * @param cursor {@code nextCursor} de la page précédente ; {@code null} ou vide pour la première page
+     * @param limit taille de la page, de 1 à 100 ; {@code null} : 20
+     * @throws FleetException {@code VALIDATION_ERROR} sur {@code cursor} ou {@code limit} invalide
+     */
+    @Transactional(readOnly = true)
+    public FleetPage<Vehicle> listVehicles(VehicleStatus status, String cursor, Integer limit) {
+        int size = FleetRules.pageLimit(limit);
+        FleetCursor.VehicleKey after = FleetCursor.readVehicle(cursor);
+        String plate = after == null ? FleetCursor.FIRST_PLATE : after.plateNumber();
+        UUID id = after == null ? FleetCursor.MIN_ID : after.id();
+        Pageable onePlus = PageRequest.of(0, size + 1);
+        List<VehicleEntity> found = status == null
+                ? vehicles.findPageAfter(plate, id, onePlus)
+                : vehicles.findPageByStatusAfter(status, plate, id, onePlus);
+        if (found.size() <= size) {
+            return new FleetPage<>(withTablets(found), null);
+        }
+        List<VehicleEntity> items = found.subList(0, size);
+        VehicleEntity last = items.get(size - 1);
+        return new FleetPage<>(withTablets(items), FleetCursor.vehicle(last.plateNumber(), last.getId()));
+    }
+
+    private List<Vehicle> withTablets(List<VehicleEntity> found) {
         if (found.isEmpty()) {
             return List.of();
         }
@@ -160,6 +191,38 @@ public class FleetService {
             found = tablets.findByVehicleIdIsNull(TABLET_ORDER);
         }
         return found.stream().map(TabletEntity::toView).toList();
+    }
+
+    /**
+     * Page de tablettes, de la plus récemment enregistrée à la plus ancienne (opération {@code listTablets} du
+     * contrat) : toutes ({@code associated} {@code null}), les associées ({@code true}) ou les libres ({@code false}).
+     *
+     * @param cursor {@code nextCursor} de la page précédente ; {@code null} ou vide pour la première page
+     * @param limit taille de la page, de 1 à 100 ; {@code null} : 20
+     * @throws FleetException {@code VALIDATION_ERROR} sur {@code cursor} ou {@code limit} invalide
+     */
+    @Transactional(readOnly = true)
+    public FleetPage<Tablet> listTablets(Boolean associated, String cursor, Integer limit) {
+        int size = FleetRules.pageLimit(limit);
+        FleetCursor.TabletKey before = FleetCursor.readTablet(cursor);
+        Instant createdAt = before == null ? FleetCursor.LAST_INSTANT : before.createdAt();
+        UUID id = before == null ? FleetCursor.MAX_ID : before.id();
+        Pageable onePlus = PageRequest.of(0, size + 1);
+        List<TabletEntity> found;
+        if (associated == null) {
+            found = tablets.findPageBefore(createdAt, id, onePlus);
+        } else if (associated) {
+            found = tablets.findAssociatedPageBefore(createdAt, id, onePlus);
+        } else {
+            found = tablets.findFreePageBefore(createdAt, id, onePlus);
+        }
+        if (found.size() <= size) {
+            return new FleetPage<>(found.stream().map(TabletEntity::toView).toList(), null);
+        }
+        List<TabletEntity> items = found.subList(0, size);
+        TabletEntity last = items.get(size - 1);
+        return new FleetPage<>(
+                items.stream().map(TabletEntity::toView).toList(), FleetCursor.tablet(last.createdAt(), last.getId()));
     }
 
     /** Modifie le modèle, le numéro de SIM ou la version de l'app. */

@@ -15,6 +15,8 @@ final class FleetRules {
     static final int MODEL_MAX = 100;
     static final int SIM_NUMBER_MAX = 20;
     static final int APP_VERSION_MAX = 30;
+    static final int PAGE_LIMIT_DEFAULT = 20;
+    static final int PAGE_LIMIT_MAX = 100;
 
     private static final Pattern IMEI = Pattern.compile("[0-9]{15}");
 
@@ -60,6 +62,18 @@ final class FleetRules {
 
     static String appVersion(String value) {
         return optionalText("appVersion", value, APP_VERSION_MAX);
+    }
+
+    /** Taille d'une page de liste (paramètre {@code Limit} du contrat) : de 1 à 100, 20 si elle est absente. */
+    static int pageLimit(Integer value) {
+        if (value == null) {
+            return PAGE_LIMIT_DEFAULT;
+        }
+        if (value < 1 || value > PAGE_LIMIT_MAX) {
+            throw FleetException.invalid(
+                    "limit", "La taille de page doit être comprise entre 1 et " + PAGE_LIMIT_MAX + ".");
+        }
+        return value;
     }
 
     private static String requiredText(String field, String value, int max) {

@@ -138,4 +138,8 @@ class TabletEntity implements Persistable<UUID> {
     UUID vehicleId() {
         return vehicleId;
     }
+
+    Instant createdAt() {
+        return createdAt;
+    }
 }
