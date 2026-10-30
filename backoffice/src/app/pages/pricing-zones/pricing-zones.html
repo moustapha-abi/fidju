@@ -149,7 +149,7 @@
           <button
             type="button"
             class="btn btn-secondary"
-            [disabled]="history().loadingMore"
+            [disabled]="history().loadingMore || history().reloading"
             (click)="loadMore()"
           >
             {{
@@ -173,12 +173,13 @@
 </section>
 
 @if (editing() && currentFare(); as current) {
-  <fj-drawer [title]="'pricing.form.title' | translate" (closed)="closeEditor()">
+  <fj-drawer [title]="'pricing.form.title' | translate" [busy]="saving()" (closed)="closeEditor()">
     <fj-fare-form
       [currentFare]="current"
       (saved)="fareSaved($event)"
       (cancelled)="closeEditor()"
       (stale)="refresh()"
+      (busy)="saving.set($event)"
     />
   </fj-drawer>
 }

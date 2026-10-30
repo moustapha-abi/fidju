@@ -41,6 +41,11 @@ interface HistoryState {
   readonly retry: 'first' | 'more';
   /** « Afficher plus » en cours. */
   readonly loadingMore: boolean;
+  /**
+   * Première page relue alors que des lignes sont affichées (après un enregistrement) :
+   * « Afficher plus » reste inactif, car le curseur affiché appartient à l'ancien chargement.
+   */
+  readonly reloading: boolean;
 }
 
 const EMPTY_HISTORY: HistoryState = {
@@ -50,6 +55,7 @@ const EMPTY_HISTORY: HistoryState = {
   error: null,
   retry: 'first',
   loadingMore: false,
+  reloading: false,
 };
 
 /**
@@ -76,6 +82,8 @@ export class PricingZones implements OnInit {
   protected readonly fare = signal<FareState>({ kind: 'loading' });
   protected readonly history = signal<HistoryState>(EMPTY_HISTORY);
   protected readonly editing = signal(false);
+  /** Enregistrement du nouveau tarif en cours : le volet ne peut pas être fermé. */
+  protected readonly saving = signal(false);
   /** Dernière modification réussie, annoncée par la zone d'état de la page. */
   protected readonly notice = signal<{ key: string; params: Record<string, string> } | null>(null);
 
@@ -109,14 +117,15 @@ export class PricingZones implements OnInit {
   }
 
   /**
-   * Première page de l'historique ; au rechargement, le tableau reste affiché. Toute requête
-   * de l'historique encore en cours (« Afficher plus ») est abandonnée.
+   * Première page de l'historique ; au rechargement, le tableau reste affiché, sans « Afficher
+   * plus » actif jusqu'à la réponse. Toute requête de l'historique encore en cours (« Afficher
+   * plus ») est abandonnée : ses lignes ne sont jamais ajoutées à la nouvelle liste.
    */
   protected loadHistory(): void {
     const current = this.history();
     this.history.set(
       current.kind === 'loaded'
-        ? { ...current, error: null, loadingMore: false }
+        ? { ...current, error: null, loadingMore: false, reloading: true }
         : { ...EMPTY_HISTORY },
     );
     this.historyRequest?.unsubscribe();
@@ -129,13 +138,14 @@ export class PricingZones implements OnInit {
           error: null,
           retry: 'first',
           loadingMore: false,
+          reloading: false,
         }),
       error: (failure: unknown) => {
         const error = toApiError(failure);
         const state = this.history();
         this.history.set(
           state.kind === 'loaded'
-            ? { ...state, error, retry: 'first' }
+            ? { ...state, error, retry: 'first', reloading: false }
             : { ...EMPTY_HISTORY, kind: 'error', error },
         );
       },
@@ -145,7 +155,7 @@ export class PricingZones implements OnInit {
   /** Page suivante (curseur `nextCursor`), ajoutée sous les lignes déjà affichées. */
   protected loadMore(): void {
     const state = this.history();
-    if (state.kind !== 'loaded' || !state.nextCursor || state.loadingMore) {
+    if (state.kind !== 'loaded' || !state.nextCursor || state.loadingMore || state.reloading) {
       return;
     }
     const cursor = state.nextCursor;
@@ -184,15 +194,21 @@ export class PricingZones implements OnInit {
 
   protected openEditor(): void {
     this.notice.set(null);
+    this.saving.set(false);
     this.editing.set(true);
   }
 
+  /** Fermeture refusée pendant l'enregistrement : sa réponse doit encore recharger la page. */
   protected closeEditor(): void {
+    if (this.saving()) {
+      return;
+    }
     this.editing.set(false);
   }
 
   /** Nouveau tarif enregistré : tarif en vigueur et historique relus auprès du serveur. */
   protected fareSaved(record: FareRecord): void {
+    this.saving.set(false);
     this.editing.set(false);
     this.fare.set({ kind: 'loaded', fare: record });
     this.notice.set({

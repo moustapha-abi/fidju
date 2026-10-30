@@ -44,6 +44,8 @@ export class FareForm {
   readonly cancelled = output<void>();
   /** Le tarif a pu changer entre-temps (`409`) : le parent relit le tarif en vigueur. */
   readonly stale = output<void>();
+  /** Enregistrement en cours ou terminé : le parent empêche la fermeture du volet pendant ce temps. */
+  readonly busy = output<boolean>();
 
   private readonly api = inject(PricingApi);
   private readonly injector = inject(Injector);
@@ -117,11 +119,13 @@ export class FareForm {
     }
     const body: FareUpdate = { priceXof: price };
     this.saving.set(true);
+    this.busy.emit(true);
     this.error.set(null);
     this.api.updateFare(body, this.key.for(body)).subscribe({
       next: (record) => {
         this.key.reset();
         this.saving.set(false);
+        this.busy.emit(false);
         this.saved.emit(record);
       },
       error: (failure: unknown) => this.failed(toApiError(failure)),
@@ -131,6 +135,7 @@ export class FareForm {
   private failed(error: ApiError): void {
     this.key.afterFailure(error);
     this.saving.set(false);
+    this.busy.emit(false);
     // Les messages reçus ne sont jamais affichés tels quels : seul le champ concerné est signalé.
     const onAmount = error.fieldErrors.some((fieldError) => fieldError.field === 'priceXof');
     this.error.set({ ...error, fieldErrors: [] });

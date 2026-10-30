@@ -324,6 +324,74 @@ describe('Tarifs et zones', () => {
       expect(historyRows()).toHaveLength(2);
     });
 
+    it('ne mélange pas les pages pendant le rechargement qui suit un enregistrement', async () => {
+      await render(['ADMIN']);
+      expectFare().flush(CURRENT);
+      expectHistory().flush({ items: [CURRENT, PREVIOUS], nextCursor: 'ancienne-page-2' });
+      await settle();
+
+      await goToConfirmation('600');
+      await confirm();
+      const saved = fareRecord({ id: 'f4', priceXof: 600, effectiveFrom: '2026-10-30T12:00:00Z' });
+      expectUpdate().flush(saved);
+      await settle();
+      expectFare().flush(saved);
+      const reload = expectHistory();
+      expect(reload.request.params.has('cursor')).toBe(false);
+
+      // Rechargement en cours : anciennes lignes affichées, « Afficher plus » inactif.
+      const more = button('Afficher plus');
+      expect(more.disabled).toBe(true);
+      more.click();
+      fixture.componentInstance['loadMore']();
+      await settle();
+      http.expectNone((r) => r.url === HISTORY_URL && r.params.has('cursor'));
+      expect(reload.cancelled).toBe(false);
+
+      reload.flush({
+        items: [saved, { ...CURRENT, effectiveUntil: saved.effectiveFrom }],
+        nextCursor: 'nouvelle-page-2',
+      });
+      await settle();
+      expect(historyRows()).toHaveLength(2);
+      expect(historyRows()[0]).toContain('600 FCFA');
+
+      // Le curseur suivi est celui du nouveau chargement.
+      expect(button('Afficher plus').disabled).toBe(false);
+      button('Afficher plus').click();
+      await settle();
+      const next = expectHistory();
+      expect(next.request.params.get('cursor')).toBe('nouvelle-page-2');
+      next.flush({ items: [PREVIOUS], nextCursor: null });
+      await settle();
+      expect(historyRows()).toHaveLength(3);
+    });
+
+    it('rend « Afficher plus » actif si le rechargement de l’historique échoue', async () => {
+      await render(['ADMIN']);
+      expectFare().flush(CURRENT);
+      expectHistory().flush({ items: [CURRENT], nextCursor: 'page-2' });
+      await settle();
+
+      await goToConfirmation('600');
+      await confirm();
+      expectUpdate().flush(fareRecord({ id: 'f4', priceXof: 600 }));
+      await settle();
+      expectFare().flush(fare({ priceXof: 600 }));
+      expectHistory().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
+
+      expect(historyRows()).toHaveLength(1);
+      expect(root.textContent).toContain('Le serveur ne répond pas');
+      expect(button('Afficher plus').disabled).toBe(false);
+
+      button('Réessayer').click();
+      const retry = expectHistory();
+      expect(retry.request.params.has('cursor')).toBe(false);
+      retry.flush({ items: [CURRENT], nextCursor: null });
+      await settle();
+    });
+
     it('signale un historique refusé (403) sans masquer le tarif', async () => {
       await render(['ADMIN']);
       expectFare().flush(CURRENT);
@@ -549,6 +617,65 @@ describe('Tarifs et zones', () => {
       expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
         'Le serveur a refusé',
       );
+    });
+
+    it('garde le volet ouvert pendant l’enregistrement, puis recharge le tarif', async () => {
+      await loadAdmin();
+      await goToConfirmation('600');
+      await confirm();
+      const update = expectUpdate();
+
+      // « Fermer », Échap et « Modifier le montant » sont sans effet tant que le PUT est en cours.
+      const close = button('Fermer', drawer());
+      expect(close.disabled).toBe(true);
+      expect(button('Modifier le montant', drawer()).disabled).toBe(true);
+      close.click();
+      await settle();
+      const escape = new Event('cancel', { cancelable: true });
+      drawer().dispatchEvent(escape);
+      await settle();
+      expect(escape.defaultPrevented).toBe(true);
+      fixture.componentInstance['closeEditor']();
+      await settle();
+      expect(drawer().getAttribute('aria-busy')).toBe('true');
+
+      // Fermeture native malgré `preventDefault` (Échap répété) : le volet est rouvert.
+      const dialog = drawer();
+      if (typeof dialog.close === 'function') {
+        dialog.close();
+      } else {
+        dialog.removeAttribute('open');
+      }
+      dialog.dispatchEvent(new Event('close'));
+      await settle();
+      expect(drawer().open).toBe(true);
+
+      const saved = fareRecord({ id: 'f4', priceXof: 600, effectiveFrom: '2026-10-30T12:00:00Z' });
+      update.flush(saved);
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(text(root.querySelector('[data-testid="fare-amount"]'))).toBe('600 FCFA');
+      expectFare().flush(saved);
+      expectHistory().flush({ items: [saved, CURRENT], nextCursor: null });
+      await settle();
+      expect(text(root.querySelector('[data-testid="fare-amount"]'))).toBe('600 FCFA');
+      expect(historyRows()[0]).toContain('600 FCFA');
+    });
+
+    it('permet de fermer le volet après un échec de l’enregistrement', async () => {
+      await loadAdmin();
+      await goToConfirmation('600');
+      await confirm();
+      expectUpdate().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
+
+      const close = button('Fermer', drawer());
+      expect(close.disabled).toBe(false);
+      expect(drawer().hasAttribute('aria-busy')).toBe(false);
+      close.click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
     });
 
     it('ferme le volet sans rien envoyer et rend le focus au bouton', async () => {
