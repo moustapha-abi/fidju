@@ -3,6 +3,7 @@ package sn.fidju.driver;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Implémentation de l'API publique {@link ShiftQueries}, sur le dépôt interne des services. */
@@ -21,8 +22,19 @@ class DriverShiftQueries implements ShiftQueries {
         return shifts.findById(shiftId).map(DriverShiftQueries::period);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId) {
+        return shifts.findByDriverIdAndStatusForUpdate(driverId, ShiftStatus.OPEN).map(DriverShiftQueries::openShift);
+    }
+
     static ShiftPeriod period(ShiftEntity shift) {
         return new ShiftPeriod(
                 shift.getId(), shift.driverId(), shift.vehicleId(), shift.startedAt(), shift.endedAt());
+    }
+
+    static OpenShift openShift(ShiftEntity shift) {
+        return new OpenShift(
+                shift.getId(), shift.driverId(), shift.vehicleId(), shift.startedAt(), shift.startOccurredAt());
     }
 }

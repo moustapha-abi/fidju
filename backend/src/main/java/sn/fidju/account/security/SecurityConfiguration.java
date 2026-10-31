@@ -58,6 +58,9 @@ import sn.fidju.account.Role;
  *       même façon ;
  *   <li>{@code /api/v1/tracking/positions/**} : en plus, le rôle {@code DRIVER}, vérifié par le filtre de la même façon
  *       ({@code TABLET}, prévu par le contrat, n'est pas encore réalisé) ;
+ *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code GET /api/v1/rides/{rideId}} :
+ *       en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou
+ *       {@code SUPPORT} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -130,6 +133,18 @@ class SecurityConfiguration {
      */
     static final String[] POSITION_SUBMIT_ROLES = {Role.DRIVER.name()};
 
+    /** Course hélée ({@code createHailedRide}, tag {@code ride}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
+    static final String[] HAILED_RIDE_PATHS = {"/api/v1/driver/hailed-rides", "/api/v1/driver/hailed-rides/**"};
+
+    /** Consultation d'une course ({@code getRide}) : un seul segment après {@code /api/v1/rides/}. */
+    static final String RIDE_PATH = "/api/v1/rides/*";
+
+    /** {@code x-roles} de {@code getRide} : ni {@code ADMIN} ni {@code TABLET}. */
+    static final String[] RIDE_READ_ROLES = {
+        Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
+        Role.SUPPORT.name()
+    };
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -155,6 +170,10 @@ class SecurityConfiguration {
                         // Positions : refus au filtre, avant toute lecture du corps, pour tout rôle sauf DRIVER (même
                         // principe que C57) ; TABLET n'est pas encore réalisé.
                         .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
+                        // Courses : refus au filtre, avant toute lecture du corps, pour les rôles qui n'ont pas accès
+                        // à la route (même principe que C57) ; TABLET n'a accès à aucune course (ADR 0011).
+                        .requestMatchers(HAILED_RIDE_PATHS).hasRole(Role.DRIVER.name())
+                        .requestMatchers(HttpMethod.GET, RIDE_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRoles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

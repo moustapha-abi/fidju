@@ -1,0 +1,199 @@
+package sn.fidju.ride;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Types;
+import java.time.Clock;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import sn.fidju.shared.IdGenerator;
+
+/**
+ * Idempotence des opérations du module appelées depuis la tablette ({@code createHailedRide}), selon la section
+ * « Idempotence » du contrat. Même mécanisme que celui du module {@code driver} ({@code ShiftIdempotency}), propre au
+ * module en attendant le mécanisme commun de {@code sn.fidju.shared} (issue #115), qui remplacera les deux.
+ *
+ * <p>La clé est rattachée à l'appelant (le {@code sub} du jeton) : la même clé envoyée par un autre appelant est une
+ * autre requête. Dans une seule transaction :
+ *
+ * <ol>
+ *   <li>verrou consultatif sur (appelant, clé), pris sans attendre : déjà tenu par une requête de même clé en cours de
+ *       traitement, {@code 409 IDEMPOTENCY_REQUEST_IN_PROGRESS} ;
+ *   <li>réponse déjà mémorisée pour (appelant, clé) : même empreinte (opération et corps), la réponse mémorisée est
+ *       renvoyée telle quelle (même code, même corps) avec l'en-tête {@code Idempotent-Replayed: true}, sans retraiter
+ *       la requête ; autre empreinte, {@code 422 IDEMPOTENCY_KEY_REUSED}, rien n'est traité ;
+ *   <li>sinon l'opération est traitée ; sa réponse, de succès ou d'erreur métier 4xx ({@link RideException}), est
+ *       mémorisée dans la même transaction que ses écritures. Une autre exception (5xx) annule tout : rien n'est
+ *       mémorisé, et un renvoi avec la même clé est traité de nouveau.
+ * </ol>
+ *
+ * <p>Seule l'empreinte SHA-256 de la requête est conservée. La réponse mémorisée est l'objet {@code Ride} renvoyé, qui
+ * contient le départ et l'arrivée de la course : sa durée de conservation reste à fixer (question ouverte du contrat),
+ * aucune purge n'est faite.
+ */
+@Component
+class RideIdempotency {
+
+    static final String REPLAYED_HEADER = "Idempotent-Replayed";
+
+    private static final String TRY_LOCK = "SELECT pg_try_advisory_xact_lock(:lockKey)";
+
+    private static final String FIND = "SELECT request_hash, response_status, response_body"
+            + " FROM fidju.ride_idempotent_requests WHERE caller_id = :callerId AND idempotency_key = :key";
+
+    private static final String INSERT = "INSERT INTO fidju.ride_idempotent_requests"
+            + " (id, caller_id, idempotency_key, operation, request_hash, response_status, response_body, created_at)"
+            + " VALUES (:id, :callerId, :key, :operation, :requestHash, :responseStatus, :responseBody, :createdAt)";
+
+    private final NamedParameterJdbcTemplate jdbc;
+    private final TransactionTemplate transaction;
+    private final ObjectMapper mapper;
+    private final IdGenerator ids;
+    private final Clock clock;
+
+    RideIdempotency(
+            NamedParameterJdbcTemplate jdbc,
+            PlatformTransactionManager transactionManager,
+            ObjectMapper mapper,
+            IdGenerator ids,
+            Clock clock) {
+        this.jdbc = jdbc;
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.mapper = mapper;
+        this.ids = ids;
+        this.clock = clock;
+    }
+
+    /**
+     * Une requête idempotente.
+     *
+     * @param operation identifiant de l'opération du contrat ({@code createHailedRide})
+     * @param fingerprint forme canonique de la requête ; deux requêtes de même forme sont la même
+     * @param successStatus code HTTP de la réponse de succès
+     * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur
+     */
+    record Call(
+            UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {
+
+        @Override
+        public String toString() {
+            // L'empreinte canonique contient des coordonnées : jamais dans un journal.
+            return "Call[callerId=" + callerId + ", key=" + key + ", operation=" + operation + "]";
+        }
+    }
+
+    /** Réponse mémorisée. */
+    private record Stored(byte[] requestHash, int responseStatus, String responseBody) {}
+
+    ResponseEntity<JsonNode> execute(Call call, Supplier<?> action) {
+        byte[] hash = sha256(call.operation() + "\n" + call.fingerprint());
+        return transaction.execute(status -> {
+            if (!tryLock(lockKey(call.callerId(), call.key()))) {
+                return problem(
+                        new RideException(
+                                RideErrorCode.IDEMPOTENCY_REQUEST_IN_PROGRESS,
+                                "Une requête de même clé d'idempotence est en cours de traitement : réessayer plus tard."),
+                        call.instance());
+            }
+            Optional<Stored> stored = find(call.callerId(), call.key());
+            if (stored.isPresent()) {
+                return replay(stored.get(), hash, call.instance());
+            }
+
+            int responseStatus;
+            JsonNode body;
+            try {
+                body = mapper.valueToTree(action.get());
+                responseStatus = call.successStatus();
+            } catch (RideException e) {
+                body = mapper.valueToTree(RideProblems.body(e, call.instance()));
+                responseStatus = e.code().httpStatus();
+            }
+            jdbc.update(INSERT, new MapSqlParameterSource()
+                    .addValue("id", ids.newId())
+                    .addValue("callerId", call.callerId())
+                    .addValue("key", call.key())
+                    .addValue("operation", call.operation())
+                    .addValue("requestHash", hash, Types.BINARY)
+                    .addValue("responseStatus", responseStatus)
+                    .addValue("responseBody", body.toString())
+                    .addValue(
+                            "createdAt",
+                            clock.instant().truncatedTo(ChronoUnit.MILLIS).atOffset(ZoneOffset.UTC),
+                            Types.TIMESTAMP_WITH_TIMEZONE));
+            return ResponseEntity.status(responseStatus)
+                    .contentType(RideProblems.contentType(responseStatus))
+                    .body(body);
+        });
+    }
+
+    private boolean tryLock(long lockKey) {
+        Boolean locked = jdbc.queryForObject(TRY_LOCK, new MapSqlParameterSource("lockKey", lockKey), Boolean.class);
+        return Boolean.TRUE.equals(locked);
+    }
+
+    private Optional<Stored> find(UUID callerId, UUID key) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("callerId", callerId)
+                .addValue("key", key);
+        return jdbc.query(FIND, parameters, (rs, row) -> new Stored(
+                        rs.getBytes("request_hash"), rs.getInt("response_status"), rs.getString("response_body")))
+                .stream()
+                .findFirst();
+    }
+
+    private ResponseEntity<JsonNode> replay(Stored stored, byte[] hash, String instance) {
+        if (!MessageDigest.isEqual(stored.requestHash(), hash)) {
+            return problem(
+                    new RideException(
+                            RideErrorCode.IDEMPOTENCY_KEY_REUSED,
+                            "Cette clé d'idempotence a déjà servi pour une autre requête."),
+                    instance);
+        }
+        JsonNode body;
+        try {
+            body = mapper.readTree(stored.responseBody());
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Réponse mémorisée illisible.", e);
+        }
+        return ResponseEntity.status(stored.responseStatus())
+                .contentType(RideProblems.contentType(stored.responseStatus()))
+                .header(REPLAYED_HEADER, "true")
+                .body(body);
+    }
+
+    private ResponseEntity<JsonNode> problem(RideException e, String instance) {
+        JsonNode body = mapper.valueToTree(RideProblems.body(e, instance));
+        return ResponseEntity.status(e.code().httpStatus())
+                .contentType(RideProblems.contentType(e.code().httpStatus()))
+                .body(body);
+    }
+
+    /** Clé du verrou consultatif : les 8 premiers octets de l'empreinte SHA-256 de (module, appelant, clé). */
+    static long lockKey(UUID callerId, UUID key) {
+        byte[] digest = sha256("ride-idempotency:" + callerId + ":" + key);
+        return ByteBuffer.wrap(digest, 0, Long.BYTES).getLong();
+    }
+
+    static byte[] sha256(String text) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+}
