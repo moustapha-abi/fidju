@@ -33,6 +33,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -59,15 +61,15 @@ import sn.fidju.account.security.TestTokens;
  * les services sont insérés directement pour fixer leurs heures.
  *
  * <p>Taille maximale d'un lot fixée à {@value #MAX_BATCH} pour ces tests (valeur de test, pas une valeur décidée).
- * Journaux du cœur et de Spring MVC en {@code DEBUG} : aucune coordonnée ne doit y apparaître. Coordonnées de test
- * fictives, aux décimales reconnaissables.
+ * Journaux du cœur, de Spring MVC et de Spring JDBC en {@code DEBUG} pendant chaque test : aucune coordonnée ne doit
+ * y apparaître. Ces niveaux sont posés par {@link LoggingSystem} avant chaque test et remis à leur valeur héritée après,
+ * et non par les propriétés du contexte : le système de journalisation est global, et un niveau posé par propriété
+ * survivrait au contexte et fuirait vers les tests d'autres modules qui réutilisent un contexte en cache. Coordonnées
+ * de test fictives, aux décimales reconnaissables.
  */
 @SpringBootTest(properties = {
     "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-    "fidju.tracking.max-batch-size=" + PositionApiIntegrationTests.MAX_BATCH,
-    "logging.level.sn.fidju=DEBUG",
-    "logging.level.org.springframework.web=DEBUG",
-    "logging.level.org.springframework.jdbc=DEBUG"
+    "fidju.tracking.max-batch-size=" + PositionApiIntegrationTests.MAX_BATCH
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
@@ -79,6 +81,10 @@ class PositionApiIntegrationTests {
 
     private static final String POSITIONS = "/api/v1/tracking/positions";
     private static final String KEY = "Idempotency-Key";
+
+    /** Journaux passés en {@code DEBUG} le temps de chaque test, puis remis à leur valeur héritée. */
+    private static final List<String> DEBUG_LOGGERS =
+            List.of("sn.fidju", "org.springframework.web", "org.springframework.jdbc");
 
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-000000000ae1");
     private static final UUID V2 = UUID.fromString("0190d0a0-0000-7000-8000-000000000ae2");
@@ -96,6 +102,9 @@ class PositionApiIntegrationTests {
     @Autowired
     private ApplicationEvents events;
 
+    @Autowired
+    private LoggingSystem loggingSystem;
+
     private UUID driverA;
     private UUID driverB;
     private Instant now;
@@ -108,6 +117,16 @@ class PositionApiIntegrationTests {
         driverA = UUID.randomUUID();
         driverB = UUID.randomUUID();
         now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    @BeforeEach
+    void debugLogs() {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, LogLevel.DEBUG));
+    }
+
+    @AfterEach
+    void restoreLogLevels() {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
     }
 
     @AfterEach
