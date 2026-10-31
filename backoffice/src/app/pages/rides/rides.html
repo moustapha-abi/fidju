@@ -1,7 +1,20 @@
 <header class="page-header">
-  <h1 class="page-title">{{ 'nav.rides' | translate }}</h1>
+  <div class="page-head-row">
+    <h1 class="page-title">{{ 'nav.rides' | translate }}</h1>
+    @if (canCreate()) {
+      <button type="button" class="btn btn-primary" (click)="openCreate()">
+        {{ 'rides.create' | translate }}
+      </button>
+    }
+  </div>
   <p class="page-intro">{{ 'rides.intro' | translate }}</p>
 </header>
+
+<div class="notice-zone" role="status" aria-live="polite">
+  @if (notice(); as key) {
+    <div class="alert alert-success">{{ key | translate }}</div>
+  }
+</div>
 
 <section class="block" aria-labelledby="rides-title">
   <div class="block-head">
@@ -215,3 +228,19 @@
     }
   }
 </section>
+
+@if (creating()) {
+  <fj-drawer
+    [title]="'rides.new.title' | translate"
+    [subtitle]="'rides.new.subtitle' | translate"
+    [busy]="savingRide()"
+    (closed)="closeCreate()"
+  >
+    <fj-new-ride-form
+      (saved)="rideCreated()"
+      (cancelled)="closeCreate()"
+      (busy)="savingRide.set($event)"
+      (uncertain)="outcomeUnknown = true"
+    />
+  </fj-drawer>
+}

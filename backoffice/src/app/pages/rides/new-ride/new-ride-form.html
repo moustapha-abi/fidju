@@ -1,0 +1,206 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <p class="form-text">{{ 'rides.new.intro' | translate }}</p>
+
+  <fieldset class="form-fieldset">
+    <legend class="form-legend">{{ 'rides.new.customer' | translate }}</legend>
+
+    <div class="field">
+      <label class="field-label" for="new-ride-phone">{{ 'rides.new.phone' | translate }}</label>
+      <div class="phone-field">
+        <span class="phone-prefix" aria-hidden="true">{{ prefix }}</span>
+        <input
+          #phoneInput
+          id="new-ride-phone"
+          class="field-input phone-input"
+          type="tel"
+          inputmode="tel"
+          autocomplete="off"
+          maxlength="20"
+          formControlName="customerPhone"
+          [attr.aria-invalid]="
+            phoneRefused() ||
+            (form.controls.customerPhone.invalid && form.controls.customerPhone.touched)
+          "
+          aria-describedby="new-ride-phone-help new-ride-phone-error"
+        />
+      </div>
+      <p class="field-help" id="new-ride-phone-help">
+        {{ 'rides.new.phoneHelp' | translate: { prefix } }}
+      </p>
+      <fj-field-message
+        messageId="new-ride-phone-error"
+        [control]="form.controls.customerPhone"
+        [serverKey]="phoneRefused() ? 'rides.new.phoneRefused' : null"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="new-ride-name">
+        {{ 'rides.new.name' | translate }}
+        <span class="field-optional">{{ 'form.optional' | translate }}</span>
+      </label>
+      <input
+        #nameInput
+        id="new-ride-name"
+        class="field-input"
+        type="text"
+        autocomplete="off"
+        formControlName="customerName"
+        [attr.maxlength]="limits.customerNameMax"
+        aria-describedby="new-ride-name-error"
+      />
+      <fj-field-message messageId="new-ride-name-error" [control]="form.controls.customerName" />
+    </div>
+  </fieldset>
+
+  <fieldset class="form-fieldset">
+    <legend class="form-legend">{{ 'rides.new.trip' | translate }}</legend>
+
+    @for (role of roles; track role) {
+      @let label = role === 'pickup' ? form.controls.pickupLabel : form.controls.dropoffLabel;
+      @let pointControl =
+        role === 'pickup' ? form.controls.pickupPoint : form.controls.dropoffPoint;
+      <div class="field">
+        <label class="field-label" [for]="'new-ride-' + role + '-label'">
+          {{ 'rides.new.' + role | translate }}
+          <span class="field-optional">{{ 'rides.new.labelOptional' | translate }}</span>
+        </label>
+        <input
+          [id]="'new-ride-' + role + '-label'"
+          class="field-input"
+          type="text"
+          autocomplete="off"
+          [formControl]="label"
+          [attr.maxlength]="limits.placeLabelMax"
+          [attr.aria-describedby]="
+            'new-ride-' + role + '-label-help new-ride-' + role + '-label-error'
+          "
+        />
+        <p class="field-help" [id]="'new-ride-' + role + '-label-help'">
+          {{ 'rides.new.labelHelp' | translate }}
+        </p>
+        <fj-field-message [messageId]="'new-ride-' + role + '-label-error'" [control]="label" />
+        <p
+          class="point-state"
+          [class.point-state-set]="points()[role] !== null"
+          [attr.data-testid]="role + '-point-state'"
+        >
+          <span class="point-marker" [class]="'point-marker-' + role" aria-hidden="true">{{
+            'rides.new.map.' + role + 'Letter' | translate
+          }}</span>
+          {{
+            (points()[role] !== null ? 'rides.new.pointPlaced' : 'rides.new.pointMissing')
+              | translate
+          }}
+        </p>
+        @if (pointControl.invalid && pointControl.touched) {
+          <p class="field-error" [id]="'new-ride-' + role + '-point-error'">
+            {{ 'rides.new.' + role + 'PointRequired' | translate }}
+          </p>
+        }
+      </div>
+    }
+  </fieldset>
+
+  <fieldset class="form-fieldset">
+    <legend class="form-legend">{{ 'rides.new.mapLegend' | translate }}</legend>
+    <p class="field-help" id="new-ride-map-help">{{ 'rides.new.mapHelp' | translate }}</p>
+    <div class="target-choice">
+      <label class="field-check target-option">
+        <input
+          #targetPickup
+          type="radio"
+          name="new-ride-target"
+          value="pickup"
+          [checked]="target() === 'pickup'"
+          (change)="setTarget('pickup')"
+          [attr.aria-invalid]="
+            form.controls.pickupPoint.invalid && form.controls.pickupPoint.touched
+          "
+          [attr.aria-describedby]="
+            form.controls.pickupPoint.invalid && form.controls.pickupPoint.touched
+              ? 'new-ride-pickup-point-error'
+              : null
+          "
+        />
+        {{ 'rides.new.targetPickup' | translate }}
+      </label>
+      <label class="field-check target-option">
+        <input
+          #targetDropoff
+          type="radio"
+          name="new-ride-target"
+          value="dropoff"
+          [checked]="target() === 'dropoff'"
+          (change)="setTarget('dropoff')"
+          [attr.aria-invalid]="
+            form.controls.dropoffPoint.invalid && form.controls.dropoffPoint.touched
+          "
+          [attr.aria-describedby]="
+            form.controls.dropoffPoint.invalid && form.controls.dropoffPoint.touched
+              ? 'new-ride-dropoff-point-error'
+              : null
+          "
+        />
+        {{ 'rides.new.targetDropoff' | translate }}
+      </label>
+    </div>
+
+    <fj-place-map [points]="points()" (mapClicked)="placeAt($event)" />
+
+    <button type="button" class="btn btn-secondary" (click)="placeAtCenter()">
+      {{ (target() === 'pickup' ? 'rides.new.placePickup' : 'rides.new.placeDropoff') | translate }}
+    </button>
+  </fieldset>
+
+  @if (estimate(); as current) {
+    <div class="price-card" data-testid="new-ride-price">
+      <p class="price-label">{{ 'rides.new.priceLabel' | translate }}</p>
+      @if (price(); as amount) {
+        <p class="price-amount">
+          {{ 'rides.amount' | translate: { amount: (amount | fjInteger) } }}
+        </p>
+      } @else {
+        <p class="price-amount">{{ 'rides.amountUnavailable' | translate }}</p>
+      }
+      @if (amountDue(); as due) {
+        <p class="price-note">
+          {{ 'rides.new.amountDue' | translate: { amount: (due | fjInteger) } }}
+        </p>
+      }
+      <p class="price-note">
+        {{ 'rides.new.priceValidity' | translate: { at: (current.expiresAt | fjDateTime) } }}
+      </p>
+    </div>
+  }
+
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="new-ride-status">
+    @if (announcement(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+
+  @if (error(); as failure) {
+    <fj-error-alert [error]="failure" />
+    @if (failure.status === 401) {
+      <button type="button" class="btn btn-secondary" (click)="reconnect()">
+        {{ 'auth.expired.reconnect' | translate }}
+      </button>
+    }
+  }
+
+  <div class="form-actions">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="saving()"
+      (click)="cancelled.emit()"
+    >
+      {{ 'common.cancel' | translate }}
+    </button>
+    <!-- Un seul bouton : il garde le focus quand « Afficher le tarif » devient « Créer la course ». -->
+    <button type="submit" class="btn btn-primary" [fjBusy]="estimating() || saving()">
+      {{ submitKey() | translate }}
+    </button>
+  </div>
+</form>

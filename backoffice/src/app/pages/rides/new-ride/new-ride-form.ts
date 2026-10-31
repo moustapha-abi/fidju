@@ -1,0 +1,390 @@
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  ElementRef,
+  inject,
+  Injector,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import {
+  AbstractControl,
+  FormControl,
+  NonNullableFormBuilder,
+  ReactiveFormsModule,
+  ValidationErrors,
+  Validators,
+} from '@angular/forms';
+import { Router } from '@angular/router';
+import { TranslatePipe } from '@ngx-translate/core';
+import { Subscription } from 'rxjs';
+
+import { IdempotencyKey } from '../../../api/idempotency';
+import { PricingApi } from '../../../api/pricing-api.service';
+import { PriceEstimate, PriceEstimateRequest } from '../../../api/pricing.models';
+import { ApiError, toApiError } from '../../../api/problem';
+import { RideApi } from '../../../api/ride-api.service';
+import {
+  OPERATOR_RIDE_LIMITS,
+  OperatorRideCreate,
+  Place,
+  Point,
+  Ride,
+} from '../../../api/ride.models';
+import { Position } from '../../../api/zone.models';
+import { AuthService } from '../../../auth/auth.service';
+import { BusyButton } from '../../../shared/busy-button';
+import { ErrorAlert } from '../../../shared/error-alert';
+import { FieldMessage } from '../../../shared/field-message';
+import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
+import { exactXof } from '../ride-format';
+import { PlaceRole } from './place-map-adapter';
+import { PlaceMap } from './place-map';
+
+/** Indicatif du Sénégal : le contrat n'admet que `^\+221[0-9]{9}$` (`PhoneNumber`). */
+export const SENEGAL_PREFIX = '+221';
+
+/** Chiffres saisis après l'indicatif : espaces ignorés, `+221` collé en tête accepté. */
+export function phoneDigits(value: string): string {
+  const compact = value.replace(/\s+/g, '');
+  return compact.startsWith(SENEGAL_PREFIX) ? compact.slice(SENEGAL_PREFIX.length) : compact;
+}
+
+/** Forme du contrat seulement ; la validité fine reste au serveur (`INVALID_PHONE_NUMBER`). */
+function phoneValidator(control: AbstractControl): ValidationErrors | null {
+  const value: unknown = control.value;
+  if (typeof value !== 'string' || value.trim() === '') {
+    return null;
+  }
+  return /^[0-9]{9}$/.test(phoneDigits(value)) ? null : { phone: true };
+}
+
+/** Coordonnées arrondies au millionième de degré (une dizaine de centimètres). */
+function toPoint([lng, lat]: Position): Point {
+  const round = (value: number) => Math.round(value * 1e6) / 1e6;
+  return { lat: round(lat), lng: round(lng) };
+}
+
+/** Échec après lequel le serveur a pu créer la course (ou le fait encore). */
+function isOutcomeUnknown(error: ApiError): boolean {
+  return (
+    error.status === 0 ||
+    error.status >= 500 ||
+    error.status === 429 ||
+    error.code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS'
+  );
+}
+
+/** Annonce de la zone `aria-live` du formulaire : clé de `fr.json` et paramètres. */
+interface Announcement {
+  readonly key: string;
+  readonly params?: Record<string, unknown>;
+}
+
+/**
+ * « Nouvelle course » (L1-RID-02, partie 3) : course saisie par l'opérateur pour un client qui
+ * appelle. Deux temps : « Afficher le tarif » demande une estimation (`createPriceEstimate`) pour
+ * le départ et la destination placés sur la carte, puis « Créer la course » envoie
+ * `createOperatorRide` avec l'identifiant de cette estimation. Déplacer un point efface le tarif.
+ *
+ * Chaque requête porte une `Idempotency-Key` (constat 10 de la conformité) : la même à chaque
+ * renvoi du même corps après une coupure, une nouvelle dès que la saisie change.
+ *
+ * Le numéro du client est une donnée personnelle : il n'est ni journalisé ni gardé dans le
+ * stockage du navigateur, et aucun message du serveur n'est recopié à l'écran (il pourrait le
+ * contenir) : seul le champ refusé est signalé.
+ */
+@Component({
+  selector: 'fj-new-ride-form',
+  imports: [
+    ReactiveFormsModule,
+    TranslatePipe,
+    FieldMessage,
+    ErrorAlert,
+    BusyButton,
+    IntegerPipe,
+    DakarDateTimePipe,
+    PlaceMap,
+  ],
+  templateUrl: './new-ride-form.html',
+  styleUrl: './new-ride-form.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class NewRideForm {
+  readonly saved = output<Ride>();
+  readonly cancelled = output<void>();
+  /** Création en cours : le parent empêche la fermeture du volet. */
+  readonly busy = output<boolean>();
+  /** Échec dont l'issue est inconnue : la course a pu être créée ; le parent relit la liste. */
+  readonly uncertain = output<void>();
+
+  private readonly pricingApi = inject(PricingApi);
+  private readonly rideApi = inject(RideApi);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly estimateKey = new IdempotencyKey();
+  private readonly rideKey = new IdempotencyKey();
+  private estimateRequest?: Subscription;
+
+  protected readonly roles: readonly PlaceRole[] = ['pickup', 'dropoff'];
+  protected readonly limits = OPERATOR_RIDE_LIMITS;
+  protected readonly prefix = SENEGAL_PREFIX;
+
+  protected readonly form = inject(NonNullableFormBuilder).group({
+    customerPhone: ['', [Validators.required, phoneValidator]],
+    customerName: ['', [Validators.maxLength(OPERATOR_RIDE_LIMITS.customerNameMax)]],
+    pickupLabel: ['', [Validators.maxLength(OPERATOR_RIDE_LIMITS.placeLabelMax)]],
+    dropoffLabel: ['', [Validators.maxLength(OPERATOR_RIDE_LIMITS.placeLabelMax)]],
+    pickupPoint: new FormControl<Position | null>(null, Validators.required),
+    dropoffPoint: new FormControl<Position | null>(null, Validators.required),
+  });
+
+  /** Lieu placé par un clic ou par « Placer au centre de la carte ». */
+  protected readonly target = signal<PlaceRole>('pickup');
+  protected readonly points = signal<{ pickup: Position | null; dropoff: Position | null }>({
+    pickup: null,
+    dropoff: null,
+  });
+
+  protected readonly estimate = signal<PriceEstimate | null>(null);
+  protected readonly estimating = signal(false);
+  protected readonly saving = signal(false);
+  protected readonly error = signal<ApiError | null>(null);
+  /** Refus du serveur qui porte sur le numéro (`INVALID_PHONE_NUMBER` ou champ `customerPhone`). */
+  protected readonly phoneRefused = signal(false);
+  protected readonly announcement = signal<Announcement | null>(null);
+
+  /** Tarif de l'estimation, s'il est exact ; sinon l'écran n'affiche pas de montant. */
+  protected readonly price = computed(() => {
+    const current = this.estimate();
+    return current ? exactXof(current.priceXof) : null;
+  });
+  protected readonly amountDue = computed(() => {
+    const current = this.estimate();
+    return current && current.discountXof > 0 ? exactXof(current.amountDueXof) : null;
+  });
+
+  /** Libellé du bouton principal : tarif à afficher, puis création de la course. */
+  protected readonly submitKey = computed(() => {
+    if (this.estimate()) {
+      return this.saving() ? 'rides.new.creating' : 'rides.new.create';
+    }
+    return this.estimating() ? 'rides.new.estimating' : 'rides.new.showPrice';
+  });
+
+  private readonly phoneInput = viewChild.required<ElementRef<HTMLInputElement>>('phoneInput');
+  private readonly nameInput = viewChild.required<ElementRef<HTMLInputElement>>('nameInput');
+  private readonly targetPickup = viewChild.required<ElementRef<HTMLInputElement>>('targetPickup');
+  private readonly targetDropoff =
+    viewChild.required<ElementRef<HTMLInputElement>>('targetDropoff');
+  private readonly map = viewChild(PlaceMap);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  constructor() {
+    const controls = this.form.controls;
+    // Le tarif vaut pour les points estimés : déplacer un point l'efface.
+    controls.pickupPoint.valueChanges.subscribe(() => this.clearEstimate());
+    controls.dropoffPoint.valueChanges.subscribe(() => this.clearEstimate());
+    controls.customerPhone.valueChanges.subscribe(() => this.phoneRefused.set(false));
+    inject(DestroyRef).onDestroy(() => this.estimateRequest?.unsubscribe());
+    afterNextRender(() => this.phoneInput().nativeElement.focus());
+  }
+
+  protected setTarget(role: PlaceRole): void {
+    this.target.set(role);
+  }
+
+  /** Clic sur la carte : le lieu choisi (départ ou destination) y est placé. */
+  protected placeAt(position: Position): void {
+    const role = this.target();
+    const hadEstimate = this.estimate() !== null;
+    this.points.update((points) => ({ ...points, [role]: position }));
+    this.pointControl(role).setValue(position);
+    this.pointControl(role).markAsTouched();
+    this.announcement.set({
+      key: `rides.new.announce.${role}Placed${hadEstimate ? 'Cleared' : ''}`,
+    });
+    // Après le départ, la destination reste à placer : elle devient le lieu choisi.
+    if (role === 'pickup' && this.points().dropoff === null) {
+      this.target.set('dropoff');
+    }
+  }
+
+  /** Placement au clavier : le lieu choisi va au centre de la carte (repère en croix). */
+  protected placeAtCenter(): void {
+    const center = this.map()?.center();
+    if (center) {
+      this.placeAt(center);
+    }
+  }
+
+  protected submit(): void {
+    if (this.saving() || this.estimating()) {
+      return;
+    }
+    this.error.set(null);
+    if (this.form.invalid) {
+      this.form.markAllAsTouched();
+      this.focusFirstInvalid();
+      return;
+    }
+    if (this.estimate()) {
+      this.create();
+    } else {
+      this.requestEstimate();
+    }
+  }
+
+  protected reconnect(): void {
+    this.auth.login(this.router.url);
+  }
+
+  private requestEstimate(): void {
+    const { pickupPoint, dropoffPoint } = this.form.getRawValue();
+    if (!pickupPoint || !dropoffPoint) {
+      return;
+    }
+    const body: PriceEstimateRequest = {
+      pickup: toPoint(pickupPoint),
+      dropoff: toPoint(dropoffPoint),
+    };
+    this.estimating.set(true);
+    this.announcement.set({ key: 'rides.new.announce.estimating' });
+    this.estimateRequest = this.pricingApi
+      .createPriceEstimate(body, this.estimateKey.for(body))
+      .subscribe({
+        next: (estimate) => {
+          this.estimateKey.reset();
+          this.estimating.set(false);
+          this.estimate.set(estimate);
+          const price = exactXof(estimate.priceXof);
+          this.announcement.set(
+            price === null
+              ? { key: 'rides.new.announce.estimateUnavailable' }
+              : {
+                  key: 'rides.new.announce.estimate',
+                  params: { amount: new IntegerPipe().transform(price) },
+                },
+          );
+        },
+        error: (failure: unknown) => {
+          const error = toApiError(failure);
+          this.estimateKey.afterFailure(error);
+          this.estimating.set(false);
+          this.announcement.set(null);
+          this.showError(error);
+          // Le volet n'est pas « occupé » pendant l'estimation : le focus va ici au message.
+          this.focusErrorAlert();
+        },
+      });
+  }
+
+  private create(): void {
+    const estimate = this.estimate();
+    if (!estimate) {
+      return;
+    }
+    const body = this.createBody(estimate);
+    this.saving.set(true);
+    this.busy.emit(true);
+    this.announcement.set(null);
+    this.rideApi.createOperatorRide(body, this.rideKey.for(body)).subscribe({
+      next: (ride) => {
+        this.rideKey.reset();
+        this.saving.set(false);
+        this.busy.emit(false);
+        this.saved.emit(ride);
+      },
+      error: (failure: unknown) => {
+        const error = toApiError(failure);
+        this.rideKey.afterFailure(error);
+        this.saving.set(false);
+        this.busy.emit(false);
+        if (isOutcomeUnknown(error)) {
+          this.uncertain.emit();
+        }
+        if (error.code === 'ESTIMATE_EXPIRED') {
+          // Tarif caduc (fin de validité ou tarif modifié) : il faut l'afficher à nouveau.
+          this.estimate.set(null);
+        }
+        this.showError(error);
+      },
+    });
+  }
+
+  /**
+   * Message général selon le code ou le statut ; les messages de champ du serveur ne sont pas
+   * affichés (ils pourraient reprendre le numéro du client). Un refus du numéro est signalé
+   * sous son champ.
+   */
+  private showError(error: ApiError): void {
+    const onPhone =
+      error.code === 'INVALID_PHONE_NUMBER' ||
+      error.fieldErrors.some((fieldError) => fieldError.field === 'customerPhone');
+    this.phoneRefused.set(onPhone);
+    this.error.set({ ...error, fieldErrors: [] });
+  }
+
+  private createBody(estimate: PriceEstimate): OperatorRideCreate {
+    const value = this.form.getRawValue();
+    const name = value.customerName.trim();
+    return {
+      priceEstimateId: estimate.id,
+      customerPhone: `${SENEGAL_PREFIX}${phoneDigits(value.customerPhone)}`,
+      ...(name ? { customerName: name } : {}),
+      pickup: this.place(estimate.pickup, value.pickupLabel),
+      dropoff: this.place(estimate.dropoff, value.dropoffLabel),
+    };
+  }
+
+  /** Point de l'estimation (celui contrôlé par le serveur) et libellé saisi, s'il y en a un. */
+  private place(point: Point, label: string): Place {
+    const text = label.trim();
+    return text ? { point, label: text } : { point };
+  }
+
+  private clearEstimate(): void {
+    this.estimateRequest?.unsubscribe();
+    this.estimating.set(false);
+    this.estimate.set(null);
+    this.error.set(null);
+  }
+
+  private pointControl(role: PlaceRole): FormControl<Position | null> {
+    return role === 'pickup' ? this.form.controls.pickupPoint : this.form.controls.dropoffPoint;
+  }
+
+  private focusFirstInvalid(): void {
+    const controls = this.form.controls;
+    const target = controls.customerPhone.invalid
+      ? this.phoneInput()
+      : controls.customerName.invalid
+        ? this.nameInput()
+        : null;
+    if (target) {
+      target.nativeElement.focus();
+      return;
+    }
+    if (controls.pickupLabel.invalid || controls.dropoffLabel.invalid) {
+      const id = controls.pickupLabel.invalid ? 'new-ride-pickup-label' : 'new-ride-dropoff-label';
+      this.host.nativeElement.querySelector<HTMLElement>(`#${id}`)?.focus();
+      return;
+    }
+    // Point manquant : le lieu à placer devient le lieu choisi, et le focus va sur son choix.
+    const role: PlaceRole = controls.pickupPoint.invalid ? 'pickup' : 'dropoff';
+    this.target.set(role);
+    (role === 'pickup' ? this.targetPickup() : this.targetDropoff()).nativeElement.focus();
+  }
+
+  private focusErrorAlert(): void {
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>('[data-fj-error-alert]')?.focus(),
+      { injector: this.injector },
+    );
+  }
+}
