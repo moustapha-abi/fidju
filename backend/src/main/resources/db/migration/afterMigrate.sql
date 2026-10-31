@@ -32,3 +32,12 @@ GRANT UPDATE (effective_until) ON TABLE "${flyway:defaultSchema}".fares TO fidju
 -- renommerait otp_requests adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".otp_requests FROM fidju_app;
 GRANT UPDATE (consumed_at, superseded_at) ON TABLE "${flyway:defaultSchema}".otp_requests TO fidju_app;
+
+-- Journal des transitions de statut des courses (L1-RID-03, partie 1, V10). Un événement de course est écrit une fois
+-- et jamais modifié : fidju_app garde SELECT, INSERT et DELETE (purge selon les durées de l'ADR 0030, à venir), perd
+-- UPDATE et TRUNCATE. Même avec les identifiants de fidju_app, le statut, l'auteur ou l'heure d'une transition ne se
+-- réécrivent pas.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V10 ; une migration qui supprimerait ou
+-- renommerait ride_events adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_events FROM fidju_app;

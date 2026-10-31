@@ -1,0 +1,53 @@
+package sn.fidju.ride;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+import sn.fidju.account.Role;
+
+/**
+ * Événement publié à chaque transition de statut d'une course, création comprise, selon
+ * {@code docs/conception/evenements-modules.md}, section 3.6. Il reprend la ligne du journal des événements de course.
+ * Consommateurs prévus : {@code dispatch}, {@code notification} et {@code payment}, qui n'existent pas encore.
+ *
+ * <p>Aucune donnée personnelle ni position : identifiants, statuts et heure seulement (règles 5 et 6 du document). Un
+ * consommateur relit ce qu'il lui faut par l'API publique du module.
+ *
+ * @param version rang de l'événement dans la course ({@code RideEvent.sequence}, {@code Ride.version})
+ * @param revision révision de la course après la transition ({@code Ride.revision})
+ * @param fromStatus statut de départ, {@code null} pour la création
+ * @param actor auteur de la transition, {@code null} pour une action du système
+ * @param passengerId passager, {@code null} pour une course sans compte passager (course hélée)
+ * @param occurredAt heure de l'action : heure de l'appareil si l'action a été mise en file, sinon heure
+ *     d'enregistrement par le serveur (UTC)
+ */
+public record RideStatusChanged(
+        UUID rideId,
+        long version,
+        long revision,
+        RideOrigin origin,
+        RideStatus fromStatus,
+        RideStatus toStatus,
+        Actor actor,
+        UUID passengerId,
+        UUID driverId,
+        UUID vehicleId,
+        UUID shiftId,
+        Instant occurredAt) {
+
+    public RideStatusChanged {
+        Objects.requireNonNull(rideId, "rideId");
+        Objects.requireNonNull(origin, "origin");
+        Objects.requireNonNull(toStatus, "toStatus");
+        Objects.requireNonNull(occurredAt, "occurredAt");
+    }
+
+    /** Auteur d'une transition : compte et rôle du contrat. */
+    public record Actor(UUID userId, Role role) {
+
+        public Actor {
+            Objects.requireNonNull(userId, "userId");
+            Objects.requireNonNull(role, "role");
+        }
+    }
+}

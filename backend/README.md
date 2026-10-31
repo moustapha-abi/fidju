@@ -1,6 +1,6 @@
 # Back-end FIDJU
 
-Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1), la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et leurs routes REST (L1-FLT-01, partie 3), le tarif unique de la course avec son historique (L1-PRC-01, partie 1), le code SMS de connexion du passager (L1-ACC-01, partie 2) et la prise et la fin de service des chauffeurs (L1-DRV-01, partie 1).
+Cœur applicatif Spring Boot 3, monolithe modulaire (Spring Modulith, ADR 0006). Ce dossier contient le squelette de la story L0-04, la vérification des jetons et des rôles par l'API (L1-ACC-02, partie 1), la persistance des véhicules et des tablettes (L1-FLT-01, partie 2) et leurs routes REST (L1-FLT-01, partie 3), le tarif unique de la course avec son historique (L1-PRC-01, partie 1), le code SMS de connexion du passager (L1-ACC-01, partie 2) la prise et la fin de service des chauffeurs (L1-DRV-01, partie 1) et la course hélée avec la consultation d'une course (L1-RID-03, partie 1).
 
 ## Versions
 
@@ -77,6 +77,7 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V5__shifts.sql` (L1-DRV-01) | `shifts`, `driver_idempotent_requests` | services : **un seul service ouvert par chauffeur** (`shifts_open_driver_uk`) **et par véhicule** (`shifts_open_vehicle_uk`), index uniques partiels sur `status = 'OPEN'` ; statut `OPEN` ou `CLOSED` ; kilométrages `bigint` positifs ou nuls, fin jamais inférieure au début ; heure et kilométrage de fin présents si et seulement si le service est fermé (`shifts_closure_ck`), fin jamais avant le début ; véhicule connu (`shifts_vehicle_fk`) ; heures déclarées par l'appareil (`start_occurred_at`, `end_occurred_at`) à côté des heures de réception. Réponses mémorisées par clé d'idempotence : une par appelant et par clé (`driver_idempotent_requests_caller_key_uk`), empreinte SHA-256 de 32 octets, statut de 200 à 499 |
 | `V6__zones.sql` (L1-TRK-03) | `zones` | polygone `geography(Polygon, 4326)` de PostGIS, valide au sens de `ST_IsValid` (`zones_geometry_valid_ck`, dernier recours derrière le contrôle du cœur) ; type `SERVICE` ou `FORBIDDEN` ; nom non vide d'au plus 100 caractères ; date de modification jamais antérieure à la création ; index GiST sur le polygone, index `(name, id)` et `(type, name, id)` pour la liste. **Aucune zone insérée** : la zone de service est tracée au back-office. |
 | `V7__maintenance_plans.sql` (L1-FLT-02, partie 1) | `maintenance_plans` | véhicule existant (`maintenance_plans_vehicle_fk` : un véhicule qui a des plans ne se supprime pas) ; nature non vide ; au moins une échéance, kilométrage ou date (`maintenance_plans_due_ck`) ; échéance et préavis en kilomètres positifs ou nuls (`bigint`), préavis en jours positif ou nul, périodicités d'au moins 1 ; échéance par date en `date` ; aucune valeur par défaut (ni identifiant, ni seuil, ni préavis) |
+| `V10__rides.sql` (L1-RID-03, partie 1 ; V8 et V9 réservées par #120 et #126) | `rides`, `ride_events`, `ride_idempotent_requests` | courses : origine, statut et mode de paiement du contrat ; `version` d'au moins 1 et `revision` jamais sous `version` (compteurs propres à la course) ; montant dû = prix annoncé - réduction, jamais négatif (`rides_amounts_ck`) ; course hélée avec chauffeur, véhicule et service, sans réduction (`rides_hailed_ck`) ; départ et arrivée en `geography(Point, 4326)` ; véhicule, service et version du tarif connus (`rides_vehicle_fk`, `rides_shift_fk`, `rides_fare_fk`) ; **une seule course active par chauffeur** (`rides_active_driver_uk`, index unique partiel sur `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`). Journal des transitions : rang unique par course (`ride_events_ride_sequence_uk`), seul l'événement de rang 1 sans statut de départ, auteur avec compte sauf `SYSTEM`, heure de l'appareil (`occurred_at`) à côté de l'heure d'enregistrement ; **en ajout seul** pour `fidju_app` (`UPDATE` et `TRUNCATE` retirés par `afterMigrate.sql`). Réponses mémorisées par clé d'idempotence, comme `driver_idempotent_requests` |
 
 ### Configuration par profil
 
@@ -274,6 +275,28 @@ L1-DRV-01, partie 1. API publique : l'événement `ShiftOpened` (`shiftId`, `dri
 - **Pagination** : par clé, comme les autres listes ; `cursor` opaque (Base64 URL de l'heure d'ouverture et de l'identifiant du dernier service de la page).
 - **Idempotence** (`ShiftIdempotency`, section « Idempotence » du contrat) : aucun mécanisme commun n'existe encore dans `sn.fidju.shared` ; celui-ci est propre au module. La clé est rattachée au `sub` de l'appelant. Dans une transaction : verrou consultatif PostgreSQL (`pg_try_advisory_xact_lock`) sur (appelant, clé), déjà tenu → `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` ; réponse mémorisée avec la même empreinte (opération et corps) → même code, même corps et `Idempotent-Replayed: true`, sans retraitement ; autre empreinte → `422 IDEMPOTENCY_KEY_REUSED`. Sinon l'opération est traitée et sa réponse, succès ou erreur métier 4xx, est mémorisée dans la même transaction que ses écritures (table `driver_idempotent_requests`). Les erreurs 5xx ne sont pas mémorisées. `Idempotency-Key` absent : `400 IDEMPOTENCY_KEY_MISSING` ; pas un UUID : `400 VALIDATION_ERROR`. Un corps invalide reçoit `400 VALIDATION_ERROR` sans être mémorisé. Aucune purge : la durée de conservation des clés reste une question ouverte du contrat.
 - **Contrôle des rôles** : par `@PreAuthorize` sur chaque route, comme `/api/**`. Le corps est donc lu avant le contrôle du rôle : un rôle refusé qui envoie un corps illisible reçoit `400`, pas `403`. Un refus au filtre, comme pour la flotte (C57), demanderait de modifier `sn.fidju.account.security`.
+- **API publique pour les autres modules** : `ShiftQueries.lockOpenShiftOfDriver(driverId)` renvoie le service ouvert du chauffeur (`OpenShift` : service, chauffeur, véhicule, heure de réception et heure sur l'appareil de l'ouverture), verrouillé jusqu'à la fin de la transaction de l'appelant par le même verrou que `closeShift` ; utilisée par le module `ride` pour la course hélée.
+
+## Module Courses : course hélée (`sn.fidju.ride`)
+
+L1-RID-03, partie 1. API publique : l'événement `RideStatusChanged` (`rideId`, `version`, `revision`, `origin`, `fromStatus`, `toStatus`, `actor` (compte et rôle, nul pour le système), `passengerId`, `driverId`, `vehicleId`, `shiftId`, `occurredAt`), publié à chaque transition, création comprise (`docs/conception/evenements-modules.md`, 3.6), sans aucune position ; ses types `RideStatus` et `RideOrigin`. Le reste est en visibilité package. Dépendances déclarées : `shared`, `account` (rôles), `driver` (`ShiftQueries`), `fleet` (résumé du véhicule), `pricing` (`FareService.currentFare()`) et `tracking` (`ServiceZones`).
+
+- **Création** (`createHailedRide`), contrôles dans cet ordre : service ouvert du chauffeur, verrouillé (aucun : `409 NO_OPEN_SHIFT`) ; course active du chauffeur (`409 RIDE_IN_PROGRESS`) ; heure du geste (`occurredAt`) antérieure au début du service (`400 VALIDATION_ERROR`) ; arrivée donnée hors zone de service (`422 OUTSIDE_SERVICE_AREA`, même règle que `setRideDropoff`). La course naît `EN_COURSE`, origine `HELEE`, sur le véhicule et le service du chauffeur (un `vehicleId` envoyé par le client est ignoré) ; prix annoncé = tarif en vigueur lu dans `pricing` à la création (ADR 0007), réduction 0, montant dû = prix annoncé ; `version` et `revision` à 1 ; mode de paiement `CASH` (voir `RideRules.HAILED_PAYMENT_METHOD`). Une ligne `ride_events` (rang 1, de « aucun statut » à `EN_COURSE`, auteur le chauffeur) et `RideStatusChanged` dans la même transaction.
+- **Heures** : `createdAt` et `startedAt` sont l'heure de réception du serveur (ADR 0015, point 6) ; `occurredAt` est conservé sur l'événement de course. Il est refusé s'il est postérieur à l'heure du serveur (sans tolérance, refus non mémorisé) ou antérieur au début du service, pris à l'heure de l'appareil si l'ouverture a été mise en file, sinon à l'heure de réception.
+- **Consultation** (`getRide`) : le chauffeur ne voit que ses courses ; `OPERATOR`, `FLEET_MANAGER` et `SUPPORT` voient toutes les courses ; le passager ne voit que les siennes (aucune pour l'instant : une course hélée n'a pas de passager). Course inconnue, d'autrui ou identifiant mal formé : la même réponse `404 RESOURCE_NOT_FOUND`.
+- **Champs encore nuls** dans `Ride` : `passenger`, `customerLanguage`, `driver` (le prénom exigé par `DriverSummary` n'a pas encore de source), estimation, code promotionnel, paiement, temps d'arrivée, annulation et horodatages des autres étapes.
+- **Idempotence** (`RideIdempotency`) : même mécanisme que `ShiftIdempotency`, table `ride_idempotent_requests`. La réponse mémorisée contient la course, donc son départ et son arrivée ; aucune purge (durée de conservation des clés : question ouverte du contrat).
+- **Positions** : jamais journalisées ; les `toString()` des objets qui portent un point ou un libellé de lieu sont masqués.
+- **Pas encore** : `setRideDropoff`, `completeRide`, `GET /api/v1/rides`, messages WebSocket (`RIDE_STATUS_CHANGED` sur `/topic/fleet/rides`), disponibilité du chauffeur (`DriverAvailability.markOnRide`), refus de `closeShift` pendant une course.
+
+### Routes (tag `ride` du contrat)
+
+| Route | Opération | Rôles (`x-roles`) | Succès |
+| --- | --- | --- | --- |
+| `POST /api/v1/driver/hailed-rides` | `createHailedRide` (`Idempotency-Key` obligatoire) | `DRIVER` | 201 `Ride` |
+| `GET /api/v1/rides/{rideId}` | `getRide` | `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` | 200 `Ride` |
+
+Les rôles sont vérifiés par le filtre de sécurité, avant toute lecture de la requête, puis par `@PreAuthorize`. `TABLET` et `ADMIN` n'ont accès à aucune de ces routes.
 
 ## Route de santé
 
@@ -297,6 +320,8 @@ Le cœur est un serveur de ressources OAuth2 : il vérifie les jetons d'accès �
 | `/api/v1/vehicles/**`, `/api/v1/tablets/**` | jeton valide et l'un des rôles `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`, vérifié par le filtre (C57) ; chaque route précise ensuite ses rôles |
 | `/api/v1/admin/pricing/**` | jeton valide et rôle `ADMIN`, vérifié par le filtre |
 | `/api/v1/zones/**` | jeton valide ; en `GET`, l'un des rôles `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN` (pas `TABLET`) ; avec toute autre méthode (`HEAD` et `OPTIONS` compris), `FLEET_MANAGER` ou `ADMIN` ; vérifié par le filtre, avant toute lecture de la requête (même principe que C57) |
+| `/api/v1/driver/hailed-rides/**` | jeton valide et rôle `DRIVER`, vérifié par le filtre |
+| `GET /api/v1/rides/{rideId}` | jeton valide et l'un des rôles `PASSENGER`, `DRIVER`, `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` (ni `ADMIN` ni `TABLET`), vérifié par le filtre |
 | `/api/**` | jeton valide et au moins un des sept rôles du contrat ; chaque route précise ses rôles (voir plus bas) |
 | tout le reste | refusé |
 
@@ -426,7 +451,7 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 | `shared` | Paquet technique partagé, module ouvert : `IdGenerator` (UUID v7), horloge `Clock` en UTC, fuseau métier `BusinessZone` (propriété `fidju.business-zone`, `Africa/Dakar` dans `application.yml` ; date du jour par `today(clock)`, ADR 0015 point 5), `PhoneNumber`, `Language`, `GeoPoint`. Aucune règle métier |
 | `account` | Comptes, connexion par SMS, rôles |
 | `pricing` | Tarif unique de la course et son historique ; plus tard estimation du prix, zones, codes promotionnels ; ne dépend que de `shared` |
-| `ride` | Courses, cycle de statuts, événements de course |
+| `ride` | Courses, cycle de statuts, journal des événements de course ; pour l'instant course hélée et consultation ; dépend de `account`, `driver`, `fleet`, `pricing` et `tracking` (API publique) et de `shared` |
 | `dispatch` | Recherche et proposition aux chauffeurs, bascule opérateur |
 | `tracking` | Zones de service et interdites (`ServiceZones`) ; plus tard positions GPS, alertes de géofence, tablette silencieuse ; ne dépend que de `shared` |
 | `payment` | Espèces, Wave, Orange Money, webhooks |
