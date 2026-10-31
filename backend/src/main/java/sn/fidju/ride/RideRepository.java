@@ -12,14 +12,15 @@ import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import sn.fidju.account.Role;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Dépôt interne des courses et de leur journal (tables {@code rides} et {@code ride_events}, migrations V10 et V11), en
- * SQL direct dans la transaction en cours (même connexion que JPA) : les points sont écrits et lus par les fonctions de
- * PostGIS ({@code ST_MakePoint}, {@code ST_X}, {@code ST_Y}), sans type spatial côté Java.
+ * Dépôt interne des courses et de leur journal (tables {@code rides} et {@code ride_events}, migrations V10, V11 et
+ * V13), en SQL direct dans la transaction en cours (même connexion que JPA) : les points sont écrits et lus par les
+ * fonctions de PostGIS ({@code ST_MakePoint}, {@code ST_X}, {@code ST_Y}), sans type spatial côté Java.
  *
  * <p>Toutes les valeurs passent en paramètres liés, jamais concaténées au SQL ; seuls des fragments fixes de ce fichier
  * composent la requête de la liste. Aucun point, numéro ni nom n'est journalisé.
@@ -43,11 +44,15 @@ class RideRepository {
             + " :createdAt, :startedAt)";
 
     /**
-     * Transition de statut d'une course : nouveau statut, {@code version} et {@code revision}, à condition que la course
-     * soit encore dans l'état lu (statut et révision), pour qu'aucune autre modification ne soit écrasée.
+     * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision} et annulation (renseignée
+     * seulement vers {@code ANNULEE}), à condition que la course soit encore dans l'état lu (statut et révision), pour
+     * qu'aucune autre modification ne soit écrasée.
      */
     private static final String UPDATE_STATUS = "UPDATE fidju.rides SET status = :status, version = :version,"
-            + " revision = :revision WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
+            + " revision = :revision, cancelled_at = :cancelledAt, cancelled_by_user_id = :cancelledByUserId,"
+            + " cancelled_by_role = :cancelledByRole, cancellation_reason = :cancellationReason,"
+            + " cancelled_from_status = :cancelledFromStatus"
+            + " WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
 
     private static final String INSERT_EVENT = "INSERT INTO fidju.ride_events"
             + " (id, ride_id, sequence, from_status, to_status, actor_user_id, actor_role, occurred_at, recorded_at)"
@@ -60,10 +65,17 @@ class RideRepository {
             + " ST_Y(dropoff_point::geometry) AS dropoff_lat, ST_X(dropoff_point::geometry) AS dropoff_lng,"
             + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
             + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id, driver_note,"
-            + " created_at, started_at"
+            + " created_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role, cancellation_reason,"
+            + " cancelled_from_status"
             + " FROM fidju.rides";
 
     private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
+
+    /**
+     * Course verrouillée jusqu'à la fin de la transaction : une autre écriture de la même course (annulation, transition)
+     * attend, puis relit l'état validé.
+     */
+    private static final String SELECT_RIDE_FOR_UPDATE = SELECT_RIDE + " FOR UPDATE";
 
     private static final String ACTIVE_RIDE_OF_DRIVER = "SELECT EXISTS (SELECT 1 FROM fidju.rides"
             + " WHERE driver_id = :driverId AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE'))";
@@ -139,11 +151,24 @@ class RideRepository {
      *     transaction est annulée
      */
     void updateStatus(StoredRide from, StoredRide to) {
+        StoredRide.Cancellation cancellation = to.cancellation();
         int updated = jdbc.update(UPDATE_STATUS, new MapSqlParameterSource()
                 .addValue("id", to.id())
                 .addValue("status", to.status().name())
                 .addValue("version", to.version())
                 .addValue("revision", to.revision())
+                .addValue(
+                        "cancelledAt",
+                        cancellation == null ? null : utc(cancellation.at()),
+                        Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("cancelledByUserId", cancellation == null ? null : cancellation.byUserId(), Types.OTHER)
+                .addValue(
+                        "cancelledByRole", cancellation == null ? null : cancellation.byRole().name(), Types.VARCHAR)
+                .addValue("cancellationReason", cancellation == null ? null : cancellation.reason(), Types.VARCHAR)
+                .addValue(
+                        "cancelledFromStatus",
+                        cancellation == null ? null : cancellation.fromStatus().name(),
+                        Types.VARCHAR)
                 .addValue("fromStatus", from.status().name())
                 .addValue("fromRevision", from.revision()));
         if (updated != 1) {
@@ -167,6 +192,16 @@ class RideRepository {
 
     Optional<StoredRide> findById(UUID id) {
         return jdbc.query(SELECT_RIDE, new MapSqlParameterSource("id", id), RideRepository::ride).stream()
+                .findFirst();
+    }
+
+    /**
+     * Course lue et verrouillée ({@code FOR UPDATE}) jusqu'à la fin de la transaction en cours : deux annulations, ou
+     * une annulation et une autre transition, de la même course passent l'une après l'autre, et la seconde voit l'état
+     * écrit par la première.
+     */
+    Optional<StoredRide> lockById(UUID id) {
+        return jdbc.query(SELECT_RIDE_FOR_UPDATE, new MapSqlParameterSource("id", id), RideRepository::ride).stream()
                 .findFirst();
     }
 
@@ -267,7 +302,22 @@ class RideRepository {
                 rs.getObject("price_estimate_id", UUID.class),
                 rs.getString("driver_note"),
                 instant(rs, "created_at"),
-                instant(rs, "started_at"));
+                instant(rs, "started_at"),
+                cancellation(rs));
+    }
+
+    /** Annulation lue (migration V13), ou {@code null} : la contrainte rides_cancellation_ck la rend complète ou vide. */
+    private static StoredRide.Cancellation cancellation(ResultSet rs) throws SQLException {
+        Instant at = instant(rs, "cancelled_at");
+        if (at == null) {
+            return null;
+        }
+        return new StoredRide.Cancellation(
+                rs.getObject("cancelled_by_user_id", UUID.class),
+                Role.valueOf(rs.getString("cancelled_by_role")),
+                rs.getString("cancellation_reason"),
+                RideStatus.valueOf(rs.getString("cancelled_from_status")),
+                at);
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

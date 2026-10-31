@@ -76,6 +76,37 @@ final class RideViews {
     }
 
     /**
+     * Schéma {@code Actor} : auteur d'une action. {@code displayName} est toujours {@code null} : le cœur ne connaît
+     * pas encore les noms des comptes (annuaire du module {@code account}).
+     */
+    record ActorView(UUID userId, String role, String displayName) {}
+
+    /**
+     * Schéma {@code RideCancellationInfo}. Servi à tout lecteur de la course (back-office, chauffeur attribué) : le
+     * contrat ne restreint pas ce champ selon le rôle. Le motif est un texte libre : {@link #toString()} ne le montre
+     * pas.
+     */
+    record CancellationView(ActorView cancelledBy, String reason, RideStatus fromStatus, Instant cancelledAt) {
+
+        static CancellationView of(StoredRide.Cancellation cancellation) {
+            if (cancellation == null) {
+                return null;
+            }
+            return new CancellationView(
+                    new ActorView(cancellation.byUserId(), cancellation.byRole().name(), null),
+                    cancellation.reason(),
+                    cancellation.fromStatus(),
+                    cancellation.at());
+        }
+
+        @Override
+        public String toString() {
+            return "RideCancellationInfo[cancelledBy=" + cancelledBy + ", fromStatus=" + fromStatus + ", cancelledAt="
+                    + cancelledAt + ", motif masqué]";
+        }
+    }
+
+    /**
      * Schéma {@code Ride}. Champs encore sans source, toujours {@code null} dans cette partie :
      *
      * <ul>
@@ -86,7 +117,7 @@ final class RideViews {
      *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
      *   <li>{@code finalPriceXof}, {@code paymentStatus}, {@code mobilePaymentDeadlineAt} : aucun paiement avant
      *       {@code TERMINEE} (ADR 0009) ;
-     *   <li>{@code pickupEtaSeconds}, {@code cancellation} et les horodatages des étapes non encore réalisées.
+     *   <li>{@code pickupEtaSeconds} et les horodatages des étapes non encore réalisées.
      * </ul>
      *
      * <p>L'indication pour le chauffeur saisie par l'opérateur ({@code OperatorRideCreate.note}) est conservée mais
@@ -115,7 +146,7 @@ final class RideViews {
             String paymentStatus,
             Instant mobilePaymentDeadlineAt,
             Integer pickupEtaSeconds,
-            Object cancellation,
+            CancellationView cancellation,
             Instant createdAt,
             Instant acceptedAt,
             Instant arrivedAt,
@@ -127,6 +158,7 @@ final class RideViews {
         /** Course vue par {@code reader} (minimisation selon le rôle et le statut). */
         static RideView of(StoredRide ride, VehicleSummary vehicle, RideReader reader) {
             Customer customer = ride.customer();
+            StoredRide.Cancellation cancellation = ride.cancellation();
             return new RideView(
                     ride.id(),
                     ride.origin(),
@@ -150,14 +182,14 @@ final class RideViews {
                     null,
                     null,
                     null,
-                    null,
+                    CancellationView.of(cancellation),
                     ride.createdAt(),
                     null,
                     null,
                     ride.startedAt(),
                     null,
                     null,
-                    null);
+                    cancellation == null ? null : cancellation.at());
         }
 
         @Override

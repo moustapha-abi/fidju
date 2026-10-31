@@ -61,7 +61,8 @@ import sn.fidju.account.Role;
  *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code /api/v1/operator/rides/**} :
  *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides} et {@code GET /api/v1/rides/{rideId}} : en plus,
  *       l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
- *       vérifiés par le filtre de la même façon ;
+ *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
+ *       {@code OPERATOR} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -146,6 +147,12 @@ class SecurityConfiguration {
     /** Liste des courses ({@code listRides}). */
     static final String RIDES_PATH = "/api/v1/rides";
 
+    /** Annulation d'une course ({@code cancelRide}). */
+    static final String RIDE_CANCEL_PATH = "/api/v1/rides/*/cancel";
+
+    /** {@code x-roles} de {@code cancelRide}. */
+    static final String[] RIDE_CANCEL_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
+
     /** {@code x-roles} de {@code getRide} et de {@code listRides} : ni {@code ADMIN} ni {@code TABLET}. */
     static final String[] RIDE_READ_ROLES = {
         Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
@@ -183,6 +190,7 @@ class SecurityConfiguration {
                         .requestMatchers(OPERATOR_RIDE_PATHS).hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.GET, RIDE_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDES_PATH).hasAnyRole(RIDE_READ_ROLES)
+                        .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRoles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

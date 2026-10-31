@@ -23,8 +23,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Idempotence des opérations de création du module ({@code createHailedRide}, clé obligatoire ;
- * {@code createOperatorRide}, clé facultative : voir {@link #executeWithoutKey}), selon la section
+ * Idempotence des opérations de modification du module ({@code createHailedRide} et {@code cancelRide}, clé
+ * obligatoire ; {@code createOperatorRide}, clé facultative : voir {@link #executeWithoutKey}), selon la section
  * « Idempotence » du contrat. Même mécanisme que celui du module {@code driver} ({@code ShiftIdempotency}), propre au
  * module en attendant le mécanisme commun de {@code sn.fidju.shared} (issue #115), qui remplacera les deux.
  *
@@ -44,7 +44,7 @@ import sn.fidju.shared.IdGenerator;
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée. La réponse mémorisée est l'objet {@code Ride} renvoyé, qui
  * contient le départ et l'arrivée de la course, et pour une course saisie par l'opérateur le numéro et le nom du
- * client : sa durée de conservation reste à fixer (question ouverte du contrat),
+ * client, et pour une annulation le motif : sa durée de conservation reste à fixer (question ouverte du contrat),
  * aucune purge n'est faite.
  */
 @Component
@@ -83,7 +83,7 @@ class RideIdempotency {
     /**
      * Une requête idempotente.
      *
-     * @param operation identifiant de l'opération du contrat ({@code createHailedRide})
+     * @param operation identifiant de l'opération du contrat ({@code createHailedRide}, {@code cancelRide}…)
      * @param fingerprint forme canonique de la requête ; deux requêtes de même forme sont la même
      * @param successStatus code HTTP de la réponse de succès
      * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur

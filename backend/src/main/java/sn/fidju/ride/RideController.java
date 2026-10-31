@@ -24,12 +24,14 @@ import sn.fidju.shared.GeoPoint;
 
 /**
  * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createOperatorRide},
- * {@code getRide} et {@code listRides}. Les rôles reprennent l'extension {@code x-roles} de chaque opération ; ils sont
- * aussi vérifiés par le filtre de sécurité, avant toute lecture de la requête ({@code SecurityConfiguration}). Les
- * erreurs sont rendues par {@link RideProblemHandler} ; celles des créations sont rendues, et mémorisées avec la clé
- * d'idempotence quand elle est fournie, par {@link RideIdempotency}.
+ * {@code cancelRide}, {@code getRide} et {@code listRides}. Les rôles reprennent l'extension {@code x-roles} de chaque
+ * opération ; ils sont aussi vérifiés par le filtre de sécurité, avant toute lecture de la requête
+ * ({@code SecurityConfiguration}). Les
+ * erreurs sont rendues par {@link RideProblemHandler} ; celles des créations et de l'annulation sont rendues, et
+ * mémorisées avec la clé d'idempotence quand elle est fournie, par {@link RideIdempotency}.
  *
- * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide} (rôle {@code DRIVER}) : absent,
+ * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide} (rôle {@code DRIVER}) et sur
+ * {@code cancelRide} (paramètre {@code IdempotencyKeyRequired} du contrat, quel que soit le rôle) : absent,
  * {@code 400 IDEMPOTENCY_KEY_MISSING}. Il est facultatif sur {@code createOperatorRide} (rôle {@code OPERATOR}) : absent,
  * la requête est traitée sans rien mémoriser, et un renvoi crée une autre course. Pas un UUID : {@code 400
  * VALIDATION_ERROR}. Le corps est contrôlé avant la clé d'idempotence : un corps invalide reçoit
@@ -46,6 +48,9 @@ class RideController {
 
     /** {@code x-roles} de {@code createOperatorRide}. */
     static final String OPERATOR_ROLE = "hasRole('OPERATOR')";
+
+    /** {@code x-roles} de {@code cancelRide}. */
+    static final String CANCEL_ROLES = "hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR')";
 
     /** {@code x-roles} de {@code getRide} et de {@code listRides}. */
     static final String READ_ROLES = "hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR', 'FLEET_MANAGER', 'SUPPORT')";
@@ -107,6 +112,33 @@ class RideController {
                         created,
                         http.getRequestURI()),
                 () -> rides.createOperatorRide(reader.userId(), reader, order));
+    }
+
+    /**
+     * {@code cancelRide} : 200 et la course au statut {@code ANNULEE} (schéma {@code Ride}), avec son annulation
+     * ({@code cancellation}). Course inconnue ou hors du périmètre d'annulation de l'appelant :
+     * {@code 404 RESOURCE_NOT_FOUND} ; statut non annulable : {@code 409 RIDE_NOT_CANCELLABLE}. Le corps est contrôlé
+     * avant la clé d'idempotence ; l'empreinte mémorisée avec la clé comprend la course visée et tout le corps (motif,
+     * position, heure du geste).
+     */
+    @PostMapping("/api/v1/rides/{rideId}/cancel")
+    @PreAuthorize(CANCEL_ROLES)
+    public ResponseEntity<JsonNode> cancelRide(
+            @PathVariable("rideId") UUID rideId,
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            @RequestBody RideCancellationRequest request,
+            HttpServletRequest http) {
+        RideReader reader = RideCaller.reader();
+        RideCancellationOrder order = RideRules.cancellation(request);
+        return idempotency.execute(
+                new RideIdempotency.Call(
+                        reader.userId(),
+                        idempotencyKey,
+                        "cancelRide",
+                        RideRules.fingerprint(rideId, order),
+                        HttpStatus.OK.value(),
+                        http.getRequestURI()),
+                () -> rides.cancel(rideId, reader, order));
     }
 
     /**
