@@ -18,12 +18,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +85,9 @@ class MaintenanceRecordApiIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     @BeforeEach
     void emptyTablesBefore() {
@@ -340,6 +350,62 @@ class MaintenanceRecordApiIntegrationTests {
         as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_300, "Vidange"))).andExpect(status().isCreated());
     }
 
+    /**
+     * Fermeture d'un service et entretien en parallèle : la fermeture (verrou {@code FOR UPDATE} du service, puis fin à
+     * 1 500 km) est en cours quand l'entretien à 1 200 km arrive. L'entretien attend la fin de la fermeture, relit le
+     * service fermé et est refusé : il ne passe jamais sous le relevé de fin validé avant lui.
+     */
+    @Test
+    void aMaintenanceWaitsForAConcurrentShiftClosingAndIsRefusedBelowItsEndReading() throws Exception {
+        String vehicle = createVehicle("ZG-001", 1_000);
+        UUID shift = insertOpenShift(vehicle, 1_000);
+
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection closing = dataSource.getConnection()) {
+            closing.setAutoCommit(false);
+            closeShiftWithoutCommit(closing, shift, 1_500);
+
+            Future<ResultActions> maintenance =
+                    pool.submit(() -> as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_200, "Vidange"))));
+            // L'entretien attend le verrou du service : sans lui, il lirait le début à 1 000 km et serait accepté.
+            Thread.sleep(1_000);
+            assertThat(maintenance.isDone()).as("l'entretien attend la fin de la fermeture").isFalse();
+
+            closing.commit();
+            expectProblem(maintenance.get(30, TimeUnit.SECONDS), 422, "ODOMETER_INVALID");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(recordCount()).isZero();
+        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.odometerKm").value(1_000));
+        as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_500, "Vidange"))).andExpect(status().isCreated());
+    }
+
+    /** Fermeture abandonnée (annulée) pendant que l'entretien attend : l'entretien reprend sur le début du service. */
+    @Test
+    void aMaintenanceWaitingForAnAbandonedShiftClosingUsesTheStartReading() throws Exception {
+        String vehicle = createVehicle("ZG-001", 1_000);
+        UUID shift = insertOpenShift(vehicle, 1_000);
+
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection closing = dataSource.getConnection()) {
+            closing.setAutoCommit(false);
+            closeShiftWithoutCommit(closing, shift, 1_500);
+
+            Future<ResultActions> maintenance =
+                    pool.submit(() -> as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_200, "Vidange"))));
+            Thread.sleep(1_000);
+            assertThat(maintenance.isDone()).as("l'entretien attend la fin de la fermeture").isFalse();
+
+            closing.rollback();
+            maintenance.get(30, TimeUnit.SECONDS).andExpect(status().isCreated());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(recordCount()).isEqualTo(1);
+        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.odometerKm").value(1_200));
+    }
+
     @Test
     void missingOrInvalidFieldsAreRefusedWithTheirName() throws Exception {
         String vehicle = createVehicle("ZG-001", 1_000);
@@ -588,6 +654,34 @@ class MaintenanceRecordApiIntegrationTests {
         } else {
             actions.andExpect(jsonPath("$.items", hasSize(ids.length)))
                     .andExpect(jsonPath("$.items[*].id").value(contains((Object[]) ids)));
+        }
+    }
+
+    /** Service ouvert sur le véhicule (module driver), inséré directement. */
+    private UUID insertOpenShift(String vehicleId, long startOdometerKm) {
+        UUID shift = UUID.randomUUID();
+        jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
+                        + " VALUES (?, ?, ?, 'OPEN', now(), ?)",
+                shift, UUID.randomUUID(), UUID.fromString(vehicleId), startOdometerKm);
+        return shift;
+    }
+
+    /**
+     * Fermeture du service telle que la fait {@code ShiftService.close} (verrou {@code FOR UPDATE} du service, puis
+     * fin de service), laissée sans validation sur la connexion donnée.
+     */
+    private static void closeShiftWithoutCommit(Connection connection, UUID shift, long endOdometerKm)
+            throws Exception {
+        try (PreparedStatement lock = connection.prepareStatement(
+                "SELECT id FROM fidju.shifts WHERE id = ? FOR UPDATE")) {
+            lock.setObject(1, shift);
+            lock.executeQuery().close();
+        }
+        try (PreparedStatement close = connection.prepareStatement("UPDATE fidju.shifts SET status = 'CLOSED',"
+                + " ended_at = now(), end_odometer_km = ? WHERE id = ?")) {
+            close.setLong(1, endOdometerKm);
+            close.setObject(2, shift);
+            close.executeUpdate();
         }
     }
 

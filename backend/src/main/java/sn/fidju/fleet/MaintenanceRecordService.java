@@ -34,8 +34,11 @@ import sn.fidju.shared.IdGenerator;
  * reçoit son échéance suivante, ou passe {@code COMPLETED} ({@link MaintenancePlanEntity#recordMaintenance}). Le statut
  * du véhicule ne change pas : le gestionnaire le repasse {@code ACTIVE} par {@code updateVehicle}.
  *
- * <p><b>Verrous.</b> Véhicule puis plan, verrouillés jusqu'à la fin de la transaction : l'ouverture d'un service
- * verrouille la même ligne de véhicule, deux entretiens du même plan s'attendent.
+ * <p><b>Verrous.</b> Véhicule, puis plan, puis dernier service du véhicule (SPI {@link VehicleShiftOdometer}),
+ * verrouillés jusqu'à la fin de la transaction : l'ouverture d'un service verrouille la même ligne de véhicule, deux
+ * entretiens du même plan s'attendent, et la fermeture d'un service verrouille la même ligne de service. Une fermeture
+ * en cours est donc attendue, et son kilométrage de fin relu avant le contrôle ; une fermeture qui arrive après attend
+ * l'écriture de l'entretien. Aucun chemin ne prend un service puis un véhicule ou un plan : pas d'interblocage.
  *
  * <p><b>Pas encore</b> : alerte {@code MAINTENANCE_DUE} fermée ({@code RESOLVED}) et événement
  * {@code MaintenanceDueChanged} (module des alertes à venir) ; relevé de kilométrage d'origine {@code MAINTENANCE}.
@@ -99,6 +102,7 @@ public class MaintenanceRecordService {
                     .orElseThrow(() -> notFound("Plan d'entretien inconnu."));
             requireApplicable(plan, vehicle.getId());
         }
+        // Après les verrous du véhicule et du plan : le dernier service du véhicule est lu verrouillé (voir « Verrous »).
         long lastKnownKm = lastKnownOdometerKm(vehicle);
         if (record.odometerKm() < lastKnownKm) {
             throw new FleetException(

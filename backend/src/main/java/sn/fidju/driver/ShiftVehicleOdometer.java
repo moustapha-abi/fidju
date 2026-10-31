@@ -21,10 +21,19 @@ class ShiftVehicleOdometer implements VehicleShiftOdometer {
         this.shifts = shifts;
     }
 
-    /** Appelée dans la transaction de l'appelant (enregistrement d'un entretien, véhicule verrouillé). */
+    /**
+     * Appelée dans la transaction de l'appelant (enregistrement d'un entretien), véhicule déjà verrouillé. Le dernier
+     * service du véhicule est lu verrouillé ({@code FOR UPDATE}), soit le verrou que prend la fermeture
+     * ({@link ShiftService#close}) : une fermeture en cours est attendue et son kilométrage de fin relu une fois validé ;
+     * une fermeture qui arrive ensuite attend la fin de l'entretien.
+     *
+     * <p>Ordre des verrous : véhicule, puis service. Aucun chemin ne prend un service puis un véhicule (la fermeture et
+     * la course hélée ne verrouillent que le service ; l'ouverture verrouille le véhicule, puis insère le service) : pas
+     * d'interblocage. Aucun service ne s'ouvre pendant l'entretien : l'ouverture attend le verrou du véhicule.
+     */
     @Override
     public OptionalLong lastShiftOdometerKm(UUID vehicleId) {
-        return shifts.findLatestOfVehicle(vehicleId, PageRequest.of(0, 1)).stream()
+        return shifts.findLatestOfVehicleForUpdate(vehicleId, PageRequest.of(0, 1)).stream()
                 .findFirst()
                 .map(shift -> OptionalLong.of(
                         shift.endOdometerKm() != null ? shift.endOdometerKm() : shift.startOdometerKm()))
