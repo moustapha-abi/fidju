@@ -50,6 +50,9 @@ class PositionSchemaIntegrationTests {
         // Les positions référencent véhicules et services : supprimées d'abord.
         jdbc.update("DELETE FROM fidju.vehicle_positions");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
+        // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
+        jdbc.update("DELETE FROM fidju.planned_shift_changes");
+        jdbc.update("DELETE FROM fidju.planned_shifts");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
