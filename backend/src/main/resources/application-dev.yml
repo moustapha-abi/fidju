@@ -11,6 +11,10 @@ spring:
     password: ${SPRING_FLYWAY_PASSWORD:dev-fidju-migration}
 
 fidju:
+  pricing:
+    # VALEUR D'ESSAI pour le poste du développeur, pas une valeur décidée : la durée de validité d'une estimation reste
+    # à fixer par le product owner (issue #117). Aucune valeur hors du profil dev.
+    estimate-validity: ${FIDJU_PRICING_ESTIMATE_VALIDITY:10m}
   security:
     oidc:
       # Royaume de développement local (infra/docker-compose.yml). http:// n'est admis que dans ce profil.

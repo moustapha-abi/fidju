@@ -51,6 +51,8 @@ import sn.fidju.account.Role;
  *   <li>{@code /api/v1/maintenance-plans/**} : en plus, l'un des rôles {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié
  *       par le filtre de la même façon ;
  *   <li>{@code /api/v1/admin/pricing/**} : en plus, le rôle {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
+ *       {@code DRIVER}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
@@ -98,6 +100,12 @@ class SecurityConfiguration {
     /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
     static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
 
+    /** Estimation du prix (tag {@code pricing}) : {@code createPriceEstimate}. */
+    static final String[] PRICE_ESTIMATE_PATHS = {"/api/v1/pricing/estimates", "/api/v1/pricing/estimates/**"};
+
+    /** {@code x-roles} de {@code createPriceEstimate}. */
+    static final String[] PRICE_ESTIMATE_ROLES = {Role.PASSENGER.name(), Role.OPERATOR.name(), Role.DRIVER.name()};
+
     /** Routes des zones (tag {@code tracking}) : {@code listZones}, {@code getZone}, {@code createZone}, etc. */
     static final String[] ZONE_PATHS = {"/api/v1/zones", "/api/v1/zones/**"};
 
@@ -125,6 +133,9 @@ class SecurityConfiguration {
                         .requestMatchers(FLEET_PATHS).hasAnyRole(FLEET_ROLES)
                         .requestMatchers(MAINTENANCE_PLAN_PATHS).hasAnyRole(MAINTENANCE_PLAN_ROLES)
                         .requestMatchers(PRICING_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
+                        // Idempotency-Key ou du corps (même principe que C57).
+                        .requestMatchers(PRICE_ESTIMATE_PATHS).hasAnyRole(PRICE_ESTIMATE_ROLES)
                         // Zones : lecture ouverte à tous les rôles sauf TABLET ; toute autre méthode réservée aux rôles
                         // d'écriture, avant toute lecture du corps (même principe que C57).
                         .requestMatchers(HttpMethod.GET, ZONE_PATHS).hasAnyRole(ZONE_READ_ROLES)

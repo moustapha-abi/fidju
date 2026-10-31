@@ -29,6 +29,15 @@ interface FareRepository extends JpaRepository<FareEntity, UUID> {
     Optional<FareEntity> findCurrentForUpdate();
 
     /**
+     * Version en vigueur, verrouillée en partage jusqu'à la fin de la transaction ({@code SELECT ... FOR SHARE}) : une
+     * modification du tarif ({@link #findCurrentForUpdate()}) attend la fin de la transaction qui contrôle une
+     * estimation. Vide si une modification concurrente l'a close pendant l'attente du verrou.
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select f from FareEntity f where f.effectiveUntil is null")
+    Optional<FareEntity> findCurrentForShare();
+
+    /**
      * Versions situées après la clé ({@code effectiveFrom}, {@code id}) dans l'ordre (date d'effet décroissante,
      * identifiant décroissant) : pagination par clé, sans décalage. Première page : {@link FareCursor#LAST_INSTANT} et
      * {@link FareCursor#MAX_ID}.

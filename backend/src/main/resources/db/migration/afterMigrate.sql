@@ -32,3 +32,12 @@ GRANT UPDATE (effective_until) ON TABLE "${flyway:defaultSchema}".fares TO fidju
 -- renommerait otp_requests adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".otp_requests FROM fidju_app;
 GRANT UPDATE (consumed_at, superseded_at) ON TABLE "${flyway:defaultSchema}".otp_requests TO fidju_app;
+
+-- Estimations du prix (L1-RID-02, partie 1, V8). Une estimation est écrite une fois et jamais modifiée : fidju_app garde
+-- SELECT, INSERT et DELETE (purge des estimations échues, durée de conservation encore à fixer), perd UPDATE et
+-- TRUNCATE. Même avec les identifiants de fidju_app, le prix, le tarif, l'auteur, le numéro ou l'expiration d'une
+-- estimation ne se réécrivent pas.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V8 ; une migration qui supprimerait ou
+-- renommerait price_estimates adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".price_estimates FROM fidju_app;
