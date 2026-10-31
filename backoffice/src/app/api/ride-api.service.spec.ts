@@ -47,7 +47,6 @@ describe('RideApi', () => {
         driverId: 'chauffeur-1',
         vehicleId: 'vehicule-1',
         shiftId: 'service-1',
-        customerPhone: '+221770000001',
         from: '2026-10-01T00:00:00.000Z',
         to: '2026-10-31T00:00:00.000Z',
       })
@@ -62,7 +61,6 @@ describe('RideApi', () => {
     expect(params.get('driverId')).toBe('chauffeur-1');
     expect(params.get('vehicleId')).toBe('vehicule-1');
     expect(params.get('shiftId')).toBe('service-1');
-    expect(params.get('customerPhone')).toBe('+221770000001');
     expect(params.get('from')).toBe('2026-10-01T00:00:00.000Z');
     expect(params.get('to')).toBe('2026-10-31T00:00:00.000Z');
     request.flush({ items: [], nextCursor: null });
@@ -80,7 +78,7 @@ describe('RideApi', () => {
   });
 
   it('n’envoie pas les paramètres absents ou vides', () => {
-    api.listRides({ status: [], origin: undefined, customerPhone: '', limit: 20 }).subscribe();
+    api.listRides({ status: [], origin: undefined, vehicleId: '', limit: 20 }).subscribe();
 
     const request = http.expectOne((r) => r.url === RIDES_URL);
     expect(request.request.params.keys()).toEqual(['limit']);

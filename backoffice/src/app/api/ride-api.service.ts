@@ -6,7 +6,10 @@ import { DateTimeUtc, Uuid } from './fleet.models';
 import { API_BASE, toParams } from './http-options';
 import { RideOrigin, RidePage, RideStatus } from './ride.models';
 
-/** Paramètres de `listRides` ; les valeurs absentes ou vides ne sont pas envoyées. */
+/**
+ * Paramètres de `listRides` utilisés par le back-office ; les valeurs absentes ou vides ne sont pas
+ * envoyées. Le filtre `customerPhone` n'est pas repris : aucun numéro ne part dans une URL.
+ */
 export interface RideListQuery {
   /** Curseur opaque renvoyé dans `nextCursor` de la page précédente. */
   cursor?: string;
@@ -18,8 +21,6 @@ export interface RideListQuery {
   driverId?: Uuid;
   vehicleId?: Uuid;
   shiftId?: Uuid;
-  /** Numéro du client, E.164 (back-office uniquement). */
-  customerPhone?: string;
   /** Borne basse incluse (UTC). */
   from?: DateTimeUtc;
   /** Borne haute exclue (UTC). */
