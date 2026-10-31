@@ -251,7 +251,8 @@ class PlannedShiftSchemaIntegrationTests {
                 V1,
                 startsAt,
                 endsAt,
-                status);
+                status,
+                AUTHOR);
         return id;
     }
 
