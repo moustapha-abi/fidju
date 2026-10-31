@@ -230,7 +230,8 @@ export class ZoneEditor implements OnInit {
     }
     this.saving.set(true);
     this.busy.emit(true);
-    this.announce('zones.editor.announce.saving');
+    // Même texte que le bouton occupé : un seul libellé pour cet état (anomalie #128).
+    this.announce('common.saving');
     request.subscribe({
       next: (result) => {
         this.key.reset();
@@ -257,8 +258,9 @@ export class ZoneEditor implements OnInit {
     this.nameRefused.set(onName);
     this.geometryRefused.set(onGeometry);
     this.error.set({ ...error, fieldErrors: [] });
-    this.announce('zones.editor.announce.failed');
-    // Le message d'erreur reçoit le focus (`tabindex="-1"` de `fj-error-alert`).
+    // Le message d'erreur reçoit le focus (`tabindex="-1"` de `fj-error-alert`) et porte seul
+    // l'annonce du refus : la zone d'annonce est vidée (anomalie #128).
+    this.announcement.set(null);
     afterNextRender(
       () =>
         this.errorAlert()

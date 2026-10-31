@@ -549,7 +549,7 @@ describe('Véhicules et tablettes', () => {
         await settle();
       }
 
-      it('annonce l’enregistrement puis l’échec, et place le focus sur le message', async () => {
+      it('annonce l’enregistrement, puis place le focus sur le message, seule annonce de l’échec', async () => {
         button('Ajouter un véhicule').click();
         await settle();
         type('#vehicle-plate', 'DEMO-ZG-08');
@@ -558,7 +558,9 @@ describe('Véhicules et tablettes', () => {
         const request = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
 
         expect(announced()).toBe('Enregistrement en cours…');
-        const busyButton = button('Enregistrement…', drawer());
+        const busyButton = button('Enregistrement en cours…', drawer());
+        // Même libellé sur le bouton et dans l'annonce (anomalie #128).
+        expect(busyButton.textContent?.trim()).toBe(announced());
         expect(document.activeElement).toBe(busyButton);
         // Un second clic pendant la requête n'envoie rien.
         busyButton.click();
@@ -571,9 +573,8 @@ describe('Véhicules et tablettes', () => {
         const alert = drawer().querySelector('[role="alert"]');
         expect(alert?.getAttribute('tabindex')).toBe('-1');
         expect(document.activeElement).toBe(alert);
-        expect(announced()).toBe(
-          "L'enregistrement n'a pas abouti. Le motif est affiché dans le volet.",
-        );
+        // Une seule annonce de l'échec : le message qui prend le focus (anomalie #128).
+        expect(announced()).toBe('');
       });
 
       it('place le focus sur l’immatriculation refusée par le serveur', async () => {
@@ -591,7 +592,8 @@ describe('Véhicules et tablettes', () => {
         await settle();
 
         expect(document.activeElement).toBe(drawer().querySelector('#vehicle-plate'));
-        expect(announced()).toContain("n'a pas abouti");
+        // Le champ refusé, qui prend le focus, porte seul l'annonce du refus.
+        expect(announced()).toBe('');
       });
 
       it('après un succès, ferme le volet et rend le focus au bouton qui l’a ouvert', async () => {
@@ -622,12 +624,13 @@ describe('Véhicules et tablettes', () => {
         await settle();
         await saveFromButton('Dissocier');
         expect(announced()).toBe('Enregistrement en cours…');
-        expect(document.activeElement).toBe(button('Enregistrement…', drawer()));
+        expect(document.activeElement).toBe(button('Enregistrement en cours…', drawer()));
         http
           .expectOne({ method: 'DELETE', url: '/api/v1/tablets/t1/vehicle' })
           .error(new ProgressEvent('error'), { status: 0, statusText: '' });
         await settle();
         expect(document.activeElement).toBe(drawer().querySelector('[role="alert"]'));
+        expect(announced()).toBe('');
       });
 
       it('garde le volet véhicule ouvert pendant la création, puis recharge la liste', async () => {
@@ -640,7 +643,7 @@ describe('Véhicules et tablettes', () => {
 
         await expectDrawerLocked();
         // Bouton inactif sans `disabled` : il garde le focus (anomalie #125).
-        const busyButton = button('Enregistrement…', drawer());
+        const busyButton = button('Enregistrement en cours…', drawer());
         expect(busyButton.getAttribute('aria-disabled')).toBe('true');
         expect(busyButton.disabled).toBe(false);
         http.expectNone((r) => r.method === 'GET' && r.url === '/api/v1/vehicles');

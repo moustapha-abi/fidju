@@ -647,11 +647,9 @@ describe('Tarifs et zones', () => {
       expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
         'Le serveur a refusé',
       );
-      // Focus sur le message, résultat annoncé (anomalie #125).
+      // Focus sur le message (anomalie #125), seule annonce de l'échec (anomalie #128).
       expect(document.activeElement).toBe(drawer().querySelector('[role="alert"]'));
-      expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe(
-        "L'enregistrement n'a pas abouti. Le motif est affiché dans le volet.",
-      );
+      expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe('');
     });
 
     it('garde le volet ouvert pendant l’enregistrement, puis recharge le tarif', async () => {
@@ -662,7 +660,7 @@ describe('Tarifs et zones', () => {
       const update = expectUpdate();
 
       // Le bouton de confirmation garde le focus, et l'enregistrement est annoncé.
-      const busyButton = button('Enregistrement…', drawer());
+      const busyButton = button('Enregistrement en cours…', drawer());
       expect(busyButton.getAttribute('aria-disabled')).toBe('true');
       expect(document.activeElement).toBe(busyButton);
       expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe(

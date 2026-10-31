@@ -28,13 +28,15 @@ let nextId = 0;
  * Annonce et focus (anomalie #125) :
  * - `aria-busy` porte sur le contenu du volet, pas sur le dialogue : un lecteur d'écran tait les
  *   changements d'une zone occupée, et la zone d'annonce doit rester hors de cette zone ;
- * - une zone `aria-live="polite"`, présente dès l'ouverture, annonce « Enregistrement en
- *   cours… » puis le résultat quand le volet reste ouvert (échec, en général) ; un succès ferme
- *   le volet, et la page l'annonce dans sa propre zone de message ;
+ * - une zone `aria-live="polite"`, présente dès l'ouverture, annonce l'enregistrement en cours
+ *   avec le libellé du bouton occupé (`common.saving`, un seul texte pour un même état,
+ *   anomalie #128) ; un succès ferme le volet, et la page l'annonce dans sa propre zone de
+ *   message ; si le volet reste ouvert sans refus, elle annonce la fin de l'enregistrement ;
  * - le bouton qui lance l'enregistrement garde le focus (directive `fjBusy`, sans `disabled`) ;
  * - après un échec, le focus va au message d'erreur (`fj-error-alert`), ou au premier champ
  *   refusé s'il n'y a pas de message général, sauf si le formulaire l'a déjà placé sur un champ
- *   refusé ;
+ *   refusé ; le refus est annoncé par ce message (`role="alert"`) ou par le champ qui reçoit le
+ *   focus, et la zone d'annonce est vidée : une seule annonce de l'échec (anomalie #128) ;
  * - à la fermeture, le focus revient à l'élément qui a ouvert le volet.
  */
 @Component({
@@ -128,14 +130,18 @@ export class Drawer implements OnDestroy {
     }
     this.wasBusy = busy;
     if (busy) {
-      this.announcement.set('drawer.announce.saving');
+      // Même texte que le bouton occupé (`fjBusy`) : un seul libellé pour cet état.
+      this.announcement.set('common.saving');
       return;
     }
     // Phase « read » : après le rendu du message d'erreur et le focus posé par le formulaire.
     afterNextRender({ read: () => this.saveEnded() }, { injector: this.injector });
   }
 
-  /** Fin d'enregistrement, volet toujours ouvert : résultat annoncé, focus sur le refus. */
+  /**
+   * Fin d'enregistrement, volet toujours ouvert. Sans refus, la zone d'annonce le dit ; après un
+   * refus, elle est vidée, car le message d'erreur ou le champ refusé porte seul l'annonce.
+   */
   private saveEnded(): void {
     if (this.destroyed || this.busy()) {
       return;
@@ -148,7 +154,7 @@ export class Drawer implements OnDestroy {
       this.announcement.set('drawer.announce.done');
       return;
     }
-    this.announcement.set('drawer.announce.failed');
+    this.announcement.set(null);
     const active = this.document.activeElement;
     const onRefusedField =
       active instanceof HTMLElement &&
