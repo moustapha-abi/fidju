@@ -13,7 +13,7 @@ Cinq écrans de référence ont été validés comme direction visuelle le 21 oc
 
 1. **Accueil** : carte plein écran avec les tricycles disponibles en jaune ; en haut, logo, bouton de langue « FR · WO » et compte ; bandeau « [n] tricycles disponibles près de vous » ; volet bas avec « Où allez-vous ? », champ de recherche (quartier, repère, adresse), départ « ma position » et raccourcis de repères (Marché Saint-Maur, Gare routière, Hôpital régional, Maison) ; barre de navigation Accueil, Mes courses, Paiement, Compte.
 2. **Prix et paiement** : trajet tracé sur la carte ; départ et arrivée ; encart « Tricycle FIDJU · 3 places · [prix] FCFA · Prix fixé avant le départ » ; choix du paiement Wave, Orange Money ou espèces ; bouton « Commander le tricycle ».
-3. **Suivi du chauffeur** : bandeau noir « Votre chauffeur arrive dans [x] min » ; étapes Acceptée, Sur place, En course ; carte du chauffeur (initiales, prénom, numéro du tricycle) ; boutons Appeler, Partager, Alerte (rouge) ; rappel du prix et du mode de paiement, bouton Annuler.
+3. **Suivi du chauffeur** : bandeau noir « Votre chauffeur arrive dans [x] min » ; étapes Acceptée, Sur place, En course ; carte du chauffeur (avatar à la seule initiale du prénom, prénom, numéro du tricycle et plaque ; note moyenne « 4,8 ★ », ou « Nouveau chauffeur » sous 5 notes, ADR 0018 et 0033) ; boutons Appeler, Partager, Alerte (rouge) ; rappel du prix et du mode de paiement, bouton Annuler.
 
 ## App chauffeur (tablette paysage, 1180 × 820)
 

@@ -1,6 +1,7 @@
 /* FIDJU — site public fidju.sn
    Feuille de style commune à la page de présentation et à la politique de confidentialité.
    Jetons repris de la charte des applications (docs/design/charte.md).
+   Logo officiel : images/logo-fidju-*.webp, déclinés de docs/design/logo/ (charte, section 0).
    Aucune ressource tierce : la police Outfit est servie depuis ce site (fonts/, licence OFL). */
 
 @font-face {
@@ -100,7 +101,6 @@ a {
 }
 
 .sur-noir :focus-visible,
-.entete :focus-visible,
 .pied :focus-visible {
   outline-color: var(--jaune);
 }
@@ -144,38 +144,38 @@ a {
   top: 0.5rem;
 }
 
-/* Logotype texte, en attendant le logo FIDJU */
+/* Logo FIDJU (charte, section 0) : toujours sur fond blanc, jamais recoloré ni déformé.
+   Zone de protection : un quart de la hauteur du logo sans slogan, tout autour. */
 
-.logotype {
+.logo {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
   min-height: 48px;
-  color: var(--jaune);
-  font-size: 1.625rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  line-height: 1;
-  text-decoration: none;
+  flex: none;
 }
 
-.logotype-marque {
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
+.logo img {
+  width: auto;
+  height: 2.5rem;
+}
+
+/* Sur fond noir (pied de page) : le logo garde son fond blanc, posé sur une plaque. */
+.logo-plaque {
+  padding: 0.6rem 0.75rem;
+  background: var(--blanc);
+  border-radius: 14px;
+}
+
+.logo-plaque img {
   height: 2.25rem;
-  border-radius: 10px;
-  background: var(--jaune);
-  color: var(--noir);
-  font-size: 1.375rem;
-  letter-spacing: 0;
 }
 
-/* En-tête */
+/* En-tête : fond blanc, celui du logo */
 
 .entete {
-  background: var(--noir);
-  color: var(--blanc);
+  background: var(--blanc);
+  color: var(--noir);
+  border-bottom: 1px solid var(--gris-200);
 }
 
 .entete .conteneur {
@@ -196,13 +196,16 @@ a {
   align-items: center;
   min-height: 48px;
   padding: 0 0.75rem;
-  color: var(--blanc);
+  border-radius: 12px;
+  color: var(--noir);
   font-weight: 600;
   font-size: 1rem;
 }
 
 .entete-nav a[aria-current='page'] {
-  color: var(--jaune);
+  background: var(--jaune);
+  font-weight: 700;
+  text-decoration: none;
 }
 
 /* Accueil : bandeau d'ouverture */
@@ -215,6 +218,22 @@ a {
 .ouverture .conteneur {
   display: grid;
   gap: 2rem;
+}
+
+/* Logo complet avec son slogan, sur sa plaque blanche (le jaune du logo se perdrait sur le jaune) */
+.vitrine {
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.25rem;
+  background: var(--blanc);
+  border-radius: var(--rayon-carte);
+}
+
+.vitrine img {
+  width: 26rem;
+  max-width: 100%;
+  height: auto;
 }
 
 .etiquette {
@@ -400,6 +419,51 @@ a {
   color: var(--gris-800);
 }
 
+/* Aperçu de l'application passager (écrans du prototype, données fictives) */
+
+.apercu {
+  background: var(--gris-50);
+}
+
+.apercu .conteneur {
+  display: grid;
+  gap: 2rem;
+}
+
+.apercu-figure {
+  margin: 0;
+}
+
+.apercu-ecrans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 15rem));
+  justify-content: center;
+  gap: 1rem;
+}
+
+.ecran {
+  margin: 0;
+}
+
+.ecran img {
+  width: 100%;
+  height: auto;
+}
+
+.ecran figcaption {
+  margin-top: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.apercu-legende {
+  margin-top: 1.25rem;
+  color: var(--gris-600);
+  font-size: 1rem;
+  text-align: center;
+}
+
 /* Points forts */
 
 .atouts {
@@ -506,8 +570,8 @@ a {
   gap: 1.25rem;
 }
 
-.pied .logotype {
-  font-size: 1.375rem;
+.pied .logo {
+  justify-self: start;
 }
 
 .pied-liens {
@@ -692,11 +756,44 @@ mark.a-trancher {
   padding: 0.75rem var(--marge);
 }
 
+/* Très petits écrans (moins de 360 px) : logo à sa taille minimale (32 px de haut, charte), en-tête resserré */
+
+@media (max-width: 22.4375rem) {
+  .entete .conteneur {
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+  }
+
+  .entete .logo img {
+    height: 2rem;
+  }
+
+  .entete-nav a {
+    padding: 0 0.5rem;
+  }
+}
+
 /* À partir de la tablette et du poste de travail */
 
 @media (min-width: 48rem) {
   :root {
     --marge: 2rem;
+  }
+
+  .logo img {
+    height: 3rem;
+  }
+
+  .entete .conteneur {
+    min-height: 5rem;
+  }
+
+  .vitrine {
+    padding: 1.5rem 1.75rem;
+  }
+
+  .apercu-ecrans {
+    gap: 2rem;
   }
 
   .ouverture {
@@ -757,6 +854,12 @@ mark.a-trancher {
 
   .atouts {
     grid-template-columns: repeat(4, 1fr);
+  }
+
+  .apercu .conteneur {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 3rem;
   }
 
   .politique {

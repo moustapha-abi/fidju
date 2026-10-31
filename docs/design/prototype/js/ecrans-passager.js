@@ -180,7 +180,14 @@
       ui.horsLigne(c, 'p.hl.suiviPos') +
       '<section class="volet volet-suivi">' +
       '<ol class="etapes">' + etapes + '</ol>' +
-      '<div class="chauffeur"><span class="avatar">MD</span><div><b>Modou</b><span>' + c.t('p.suivi.tricycle', { n: '02' }) + ' · DEMO-ZG-02</span></div><span class="note-ch">' + ic('etoile', 16) + ' 4,8</span></div>' +
+      /* ADR 0033 (remplace l'ADR 0018 pour la note) : note moyenne sur 12 mois glissants, « 4,8 ★ »,
+         affichée à partir de 5 notes, « Nouveau chauffeur » en dessous. ADR 0018 : avatar à la seule initiale du prénom. */
+      /* Note ou badge sur la ligne du prénom : la ligne du tricycle garde toute la largeur (écran de 360 dp) */
+      '<div class="chauffeur"><span class="avatar">M</span><div><div class="ch-nom"><b>Modou</b>' +
+      (d.nouveauChauffeur
+        ? '<span class="badge jaune note-nouveau">' + c.t('p.suivi.nouveau') + '</span>'
+        : '<span class="note-ch" role="img" aria-label="' + ui.esc(c.t('p.suivi.noteA11y', { n: '4,8' })) + '">4,8 ' + ic('etoile', 18) + '</span>') +
+      '</div><span class="ch-tricycle">' + c.t('p.suivi.tricycle', { n: '02' }) + ' · DEMO-ZG-02</span></div></div>' +
       '<div class="actions3">' +
       '<button type="button" class="act" data-toast="' + ui.esc(c.t('p.suivi.appelToast')) + '">' + ic('telephone', 24) + '<span>' + c.t('p.suivi.appeler') + '</span></button>' +
       '<button type="button" class="act" data-toast="' + ui.esc(c.online ? c.t('p.suivi.partageToast') : c.t('p.suivi.partageFile')) + '">' + ic('partager', 24) + '<span>' + c.t('p.suivi.partager') + '</span></button>' +
