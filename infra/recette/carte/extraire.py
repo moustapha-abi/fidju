@@ -8,7 +8,8 @@ Produit, dans le dossier donné par --sortie, les fichiers servis sous /carte/ p
   carte/polices/noto/<a>-<b>.pbf    glyphes (police GoNotoKurrent, Noto Sans) pour les libellés ;
   carte/polices/vide.pbf            plage de glyphes vide, servie pour une plage absente ;
   carte/source.json                 provenance : build, emprise, nombre de tuiles, empreintes ;
-  carte/LICENCES.txt                licences et attribution.
+  carte/LICENCES.txt                licences et attribution ;
+  carte/OFL.txt                     texte intégral de la SIL Open Font License 1.1 (copie de OFL.txt).
 
 Sources, figées ici (les changer passe par une pull request) :
   - tuiles : build quotidien Protomaps du jour PROTOMAPS_BUILD, issu d'OpenStreetMap (ODbL),
@@ -88,8 +89,15 @@ class Echec(Exception):
 # --- Lecture de la source -------------------------------------------------------------------
 
 
+PLAGE_RECUE = re.compile(r"^bytes ([0-9]+)-([0-9]+)/([0-9]+|\*)$")
+
+
 def source_http(url: str) -> Callable[[int, int], bytes]:
-    """Lecture par plages d'un fichier distant ; l'ETag doit rester le même tout du long."""
+    """Lecture par plages d'un fichier distant.
+
+    Chaque réponse doit être une 206 avec un ETag, le même tout du long, et un Content-Range qui
+    commence à l'offset demandé et couvre exactement la longueur demandée.
+    """
     etat: dict[str, object] = {"etag": None, "total": 0}
 
     def lire(offset: int, longueur: int) -> bytes:
@@ -100,7 +108,17 @@ def source_http(url: str) -> Callable[[int, int], bytes]:
                 with urllib.request.urlopen(requete, timeout=60) as reponse:
                     if reponse.status != 206:
                         raise Echec(f"requête par plage refusée ({reponse.status}) : {url}")
+                    # Sans ETag, un changement de la source en cours de lecture passerait inaperçu.
                     etag = reponse.headers.get("ETag")
+                    if not etag:
+                        raise Echec("réponse par plage sans ETag : changement de la source invérifiable")
+                    # La plage reçue doit être exactement celle demandée.
+                    plage = PLAGE_RECUE.match(reponse.headers.get("Content-Range") or "")
+                    if not plage or (int(plage.group(1)), int(plage.group(2))) != (offset, fin):
+                        raise Echec(
+                            f"plage reçue ({reponse.headers.get('Content-Range')!r}) différente de la plage "
+                            f"demandée (octets {offset}-{fin})"
+                        )
                     if etat["etag"] is None:
                         etat["etag"] = etag
                     elif etag != etat["etag"]:
@@ -315,25 +333,70 @@ def extraire_glyphes(paquet: bytes, sortie: str) -> int:
     return nombre
 
 
-LICENCES = """\
+# Texte intégral de l'OFL 1.1, précédé de l'avis de copyright de la police, versionné à côté de ce
+# script et copié tel quel dans la sortie (article 2 de l'OFL : licence jointe à chaque copie).
+OFL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "OFL.txt")
+OFL_MARQUES = ("Copyright The Noto Project Authors", "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007",
+               "PERMISSION & CONDITIONS", "TERMINATION", "DISCLAIMER")
+
+# Avis MIT du paquet smp-noto-glyphs : le paquet npm n'a pas de fichier LICENSE ; avis repris du
+# fichier LICENSE.md du dépôt source (https://github.com/digidem/styled-map-package).
+AVIS_MIT_GLYPHES = """\
+    Copyright (c) 2024 Awana Digital
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+    and associated documentation files (the "Software"), to deal in the Software without
+    restriction, including without limitation the rights to use, copy, modify, merge, publish,
+    distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all copies or
+    substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+    BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+    NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+    DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+"""
+
+
+def licences(source: str) -> str:
+    return f"""\
 Fond de carte de la recette FIDJU : licences et attribution
 ===========================================================
 
 Données cartographiques (ziguinchor.pmtiles)
-  © les contributeurs d'OpenStreetMap, sous licence Open Database License (ODbL) 1.0 :
+  © les contributeurs d'OpenStreetMap.
+  Le fichier ziguinchor.pmtiles, téléchargeable publiquement sous /carte/ziguinchor.pmtiles, est
+  un extrait d'OpenStreetMap (tuiles vectorielles de l'emprise de Ziguinchor), mis à disposition
+  sous licence Open Database License (ODbL) 1.0 :
+  https://opendatacommons.org/licenses/odbl/1-0/
   https://www.openstreetmap.org/copyright
-  Tuiles produites par le schéma Protomaps Basemaps (https://protomaps.com), distribuées comme
-  « Produced Work » au sens de l'ODbL. Attribution à afficher sur toute carte :
-  « © les contributeurs d'OpenStreetMap », avec un lien vers
-  https://www.openstreetmap.org/copyright.
+  Source : build Protomaps Basemaps {source}
+  (https://protomaps.com, données OpenStreetMap), découpé à l'emprise de Ziguinchor par
+  infra/recette/carte/extraire.py ; provenance détaillée dans /carte/source.json.
+  Attribution à afficher sur toute carte : « © les contributeurs d'OpenStreetMap », avec un lien
+  vers https://www.openstreetmap.org/copyright.
 
 Glyphes (polices/)
-  Police GoNotoKurrent (assemblage des polices Noto Sans), sous licence SIL Open Font License 1.1 :
-  https://openfontlicense.org
+  Police GoNotoKurrent-Regular, assemblage des polices Noto Sans par le projet go-noto-universal
+  (https://github.com/satbyy/go-noto-universal) : « Modified Version » des polices Noto au sens
+  de la SIL Open Font License 1.1, sous cette même licence.
   Copyright The Noto Project Authors (https://github.com/notofonts).
-  Glyphes au format PBF du paquet npm smp-noto-glyphs (Digital Democracy, licence MIT pour le
-  paquet ; données de police sous OFL 1.1).
-"""
+  Texte intégral de la licence : /carte/OFL.txt (https://openfontlicense.org).
+  Glyphes convertis au format PBF par le paquet npm smp-noto-glyphs 2.0.0
+  (https://github.com/digidem/styled-map-package), sous licence MIT pour le paquet :
+{AVIS_MIT_GLYPHES}"""
+
+
+def copier_ofl(sortie: str) -> None:
+    with open(OFL, encoding="utf-8") as f:
+        texte = f.read()
+    if not all(marque in texte for marque in OFL_MARQUES):
+        raise Echec(f"texte de l'OFL 1.1 incomplet : {OFL}")
+    with open(os.path.join(sortie, "OFL.txt"), "w", encoding="utf-8") as f:
+        f.write(texte)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -362,6 +425,7 @@ def main(argv: list[str] | None = None) -> int:
         controler_integrite(paquet, args.glyphes_integrite)
         plages = extraire_glyphes(paquet, sortie)
         journal(f"glyphes : {plages} plages")
+        copier_ofl(sortie)
     except Echec as erreur:
         journal(f"ÉCHEC : {erreur}")
         return 1
@@ -384,7 +448,7 @@ def main(argv: list[str] | None = None) -> int:
         json.dump(provenance, f, ensure_ascii=False, indent=2)
         f.write("\n")
     with open(os.path.join(sortie, "LICENCES.txt"), "w", encoding="utf-8") as f:
-        f.write(LICENCES)
+        f.write(licences(args.source))
     print(json.dumps(provenance, ensure_ascii=False, indent=2))
     return 0
 

@@ -31,8 +31,8 @@
 		file_server
 	}
 
-	# Provenance et licences.
-	@textes path /carte/source.json /carte/LICENCES.txt
+	# Provenance et licences (OFL.txt : texte intégral de l'OFL 1.1, joint aux glyphes).
+	@textes path /carte/source.json /carte/LICENCES.txt /carte/OFL.txt
 	route @textes {
 		header Cache-Control "no-cache"
 		file_server

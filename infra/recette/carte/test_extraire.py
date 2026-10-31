@@ -117,7 +117,31 @@ class ExtractionTest(unittest.TestCase):
         self.assertEqual(provenance["glyphes"]["plages"], 12)
         self.assertEqual(provenance["date_donnees_osm"], "2026-10-30")
         with open(os.path.join(sortie, "LICENCES.txt"), encoding="utf-8") as f:
-            self.assertIn("ODbL", f.read())
+            licences = f.read()
+        for attendu in ("extrait d'OpenStreetMap", "Open Database License (ODbL) 1.0",
+                        "© les contributeurs d'OpenStreetMap", f"Source : build Protomaps Basemaps {self.source}",
+                        "GoNotoKurrent", "go-noto-universal", "Modified Version", "/carte/OFL.txt",
+                        "smp-noto-glyphs", "Copyright (c) 2024 Awana Digital",
+                        "The above copyright notice and this permission notice shall be included"):
+            self.assertIn(attendu, licences)
+        # Texte intégral de l'OFL 1.1 joint, copie exacte du fichier versionné.
+        with open(os.path.join(sortie, "OFL.txt"), "rb") as f, open(extraire.OFL, "rb") as g:
+            ofl = f.read()
+            self.assertEqual(ofl, g.read())
+        self.assertTrue(ofl.startswith(b"Copyright The Noto Project Authors (https://github.com/notofonts)\n"))
+        self.assertIn(b"5) The Font Software, modified or unmodified", ofl)
+
+    def test_licence_ofl_incomplete_refusee(self):
+        incomplet = os.path.join(self.dossier, "OFL-incomplet.txt")
+        with open(incomplet, "w", encoding="utf-8") as f:
+            f.write("Copyright The Noto Project Authors\nSIL OPEN FONT LICENSE Version 1.1\n")
+        original = extraire.OFL
+        extraire.OFL = incomplet
+        try:
+            code, _ = self.lancer("--glyphes-integrite", self.integrite)
+        finally:
+            extraire.OFL = original
+        self.assertEqual(code, 1)
 
     def test_extraction_reproductible(self):
         _, a = self.lancer("--glyphes-integrite", self.integrite)
@@ -144,18 +168,23 @@ class ExtractionTest(unittest.TestCase):
         code = extraire.main(["--sortie", tempfile.mkdtemp(dir=self.dossier), "--source", "http://exemple.invalid/x"])
         self.assertEqual(code, 1)
 
-    def test_lecture_http_par_plages(self):
+    def serveur_plages(self):
+        """Serveur HTTP local qui répond aux requêtes par plages ; comportement réglable par classe."""
         with open(self.source, "rb") as f:
             donnees = f.read()
 
         class Plages(http.server.BaseHTTPRequestHandler):
-            etag = '"a"'
+            etag: str | None = '"a"'
+            decalage = 0  # décalage de la plage servie (et annoncée) par rapport à la plage demandée
+            raccourci = 0  # octets retirés de la fin de la plage annoncée dans Content-Range
 
             def do_GET(self):  # noqa: N802
                 debut, fin = (int(v) for v in self.headers["Range"].removeprefix("bytes=").split("-"))
+                debut, fin = debut + Plages.decalage, fin + Plages.decalage
                 self.send_response(206)
-                self.send_header("ETag", Plages.etag)
-                self.send_header("Content-Range", f"bytes {debut}-{fin}/{len(donnees)}")
+                if Plages.etag is not None:
+                    self.send_header("ETag", Plages.etag)
+                self.send_header("Content-Range", f"bytes {debut}-{fin - Plages.raccourci}/{len(donnees)}")
                 self.send_header("Content-Length", str(fin - debut + 1))
                 self.end_headers()
                 self.wfile.write(donnees[debut : fin + 1])
@@ -165,18 +194,40 @@ class ExtractionTest(unittest.TestCase):
 
         serveur = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Plages)
         threading.Thread(target=serveur.serve_forever, daemon=True).start()
-        try:
-            lire = extraire.source_http(f"http://127.0.0.1:{serveur.server_port}/build.pmtiles")
-            sortie = tempfile.mkdtemp(dir=self.dossier)
-            resultat = extraire.extraire_tuiles(lire, sortie)
-            self.assertEqual(resultat["tuiles"], len(extraire.tuiles_emprise(extraire.EMPRISE, 15)))
-            # Source modifiée pendant la lecture : refus.
-            Plages.etag = '"b"'
-            with self.assertRaises(extraire.Echec):
-                lire(0, 127)
-        finally:
-            serveur.shutdown()
-            serveur.server_close()
+        self.addCleanup(serveur.server_close)
+        self.addCleanup(serveur.shutdown)
+        return Plages, f"http://127.0.0.1:{serveur.server_port}/build.pmtiles"
+
+    def test_lecture_http_par_plages(self):
+        plages, url = self.serveur_plages()
+        lire = extraire.source_http(url)
+        sortie = tempfile.mkdtemp(dir=self.dossier)
+        resultat = extraire.extraire_tuiles(lire, sortie)
+        self.assertEqual(resultat["tuiles"], len(extraire.tuiles_emprise(extraire.EMPRISE, 15)))
+        # Source modifiée pendant la lecture : refus.
+        plages.etag = '"b"'
+        with self.assertRaisesRegex(extraire.Echec, "ETag différent"):
+            lire(0, 127)
+
+    def test_lecture_http_refusee_sans_etag(self):
+        plages, url = self.serveur_plages()
+        plages.etag = None
+        with self.assertRaisesRegex(extraire.Echec, "sans ETag"):
+            extraire.source_http(url)(0, 127)
+
+    def test_lecture_http_refusee_si_plage_decalee(self):
+        # Le serveur renvoie une plage de même longueur mais qui ne commence pas à l'offset demandé.
+        plages, url = self.serveur_plages()
+        plages.decalage = 16
+        with self.assertRaisesRegex(extraire.Echec, "différente de la plage demandée"):
+            extraire.source_http(url)(0, 127)
+
+    def test_lecture_http_refusee_si_plage_incomplete(self):
+        # Content-Range au bon offset mais qui ne couvre pas toute la longueur demandée.
+        plages, url = self.serveur_plages()
+        plages.raccourci = 1
+        with self.assertRaisesRegex(extraire.Echec, "différente de la plage demandée"):
+            extraire.source_http(url)(0, 127)
 
 
 if __name__ == "__main__":

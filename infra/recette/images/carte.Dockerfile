@@ -4,7 +4,8 @@
 # l'extraction (infra/recette/carte/extraire.py) puis construit cette image depuis un dossier
 # temporaire qui ne contient que :
 #   Caddyfile   copie de infra/recette/carte/Caddyfile ;
-#   srv/carte/  fichiers produits par l'extraction (tuiles PMTiles, glyphes, provenance, licences).
+#   srv/carte/  fichiers produits par l'extraction (tuiles PMTiles, glyphes, provenance, licences,
+#               texte de l'OFL 1.1).
 # Fichiers statiques servis par Caddy sur le port 8080, derrière le frontal (/carte/*).
 FROM caddy:2.11.7-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f
 COPY Caddyfile /etc/caddy/Caddyfile

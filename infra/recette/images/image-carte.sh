@@ -46,6 +46,7 @@ esac
 sources=(
   infra/recette/carte/Caddyfile
   infra/recette/carte/extraire.py
+  infra/recette/carte/OFL.txt
   infra/recette/carte/requirements.txt
   infra/recette/images/carte.Dockerfile
   infra/recette/images/image-carte.sh
