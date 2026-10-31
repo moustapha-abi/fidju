@@ -8,9 +8,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Auteur d'une modification des zones : le {@code sub} du jeton d'accès, identifiant technique du compte Keycloak (un
- * UUID). Jamais le nom, le courriel ni le numéro de téléphone (même règle que les modules Flotte, C59, et Tarification,
- * C79).
+ * Appelant d'une route du module : auteur d'une modification des zones, ou chauffeur qui envoie ses positions (clé
+ * {@code Idempotency-Key} rattachée à lui). C'est le {@code sub} du jeton d'accès, identifiant technique du compte
+ * Keycloak (un UUID). Jamais le nom, le courriel ni le numéro de téléphone (même règle que les modules Flotte, C59, et
+ * Tarification, C79).
  */
 final class TrackingActor {
 
@@ -20,8 +21,9 @@ final class TrackingActor {
     private TrackingActor() {}
 
     /**
-     * Auteur obligatoire d'une création ou d'une modification de zone (même règle que le tarif, constat C79) : le
-     * {@code sub} du jeton de la requête en cours, qui doit être un UUID. Sinon, refus d'accès, rendu
+     * Appelant obligatoire : auteur d'une création ou d'une modification de zone (même règle que le tarif, constat C79),
+     * ou chauffeur qui envoie ses positions. C'est le {@code sub} du jeton de la requête en cours, qui doit être un UUID.
+     * Sinon, refus d'accès, rendu
      * {@code 403 FORBIDDEN} par la sécurité du cœur avec le corps habituel, avant toute lecture ou écriture de la base :
      * le {@code sub} reçu n'est recopié ni dans l'exception, ni dans la réponse, ni dans les journaux.
      *
@@ -35,6 +37,6 @@ final class TrackingActor {
                 return UUID.fromString(subject);
             }
         }
-        throw new AccessDeniedException("Auteur de la modification de zone non identifié.");
+        throw new AccessDeniedException("Appelant non identifié.");
     }
 }

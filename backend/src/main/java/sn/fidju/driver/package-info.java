@@ -5,7 +5,9 @@
  * {@code /api/v1/driver/shifts/current}, {@code /api/v1/driver/shifts/{shiftId}/close} et {@code /api/v1/shifts}).
  *
  * <p>API publique : l'événement {@link sn.fidju.driver.ShiftOpened}, publié à l'ouverture d'un service
- * ({@code docs/conception/evenements-modules.md}, section 3.3). Implémente la SPI
+ * ({@code docs/conception/evenements-modules.md}, section 3.3) ; la lecture d'un service par son identifiant
+ * ({@link sn.fidju.driver.ShiftQueries}, {@link sn.fidju.driver.ShiftPeriod}), pour le rattachement des positions par le
+ * module Suivi (L1-TRK-01). Implémente la SPI
  * {@link sn.fidju.fleet.VehicleShiftGuard} du module Flotte. Entités, dépôts, services, contrôleur et corps de requête
  * et de réponse restent en visibilité package.
  *
