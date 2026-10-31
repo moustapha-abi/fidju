@@ -169,3 +169,16 @@ Le 31 octobre 2026, le product owner titulaire a décidé que le passager voit l
 Rien d'autre ne change : en-tête, pied de page, date (« 31 octobre 2026 », même jour), §7 (durée des notes, 12 mois, déjà publiée). Le §12 prévoit l'information dans l'application en cas de changement important : aucune app n'est encore diffusée, il n'y a donc personne à informer dans l'app. Les chauffeurs, eux, sont informés par la note d'information (section 6 de `information-chauffeurs.md`), avant tout affichage.
 
 Contrôles : `python3 infra/site/verifier_site.py site` et `--publication` rendent 0 ; les 16 tests de `infra/site/` passent. L'avis sur cette modification est celui de la pull request de l'ADR 0033.
+
+### 7.1 Arbitrages du 31 octobre 2026 (issue #58)
+
+Le même jour, le product owner titulaire a tranché les constats C83, C84 et la réserve R107 de l'avis de conformité (dernier commentaire de l'issue #58). L'architecte les a portés dans l'ADR 0033, le contrat 2.2.0 et la conception. Le texte est complété dans les deux fichiers, de façon identique :
+
+| Où | Avant | Après |
+| --- | --- | --- |
+| §3.3, ligne « Qualité de service » | Note vue par le passager pendant la course, 12 mois, à partir de 5 notes, sans nombre ni commentaires | Même texte, puis : « Le chauffeur voit sa propre note, mise à jour une fois par jour. Au back-office, seuls le gestionnaire de flotte et l'administrateur la voient : l'opérateur ne la voit pas. La note ne joue aucun rôle dans l'attribution des courses. » La phrase sur l'attribution, retenue le matin (C84), est désormais exacte : `listDrivers` ne renvoie plus la note à l'opérateur ni au support, et `dispatch` ne la lit pas |
+| §7, durées | « Notes, commentaires et signalements : 12 mois » | « Notes et commentaires : 12 mois » ; « Signalements : 12 mois après leur dépôt » |
+
+Rien d'autre ne change : en-tête, pied de page, date (« 31 octobre 2026 »). La purge nocturne prévue par la conception (donnée supprimée dans les 24 heures qui suivent ses 12 mois) ne demande pas de modifier le texte : la phrase « Passé ces durées, les données sont supprimées automatiquement ou rendues anonymes » la couvre. Une précision du type « au plus tard la nuit suivante » n'est pas ajoutée : elle vaudrait pour toutes les durées du tableau, et la cadence des autres suppressions (positions, journaux) n'est pas encore fixée.
+
+Contrôles : `python3 infra/site/verifier_site.py site` et `--publication` rendent 0 ; les 16 tests de `infra/site/` passent.

@@ -11,7 +11,8 @@
 - **Sources** : `registre-traitements.md` (T1 à T11, et T12 pour le site), `dossier-cdp.md`, `information-chauffeurs.md`, dossier de conception (§4, §7, §8, §10), fiche `docs/backlog/actions/L0-H6-serveur-ovh.md`, ADR 0001, 0003, 0004, 0007, 0009, 0010, 0011, 0013, 0017, 0018 (avatar du chauffeur), 0019, 0020, 0021, 0022, 0024, 0026, 0027, 0029, 0030, 0032, 0033 (note du chauffeur montrée au passager, remplace l'ADR 0018 pour la note).
 - **Versions publiées** (la date affichée est celle de la dernière mise en ligne ; si une modification est publiée un autre jour que celui écrit ici, la date est corrigée dans ce fichier et dans `site/confidentialite.html` avant la fusion) :
   - 31 octobre 2026 : première version publiée (PR #92) ;
-  - 31 octobre 2026 : note moyenne du chauffeur montrée au passager pendant la course (ADR 0033, décision du product owner titulaire du 31 octobre 2026) : §3.1 « Ce que vous voyez du chauffeur » et « La note du chauffeur », §3.3 ligne « Qualité de service », §4 nouvelle finalité, §5 « le passager ». Aucune autre phrase ne change.
+  - 31 octobre 2026 : note moyenne du chauffeur montrée au passager pendant la course (ADR 0033, décision du product owner titulaire du 31 octobre 2026) : §3.1 « Ce que vous voyez du chauffeur » et « La note du chauffeur », §3.3 ligne « Qualité de service », §4 nouvelle finalité, §5 « le passager ». Aucune autre phrase ne change ;
+  - 31 octobre 2026 : arbitrages du product owner titulaire du 31 octobre 2026 sur la note du chauffeur (issue #58, ADR 0033) : §3.3 ligne « Qualité de service » (le chauffeur voit sa propre note, mise à jour une fois par jour ; au back-office, seuls le gestionnaire de flotte et l'administrateur la voient, pas l'opérateur ; aucun rôle dans l'attribution des courses), §7 ligne « Notes, commentaires et signalements » séparée en deux (notes et commentaires : 12 mois ; signalements : 12 mois après leur dépôt). Aucune autre phrase ne change.
 - **Cohérence** : toute modification de la note d'information des chauffeurs ou du registre qui touche une donnée, un destinataire, un pays ou une durée entraîne celle de ce texte, et inversement. Le texte de `site/confidentialite.html` est identique à celui-ci, hors mise en forme.
 
 ### Passages retirés le 30 octobre 2026, à rétablir après l'avis du juriste ou le choix du prestataire
@@ -129,7 +130,7 @@ Chaque tricycle FIDJU porte une tablette fixée, avec sa carte SIM. Elle fait to
 | Dossier du chauffeur | Permis de conduire (numéro, dates, copie), pièce d'identité (numéro, dates, copie), photo. |
 | Activité | Planning, prises et fins de service, tricycle utilisé, kilométrage saisi, courses réalisées. |
 | Encaissements | Paiements en espèces encaissés, écarts déclarés, remise de caisse en fin de service. |
-| Qualité de service | Notes et commentaires des passagers. Pendant la course, le passager voit la note moyenne du chauffeur sur les 12 derniers mois, à partir de 5 notes, sans le nombre de notes ni les commentaires. |
+| Qualité de service | Notes et commentaires des passagers. Pendant la course, le passager voit la note moyenne du chauffeur sur les 12 derniers mois, à partir de 5 notes, sans le nombre de notes ni les commentaires. Le chauffeur voit sa propre note, mise à jour une fois par jour. Au back-office, seuls le gestionnaire de flotte et l'administrateur la voient : l'opérateur ne la voit pas. La note ne joue aucun rôle dans l'attribution des courses. |
 | Alertes de sécurité | Alertes déclenchées depuis la tablette. |
 | Tablette | Identifiants de la tablette et de sa carte SIM. |
 | Positions du tricycle | Voir ci-dessous. |
@@ -215,7 +216,8 @@ Nos autres prestataires peuvent traiter certaines données hors du Sénégal, da
 | Compte passager | Jusqu'à sa suppression, ou 24 mois sans connexion |
 | Courses | 12 mois ; ensuite, le départ et l'arrivée sont supprimés ou arrondis au quartier |
 | Reçus, paiements, remboursements, remises de caisse | Durée légale de conservation des pièces comptables, sans départ ni arrivée |
-| Notes, commentaires et signalements | 12 mois |
+| Notes et commentaires | 12 mois |
+| Signalements | 12 mois après leur dépôt |
 | Alertes de sécurité | 12 mois après leur clôture |
 | Dossier du chauffeur | Pendant l'emploi ; après son départ, pendant une durée limitée au besoin, puis suppression. Une pièce remplacée est supprimée dans les 30 jours |
 | Journal des SMS et notifications | 3 mois, numéro masqué, sans le texte du message |
