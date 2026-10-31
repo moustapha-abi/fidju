@@ -169,9 +169,16 @@ export class NewRideForm {
     return current && current.discountXof > 0 ? exactXof(current.amountDueXof) : null;
   });
 
+  /**
+   * Création possible : une estimation dont le montant est exact. Sans montant affichable, la
+   * course n'est jamais créée (l'opérateur ne peut pas annoncer le tarif au client) ; le bouton
+   * reste « Afficher le tarif » et redemande une estimation.
+   */
+  protected readonly canCreate = computed(() => this.estimate() !== null && this.price() !== null);
+
   /** Libellé du bouton principal : tarif à afficher, puis création de la course. */
   protected readonly submitKey = computed(() => {
-    if (this.estimate()) {
+    if (this.canCreate()) {
       return this.saving() ? 'rides.new.creating' : 'rides.new.create';
     }
     return this.estimating() ? 'rides.new.estimating' : 'rides.new.showPrice';
@@ -233,7 +240,7 @@ export class NewRideForm {
       this.focusFirstInvalid();
       return;
     }
-    if (this.estimate()) {
+    if (this.canCreate()) {
       this.create();
     } else {
       this.requestEstimate();
@@ -286,7 +293,7 @@ export class NewRideForm {
 
   private create(): void {
     const estimate = this.estimate();
-    if (!estimate) {
+    if (!estimate || this.price() === null) {
       return;
     }
     const body = this.createBody(estimate);

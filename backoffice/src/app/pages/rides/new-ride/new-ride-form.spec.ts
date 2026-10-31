@@ -354,6 +354,37 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       second.flush(priceEstimate(), { status: 201, statusText: 'Created' });
       await settle();
     });
+
+    it('ne crée jamais la course quand le montant du tarif n’est pas affichable', async () => {
+      await render();
+      await fill();
+      await submit();
+      // Au-delà des entiers exacts du navigateur : le montant ne peut pas être annoncé au client.
+      expectEstimate().flush(priceEstimate({ priceXof: 2 ** 53 + 2, amountDueXof: 2 ** 53 + 2 }), {
+        status: 201,
+        statusText: 'Created',
+      });
+      await settle();
+
+      const price = drawer().querySelector('[data-testid="new-ride-price"]');
+      expect(text(price)).toContain('Montant non affichable');
+      expect(status()).toContain('Ne créez pas la course');
+      expect(hasButton('Créer la course')).toBe(false);
+      expect(hasButton('Afficher le tarif')).toBe(true);
+
+      await submit();
+      http.expectNone((r) => r.method === 'POST' && r.url === OPERATOR_RIDES_URL);
+      // Le bouton redemande une estimation, sans jamais envoyer de création.
+      expectEstimate().flush(priceEstimate({ priceXof: -1, amountDueXof: -1 }), {
+        status: 201,
+        statusText: 'Created',
+      });
+      await settle();
+      await submit();
+      http.expectNone((r) => r.method === 'POST' && r.url === OPERATOR_RIDES_URL);
+      expectEstimate();
+      expect(hasButton('Créer la course')).toBe(false);
+    });
   });
 
   describe('création', () => {
