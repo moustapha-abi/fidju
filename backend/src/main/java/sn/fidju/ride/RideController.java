@@ -3,7 +3,11 @@ package sn.fidju.ride;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -12,22 +16,25 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import sn.fidju.ride.RideViews.RidePage;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.shared.GeoPoint;
 
 /**
- * Routes des courses (tag {@code ride} du contrat) réalisées dans cette partie : {@code createHailedRide} et
- * {@code getRide}. Les rôles reprennent l'extension {@code x-roles} de chaque opération ; ils sont aussi vérifiés par le
- * filtre de sécurité, avant toute lecture de la requête ({@code SecurityConfiguration}). Les erreurs sont rendues par
- * {@link RideProblemHandler} ; celles de {@code createHailedRide} sont mémorisées avec la clé d'idempotence par
- * {@link RideIdempotency}.
+ * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createOperatorRide},
+ * {@code getRide} et {@code listRides}. Les rôles reprennent l'extension {@code x-roles} de chaque opération ; ils sont
+ * aussi vérifiés par le filtre de sécurité, avant toute lecture de la requête ({@code SecurityConfiguration}). Les
+ * erreurs sont rendues par {@link RideProblemHandler} ; celles des créations sont rendues, et mémorisées avec la clé
+ * d'idempotence quand elle est fournie, par {@link RideIdempotency}.
  *
  * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide} (rôle {@code DRIVER}) : absent,
- * {@code 400 IDEMPOTENCY_KEY_MISSING} ; pas un UUID, {@code 400 VALIDATION_ERROR}. Le corps est contrôlé avant la clé
- * d'idempotence : un corps invalide reçoit {@code 400 VALIDATION_ERROR} sans rien mémoriser. L'heure du geste
- * ({@code occurredAt}) n'est contrôlée que dans son format (date-time avec fuseau) : sa valeur ne provoque jamais de
- * refus (ADR 0015, point 6).
+ * {@code 400 IDEMPOTENCY_KEY_MISSING}. Il est facultatif sur {@code createOperatorRide} (rôle {@code OPERATOR}) : absent,
+ * la requête est traitée sans rien mémoriser, et un renvoi crée une autre course. Pas un UUID : {@code 400
+ * VALIDATION_ERROR}. Le corps est contrôlé avant la clé d'idempotence : un corps invalide reçoit
+ * {@code 400 VALIDATION_ERROR} sans rien mémoriser. L'heure du geste ({@code occurredAt}) n'est contrôlée que dans son
+ * format (date-time avec fuseau) : sa valeur ne provoque jamais de refus (ADR 0015, point 6).
  */
 @RestController
 class RideController {
@@ -37,7 +44,10 @@ class RideController {
     /** {@code x-roles} de {@code createHailedRide}. */
     static final String DRIVER_ROLE = "hasRole('DRIVER')";
 
-    /** {@code x-roles} de {@code getRide}. */
+    /** {@code x-roles} de {@code createOperatorRide}. */
+    static final String OPERATOR_ROLE = "hasRole('OPERATOR')";
+
+    /** {@code x-roles} de {@code getRide} et de {@code listRides}. */
     static final String READ_ROLES = "hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR', 'FLEET_MANAGER', 'SUPPORT')";
 
     private final RideService rides;
@@ -72,6 +82,34 @@ class RideController {
     }
 
     /**
+     * {@code createOperatorRide} : 201 et la course créée, passée aussitôt de {@code DEMANDEE} à {@code RECHERCHE}
+     * (schéma {@code Ride}).
+     */
+    @PostMapping("/api/v1/operator/rides")
+    @PreAuthorize(OPERATOR_ROLE)
+    public ResponseEntity<JsonNode> createOperatorRide(
+            @RequestHeader(name = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
+            @RequestBody OperatorRideRequest request,
+            HttpServletRequest http) {
+        RideReader reader = RideCaller.reader();
+        OperatorRideOrder order = RideRules.operatorOrder(request);
+        int created = HttpStatus.CREATED.value();
+        if (idempotencyKey == null) {
+            return idempotency.executeWithoutKey(
+                    created, http.getRequestURI(), () -> rides.createOperatorRide(reader.userId(), reader, order));
+        }
+        return idempotency.execute(
+                new RideIdempotency.Call(
+                        reader.userId(),
+                        idempotencyKey,
+                        "createOperatorRide",
+                        RideRules.fingerprint(order),
+                        created,
+                        http.getRequestURI()),
+                () -> rides.createOperatorRide(reader.userId(), reader, order));
+    }
+
+    /**
      * {@code getRide} : 200 et la course (schéma {@code Ride}). Course inconnue ou hors du périmètre de l'appelant :
      * même réponse {@code 404 RESOURCE_NOT_FOUND}, qui ne révèle pas son existence.
      */
@@ -80,5 +118,35 @@ class RideController {
     public RideView getRide(@PathVariable("rideId") UUID rideId) {
         RideReader reader = RideCaller.reader();
         return rides.find(rideId, reader).orElseThrow(RideException::notFound);
+    }
+
+    /** {@code listRides} : 200 et une page de courses (schéma {@code RidePage}), par création décroissante. */
+    @GetMapping("/api/v1/rides")
+    @PreAuthorize(READ_ROLES)
+    public RidePage listRides(
+            @RequestParam(name = "cursor", required = false) String cursor,
+            @RequestParam(name = "limit", required = false) Integer limit,
+            @RequestParam(name = "status", required = false) List<RideStatus> status,
+            @RequestParam(name = "origin", required = false) RideOrigin origin,
+            @RequestParam(name = "driverId", required = false) UUID driverId,
+            @RequestParam(name = "vehicleId", required = false) UUID vehicleId,
+            @RequestParam(name = "shiftId", required = false) UUID shiftId,
+            @RequestParam(name = "customerPhone", required = false) String customerPhone,
+            @RequestParam(name = "from", required = false) Instant from,
+            @RequestParam(name = "to", required = false) Instant to) {
+        RideReader reader = RideCaller.reader();
+        RideFilter filter = new RideFilter(
+                // Un statut vide (« status= ») n'est pas un filtre.
+                status == null
+                        ? Set.of()
+                        : status.stream().filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet()),
+                origin,
+                driverId,
+                vehicleId,
+                shiftId,
+                RideRules.customerPhoneFilter(customerPhone),
+                RideRules.truncated(from),
+                RideRules.truncated(to));
+        return rides.list(reader, filter, cursor, limit);
     }
 }

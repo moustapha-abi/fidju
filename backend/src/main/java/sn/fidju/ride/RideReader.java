@@ -6,15 +6,16 @@ import java.util.UUID;
 import sn.fidju.account.Role;
 
 /**
- * Appelant de {@code getRide} et règle d'accès du contrat : le passager ne voit que ses courses, le chauffeur que celles
- * qui lui sont attribuées ; {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} voient toutes les courses. Une
- * course hors du périmètre de l'appelant est rendue comme une course inconnue ({@code 404 RESOURCE_NOT_FOUND}).
+ * Appelant de {@code getRide} et {@code listRides}, et règle d'accès du contrat : le passager ne voit que ses courses,
+ * le chauffeur que celles qui lui sont attribuées ; {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} voient
+ * toutes les courses. Une course hors du périmètre de l'appelant est rendue comme une course inconnue
+ * ({@code 404 RESOURCE_NOT_FOUND}) et n'entre dans aucune page de la liste.
  *
  * @param roles rôles du contrat portés par le jeton
  */
 record RideReader(UUID userId, Set<Role> roles) {
 
-    /** Rôles du back-office autorisés par {@code getRide}, qui voient toutes les courses. */
+    /** Rôles du back-office autorisés par {@code getRide} et {@code listRides}, qui voient toutes les courses. */
     static final Set<Role> BACK_OFFICE = Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT);
 
     RideReader {
@@ -22,12 +23,30 @@ record RideReader(UUID userId, Set<Role> roles) {
         roles = Set.copyOf(roles);
     }
 
+    /** Vrai si l'appelant a un rôle du back-office : il voit toutes les courses. */
+    boolean isBackOffice() {
+        return roles.stream().anyMatch(BACK_OFFICE::contains);
+    }
+
+    /** Vrai si l'appelant voit seulement ses courses de chauffeur. */
+    boolean isDriverOnly() {
+        return !isBackOffice() && roles.contains(Role.DRIVER);
+    }
+
     /**
-     * Vrai si l'appelant peut voir la course. Rôle {@code PASSENGER} : aucune course n'a encore de passager (seule la
-     * course hélée existe, sans compte passager), aucune ne lui est donc visible.
+     * Vrai si l'appelant porte le rôle {@code SUPPORT} : son accès aux trajets des passagers est journalisé (contrat,
+     * {@code listRides}), même s'il porte aussi un autre rôle du back-office.
+     */
+    boolean isSupport() {
+        return roles.contains(Role.SUPPORT);
+    }
+
+    /**
+     * Vrai si l'appelant peut voir la course. Rôle {@code PASSENGER} : aucune course n'a encore de compte passager (la
+     * commande depuis l'app, L1-RID-01, n'est pas réalisée), aucune ne lui est donc visible.
      */
     boolean canRead(StoredRide ride) {
-        if (roles.stream().anyMatch(BACK_OFFICE::contains)) {
+        if (isBackOffice()) {
             return true;
         }
         return roles.contains(Role.DRIVER) && userId.equals(ride.driverId());

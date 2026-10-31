@@ -196,7 +196,8 @@ class RideRulesTests {
                 dropoff,
                 new CurrentFare(UUID.randomUUID(), 500L),
                 NOW);
-        RideView view = RideView.of(ride, new VehicleSummary(VEHICLE, "ZG-401", null));
+        RideView view = RideView.of(
+                ride, new VehicleSummary(VEHICLE, "ZG-401", null), new RideReader(DRIVER, Set.of(Role.DRIVER)));
         HailedRideRequest request = new HailedRideRequest(
                 new PointBody(0.4242424242, 0.7373737373),
                 new PlaceBody(new PointBody(0.5151515151, 0.6262626262), "Repère fictif", null),

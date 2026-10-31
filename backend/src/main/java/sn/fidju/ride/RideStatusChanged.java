@@ -17,7 +17,8 @@ import sn.fidju.account.Role;
  * @param revision révision de la course après la transition ({@code Ride.revision})
  * @param fromStatus statut de départ, {@code null} pour la création
  * @param actor auteur de la transition, {@code null} pour une action du système
- * @param passengerId passager, {@code null} pour une course sans compte passager (course hélée)
+ * @param passengerId passager, {@code null} pour une course sans compte passager (course hélée, course saisie par
+ *     l'opérateur)
  * @param occurredAt heure de l'action : heure de l'appareil si l'action a été mise en file, sinon heure
  *     d'enregistrement par le serveur (UTC). Information seulement : l'horloge de l'appareil n'est pas une référence et
  *     peut être dans le futur ou avant le début du service. Aucun consommateur ne calcule de délai ni ne prend de

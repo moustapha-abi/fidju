@@ -3,7 +3,12 @@ package sn.fidju.ride;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,8 +21,11 @@ import sn.fidju.driver.OpenShift;
 import sn.fidju.driver.ShiftQueries;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.pricing.CurrentFare;
+import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.pricing.FareService;
+import sn.fidju.pricing.PriceEstimates;
 import sn.fidju.ride.RideRepository.NewRideEvent;
+import sn.fidju.ride.RideViews.RidePage;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
 import sn.fidju.shared.GeoPoint;
@@ -25,11 +33,12 @@ import sn.fidju.shared.IdGenerator;
 import sn.fidju.tracking.ServiceZones;
 
 /**
- * Courses (L1-RID-03, partie 1) : création d'une course hélée et consultation d'une course.
+ * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
+ * consultation d'une course et liste des courses.
  *
- * <p>La création exige une transaction en cours, celle de {@link RideIdempotency}, qui mémorise la réponse avec la clé
- * {@code Idempotency-Key}. Elle fait tous ses contrôles avant d'écrire, et un refus ({@link RideException}) ne marque
- * pas la transaction comme à annuler : le refus est mémorisé dans la même transaction.
+ * <p>Les créations exigent une transaction en cours, celle de {@link RideIdempotency}, qui mémorise la réponse avec la
+ * clé {@code Idempotency-Key} quand elle est fournie. Elles font tous leurs contrôles avant d'écrire, et un refus
+ * ({@link RideException}) ne marque pas la transaction comme à annuler : le refus est mémorisé dans la même transaction.
  *
  * <p>Création d'une course hélée ({@code createHailedRide}), dans cet ordre :
  *
@@ -46,13 +55,29 @@ import sn.fidju.tracking.ServiceZones;
  *       transition écrite dans le journal des événements de course ; événement {@link RideStatusChanged} publié.
  * </ol>
  *
- * <p>Heures : création et prise en charge à l'heure de réception par le serveur, qui seule fait foi. L'heure du geste
- * sur la tablette ({@code occurredAt}) est une information conservée telle quelle sur l'événement de course et dans
- * {@link RideStatusChanged} ; elle n'est jamais un motif de refus, même dans le futur ou avant le début du service
- * (ADR 0015, point 6).
+ * <p>Création d'une course saisie par l'opérateur ({@code createOperatorRide}), dans cet ordre :
  *
- * <p>Journaux : identifiants de la course, du chauffeur ({@code sub} du compte), du service et du véhicule, et
- * compteurs ; jamais une coordonnée, un libellé de lieu, un nom ni un numéro.
+ * <ol>
+ *   <li>mode de paiement {@code ORANGE_MONEY} : {@code 422 PAYMENT_PROVIDER_NOT_AVAILABLE} (lot 2) ;
+ *   <li>estimation contrôlée par le module Tarification ({@link PriceEstimates#check}), qui verrouille en partage la
+ *       version du tarif en vigueur jusqu'à la fin de la transaction : inconnue ou demandée par un autre compte,
+ *       {@code 404 RESOURCE_NOT_FOUND} ; expirée ou antérieure à une modification du tarif,
+ *       {@code 422 ESTIMATE_EXPIRED} ; demandée pour un autre numéro de client, {@code 404 RESOURCE_NOT_FOUND} (le
+ *       contrat ne donne pas de code pour ce cas : choix à confirmer par l'architecte) ;
+ *   <li>départ ou arrivée hors de la zone de service : {@code 422 OUTSIDE_SERVICE_AREA} (le contrat ne lie pas les lieux
+ *       de la course aux points de l'estimation : ils sont contrôlés à leur tour) ;
+ *   <li>course écrite au statut {@code DEMANDEE}, sans chauffeur, avec le prix annoncé, la réduction et le montant dû de
+ *       l'estimation ; puis passage à {@code RECHERCHE}, action du système. Chaque transition est écrite dans le
+ *       journal des événements de course et publiée ({@link RideStatusChanged}). L'attribution automatique (L1-DSP-01)
+ *       et les SMS au client (L1-NOT-01) ne sont pas réalisés : la course reste en {@code RECHERCHE}.
+ * </ol>
+ *
+ * <p>Heures : création et transitions à l'heure de réception par le serveur, qui seule fait foi. L'heure du geste sur
+ * la tablette ({@code occurredAt}) est une information conservée telle quelle sur l'événement de course et dans
+ * {@link RideStatusChanged} ; elle n'est jamais un motif de refus (ADR 0015, point 6).
+ *
+ * <p>Journaux : identifiants de la course, des comptes ({@code sub}), du service, du véhicule et de l'estimation, et
+ * compteurs ; jamais une coordonnée, un libellé de lieu, un nom, un numéro ni une indication saisie.
  */
 @Service
 class RideService {
@@ -62,6 +87,7 @@ class RideService {
     private final RideRepository rides;
     private final ShiftQueries shifts;
     private final FareService fares;
+    private final PriceEstimates estimates;
     private final FleetService fleet;
     private final ServiceZones serviceZones;
     private final IdGenerator ids;
@@ -72,6 +98,7 @@ class RideService {
             RideRepository rides,
             ShiftQueries shifts,
             FareService fares,
+            PriceEstimates estimates,
             FleetService fleet,
             ServiceZones serviceZones,
             IdGenerator ids,
@@ -80,6 +107,7 @@ class RideService {
         this.rides = rides;
         this.shifts = shifts;
         this.fares = fares;
+        this.estimates = estimates;
         this.fleet = fleet;
         this.serviceZones = serviceZones;
         this.ids = ids;
@@ -111,16 +139,8 @@ class RideService {
         Instant now = now();
         StoredRide ride = StoredRide.hailed(ids.newId(), shift, pickup, dropoff, fare, now);
         rides.insert(ride);
-        rides.insert(new NewRideEvent(
-                ids.newId(),
-                ride.id(),
-                ride.version(),
-                null,
-                ride.status(),
-                driverId,
-                Role.DRIVER.name(),
-                occurredAt,
-                now));
+        RideStatusChanged.Actor driver = new RideStatusChanged.Actor(driverId, Role.DRIVER);
+        recordTransition(null, ride, driver, occurredAt, now);
         log.info(
                 "Course hélée {} créée par le chauffeur {} sur le service {} (véhicule {}), version {}, révision {}.",
                 ride.id(),
@@ -129,20 +149,57 @@ class RideService {
                 shift.vehicleId(),
                 ride.version(),
                 ride.revision());
-        events.publishEvent(new RideStatusChanged(
-                ride.id(),
-                ride.version(),
-                ride.revision(),
-                ride.origin(),
-                null,
-                ride.status(),
-                new RideStatusChanged.Actor(driverId, Role.DRIVER),
-                null,
-                ride.driverId(),
-                ride.vehicleId(),
-                ride.shiftId(),
-                occurredAt != null ? occurredAt : now));
-        return view(ride);
+        return view(ride, new RideReader(driverId, Set.of(Role.DRIVER)), new HashMap<>());
+    }
+
+    /**
+     * Course saisie par l'opérateur pour un client qui appelle ({@code createOperatorRide}).
+     *
+     * @param operator opérateur auteur ({@code sub} du jeton), qui doit avoir demandé l'estimation
+     * @param reader lecteur de la réponse (l'opérateur et ses rôles)
+     * @param order corps déjà contrôlé
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView createOperatorRide(UUID operator, RideReader reader, OperatorRideOrder order) {
+        if (order.paymentMethod() == PaymentMethod.ORANGE_MONEY) {
+            throw new RideException(
+                    RideErrorCode.PAYMENT_PROVIDER_NOT_AVAILABLE,
+                    "Le paiement par Orange Money n'est pas encore ouvert : choisir les espèces ou Wave.");
+        }
+        EstimateCheck check = estimates.check(order.priceEstimateId(), operator, order.customer().phone());
+        EstimateCheck.Valid estimate = switch (check) {
+            case EstimateCheck.Valid valid -> valid;
+            case EstimateCheck.Unknown unknown -> throw new RideException(
+                    RideErrorCode.RESOURCE_NOT_FOUND, "Estimation de prix inconnue.");
+            case EstimateCheck.Expired expired -> throw new RideException(
+                    RideErrorCode.ESTIMATE_EXPIRED,
+                    "L'estimation de prix a expiré ou le tarif a changé : demander une nouvelle estimation.");
+            case EstimateCheck.CustomerPhoneMismatch mismatch -> throw new RideException(
+                    RideErrorCode.RESOURCE_NOT_FOUND,
+                    "Estimation de prix inconnue pour ce numéro de client : demander une nouvelle estimation.");
+        };
+        checkServiceArea(order.pickup(), order.dropoff());
+
+        Instant now = now();
+        RideStatusChanged.Actor actor = new RideStatusChanged.Actor(operator, Role.OPERATOR);
+        StoredRide requested = StoredRide.requestedByOperator(ids.newId(), order, estimate, now);
+        rides.insert(requested);
+        recordTransition(null, requested, actor, null, now);
+
+        // Passage aussitôt à RECHERCHE, action du système ; l'attribution (L1-DSP-01) n'existe pas encore.
+        StoredRide searching = requested.movedTo(RideStatus.RECHERCHE);
+        rides.updateStatus(requested, searching);
+        recordTransition(requested, searching, null, null, now);
+
+        log.info(
+                "Course {} saisie par l'opérateur {} sur l'estimation {} : statut {}, version {}, révision {}.",
+                searching.id(),
+                operator,
+                estimate.estimateId(),
+                searching.status(),
+                searching.version(),
+                searching.revision());
+        return view(searching, reader, new HashMap<>());
     }
 
     /**
@@ -151,13 +208,114 @@ class RideService {
      */
     @Transactional(readOnly = true)
     public Optional<RideView> find(UUID rideId, RideReader reader) {
-        return rides.findById(rideId).filter(reader::canRead).map(this::view);
+        return rides.findById(rideId).filter(reader::canRead).map(ride -> view(ride, reader, new HashMap<>()));
     }
 
-    private RideView view(StoredRide ride) {
+    /**
+     * Page de {@code listRides}, triée par création décroissante. Périmètre : toutes les courses pour le back-office,
+     * celles du chauffeur pour {@code DRIVER} ; pour {@code PASSENGER}, aucune course n'a encore de compte passager
+     * (L1-RID-01 non réalisée) : page vide. Le filtre {@code customerPhone} est réservé au back-office. L'accès du
+     * support est journalisé (compte, nombre de courses servies, identifiants des courses, présence d'un filtre par
+     * numéro, jamais le numéro).
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur {@code cursor}, {@code limit} ou {@code customerPhone}
+     */
+    @Transactional(readOnly = true)
+    public RidePage list(RideReader reader, RideFilter filter, String cursor, Integer limit) {
+        int size = RideRules.pageLimit(limit);
+        RideCursor.Key after = RideCursor.read(cursor);
+        if (filter.customerPhone() != null && !reader.isBackOffice()) {
+            throw RideException.invalid(
+                    "customerPhone", "Le filtre par numéro du client est réservé au back-office.");
+        }
+        if (!reader.isBackOffice() && !reader.isDriverOnly()) {
+            return RidePage.empty();
+        }
+
+        UUID onlyDriver = reader.isDriverOnly() ? reader.userId() : null;
+        List<StoredRide> found = rides.findPage(filter, onlyDriver, after, size + 1);
+        boolean more = found.size() > size;
+        List<StoredRide> served = more ? found.subList(0, size) : found;
+        Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        List<RideView> items = new ArrayList<>(served.size());
+        for (StoredRide ride : served) {
+            items.add(view(ride, reader, vehicles));
+        }
+        String next = null;
+        if (more) {
+            StoredRide last = served.get(served.size() - 1);
+            next = RideCursor.of(last.createdAt(), last.id());
+        }
+        if (reader.isSupport()) {
+            log.info(
+                    "Accès du support {} à la liste des courses : {} course(s) servie(s) {}, filtre par numéro du"
+                            + " client : {}.",
+                    reader.userId(),
+                    items.size(),
+                    items.stream().map(RideView::id).toList(),
+                    filter.customerPhone() != null ? "oui" : "non");
+        }
+        return new RidePage(items, next);
+    }
+
+    /**
+     * Écrit la transition de {@code from} (ou la création si {@code from} est nul) vers {@code to} dans le journal des
+     * événements de course et publie {@link RideStatusChanged}.
+     *
+     * @param actor auteur, {@code null} pour une action du système
+     * @param occurredAt heure de l'action sur l'appareil, ou {@code null}
+     */
+    private void recordTransition(
+            StoredRide from, StoredRide to, RideStatusChanged.Actor actor, Instant occurredAt, Instant now) {
+        RideStatus fromStatus = from == null ? null : from.status();
+        rides.insert(new NewRideEvent(
+                ids.newId(),
+                to.id(),
+                to.version(),
+                fromStatus,
+                to.status(),
+                actor == null ? null : actor.userId(),
+                actor == null ? "SYSTEM" : actor.role().name(),
+                occurredAt,
+                now));
+        events.publishEvent(new RideStatusChanged(
+                to.id(),
+                to.version(),
+                to.revision(),
+                to.origin(),
+                fromStatus,
+                to.status(),
+                actor,
+                null,
+                to.driverId(),
+                to.vehicleId(),
+                to.shiftId(),
+                occurredAt != null ? occurredAt : now));
+    }
+
+    private void checkServiceArea(Place pickup, Place dropoff) {
+        boolean pickupIn = serviceZones.isInServiceArea(pickup.point());
+        boolean dropoffIn = serviceZones.isInServiceArea(dropoff.point());
+        if (pickupIn && dropoffIn) {
+            return;
+        }
+        String detail;
+        if (!pickupIn && !dropoffIn) {
+            detail = "Le départ et l'arrivée sont hors de la zone de service.";
+        } else if (!pickupIn) {
+            detail = "Le départ est hors de la zone de service.";
+        } else {
+            detail = "L'arrivée est hors de la zone de service.";
+        }
+        throw new RideException(RideErrorCode.OUTSIDE_SERVICE_AREA, detail);
+    }
+
+    private RideView view(StoredRide ride, RideReader reader, Map<UUID, VehicleSummary> vehicles) {
         // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
-        VehicleSummary vehicle = ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
-        return RideView.of(ride, vehicle);
+        VehicleSummary vehicle = ride.vehicleId() == null
+                ? null
+                : vehicles.computeIfAbsent(ride.vehicleId(), id -> VehicleSummary.of(fleet.getVehicle(id)));
+        return RideView.of(ride, vehicle, reader);
     }
 
     private Instant now() {
