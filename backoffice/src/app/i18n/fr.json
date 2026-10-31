@@ -382,6 +382,64 @@
       "message": "La liste des chauffeurs et le planning des services arriveront dans une prochaine version du back-office."
     }
   },
+  "rides": {
+    "intro": "Toutes les courses, de la plus récente à la plus ancienne : commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Les heures sont celles de Dakar. La liste ne se met pas à jour toute seule : utilisez « Actualiser ».",
+    "title": "Liste des courses",
+    "caption": "Courses, de la plus récemment créée à la plus ancienne",
+    "loading": "Chargement des courses…",
+    "readAtNone": "Aucune course affichée · liste lue le {{at}}",
+    "readAtOne": "1 course affichée · liste lue le {{at}}",
+    "readAtMany": "{{count}} courses affichées · liste lue le {{at}}",
+    "refresh": "Actualiser",
+    "empty": "Aucune course enregistrée pour le moment.",
+    "emptyFiltered": "Aucune course ne correspond à ce filtre.",
+    "more": "Afficher plus",
+    "loadingMore": "Chargement…",
+    "amount": "{{amount}}\u00a0FCFA",
+    "amountUnavailable": "Montant non affichable",
+    "filters": {
+      "label": "Filtrer les courses",
+      "status": "Statut",
+      "allStatuses": "Tous les statuts",
+      "apply": "Filtrer",
+      "reset": "Effacer le filtre"
+    },
+    "table": {
+      "createdAt": "Créée le",
+      "status": "Statut",
+      "origin": "Origine",
+      "trip": "Trajet",
+      "pickup": "Départ :",
+      "dropoff": "Destination :",
+      "noDropoff": "Destination non saisie",
+      "noPlaceLabel": "Lieu sans libellé",
+      "customer": "Client",
+      "driverVehicle": "Chauffeur et véhicule",
+      "fleetNumber": "N° {{fleet}}",
+      "unassigned": "Non attribuée",
+      "price": "Prix annoncé",
+      "amountDue": "Dû : {{amount}}\u00a0FCFA",
+      "noValue": "—"
+    },
+    "status": {
+      "DEMANDEE": "Demandée",
+      "RECHERCHE": "Recherche d'un chauffeur",
+      "DISPATCH_OPERATEUR": "À attribuer",
+      "ACCEPTEE": "Acceptée",
+      "SUR_PLACE": "Sur place",
+      "EN_COURSE": "En course",
+      "TERMINEE": "Terminée",
+      "PAYEE": "Payée",
+      "ANNULEE": "Annulée",
+      "unknown": "Statut inconnu"
+    },
+    "origin": {
+      "HELEE": "Hélée",
+      "OPERATEUR": "Opérateur",
+      "APP": "App",
+      "unknown": "Origine inconnue"
+    }
+  },
   "comingSoon": {
     "badge": "À venir",
     "message": "Cet écran est en préparation. Il sera disponible dans une prochaine version du back-office."

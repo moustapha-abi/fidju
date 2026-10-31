@@ -1,0 +1,40 @@
+import { Ride } from '../app/api/ride.models';
+
+/**
+ * Course fictive conforme au schéma `Ride` du contrat (identifiants, noms, numéros et
+ * immatriculation fictifs). Les coordonnées sont celles que sert le cœur, pour vérifier qu'elles
+ * ne sont jamais affichées.
+ */
+export function ride(overrides: Partial<Ride> = {}): Ride {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000d1',
+    origin: 'APP',
+    status: 'EN_COURSE',
+    version: 3,
+    revision: 4,
+    passenger: null,
+    driver: null,
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000001',
+      plateNumber: 'DEMO-ZG-01',
+      fleetNumber: '01',
+    },
+    shiftId: '0193f0c2-0000-7000-8000-0000000000b1',
+    pickup: {
+      point: { lat: 12.5681, lng: -16.2719 },
+      label: 'Gare routière (démo)',
+      landmarkId: null,
+    },
+    dropoff: {
+      point: { lat: 12.5797, lng: -16.2654 },
+      label: 'Hôpital régional (démo)',
+      landmarkId: null,
+    },
+    announcedPriceXof: 500,
+    discountXof: 0,
+    amountDueXof: 500,
+    paymentMethod: 'CASH',
+    createdAt: '2026-10-31T10:12:00Z',
+    ...overrides,
+  };
+}

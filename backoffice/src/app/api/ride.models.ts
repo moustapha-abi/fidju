@@ -1,0 +1,103 @@
+/**
+ * Types des courses (tag `ride` de `docs/api/openapi.yaml`), réduits aux champs que lit le
+ * back-office et recopiés tels quels : mêmes noms, mêmes champs obligatoires, `null` là où le
+ * contrat déclare `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord, puis
+ * ici.
+ *
+ * Volontairement absents : `DriverSummary.averageRating` (note du chauffeur, jamais montrée à
+ * l'opérateur ni au support, ADR 0033) et `DriverSummary.contactPhoneNumber`. Le point d'un lieu
+ * est typé comme dans le contrat, mais aucune coordonnée brute n'est affichée.
+ */
+import { VehicleSummary } from './driver.models';
+import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+
+/** `components.schemas.RideStatus` : cycle de la section 6 du dossier de conception. */
+export type RideStatus =
+  | 'DEMANDEE'
+  | 'RECHERCHE'
+  | 'DISPATCH_OPERATEUR'
+  | 'ACCEPTEE'
+  | 'SUR_PLACE'
+  | 'EN_COURSE'
+  | 'TERMINEE'
+  | 'PAYEE'
+  | 'ANNULEE';
+
+export const RIDE_STATUSES: readonly RideStatus[] = [
+  'DEMANDEE',
+  'RECHERCHE',
+  'DISPATCH_OPERATEUR',
+  'ACCEPTEE',
+  'SUR_PLACE',
+  'EN_COURSE',
+  'TERMINEE',
+  'PAYEE',
+  'ANNULEE',
+];
+
+/** `components.schemas.RideOrigin`. */
+export type RideOrigin = 'APP' | 'OPERATEUR' | 'HELEE';
+
+export const RIDE_ORIGINS: readonly RideOrigin[] = ['HELEE', 'OPERATEUR', 'APP'];
+
+/** `components.schemas.PaymentMethod`. */
+export type PaymentMethod = 'CASH' | 'WAVE' | 'ORANGE_MONEY';
+
+/** `components.schemas.Point` (WGS 84). */
+export interface Point {
+  lat: number;
+  lng: number;
+}
+
+/** `components.schemas.Place` : le back-office n'en affiche que le libellé. */
+export interface Place {
+  point: Point;
+  /** Libellé lisible (quartier, repère, adresse). */
+  label?: string | null;
+  landmarkId?: Uuid | null;
+}
+
+/** `components.schemas.PassengerSummary`. */
+export interface PassengerSummary {
+  /** Absent pour un client sans compte (course opérateur) ou une course hélée. */
+  id?: Uuid | null;
+  displayName?: string | null;
+  /** E.164 sénégalais ; rendu seulement si le contrat le sert au rôle connecté. */
+  phoneNumber?: string | null;
+}
+
+/** `components.schemas.DriverSummary`, sans `contactPhoneNumber` ni `averageRating`. */
+export interface DriverSummary {
+  id: Uuid;
+  firstName: string;
+  /** Fourni au back-office uniquement. */
+  lastName?: string | null;
+}
+
+/** `components.schemas.Ride` (champs lus par la liste des courses). */
+export interface Ride {
+  id: Uuid;
+  origin: RideOrigin;
+  status: RideStatus;
+  version: number;
+  revision: number;
+  passenger?: PassengerSummary | null;
+  driver?: DriverSummary | null;
+  vehicle?: VehicleSummary | null;
+  shiftId?: Uuid | null;
+  pickup: Place;
+  /** Absente pour une course hélée tant que la destination n'est pas saisie. */
+  dropoff?: Place | null;
+  /** Prix annoncé en francs CFA entiers (`int64`). */
+  announcedPriceXof: number;
+  discountXof: number;
+  /** `announcedPriceXof - discountXof`. */
+  amountDueXof: number;
+  paymentMethod: PaymentMethod;
+  createdAt: DateTimeUtc;
+}
+
+/** `components.schemas.RidePage`. */
+export interface RidePage extends PageInfo {
+  items: Ride[];
+}

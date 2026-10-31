@@ -1,0 +1,266 @@
+:host {
+  display: block;
+}
+
+.page-header {
+  margin-bottom: 16px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.page-intro {
+  margin: 8px 0 0;
+  max-width: 720px;
+  color: var(--fj-text-muted);
+  line-height: 1.5;
+}
+
+.block {
+  margin-bottom: 24px;
+  padding: 16px 20px 20px;
+  border-radius: 18px;
+  background: var(--fj-surface);
+  box-shadow: 0 0 0 1px var(--fj-border);
+}
+
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+}
+
+.state p {
+  margin: 0;
+}
+
+.state-loading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.state-error {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+/* Les tableaux larges défilent dans leur propre zone. */
+.table-scroll {
+  overflow-x: auto;
+  border-radius: 12px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.table th,
+.table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--fj-border);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.table thead th {
+  white-space: normal;
+  color: var(--fj-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.strong {
+  font-weight: 700;
+}
+
+.sub {
+  display: block;
+  color: var(--fj-text-secondary);
+  font-size: 0.8rem;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.state-empty {
+  background: var(--fj-green-light);
+  color: var(--fj-green);
+  font-weight: 600;
+}
+
+/* Résumé de la dernière lecture et bouton « Actualiser » : pas de mise à jour en direct. */
+.refresh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.read-at {
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.filters .field {
+  flex: 0 1 260px;
+}
+
+.filter-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* Client : nom sur plusieurs lignes si besoin. */
+.table .customer {
+  min-width: 120px;
+  max-width: 160px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Le numéro ne se coupe jamais : il se lit d'un trait au téléphone. */
+.table .customer .mono {
+  white-space: nowrap;
+}
+
+/* Trajet sur deux lignes (départ, puis destination), pour garder le tableau dans 1280 px. */
+.table .place {
+  min-width: 140px;
+  max-width: 180px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.trip-line {
+  display: block;
+}
+
+.trip-arrow {
+  margin-right: 4px;
+}
+
+/* Destination non saisie (course hélée) : en italique pour la distinguer d'un vrai lieu. */
+.no-dropoff {
+  font-style: italic;
+}
+
+.muted {
+  color: var(--fj-text-secondary);
+}
+
+/* Statuts de course : couleurs de la charte (pastilles de statut), contrastes AA vérifiés. */
+.status-DEMANDEE,
+.status-RECHERCHE {
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+/* Demande sans chauffeur, à attribuer : avertissement (jaune clair, texte #6E5200). */
+.status-DISPATCH_OPERATEUR {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.status-ACCEPTEE,
+.status-SUR_PLACE,
+.status-EN_COURSE {
+  background: var(--fj-yellow);
+  color: var(--fj-black);
+}
+
+.status-TERMINEE {
+  background: var(--fj-surface);
+  color: var(--fj-black);
+  box-shadow: inset 0 0 0 1.5px var(--fj-black);
+}
+
+.status-PAYEE {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.status-ANNULEE {
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+/* Origine : badge texte ; la course hélée se distingue en noir. */
+.origin-HELEE {
+  background: var(--fj-black);
+  color: var(--fj-on-black);
+}
+
+.origin-OPERATEUR,
+.origin-APP {
+  background: var(--fj-surface);
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+.more-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+}
