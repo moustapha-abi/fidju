@@ -8,7 +8,7 @@ Dossier de l'équipe design : prototype cliquable des parcours (story L0-05, iss
 | `charte.md` | Charte des applications : couleurs et contrastes, typographie, espacements, composants, icônes, carte, états |
 | `textes-wolof.md` | Tous les textes des apps passager et chauffeur, en français et en wolof proposé, à relire par un locuteur natif |
 | `logo/` | Logo officiel fourni par le client (original JPEG) et ses déclinaisons : logo complet avec le slogan, logo sans slogan, icône ; script qui les produit (charte, section 0) |
-| `logo/vectoriel/` | Version vectorielle du logo (SVG, fond transparent), réalisée par l'équipe à partir du logo validé par le client, et son script `generer_vectoriel.py` ; à valider par le product owner avant tout usage (charte, section 0) |
+| `logo/vectoriel/` | Version vectorielle du logo (SVG, fond transparent), réalisée par l'équipe à partir du logo validé par le client, et son script `generer_vectoriel.py` (charte, section 0) |
 | `apercus/` | Scripts qui rendent, depuis le prototype, les aperçus de l'app passager affichés sur le site public (`capturer.js` avec Playwright, puis `convertir.py` en WebP) |
 
 Le site public `fidju.sn` (story L0-08, issue #81, ADR 0026 et 0029) vit hors de ce dossier, dans `site/` à la racine du dépôt : page de présentation (`index.html`), politique de confidentialité (`confidentialite.html`) et feuille de style commune (`style.css`). Il applique cette charte, sert la police Outfit depuis `site/fonts/` (licence OFL, `OFL.txt`) et ne charge aucune ressource tierce. Ses images (`site/images/`) sont le logo officiel décliné en WebP et deux aperçus de l'app passager rendus depuis le prototype (écran de commande à 500 FCFA, suivi du chauffeur), légendés « Aperçu de l'application passager, en préparation », avec les données fictives du prototype. Pour les régénérer : `python3 -I docs/design/logo/generer_declinaisons.py`, puis `node docs/design/apercus/capturer.js <dossier>` et `python3 -I docs/design/apercus/convertir.py <dossier>`. Le texte de la politique s'insère entre les marqueurs `TEXTE-POLITIQUE : DÉBUT` et `TEXTE-POLITIQUE : FIN` de `confidentialite.html`, à la place des blocs « Texte à insérer », en gardant les titres et leurs ancres ; le bandeau « Version de travail » est retiré à ce moment-là.
@@ -79,7 +79,7 @@ Le prototype a été joué par script (Playwright, Chromium) en local (`file://`
 
 **Valeurs encore à fixer, affichées entre crochets ou en exemple** : délai d'attente du paiement Wave, délai de réponse du chauffeur (15 s en exemple), délai avant SMS de secours d'une alerte non acquittée, seuil de déplacement hors service, heures d'ouverture.
 
-**Charte** : couleurs d'appui, échelle typographique, plaque blanche du logo et icône tirée de la lettre F (voir `charte.md`, sections 0 et 10). Le logo est fourni depuis le 30 octobre 2026 ; le prototype affiche encore le nom en texte.
+**Charte** : couleurs d'appui et échelle typographique (voir `charte.md`, section 10). Le logo, sa version vectorielle, la plaque blanche et l'icône sont validés (charte, section 0) ; le prototype affiche encore le nom en texte.
 
 **Wolof** : relecture de tous les textes par un locuteur natif (`textes-wolof.md`), et besoin éventuel en diola ou en mandinka.
 
