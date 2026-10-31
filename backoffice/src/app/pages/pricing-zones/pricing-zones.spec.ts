@@ -4,6 +4,7 @@ import {
   provideHttpClientTesting,
   TestRequest,
 } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
@@ -14,6 +15,11 @@ import { Fare, FareRecord } from '../../api/pricing.models';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { PricingZones } from './pricing-zones';
+import { ZonesSection } from './zones/zones-section';
+
+/** Partie « zones » remplacée : elle a ses propres tests (`zones-section.spec.ts`). */
+@Component({ selector: 'fj-zones-section', template: '<section>Zones (simulées)</section>' })
+class ZonesSectionStub {}
 
 const FARE_URL = '/api/v1/pricing/fare';
 const UPDATE_URL = '/api/v1/admin/pricing/fare';
@@ -78,6 +84,10 @@ describe('Tarifs et zones', () => {
         provideI18n(),
         provideFakeAuth(auth),
       ],
+    });
+    TestBed.overrideComponent(PricingZones, {
+      remove: { imports: [ZonesSection] },
+      add: { imports: [ZonesSectionStub] },
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(PricingZones);
@@ -205,14 +215,14 @@ describe('Tarifs et zones', () => {
       },
     );
 
-    it('montre la partie « zones » comme à venir', async () => {
+    it('affiche la partie « zones » sous le tarif', async () => {
       await render(['OPERATOR']);
       expectFare().flush(fare());
       await settle();
 
-      const zones = Array.from(root.querySelectorAll('section')).at(-1);
-      expect(text(zones)).toContain('Zones de service');
-      expect(text(zones)).toContain('À venir');
+      const zones = root.querySelector('fj-zones-section');
+      expect(text(zones)).toBe('Zones (simulées)');
+      expect(root.textContent).not.toContain('À venir');
     });
 
     it('signale une erreur réseau et relit le tarif à la demande', async () => {

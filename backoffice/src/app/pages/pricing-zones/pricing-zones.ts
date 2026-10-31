@@ -20,6 +20,7 @@ import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
 import { FareAmountPipe } from './fare-amount';
 import { FareForm } from './fare-form';
+import { ZonesSection } from './zones/zones-section';
 
 /** Rôles du contrat (`x-roles`) de `updateFare` et de `listFareHistory`. */
 export const FARE_ADMIN_ROLES: readonly BackofficeRole[] = ['ADMIN'];
@@ -62,11 +63,19 @@ const EMPTY_HISTORY: HistoryState = {
 /**
  * « Tarifs et zones » (L1-PRC-01, partie back-office ; ADR 0007) : tarif unique en vigueur pour
  * tous les rôles du back-office ; modification et historique pour l'administrateur seulement.
- * Les zones viennent avec leur propre story.
+ * Les zones (L1-TRK-03) ont leur propre composant, `ZonesSection`.
  */
 @Component({
   selector: 'fj-pricing-zones',
-  imports: [TranslatePipe, DakarDateTimePipe, FareAmountPipe, Drawer, ErrorAlert, FareForm],
+  imports: [
+    TranslatePipe,
+    DakarDateTimePipe,
+    FareAmountPipe,
+    Drawer,
+    ErrorAlert,
+    FareForm,
+    ZonesSection,
+  ],
   templateUrl: './pricing-zones.html',
   styleUrl: './pricing-zones.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

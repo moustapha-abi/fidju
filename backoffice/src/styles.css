@@ -369,3 +369,71 @@ body {
   padding: 16px 22px 22px;
   overflow-y: auto;
 }
+
+/*
+ * Carte MapLibre (zones, L1-TRK-03) : ces éléments sont créés par MapLibre hors des composants
+ * Angular, d'où leur place ici. Préfixe `fj-zone-map` : la feuille de MapLibre, chargée après
+ * celle-ci avec la carte, ne doit pas l'emporter. Boutons de zoom de 48 px (zones tactiles).
+ */
+
+fj-zone-map .maplibregl-ctrl-group button {
+  width: 48px;
+  height: 48px;
+}
+
+fj-zone-map .maplibregl-ctrl-group button:focus-visible,
+fj-zone-map .maplibregl-canvas:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: -3px;
+  box-shadow: none;
+}
+
+/* Attribution OpenStreetMap toujours lisible : texte noir sur fond blanc (18,4:1). */
+fj-zone-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+  background: rgb(255 255 255 / 92%);
+  color: var(--fj-black);
+  font-family: var(--fj-font);
+  font-size: 0.75rem;
+}
+
+fj-zone-map .maplibregl-ctrl-attrib a {
+  color: var(--fj-black);
+  text-decoration: underline;
+}
+
+/* Poignée d'un sommet du tracé : zone de 48 px, pastille jaune cerclée de noir, numérotée. */
+.fj-vertex {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  cursor: grab;
+}
+
+.fj-vertex-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--fj-yellow);
+  box-shadow:
+    inset 0 0 0 2px var(--fj-black),
+    0 0 0 2px #ffffff;
+  color: var(--fj-black);
+  font-family: var(--fj-font);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.fj-vertex-selected .fj-vertex-dot {
+  width: 32px;
+  height: 32px;
+  background: var(--fj-black);
+  box-shadow:
+    inset 0 0 0 3px var(--fj-yellow),
+    0 0 0 2px #ffffff;
+  color: var(--fj-yellow);
+}

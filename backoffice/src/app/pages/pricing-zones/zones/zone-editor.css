@@ -1,0 +1,147 @@
+:host {
+  display: block;
+}
+
+.editor-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.type-fixed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+/* Libellé sur deux lignes : le bouton radio s'aligne sur la première. */
+.type-option {
+  align-items: flex-start;
+  padding: 4px 0;
+}
+
+.type-option input {
+  flex: none;
+  margin-top: 1px;
+}
+
+.type-help {
+  display: block;
+}
+
+.form-fieldset:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 4px;
+}
+
+.vertices {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vertices-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.vertex-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.undo-help {
+  margin: 0;
+}
+
+/* La liste des sommets défile dans sa propre zone. */
+.vertex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 264px;
+  margin: 0;
+  padding: 2px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.vertex-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 12px;
+}
+
+.vertex-selected {
+  background: var(--fj-yellow-light);
+}
+
+.vertex-select {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fj-text);
+  font: inherit;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vertex-select:hover:not(:disabled) {
+  background: var(--fj-field-bg);
+}
+
+/* Pastille du sommet : noir sur jaune (11,1:1), comme la poignée sur la carte. */
+.vertex-number {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--fj-yellow);
+  box-shadow: inset 0 0 0 2px var(--fj-black);
+  color: var(--fj-black);
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.vertex-selected .vertex-number {
+  background: var(--fj-black);
+  color: var(--fj-yellow);
+}
+
+.draft-issue {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+  line-height: 1.45;
+}
+
+.draft-issue-error {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+.cancel-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

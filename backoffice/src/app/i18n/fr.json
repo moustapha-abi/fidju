@@ -100,7 +100,8 @@
     "vehicleInShift": "Ce véhicule est en service : la modification est refusée jusqu'à la fermeture du service.",
     "trace": "Référence pour le support : {{traceId}}",
     "fieldError": "{{field}} : {{message}}",
-    "vehicleNotAvailable": "Ce véhicule n'est pas disponible pour cette action. Rechargez la page pour voir son statut."
+    "vehicleNotAvailable": "Ce véhicule n'est pas disponible pour cette action. Rechargez la page pour voir son statut.",
+    "zoneGeometryInvalid": "Le serveur a refusé ce contour : il se croise, un côté en touche un autre ou il n'a pas de surface. Corrigez le tracé, puis réessayez."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
@@ -322,13 +323,92 @@
       "SYSTEM": "Système",
       "unknown": "Auteur inconnu"
     },
-    "zones": {
-      "title": "Zones de service",
-      "message": "La gestion de la zone de service et des zones interdites arrivera dans une prochaine version du back-office."
-    },
     "notice": {
       "updated": "Nouveau tarif enregistré : {{amount}} FCFA par course, pour les courses créées à partir de maintenant.",
       "updatedUnavailable": "Nouveau tarif enregistré, pour les courses créées à partir de maintenant. Le montant renvoyé par le serveur ne peut pas être affiché exactement."
+    }
+  },
+  "zones": {
+    "title": "Zones",
+    "intro": "La zone de service délimite les départs et arrivées des courses et sert à l'alerte de sortie de zone. Les zones interdites sont enregistrées, sans traitement pour le moment.",
+    "create": "Nouvelle zone",
+    "loading": "Chargement des zones…",
+    "emptyWriter": "Aucune zone n'est encore tracée. Choisissez « Nouvelle zone » pour tracer la zone de service sur la carte.",
+    "emptyReader": "Aucune zone n'est encore tracée. Le gestionnaire de flotte ou l'administrateur la trace sur la carte.",
+    "listLabel": "Zones enregistrées",
+    "meta": "{{count}} sommets · modifiée le {{date}}",
+    "showOnMap": "Voir sur la carte",
+    "showOnMapNamed": "Voir la zone « {{name}} » sur la carte",
+    "editNamed": "Modifier la zone « {{name}} »",
+    "readOnly": "Seuls le gestionnaire de flotte et l'administrateur créent ou modifient une zone.",
+    "type": {
+      "SERVICE": "Zone de service",
+      "FORBIDDEN": "Zone interdite"
+    },
+    "typeHelp": {
+      "SERVICE": "Les courses partent et arrivent à l'intérieur ; une sortie pendant un service crée une alerte.",
+      "FORBIDDEN": "Enregistrée seulement : aucun traitement pour le moment."
+    },
+    "legend": {
+      "title": "Légende de la carte",
+      "service": "Zone de service : contour vert en pointillé",
+      "forbidden": "Zone interdite : contour noir continu",
+      "draft": "Tracé en cours : jaune bordé de noir, sommets numérotés"
+    },
+    "notice": {
+      "saved": "Zone « {{name}} » enregistrée."
+    },
+    "map": {
+      "label": "Carte des zones de Ziguinchor",
+      "loading": "Chargement de la carte…",
+      "failed": "La carte ne peut pas s'afficher sur ce poste (navigateur sans WebGL, ou fichier de la carte non chargé). La liste des zones reste disponible.",
+      "basemapFailed": "Le fond de carte de Ziguinchor n'a pas pu être chargé : les zones restent dessinées, sans les rues. Rechargez la page ; si le problème continue, prévenez le support technique.",
+      "attribution": "© les contributeurs d'OpenStreetMap",
+      "zoomIn": "Zoomer",
+      "zoomOut": "Dézoomer",
+      "resetBearing": "Remettre le nord en haut",
+      "toggleAttribution": "Afficher ou masquer les sources de la carte"
+    },
+    "editor": {
+      "createTitle": "Nouvelle zone",
+      "editTitle": "Modifier la zone « {{name}} »",
+      "help": "Cliquez sur la carte pour poser les sommets dans l'ordre du contour ; un nouveau sommet se place après le sommet choisi. Faites glisser un sommet pour le déplacer.",
+      "name": "Nom de la zone",
+      "nameRefused": "Le serveur a refusé ce nom. Vérifiez-le, puis réessayez.",
+      "type": "Type de zone",
+      "typeRequired": "Choisissez le type de la zone.",
+      "typeFixed": "Le type d'une zone ne change pas après sa création.",
+      "vertices": "Sommets du contour ({{count}})",
+      "addAtCenter": "Ajouter un sommet au centre",
+      "moveToCenter": "Placer le sommet {{index}} au centre",
+      "moveToCenterNone": "Placer le sommet choisi au centre",
+      "undo": "Annuler la dernière action",
+      "nothingToUndo": "Rien à annuler.",
+      "keyboardHelp": "Au clavier : placez le focus sur la carte, déplacez-la avec les flèches et zoomez avec + et −, puis ajoutez un sommet à la croix du centre.",
+      "vertexLabel": "Sommet {{index}}",
+      "coordinates": "lat. {{lat}} · long. {{lng}}",
+      "remove": "Retirer",
+      "removeVertex": "Retirer le sommet {{index}}",
+      "issue": {
+        "tooFewVertices": "Posez au moins {{min}} sommets distincts ({{count}} posés).",
+        "duplicateVertex": "Deux sommets sont au même endroit : déplacez ou retirez l'un d'eux.",
+        "flat": "Les sommets sont alignés : le contour n'a pas de surface.",
+        "selfIntersection": "Le contour se croise ou un côté en touche un autre : déplacez ou retirez un sommet."
+      },
+      "holesKept": "Cette zone comporte des enclaves exclues ({{count}}), conservées telles quelles.",
+      "geometryRefused": "Le serveur a refusé ce contour. Corrigez le tracé, puis réessayez.",
+      "save": "Enregistrer la zone",
+      "discardQuestion": "Abandonner le tracé ? Les modifications non enregistrées seront perdues.",
+      "keepEditing": "Continuer le tracé",
+      "discard": "Abandonner",
+      "announce": {
+        "added": "Sommet {{index}} ajouté.",
+        "moved": "Sommet {{index}} déplacé.",
+        "removed": "Sommet {{index}} retiré.",
+        "undone": "Dernière action annulée.",
+        "saving": "Enregistrement en cours…",
+        "failed": "L'enregistrement a échoué."
+      }
     }
   },
   "shifts": {

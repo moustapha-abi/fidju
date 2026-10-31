@@ -37,6 +37,7 @@ export type FleetErrorCode =
   | 'TABLET_NOT_ASSOCIATED'
   | 'VEHICLE_IN_SHIFT'
   | 'VEHICLE_NOT_AVAILABLE'
+  | 'ZONE_GEOMETRY_INVALID'
   | 'RATE_LIMITED';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
@@ -89,6 +90,7 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   TABLET_NOT_ASSOCIATED: 'errors.tabletNotAssociated',
   VEHICLE_IN_SHIFT: 'errors.vehicleInShift',
   VEHICLE_NOT_AVAILABLE: 'errors.vehicleNotAvailable',
+  ZONE_GEOMETRY_INVALID: 'errors.zoneGeometryInvalid',
   RATE_LIMITED: 'errors.rateLimited',
 };
 
