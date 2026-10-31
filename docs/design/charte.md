@@ -21,9 +21,9 @@ Lettres « FIDJU » noires avec des accents jaunes, un tricycle jaune dans le «
 | `logo/logo-fidju-sans-slogan.png` | Lettres et tricycle, sans le slogan | 1026 × 247, PNG | En-têtes, barres de titre, petites tailles |
 | `logo/logo-fidju-icone.png` | Lettre F du logo sur carré blanc | 512 × 512, PNG | Icônes (favicon du site, raccourci d'écran d'accueil) |
 | `logo/generer_declinaisons.py` | Script qui produit les déclinaisons et les fichiers du site | | `python3 -I docs/design/logo/generer_declinaisons.py` |
-| `logo/vectoriel/logo-fidju-complet.svg` | Logo complet avec le slogan, vectoriel, fond transparent | viewBox 1044 × 374 (même cadre que le PNG), 539 Ko | À valider par le product owner (voir ci-dessous) |
-| `logo/vectoriel/logo-fidju-sans-slogan.svg` | Lettres et tricycle, vectoriel, fond transparent | viewBox 1026 × 247 (même cadre que le PNG), 522 Ko | À valider par le product owner |
-| `logo/vectoriel/logo-fidju-icone.svg` | Lettre F sur carré blanc, même découpe que le PNG | viewBox 512 × 512, 2 Ko | À valider par le product owner, puis par le client |
+| `logo/vectoriel/logo-fidju-complet.svg` | Logo complet avec le slogan, vectoriel, fond transparent | viewBox 1044 × 374 (même cadre que le PNG), 539 Ko | Apps, visuels des stores ; validé par le product owner (31 octobre 2026, #143) |
+| `logo/vectoriel/logo-fidju-sans-slogan.svg` | Lettres et tricycle, vectoriel, fond transparent | viewBox 1026 × 247 (même cadre que le PNG), 522 Ko | Apps, visuels des stores ; validé par le product owner (31 octobre 2026, #143) |
+| `logo/vectoriel/logo-fidju-icone.svg` | Lettre F sur carré blanc, même découpe que le PNG | viewBox 512 × 512, 2 Ko | Validée par le product owner (31 octobre 2026, #81) |
 | `logo/vectoriel/generer_vectoriel.py` | Script qui produit les trois SVG et, sur demande, les contrôles de fidélité | | `python3 -I docs/design/logo/vectoriel/generer_vectoriel.py [--controle DOSSIER]` |
 | `captures/2026-10-31-logo-vectoriel/` | Contrôles de la version vectorielle : planches « original, vectoriel, différence », détail du tricycle, fonds, petites et grandes tailles | WebP | Preuves de fidélité |
 
@@ -33,9 +33,9 @@ Opérations faites sur l'original, et seulement celles-ci : recadrage, redimensi
 
 **Pas de version détourée des PNG (fond transparent).** Le toit et les reflets du tricycle sont blancs et touchent le fond : un détourage les effacerait, et les bords adoucis des lettres garderaient un liseré blanc sur fond sombre. La version à fond transparent est la version vectorielle ci-dessous.
 
-### Version vectorielle (31 octobre 2026, à valider)
+### Version vectorielle (31 octobre 2026, validée)
 
-Vectorisation réalisée par l'équipe à partir du logo validé par le client ; fichier d'origine du créateur non disponible. Les SVG reproduisent l'original JPEG trait pour trait : rien n'est redessiné, ni la typographie, ni les proportions, ni le tricycle, ni le slogan. Ils ne remplacent pas encore les PNG : ni le site, ni les apps ne les utilisent avant la validation du product owner.
+Vectorisation réalisée par l'équipe à partir du logo validé par le client ; fichier d'origine du créateur non disponible. Les SVG reproduisent l'original JPEG trait pour trait : rien n'est redessiné, ni la typographie, ni les proportions, ni le tricycle, ni le slogan. Ils sont validés par le product owner (31 octobre 2026, #143). Le site garde les WebP, plus légers. Les SVG servent aux apps et aux visuels des stores.
 
 - **Lettres, slogan, vague** : aplats unis, tracés au demi-pixel près sur l'original (écart de contour de 0,25 à 0,5 px dans 99 % des cas).
 - **Tricycle** : son rendu est photographique dans l'original (ombres et reflets en dégradés). Il est reproduit par 48 aplats superposés, sans dégradé SVG, principe validé par le product owner le 31 octobre 2026. Il est fidèle à la taille d'usage ; au-delà d'un agrandissement d'environ 3 fois, des aplats apparaissent là où l'original est fondu. Le JPEG d'origine reste la référence.
@@ -53,11 +53,11 @@ Vectorisation réalisée par l'équipe à partir du logo validé par le client ;
 
 Par décision du product owner du 31 octobre 2026, ces couleurs sont réservées au logo. Les écrans (apps, back-office, site) gardent les couleurs de la charte de la section 2 : jaune `#F6C21C`, noir `#141414`, vert `#1B7A2E`. Les deux jeux ne se mélangent pas : on ne recolore pas le logo aux couleurs des écrans, et on ne reprend pas les couleurs du logo pour un élément d'interface.
 
-Les règles de fond, de zone de protection et de taille minimale ci-dessous valent pour les PNG. Pour les SVG, elles seront précisées à leur validation (pose directe sur le jaune ou le noir, notamment).
+Les règles de fond, de zone de protection et de taille minimale ci-dessous valent pour les PNG comme pour les SVG. Les SVG ont un fond transparent, mais sur le jaune ou le noir ils restent posés sur la plaque blanche : sans elle, les accents jaunes disparaissent sur le jaune et les lettres noires sur le noir.
 
 ### Fond, zone de protection, taille minimale
 
-- **Fond** : toujours blanc. Sur fond jaune ou noir, le logo est posé sur une **plaque blanche** aux coins arrondis (14 px pour le logo sans slogan, 24 px pour le logo complet). Jamais sur une photo, sur le jaune ni sur le noir directement : les accents jaunes disparaissent sur le jaune, et le fond blanc du fichier se verrait sur le noir.
+- **Fond** : toujours blanc. Sur fond jaune ou noir, le logo est posé sur une **plaque blanche** aux coins arrondis (14 px pour le logo sans slogan, 24 px pour le logo complet), validée par le product owner (31 octobre 2026, #134). Jamais sur une photo, sur le jaune ni sur le noir directement : les accents jaunes disparaissent sur le jaune, et le fond blanc du fichier se verrait sur le noir.
 - **Zone de protection** : un quart de la hauteur du logo sans slogan, tout autour (10 px pour un logo de 40 px de haut). Aucun texte, aucun bord de plaque ou d'écran dans cette zone.
 - **Taille minimale à l'écran** : logo sans slogan, 32 px de haut (environ 130 px de large) ; logo complet, 240 px de large, pour que le slogan reste lisible. En dessous, utiliser l'icône.
 - **Interdits** : recolorer, déformer, ajouter une ombre ou un contour, détourer, isoler le tricycle, réécrire « FIDJU » dans une autre police à côté du logo.
@@ -65,7 +65,7 @@ Les règles de fond, de zone de protection et de taille minimale ci-dessous vale
 
 ### Icône
 
-L'icône est la lettre F du logo, recadrée telle quelle sur un carré blanc (marge de 12 %). Le recadrage s'arrête là où commence la lettre I : la pointe de la barre jaune du F, qui passe au-dessus du I, est coupée verticalement. La lettre reste lisible à 16 et 32 px ; le tricycle, trop détaillé, ne l'est pas. Une icône dessinée par le créateur du logo pourra la remplacer (proposition, à valider).
+L'icône est la lettre F du logo, recadrée telle quelle sur un carré blanc (marge de 12 %). Le recadrage s'arrête là où commence la lettre I : la pointe de la barre jaune du F, qui passe au-dessus du I, est coupée verticalement. La lettre reste lisible à 16 et 32 px ; le tricycle, trop détaillé, ne l'est pas. C'est l'icône du site, validée par le product owner (31 octobre 2026, #81) ; elle existe aussi en SVG (`logo/vectoriel/logo-fidju-icone.svg`).
 
 ### Le slogan
 
@@ -274,7 +274,7 @@ Jeu utilisé dans le prototype (`prototype/js/icones.js`) : recherche, repère, 
 ## 10. Points de la charte à valider
 
 - Couleurs d'appui (gris, teintes claires, vert et rouge sur noir) ajoutées aux quatre couleurs de la marque.
-- Logo FIDJU : point clos le 30 octobre 2026, logo fourni par le client (section 0). Restent à valider : la plaque blanche sur fond jaune ou noir, l'icône tirée de la lettre F, et la demande au client du fichier vectoriel du logo.
+- Logo FIDJU : point clos le 31 octobre 2026 (section 0). Logo fourni par le client le 30 octobre ; plaque blanche sur fond jaune ou noir et icône tirée de la lettre F validées par le product owner (#134, #81) ; le fichier vectoriel du créateur n'est plus demandé, remplacé par la vectorisation de l'équipe (#143).
 - Échelle typographique, en particulier la taille minimale de 14 px sur la tablette.
 - Liseré clair autour du bouton Alerte sur fond noir (contraste de l'élément graphique 2,80).
 - Affichage des logos Wave et Orange Money.
