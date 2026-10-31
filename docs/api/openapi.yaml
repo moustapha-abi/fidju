@@ -83,6 +83,13 @@ info:
     `verifyOtp`, qui renvoie les jetons Keycloak : son rejeu est rendu sans effet par le caractère
     à usage unique du code (voir l'opération).
 
+    **Tablette appelante et idempotence** (`openShift`, `submitPositions`). Pour ces deux opérations,
+    l'identifiant de la tablette appelante (règle « Tablette appelante » de la section « Sécurité et
+    rôles ») entre dans l'empreinte mémorisée avec la clé, au même titre que le corps de la requête.
+    La même clé rejouée par le même appelant depuis une autre tablette est donc traitée comme une
+    clé réutilisée avec un corps différent : `422 IDEMPOTENCY_KEY_REUSED`, rien n'est traité, et la
+    réponse mémorisée pour la première tablette n'est jamais réémise.
+
     Comportement du serveur, la clé étant rattachée à l'appelant (utilisateur authentifié, ou numéro
     de téléphone pour la route publique `requestOtp`) :
 
@@ -1406,8 +1413,10 @@ paths:
            invalidé par `correctOdometerReading` ; un relevé erroné se corrige au back-office par le
            gestionnaire, pas depuis la tablette).
 
-        Les refus des points 2 et 3 sont des erreurs métier, mémorisées avec la clé d'idempotence.
-        L'app n'envoie pas le véhicule : elle lit celui du service ouvert dans la réponse
+        Les refus des points 2 et 3 sont des erreurs métier, mémorisées avec la clé d'idempotence ; le
+        refus du point 1 ne l'est jamais. L'empreinte mémorisée comprend l'identifiant de la tablette
+        appelante : la même clé rejouée depuis une autre tablette reçoit `422 IDEMPOTENCY_KEY_REUSED`
+        (section « Idempotence »). L'app n'envoie pas le véhicule : elle lit celui du service ouvert dans la réponse
         (`Shift.vehicle`).
 
         **Planning** (L1-DRV-04) : le service est rattaché au créneau planifié du chauffeur sur ce
@@ -2123,6 +2132,11 @@ paths:
         2. `409 TABLET_NOT_ASSOCIATED` : la tablette appelante n'est associée à aucun véhicule.
         3. `422 POSITION_BATCH_TOO_LARGE`, puis le service `shiftId` selon le rôle (ci-dessous).
 
+        Les refus des points 2 et 3 (`409 TABLET_NOT_ASSOCIATED`, `422 POSITION_BATCH_TOO_LARGE`,
+        `404 RESOURCE_NOT_FOUND` sur `shiftId`) sont des erreurs métier, mémorisées avec la clé
+        d'idempotence ; le refus `403 TABLET_IDENTITY_REQUIRED` ne l'est jamais. L'empreinte
+        mémorisée comprend l'identifiant de la tablette appelante (section « Idempotence »).
+
         - **En service**, sous l'identité du chauffeur (`DRIVER`) : `shiftId` est obligatoire. Il doit
           désigner un service du chauffeur appelant sur le véhicule de la tablette appelante ;
           sinon (service inconnu, d'un autre chauffeur ou d'un autre véhicule)
@@ -2139,8 +2153,13 @@ paths:
 
         Le véhicule retenu est celui de la tablette au moment de la réception. Une tablette ne change
         pas de véhicule pendant un service (`assignTabletToVehicle` refusé, `409 VEHICLE_IN_SHIFT`).
-        Le sort des points mesurés avant un changement d'association et renvoyés après est une
-        question ouverte (`docs/api/README.md`).
+
+        **Points antérieurs à l'association en cours** (tablette de rechange ou réassociée), pour les
+        deux rôles : un point dont `recordedAt` est antérieur à `Tablet.associatedAt` de l'association
+        en cours de la tablette appelante est rejeté individuellement (`BEFORE_TABLET_ASSOCIATION`) et
+        n'est pas conservé. Il n'est jamais rattaché au véhicule actuel de la tablette, ni à un service
+        ou une position hors service de ce véhicule. Règle prudente en attendant l'ADR sur
+        l'identité de la tablette, qui pourra l'assouplir (question 22 de `docs/api/README.md`).
 
         Les positions hors service ne sont pas diffusées en direct ; elles alimentent la détection
         de la circulation hors service (règle dans la description du tag `tracking`). La taille
@@ -6275,8 +6294,8 @@ components:
                 description: Position du point dans le lot envoyé.
               reason:
                 type: string
-                description: '`OUTSIDE_SHIFT_PERIOD` : point hors de la période du service indiqué ; `OUTSIDE_OPERATING_HOURS` : point hors service mesuré en dehors des heures d''ouverture (non conservé) ; `SOURCE_NOT_ALLOWED` : champ `source` facultatif envoyé avec une autre valeur que `TABLET`.'
-                enum: [OUTSIDE_SHIFT_PERIOD, OUTSIDE_OPERATING_HOURS, INVALID_POINT, TIMESTAMP_IN_FUTURE, SOURCE_NOT_ALLOWED]
+                description: '`OUTSIDE_SHIFT_PERIOD` : point hors de la période du service indiqué ; `OUTSIDE_OPERATING_HOURS` : point hors service mesuré en dehors des heures d''ouverture (non conservé) ; `SOURCE_NOT_ALLOWED` : champ `source` facultatif envoyé avec une autre valeur que `TABLET` ; `BEFORE_TABLET_ASSOCIATION` : point mesuré avant l''association en cours de la tablette appelante à son véhicule (`Tablet.associatedAt`), non conservé.'
+                enum: [OUTSIDE_SHIFT_PERIOD, OUTSIDE_OPERATING_HOURS, INVALID_POINT, TIMESTAMP_IN_FUTURE, SOURCE_NOT_ALLOWED, BEFORE_TABLET_ASSOCIATION]
         reportingIntervals:
           $ref: '#/components/schemas/ReportingIntervals'
         operatingHours:
