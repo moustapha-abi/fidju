@@ -354,6 +354,8 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       // Sans code promotionnel, le numéro ne part pas avec l'estimation.
       expect(JSON.stringify(request.request.body)).not.toContain('770000000');
       expect(status()).toBe('Calcul du tarif en cours…');
+      // Un seul texte pour cet état : le bouton occupé dit ce que l'annonce dit.
+      expect(text(drawer().querySelector('button[type="submit"]'))).toBe(status());
       request.flush(priceEstimate({ priceXof: 1500, amountDueXof: 1500 }), {
         status: 201,
         statusText: 'Created',
@@ -483,6 +485,10 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       // Volet occupé : pas de fermeture, annonce de l'enregistrement.
       expect(button('Fermer', drawer()).disabled).toBe(true);
       expect(text(drawer().querySelector('[data-fj-drawer-status]'))).toBe(
+        'Enregistrement en cours…',
+      );
+      // Même libellé sur le bouton occupé et dans l'annonce du volet (anomalie #128).
+      expect(text(drawer().querySelector('button[type="submit"]'))).toBe(
         'Enregistrement en cours…',
       );
       request.flush(CREATED, { status: 201, statusText: 'Created' });

@@ -176,12 +176,16 @@ export class NewRideForm {
    */
   protected readonly canCreate = computed(() => this.estimate() !== null && this.price() !== null);
 
-  /** Libellé du bouton principal : tarif à afficher, puis création de la course. */
+  /**
+   * Libellé du bouton principal : tarif à afficher, puis création de la course. Pendant une
+   * requête, il reprend le texte annoncé au même moment (volet ou formulaire) : un seul libellé
+   * par état, comme dans les autres volets depuis #145.
+   */
   protected readonly submitKey = computed(() => {
     if (this.canCreate()) {
-      return this.saving() ? 'rides.new.creating' : 'rides.new.create';
+      return this.saving() ? 'common.saving' : 'rides.new.create';
     }
-    return this.estimating() ? 'rides.new.estimating' : 'rides.new.showPrice';
+    return this.estimating() ? 'rides.new.announce.estimating' : 'rides.new.showPrice';
   });
 
   private readonly phoneInput = viewChild.required<ElementRef<HTMLInputElement>>('phoneInput');

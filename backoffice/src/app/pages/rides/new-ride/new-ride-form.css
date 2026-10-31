@@ -81,3 +81,8 @@
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+
+/* Ramenés à l'écran après « Afficher le tarif » : un peu d'air sous les boutons. */
+.form-actions {
+  scroll-margin-bottom: 24px;
+}
