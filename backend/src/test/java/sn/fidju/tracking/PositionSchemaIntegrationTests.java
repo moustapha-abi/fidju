@@ -128,9 +128,11 @@ class PositionSchemaIntegrationTests {
         }
         assertThatThrownBy(() -> jdbc.update("UPDATE fidju.vehicle_positions SET on_duty = on_duty"))
                 .isInstanceOf(DataAccessException.class)
+                .rootCause()
                 .hasMessageContaining("permission denied");
         assertThatThrownBy(() -> jdbc.execute("TRUNCATE fidju.vehicle_positions"))
                 .isInstanceOf(DataAccessException.class)
+                .rootCause()
                 .hasMessageContaining("permission denied");
 
         assertThat(jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", VEHICLE)).isEqualTo(1);
@@ -193,6 +195,7 @@ class PositionSchemaIntegrationTests {
             assertThatThrownBy(() -> jdbc.update("UPDATE " + chunk + " SET on_duty = on_duty"))
                     .as("UPDATE direct sur %s", chunk)
                     .isInstanceOf(DataAccessException.class)
+                    .rootCause()
                     .hasMessageContaining("permission denied");
         }
     }
