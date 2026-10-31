@@ -100,7 +100,7 @@
           @for (item of rides().items; track item.id) {
             <tr>
               <th scope="row" class="strong">{{ item.createdAt | fjDateTime }}</th>
-              <td>
+              <td class="status-cell">
                 <span class="badge" [class]="'status-' + item.status" data-testid="ride-status">
                   {{ statusKey(item.status) | translate }}
                 </span>

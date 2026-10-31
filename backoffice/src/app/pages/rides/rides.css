@@ -176,8 +176,8 @@
 
 /* Trajet sur deux lignes (départ, puis destination), pour garder le tableau dans 1280 px. */
 .table .place {
-  min-width: 140px;
-  max-width: 180px;
+  min-width: 200px;
+  max-width: 220px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -197,6 +197,20 @@
 
 .muted {
   color: var(--fj-text-secondary);
+}
+
+/* Statut : un libellé long (« Recherche d'un chauffeur ») passe sur deux lignes, pour laisser
+   la largeur au trajet à 1280 px. */
+.table .status-cell {
+  min-width: 124px;
+  max-width: 140px;
+  white-space: normal;
+}
+
+.status-cell .badge {
+  border-radius: 12px;
+  line-height: 1.3;
+  white-space: normal;
 }
 
 /* Statuts de course : couleurs de la charte (pastilles de statut), contrastes AA vérifiés. */
