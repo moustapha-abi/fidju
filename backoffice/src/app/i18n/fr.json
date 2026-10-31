@@ -57,15 +57,13 @@
     "close": "Fermer",
     "cancel": "Annuler",
     "save": "Enregistrer",
-    "saving": "Enregistrement…",
+    "saving": "Enregistrement en cours…",
     "retry": "Réessayer",
     "edit": "Modifier",
     "actions": "Actions"
   },
   "drawer": {
     "announce": {
-      "saving": "Enregistrement en cours…",
-      "failed": "L'enregistrement n'a pas abouti. Le motif est affiché dans le volet.",
       "done": "Enregistrement terminé."
     }
   },
@@ -405,9 +403,7 @@
         "added": "Sommet {{index}} ajouté.",
         "moved": "Sommet {{index}} déplacé.",
         "removed": "Sommet {{index}} retiré.",
-        "undone": "Dernière action annulée.",
-        "saving": "Enregistrement en cours…",
-        "failed": "L'enregistrement a échoué."
+        "undone": "Dernière action annulée."
       }
     }
   },

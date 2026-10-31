@@ -78,6 +78,11 @@ describe('Zones (Tarifs et zones)', () => {
     await settle();
   }
 
+  /** Zone d'annonce du volet de tracé. */
+  function editorStatus(): Element | null {
+    return root.querySelector('fj-zone-editor [role="status"][aria-live="polite"]');
+  }
+
   function button(label: string): HTMLButtonElement {
     const found = Array.from(root.querySelectorAll('button')).find(
       (item) => text(item) === label || normalize(item.getAttribute('aria-label')) === label,
@@ -316,7 +321,9 @@ describe('Zones (Tarifs et zones)', () => {
         geometry: { type: 'Polygon', coordinates: [[P1, P2, P3, P1]] },
       });
       expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
-      expect(button('Enregistrement…').getAttribute('aria-disabled')).toBe('true');
+      expect(button('Enregistrement en cours…').getAttribute('aria-disabled')).toBe('true');
+      // Même libellé sur le bouton et dans l'annonce (anomalie #128).
+      expect(text(editorStatus())).toBe('Enregistrement en cours…');
 
       const created = zone({ id: 'zone-2', name: 'Zone de test' });
       request.flush(created, { status: 201, statusText: 'Created' });
@@ -403,8 +410,11 @@ describe('Zones (Tarifs et zones)', () => {
         'Le serveur ne répond pas',
       );
       expect(document.activeElement).toBe(root.querySelector('[data-fj-error-alert]'));
+      // Le message qui prend le focus porte seul l'annonce de l'échec (anomalie #128).
+      expect(text(editorStatus())).toBe('');
 
       await submit();
+      expect(text(editorStatus())).toBe('Enregistrement en cours…');
       const second = http.expectOne((r) => r.method === 'POST');
       expect(second.request.headers.get('Idempotency-Key')).toBe(key);
       second.flush(problem(503, 'SERVER_ERROR'), { status: 503, statusText: 'Unavailable' });
