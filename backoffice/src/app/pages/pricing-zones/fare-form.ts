@@ -17,6 +17,7 @@ import { IdempotencyKey } from '../../api/idempotency';
 import { PricingApi } from '../../api/pricing-api.service';
 import { Fare, FareRecord, FareUpdate, isExactAmount } from '../../api/pricing.models';
 import { ApiError, toApiError } from '../../api/problem';
+import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { FieldMessage } from '../../shared/field-message';
 import { IntegerPipe } from '../../shared/format.pipes';
@@ -47,6 +48,7 @@ function isOutcomeUnknown(error: ApiError): boolean {
     TranslatePipe,
     FieldMessage,
     ErrorAlert,
+    BusyButton,
     IntegerPipe,
     FareAmountPipe,
   ],

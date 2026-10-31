@@ -7,12 +7,13 @@ import { ApiError, errorMessageKey } from '../api/problem';
  * Refus ou échec d'une requête, en clair : message selon le code du contrat ou le statut HTTP,
  * erreurs de champ renvoyées par le serveur, référence de trace pour le support. Jamais de code
  * technique seul.
+ * `tabindex="-1"` : un volet y place le focus après un enregistrement refusé (`Drawer`).
  */
 @Component({
   selector: 'fj-error-alert',
   imports: [TranslatePipe],
   template: `
-    <div class="alert alert-error" role="alert">
+    <div class="alert alert-error" role="alert" tabindex="-1" data-fj-error-alert>
       <p class="alert-text">{{ messageKey() | translate }}</p>
       @if (error().fieldErrors.length > 0) {
         <ul class="alert-list">

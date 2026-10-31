@@ -14,6 +14,7 @@ import { FleetApi } from '../../api/fleet-api.service';
 import { Tablet, Uuid, Vehicle } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
+import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 
 const STALE_CODES = ['TABLET_ALREADY_ASSOCIATED', 'TABLET_NOT_ASSOCIATED', 'RESOURCE_NOT_FOUND'];
@@ -26,7 +27,7 @@ const STALE_CODES = ['TABLET_ALREADY_ASSOCIATED', 'TABLET_NOT_ASSOCIATED', 'RESO
  */
 @Component({
   selector: 'fj-tablet-association',
-  imports: [FormsModule, TranslatePipe, ErrorAlert],
+  imports: [FormsModule, TranslatePipe, ErrorAlert, BusyButton],
   templateUrl: './tablet-association.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -65,6 +66,9 @@ export class TabletAssociation {
   );
 
   protected assign(): void {
+    if (this.saving()) {
+      return;
+    }
     this.submitted.set(true);
     const vehicleId = this.selected();
     if (!vehicleId) {
@@ -77,6 +81,9 @@ export class TabletAssociation {
   }
 
   protected unassign(): void {
+    if (this.saving()) {
+      return;
+    }
     const tablet = this.tablet();
     this.run(
       this.api.unassignTablet(tablet.id, this.key.for({ tabletId: tablet.id, unassign: true })),

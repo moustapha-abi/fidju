@@ -20,6 +20,7 @@ import { FleetApi } from '../../api/fleet-api.service';
 import { FLEET_LIMITS, Tablet, TabletCreate, TabletUpdate } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
+import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { FieldMessage } from '../../shared/field-message';
 import { trimmed } from '../../shared/form-helpers';
@@ -30,7 +31,7 @@ import { trimmed } from '../../shared/form-helpers';
  */
 @Component({
   selector: 'fj-tablet-form',
-  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert],
+  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, BusyButton],
   templateUrl: './tablet-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -81,6 +82,9 @@ export class TabletForm implements OnInit {
   }
 
   protected submit(): void {
+    if (this.saving()) {
+      return;
+    }
     this.unchanged.set(false);
     if (this.form.invalid) {
       this.form.markAllAsTouched();

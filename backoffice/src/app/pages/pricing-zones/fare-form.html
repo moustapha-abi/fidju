@@ -79,7 +79,7 @@
       <button type="button" class="btn btn-secondary" [disabled]="saving()" (click)="back()">
         {{ 'pricing.confirm.back' | translate }}
       </button>
-      <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="confirm()">
+      <button type="button" class="btn btn-primary" [fjBusy]="saving()" (click)="confirm()">
         {{ (saving() ? 'common.saving' : 'pricing.confirm.submit') | translate }}
       </button>
     </div>

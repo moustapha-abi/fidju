@@ -637,13 +637,27 @@ describe('Tarifs et zones', () => {
       expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
         'Le serveur a refusé',
       );
+      // Focus sur le message, résultat annoncé (anomalie #125).
+      expect(document.activeElement).toBe(drawer().querySelector('[role="alert"]'));
+      expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe(
+        "L'enregistrement n'a pas abouti. Le motif est affiché dans le volet.",
+      );
     });
 
     it('garde le volet ouvert pendant l’enregistrement, puis recharge le tarif', async () => {
       await loadAdmin();
       await goToConfirmation('600');
+      button('Confirmer le nouveau tarif', drawer()).focus();
       await confirm();
       const update = expectUpdate();
+
+      // Le bouton de confirmation garde le focus, et l'enregistrement est annoncé.
+      const busyButton = button('Enregistrement…', drawer());
+      expect(busyButton.getAttribute('aria-disabled')).toBe('true');
+      expect(document.activeElement).toBe(busyButton);
+      expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe(
+        'Enregistrement en cours…',
+      );
 
       // « Fermer », Échap et « Modifier le montant » sont sans effet tant que le PUT est en cours.
       const close = button('Fermer', drawer());
@@ -657,7 +671,7 @@ describe('Tarifs et zones', () => {
       expect(escape.defaultPrevented).toBe(true);
       fixture.componentInstance['closeEditor']();
       await settle();
-      expect(drawer().getAttribute('aria-busy')).toBe('true');
+      expect(drawer().querySelector('.drawer-body')?.getAttribute('aria-busy')).toBe('true');
 
       // Fermeture native malgré `preventDefault` (Échap répété) : le volet est rouvert.
       const dialog = drawer();
@@ -744,7 +758,7 @@ describe('Tarifs et zones', () => {
 
       const close = button('Fermer', drawer());
       expect(close.disabled).toBe(false);
-      expect(drawer().hasAttribute('aria-busy')).toBe(false);
+      expect(drawer().querySelector('.drawer-body')?.hasAttribute('aria-busy')).toBe(false);
       close.click();
       await settle();
       expect(root.querySelector('dialog')).toBeNull();

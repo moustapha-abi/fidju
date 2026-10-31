@@ -118,7 +118,7 @@ describe('Véhicules et tablettes', () => {
     const close = button('Fermer', drawer());
     expect(cancel.disabled).toBe(true);
     expect(close.disabled).toBe(true);
-    expect(drawer().getAttribute('aria-busy')).toBe('true');
+    expect(drawer().querySelector('.drawer-body')?.getAttribute('aria-busy')).toBe('true');
     cancel.click();
     close.click();
     await settle();
@@ -134,7 +134,7 @@ describe('Véhicules et tablettes', () => {
 
   /** Après la réponse, le volet se ferme de nouveau avec « Annuler ». */
   async function expectDrawerUnlocked() {
-    expect(drawer().hasAttribute('aria-busy')).toBe(false);
+    expect(drawer().querySelector('.drawer-body')?.hasAttribute('aria-busy')).toBe(false);
     expect(button('Fermer', drawer()).disabled).toBe(false);
     const cancel = button('Annuler', drawer());
     expect(cancel.disabled).toBe(false);
@@ -259,6 +259,23 @@ describe('Véhicules et tablettes', () => {
     expect(root.textContent).toContain("Les plans d'entretien sont réservés");
     expect(rows(sections()[1])).toHaveLength(2);
     expect(root.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  describe('Association sans véhicule libre', () => {
+    beforeEach(async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists([V1], [T1, T2]);
+    });
+
+    it('relie le bouton « Associer » désactivé au message qui dit pourquoi (charte §5)', async () => {
+      button('Associer la tablette 000000000000022 à un véhicule').click();
+      await settle();
+      const submitButton = drawer().querySelector<HTMLButtonElement>('button[type="submit"]');
+
+      expect(submitButton?.disabled).toBe(true);
+      expect(submitButton?.getAttribute('aria-describedby')).toBe('association-help');
+      expect(drawer().querySelector('#association-help')?.textContent?.trim()).toBeTruthy();
+    });
   });
 
   describe('Gestionnaire de flotte', () => {
@@ -451,6 +468,9 @@ describe('Véhicules et tablettes', () => {
       const options = Array.from(drawer().querySelectorAll('option'));
       expect(options.find((option) => option.value === 'v1')?.disabled).toBe(true);
       expect(options.find((option) => option.value === 'v2')?.disabled).toBe(false);
+      expect(
+        drawer().querySelector('button[type="submit"]')?.hasAttribute('aria-describedby'),
+      ).toBe(false);
 
       type('#association-vehicle', 'v2');
       await submit();
@@ -517,6 +537,99 @@ describe('Véhicules et tablettes', () => {
     });
 
     describe('Volets pendant l’enregistrement', () => {
+      function announced(): string {
+        return drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim() ?? '';
+      }
+
+      /** « Enregistrer » activé au clavier : le focus est sur le bouton quand la requête part. */
+      async function saveFromButton(label = 'Enregistrer') {
+        const save = button(label, drawer());
+        save.focus();
+        save.click();
+        await settle();
+      }
+
+      it('annonce l’enregistrement puis l’échec, et place le focus sur le message', async () => {
+        button('Ajouter un véhicule').click();
+        await settle();
+        type('#vehicle-plate', 'DEMO-ZG-08');
+        type('#vehicle-model', 'Tricycle');
+        await saveFromButton();
+        const request = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+
+        expect(announced()).toBe('Enregistrement en cours…');
+        const busyButton = button('Enregistrement…', drawer());
+        expect(document.activeElement).toBe(busyButton);
+        // Un second clic pendant la requête n'envoie rien.
+        busyButton.click();
+        await settle();
+        http.expectNone({ method: 'POST', url: '/api/v1/vehicles' });
+
+        request.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+
+        const alert = drawer().querySelector('[role="alert"]');
+        expect(alert?.getAttribute('tabindex')).toBe('-1');
+        expect(document.activeElement).toBe(alert);
+        expect(announced()).toBe(
+          "L'enregistrement n'a pas abouti. Le motif est affiché dans le volet.",
+        );
+      });
+
+      it('place le focus sur l’immatriculation refusée par le serveur', async () => {
+        button('Ajouter un véhicule').click();
+        await settle();
+        type('#vehicle-plate', 'DEMO-ZG-01');
+        type('#vehicle-model', 'Tricycle');
+        await saveFromButton();
+        http
+          .expectOne({ method: 'POST', url: '/api/v1/vehicles' })
+          .flush(problem(409, 'VEHICLE_PLATE_ALREADY_EXISTS'), {
+            status: 409,
+            statusText: 'Conflict',
+          });
+        await settle();
+
+        expect(document.activeElement).toBe(drawer().querySelector('#vehicle-plate'));
+        expect(announced()).toContain("n'a pas abouti");
+      });
+
+      it('après un succès, ferme le volet et rend le focus au bouton qui l’a ouvert', async () => {
+        const opener = button('Modifier le véhicule DEMO-ZG-02');
+        opener.focus();
+        opener.click();
+        await settle();
+        type('#vehicle-model', 'Tricycle révisé');
+        await saveFromButton();
+        http
+          .expectOne({ method: 'PATCH', url: '/api/v1/vehicles/v2' })
+          .flush({ ...V2, model: 'Tricycle révisé' });
+        await settle();
+
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(document.activeElement).toBe(button('Modifier le véhicule DEMO-ZG-02'));
+        expect(root.querySelector('.notice-zone')?.textContent).toContain(
+          'Véhicule DEMO-ZG-02 modifié.',
+        );
+        expectVehicles().flush({
+          items: [V1, { ...V2, model: 'Tricycle révisé' }],
+          nextCursor: null,
+        });
+      });
+
+      it('après un échec de dissociation, place le focus sur le message', async () => {
+        button('Dissocier la tablette 000000000000011 de son véhicule').click();
+        await settle();
+        await saveFromButton('Dissocier');
+        expect(announced()).toBe('Enregistrement en cours…');
+        expect(document.activeElement).toBe(button('Enregistrement…', drawer()));
+        http
+          .expectOne({ method: 'DELETE', url: '/api/v1/tablets/t1/vehicle' })
+          .error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+        expect(document.activeElement).toBe(drawer().querySelector('[role="alert"]'));
+      });
+
       it('garde le volet véhicule ouvert pendant la création, puis recharge la liste', async () => {
         button('Ajouter un véhicule').click();
         await settle();
@@ -526,7 +639,10 @@ describe('Véhicules et tablettes', () => {
         const request = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
 
         await expectDrawerLocked();
-        expect(button('Enregistrement…', drawer()).disabled).toBe(true);
+        // Bouton inactif sans `disabled` : il garde le focus (anomalie #125).
+        const busyButton = button('Enregistrement…', drawer());
+        expect(busyButton.getAttribute('aria-disabled')).toBe('true');
+        expect(busyButton.disabled).toBe(false);
         http.expectNone((r) => r.method === 'GET' && r.url === '/api/v1/vehicles');
 
         request.flush(vehicle({ id: 'v6', plateNumber: 'DEMO-ZG-06' }), {
