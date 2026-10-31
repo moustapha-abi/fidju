@@ -615,6 +615,90 @@ class PlannedShiftApiIntegrationTests {
                 .doesNotContain("confidentielle");
     }
 
+    // ---------------------------------------------------------------- affectation de masse (OWASP API3)
+
+    /**
+     * Champs hors des schémas {@code PlannedShiftCreate} et {@code PlannedShiftUpdate} : Jackson ignore les champs
+     * inconnus (réglage par défaut de Spring Boot), si bien que la requête est acceptée mais qu'aucun de ces champs
+     * n'est repris. Identifiant, statut, service rattaché, auteur et date de création restent ceux du serveur.
+     */
+    @Test
+    void serverOwnedFieldsSentOnCreationAreIgnored() throws Exception {
+        UUID forgedId = UUID.fromString("0190d0a0-0000-7000-8000-0000000006f1");
+        UUID forgedAuthor = UUID.randomUUID();
+        String json = "{\"id\":\"" + forgedId + "\",\"driverId\":\"" + driverA + "\",\"vehicleId\":\"" + V1 + "\","
+                + "\"startsAt\":\"2026-11-10T08:00:00Z\",\"endsAt\":\"2026-11-10T12:00:00Z\","
+                + "\"status\":\"STARTED\",\"shiftId\":\"" + UUID.randomUUID() + "\","
+                + "\"createdBy\":{\"userId\":\"" + forgedAuthor + "\",\"role\":\"ADMIN\",\"displayName\":\"X\"},"
+                + "\"createdAt\":\"2020-01-01T00:00:00Z\"}";
+
+        String id = idOf(create(manager, "FLEET_MANAGER", json)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(matchesPattern(UUID_V7)))
+                .andExpect(jsonPath("$.status").value("PLANNED"))
+                .andExpect(jsonPath("$.shiftId").value(nullValue()))
+                .andExpect(jsonPath("$.createdBy.userId").value(manager.toString()))
+                .andExpect(jsonPath("$.createdBy.role").value("FLEET_MANAGER"))
+                .andExpect(jsonPath("$.createdBy.displayName").value(nullValue()))
+                .andExpect(jsonPath("$.createdAt").value("2026-11-10T06:00:00Z")));
+
+        assertThat(id).isNotEqualTo(forgedId.toString());
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.planned_shifts WHERE id = ?", Integer.class, forgedId))
+                .isZero();
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT status, shift_id, created_by_id, created_by_role,"
+                        + " to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at"
+                        + " FROM fidju.planned_shifts WHERE id = ?::uuid",
+                id);
+        assertThat(row).containsEntry("status", "PLANNED").containsEntry("created_by_id", manager)
+                .containsEntry("created_by_role", "FLEET_MANAGER").containsEntry("created_at", "2026-11-10T06:00:00Z");
+        assertThat(row.get("shift_id")).isNull();
+        assertThat(journal(id)).singleElement().satisfies(change -> assertThat(change)
+                .containsEntry("actor_id", manager)
+                .containsEntry("actor_role", "FLEET_MANAGER"));
+    }
+
+    @Test
+    void serverOwnedFieldsSentOnUpdateAreIgnored() throws Exception {
+        String id = createdId(driverA, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z");
+        UUID forgedAuthor = UUID.randomUUID();
+        clock.set(NOW.plusSeconds(3_600));
+        String json = "{\"id\":\"" + UUID.randomUUID() + "\",\"note\":\"Gare\",\"status\":\"STARTED\","
+                + "\"shiftId\":\"" + UUID.randomUUID() + "\","
+                + "\"createdBy\":{\"userId\":\"" + forgedAuthor + "\",\"role\":\"ADMIN\"},"
+                + "\"createdAt\":\"2020-01-01T00:00:00Z\"}";
+
+        patchJson(id, json)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.note").value("Gare"))
+                .andExpect(jsonPath("$.status").value("PLANNED"))
+                .andExpect(jsonPath("$.shiftId").value(nullValue()))
+                .andExpect(jsonPath("$.createdBy.userId").value(manager.toString()))
+                .andExpect(jsonPath("$.createdBy.role").value("FLEET_MANAGER"))
+                .andExpect(jsonPath("$.createdAt").value("2026-11-10T06:00:00Z"));
+
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT status, shift_id, created_by_id FROM fidju.planned_shifts WHERE id = ?::uuid", id);
+        assertThat(row).containsEntry("status", "PLANNED").containsEntry("created_by_id", manager);
+        assertThat(row.get("shift_id")).isNull();
+        assertPlannedShiftCount(1);
+        // L'auteur de la modification vient du jeton, pas du corps.
+        assertThat(journal(id).get(1)).containsEntry("action", "UPDATED").containsEntry("actor_id", manager)
+                .containsEntry("actor_role", "FLEET_MANAGER");
+    }
+
+    /** Un corps qui ne porte que des champs hors du schéma ne modifie rien : 400, comme un corps vide. */
+    @Test
+    void anUpdateWithOnlyServerOwnedFieldsIsRefused() throws Exception {
+        String id = createdId(driverA, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z");
+        expectProblem(patchJson(id, "{\"status\":\"CANCELLED\",\"shiftId\":\"" + UUID.randomUUID() + "\"}"),
+                400, "VALIDATION_ERROR");
+        asManager(get(PLANNED + "/" + id)).andExpect(jsonPath("$.status").value("PLANNED"));
+        assertThat(journal(id)).hasSize(1);
+    }
+
     // ---------------------------------------------------------------- idempotence
 
     @Test
