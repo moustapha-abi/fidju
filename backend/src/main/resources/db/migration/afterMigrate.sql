@@ -32,3 +32,12 @@ GRANT UPDATE (effective_until) ON TABLE "${flyway:defaultSchema}".fares TO fidju
 -- renommerait otp_requests adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".otp_requests FROM fidju_app;
 GRANT UPDATE (consumed_at, superseded_at) ON TABLE "${flyway:defaultSchema}".otp_requests TO fidju_app;
+
+-- Positions GPS (L1-TRK-01, partie 1, V9). Une position est écrite une fois et jamais modifiée : fidju_app garde
+-- SELECT, INSERT et DELETE (purge par catégorie, ADR 0022, partie 2), perd UPDATE et TRUNCATE. Même avec les
+-- identifiants de fidju_app, l'heure, le point, la catégorie ou le service d'une position ne se réécrivent pas.
+-- TimescaleDB reporte les droits de l'hypertable sur ses morceaux, existants et futurs.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V9 ; une migration qui supprimerait ou
+-- renommerait vehicle_positions adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".vehicle_positions FROM fidju_app;

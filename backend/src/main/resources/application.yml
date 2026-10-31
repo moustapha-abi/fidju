@@ -82,6 +82,12 @@ fidju:
   # account:
   #   otp:
   #     resend-delay: 60s
+  tracking:
+    # Nombre maximal de points par lot de positions (submitPositions, maxBatchSize du contrat, L1-TRK-01). Pas de valeur
+    # par défaut : la valeur reste à fixer par le product owner. Vide, le cœur démarre (avertissement) mais tout envoi
+    # de positions échoue en erreur serveur, sans rien écrire. Entier d'au moins 1. Seul le profil dev fixe une valeur
+    # d'essai.
+    max-batch-size: ${FIDJU_TRACKING_MAX_BATCH_SIZE:}
   notification:
     sms:
       # Fournisseur SMS. Seul « fake » existe (n'envoie rien, ne journalise jamais le code) : aucun fournisseur

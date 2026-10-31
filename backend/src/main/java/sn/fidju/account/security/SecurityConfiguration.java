@@ -54,6 +54,8 @@ import sn.fidju.account.Role;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
+ *   <li>{@code /api/v1/tracking/positions/**} : en plus, le rôle {@code DRIVER}, vérifié par le filtre de la même façon
+ *       ({@code TABLET}, prévu par le contrat, n'est pas encore réalisé) ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -110,6 +112,16 @@ class SecurityConfiguration {
     /** {@code x-roles} de {@code createZone} et {@code updateZone}. */
     static final String[] ZONE_WRITE_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
 
+    /** Envoi des positions ({@code submitPositions}, tag {@code tracking}, L1-TRK-01). */
+    static final String[] POSITION_SUBMIT_PATHS = {"/api/v1/tracking/positions", "/api/v1/tracking/positions/**"};
+
+    /**
+     * Rôles réalisés de {@code submitPositions} : {@code DRIVER} seulement. Le contrat ouvre aussi la route à
+     * {@code TABLET} (positions hors service, ADR 0011), qui attend la décision sur l'authentification de la tablette :
+     * refusé en 403 tant qu'il n'est pas réalisé.
+     */
+    static final String[] POSITION_SUBMIT_ROLES = {Role.DRIVER.name()};
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -129,6 +141,9 @@ class SecurityConfiguration {
                         // d'écriture, avant toute lecture du corps (même principe que C57).
                         .requestMatchers(HttpMethod.GET, ZONE_PATHS).hasAnyRole(ZONE_READ_ROLES)
                         .requestMatchers(ZONE_PATHS).hasAnyRole(ZONE_WRITE_ROLES)
+                        // Positions : refus au filtre, avant toute lecture du corps, pour tout rôle sauf DRIVER (même
+                        // principe que C57) ; TABLET n'est pas encore réalisé.
+                        .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRoles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
