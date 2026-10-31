@@ -190,6 +190,8 @@ export class NewRideForm {
   private readonly targetDropoff =
     viewChild.required<ElementRef<HTMLInputElement>>('targetDropoff');
   private readonly map = viewChild(PlaceMap);
+  private readonly priceCard = viewChild<ElementRef<HTMLElement>>('priceCard');
+  private readonly formActions = viewChild.required<ElementRef<HTMLElement>>('formActions');
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   constructor() {
@@ -269,6 +271,7 @@ export class NewRideForm {
           this.estimateKey.reset();
           this.estimating.set(false);
           this.estimate.set(estimate);
+          this.revealPrice();
           const price = exactXof(estimate.priceXof);
           this.announcement.set(
             price === null
@@ -386,6 +389,22 @@ export class NewRideForm {
     const role: PlaceRole = controls.pickupPoint.invalid ? 'pickup' : 'dropoff';
     this.target.set(role);
     (role === 'pickup' ? this.targetPickup() : this.targetDropoff()).nativeElement.focus();
+  }
+
+  /**
+   * Tarif affiché : l'encart du prix et les boutons sont sous la carte, souvent hors de la vue
+   * du volet. Ils y sont ramenés (constat 6 du design), sans déplacer le focus, resté sur le
+   * bouton principal. `nearest` ne fait rien s'ils sont déjà visibles.
+   */
+  private revealPrice(): void {
+    afterNextRender(
+      () => {
+        for (const target of [this.priceCard(), this.formActions()]) {
+          target?.nativeElement.scrollIntoView({ block: 'nearest' });
+        }
+      },
+      { injector: this.injector },
+    );
   }
 
   private focusErrorAlert(): void {

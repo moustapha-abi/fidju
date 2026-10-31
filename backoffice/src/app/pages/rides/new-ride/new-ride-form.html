@@ -47,8 +47,9 @@
         autocomplete="off"
         formControlName="customerName"
         [attr.maxlength]="limits.customerNameMax"
-        aria-describedby="new-ride-name-error"
+        aria-describedby="new-ride-name-help new-ride-name-error"
       />
+      <p class="field-help" id="new-ride-name-help">{{ 'rides.new.nameHelp' | translate }}</p>
       <fj-field-message messageId="new-ride-name-error" [control]="form.controls.customerName" />
     </div>
   </fieldset>
@@ -160,7 +161,7 @@
   </fieldset>
 
   @if (estimate(); as current) {
-    <div class="price-card" data-testid="new-ride-price">
+    <div #priceCard class="price-card" data-testid="new-ride-price">
       <p class="price-label">{{ 'rides.new.priceLabel' | translate }}</p>
       @if (price(); as amount) {
         <p class="price-amount">
@@ -195,7 +196,7 @@
     }
   }
 
-  <div class="form-actions">
+  <div #formActions class="form-actions">
     <button
       type="button"
       class="btn btn-secondary"

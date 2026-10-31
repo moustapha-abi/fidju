@@ -5,7 +5,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
 import { problem } from '../../../../testing/fleet-fixtures';
@@ -165,7 +165,50 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
     await settle();
   }
 
-  afterEach(() => http.verify());
+  /** `scrollIntoView` n'existe pas dans le DOM de test : il est simulé et observé. */
+  let scrolled: Element[];
+  const nativeScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+
+  beforeEach(() => {
+    scrolled = [];
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: vi.fn(function (this: Element, options?: ScrollIntoViewOptions) {
+        expect(options).toEqual({ block: 'nearest' });
+        scrolled.push(this);
+      }),
+    });
+  });
+
+  afterEach(() => {
+    if (nativeScrollIntoView) {
+      Object.defineProperty(Element.prototype, 'scrollIntoView', nativeScrollIntoView);
+    } else {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+    http.verify();
+  });
+
+  /** Le volet rouvert est vide : aucun champ saisi, aucun point placé, aucun tarif. */
+  function expectEmptyForm() {
+    for (const id of [
+      'new-ride-phone',
+      'new-ride-name',
+      'new-ride-pickup-label',
+      'new-ride-dropoff-label',
+    ]) {
+      expect(field(id).value).toBe('');
+    }
+    for (const role of ['pickup', 'dropoff']) {
+      expect(text(drawer().querySelector(`[data-testid="${role}-point-state"]`))).toContain(
+        'À placer sur la carte',
+      );
+    }
+    expect(map.points).toEqual({ pickup: null, dropoff: null });
+    expect(drawer().querySelector('[data-testid="new-ride-price"]')).toBeNull();
+    expect(hasButton('Afficher le tarif')).toBe(true);
+  }
 
   describe('accès', () => {
     it('propose la création à l’opérateur seulement (x-roles de createOperatorRide)', async () => {
@@ -196,6 +239,23 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       expect(drawer().querySelector('[data-testid="new-ride-price"]')).toBeNull();
       expect(hasButton('Afficher le tarif')).toBe(true);
       expect(root.textContent).not.toMatch(/\b(rides|errors|form|common|drawer)\.[a-zA-Z]/);
+    });
+
+    it('dit au client à quoi sert son numéro, et ce que montrent le nom et le repère', async () => {
+      await render();
+      await open();
+
+      expect(text(drawer().querySelector('.form-text'))).toContain(
+        'Prévenez le client : son numéro sert à lui envoyer par SMS les étapes de la course et son reçu.',
+      );
+      const nameHelp = drawer().querySelector('#new-ride-name-help');
+      expect(text(nameHelp)).toBe("Facultatif. Prénom ou nom d'appel, montré au chauffeur.");
+      expect(field('new-ride-name').getAttribute('aria-describedby')?.split(' ')).toContain(
+        'new-ride-name-help',
+      );
+      expect(text(drawer().querySelector('#new-ride-pickup-label-help'))).toContain(
+        'Pas de nom ni de numéro dans le repère.',
+      );
     });
 
     it('refuse un envoi incomplet sans appeler le serveur, focus sur le premier champ', async () => {
@@ -306,6 +366,24 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       expect(text(price)).toContain('31/10/2026 · 10:27');
       expect(status()).toBe('Tarif : 1 500 FCFA. Annoncez-le au client, puis créez la course.');
       expect(hasButton('Créer la course')).toBe(true);
+    });
+
+    it('ramène le tarif et les boutons à l’écran, le focus restant sur le bouton', async () => {
+      await render();
+      await fill();
+      const primary = button('Afficher le tarif', drawer());
+      primary.focus();
+      await submit();
+      expect(scrolled).toEqual([]);
+      expectEstimate().flush(priceEstimate(), { status: 201, statusText: 'Created' });
+      await settle();
+
+      expect(scrolled).toEqual([
+        drawer().querySelector('[data-testid="new-ride-price"]'),
+        drawer().querySelector('.form-actions'),
+      ]);
+      expect(document.activeElement).toBe(primary);
+      expect(text(primary)).toBe('Créer la course');
     });
 
     it('efface le tarif quand un lieu est déplacé, et l’annonce', async () => {
@@ -458,9 +536,8 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       const alert = drawer().querySelector('[data-fj-error-alert]');
       expect(alert?.textContent).toContain('Le serveur ne répond pas');
       expect(document.activeElement).toBe(alert);
-      expect(text(drawer().querySelector('[data-fj-drawer-status]'))).toBe(
-        "L'enregistrement n'a pas abouti. Le motif est affiché dans le volet.",
-      );
+      // Une seule annonce de l'échec : le message qui prend le focus (anomalie #128).
+      expect(text(drawer().querySelector('[data-fj-drawer-status]'))).toBe('');
 
       await submit();
       const second = expectCreate();
@@ -585,7 +662,7 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       expectRides().flush({ items: [CREATED], nextCursor: null });
     });
 
-    it('ne journalise ni ne stocke le numéro du client', async () => {
+    it('ne journalise ni ne stocke le numéro ni le nom du client, ni dans l’URL', async () => {
       const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
         vi.spyOn(console, name).mockImplementation(() => undefined),
       );
@@ -596,20 +673,58 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
         expectCreate().error(new ProgressEvent('error'), { status: 0, statusText: '' });
         await settle();
 
-        for (const spy of spies) {
-          for (const call of spy.mock.calls) {
-            expect(JSON.stringify(call)).not.toContain('770000000');
+        // Le numéro sous ses deux formes, et le nom saisi (aussi encodé, comme dans une URL).
+        const personal = ['770000000', '77 000 00 00', 'Client DÉMO', encodeURIComponent('DÉMO')];
+        const urls = [TestBed.inject(Router).url, window.location.href];
+        for (const value of personal) {
+          for (const spy of spies) {
+            for (const call of spy.mock.calls) {
+              expect(JSON.stringify(call)).not.toContain(value);
+            }
+          }
+          for (const storage of [localStorage, sessionStorage]) {
+            for (let index = 0; index < storage.length; index++) {
+              const name = storage.key(index) ?? '';
+              expect(`${name}=${storage.getItem(name)}`).not.toContain(value);
+            }
+          }
+          for (const url of urls) {
+            expect(url).not.toContain(value);
           }
         }
-        for (const storage of [localStorage, sessionStorage]) {
-          for (let index = 0; index < storage.length; index++) {
-            const name = storage.key(index) ?? '';
-            expect(`${name}=${storage.getItem(name)}`).not.toContain('770000000');
-          }
-        }
+        expect(document.cookie).toBe('');
       } finally {
         spies.forEach((spy) => spy.mockRestore());
       }
+    });
+  });
+
+  describe('réouverture du volet', () => {
+    it('rouvre un volet vide après une annulation', async () => {
+      await render();
+      await fillAndEstimate();
+      button('Annuler', drawer()).click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+
+      await open();
+      expectEmptyForm();
+      expect(document.activeElement).toBe(field('new-ride-phone'));
+    });
+
+    it('rouvre un volet vide après la création d’une course', async () => {
+      await render();
+      await fillAndEstimate();
+      await submit();
+      expectCreate().flush(CREATED, { status: 201, statusText: 'Created' });
+      await settle();
+      expectRides().flush({ items: [CREATED], nextCursor: null });
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+
+      await open();
+      expectEmptyForm();
+      expect(document.activeElement).toBe(field('new-ride-phone'));
     });
   });
 });

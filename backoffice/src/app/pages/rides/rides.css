@@ -185,10 +185,12 @@
   white-space: nowrap;
 }
 
-/* Trajet sur deux lignes (départ, puis destination), pour garder le tableau dans 1280 px. */
+/* Trajet sur deux lignes (départ, puis destination), pour garder le tableau dans 1280 px :
+   176 px laissent la place à une course « Opérateur » avec nom et numéro du client, sans
+   couper le prix (« 500 FCFA »). */
 .table .place {
-  min-width: 200px;
-  max-width: 220px;
+  min-width: 176px;
+  max-width: 200px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
