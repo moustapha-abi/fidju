@@ -261,6 +261,23 @@ describe('Véhicules et tablettes', () => {
     expect(root.querySelectorAll('button')).toHaveLength(0);
   });
 
+  describe('Association sans véhicule libre', () => {
+    beforeEach(async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists([V1], [T1, T2]);
+    });
+
+    it('relie le bouton « Associer » désactivé au message qui dit pourquoi (charte §5)', async () => {
+      button('Associer la tablette 000000000000022 à un véhicule').click();
+      await settle();
+      const submitButton = drawer().querySelector<HTMLButtonElement>('button[type="submit"]');
+
+      expect(submitButton?.disabled).toBe(true);
+      expect(submitButton?.getAttribute('aria-describedby')).toBe('association-help');
+      expect(drawer().querySelector('#association-help')?.textContent?.trim()).toBeTruthy();
+    });
+  });
+
   describe('Gestionnaire de flotte', () => {
     beforeEach(async () => {
       await render(['FLEET_MANAGER']);
@@ -451,6 +468,9 @@ describe('Véhicules et tablettes', () => {
       const options = Array.from(drawer().querySelectorAll('option'));
       expect(options.find((option) => option.value === 'v1')?.disabled).toBe(true);
       expect(options.find((option) => option.value === 'v2')?.disabled).toBe(false);
+      expect(
+        drawer().querySelector('button[type="submit"]')?.hasAttribute('aria-describedby'),
+      ).toBe(false);
 
       type('#association-vehicle', 'v2');
       await submit();

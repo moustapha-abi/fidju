@@ -89,6 +89,7 @@
         type="submit"
         class="btn btn-primary"
         [disabled]="!hasFreeVehicle()"
+        [attr.aria-describedby]="hasFreeVehicle() ? null : 'association-help'"
         [fjBusy]="saving()"
       >
         {{ (saving() ? 'common.saving' : 'fleet.association.assignConfirm') | translate }}
