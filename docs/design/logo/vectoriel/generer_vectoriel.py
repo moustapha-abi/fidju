@@ -16,10 +16,10 @@ rien redessiner.
 Méthode
 -------
 1. Couleurs. Chaque couleur du dessin est mesurée sur des zones pleines : médiane des pixels situés
-   à 4 px au moins de tout bord (distance au bord de la zone), hors du tricycle. Chaque mesure est
-   comparée à la couleur de la charte la plus proche (docs/design/charte.md) : écart euclidien en
-   RVB, rapporté à l'écart entre le noir et le blanc (441,7). Sous 3 %, la couleur de la charte est
-   retenue ; sinon la couleur mesurée est gardée. L'écart CIEDE2000 est donné pour information.
+   à 4 px au moins de tout bord (distance au bord de la zone), hors du tricycle. La couleur
+   mesurée est toujours retenue : le logo garde les couleurs du logo validé par le client, et non
+   celles de la charte des écrans (décision du product owner du 31 octobre 2026). L'écart à la
+   couleur d'écran correspondante (RVB rapporté à 441,7, et CIEDE2000) est donné pour information.
 2. Couvertures (seuillage par couleur). Pour chaque couleur, une carte de couverture entre 0 et 1
    place le bord au demi-pixel près malgré l'adoucissement des bords. Le JPEG stocke la
    chrominance à demi-résolution et la luminance à pleine résolution : la chrominance dit quelle
@@ -92,9 +92,9 @@ POINT_U = (1010, 200)       # un pixel du jambage droit du U
 Y_TOIT = 160                # le toit du tricycle, qui touche le fond, est au-dessus de cette ligne
 ROUE = (961, 311, 29, 31)   # roue avant (pneu compris) : centre et demi-axes de l'ellipse, en px
 
-# Couleurs de la charte (docs/design/charte.md, section 2).
+# Couleurs d'écran de la charte (docs/design/charte.md, section 2). Elles ne s'appliquent pas au
+# logo : elles servent seulement de fonds de contrôle et de repère d'écart, pour information.
 CHARTE = {"jaune": (0xF6, 0xC2, 0x1C), "noir": (0x14, 0x14, 0x14), "vert": (0x1B, 0x7A, 0x2E)}
-SEUIL_CHARTE = 3.0          # en %, écart euclidien RVB rapporté à 441,7
 SEUIL_FOND = 248            # composantes minimales d'un pixel de fond (relié au bord)
 ECHELLE = 4                 # agrandissement avant le tracé potrace
 POTRACE = ["-k", "0.5", "-t", "40", "-a", "1.0", "-O", "0.4", "-u", "10"]
@@ -331,16 +331,15 @@ def mesurer_couleurs(a: np.ndarray, hors_u: np.ndarray) -> dict:
 
 
 def choisir_couleurs(mesures: dict) -> dict:
+    """Couleurs du logo : toujours les couleurs mesurées (décision du product owner du 31 octobre
+    2026). L'écart à la couleur d'écran correspondante de la charte est donné pour information."""
     choix = {}
     for nom in ("jaune", "noir", "noir du slogan", "vert"):
         m = mesures[nom]["mediane"]
         ref = CHARTE[nom.split()[0]]
-        e = ecart_pct(m, ref)
-        retenue = ref if e < SEUIL_CHARTE else tuple(m)
         choix[nom] = {
-            "mesuree": hexa(m), "charte": hexa(ref), "ecart_pct": round(e, 1),
-            "delta_e2000": round(delta_e(m, ref), 1), "retenue": hexa(retenue),
-            "origine": "charte" if e < SEUIL_CHARTE else "mesure",
+            "retenue": hexa(m), "charte_ecrans": hexa(ref), "ecart_pct": round(ecart_pct(m, ref), 1),
+            "delta_e2000": round(delta_e(m, ref), 1),
         }
     return choix
 

@@ -10,7 +10,7 @@ Le logo officiel de FIDJU, fourni par le client, est rangé dans `docs/design/lo
 
 ### Le logo
 
-Lettres « FIDJU » noires avec des accents jaunes, un tricycle jaune dans le « U », et, sous les lettres, le slogan « Petit prix, grand confort ! » (« Petit prix, » en noir, « grand confort ! » en vert), souligné d'une vague jaune. Le logo est un dessin fourni par le client : l'équipe ne le redessine pas, ne le recolore pas et ne le déforme pas. Ses couleurs sont celles du fichier d'origine (jaune proche de `#FCC008`, noir proche de `#0C0C0C`, vert du slogan proche de `#0A5826`) ; elles ne sont pas réalignées sur les jetons de l'interface, et les jetons de l'interface ne changent pas.
+Lettres « FIDJU » noires avec des accents jaunes, un tricycle jaune dans le « U », et, sous les lettres, le slogan « Petit prix, grand confort ! » (« Petit prix, » en noir, « grand confort ! » en vert), souligné d'une vague jaune. Le logo est un dessin fourni par le client : l'équipe ne le redessine pas, ne le recolore pas et ne le déforme pas. Ses couleurs sont celles du fichier d'origine (tableau « Couleurs du logo » ci-dessous) ; elles ne sont pas réalignées sur les jetons de l'interface, et les jetons de l'interface ne changent pas.
 
 ### Fichiers
 
@@ -25,6 +25,7 @@ Lettres « FIDJU » noires avec des accents jaunes, un tricycle jaune dans le «
 | `logo/vectoriel/logo-fidju-sans-slogan.svg` | Lettres et tricycle, vectoriel, fond transparent | viewBox 1026 × 247 (même cadre que le PNG), 522 Ko | À valider par le product owner |
 | `logo/vectoriel/logo-fidju-icone.svg` | Lettre F sur carré blanc, même découpe que le PNG | viewBox 512 × 512, 2 Ko | À valider par le product owner, puis par le client |
 | `logo/vectoriel/generer_vectoriel.py` | Script qui produit les trois SVG et, sur demande, les contrôles de fidélité | | `python3 -I docs/design/logo/vectoriel/generer_vectoriel.py [--controle DOSSIER]` |
+| `captures/2026-10-31-logo-vectoriel/` | Contrôles de la version vectorielle : planches « original, vectoriel, différence », détail du tricycle, fonds, petites et grandes tailles | WebP | Preuves de fidélité |
 
 Le site public sert des versions WebP légères, produites par le même script : `site/images/logo-fidju-entete.webp` (48 px de haut) et `-2x.webp` (96 px, écrans haute densité), `site/images/logo-fidju-complet-480.webp` et `-960.webp`, ainsi que `site/favicon.svg` et `site/apple-touch-icon.png`.
 
@@ -37,18 +38,20 @@ Opérations faites sur l'original, et seulement celles-ci : recadrage, redimensi
 Vectorisation réalisée par l'équipe à partir du logo validé par le client ; fichier d'origine du créateur non disponible. Les SVG reproduisent l'original JPEG trait pour trait : rien n'est redessiné, ni la typographie, ni les proportions, ni le tricycle, ni le slogan. Ils ne remplacent pas encore les PNG : ni le site, ni les apps ne les utilisent avant la validation du product owner.
 
 - **Lettres, slogan, vague** : aplats unis, tracés au demi-pixel près sur l'original (écart de contour de 0,25 à 0,5 px dans 99 % des cas).
-- **Tricycle** : son rendu est photographique dans l'original (ombres et reflets en dégradés). Il est reproduit par 48 aplats superposés, sans dégradé SVG ; à 100 %, il ne se distingue pas de l'original, mais un fort agrandissement montre des à-plats là où l'original est fondu.
+- **Tricycle** : son rendu est photographique dans l'original (ombres et reflets en dégradés). Il est reproduit par 48 aplats superposés, sans dégradé SVG, principe validé par le product owner le 31 octobre 2026. Il est fidèle à la taille d'usage ; au-delà d'un agrandissement d'environ 3 fois, des aplats apparaissent là où l'original est fondu. Le JPEG d'origine reste la référence.
 - **Fond transparent** : le toit du tricycle, le liseré blanc qui le sépare du U et l'intérieur du U sont une forme blanche explicite, visible sur tout fond. Sur la droite du toit, l'original est blanc sur blanc, sans aucun contour : le bord du toit y est prolongé en ligne droite entre ses parties visibles (100 pixels de l'original, au-dessus de la cabine).
-- **Couleurs** : mesurées sur l'original, sur des zones pleines, puis comparées aux jetons de la section 2. Sous 3 % d'écart (distance RVB rapportée à l'écart entre noir et blanc), le jeton est retenu.
+- **Couleurs** : celles du logo validé par le client, mesurées sur l'original (médiane des zones pleines, à 4 px au moins de tout bord).
 
-| Couleur | Mesurée | Jeton | Écart | Retenue |
-| --- | --- | --- | --- | --- |
-| Jaune (lettres, vague) | `#FEC209` | `#F6C21C` | 4,7 % | `#FEC209` (mesurée) |
-| Noir des lettres | `#0E0E0C` | `#141414` | 2,6 % | `#141414` (jeton) |
-| Noir du slogan | `#010101` | `#141414` | 7,5 % | `#010101` (mesurée) |
-| Vert du slogan | `#095A25` | `#1B7A2E` | 8,6 % | `#095A25` (mesurée) |
+### Couleurs du logo
 
-L'original emploie deux noirs : `#0E0E0C` pour les lettres, `#010101` pour « Petit prix, ». Leur écart (CIEDE2000 de 3,6 entre `#010101` et `#141414`) est à peine perceptible ; les unifier est une décision du product owner.
+| Couleur | Valeur | Où |
+| --- | --- | --- |
+| Jaune | `#FEC209` | Accents des lettres, vague sous le slogan |
+| Noir des lettres | `#0E0E0C` | Lettres « FIDJU », dont le U |
+| Noir du slogan | `#010101` | « Petit prix, » |
+| Vert | `#095A25` | « grand confort ! » |
+
+Par décision du product owner du 31 octobre 2026, ces couleurs sont réservées au logo. Les écrans (apps, back-office, site) gardent les couleurs de la charte de la section 2 : jaune `#F6C21C`, noir `#141414`, vert `#1B7A2E`. Les deux jeux ne se mélangent pas : on ne recolore pas le logo aux couleurs des écrans, et on ne reprend pas les couleurs du logo pour un élément d'interface.
 
 Les règles de fond, de zone de protection et de taille minimale ci-dessous valent pour les PNG. Pour les SVG, elles seront précisées à leur validation (pose directe sur le jaune ou le noir, notamment).
 
