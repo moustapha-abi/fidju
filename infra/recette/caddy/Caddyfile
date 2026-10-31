@@ -29,7 +29,9 @@
 	# Authorization et Cookie sont masqués par Caddy. Paramètres OIDC filtrés (C61 et C70, revues des
 	# PR #99 et #101), dans l'adresse demandée, l'en-tête Referer et l'en-tête Location des
 	# réponses : jeton d'identité de la déconnexion (id_token_hint) supprimé ; code d'autorisation,
-	# state et session_state masqués.
+	# state et session_state masqués. Numéro complet du client (filtre customerPhone de
+	# GET /api/v1/rides, L1-RID-02) masqué dans l'adresse demandée et l'en-tête Referer (C8, revue
+	# du contrat d'API v1 : pas de numéro de téléphone complet dans les journaux).
 	log {
 		output stdout
 		format filter {
@@ -39,12 +41,16 @@
 				replace code REDACTED
 				replace state REDACTED
 				replace session_state REDACTED
+
+				replace customerPhone REDACTED
 			}
 			request>headers>Referer query {
 				delete id_token_hint
 				replace code REDACTED
 				replace state REDACTED
 				replace session_state REDACTED
+
+				replace customerPhone REDACTED
 			}
 			# Redirection de Keycloak vers le back-office (après le mot de passe, l'OTP ou par la
 			# session déjà ouverte) : le code y figure aussi (C70, revue de la PR #101).
