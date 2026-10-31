@@ -5,7 +5,8 @@
 #   En CI, FIDJU_DOMAIN=localhost : certificat de l'autorité interne de Caddy, aucun appel à
 #   Let's Encrypt.
 # - Routage : /auth/* vers Keycloak, /api/* et /ws vers le cœur, /actuator/health vers le cœur
-#   (contrôle de santé du déploiement), tout le reste vers le back-office.
+#   (contrôle de santé du déploiement), /carte/* vers le fond de carte (service carte), tout le
+#   reste vers le back-office.
 # - Console d'administration Keycloak, royaume master et console de compte jamais publics.
 # - Connexion au back-office (L1-ACC-02) : même origine pour le back-office, /auth/realms/fidju
 #   (autorisation, pages de connexion et d'enrôlement OTP, jeton, déconnexion) et /api/v1.
@@ -77,6 +78,23 @@
 	@coeur path /api/* /ws /ws/* /actuator/health /actuator/health/liveness /actuator/health/readiness
 	handle @coeur {
 		reverse_proxy coeur:8080
+	}
+
+	# Fond de carte de Ziguinchor (L1-TRK-03) : tuiles PMTiles lues par plages (Range, 206) et
+	# glyphes, à la même origine que le back-office, sans aucun service de carte tiers. `encode`
+	# laisse le fichier PMTiles tel quel (type application/vnd.pmtiles hors de sa liste ; tuiles
+	# déjà compressées) : les réponses 206 gardent leurs plages exactes, ce que verifier.sh
+	# contrôle ; il compresse les glyphes (application/x-protobuf). Pas de journal d'accès : chaque
+	# déplacement sur la carte produit des dizaines de requêtes, sans intérêt pour l'exploitation,
+	# et chacune porterait l'adresse IP du poste. Ces réponses ne sont que des données : politique
+	# de contenu fermée, lecture refusée aux autres origines (Cross-Origin-Resource-Policy).
+	handle /carte/* {
+		log_skip
+		header {
+			Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; sandbox"
+			Cross-Origin-Resource-Policy "same-origin"
+		}
+		reverse_proxy carte:8080
 	}
 
 	# Back-office seulement (C65) : scripts, styles, images, polices et appels sur la même origine
