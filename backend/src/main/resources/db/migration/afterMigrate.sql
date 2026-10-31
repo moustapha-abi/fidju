@@ -41,3 +41,15 @@ GRANT UPDATE (consumed_at, superseded_at) ON TABLE "${flyway:defaultSchema}".otp
 -- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V9 ; une migration qui supprimerait ou
 -- renommerait vehicle_positions adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".vehicle_positions FROM fidju_app;
+-- Défense en profondeur (revue conformité) : chaque morceau existant est une table à part, que fidju_app pourrait
+-- modifier directement. Le retrait est rejoué explicitement sur chacun, sans compter sur le report de TimescaleDB.
+-- fidju_migration, propriétaire de l'hypertable, l'est aussi de ses morceaux.
+DO $$
+DECLARE
+    chunk regclass;
+BEGIN
+    FOR chunk IN SELECT show_chunks('"${flyway:defaultSchema}".vehicle_positions'::regclass) LOOP
+        EXECUTE format('REVOKE UPDATE, TRUNCATE ON TABLE %s FROM fidju_app', chunk);
+    END LOOP;
+END
+$$;

@@ -3,6 +3,7 @@ package sn.fidju.tracking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
@@ -156,6 +157,44 @@ class PositionSchemaIntegrationTests {
         assertThat(jdbc.queryForObject(
                         "SELECT has_table_privilege('fidju.vehicle_positions', 'UPDATE')", Boolean.class))
                 .isFalse();
+    }
+
+    /**
+     * Les droits retirés le sont aussi sur chaque morceau de l'hypertable, y compris après un déploiement : un morceau
+     * est une table à part, que fidju_app pourrait sinon modifier directement.
+     */
+    @Test
+    void rightsAreReducedOnEveryChunkAfterADeployment() {
+        // Deux points éloignés dans le temps : au moins deux morceaux.
+        insert("TABLET", "2026-01-05T09:00:00Z", 1.5, 2.5, true, SHIFT);
+        insert("TABLET", "2026-10-30T09:00:00Z", 1.5, 2.5, true, SHIFT);
+        TestDatabase.replayRolesScript();
+        Flyway.configure()
+                .dataSource(TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER,
+                        TestDatabase.MIGRATION_PASSWORD)
+                .schemas("fidju")
+                .defaultSchema("fidju")
+                .createSchemas(false)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+
+        List<String> chunks = migrationRole().queryForList(
+                "SELECT show_chunks('fidju.vehicle_positions')::text", String.class);
+        assertThat(chunks).hasSizeGreaterThanOrEqualTo(2);
+        for (String chunk : chunks) {
+            for (String privilege : new String[] {"UPDATE", "TRUNCATE"}) {
+                assertThat(jdbc.queryForObject(
+                                "SELECT has_table_privilege('fidju_app', ?::regclass, ?)", Boolean.class, chunk,
+                                privilege))
+                        .as("%s sur %s", privilege, chunk)
+                        .isFalse();
+            }
+            assertThatThrownBy(() -> jdbc.update("UPDATE " + chunk + " SET on_duty = on_duty"))
+                    .as("UPDATE direct sur %s", chunk)
+                    .isInstanceOf(DataAccessException.class)
+                    .hasMessageContaining("permission denied");
+        }
     }
 
     @Test
