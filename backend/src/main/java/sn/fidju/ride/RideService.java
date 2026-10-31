@@ -39,13 +39,17 @@ import sn.fidju.tracking.ServiceZones;
  *       {@code 409 NO_OPEN_SHIFT} ;
  *   <li>course active du chauffeur ({@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE}) :
  *       {@code 409 RIDE_IN_PROGRESS} ;
- *   <li>heure du geste antérieure au début du service : {@code 400 VALIDATION_ERROR} ({@link RideRules}) ;
  *   <li>arrivée donnée hors de la zone de service : {@code 422 OUTSIDE_SERVICE_AREA} (même règle que
  *       {@code setRideDropoff}) ;
  *   <li>course écrite au statut {@code EN_COURSE} sur le véhicule et le service du chauffeur, jamais sur un véhicule
  *       envoyé par le client ; prix annoncé égal au tarif en vigueur lu dans le module Tarification (ADR 0007) ;
  *       transition écrite dans le journal des événements de course ; événement {@link RideStatusChanged} publié.
  * </ol>
+ *
+ * <p>Heures : création et prise en charge à l'heure de réception par le serveur, qui seule fait foi. L'heure du geste
+ * sur la tablette ({@code occurredAt}) est une information conservée telle quelle sur l'événement de course et dans
+ * {@link RideStatusChanged} ; elle n'est jamais un motif de refus, même dans le futur ou avant le début du service
+ * (ADR 0015, point 6).
  *
  * <p>Journaux : identifiants de la course, du chauffeur ({@code sub} du compte), du service et du véhicule, et
  * compteurs ; jamais une coordonnée, un libellé de lieu, un nom ni un numéro.
@@ -88,8 +92,7 @@ class RideService {
      *
      * @param pickup départ, déjà contrôlé
      * @param dropoff arrivée déjà contrôlée, ou {@code null}
-     * @param occurredAt heure du geste sur la tablette, tronquée, déjà contrôlée contre l'heure du serveur ; ou
-     *     {@code null}
+     * @param occurredAt heure du geste sur la tablette, tronquée, conservée comme information ; ou {@code null}
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
     public RideView createHailedRide(UUID driverId, GeoPoint pickup, Place dropoff, Instant occurredAt) {
@@ -99,7 +102,6 @@ class RideService {
         if (rides.hasActiveRide(driverId)) {
             throw new RideException(RideErrorCode.RIDE_IN_PROGRESS, "Vous avez déjà une course en cours.");
         }
-        RideRules.requireNotBeforeShift(occurredAt, shift);
         if (dropoff != null && !serviceZones.isInServiceArea(dropoff.point())) {
             throw new RideException(
                     RideErrorCode.OUTSIDE_SERVICE_AREA, "L'arrivée est en dehors de la zone de service.");

@@ -2,7 +2,6 @@ package sn.fidju.ride;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import sn.fidju.driver.OpenShift;
 import sn.fidju.ride.HailedRideRequest.PlaceBody;
 import sn.fidju.ride.HailedRideRequest.PointBody;
 import sn.fidju.shared.GeoPoint;
@@ -13,6 +12,10 @@ import sn.fidju.shared.GeoPoint;
  * module Tarification, la zone de service du module Suivi.
  *
  * <p>Les messages d'erreur ne recopient jamais une valeur reçue (coordonnée, libellé).
+ *
+ * <p>L'heure du geste sur la tablette ({@code occurredAt}) n'est jamais un motif de refus : l'heure de l'appareil est
+ * une information conservée à côté de l'heure de réception, qui seule fait foi (ADR 0015, point 6), et un refus serait
+ * définitif pour la file locale de la tablette. Seul son format est contrôlé, à la lecture du corps.
  */
 final class RideRules {
 
@@ -79,39 +82,6 @@ final class RideRules {
                     "dropoff.label", "Le libellé de l'arrivée ne doit pas dépasser " + LABEL_MAX_LENGTH + " caractères.");
         }
         return new Place(point, label, body.landmarkId());
-    }
-
-    /**
-     * Heure du geste sur l'appareil postérieure à l'heure du serveur : {@code 400 VALIDATION_ERROR} sur
-     * {@code occurredAt}, sans tolérance (le contrat n'en fixe aucune ; même règle que {@code TIMESTAMP_IN_FUTURE} des
-     * positions).
-     *
-     * @param occurredAt heure reçue, tronquée, ou {@code null}
-     * @param now heure du serveur, tronquée à la milliseconde
-     */
-    static void requireNotInFuture(Instant occurredAt, Instant now) {
-        if (occurredAt != null && occurredAt.isAfter(now)) {
-            throw RideException.invalid(
-                    "occurredAt", "L'heure de l'action ne peut pas être postérieure à l'heure du serveur.");
-        }
-    }
-
-    /**
-     * Heure du geste antérieure au début du service : {@code 400 VALIDATION_ERROR} sur {@code occurredAt}. Le début est
-     * l'heure de l'ouverture sur l'appareil si elle a été mise en file, sinon l'heure de réception de l'ouverture : une
-     * ouverture et une course mises en file pendant la même coupure sont comparées sur la même horloge, celle de la
-     * tablette.
-     *
-     * @param occurredAt heure reçue, tronquée, ou {@code null}
-     */
-    static void requireNotBeforeShift(Instant occurredAt, OpenShift shift) {
-        if (occurredAt == null) {
-            return;
-        }
-        Instant start = shift.startOccurredAt() != null ? shift.startOccurredAt() : shift.startedAt();
-        if (occurredAt.isBefore(start)) {
-            throw RideException.invalid("occurredAt", "L'heure de l'action est antérieure au début du service.");
-        }
     }
 
     /**

@@ -1,7 +1,6 @@
 package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
@@ -105,36 +104,6 @@ class RideRulesTests {
         assertThat(RideRules.truncated(Instant.parse("2026-10-31T08:59:59.123456789Z")))
                 .isEqualTo(Instant.parse("2026-10-31T08:59:59.123Z"));
         assertThat(RideRules.truncated(null)).isNull();
-    }
-
-    @Test
-    void aGestureTimeMayNotBeAfterTheServerTimeWithoutTolerance() {
-        assertThatCode(() -> RideRules.requireNotInFuture(null, NOW)).doesNotThrowAnyException();
-        assertThatCode(() -> RideRules.requireNotInFuture(NOW, NOW)).doesNotThrowAnyException();
-        assertThatThrownBy(() -> RideRules.requireNotInFuture(NOW.plusMillis(1), NOW))
-                .isInstanceOfSatisfying(RideException.class, e -> {
-                    assertThat(e.code()).isEqualTo(RideErrorCode.VALIDATION_ERROR);
-                    assertThat(e.field()).isEqualTo("occurredAt");
-                });
-    }
-
-    @Test
-    void aGestureTimeMayNotBeBeforeTheServerStartOfAnOnlineShift() {
-        OpenShift shift = new OpenShift(SHIFT, DRIVER, VEHICLE, NOW, null);
-        assertThatCode(() -> RideRules.requireNotBeforeShift(null, shift)).doesNotThrowAnyException();
-        assertThatCode(() -> RideRules.requireNotBeforeShift(NOW, shift)).doesNotThrowAnyException();
-        assertThatThrownBy(() -> RideRules.requireNotBeforeShift(NOW.minusMillis(1), shift))
-                .isInstanceOfSatisfying(RideException.class, e -> assertThat(e.field()).isEqualTo("occurredAt"));
-    }
-
-    @Test
-    void aQueuedShiftOpeningIsComparedOnTheDeviceClock() {
-        Instant openedOnDevice = NOW.minusSeconds(3_600);
-        OpenShift shift = new OpenShift(SHIFT, DRIVER, VEHICLE, NOW, openedOnDevice);
-        assertThatCode(() -> RideRules.requireNotBeforeShift(openedOnDevice.plusSeconds(60), shift))
-                .doesNotThrowAnyException();
-        assertThatThrownBy(() -> RideRules.requireNotBeforeShift(openedOnDevice.minusMillis(1), shift))
-                .isInstanceOf(RideException.class);
     }
 
     // ---------------------------------------------------------------- empreinte de la requête

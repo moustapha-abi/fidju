@@ -393,43 +393,73 @@ class RideApiIntegrationTests {
         assertRideCount(0);
     }
 
-    @Test
-    void aGestureTimeInTheFutureIsRefusedWithoutBeingStored() throws Exception {
-        insertOpenShift(driverA, V1, "2026-01-01T00:00:00Z", null);
-        Instant future = Instant.now().plus(1, ChronoUnit.HOURS);
-        String body = "{\"pickup\":" + point(0.1, 0.2) + ",\"occurredAt\":\"" + future + "\"}";
-
-        expectProblem(create(driverA, UUID.randomUUID(), body), 400, "VALIDATION_ERROR")
-                .andExpect(jsonPath("$.errors[0].field").value("occurredAt"));
-        assertRideCount(0);
-        assertStoredResponseCount(0);
-    }
-
-    @Test
-    void aGestureTimeBeforeTheShiftStartIsRefused() throws Exception {
-        Instant shiftStart = Instant.now().minus(1, ChronoUnit.HOURS);
-        insertOpenShift(driverA, V1, shiftStart.toString(), null);
-        Instant before = shiftStart.minus(10, ChronoUnit.MINUTES);
-        String body = "{\"pickup\":" + point(0.1, 0.2) + ",\"occurredAt\":\"" + before + "\"}";
-
-        expectProblem(create(driverA, UUID.randomUUID(), body), 400, "VALIDATION_ERROR")
-                .andExpect(jsonPath("$.errors[0].field").value("occurredAt"));
-        assertRideCount(0);
-    }
+    // ---------------------------------------------------------------- heure du geste : information, jamais un refus
 
     /**
-     * Ouverture et course mises en file pendant la même coupure : l'ouverture est reçue après le geste de la course, qui
-     * reste postérieur à l'heure de l'ouverture sur l'appareil. La course est acceptée.
+     * Horloge de la tablette en avance : l'heure du geste est dans le futur. La course est acceptée (un refus serait
+     * définitif pour la file locale), l'heure est conservée telle quelle, et l'heure de réception fait foi (ADR 0015,
+     * point 6).
      */
+    @Test
+    void aGestureTimeInTheFutureIsAcceptedAndKeptAsIs() throws Exception {
+        insertOpenShift(driverA, V1, "2026-01-01T00:00:00Z", null);
+        Instant gesture = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
+
+        assertGestureTimeKeptAsInformation(gesture);
+    }
+
+    /** Heure du geste antérieure au début du service (horloge de la tablette en retard) : acceptée, conservée. */
+    @Test
+    void aGestureTimeBeforeTheShiftStartIsAcceptedAndKeptAsIs() throws Exception {
+        Instant shiftStart = Instant.now().minus(1, ChronoUnit.HOURS);
+        insertOpenShift(driverA, V1, shiftStart.toString(), null);
+        Instant gesture = shiftStart.minus(10, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
+
+        assertGestureTimeKeptAsInformation(gesture);
+    }
+
+    /** Ouverture et course mises en file pendant la même coupure : la course est acceptée, son heure conservée. */
     @Test
     void aGestureAfterAQueuedShiftOpeningIsAccepted() throws Exception {
         Instant received = Instant.now().minus(1, ChronoUnit.MINUTES);
         Instant openedOnDevice = received.minus(2, ChronoUnit.HOURS);
         insertOpenShift(driverA, V1, received.toString(), openedOnDevice.toString());
-        Instant gesture = openedOnDevice.plus(30, ChronoUnit.MINUTES);
-        String body = "{\"pickup\":" + point(0.1, 0.2) + ",\"occurredAt\":\"" + gesture + "\"}";
+        Instant gesture = openedOnDevice.plus(30, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
 
-        create(driverA, UUID.randomUUID(), body).andExpect(status().isCreated());
+        assertGestureTimeKeptAsInformation(gesture);
+    }
+
+    /**
+     * Crée une course hélée avec l'heure du geste donnée, puis vérifie : course créée ; heure du geste conservée telle
+     * quelle sur le journal et dans {@link RideStatusChanged} ; création et prise en charge à l'heure de réception par le
+     * serveur, dans la réponse comme en base.
+     */
+    private void assertGestureTimeKeptAsInformation(Instant gesture) throws Exception {
+        String body = "{\"pickup\":" + point(0.1, 0.2) + ",\"occurredAt\":\"" + gesture + "\"}";
+        Instant before = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+
+        String created = create(driverA, UUID.randomUUID(), body)
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        Instant after = Instant.now();
+        UUID rideId = UUID.fromString(JsonPath.read(created, "$.id"));
+        Timestamp occurredAt = jdbc.queryForObject(
+                "SELECT occurred_at FROM fidju.ride_events WHERE ride_id = ?", Timestamp.class, rideId);
+        assertThat(occurredAt.toInstant()).isEqualTo(gesture);
+        assertThat(events.stream(RideStatusChanged.class).findFirst().orElseThrow().occurredAt()).isEqualTo(gesture);
+
+        Map<String, Object> ride =
+                jdbc.queryForMap("SELECT created_at, started_at FROM fidju.rides WHERE id = ?", rideId);
+        Instant createdAt = ((Timestamp) ride.get("created_at")).toInstant();
+        Instant startedAt = ((Timestamp) ride.get("started_at")).toInstant();
+        assertThat(createdAt).isBetween(before, after).isNotEqualTo(gesture);
+        assertThat(startedAt).isEqualTo(createdAt);
+        assertThat(Instant.parse(JsonPath.read(created, "$.createdAt"))).isEqualTo(createdAt);
+        assertThat(Instant.parse(JsonPath.read(created, "$.startedAt"))).isEqualTo(createdAt);
+        Timestamp recordedAt = jdbc.queryForObject(
+                "SELECT recorded_at FROM fidju.ride_events WHERE ride_id = ?", Timestamp.class, rideId);
+        assertThat(recordedAt.toInstant()).isEqualTo(createdAt);
         assertRideCount(1);
     }
 

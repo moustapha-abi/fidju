@@ -19,7 +19,9 @@ import sn.fidju.account.Role;
  * @param actor auteur de la transition, {@code null} pour une action du système
  * @param passengerId passager, {@code null} pour une course sans compte passager (course hélée)
  * @param occurredAt heure de l'action : heure de l'appareil si l'action a été mise en file, sinon heure
- *     d'enregistrement par le serveur (UTC)
+ *     d'enregistrement par le serveur (UTC). Information seulement : l'horloge de l'appareil n'est pas une référence et
+ *     peut être dans le futur ou avant le début du service. Aucun consommateur ne calcule de délai ni ne prend de
+ *     décision sur ce champ ; seule l'heure de réception par le serveur fait foi (ADR 0015, point 6)
  */
 public record RideStatusChanged(
         UUID rideId,

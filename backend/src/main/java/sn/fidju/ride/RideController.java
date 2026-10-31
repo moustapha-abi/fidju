@@ -2,9 +2,7 @@ package sn.fidju.ride;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
-import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,8 +25,9 @@ import sn.fidju.shared.GeoPoint;
  *
  * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide} (rôle {@code DRIVER}) : absent,
  * {@code 400 IDEMPOTENCY_KEY_MISSING} ; pas un UUID, {@code 400 VALIDATION_ERROR}. Le corps est contrôlé avant la clé
- * d'idempotence : un corps invalide, ou une heure d'action postérieure à l'heure du serveur, reçoit
- * {@code 400 VALIDATION_ERROR} sans rien mémoriser.
+ * d'idempotence : un corps invalide reçoit {@code 400 VALIDATION_ERROR} sans rien mémoriser. L'heure du geste
+ * ({@code occurredAt}) n'est contrôlée que dans son format (date-time avec fuseau) : sa valeur ne provoque jamais de
+ * refus (ADR 0015, point 6).
  */
 @RestController
 class RideController {
@@ -43,12 +42,10 @@ class RideController {
 
     private final RideService rides;
     private final RideIdempotency idempotency;
-    private final Clock clock;
 
-    RideController(RideService rides, RideIdempotency idempotency, Clock clock) {
+    RideController(RideService rides, RideIdempotency idempotency) {
         this.rides = rides;
         this.idempotency = idempotency;
-        this.clock = clock;
     }
 
     /** {@code createHailedRide} : 201 et la course créée au statut {@code EN_COURSE} (schéma {@code Ride}). */
@@ -61,8 +58,8 @@ class RideController {
         UUID driverId = RideCaller.requiredUserId();
         GeoPoint pickup = RideRules.point("pickup", request.pickup());
         Place dropoff = RideRules.dropoff(request.dropoff());
+        // Information seulement, jamais un motif de refus (ADR 0015, point 6) : seul son format a été contrôlé.
         Instant occurredAt = RideRules.truncated(request.occurredAt());
-        RideRules.requireNotInFuture(occurredAt, clock.instant().truncatedTo(ChronoUnit.MILLIS));
         return idempotency.execute(
                 new RideIdempotency.Call(
                         driverId,
