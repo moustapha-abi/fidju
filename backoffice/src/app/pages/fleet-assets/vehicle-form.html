@@ -132,7 +132,12 @@
   }
 
   <div class="form-actions">
-    <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="saving()"
+      (click)="cancelled.emit()"
+    >
       {{ 'common.cancel' | translate }}
     </button>
     <button type="submit" class="btn btn-primary" [disabled]="saving()">

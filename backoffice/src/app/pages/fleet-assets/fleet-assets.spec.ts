@@ -112,6 +112,37 @@ describe('Véhicules et tablettes', () => {
     await settle();
   }
 
+  /** « Annuler », « Fermer » et Échap restent sans effet tant que la requête est en cours. */
+  async function expectDrawerLocked() {
+    const cancel = button('Annuler', drawer());
+    const close = button('Fermer', drawer());
+    expect(cancel.disabled).toBe(true);
+    expect(close.disabled).toBe(true);
+    expect(drawer().getAttribute('aria-busy')).toBe('true');
+    cancel.click();
+    close.click();
+    await settle();
+    const escape = new Event('cancel', { cancelable: true });
+    drawer().dispatchEvent(escape);
+    await settle();
+    expect(escape.defaultPrevented).toBe(true);
+    // Le parent refuse aussi la fermeture si l'événement lui parvient malgré tout.
+    fixture.componentInstance['close']();
+    await settle();
+    expect(drawer().open).toBe(true);
+  }
+
+  /** Après la réponse, le volet se ferme de nouveau avec « Annuler ». */
+  async function expectDrawerUnlocked() {
+    expect(drawer().hasAttribute('aria-busy')).toBe(false);
+    expect(button('Fermer', drawer()).disabled).toBe(false);
+    const cancel = button('Annuler', drawer());
+    expect(cancel.disabled).toBe(false);
+    cancel.click();
+    await settle();
+    expect(root.querySelector('dialog')).toBeNull();
+  }
+
   afterEach(() => {
     // Section « Plans d'entretien » : ses requêtes sont vérifiées dans maintenance-plans.spec.ts.
     http.match((r) => r.url === '/api/v1/maintenance-plans');
@@ -483,6 +514,152 @@ describe('Véhicules et tablettes', () => {
       );
       expectVehicles().flush({ items: [V1, V2], nextCursor: null });
       expectTablets().flush({ items: [T1, T2], nextCursor: null });
+    });
+
+    describe('Volets pendant l’enregistrement', () => {
+      it('garde le volet véhicule ouvert pendant la création, puis recharge la liste', async () => {
+        button('Ajouter un véhicule').click();
+        await settle();
+        type('#vehicle-plate', 'DEMO-ZG-06');
+        type('#vehicle-model', 'Tricycle');
+        await submit();
+        const request = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+
+        await expectDrawerLocked();
+        expect(button('Enregistrement…', drawer()).disabled).toBe(true);
+        http.expectNone((r) => r.method === 'GET' && r.url === '/api/v1/vehicles');
+
+        request.flush(vehicle({ id: 'v6', plateNumber: 'DEMO-ZG-06' }), {
+          status: 201,
+          statusText: 'Created',
+        });
+        await settle();
+
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('.notice-zone')?.textContent).toContain(
+          'Véhicule DEMO-ZG-06 enregistré.',
+        );
+        expectVehicles().flush({ items: [V1, V2, vehicle({ id: 'v6' })], nextCursor: null });
+        await settle();
+        expect(rows(sections()[0])).toHaveLength(3);
+      });
+
+      it('garde le volet véhicule ouvert pendant la modification, puis recharge la liste', async () => {
+        button('Modifier le véhicule DEMO-ZG-02').click();
+        await settle();
+        type('#vehicle-model', 'Tricycle modifié');
+        await submit();
+        const request = http.expectOne({ method: 'PATCH', url: '/api/v1/vehicles/v2' });
+
+        await expectDrawerLocked();
+
+        request.flush({ ...V2, model: 'Tricycle modifié' });
+        await settle();
+        expect(root.querySelector('dialog')).toBeNull();
+        expectVehicles().flush({
+          items: [V1, { ...V2, model: 'Tricycle modifié' }],
+          nextCursor: null,
+        });
+        await settle();
+        expect(rows(sections()[0])[1].textContent).toContain('Tricycle modifié');
+      });
+
+      it('rend le volet véhicule fermable après une coupure, clé gardée pour le renvoi', async () => {
+        button('Ajouter un véhicule').click();
+        await settle();
+        type('#vehicle-plate', 'DEMO-ZG-07');
+        type('#vehicle-model', 'Tricycle');
+        await submit();
+        const first = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+        await expectDrawerLocked();
+        first.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+
+        // Le renvoi de la même saisie reprend la clé de la requête interrompue.
+        await submit();
+        const second = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
+        expect(second.request.headers.get('Idempotency-Key')).toBe(
+          first.request.headers.get('Idempotency-Key'),
+        );
+        await expectDrawerLocked();
+        second.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+
+        await expectDrawerUnlocked();
+      });
+
+      it('garde le volet tablette ouvert pendant l’enregistrement, puis recharge la liste', async () => {
+        button('Ajouter une tablette').click();
+        await settle();
+        type('#tablet-imei', '000000000000033');
+        type('#tablet-model', 'Tablette');
+        type('#tablet-sim', '+221 70 000 00 03');
+        await submit();
+        const request = http.expectOne({ method: 'POST', url: '/api/v1/tablets' });
+
+        await expectDrawerLocked();
+        http.expectNone((r) => r.method === 'GET' && r.url === '/api/v1/tablets');
+
+        request.flush(tablet({ id: 't3', imei: '000000000000033' }), {
+          status: 201,
+          statusText: 'Created',
+        });
+        await settle();
+
+        expect(root.querySelector('dialog')).toBeNull();
+        expectTablets().flush({
+          items: [T1, T2, tablet({ id: 't3', imei: '000000000000033' })],
+          nextCursor: null,
+        });
+        await settle();
+        expect(rows(sections()[1])).toHaveLength(3);
+      });
+
+      it('garde le volet tablette ouvert pendant la modification, fermable après un refus', async () => {
+        button('Modifier la tablette 000000000000011').click();
+        await settle();
+        type('#tablet-sim', '+221 70 000 00 88');
+        await submit();
+        const request = http.expectOne({ method: 'PATCH', url: '/api/v1/tablets/t1' });
+
+        await expectDrawerLocked();
+
+        request.flush(problem(409, 'CONFLICT'), { status: 409, statusText: 'Conflict' });
+        await settle();
+        await expectDrawerUnlocked();
+      });
+
+      it('garde le volet d’association ouvert pendant l’association, puis recharge les listes', async () => {
+        button('Associer la tablette 000000000000022 à un véhicule').click();
+        await settle();
+        type('#association-vehicle', 'v2');
+        await submit();
+        const request = http.expectOne({ method: 'PUT', url: '/api/v1/tablets/t2/vehicle' });
+
+        await expectDrawerLocked();
+
+        request.flush({ ...T2, vehicleId: 'v2', associatedAt: '2026-10-30T09:00:00Z' });
+        await settle();
+        expect(root.querySelector('dialog')).toBeNull();
+        expectVehicles().flush({ items: [V1, { ...V2, tabletId: 't2' }], nextCursor: null });
+        expectTablets().flush({ items: [T1, { ...T2, vehicleId: 'v2' }], nextCursor: null });
+        await settle();
+        expect(rows(sections()[1])[1].textContent).toContain('DEMO-ZG-02');
+      });
+
+      it('garde le volet de dissociation ouvert pendant la requête, fermable après une erreur', async () => {
+        button('Dissocier la tablette 000000000000011 de son véhicule').click();
+        await settle();
+        button('Dissocier', drawer()).click();
+        await settle();
+        const request = http.expectOne({ method: 'DELETE', url: '/api/v1/tablets/t1/vehicle' });
+
+        await expectDrawerLocked();
+
+        request.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+        await expectDrawerUnlocked();
+      });
     });
 
     it('ferme le volet sans rien envoyer', async () => {
