@@ -20,6 +20,7 @@ import { FleetApi } from '../../api/fleet-api.service';
 import { FLEET_LIMITS, Tablet, TabletCreate, TabletUpdate } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
+import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { FieldMessage } from '../../shared/field-message';
 import { trimmed } from '../../shared/form-helpers';
@@ -30,7 +31,7 @@ import { trimmed } from '../../shared/form-helpers';
  */
 @Component({
   selector: 'fj-tablet-form',
-  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert],
+  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, BusyButton],
   templateUrl: './tablet-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -39,6 +40,11 @@ export class TabletForm implements OnInit {
   readonly tablet = input<Tablet | null>(null);
   readonly saved = output<Tablet>();
   readonly cancelled = output<void>();
+  /**
+   * Enregistrement en cours : le parent garde le volet ouvert (`busy`), car la réponse doit
+   * encore recharger la liste, et une nouvelle saisie identique partirait avec une autre clé.
+   */
+  readonly busy = output<boolean>();
 
   private readonly api = inject(FleetApi);
   private readonly key = new IdempotencyKey();
@@ -76,6 +82,9 @@ export class TabletForm implements OnInit {
   }
 
   protected submit(): void {
+    if (this.saving()) {
+      return;
+    }
     this.unchanged.set(false);
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -101,17 +110,20 @@ export class TabletForm implements OnInit {
 
   private send(request: ReturnType<FleetApi['createTablet']>): void {
     this.saving.set(true);
+    this.busy.emit(true);
     this.error.set(null);
     request.subscribe({
       next: (tablet) => {
         this.key.reset();
         this.saving.set(false);
+        this.busy.emit(false);
         this.saved.emit(tablet);
       },
       error: (failure: unknown) => {
         const error = toApiError(failure);
         this.key.afterFailure(error);
         this.saving.set(false);
+        this.busy.emit(false);
         this.error.set(error);
       },
     });

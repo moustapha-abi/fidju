@@ -1,0 +1,6 @@
+# Dépendances de extraire.py et test_extraire.py, installées avec --require-hashes
+# (infra/recette/images/image-carte.sh, workflow « Infra »). Bibliothèque PMTiles de Protomaps,
+# licence BSD-3-Clause, sans autre dépendance.
+pmtiles==3.8.1 \
+    --hash=sha256:718561bb21f8c7dd5464fdcc3b9ad0e7b1c917be60ddfdf9a5ab56b8c67f7bde \
+    --hash=sha256:0f594a61b37fca039f06162428781f76a4233f5beea94444702f0dc41f20f007

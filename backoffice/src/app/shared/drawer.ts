@@ -2,11 +2,15 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  effect,
   ElementRef,
   inject,
+  Injector,
   input,
   OnDestroy,
   output,
+  signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
@@ -20,6 +24,18 @@ let nextId = 0;
  * Le parent l'affiche avec `@if` et le retire à l'événement `closed`.
  * Pendant un enregistrement (`busy`), le volet ne se ferme pas : bouton « Fermer » désactivé,
  * Échap sans effet, et le dialogue rouvert si le navigateur l'a fermé malgré tout.
+ *
+ * Annonce et focus (anomalie #125) :
+ * - `aria-busy` porte sur le contenu du volet, pas sur le dialogue : un lecteur d'écran tait les
+ *   changements d'une zone occupée, et la zone d'annonce doit rester hors de cette zone ;
+ * - une zone `aria-live="polite"`, présente dès l'ouverture, annonce « Enregistrement en
+ *   cours… » puis le résultat quand le volet reste ouvert (échec, en général) ; un succès ferme
+ *   le volet, et la page l'annonce dans sa propre zone de message ;
+ * - le bouton qui lance l'enregistrement garde le focus (directive `fjBusy`, sans `disabled`) ;
+ * - après un échec, le focus va au message d'erreur (`fj-error-alert`), ou au premier champ
+ *   refusé s'il n'y a pas de message général, sauf si le formulaire l'a déjà placé sur un champ
+ *   refusé ;
+ * - à la fermeture, le focus revient à l'élément qui a ouvert le volet.
  */
 @Component({
   selector: 'fj-drawer',
@@ -30,7 +46,6 @@ let nextId = 0;
       class="drawer"
       [attr.aria-labelledby]="titleId"
       [attr.aria-describedby]="subtitle() ? subtitleId : null"
-      [attr.aria-busy]="busy() || null"
       (cancel)="onCancel($event)"
       (close)="onClose()"
     >
@@ -50,9 +65,14 @@ let nextId = 0;
           {{ 'common.close' | translate }}
         </button>
       </header>
-      <div class="drawer-body">
+      <div #body class="drawer-body" [attr.aria-busy]="busy() || null">
         <ng-content />
       </div>
+      <p class="visually-hidden" role="status" aria-live="polite" data-fj-drawer-status>
+        @if (announcement(); as key) {
+          {{ key | translate }}
+        }
+      </p>
     </dialog>
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -67,9 +87,16 @@ export class Drawer implements OnDestroy {
   protected readonly titleId = `fj-drawer-title-${++nextId}`;
   protected readonly subtitleId = `fj-drawer-subtitle-${nextId}`;
 
+  /** Clé de traduction du texte annoncé par la zone `aria-live`. */
+  protected readonly announcement = signal<string | null>(null);
+
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
-  private readonly opener = inject(DOCUMENT).activeElement as HTMLElement | null;
+  private readonly body = viewChild.required<ElementRef<HTMLElement>>('body');
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
+  private readonly opener = this.document.activeElement as HTMLElement | null;
   private destroyed = false;
+  private wasBusy = false;
 
   constructor() {
     afterNextRender(() => {
@@ -80,6 +107,10 @@ export class Drawer implements OnDestroy {
         dialog.setAttribute('open', '');
       }
     });
+    effect(() => {
+      const busy = this.busy();
+      untracked(() => this.busyChanged(busy));
+    });
   }
 
   ngOnDestroy(): void {
@@ -89,6 +120,43 @@ export class Drawer implements OnDestroy {
       dialog.close();
     }
     this.opener?.focus?.();
+  }
+
+  private busyChanged(busy: boolean): void {
+    if (busy === this.wasBusy) {
+      return;
+    }
+    this.wasBusy = busy;
+    if (busy) {
+      this.announcement.set('drawer.announce.saving');
+      return;
+    }
+    // Phase « read » : après le rendu du message d'erreur et le focus posé par le formulaire.
+    afterNextRender({ read: () => this.saveEnded() }, { injector: this.injector });
+  }
+
+  /** Fin d'enregistrement, volet toujours ouvert : résultat annoncé, focus sur le refus. */
+  private saveEnded(): void {
+    if (this.destroyed || this.busy()) {
+      return;
+    }
+    const body = this.body().nativeElement;
+    const target =
+      body.querySelector<HTMLElement>('[data-fj-error-alert]') ??
+      body.querySelector<HTMLElement>('[aria-invalid="true"]');
+    if (!target) {
+      this.announcement.set('drawer.announce.done');
+      return;
+    }
+    this.announcement.set('drawer.announce.failed');
+    const active = this.document.activeElement;
+    const onRefusedField =
+      active instanceof HTMLElement &&
+      body.contains(active) &&
+      active.getAttribute('aria-invalid') === 'true';
+    if (!onRefusedField) {
+      target.focus();
+    }
   }
 
   protected requestClose(): void {

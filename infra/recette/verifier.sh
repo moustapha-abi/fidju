@@ -24,9 +24,14 @@
 #     infra/scripts/essayer-connexion-backoffice.sh ;
 #   - en-têtes du back-office (C65, revue de la PR #99) : CSP, Permissions-Policy et
 #     Cross-Origin-Opener-Policy attendues sur le back-office, absentes des pages de Keycloak ;
+#   - fond de carte (L1-TRK-03) : /carte/ziguinchor.pmtiles lu par plage (206, en-tête PMTiles,
+#     sans compression), type, CSP fermée, Cross-Origin-Resource-Policy, ETag et cache ; glyphes
+#     servis pour toute pile de polices, plage absente servie vide ; rien d'autre sous /carte/ ;
+#     provenance (source.json) avec l'attribution OpenStreetMap ;
 #   - avec --journal-compose, journal d'accès du frontal (C61, C70) : id_token_hint supprimé,
 #     code, state et session_state masqués, dans l'adresse demandée, l'en-tête Referer et
-#     l'en-tête Location des redirections (essai prompt=none avec un state repérable).
+#     l'en-tête Location des redirections (essai prompt=none avec un state repérable) ; aucune
+#     requête /carte/ au journal.
 # Outils : curl, jq, openssl.
 set -uo pipefail
 
@@ -74,7 +79,7 @@ page_connexion() {
 fin=$((SECONDS + delai))
 until [ "$(code "$base/")" = 200 ] && [ "$(code "$base/actuator/health")" = 200 ] &&
   [ "$(code "$base/auth/realms/fidju/.well-known/openid-configuration")" = 200 ] &&
-  [ "$(page_connexion)" = 200 ]; do
+  [ "$(page_connexion)" = 200 ] && [ "$(code "$base/carte/source.json")" = 200 ]; do
   if [ "$SECONDS" -ge "$fin" ]; then
     ko "le site ne répond pas complètement après ${delai} s"
     break
@@ -114,6 +119,48 @@ if [ "$(entete content-security-policy "$entetes")" != "$csp_attendue" ] && [ -z
   ok "Keycloak (/auth) : en-têtes du back-office non appliqués"
 else
   ko "Keycloak (/auth) : en-têtes du back-office appliqués à tort"
+fi
+
+# Fond de carte (L1-TRK-03) : servi à la même origine sous /carte/, lu par plages, sans
+# compression des plages, avec une politique de contenu fermée ; glyphes pour toute pile de
+# polices ; rien d'autre n'est servi sous /carte/.
+readonly csp_carte="default-src 'none'; frame-ancestors 'none'; sandbox"
+plage="$(mktemp)"
+c="$(http --header 'Accept-Encoding: gzip, zstd' --range 0-126 --dump-header "$entetes" --output "$plage" \
+  --write-out '%{http_code}' "$base/carte/ziguinchor.pmtiles")"
+if [ "$c" = 206 ] && [[ "$(entete content-range "$entetes")" =~ ^bytes\ 0-126/[0-9]+$ ]] &&
+  [ -z "$(entete content-encoding "$entetes")" ] && [ "$(head -c 7 "$plage")" = PMTiles ] &&
+  [ "$(wc -c <"$plage")" -eq 127 ]; then
+  ok "carte : /carte/ziguinchor.pmtiles lu par plage (206, en-tête PMTiles, sans compression)"
+else
+  ko "carte : lecture par plage de /carte/ziguinchor.pmtiles inattendue ($c, $(entete content-range "$entetes"))"
+fi
+if [ "$(entete content-type "$entetes")" = application/vnd.pmtiles ] &&
+  [ "$(entete content-security-policy "$entetes")" = "$csp_carte" ] &&
+  [ "$(entete cross-origin-resource-policy "$entetes")" = same-origin ] &&
+  [ -n "$(entete etag "$entetes")" ] && [[ "$(entete cache-control "$entetes")" == public,\ max-age=* ]]; then
+  ok "carte : type, CSP fermée, Cross-Origin-Resource-Policy, ETag et cache attendus"
+else
+  ko "carte : en-têtes inattendus (CSP : $(entete content-security-policy "$entetes"))"
+fi
+rm -f "$plage"
+c="$(code --dump-header "$entetes" "$base/carte/polices/Noto%20Sans%20Regular/0-255.pbf")"
+taille="$(http "$base/carte/polices/Noto%20Sans%20Medium/0-255.pbf" | wc -c)"
+if [ "$c" = 200 ] && [ "$(entete content-type "$entetes")" = application/x-protobuf ] && [ "$taille" -gt 1000 ]; then
+  ok "carte : glyphes servis (Noto Sans Regular et Medium, plage 0-255)"
+else
+  ko "carte : glyphes absents ($c, $taille octets)"
+fi
+c="$(code "$base/carte/polices/Noto%20Sans%20Italic/57344-57599.pbf")"
+if [ "$c" = 200 ]; then ok "carte : plage de glyphes absente servie vide"; else ko "carte : plage de glyphes absente ($c)"; fi
+for chemin in /carte/ /carte/polices/vide.pbf /carte/inconnu.pmtiles; do
+  c="$(code "$base$chemin")"
+  if [ "$c" = 404 ]; then ok "carte : $chemin non servi"; else ko "carte : $chemin servi ($c)"; fi
+done
+if http "$base/carte/source.json" | jq -e '.tuiles > 0 and (.attribution | test("OpenStreetMap"))' >/dev/null 2>&1; then
+  ok "carte : provenance publiée (source.json, attribution OpenStreetMap)"
+else
+  ko "carte : source.json absent ou incomplet"
 fi
 rm -f "$entetes"
 
@@ -230,6 +277,19 @@ if [ "$journal_compose" = 1 ]; then
     ok "journal du frontal : code, state et session_state masqués dans l'en-tête Location des redirections"
   else
     ko "journal du frontal : redirection prompt=none absente du journal"
+  fi
+  # Fond de carte (L1-TRK-03) : aucune requête /carte/ au journal ; le chemin de contrôle du
+  # début, servi par le back-office, y est bien (journal lisible).
+  repere="carte$(openssl rand -hex 6)"
+  http --output /dev/null "$base/carte/source.json?verification=$repere"
+  http --output /dev/null --range 0-15 "$base/carte/ziguinchor.pmtiles?verification=$repere"
+  sleep 2
+  if docker compose logs --no-color frontal 2>/dev/null | grep -qF "$repere"; then
+    ko "journal du frontal : requêtes /carte/ journalisées"
+  elif docker compose logs --no-color frontal 2>/dev/null | grep -qF "\"uri\":\"$chemin?"; then
+    ok "journal du frontal : requêtes /carte/ non journalisées"
+  else
+    ko "journal du frontal : illisible pour le contrôle de /carte/"
   fi
 fi
 

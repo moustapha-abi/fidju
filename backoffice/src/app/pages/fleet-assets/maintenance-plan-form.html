@@ -263,7 +263,7 @@
     >
       {{ 'common.cancel' | translate }}
     </button>
-    <button type="submit" class="btn btn-primary" [disabled]="saving()">
+    <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
       {{ (saving() ? 'common.saving' : 'common.save') | translate }}
     </button>
   </div>

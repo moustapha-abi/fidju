@@ -82,6 +82,11 @@ fidju:
   # account:
   #   otp:
   #     resend-delay: 60s
+  pricing:
+    # Durée de validité d'une estimation du prix (createPriceEstimate, L1-RID-02). Pas de valeur par défaut : la valeur
+    # reste à fixer par le product owner (issue #117). Vide, le cœur démarre (avertissement) mais toute estimation
+    # échoue en erreur serveur. Format Spring des durées (ex. : 10m, 600s). Seul le profil dev fixe une valeur d'essai.
+    estimate-validity: ${FIDJU_PRICING_ESTIMATE_VALIDITY:}
   tracking:
     # Nombre maximal de points par lot de positions (submitPositions, maxBatchSize du contrat, L1-TRK-01). Pas de valeur
     # par défaut : la valeur reste à fixer par le product owner. Vide, le cœur démarre (avertissement) mais tout envoi
