@@ -6,19 +6,23 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import sn.fidju.shared.GeoPoint;
+import sn.fidju.shared.Language;
+import sn.fidju.shared.PhoneNumber;
 
 /**
- * Dépôt interne des courses et de leur journal (tables {@code rides} et {@code ride_events}, migration V10), en SQL
- * direct dans la transaction en cours (même connexion que JPA) : les points sont écrits et lus par les fonctions de
+ * Dépôt interne des courses et de leur journal (tables {@code rides} et {@code ride_events}, migrations V10 et V11), en
+ * SQL direct dans la transaction en cours (même connexion que JPA) : les points sont écrits et lus par les fonctions de
  * PostGIS ({@code ST_MakePoint}, {@code ST_X}, {@code ST_Y}), sans type spatial côté Java.
  *
- * <p>Toutes les valeurs passent en paramètres liés, jamais concaténées au SQL. Aucun point n'est journalisé.
+ * <p>Toutes les valeurs passent en paramètres liés, jamais concaténées au SQL ; seuls des fragments fixes de ce fichier
+ * composent la requête de la liste. Aucun point, numéro ni nom n'est journalisé.
  */
 @Repository
 class RideRepository {
@@ -28,25 +32,38 @@ class RideRepository {
             + " CAST(:%1$sLat AS double precision)), 4326)::geography";
 
     private static final String INSERT_RIDE = "INSERT INTO fidju.rides"
-            + " (id, origin, status, version, revision, driver_id, vehicle_id, shift_id, pickup_point, dropoff_point,"
-            + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
-            + " payment_method, created_at, started_at)"
+            + " (id, origin, status, version, revision, driver_id, vehicle_id, shift_id, pickup_point, pickup_label,"
+            + " pickup_landmark_id, dropoff_point, dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof,"
+            + " discount_xof, amount_due_xof, payment_method, customer_phone, customer_name, customer_language,"
+            + " price_estimate_id, driver_note, created_at, started_at)"
             + " VALUES (:id, :origin, :status, :version, :revision, :driverId, :vehicleId, :shiftId, "
-            + POINT.formatted("pickup") + ", " + POINT.formatted("dropoff") + ","
+            + POINT.formatted("pickup") + ", :pickupLabel, :pickupLandmarkId, " + POINT.formatted("dropoff") + ","
             + " :dropoffLabel, :dropoffLandmarkId, :fareId, :announcedPriceXof, :discountXof, :amountDueXof,"
-            + " :paymentMethod, :createdAt, :startedAt)";
+            + " :paymentMethod, :customerPhone, :customerName, :customerLanguage, :priceEstimateId, :driverNote,"
+            + " :createdAt, :startedAt)";
+
+    /**
+     * Transition de statut d'une course : nouveau statut, {@code version} et {@code revision}, à condition que la course
+     * soit encore dans l'état lu (statut et révision), pour qu'aucune autre modification ne soit écrasée.
+     */
+    private static final String UPDATE_STATUS = "UPDATE fidju.rides SET status = :status, version = :version,"
+            + " revision = :revision WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
 
     private static final String INSERT_EVENT = "INSERT INTO fidju.ride_events"
             + " (id, ride_id, sequence, from_status, to_status, actor_user_id, actor_role, occurred_at, recorded_at)"
             + " VALUES (:id, :rideId, :sequence, :fromStatus, :toStatus, :actorUserId, :actorRole, :occurredAt,"
             + " :recordedAt)";
 
-    private static final String SELECT_RIDE = "SELECT id, origin, status, version, revision, driver_id, vehicle_id,"
+    private static final String RIDE_COLUMNS = "SELECT id, origin, status, version, revision, driver_id, vehicle_id,"
             + " shift_id, ST_Y(pickup_point::geometry) AS pickup_lat, ST_X(pickup_point::geometry) AS pickup_lng,"
+            + " pickup_label, pickup_landmark_id,"
             + " ST_Y(dropoff_point::geometry) AS dropoff_lat, ST_X(dropoff_point::geometry) AS dropoff_lng,"
             + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
-            + " payment_method, created_at, started_at"
-            + " FROM fidju.rides WHERE id = :id";
+            + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id, driver_note,"
+            + " created_at, started_at"
+            + " FROM fidju.rides";
+
+    private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
 
     private static final String ACTIVE_RIDE_OF_DRIVER = "SELECT EXISTS (SELECT 1 FROM fidju.rides"
             + " WHERE driver_id = :driverId AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE'))";
@@ -77,7 +94,9 @@ class RideRepository {
     }
 
     void insert(StoredRide ride) {
+        Place pickup = ride.pickup();
         Place dropoff = ride.dropoff();
+        Customer customer = ride.customer();
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("id", ride.id())
                 .addValue("origin", ride.origin().name())
@@ -87,8 +106,10 @@ class RideRepository {
                 .addValue("driverId", ride.driverId(), Types.OTHER)
                 .addValue("vehicleId", ride.vehicleId(), Types.OTHER)
                 .addValue("shiftId", ride.shiftId(), Types.OTHER)
-                .addValue("pickupLat", ride.pickup().lat(), Types.DOUBLE)
-                .addValue("pickupLng", ride.pickup().lng(), Types.DOUBLE)
+                .addValue("pickupLat", pickup.point().lat(), Types.DOUBLE)
+                .addValue("pickupLng", pickup.point().lng(), Types.DOUBLE)
+                .addValue("pickupLabel", pickup.label(), Types.VARCHAR)
+                .addValue("pickupLandmarkId", pickup.landmarkId(), Types.OTHER)
                 .addValue("dropoffLat", dropoff == null ? null : dropoff.point().lat(), Types.DOUBLE)
                 .addValue("dropoffLng", dropoff == null ? null : dropoff.point().lng(), Types.DOUBLE)
                 .addValue("dropoffLabel", dropoff == null ? null : dropoff.label(), Types.VARCHAR)
@@ -98,9 +119,36 @@ class RideRepository {
                 .addValue("discountXof", ride.discountXof())
                 .addValue("amountDueXof", ride.amountDueXof())
                 .addValue("paymentMethod", ride.paymentMethod().name())
+                .addValue("customerPhone", customer == null ? null : customer.phone().value(), Types.VARCHAR)
+                .addValue("customerName", customer == null ? null : customer.name(), Types.VARCHAR)
+                .addValue(
+                        "customerLanguage",
+                        customer == null || customer.language() == null ? null : customer.language().code(),
+                        Types.VARCHAR)
+                .addValue("priceEstimateId", ride.priceEstimateId(), Types.OTHER)
+                .addValue("driverNote", ride.driverNote(), Types.VARCHAR)
                 .addValue("createdAt", utc(ride.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("startedAt", utc(ride.startedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
         jdbc.update(INSERT_RIDE, parameters);
+    }
+
+    /**
+     * Écrit la transition de {@code from} vers {@code to} (statut, {@code version}, {@code revision}).
+     *
+     * @throws IllegalStateException si la course n'est plus dans l'état {@code from} : modification concurrente, la
+     *     transaction est annulée
+     */
+    void updateStatus(StoredRide from, StoredRide to) {
+        int updated = jdbc.update(UPDATE_STATUS, new MapSqlParameterSource()
+                .addValue("id", to.id())
+                .addValue("status", to.status().name())
+                .addValue("version", to.version())
+                .addValue("revision", to.revision())
+                .addValue("fromStatus", from.status().name())
+                .addValue("fromRevision", from.revision()));
+        if (updated != 1) {
+            throw new IllegalStateException("Course " + to.id() + " modifiée pendant sa transition.");
+        }
     }
 
     void insert(NewRideEvent event) {
@@ -122,6 +170,62 @@ class RideRepository {
                 .findFirst();
     }
 
+    /**
+     * Page de {@code listRides} : courses qui passent les filtres, triées par heure de création décroissante puis par
+     * identifiant décroissant, strictement après {@code after} s'il est donné.
+     *
+     * @param onlyDriverId périmètre du chauffeur (ses courses seulement), ou {@code null} pour toutes les courses
+     * @param size nombre maximal de courses lues
+     */
+    List<StoredRide> findPage(RideFilter filter, UUID onlyDriverId, RideCursor.Key after, int size) {
+        StringBuilder sql = new StringBuilder(RIDE_COLUMNS).append(" WHERE TRUE");
+        MapSqlParameterSource parameters = new MapSqlParameterSource();
+        if (onlyDriverId != null) {
+            sql.append(" AND driver_id = :onlyDriverId");
+            parameters.addValue("onlyDriverId", onlyDriverId);
+        }
+        if (!filter.statuses().isEmpty()) {
+            sql.append(" AND status IN (:statuses)");
+            parameters.addValue("statuses", filter.statuses().stream().map(Enum::name).sorted().toList());
+        }
+        if (filter.origin() != null) {
+            sql.append(" AND origin = :origin");
+            parameters.addValue("origin", filter.origin().name());
+        }
+        if (filter.driverId() != null) {
+            sql.append(" AND driver_id = :driverId");
+            parameters.addValue("driverId", filter.driverId());
+        }
+        if (filter.vehicleId() != null) {
+            sql.append(" AND vehicle_id = :vehicleId");
+            parameters.addValue("vehicleId", filter.vehicleId());
+        }
+        if (filter.shiftId() != null) {
+            sql.append(" AND shift_id = :shiftId");
+            parameters.addValue("shiftId", filter.shiftId());
+        }
+        if (filter.customerPhone() != null) {
+            sql.append(" AND customer_phone = :customerPhone");
+            parameters.addValue("customerPhone", filter.customerPhone().value());
+        }
+        if (filter.from() != null) {
+            sql.append(" AND created_at >= :from");
+            parameters.addValue("from", utc(filter.from()), Types.TIMESTAMP_WITH_TIMEZONE);
+        }
+        if (filter.to() != null) {
+            sql.append(" AND created_at < :to");
+            parameters.addValue("to", utc(filter.to()), Types.TIMESTAMP_WITH_TIMEZONE);
+        }
+        if (after != null) {
+            sql.append(" AND (created_at, id) < (:afterCreatedAt, :afterId)");
+            parameters.addValue("afterCreatedAt", utc(after.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+            parameters.addValue("afterId", after.id());
+        }
+        sql.append(" ORDER BY created_at DESC, id DESC LIMIT :size");
+        parameters.addValue("size", size);
+        return jdbc.query(sql.toString(), parameters, RideRepository::ride);
+    }
+
     private static StoredRide ride(ResultSet rs, int row) throws SQLException {
         Double dropoffLat = rs.getObject("dropoff_lat", Double.class);
         Double dropoffLng = rs.getObject("dropoff_lng", Double.class);
@@ -131,6 +235,18 @@ class RideRepository {
                         new GeoPoint(dropoffLat, dropoffLng),
                         rs.getString("dropoff_label"),
                         rs.getObject("dropoff_landmark_id", UUID.class));
+        Place pickup = new Place(
+                new GeoPoint(rs.getDouble("pickup_lat"), rs.getDouble("pickup_lng")),
+                rs.getString("pickup_label"),
+                rs.getObject("pickup_landmark_id", UUID.class));
+        String phone = rs.getString("customer_phone");
+        String language = rs.getString("customer_language");
+        Customer customer = phone == null
+                ? null
+                : new Customer(
+                        PhoneNumber.of(phone),
+                        rs.getString("customer_name"),
+                        language == null ? null : Language.fromCode(language));
         return new StoredRide(
                 rs.getObject("id", UUID.class),
                 RideOrigin.valueOf(rs.getString("origin")),
@@ -140,13 +256,16 @@ class RideRepository {
                 rs.getObject("driver_id", UUID.class),
                 rs.getObject("vehicle_id", UUID.class),
                 rs.getObject("shift_id", UUID.class),
-                new GeoPoint(rs.getDouble("pickup_lat"), rs.getDouble("pickup_lng")),
+                pickup,
                 dropoff,
                 rs.getObject("fare_id", UUID.class),
                 rs.getLong("announced_price_xof"),
                 rs.getLong("discount_xof"),
                 rs.getLong("amount_due_xof"),
                 PaymentMethod.valueOf(rs.getString("payment_method")),
+                customer,
+                rs.getObject("price_estimate_id", UUID.class),
+                rs.getString("driver_note"),
                 instant(rs, "created_at"),
                 instant(rs, "started_at"));
     }

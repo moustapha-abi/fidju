@@ -23,7 +23,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Idempotence des opérations du module appelées depuis la tablette ({@code createHailedRide}), selon la section
+ * Idempotence des opérations de création du module ({@code createHailedRide}, clé obligatoire ;
+ * {@code createOperatorRide}, clé facultative : voir {@link #executeWithoutKey}), selon la section
  * « Idempotence » du contrat. Même mécanisme que celui du module {@code driver} ({@code ShiftIdempotency}), propre au
  * module en attendant le mécanisme commun de {@code sn.fidju.shared} (issue #115), qui remplacera les deux.
  *
@@ -42,7 +43,8 @@ import sn.fidju.shared.IdGenerator;
  * </ol>
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée. La réponse mémorisée est l'objet {@code Ride} renvoyé, qui
- * contient le départ et l'arrivée de la course : sa durée de conservation reste à fixer (question ouverte du contrat),
+ * contient le départ et l'arrivée de la course, et pour une course saisie par l'opérateur le numéro et le nom du
+ * client : sa durée de conservation reste à fixer (question ouverte du contrat),
  * aucune purge n'est faite.
  */
 @Component
@@ -138,6 +140,24 @@ class RideIdempotency {
             return ResponseEntity.status(responseStatus)
                     .contentType(RideProblems.contentType(responseStatus))
                     .body(body);
+        });
+    }
+
+    /**
+     * Requête sans clé {@code Idempotency-Key}, sur une opération où elle est facultative ({@code createOperatorRide}) :
+     * traitée dans une transaction, sans rien mémoriser. Comme pour une requête avec clé, un refus métier
+     * ({@link RideException}) est rendu dans la même transaction, qui n'a rien écrit avant ses contrôles.
+     */
+    ResponseEntity<JsonNode> executeWithoutKey(int successStatus, String instance, Supplier<?> action) {
+        return transaction.execute(status -> {
+            try {
+                JsonNode body = mapper.valueToTree(action.get());
+                return ResponseEntity.status(successStatus)
+                        .contentType(RideProblems.contentType(successStatus))
+                        .body(body);
+            } catch (RideException e) {
+                return problem(e, instance);
+            }
         });
     }
 

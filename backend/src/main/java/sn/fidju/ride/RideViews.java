@@ -1,13 +1,14 @@
 package sn.fidju.ride;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import sn.fidju.fleet.Vehicle;
 import sn.fidju.shared.GeoPoint;
 
 /**
- * Corps de réponse des routes du module, à la forme des schémas du contrat. Ils portent des positions : aucun
- * {@code toString()} ne montre de coordonnée ni de libellé.
+ * Corps de réponse des routes du module, à la forme des schémas du contrat. Ils portent des positions et des données
+ * personnelles : aucun {@code toString()} ne montre de coordonnée, de libellé, de numéro ni de nom.
  */
 final class RideViews {
 
@@ -29,10 +30,6 @@ final class RideViews {
     /** Schéma {@code Place}. */
     record PlaceView(PointView point, String label, UUID landmarkId) {
 
-        static PlaceView of(GeoPoint point) {
-            return new PlaceView(PointView.of(point), null, null);
-        }
-
         static PlaceView of(Place place) {
             return place == null ? null : new PlaceView(PointView.of(place.point()), place.label(), place.landmarkId());
         }
@@ -52,21 +49,48 @@ final class RideViews {
     }
 
     /**
+     * Schéma {@code PassengerSummary}. Pour une course saisie par l'opérateur : pas de compte ({@code id} nul), nom et
+     * numéro saisis par l'opérateur.
+     */
+    record PassengerSummary(UUID id, String displayName, String phoneNumber) {
+
+        /**
+         * Client d'une course saisie par l'opérateur, vu par {@code reader}, ou {@code null} sans client saisi. Le
+         * numéro n'est donné au chauffeur qu'en {@code ACCEPTEE} et {@code SUR_PLACE} (ADR 0019, qui prime sur le
+         * schéma {@code PassengerSummary} du contrat, encore « jusqu'à {@code TERMINEE} » : voir
+         * {@link RideRules#driverSeesCustomerPhone}) ; le back-office le voit toujours.
+         */
+        static PassengerSummary of(StoredRide ride, RideReader reader) {
+            Customer customer = ride.customer();
+            if (customer == null) {
+                return null;
+            }
+            boolean phoneVisible = reader.isBackOffice() || RideRules.driverSeesCustomerPhone(ride.status());
+            return new PassengerSummary(null, customer.name(), phoneVisible ? customer.phone().value() : null);
+        }
+
+        @Override
+        public String toString() {
+            return "PassengerSummary[nom et numéro masqués]";
+        }
+    }
+
+    /**
      * Schéma {@code Ride}. Champs encore sans source, toujours {@code null} dans cette partie :
      *
      * <ul>
-     *   <li>{@code passenger}, {@code customerLanguage} : une course hélée n'a ni compte passager ni client saisi ;
+     *   <li>{@code passenger} d'une course hélée : ni compte passager ni client saisi ;
      *   <li>{@code driver} : {@code DriverSummary} exige le prénom du chauffeur, que le cœur ne connaît pas encore
-     *       (annuaire des utilisateurs du module {@code account}) ; le chauffeur se retrouve par {@code shiftId} ;
-     *   <li>{@code priceEstimateId}, {@code promoCode} : pas d'estimation ni de code sur une course hélée ;
+     *       (annuaire des utilisateurs du module {@code account}) ; le chauffeur se retrouve par {@code shiftId}. La note
+     *       du chauffeur ({@code driver.averageRating}, ADR 0033) n'est donc jamais servie ;
+     *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
      *   <li>{@code finalPriceXof}, {@code paymentStatus}, {@code mobilePaymentDeadlineAt} : aucun paiement avant
      *       {@code TERMINEE} (ADR 0009) ;
-     *   <li>{@code pickupEtaSeconds}, {@code cancellation} et les horodatages des autres étapes : sans objet pour une
-     *       course née {@code EN_COURSE}.
+     *   <li>{@code pickupEtaSeconds}, {@code cancellation} et les horodatages des étapes non encore réalisées.
      * </ul>
      *
-     * <p>Vue unique pour tous les rôles autorisés : les seuls champs que le contrat masque selon le rôle (numéro du
-     * passager, numéro de contact et nom du chauffeur) sont absents de cette partie.
+     * <p>L'indication pour le chauffeur saisie par l'opérateur ({@code OperatorRideCreate.note}) est conservée mais
+     * n'a pas de champ dans le schéma {@code Ride} : elle n'est pas servie.
      */
     record RideView(
             UUID id,
@@ -74,7 +98,7 @@ final class RideViews {
             RideStatus status,
             long version,
             long revision,
-            Object passenger,
+            PassengerSummary passenger,
             String customerLanguage,
             Object driver,
             VehicleSummary vehicle,
@@ -100,21 +124,23 @@ final class RideViews {
             Instant paidAt,
             Instant cancelledAt) {
 
-        static RideView of(StoredRide ride, VehicleSummary vehicle) {
+        /** Course vue par {@code reader} (minimisation selon le rôle et le statut). */
+        static RideView of(StoredRide ride, VehicleSummary vehicle, RideReader reader) {
+            Customer customer = ride.customer();
             return new RideView(
                     ride.id(),
                     ride.origin(),
                     ride.status(),
                     ride.version(),
                     ride.revision(),
-                    null,
-                    null,
+                    PassengerSummary.of(ride, reader),
+                    customer == null || customer.language() == null ? null : customer.language().code(),
                     null,
                     vehicle,
                     ride.shiftId(),
                     PlaceView.of(ride.pickup()),
                     PlaceView.of(ride.dropoff()),
-                    null,
+                    ride.priceEstimateId(),
                     ride.announcedPriceXof(),
                     null,
                     ride.discountXof(),
@@ -137,7 +163,19 @@ final class RideViews {
         @Override
         public String toString() {
             return "Ride[id=" + id + ", origin=" + origin + ", status=" + status + ", version=" + version
-                    + ", revision=" + revision + ", positions masquées]";
+                    + ", revision=" + revision + ", positions et client masqués]";
+        }
+    }
+
+    /** Schéma {@code RidePage} : {@code nextCursor} nul sur la dernière page. */
+    record RidePage(List<RideView> items, String nextCursor) {
+
+        RidePage {
+            items = List.copyOf(items);
+        }
+
+        static RidePage empty() {
+            return new RidePage(List.of(), null);
         }
     }
 }

@@ -17,7 +17,11 @@ enum RideErrorCode {
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
     /** 422 : départ ou arrivée hors zone de service. */
-    OUTSIDE_SERVICE_AREA(422, "Hors zone de service");
+    OUTSIDE_SERVICE_AREA(422, "Hors zone de service"),
+    /** 422 : estimation de prix expirée ou antérieure à une modification du tarif. */
+    ESTIMATE_EXPIRED(422, "Estimation expirée"),
+    /** 422 : moyen de paiement non ouvert (Orange Money au lot 1). */
+    PAYMENT_PROVIDER_NOT_AVAILABLE(422, "Moyen de paiement non disponible");
 
     private final int httpStatus;
     private final String title;
