@@ -30,7 +30,8 @@
 #     provenance (source.json) avec l'attribution OpenStreetMap ;
 #   - avec --journal-compose, journal d'accès du frontal (C61, C70) : id_token_hint supprimé,
 #     code, state et session_state masqués, dans l'adresse demandée, l'en-tête Referer et
-#     l'en-tête Location des redirections (essai prompt=none avec un state repérable) ; aucune
+#     l'en-tête Location des redirections (essai prompt=none avec un state repérable) ; numéro du
+#     client (customerPhone, C8) masqué dans l'adresse demandée et l'en-tête Referer ; aucune
 #     requête /carte/ au journal.
 # Outils : curl, jq, openssl.
 set -uo pipefail
@@ -234,13 +235,13 @@ else
   ko "back-office : connexion directe par mot de passe, réponse inattendue (${erreur:-aucune erreur})"
 fi
 
-# Journal d'accès du frontal (C61, C70) : des valeurs repérables, dans l'adresse, dans l'en-tête
+# Journal d'accès du frontal (C61, C70, C8) : des valeurs repérables, dans l'adresse, dans l'en-tête
 # Referer et dans l'en-tête Location d'une redirection de Keycloak, ne doivent pas y paraître.
 if [ "$journal_compose" = 1 ]; then
   # Chemin repérable (servi par le back-office) ; valeurs repérables, qui ne doivent pas paraître.
   chemin="/verification-journal-$(openssl rand -hex 6)"
   valeur="secret$(openssl rand -hex 6)"
-  parametres="code=C$valeur&state=E$valeur&session_state=S$valeur&id_token_hint=J$valeur&iss=verification"
+  parametres="code=C$valeur&state=E$valeur&session_state=S$valeur&id_token_hint=J$valeur&customerPhone=%2B221P$valeur&iss=verification"
   http --output /dev/null --header "Referer: $base$chemin?$parametres" "$base$chemin?$parametres"
   ligne=""
   for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -248,13 +249,13 @@ if [ "$journal_compose" = 1 ]; then
     [ -z "$ligne" ] || break
     sleep 1
   done
-  attendu="$chemin?code=REDACTED&iss=verification&session_state=REDACTED&state=REDACTED"
+  attendu="$chemin?code=REDACTED&customerPhone=REDACTED&iss=verification&session_state=REDACTED&state=REDACTED"
   if [ -z "$ligne" ]; then
     ko "journal du frontal : requête de contrôle absente du journal"
   elif docker compose logs --no-color frontal 2>/dev/null | grep -qF "$valeur"; then
-    ko "journal du frontal : paramètres OIDC visibles (code, state, session_state ou id_token_hint)"
+    ko "journal du frontal : paramètres visibles (code, state, session_state, id_token_hint ou customerPhone)"
   elif [[ "$ligne" == *"\"uri\":\"$attendu\""* && "$ligne" == *"\"Referer\":[\"$base$attendu\"]"* ]]; then
-    ok "journal du frontal : id_token_hint supprimé, code, state et session_state masqués (adresse et Referer)"
+    ok "journal du frontal : id_token_hint supprimé, code, state, session_state et customerPhone masqués (adresse et Referer)"
   else
     ko "journal du frontal : filtrage inattendu"
   fi
