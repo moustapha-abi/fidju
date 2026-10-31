@@ -168,14 +168,8 @@
   </section>
 }
 
-<!-- Zones : story à venir -->
-<section class="block block-soon" aria-labelledby="zones-title">
-  <div class="block-head">
-    <h2 id="zones-title" class="block-title">{{ 'pricing.zones.title' | translate }}</h2>
-    <span class="badge badge-soon">{{ 'comingSoon.badge' | translate }}</span>
-  </div>
-  <p class="soon-text">{{ 'pricing.zones.message' | translate }}</p>
-</section>
+<!-- Zones (L1-TRK-03) -->
+<fj-zones-section />
 
 @if (editing() && currentFare(); as current) {
   <fj-drawer [title]="'pricing.form.title' | translate" [busy]="saving()" (closed)="closeEditor()">

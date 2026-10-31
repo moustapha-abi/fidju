@@ -1,0 +1,210 @@
+<form class="form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+  <h3 class="editor-title">
+    @if (zone(); as current) {
+      {{ 'zones.editor.editTitle' | translate: { name: current.name } }}
+    } @else {
+      {{ 'zones.editor.createTitle' | translate }}
+    }
+  </h3>
+  <p class="form-text">{{ 'zones.editor.help' | translate }}</p>
+
+  <div class="field">
+    <label class="field-label" for="zone-name">{{ 'zones.editor.name' | translate }}</label>
+    <input
+      #nameInput
+      id="zone-name"
+      class="field-input"
+      type="text"
+      autocomplete="off"
+      formControlName="name"
+      [attr.maxlength]="maxLength"
+      [attr.aria-invalid]="
+        nameRefused() || (form.controls.name.invalid && form.controls.name.touched)
+      "
+      aria-describedby="zone-name-error"
+    />
+    <fj-field-message
+      messageId="zone-name-error"
+      [control]="form.controls.name"
+      [serverKey]="nameRefused() ? 'zones.editor.nameRefused' : null"
+    />
+  </div>
+
+  @if (zone(); as current) {
+    <p class="type-fixed">
+      <span class="field-label">{{ 'zones.editor.type' | translate }}</span>
+      {{ 'zones.type.' + current.type | translate }}
+      <span class="field-help">{{ 'zones.editor.typeFixed' | translate }}</span>
+    </p>
+  } @else {
+    <fieldset
+      #typeGroup
+      class="form-fieldset"
+      tabindex="-1"
+      role="radiogroup"
+      aria-labelledby="zone-type-legend"
+      [attr.aria-invalid]="form.controls.type.invalid && form.controls.type.touched"
+      aria-describedby="zone-type-error"
+    >
+      <legend id="zone-type-legend" class="field-label">
+        {{ 'zones.editor.type' | translate }}
+      </legend>
+      @for (type of types; track type) {
+        <label class="field-check type-option">
+          <input type="radio" formControlName="type" [value]="type" />
+          <span>
+            {{ 'zones.type.' + type | translate }}
+            <span class="field-help type-help">{{ 'zones.typeHelp.' + type | translate }}</span>
+          </span>
+        </label>
+      }
+      <fj-field-message
+        messageId="zone-type-error"
+        [control]="form.controls.type"
+        [serverKey]="
+          form.controls.type.invalid && form.controls.type.touched
+            ? 'zones.editor.typeRequired'
+            : null
+        "
+      />
+    </fieldset>
+  }
+
+  <section class="vertices" aria-labelledby="zone-vertices-title">
+    <h4 #vertexHeading id="zone-vertices-title" class="vertices-title" tabindex="-1">
+      {{ 'zones.editor.vertices' | translate: { count: draft().vertices.length } }}
+    </h4>
+
+    <div class="vertex-tools">
+      <button
+        type="button"
+        class="btn btn-secondary btn-small"
+        [disabled]="saving()"
+        (click)="requestCenter('add')"
+      >
+        {{ 'zones.editor.addAtCenter' | translate }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-secondary btn-small"
+        [disabled]="saving() || draft().selected === null"
+        (click)="requestCenter('move')"
+      >
+        {{
+          (draft().selected === null
+            ? 'zones.editor.moveToCenterNone'
+            : 'zones.editor.moveToCenter'
+          ) | translate: { index: (draft().selected ?? 0) + 1 }
+        }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-secondary btn-small"
+        [disabled]="saving() || !polygon().canUndo()"
+        (click)="undo()"
+      >
+        {{ 'zones.editor.undo' | translate }}
+      </button>
+    </div>
+    <p class="field-help">{{ 'zones.editor.keyboardHelp' | translate }}</p>
+
+    @if (draft().vertices.length > 0) {
+      <ol class="vertex-list">
+        @for (vertex of draft().vertices; track $index) {
+          <li class="vertex-row" [class.vertex-selected]="draft().selected === $index">
+            <button
+              type="button"
+              class="vertex-select"
+              [attr.aria-pressed]="draft().selected === $index"
+              [disabled]="saving()"
+              (click)="selectVertex($index)"
+            >
+              <span class="vertex-number" aria-hidden="true">{{ $index + 1 }}</span>
+              <span>
+                <span class="visually-hidden">{{
+                  'zones.editor.vertexLabel' | translate: { index: $index + 1 }
+                }}</span>
+                {{
+                  'zones.editor.coordinates'
+                    | translate
+                      : { lat: formatCoordinate(vertex[1]), lng: formatCoordinate(vertex[0]) }
+                }}
+              </span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-small"
+              [disabled]="saving()"
+              [attr.aria-label]="'zones.editor.removeVertex' | translate: { index: $index + 1 }"
+              (click)="removeVertex($index)"
+            >
+              {{ 'zones.editor.remove' | translate }}
+            </button>
+          </li>
+        }
+      </ol>
+    }
+
+    @if (issue(); as current) {
+      <p
+        class="draft-issue"
+        [class.draft-issue-error]="submitted()"
+        [attr.role]="submitted() ? 'alert' : null"
+      >
+        {{
+          'zones.editor.issue.' + current
+            | translate: { min: minVertices, count: draft().vertices.length }
+        }}
+      </p>
+    }
+    @if (draft().holes.length > 0) {
+      <p class="field-help">
+        {{ 'zones.editor.holesKept' | translate: { count: draft().holes.length } }}
+      </p>
+    }
+    @if (geometryRefused()) {
+      <p class="draft-issue draft-issue-error">{{ 'zones.editor.geometryRefused' | translate }}</p>
+    }
+  </section>
+
+  @if (error(); as failure) {
+    <fj-error-alert [error]="failure" />
+  }
+
+  @if (confirmingCancel()) {
+    <div
+      #cancelConfirm
+      class="alert alert-info cancel-confirm"
+      tabindex="-1"
+      role="alertdialog"
+      aria-labelledby="zone-cancel-text"
+    >
+      <p id="zone-cancel-text" class="alert-text">
+        {{ 'zones.editor.discardQuestion' | translate }}
+      </p>
+      <div class="form-actions">
+        <button type="button" class="btn btn-secondary btn-small" (click)="keepEditing()">
+          {{ 'zones.editor.keepEditing' | translate }}
+        </button>
+        <button type="button" class="btn btn-dark btn-small" (click)="discard()">
+          {{ 'zones.editor.discard' | translate }}
+        </button>
+      </div>
+    </div>
+  } @else {
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" [disabled]="saving()" (click)="cancel()">
+        {{ 'common.cancel' | translate }}
+      </button>
+      <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
+        {{ (saving() ? 'common.saving' : 'zones.editor.save') | translate }}
+      </button>
+    </div>
+  }
+
+  <p class="visually-hidden" role="status" aria-live="polite">
+    @if (announcement(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+</form>

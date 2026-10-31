@@ -1,0 +1,135 @@
+<section class="block" aria-labelledby="zones-title">
+  <div class="block-head">
+    <h2 id="zones-title" class="block-title">{{ 'zones.title' | translate }}</h2>
+    @if (canWrite() && !editing() && list().kind === 'loaded') {
+      <button type="button" class="btn btn-primary" (click)="startCreate()">
+        {{ 'zones.create' | translate }}
+      </button>
+    }
+  </div>
+  <p class="zones-intro">{{ 'zones.intro' | translate }}</p>
+
+  <div class="notice-zone" role="status" aria-live="polite">
+    @if (notice(); as current) {
+      <div class="alert alert-success">{{ current.key | translate: current.params }}</div>
+    }
+  </div>
+
+  <div class="zones-layout">
+    <fj-zone-map
+      [zones]="zones()"
+      [selectedZoneId]="selectedId()"
+      [editedZoneId]="editedZoneId()"
+      [draft]="draft()"
+      (mapClicked)="mapClicked($event)"
+      (vertexMoved)="vertexMoved($event)"
+      (vertexClicked)="vertexClicked($event)"
+      (zoneClicked)="zoneClicked($event)"
+    />
+
+    <div class="zones-panel">
+      @if (editing(); as current) {
+        <fj-zone-editor
+          [zone]="current.zone"
+          [polygon]="polygon"
+          (saved)="zoneSaved($event)"
+          (cancelled)="closeEditor()"
+          (centerRequested)="centerRequested($event)"
+          (vertexFocused)="vertexFocused($event)"
+          (busy)="saving.set($event)"
+          (uncertain)="outcomeUnknown = true"
+        />
+      } @else if (list().kind === 'loading') {
+        <div class="state state-loading" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{ 'zones.loading' | translate }}</p>
+        </div>
+      } @else if (listError(); as failure) {
+        <div class="state state-error" role="alert">
+          <p>{{ errorKey(failure) | translate }}</p>
+          @if (failure.status === 401) {
+            <button type="button" class="btn btn-secondary" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          } @else if (failure.status !== 403) {
+            <button type="button" class="btn btn-secondary" (click)="load()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      } @else {
+        @if (zones().length === 0) {
+          <div class="state">
+            <p>
+              {{ (canWrite() ? 'zones.emptyWriter' : 'zones.emptyReader') | translate }}
+            </p>
+          </div>
+        } @else {
+          <ul class="zone-list" [attr.aria-label]="'zones.listLabel' | translate">
+            @for (zone of zones(); track zone.id) {
+              <li class="zone-item" [class.zone-selected]="selectedId() === zone.id">
+                <div class="zone-head">
+                  <span class="zone-name">{{ zone.name }}</span>
+                  <span
+                    class="badge"
+                    [class.badge-service]="zone.type === 'SERVICE'"
+                    [class.badge-forbidden]="zone.type === 'FORBIDDEN'"
+                    >{{ 'zones.type.' + zone.type | translate }}</span
+                  >
+                </div>
+                <p class="zone-meta">
+                  {{
+                    'zones.meta'
+                      | translate
+                        : { count: outerVertexCount(zone), date: (zone.updatedAt | fjDateTime) }
+                  }}
+                </p>
+                <div class="zone-actions">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-small"
+                    [attr.aria-pressed]="selectedId() === zone.id"
+                    [attr.aria-label]="'zones.showOnMapNamed' | translate: { name: zone.name }"
+                    (click)="select(zone)"
+                  >
+                    {{ 'zones.showOnMap' | translate }}
+                  </button>
+                  @if (canWrite()) {
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-small"
+                      [attr.aria-label]="'zones.editNamed' | translate: { name: zone.name }"
+                      (click)="startEdit(zone)"
+                    >
+                      {{ 'common.edit' | translate }}
+                    </button>
+                  }
+                </div>
+              </li>
+            }
+          </ul>
+        }
+        @if (!canWrite()) {
+          <p class="read-only-note">{{ 'zones.readOnly' | translate }}</p>
+        }
+      }
+
+      <div class="legend" [attr.aria-label]="'zones.legend.title' | translate" role="group">
+        <p class="legend-item">
+          <span class="legend-swatch legend-service" aria-hidden="true"></span>
+          {{ 'zones.legend.service' | translate }}
+        </p>
+        <p class="legend-item">
+          <span class="legend-swatch legend-forbidden" aria-hidden="true"></span>
+          {{ 'zones.legend.forbidden' | translate }}
+        </p>
+        @if (editing()) {
+          <p class="legend-item">
+            <span class="legend-swatch legend-draft" aria-hidden="true"></span>
+            {{ 'zones.legend.draft' | translate }}
+          </p>
+        }
+      </div>
+    </div>
+  </div>
+</section>

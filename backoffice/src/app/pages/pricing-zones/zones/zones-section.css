@@ -1,0 +1,186 @@
+:host {
+  display: block;
+}
+
+.block {
+  margin-bottom: 24px;
+  padding: 16px 20px 20px;
+  border-radius: 18px;
+  background: var(--fj-surface);
+  box-shadow: 0 0 0 1px var(--fj-border);
+}
+
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.zones-intro {
+  margin: 0 0 16px;
+  max-width: 760px;
+  color: var(--fj-text-muted);
+  line-height: 1.5;
+}
+
+.notice-zone:not(:empty) {
+  margin-bottom: 16px;
+}
+
+/* Carte à gauche, volet à droite (non modal : la carte reste utilisable pendant le tracé). */
+.zones-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 20px;
+  align-items: start;
+}
+
+.zones-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+  line-height: 1.45;
+}
+
+.state p {
+  margin: 0;
+}
+
+.state-loading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.state-error {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+.zone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.zone-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px var(--fj-border);
+}
+
+.zone-selected {
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 2px var(--fj-yellow);
+}
+
+.zone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.zone-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.zone-meta {
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+}
+
+.zone-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.badge {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* Blanc sur vert (5,43:1) et blanc sur noir (18,4:1), charte § 2. */
+.badge-service {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.badge-forbidden {
+  background: var(--fj-black);
+  color: var(--fj-on-black);
+}
+
+.read-only-note {
+  margin: 0;
+  color: var(--fj-text-secondary);
+}
+
+.legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fj-border);
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.legend-swatch {
+  flex: none;
+  width: 28px;
+  height: 16px;
+  border-radius: 4px;
+}
+
+.legend-service {
+  background: rgb(27 122 46 / 8%);
+  border: 2.5px dashed var(--fj-green);
+}
+
+.legend-forbidden {
+  background: rgb(20 20 20 / 10%);
+  border: 2.5px solid var(--fj-black);
+}
+
+.legend-draft {
+  background: rgb(246 194 28 / 45%);
+  border: 2.5px solid var(--fj-black);
+}
