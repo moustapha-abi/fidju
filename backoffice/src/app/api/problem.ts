@@ -38,6 +38,9 @@ export type FleetErrorCode =
   | 'VEHICLE_IN_SHIFT'
   | 'VEHICLE_NOT_AVAILABLE'
   | 'ZONE_GEOMETRY_INVALID'
+  | 'INVALID_PHONE_NUMBER'
+  | 'OUTSIDE_SERVICE_AREA'
+  | 'ESTIMATE_EXPIRED'
   | 'RATE_LIMITED';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
@@ -91,6 +94,9 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   VEHICLE_IN_SHIFT: 'errors.vehicleInShift',
   VEHICLE_NOT_AVAILABLE: 'errors.vehicleNotAvailable',
   ZONE_GEOMETRY_INVALID: 'errors.zoneGeometryInvalid',
+  INVALID_PHONE_NUMBER: 'errors.invalidPhoneNumber',
+  OUTSIDE_SERVICE_AREA: 'errors.outsideServiceArea',
+  ESTIMATE_EXPIRED: 'errors.estimateExpired',
   RATE_LIMITED: 'errors.rateLimited',
 };
 

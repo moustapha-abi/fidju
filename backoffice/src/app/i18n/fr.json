@@ -80,7 +80,8 @@
     "unchanged": "Aucune modification à enregistrer.",
     "chooseVehicle": "Choisissez un véhicule.",
     "tooLarge": "Ce nombre est trop grand.",
-    "day": "Saisissez une date valide."
+    "day": "Saisissez une date valide.",
+    "phone": "Saisissez les 9 chiffres du numéro, sans l'indicatif +221."
   },
   "errors": {
     "network": "Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.",
@@ -101,7 +102,10 @@
     "trace": "Référence pour le support : {{traceId}}",
     "fieldError": "{{field}} : {{message}}",
     "vehicleNotAvailable": "Ce véhicule n'est pas disponible pour cette action. Rechargez la page pour voir son statut.",
-    "zoneGeometryInvalid": "Le serveur a refusé ce contour : il se croise, un côté en touche un autre ou il n'a pas de surface. Corrigez le tracé, puis réessayez."
+    "zoneGeometryInvalid": "Le serveur a refusé ce contour : il se croise, un côté en touche un autre ou il n'a pas de surface. Corrigez le tracé, puis réessayez.",
+    "invalidPhoneNumber": "Le serveur a refusé ce numéro : ce n'est pas un numéro sénégalais valide. Vérifiez-le avec le client.",
+    "outsideServiceArea": "Le départ ou la destination est hors de la zone de service. Placez les deux lieux dans la zone, puis réessayez.",
+    "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
@@ -519,6 +523,59 @@
       "OPERATEUR": "Opérateur",
       "APP": "App",
       "unknown": "Origine inconnue"
+    },
+    "create": "Créer une course pour un client",
+    "notice": {
+      "created": "Course créée. Elle apparaît en tête de la liste, sans filtre."
+    },
+    "new": {
+      "title": "Nouvelle course",
+      "subtitle": "Pour un client qui appelle",
+      "intro": "Saisissez le numéro du client, placez le départ et la destination sur la carte, puis affichez le tarif et annoncez-le au client avant de créer la course.",
+      "customer": "Client",
+      "phone": "Téléphone du client",
+      "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif {{prefix}} (exemple : 77 000 00 00).",
+      "phoneRefused": "Le serveur a refusé ce numéro. Vérifiez-le avec le client.",
+      "name": "Nom du client",
+      "trip": "Trajet",
+      "pickup": "Départ",
+      "dropoff": "Destination",
+      "labelOptional": "(repère, facultatif)",
+      "labelHelp": "Repère ou quartier donné par le client, affiché avec la course.",
+      "pointPlaced": "Placé sur la carte",
+      "pointMissing": "À placer sur la carte",
+      "pickupPointRequired": "Placez le départ sur la carte.",
+      "dropoffPointRequired": "Placez la destination sur la carte.",
+      "mapLegend": "Placer sur la carte",
+      "mapHelp": "Choisissez le lieu à placer, puis cliquez sur la carte. Au clavier : déplacez la carte avec les flèches pour amener le lieu sous la croix, puis utilisez le bouton « Placer … au centre ».",
+      "targetPickup": "Départ",
+      "targetDropoff": "Destination",
+      "placePickup": "Placer le départ au centre de la carte",
+      "placeDropoff": "Placer la destination au centre de la carte",
+      "showPrice": "Afficher le tarif",
+      "estimating": "Calcul du tarif…",
+      "create": "Créer la course",
+      "creating": "Création…",
+      "priceLabel": "Tarif unique en vigueur · prix fixé avant le départ",
+      "amountDue": "Montant dû : {{amount}}\u00a0FCFA",
+      "priceValidity": "Tarif valable jusqu'au {{at}}. Déplacer un lieu l'efface.",
+      "map": {
+        "label": "Carte de Ziguinchor : départ et destination de la course",
+        "loading": "Chargement de la carte…",
+        "failed": "La carte ne peut pas s'afficher sur ce poste (navigateur sans WebGL, ou fichier de la carte non chargé) : la course ne peut pas être créée ici. Rechargez la page ou utilisez un autre poste.",
+        "basemapFailed": "Le fond de carte de Ziguinchor n'a pas pu être chargé : les rues ne sont pas affichées. Rechargez la page ; si le problème continue, prévenez le support technique.",
+        "pickupLetter": "D",
+        "dropoffLetter": "A"
+      },
+      "announce": {
+        "pickupPlaced": "Départ placé sur la carte.",
+        "dropoffPlaced": "Destination placée sur la carte.",
+        "pickupPlacedCleared": "Départ déplacé : le tarif est effacé, affichez-le à nouveau.",
+        "dropoffPlacedCleared": "Destination déplacée : le tarif est effacé, affichez-le à nouveau.",
+        "estimating": "Calcul du tarif en cours…",
+        "estimate": "Tarif : {{amount}}\u00a0FCFA. Annoncez-le au client, puis créez la course.",
+        "estimateUnavailable": "Tarif reçu, mais son montant ne peut pas être affiché. Ne créez pas la course ; prévenez l'administrateur."
+      }
     }
   },
   "comingSoon": {

@@ -97,6 +97,34 @@ export interface Ride {
   createdAt: DateTimeUtc;
 }
 
+/** `components.schemas.Language` : langue des SMS envoyés au client. */
+export type Language = 'fr' | 'wo';
+
+/**
+ * `components.schemas.OperatorRideCreate` (`createOperatorRide`, OPERATOR) : course saisie pour un
+ * client qui appelle, à partir d'une estimation affichée avant validation.
+ */
+export interface OperatorRideCreate {
+  /** Estimation valide (`PriceEstimate.id`) ; le prix annoncé en est repris. */
+  priceEstimateId: Uuid;
+  /** Numéro du client, E.164 sénégalais (`PhoneNumber`). Donnée personnelle : jamais journalisé. */
+  customerPhone: string;
+  /** Au plus 100 caractères. */
+  customerName?: string;
+  customerLanguage?: Language;
+  pickup: Place;
+  dropoff: Place;
+  paymentMethod?: PaymentMethod;
+  /** Au plus 500 caractères. */
+  note?: string;
+}
+
+/** Bornes de `OperatorRideCreate` et de `Place` dans le contrat. */
+export const OPERATOR_RIDE_LIMITS = {
+  customerNameMax: 100,
+  placeLabelMax: 200,
+} as const;
+
 /** `components.schemas.RidePage`. */
 export interface RidePage extends PageInfo {
   items: Ride[];

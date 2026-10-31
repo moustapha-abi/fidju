@@ -95,6 +95,24 @@ describe('RideApi', () => {
     expect((await result).nextCursor).toBe('curseur-suivant');
   });
 
+  it('crée une course opérateur en POST avec la clé d’idempotence (createOperatorRide)', async () => {
+    const body = {
+      priceEstimateId: '0193f0c2-0000-7000-8000-0000000000e5',
+      customerPhone: '+221770000000',
+      pickup: { point: { lat: 12.5681, lng: -16.2719 } },
+      dropoff: { point: { lat: 12.5797, lng: -16.2654 } },
+    };
+    const result = firstValueFrom(api.createOperatorRide(body, 'cle-course'));
+
+    const request = http.expectOne('/api/v1/operator/rides');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-course');
+    request.flush(ride({ origin: 'OPERATEUR' }), { status: 201, statusText: 'Created' });
+
+    expect((await result).origin).toBe('OPERATEUR');
+  });
+
   it('remonte le refus du serveur, lisible par toApiError', async () => {
     const result = firstValueFrom(api.listRides()).catch((failure: unknown) => toApiError(failure));
 

@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
-import { fare, fareRecord } from '../../testing/pricing-fixtures';
+import { fare, fareRecord, priceEstimate } from '../../testing/pricing-fixtures';
 import { IdempotencyKey } from './idempotency';
 import { PricingApi } from './pricing-api.service';
 
@@ -80,6 +80,22 @@ describe('PricingApi', () => {
     expect(second.request.params.get('cursor')).toBe('page-2');
     expect(second.request.params.get('limit')).toBe('20');
     second.flush({ items: [], nextCursor: null });
+  });
+
+  it('demande une estimation en POST avec la clé d’idempotence (createPriceEstimate)', async () => {
+    const body = {
+      pickup: { lat: 12.5681, lng: -16.2719 },
+      dropoff: { lat: 12.5797, lng: -16.2654 },
+    };
+    const result = firstValueFrom(api.createPriceEstimate(body, 'cle-estimation'));
+
+    const request = http.expectOne('/api/v1/pricing/estimates');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-estimation');
+    request.flush(priceEstimate(), { status: 201, statusText: 'Created' });
+
+    expect((await result).priceXof).toBe(500);
   });
 
   it('n’envoie aucun paramètre vide', () => {
