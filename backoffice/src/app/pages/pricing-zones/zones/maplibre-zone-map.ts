@@ -203,6 +203,8 @@ export async function createMapLibreZoneMap(options: ZoneMapOptions): Promise<Zo
       drafting = draft !== null;
       map.getCanvas().style.cursor = drafting ? 'crosshair' : '';
       source(DRAFT_SOURCE)?.setData(draftFeatures(draft));
+      // Noms des zones masqués pendant le tracé : ils gêneraient la pose des sommets.
+      map.setLayoutProperty('zones-label', 'visibility', drafting ? 'none' : 'visible');
       showMarkers(draft);
     },
     fitBounds(bounds: readonly [Position, Position]): void {

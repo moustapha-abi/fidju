@@ -202,6 +202,7 @@ describe('Zones (Tarifs et zones)', () => {
 
       expect(map.zones).toEqual([]);
       expect(root.textContent).toContain("Aucune zone n'est encore tracée.");
+      expect(root.querySelector('.state-empty')).not.toBeNull();
       expect(text(root)).toContain('Choisissez « Nouvelle zone »');
     });
 
@@ -279,6 +280,11 @@ describe('Zones (Tarifs et zones)', () => {
       expect(radios().some((radio) => radio.checked)).toBe(false);
       expect((root.querySelector('#zone-name') as HTMLInputElement).value).toBe('');
       expect(document.activeElement).toBe(root.querySelector('#zone-name'));
+      const undo = button('Annuler la dernière action');
+      expect(undo.disabled).toBe(true);
+      expect(root.querySelector(`#${undo.getAttribute('aria-describedby')}`)?.textContent).toContain(
+        'Rien à annuler.',
+      );
     });
 
     it('pose les sommets par clic sur la carte et les liste', async () => {
@@ -289,7 +295,7 @@ describe('Zones (Tarifs et zones)', () => {
       expect(map.draft?.vertices).toEqual([P1, P2, P3]);
       expect(root.querySelectorAll('.vertex-row').length).toBe(3);
       expect(text(root.querySelector('.vertex-row'))).toContain(
-        'lat. 12,560000 · long. -16,280000',
+        'lat. 12,560000 · long. −16,280000',
       );
       expect(root.textContent).toContain('Sommets du contour (3)');
       expect(root.textContent).toContain('Sommet 3 ajouté.');
@@ -363,7 +369,7 @@ describe('Zones (Tarifs et zones)', () => {
       await click('Ajouter un sommet au centre');
       expect(map.draft?.vertices).toEqual([P1, P2]);
 
-      await click('1Sommet 1 lat. 12,560000 · long. -16,280000');
+      await click('1Sommet 1 lat. 12,560000 · long. −16,280000');
       expect(map.centered).toEqual([P1]);
       expect(map.draft?.selected).toBe(0);
 

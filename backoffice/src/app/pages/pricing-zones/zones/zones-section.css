@@ -43,6 +43,12 @@
   align-items: start;
 }
 
+/* La carte reste visible pendant le tracé, quand le volet est plus haut que l'écran. */
+.zones-layout fj-zone-map {
+  position: sticky;
+  top: 16px;
+}
+
 .zones-panel {
   display: flex;
   flex-direction: column;
@@ -69,6 +75,13 @@
 .state-loading {
   flex-direction: row;
   align-items: center;
+}
+
+/* État vide (charte § 8) : vert sur vert clair, comme les autres écrans. */
+.state-empty {
+  background: var(--fj-green-light);
+  color: var(--fj-green);
+  font-weight: 600;
 }
 
 .state-error {

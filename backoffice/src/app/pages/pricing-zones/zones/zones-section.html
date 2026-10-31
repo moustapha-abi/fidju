@@ -59,7 +59,7 @@
         </div>
       } @else {
         @if (zones().length === 0) {
-          <div class="state">
+          <div class="state state-empty">
             <p>
               {{ (canWrite() ? 'zones.emptyWriter' : 'zones.emptyReader') | translate }}
             </p>

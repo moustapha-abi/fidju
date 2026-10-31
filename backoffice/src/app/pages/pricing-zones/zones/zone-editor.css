@@ -50,7 +50,12 @@
 .vertex-tools {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+.undo-help {
+  margin: 0;
 }
 
 /* La liste des sommets défile dans sa propre zone. */

@@ -168,8 +168,11 @@ export class ZoneEditor implements OnInit {
     this.centerRequested.emit(request);
   }
 
+  /** Coordonnée affichée : 6 décimales, virgule, signe moins typographique (U+2212). */
   protected formatCoordinate(value: number): string {
-    return value.toLocaleString('fr-FR', { minimumFractionDigits: 6, maximumFractionDigits: 6 });
+    return value
+      .toLocaleString('fr-FR', { minimumFractionDigits: 6, maximumFractionDigits: 6 })
+      .replace(/^-/, '\u2212');
   }
 
   protected cancel(): void {
