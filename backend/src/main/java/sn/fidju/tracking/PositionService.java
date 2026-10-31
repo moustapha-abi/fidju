@@ -64,11 +64,13 @@ class PositionService {
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = PositionException.class)
     public PositionBatchResult submitAsDriver(UUID driverId, PositionBatch batch) {
         PositionRules.requireBatchSize(batch.points().size(), properties.requiredMaxBatchSize());
+        // Heure de réception lue avant le service : une fermeture concurrente porte alors une fin au moins égale,
+        // et aucun point postérieur à la fin réelle ne passe pour mesuré pendant un service encore ouvert.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         ShiftPeriod shift = shifts.findShift(batch.shiftId())
                 .filter(found -> found.driverId().equals(driverId))
                 .orElseThrow(() -> new PositionException(PositionErrorCode.RESOURCE_NOT_FOUND, "Service inconnu."));
 
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         List<Rejection> rejected = new ArrayList<>();
         List<NewPosition> accepted = new ArrayList<>();
         for (SubmittedPoint point : batch.points()) {
