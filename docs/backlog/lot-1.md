@@ -183,7 +183,7 @@ Questions ouvertes
 - Module : driver
 - Agents : backend, mobile
 - Priorité : P0
-- Validation humaine : non
+- Validation humaine : oui (décision du 31 octobre 2026, ADR 0035 : horaires, véhicule et kilométrages rattachés au compte de chaque chauffeur)
 
 En tant que chauffeur, je veux ouvrir et fermer mon service sur la tablette afin d'être disponible pour les courses.
 
@@ -446,7 +446,8 @@ Critères d'acceptation
 
 Questions ouvertes
 - Délai d'attente du paiement Wave avant repli en espèces : valeur à fixer par le product owner.
-- Courses hélées et courses saisies par l'opérateur : paiement Wave possible ou espèces seulement (le passager n'a pas de course liée dans l'app). Proposition : espèces seulement au lot 1. À confirmer.
+- Courses hélées : tranché le 31 octobre 2026 (ADR 0035), espèces et Wave dès le lot 1. Le moyen par lequel un passager sans course dans l'app paie par Wave est à définir dans le contrat par l'architecte.
+- Courses saisies par l'opérateur : paiement Wave possible ou espèces seulement. Proposition : espèces seulement au lot 1. À confirmer.
 - Passager sans réseau à l'arrivée : peut-il payer plus tard depuis « Mes courses », ou le repli en espèces est-il systématique.
 - Annulation de la demande de paiement Wave quand le chauffeur encaisse en espèces : possible ou non selon l'API marchande Wave (L0-H3).
 
