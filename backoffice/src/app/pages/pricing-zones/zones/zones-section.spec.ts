@@ -282,9 +282,9 @@ describe('Zones (Tarifs et zones)', () => {
       expect(document.activeElement).toBe(root.querySelector('#zone-name'));
       const undo = button('Annuler la dernière action');
       expect(undo.disabled).toBe(true);
-      expect(root.querySelector(`#${undo.getAttribute('aria-describedby')}`)?.textContent).toContain(
-        'Rien à annuler.',
-      );
+      expect(
+        root.querySelector(`#${undo.getAttribute('aria-describedby')}`)?.textContent,
+      ).toContain('Rien à annuler.');
     });
 
     it('pose les sommets par clic sur la carte et les liste', async () => {
