@@ -221,8 +221,9 @@ class RideService {
      * <p>Hors de cette partie : messages WebSocket, information du passager et du chauffeur (push, SMS, L1-NOT-01 :
      * l'événement suffit à ses futurs consommateurs), libération d'un code promotionnel (L1-PRC-02 non réalisée).
      *
-     * <p>Minimisation : la position facultative du corps n'est ni conservée ni journalisée (aucun consommateur) ; le
-     * motif, texte libre, n'est jamais journalisé.
+     * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal (aucun consommateur) ; elle n'est
+     * conservée qu'au travers de l'empreinte d'idempotence calculée par le contrôleur ; c'est une pseudonymisation,
+     * pas une anonymisation, supprimée avec la clé (#115). Le motif, texte libre, n'est jamais journalisé.
      *
      * @param reader appelant et ses rôles
      * @param order corps déjà contrôlé

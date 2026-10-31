@@ -7,7 +7,10 @@
 -- Colonnes ajoutées : celles du schéma RideCancellationInfo du contrat (auteur et son rôle, motif, statut de départ,
 -- heure d'annulation par le serveur). Le motif n'est pas recopié dans le journal ride_events : une course n'est annulée
 -- qu'une fois, et RideEvent.reason de l'événement vers ANNULEE se relira ici (listRideEvents, pas encore réalisée).
--- La position facultative du corps RideCancellation n'est pas conservée (minimisation : aucun consommateur).
+-- La position facultative du corps RideCancellation n'a aucune colonne (minimisation : aucun consommateur), mais elle
+-- entre dans l'empreinte SHA-256 non salée de ride_idempotent_requests.request_hash : la position n'est conservée
+-- qu'au travers de l'empreinte d'idempotence ; c'est une pseudonymisation, pas une anonymisation, supprimée avec la
+-- clé (#115).
 --
 -- Données personnelles : le motif est un texte libre, qui peut en contenir ; jamais journalisé par le cœur. Sa durée
 -- de conservation suit celle de la course (registre des traitements, ADR 0030), à appliquer par une story dédiée.

@@ -288,7 +288,8 @@ final class RideRules {
     /**
      * Corps {@code RideCancellation} : {@code reason} obligatoire, de 1 à 500 caractères (points de code, comme
      * {@code minLength} et {@code maxLength} de JSON Schema ; un motif fait d'espaces respecte {@code minLength} et
-     * est accepté, comme le contrat) ; {@code position} facultative au format {@code Point} ; {@code occurredAt}
+     * est accepté, comme le contrat), sans caractère de contrôle hors tabulation, saut de ligne et retour chariot
+     * ({@link #hasForbiddenControl}) ; {@code position} facultative au format {@code Point} ; {@code occurredAt}
      * facultatif, contrôlé dans son seul format à la lecture du corps. Les messages ne recopient jamais la valeur
      * reçue.
      *
@@ -306,6 +307,10 @@ final class RideRules {
             throw RideException.invalid(
                     "reason",
                     "Le motif d'annulation ne doit pas dépasser " + CANCELLATION_REASON_MAX_LENGTH + " caractères.");
+        }
+        if (hasForbiddenControl(reason)) {
+            throw RideException.invalid(
+                    "reason", "Le motif d'annulation contient un caractère de contrôle non autorisé.");
         }
         GeoPoint position = body.position() == null ? null : point("position", body.position());
         return new RideCancellationOrder(reason, position, truncated(body.occurredAt()));
@@ -342,6 +347,15 @@ final class RideRules {
     private static String canonical(Place place) {
         return place.point().lat() + "," + place.point().lng() + "|label=" + sized(place.label()) + "|landmarkId="
                 + (place.landmarkId() == null ? "-" : place.landmarkId());
+    }
+
+    /**
+     * Vrai si le texte contient un caractère de contrôle (catégorie Unicode {@code Cc} : U+0000 à U+001F, U+007F à
+     * U+009F) autre que la tabulation, le saut de ligne et le retour chariot. U+0000 est refusé par PostgreSQL dans un
+     * texte et provoquerait une erreur 500. Appliqué au seul motif d'annulation.
+     */
+    static boolean hasForbiddenControl(String text) {
+        return text.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\t' && c != '\n' && c != '\r');
     }
 
     /** Longueur en caractères (points de code), comme {@code maxLength} de JSON Schema. */

@@ -125,6 +125,16 @@ class RideCancellationRulesTests {
     }
 
     @Test
+    void controlCharactersOtherThanTabAndLineBreaksAreRefusedInTheReason() {
+        for (String control : new String[] {"\u0000", "\u0007", "\u001b", "\u007f", "\u0085", "\u009f"}) {
+            assertRefusedOn(new RideCancellationRequest("Motif" + control + "fictif", null, null), "reason");
+        }
+        String allowed = "Motif\tfictif\nsur deux lignes\r\n";
+        assertThat(RideRules.cancellation(new RideCancellationRequest(allowed, null, null)).reason())
+                .isEqualTo(allowed);
+    }
+
+    @Test
     void anInvalidPositionIsRefusedOnItsField() {
         assertRefusedOn(new RideCancellationRequest(REASON, new PointBody(91.0, 0.2), null), "position.lat");
         assertRefusedOn(new RideCancellationRequest(REASON, new PointBody(0.1, null), null), "position.lng");

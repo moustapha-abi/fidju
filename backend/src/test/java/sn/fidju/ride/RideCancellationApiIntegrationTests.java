@@ -240,7 +240,8 @@ class RideCancellationApiIntegrationTests {
                 .andExpect(jsonPath("$.cancellation.fromStatus").value("RECHERCHE"))
                 .andExpect(jsonPath("$.cancellation.cancelledAt").value(matchesPattern(UTC_INSTANT)))
                 .andExpect(jsonPath("$.cancelledAt").value(matchesPattern(UTC_INSTANT)))
-                // Le client reste visible du back-office.
+                // Comportement actuel, provisoire : le numéro du client reste servi au back-office après ANNULEE ; sa
+                // visibilité après la fin de la course n'est pas tranchée (issue #29).
                 .andExpect(jsonPath("$.passenger.phoneNumber").value(PHONE))
                 .andReturn().getResponse().getContentAsString();
         assertThat((String) JsonPath.read(cancelled, "$.cancelledAt"))
@@ -460,6 +461,26 @@ class RideCancellationApiIntegrationTests {
         cancel(operator, "OPERATOR", ride, UUID.randomUUID(), body("é".repeat(500)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cancellation.reason").value("é".repeat(500)));
+    }
+
+    /** U+0000 ferait échouer PostgreSQL (500) : refusé en 400 sur reason, comme les autres caractères de contrôle. */
+    @ParameterizedTest(name = "caractère {0}")
+    @ValueSource(strings = {"\\u0000", "\\u001b", "\\u007f"})
+    void aControlCharacterInTheReasonIsRefused(String escaped) throws Exception {
+        UUID ride = insertOperatorRide(null, null, null, "RECHERCHE");
+
+        expectProblem(cancel(operator, "OPERATOR", ride, UUID.randomUUID(), body("Motif" + escaped + "fictif")), 400,
+                        "VALIDATION_ERROR")
+                .andExpect(jsonPath("$.errors[0].field").value("reason"));
+
+        assertStatus(ride, "RECHERCHE");
+        assertEventCount(ride, 0);
+        assertStoredResponseCount(0);
+
+        // Tabulation, saut de ligne et retour chariot restent acceptés.
+        cancel(operator, "OPERATOR", ride, UUID.randomUUID(), body("Motif\\tfictif\\r\\nsur deux lignes"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cancellation.reason").value("Motif\tfictif\r\nsur deux lignes"));
     }
 
     @Test

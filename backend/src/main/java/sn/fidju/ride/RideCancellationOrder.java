@@ -8,8 +8,10 @@ import sn.fidju.shared.GeoPoint;
  * Corps {@code RideCancellation} contrôlé par {@link RideRules#cancellation}.
  *
  * @param reason motif, de 1 à 500 caractères, tel que reçu
- * @param position position de l'appareil, ou {@code null} : elle n'entre que dans l'empreinte d'idempotence (même
- *     corps, même réponse) et n'est ni conservée ni journalisée (minimisation, aucun consommateur dans cette partie)
+ * @param position position de l'appareil, ou {@code null} : sans colonne ni journal (minimisation, aucun consommateur
+ *     dans cette partie), elle entre dans l'empreinte SHA-256 non salée de la requête (même corps, même réponse). La
+ *     position n'est donc conservée qu'au travers de l'empreinte d'idempotence ; c'est une pseudonymisation, pas une
+ *     anonymisation (une empreinte de coordonnées se retrouve par force brute), supprimée avec la clé (#115)
  * @param occurredAt heure du geste sur l'appareil, tronquée à la milliseconde, ou {@code null} ; information seulement
  *     (ADR 0015, point 6)
  */
