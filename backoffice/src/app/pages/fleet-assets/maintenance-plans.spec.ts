@@ -151,7 +151,7 @@ describe('Plans d’entretien', () => {
     const close = button('Fermer', drawer());
     expect(cancel.disabled).toBe(true);
     expect(close.disabled).toBe(true);
-    expect(drawer().getAttribute('aria-busy')).toBe('true');
+    expect(drawer().querySelector('.drawer-body')?.getAttribute('aria-busy')).toBe('true');
     cancel.click();
     close.click();
     await settle();
@@ -576,10 +576,18 @@ describe('Plans d’entretien', () => {
       type('#plan-label', 'Entretien K');
       type('#plan-due-km', '18000');
       await submit();
+      expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe(
+        'Enregistrement en cours…',
+      );
       expectCreate().error(new ProgressEvent('error'), { status: 0, statusText: '' });
       await settle();
 
-      expect(drawer().hasAttribute('aria-busy')).toBe(false);
+      // Focus sur le message d'erreur, résultat annoncé (anomalie #125).
+      expect(document.activeElement).toBe(drawer().querySelector('[data-fj-error-alert]'));
+      expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toContain(
+        "n'a pas abouti",
+      );
+      expect(drawer().querySelector('.drawer-body')?.hasAttribute('aria-busy')).toBe(false);
       const cancel = button('Annuler', drawer());
       expect(cancel.disabled).toBe(false);
       cancel.click();

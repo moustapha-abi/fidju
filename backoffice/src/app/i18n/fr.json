@@ -61,6 +61,13 @@
     "edit": "Modifier",
     "actions": "Actions"
   },
+  "drawer": {
+    "announce": {
+      "saving": "Enregistrement en cours…",
+      "failed": "L'enregistrement n'a pas abouti. Le motif est affiché dans le volet.",
+      "done": "Enregistrement terminé."
+    }
+  },
   "form": {
     "required": "Ce champ est obligatoire.",
     "maxLength": "{{max}} caractères au plus.",

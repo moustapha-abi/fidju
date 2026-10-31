@@ -21,6 +21,7 @@ import {
 } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
+import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { integerValidator, trimmed } from '../../shared/form-helpers';
 import { FieldMessage } from '../../shared/field-message';
@@ -31,7 +32,7 @@ import { FieldMessage } from '../../shared/field-message';
  */
 @Component({
   selector: 'fj-vehicle-form',
-  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert],
+  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, BusyButton],
   templateUrl: './vehicle-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -89,6 +90,9 @@ export class VehicleForm implements OnInit {
   }
 
   protected submit(): void {
+    if (this.saving()) {
+      return;
+    }
     this.unchanged.set(false);
     if (this.form.invalid) {
       this.form.markAllAsTouched();

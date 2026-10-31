@@ -28,6 +28,7 @@ import {
 } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
+import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { FieldMessage } from '../../shared/field-message';
 import {
@@ -71,7 +72,7 @@ function numberValidators(min: number, max: number) {
  */
 @Component({
   selector: 'fj-maintenance-plan-form',
-  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, IntegerPipe],
+  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, BusyButton, IntegerPipe],
   templateUrl: './maintenance-plan-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -175,6 +176,9 @@ export class MaintenancePlanForm implements OnInit {
   }
 
   protected submit(): void {
+    if (this.saving()) {
+      return;
+    }
     this.unchanged.set(false);
     this.submitted.set(true);
     if (this.form.invalid) {

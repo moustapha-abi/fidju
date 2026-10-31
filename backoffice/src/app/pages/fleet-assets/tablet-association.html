@@ -25,7 +25,7 @@
       >
         {{ 'common.cancel' | translate }}
       </button>
-      <button type="button" class="btn btn-dark" [disabled]="saving()" (click)="unassign()">
+      <button type="button" class="btn btn-dark" [fjBusy]="saving()" (click)="unassign()">
         {{ (saving() ? 'common.saving' : 'fleet.association.unassignConfirm') | translate }}
       </button>
     </div>
@@ -85,7 +85,12 @@
       >
         {{ 'common.cancel' | translate }}
       </button>
-      <button type="submit" class="btn btn-primary" [disabled]="saving() || !hasFreeVehicle()">
+      <button
+        type="submit"
+        class="btn btn-primary"
+        [disabled]="!hasFreeVehicle()"
+        [fjBusy]="saving()"
+      >
         {{ (saving() ? 'common.saving' : 'fleet.association.assignConfirm') | translate }}
       </button>
     </div>
