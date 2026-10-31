@@ -5,12 +5,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Map;
 import java.util.UUID;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -30,6 +32,7 @@ class MaintenanceRecordSchemaIntegrationTests {
     private static final UUID PLAN = UUID.fromString("0190d0a0-0000-7000-8000-0000000000e1");
     private static final UUID RECORD = UUID.fromString("0190d0a0-0000-7000-8000-0000000000f1");
     private static final UUID USER = UUID.fromString("0190d0a0-0000-7000-8000-0000000000a1");
+    private static final String PERMISSION_DENIED = "permission denied";
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -57,7 +60,7 @@ class MaintenanceRecordSchemaIntegrationTests {
     }
 
     @Test
-    void migrationV14IsAppliedByTheMigrationRoleAndTheAppRoleHasDataRightsOnly() {
+    void migrationV14IsAppliedByTheMigrationRoleAndTheAppRoleCanOnlyAppend() {
         JdbcTemplate migration = new JdbcTemplate(new DriverManagerDataSource(
                 TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER, TestDatabase.MIGRATION_PASSWORD));
         assertThat(migration.queryForObject(
@@ -68,11 +71,70 @@ class MaintenanceRecordSchemaIntegrationTests {
                         "SELECT tableowner FROM pg_tables WHERE schemaname = 'fidju' AND tablename = 'maintenance_records'",
                         String.class))
                 .isEqualTo("fidju_migration");
-        for (String privilege : new String[] {"SELECT", "INSERT", "UPDATE", "DELETE"}) {
+        assertHistoryPrivileges();
+    }
+
+    /** Défense en profondeur (revue conformité) : sous fidju_app, un entretien enregistré ne se réécrit pas. */
+    @Test
+    void theMaintenanceHistoryIsAppendOnlyForTheAppRole() {
+        assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("fidju_app");
+        insertRecord(RECORD, VEHICLE, PLAN, "1000", "'Vidange'", "'FLEET_MANAGER'");
+
+        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.maintenance_records SET odometer_km = 2000"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining(PERMISSION_DENIED);
+        assertThatThrownBy(() -> jdbc.update(
+                        "UPDATE fidju.maintenance_records SET description = 'Autre', recorded_by_user_id = ?",
+                        UUID.randomUUID()))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining(PERMISSION_DENIED);
+        assertThatThrownBy(() -> jdbc.execute("TRUNCATE fidju.maintenance_records"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining(PERMISSION_DENIED);
+        assertThat(jdbc.queryForObject(
+                        "SELECT description FROM fidju.maintenance_records WHERE id = ?", String.class, RECORD))
+                .isEqualTo("Vidange");
+        assertThat(jdbc.queryForObject(
+                        "SELECT recorded_by_user_id FROM fidju.maintenance_records WHERE id = ?", UUID.class, RECORD))
+                .isEqualTo(USER);
+    }
+
+    /** Le déploiement rejoue roles-coeur.sh, qui redonne UPDATE ; le démarrage du cœur le retire de nouveau. */
+    @Test
+    void historyPrivilegesAreReducedAgainAfterEachDeployment() {
+        TestDatabase.replayRolesScript();
+        assertThat(jdbc.queryForObject(
+                        "SELECT has_table_privilege('fidju.maintenance_records', 'UPDATE')", Boolean.class))
+                .isTrue();
+
+        Flyway.configure()
+                .dataSource(TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER,
+                        TestDatabase.MIGRATION_PASSWORD)
+                .schemas("fidju")
+                .defaultSchema("fidju")
+                .createSchemas(false)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate();
+
+        assertHistoryPrivileges();
+    }
+
+    private void assertHistoryPrivileges() {
+        for (String granted : new String[] {"SELECT", "INSERT", "DELETE"}) {
             assertThat(jdbc.queryForObject(
-                            "SELECT has_table_privilege('fidju.maintenance_records', ?)", Boolean.class, privilege))
-                    .as(privilege)
+                            "SELECT has_table_privilege('fidju.maintenance_records', ?)", Boolean.class, granted))
+                    .as(granted)
                     .isTrue();
+        }
+        for (String revoked : new String[] {"UPDATE", "TRUNCATE"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.maintenance_records', ?)", Boolean.class, revoked))
+                    .as(revoked)
+                    .isFalse();
         }
     }
 
