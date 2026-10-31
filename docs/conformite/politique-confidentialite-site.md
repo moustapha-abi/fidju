@@ -1,14 +1,18 @@
 # FIDJU — Politique de confidentialité publiée sur fidju.sn
 
-Équipe FIDJU, conformité et sécurité · projet du 29 octobre 2026, mis à jour le 30 octobre 2026 (décisions du product owner titulaire) · version publiée le 31 octobre 2026 · story L0-08 (issue #81), point M20 du dossier CDP
+Équipe FIDJU, conformité et sécurité · projet du 29 octobre 2026, mis à jour le 30 octobre 2026 (décisions du product owner titulaire) · version publiée le 31 octobre 2026, modifiée le 31 octobre 2026 (note du chauffeur, ADR 0033) · story L0-08 (issue #81), point M20 du dossier CDP
 
 ## À l'attention de l'équipe (ne fait pas partie du texte publié)
 
-- **Statut** : version publiée le 31 octobre 2026. Elle applique la décision du product owner titulaire du 30 octobre 2026, postée dans la PR #92 : les passages tranchés sont intégrés, tous les autres passages entre crochets sont retirés et, si besoin, remplacés par une phrase générale exacte (liste ci-dessous). Le texte reste à faire relire par un juriste avant l'ouverture des apps au public. La revue qui accompagne ce texte est `revue-politique-site.md` (section 6 pour la version publiée).
+- **Statut** : version publiée le 31 octobre 2026. Elle applique la décision du product owner titulaire du 30 octobre 2026, postée dans la PR #92 : les passages tranchés sont intégrés, tous les autres passages entre crochets sont retirés et, si besoin, remplacés par une phrase générale exacte (liste ci-dessous). Le texte reste à faire relire par un juriste avant l'ouverture des apps au public. La revue qui accompagne ce texte est `revue-politique-site.md` (section 6 pour la version publiée, section 7 pour la modification de la note du chauffeur).
 - **Adresse de publication** : `https://fidju.sn/confidentialite` (ADR 0026, 0029). C'est cette adresse qui sera donnée à Apple, à Google Play et à Wave.
 - **Ce qui est publié** : tout ce qui suit le trait horizontal, sans ce bloc. **Aucun crochet ne doit rester dans la version mise en ligne.** Une information nouvelle (avis du juriste, choix d'un prestataire) entre dans le texte par une nouvelle PR `validation-humaine`, jamais entre crochets sur la page publiée.
 - **Ce que décrit le texte** : le fonctionnement prévu des apps au lot 1 (backlog, ADR, registre). Il est à revérifier contre le code avant l'ouverture au public, puis à chaque lot (Orange Money, réservations et support au lot 2).
-- **Sources** : `registre-traitements.md` (T1 à T11, et T12 pour le site), `dossier-cdp.md`, `information-chauffeurs.md`, dossier de conception (§4, §7, §8, §10), fiche `docs/backlog/actions/L0-H6-serveur-ovh.md`, ADR 0001, 0003, 0004, 0007, 0009, 0010, 0011, 0013, 0017, 0018, 0019, 0020, 0021, 0022, 0024, 0026, 0027, 0029, 0030, 0032.
+- **Sources** : `registre-traitements.md` (T1 à T11, et T12 pour le site), `dossier-cdp.md`, `information-chauffeurs.md`, dossier de conception (§4, §7, §8, §10), fiche `docs/backlog/actions/L0-H6-serveur-ovh.md`, ADR 0001, 0003, 0004, 0007, 0009, 0010, 0011, 0013, 0017, 0018 (avatar du chauffeur), 0019, 0020, 0021, 0022, 0024, 0026, 0027, 0029, 0030, 0032, 0033 (note du chauffeur montrée au passager, remplace l'ADR 0018 pour la note).
+- **Versions publiées** (la date affichée est celle de la dernière mise en ligne ; si une modification est publiée un autre jour que celui écrit ici, la date est corrigée dans ce fichier et dans `site/confidentialite.html` avant la fusion) :
+  - 31 octobre 2026 : première version publiée (PR #92) ;
+  - 31 octobre 2026 : note moyenne du chauffeur montrée au passager pendant la course (ADR 0033, décision du product owner titulaire du 31 octobre 2026) : §3.1 « Ce que vous voyez du chauffeur » et « La note du chauffeur », §3.3 ligne « Qualité de service », §4 nouvelle finalité, §5 « le passager ». Aucune autre phrase ne change ;
+  - 31 octobre 2026 : arbitrages du product owner titulaire du 31 octobre 2026 sur la note du chauffeur (issue #58, ADR 0033) : §3.3 ligne « Qualité de service » (le chauffeur voit sa propre note, mise à jour une fois par jour ; au back-office, seuls le gestionnaire de flotte et l'administrateur la voient, pas l'opérateur ; aucun rôle dans l'attribution des courses), §7 ligne « Notes, commentaires et signalements » séparée en deux (notes et commentaires : 12 mois ; signalements : 12 mois après leur dépôt). Aucune autre phrase ne change.
 - **Cohérence** : toute modification de la note d'information des chauffeurs ou du registre qui touche une donnée, un destinataire, un pays ou une durée entraîne celle de ce texte, et inversement. Le texte de `site/confidentialite.html` est identique à celui-ci, hors mise en forme.
 
 ### Passages retirés le 30 octobre 2026, à rétablir après l'avis du juriste ou le choix du prestataire
@@ -105,7 +109,9 @@ Le service FIDJU est réservé aux personnes de 18 ans et plus.
 
 **Ce que voit le chauffeur.** Pendant votre course, le chauffeur voit votre nom d'affichage, votre départ et votre arrivée. Votre numéro de téléphone n'est pas affiché sur la tablette : l'appel entre vous et le chauffeur est lancé depuis l'application, et le journal d'appels de la tablette est effacé à la fin de chaque course. Votre numéro n'est transmis à la tablette que de l'acceptation de la course jusqu'à l'arrivée du tricycle au point de départ.
 
-**Ce que vous voyez du chauffeur.** Pendant votre course, vous voyez la position du tricycle, le prénom du chauffeur et le tricycle. Vous ne voyez ni son nom de famille, ni sa note.
+**Ce que vous voyez du chauffeur.** Pendant votre course, vous voyez la position du tricycle, le prénom du chauffeur et le tricycle. Vous ne voyez pas son nom de famille.
+
+**La note du chauffeur.** Pendant votre course, de l'acceptation jusqu'à l'arrivée, vous voyez aussi la note moyenne du chauffeur, par exemple « 4,8 ★ ». C'est la moyenne des notes que les passagers lui ont données au cours des 12 derniers mois. Elle n'est affichée qu'à partir de 5 notes : en dessous, vous voyez « Nouveau chauffeur ». Elle sert à vous informer. Vous ne voyez ni le nombre de notes du chauffeur, ni les commentaires des passagers.
 
 **Cartes et adresses.** Les cartes, la recherche d'adresses et le calcul des itinéraires fonctionnent sur les serveurs de FIDJU. Votre position n'est envoyée à aucun service de cartographie extérieur.
 
@@ -124,7 +130,7 @@ Chaque tricycle FIDJU porte une tablette fixée, avec sa carte SIM. Elle fait to
 | Dossier du chauffeur | Permis de conduire (numéro, dates, copie), pièce d'identité (numéro, dates, copie), photo. |
 | Activité | Planning, prises et fins de service, tricycle utilisé, kilométrage saisi, courses réalisées. |
 | Encaissements | Paiements en espèces encaissés, écarts déclarés, remise de caisse en fin de service. |
-| Qualité de service | Notes et commentaires des passagers. La note n'est pas montrée aux passagers. |
+| Qualité de service | Notes et commentaires des passagers. Pendant la course, le passager voit la note moyenne du chauffeur sur les 12 derniers mois, à partir de 5 notes, sans le nombre de notes ni les commentaires. Le chauffeur voit sa propre note, mise à jour une fois par jour. Au back-office, seuls le gestionnaire de flotte et l'administrateur la voient : l'opérateur ne la voit pas. La note ne joue aucun rôle dans l'attribution des courses. |
 | Alertes de sécurité | Alertes déclenchées depuis la tablette. |
 | Tablette | Identifiants de la tablette et de sa carte SIM. |
 | Positions du tricycle | Voir ci-dessous. |
@@ -153,6 +159,7 @@ Le personnel de FIDJU (opérateurs, gestionnaires de flotte, support, administra
 | Vous informer des étapes de la course, par notification ou par SMS | Passagers, clients par téléphone |
 | Porter secours lors d'une alerte | Passagers, chauffeurs |
 | Suivre la qualité du service (notes, signalements) | Passagers, chauffeurs |
+| Informer le passager de la note moyenne de son chauffeur pendant la course | Chauffeurs ; passagers qui les notent |
 | Gérer les chauffeurs : permis valide, planning, services, remise de caisse | Chauffeurs |
 | Géolocaliser les tricycles en service | Chauffeurs ; passagers pendant la course |
 | Repérer un déplacement du tricycle hors service, pendant les heures d'ouverture | Chauffeurs |
@@ -172,7 +179,7 @@ FIDJU ne vend pas vos données.
 
 Chacun ne voit que ce dont il a besoin :
 
-- **le passager** : ses courses, ses paiements et ses reçus ; la position du tricycle pendant sa course ;
+- **le passager** : ses courses, ses paiements et ses reçus ; la position du tricycle et la note moyenne du chauffeur pendant sa course ;
 - **le chauffeur** : pendant la course, le nom d'affichage du passager, le départ et l'arrivée ; son planning, ses encaissements et ses remises de caisse ;
 - **l'opérateur** : les courses en cours, les tricycles en service sur la carte, les alertes de sécurité ;
 - **le gestionnaire de flotte** : les tricycles en service, les alertes de la flotte, le dossier et l'activité des chauffeurs, les remises de caisse ;
@@ -209,7 +216,8 @@ Nos autres prestataires peuvent traiter certaines données hors du Sénégal, da
 | Compte passager | Jusqu'à sa suppression, ou 24 mois sans connexion |
 | Courses | 12 mois ; ensuite, le départ et l'arrivée sont supprimés ou arrondis au quartier |
 | Reçus, paiements, remboursements, remises de caisse | Durée légale de conservation des pièces comptables, sans départ ni arrivée |
-| Notes, commentaires et signalements | 12 mois |
+| Notes et commentaires | 12 mois |
+| Signalements | 12 mois après leur dépôt |
 | Alertes de sécurité | 12 mois après leur clôture |
 | Dossier du chauffeur | Pendant l'emploi ; après son départ, pendant une durée limitée au besoin, puis suppression. Une pièce remplacée est supprimée dans les 30 jours |
 | Journal des SMS et notifications | 3 mois, numéro masqué, sans le texte du message |

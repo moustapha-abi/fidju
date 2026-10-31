@@ -227,7 +227,7 @@ Les valeurs des exemples (positions, heures) sont fictives.
   - `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` : toute course.
 - **Émission** : chaque transition de statut (`RIDE_STATUS_CHANGED`), chaque changement hors statut (`RIDE_UPDATED`, notamment le temps d'arrivée estimé du chauffeur), et le cycle du paiement après la course (ADR 0009) : paiement attendu (`PAYMENT_AWAITED`), changement de statut d'une tentative de paiement (`PAYMENT_STATUS_CHANGED`), délai d'attente dépassé (`PAYMENT_TIMEOUT`), paiement reçu (`PAYMENT_RECEIVED`).
 - **Usage** : écran « Suivi du chauffeur » (étapes Acceptée, Sur place, En course), écran de paiement de l'app passager, écran « Paiement Wave en attente » de la tablette avec le bouton « Encaisser en espèces », écran de course de la tablette. L'état initial se charge par `GET /api/v1/rides/{rideId}`.
-- La vue `ride` envoyée respecte la minimisation du contrat : le passager ne reçoit le numéro de contact du chauffeur, et le chauffeur celui du passager, que de `ACCEPTEE` à `TERMINEE`. Le serveur publie donc une vue adaptée à chaque catégorie d'abonné.
+- La vue `ride` envoyée respecte la minimisation du contrat : le passager ne reçoit le numéro de contact du chauffeur, et le chauffeur celui du passager, que de `ACCEPTEE` à `TERMINEE`. La note moyenne du chauffeur (`ride.driver.averageRating`, ADR 0033) n'est renseignée que pour le passager, de `ACCEPTEE` à `EN_COURSE`, et vaut `null` sous le seuil de 5 notes. Le serveur publie donc une vue adaptée à chaque catégorie d'abonné.
 
 Exemple `RIDE_STATUS_CHANGED` reçu par le passager :
 
@@ -251,7 +251,7 @@ Exemple `RIDE_STATUS_CHANGED` reçu par le passager :
       "status": "ACCEPTEE",
       "version": 3,
       "revision": 4,
-      "driver": { "id": "0192b5a0-2222-7000-8000-000000000002", "firstName": "Prénom", "contactPhoneNumber": "+221770000001" },
+      "driver": { "id": "0192b5a0-2222-7000-8000-000000000002", "firstName": "Prénom", "contactPhoneNumber": "+221770000001", "averageRating": 4.8 },
       "vehicle": { "id": "0192b5a0-1111-7000-8000-000000000001", "plateNumber": "ZG-0000-A", "fleetNumber": "2" },
       "pickup": { "point": { "lat": 12.5600, "lng": -16.2700 }, "label": "Marché Saint-Maur", "landmarkId": null },
       "dropoff": { "point": { "lat": 12.5750, "lng": -16.2800 }, "label": "Hôpital régional", "landmarkId": null },

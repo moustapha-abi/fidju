@@ -1,6 +1,6 @@
 # FIDJU — Projet de dossier pour la Commission de protection des Données Personnelles (CDP)
 
-Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026 · story L0-07 (issue #62)
+Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026, mis à jour le 31 octobre 2026 (M16, note du chauffeur, ADR 0033, et arbitrages du même jour, #58) · story L0-07 (issue #62)
 
 > **Statut : projet préparatoire.** Ce dossier prépare les formalités auprès de la CDP. Il ne vaut pas avis juridique et doit être relu par un juriste. **Le dépôt, la signature et le paiement éventuel sont des gestes du product owner titulaire et du responsable de traitement** : le dossier s'arrête au dernier geste. Le détail des traitements est dans `registre-traitements.md` ; la note remise aux chauffeurs est dans `information-chauffeurs.md`.
 
@@ -31,7 +31,7 @@ Hypothèse de travail : la loi n° 2008-12 distingue une **déclaration** pour l
 | Transfert vers un pays tiers : serveur OVHcloud en Europe (ADR 0004), Firebase Cloud Messaging, Crashlytics, passerelle SMS si hors du Sénégal | **Demande d'autorisation probable** | Transfert de toutes les données hors du Sénégal | À vérifier : régime des transferts, liste éventuelle des pays reconnus par la CDP, garanties exigées |
 | T4 — Dossier chauffeur | Déclaration ; **autorisation possible** si le numéro national d'identification est collecté | Constat B8, #25 | À vérifier. L'ADR 0013 retient la pièce d'identité au dossier. Recommandation : la vérifier sans en garder copie ni numéro, ce qui évite la question ; ce changement demanderait une nouvelle décision |
 | T7 — Alertes de sécurité | Déclaration ; **régime des données sensibles** si des données de santé sont enregistrées | Compte rendu libre (#59) | À vérifier. Recommandation : compte rendu structuré, sans détail médical |
-| T1, T2, T5, T6, T8 — Service de transport aux passagers (comptes, courses et géolocalisation des passagers, paiements, notifications, notation) | Déclaration | Traitements nécessaires au service | Hypothèse à vérifier ; possibilité d'une seule déclaration pour plusieurs finalités liées à vérifier |
+| T1, T2, T5, T6, T8 — Service de transport aux passagers (comptes, courses et géolocalisation des passagers, paiements, notifications, notation) | Déclaration | Traitements nécessaires au service | Hypothèse à vérifier ; possibilité d'une seule déclaration pour plusieurs finalités liées à vérifier. La notation des chauffeurs et l'affichage de leur note moyenne aux passagers (ADR 0033) concernent aussi les salariés : à décrire dans le dossier A et à rappeler dans le dossier B |
 | T11 — Comptes du personnel du back-office | Déclaration, avec T4 | Gestion du personnel | Hypothèse à vérifier |
 | T9, T10 — Journaux, supervision, sauvegardes | Décrits comme mesures de sécurité des autres traitements | Pas de finalité propre envers les personnes | Hypothèse à vérifier |
 | T12 — Site public `fidju.sn` (GitHub Pages) et boîte `contact@fidju.sn` | Mention dans le dossier A et au dossier C (transfert des journaux de visite vers GitHub) ; pas de formalité propre si GitHub agit pour son propre compte | Le site ne collecte rien lui-même ; GitHub tient les journaux techniques des visites, hors d'Europe (ADR 0029) | À vérifier : qualification de GitHub (M24) |
@@ -58,7 +58,7 @@ Liste à confronter au formulaire officiel. Les réponses proposées renvoient a
 | Catégories de données | Par traitement | Registre §5 | Pièce d'identité (#25), nom des passagers (#59) |
 | Données sensibles | Aucune visée ; risque dans le compte rendu d'alerte | Registre T7 | Arbitrage #59 |
 | Destinataires | Par rôle et par prestataire | Registre §3 et §5 | Profondeur de l'historique des courses (B1) |
-| Durées de conservation | Propositions | Registre §8 | **Arbitrages #17, #25, #58, #59 et durées sans issue** |
+| Durées de conservation | Propositions ; celles de la politique publiée le 31 octobre 2026 sont annoncées au public (notes et commentaires : 12 mois après leur enregistrement, PR #92 ; signalements : 12 mois après leur dépôt, arbitrage du 31 octobre 2026, #58) | Registre §8 | **Arbitrages #17, #25, #59 et durées sans issue** |
 | Transferts hors du Sénégal | Europe (OVHcloud), Google, passerelle SMS, GitHub (journaux de visite du site public) | Registre §4 | Région OVHcloud (#15), pays des serveurs de Google, du fournisseur SMS et de GitHub, garanties contractuelles |
 | Mesures de sécurité | Chiffrement, contrôle d'accès, journal d'audit, mode kiosque, sauvegardes chiffrées | Registre §7, dossier de conception §8 | Lieu de la copie de sauvegarde |
 | Information des personnes | Politique de confidentialité des apps passager et chauffeur et du site, publiée sur `https://fidju.sn/confidentialite` ; note d'information des chauffeurs ; script de l'opérateur | Registre §6, `politique-confidentialite-site.md`, `information-chauffeurs.md` | Politique de confidentialité en projet, à valider ; note à valider et à traduire |
@@ -114,7 +114,7 @@ Liste probable, **à confirmer sur le site officiel de la CDP**.
 | M13 | Emplacement du dépôt où stationnent les tricycles hors service | Product owner titulaire | #23 |
 | M14 | Heures d'ouverture, cadences en service et hors service, seuil de déplacement | Product owner titulaire | L1-TRK-01, L1-TRK-03 |
 | M15 | Finalité de rapprochement des trajets et des courses, usage de la vitesse | Product owner titulaire | #23 |
-| M16 | Note du chauffeur montrée au passager ou non, conservation des notes | Product owner titulaire | #58 |
+| M16 | Note du chauffeur montrée au passager : **décidée le 31 octobre 2026 (ADR 0033)**. Finalité : informer le passager pendant sa course. Garde-fous : moyenne sur 12 mois glissants, affichée à partir de 5 notes (« Nouveau chauffeur » en dessous), arrondie à une décimale par le serveur en nombres entiers, ni nombre de notes ni commentaires montrés au passager. **Arbitrages du 31 octobre 2026 (#58)**, portés dans l'ADR 0033 et le contrat 2.2.0 : au back-office, seuls le gestionnaire de flotte et l'administrateur voient la note, avec le même calcul ; l'opérateur et le support ne la voient pas ; elle ne sert pas à l'attribution des courses ; le chauffeur voit sa propre note, même valeur, recalculée une fois par nuit. Conservation : notes et commentaires 12 mois après leur enregistrement (politique publiée, PR #92) ; signalements 12 mois après leur dépôt (arbitrage du 31 octobre 2026) ; purge chaque nuit. **Reste à faire** : remise de la note d'information à chaque chauffeur avant le premier affichage (M21) ; base légale de l'affichage à qualifier par le juriste ; usage des notes par l'employeur, note abusive, notes d'un passager qui supprime son compte (L1-ACC-03, question 9) ; règle de lecture des notes une à une au back-office avant d'ouvrir une route (réserve R113) | Product owner titulaire, juriste | #58 |
 | M17 | Compte rendu d'alerte structuré, nom d'affichage du passager, SMS d'escalade, conservation | Product owner titulaire | #59 |
 | M18 | Numéro du passager : course jamais payée, mode d'appel | Product owner titulaire, architecture | #26, #56 |
 | M19 | Suppression du compte passager depuis l'app | Product owner titulaire (périmètre du lot 1) | Issue à ouvrir (constat B5) |
@@ -128,7 +128,7 @@ Liste probable, **à confirmer sur le site officiel de la CDP**.
 
 1. **Vérifier le cadre** (M1) : texte en vigueur, délibération n° 2020-00491/CDP, formulaires et procédure sur le site de la CDP. Adapter ce dossier si le cadre a changé.
 2. **Fixer le déclarant** (M2, M3) : identité du responsable de traitement et contact.
-3. **Trancher les points de produit** qui changent le contenu de la déclaration : durées (M4 à M7), dossier chauffeur (M5), dépôt et paramètres (M13, M14), finalités de T3 (M15), notation (M16), alertes (M17), numéro du passager (M18), suppression du compte (M19), service oublié (M22).
+3. **Trancher les points de produit** qui changent le contenu de la déclaration : durées (M4 à M7), dossier chauffeur (M5), dépôt et paramètres (M13, M14), finalités de T3 (M15), points restants de la notation (M16), alertes (M17), numéro du passager (M18), suppression du compte (M19), service oublié (M22).
 4. **Choisir et contractualiser les prestataires** (M8 à M12) : serveur OVHcloud et région, passerelle SMS, MDM, opérateurs de paiement, contrat de sous-traitance avec ABI. Rassembler leurs conditions de traitement des données.
 5. **Mettre à jour le registre** avec ces décisions et le faire relire par le juriste, avec ce dossier (M23).
 6. **Rédiger la politique de confidentialité** de l'app passager (M20) et **valider la note d'information** des chauffeurs (M21), version wolof comprise.

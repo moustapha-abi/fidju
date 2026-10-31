@@ -1,6 +1,6 @@
 # Revue conformité — Politique de confidentialité du site fidju.sn
 
-Équipe FIDJU, conformité et sécurité · 29 octobre 2026, mise à jour le 30 octobre 2026 (version publiée du 31 octobre 2026, section 6) · story L0-08 (issue #81), point M20 du dossier CDP
+Équipe FIDJU, conformité et sécurité · 29 octobre 2026, mise à jour le 30 octobre 2026 (version publiée du 31 octobre 2026, section 6 ; note du chauffeur, section 7) · story L0-08 (issue #81), point M20 du dossier CDP
 
 > Cette revue accompagne le projet `politique-confidentialite-site.md`. Elle ne vaut pas avis juridique : le texte est à valider par le product owner titulaire, puis à faire relire par un juriste avant l'ouverture au public.
 
@@ -9,7 +9,7 @@
 ## 1. Sources utilisées
 
 - **Conformité** : `registre-traitements.md` (T1 à T11), `dossier-cdp.md` (repères juridiques, M1 à M23), `information-chauffeurs.md`, revues des PR #22, #54, #73 et #75.
-- **Décisions** : ADR 0001 (chauffeurs salariés), 0003 (tablette comme traceur), 0004 (hébergement OVHcloud en Europe), 0007 (tarif), 0009 (paiement après la course), 0010 et 0021 (connexion et session de la tablette, Keycloak), 0011 (positions hors service), 0013 (dossier chauffeur, codes promotionnels, reçu, remboursement), 0017 et 0027 (Kanuuren SUARL, `contact@fidju.sn`), 0018 (note du chauffeur non montrée), 0019 (appels sans affichage du numéro), 0020 (double facteur du back-office), 0022 (durées des positions), 0024 (alerte dès l'acceptation), 0026 et 0029 (site public, GitHub Pages).
+- **Décisions** : ADR 0001 (chauffeurs salariés), 0003 (tablette comme traceur), 0004 (hébergement OVHcloud en Europe), 0007 (tarif), 0009 (paiement après la course), 0010 et 0021 (connexion et session de la tablette, Keycloak), 0011 (positions hors service), 0013 (dossier chauffeur, codes promotionnels, reçu, remboursement), 0017 et 0027 (Kanuuren SUARL, `contact@fidju.sn`), 0018 (note du chauffeur non montrée ; remplacée pour la note par l'ADR 0033 du 31 octobre 2026, section 7), 0019 (appels sans affichage du numéro), 0020 (double facteur du back-office), 0022 (durées des positions), 0024 (alerte dès l'acceptation), 0026 et 0029 (site public, GitHub Pages).
 - **Conception et backlog** : dossier de conception §4 (cartographie auto-hébergée), §7 (intégrations), §8 (sécurité), §10 (Crashlytics) ; lot 0 (L0-08) ; lot 1 (L1-ACC-01, L1-TRK-01, L1-SAF-01, L1-NOT-01) ; fiche `docs/backlog/actions/L0-H6-serveur-ovh.md` (Gravelines, sauvegarde à Strasbourg).
 - **Références juridiques** : le dépôt cite la loi n° 2008-12 du 25 janvier 2008 sur la protection des données à caractère personnel, le décret n° 2008-721 et la délibération n° 2020-00491/CDP, sous l'intitulé « Commission de protection des Données Personnelles (CDP) ». Le projet reprend ces références. Il ne cite aucun article : le dépôt n'en vérifie aucun (M1).
 
@@ -153,3 +153,32 @@ Un passage sans crochet a aussi été retiré : « et peuvent être bloquées ou
 - **V7 — Relecture du juriste.** Elle reste requise avant l'ouverture des apps au public (R5, R7), en particulier sur les points X7, X8, X14, X15, X19, X22, X24 et la liste des droits du §9.
 - **V8 — Tests du contrôle.** `infra/site/test_verifier_site.py` partait de la page en version de travail. Ils partent maintenant de la page publiée et y injectent les marques de travail. Les vérifications R11, R13 et R15 sont les mêmes, avec deux essais de plus (version de travail refusée en publication, acceptée par les contrôles bloquants). Ce fichier relève de l'agent `devops`, qui le relit.
 - Les réserves R4 (alignement du registre, du dossier CDP et de la note des chauffeurs) et R8 (version wolof) restent ouvertes.
+
+## 7. Modification du 31 octobre 2026 : note du chauffeur montrée au passager (ADR 0033)
+
+Le 31 octobre 2026, le product owner titulaire a décidé que le passager voit la note moyenne du chauffeur (ADR 0033, qui remplace l'ADR 0018 pour la note). La version publiée le même jour disait le contraire à deux endroits (§3.1 « Vous ne voyez ni son nom de famille, ni sa note » ; §3.3 « La note n'est pas montrée aux passagers »). Le texte est corrigé dans `politique-confidentialite-site.md` et dans `site/confidentialite.html`, de façon identique :
+
+| Où | Avant | Après |
+| --- | --- | --- |
+| §3.1, « Ce que vous voyez du chauffeur » | « Vous ne voyez ni son nom de famille, ni sa note. » | « Vous ne voyez pas son nom de famille. » |
+| §3.1, nouveau paragraphe « La note du chauffeur » | — | Note moyenne pendant la course (« 4,8 ★ »), moyenne des 12 derniers mois, à partir de 5 notes, « Nouveau chauffeur » en dessous, ni nombre de notes ni commentaires. La phrase « elle ne joue aucun rôle dans l'attribution des courses » n'est pas publiée : le contrat montre encore la note à l'opérateur dans la liste des chauffeurs qui sert à l'attribution manuelle (constat C84 de l'avis de la PR) |
+| §3.3, ligne « Qualité de service » | « La note n'est pas montrée aux passagers. » | Note moyenne vue par le passager pendant la course, 12 mois, à partir de 5 notes, sans nombre ni commentaires |
+| §4, finalités | — | « Informer le passager de la note moyenne de son chauffeur pendant la course » (chauffeurs ; passagers qui les notent) |
+| §5, « le passager » | « la position du tricycle pendant sa course » | « la position du tricycle et la note moyenne du chauffeur pendant sa course » |
+
+Rien d'autre ne change : en-tête, pied de page, date (« 31 octobre 2026 », même jour), §7 (durée des notes, 12 mois, déjà publiée). Le §12 prévoit l'information dans l'application en cas de changement important : aucune app n'est encore diffusée, il n'y a donc personne à informer dans l'app. Les chauffeurs, eux, sont informés par la note d'information (section 6 de `information-chauffeurs.md`), avant tout affichage.
+
+Contrôles : `python3 infra/site/verifier_site.py site` et `--publication` rendent 0 ; les 16 tests de `infra/site/` passent. L'avis sur cette modification est celui de la pull request de l'ADR 0033.
+
+### 7.1 Arbitrages du 31 octobre 2026 (issue #58)
+
+Le même jour, le product owner titulaire a tranché les constats C83, C84 et la réserve R107 de l'avis de conformité (dernier commentaire de l'issue #58). L'architecte les a portés dans l'ADR 0033, le contrat 2.2.0 et la conception. Le texte est complété dans les deux fichiers, de façon identique :
+
+| Où | Avant | Après |
+| --- | --- | --- |
+| §3.3, ligne « Qualité de service » | Note vue par le passager pendant la course, 12 mois, à partir de 5 notes, sans nombre ni commentaires | Même texte, puis : « Le chauffeur voit sa propre note, mise à jour une fois par jour. Au back-office, seuls le gestionnaire de flotte et l'administrateur la voient : l'opérateur ne la voit pas. La note ne joue aucun rôle dans l'attribution des courses. » La phrase sur l'attribution, retenue le matin (C84), est désormais exacte : `listDrivers` ne renvoie plus la note à l'opérateur ni au support, et `dispatch` ne la lit pas |
+| §7, durées | « Notes, commentaires et signalements : 12 mois » | « Notes et commentaires : 12 mois » ; « Signalements : 12 mois après leur dépôt » |
+
+Rien d'autre ne change : en-tête, pied de page, date (« 31 octobre 2026 »). La purge nocturne prévue par la conception (donnée supprimée dans les 24 heures qui suivent ses 12 mois) ne demande pas de modifier le texte : la phrase « Passé ces durées, les données sont supprimées automatiquement ou rendues anonymes » la couvre. Une précision du type « au plus tard la nuit suivante » n'est pas ajoutée : elle vaudrait pour toutes les durées du tableau, et la cadence des autres suppressions (positions, journaux) n'est pas encore fixée.
+
+Contrôles : `python3 infra/site/verifier_site.py site` et `--publication` rendent 0 ; les 16 tests de `infra/site/` passent.
