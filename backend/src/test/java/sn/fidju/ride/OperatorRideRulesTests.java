@@ -191,9 +191,9 @@ class OperatorRideRulesTests {
 
     @ParameterizedTest
     @EnumSource(RideStatus.class)
-    void theDriverSeesTheCustomerPhoneFromAcceptedToCompleted(RideStatus status) {
-        boolean expected = status == RideStatus.ACCEPTEE || status == RideStatus.SUR_PLACE
-                || status == RideStatus.EN_COURSE || status == RideStatus.TERMINEE;
+    void theDriverSeesTheCustomerPhoneOnlyWhenAcceptedOrArrived(RideStatus status) {
+        // ADR 0019 : de ACCEPTEE à SUR_PLACE seulement, plus en EN_COURSE ni en TERMINEE.
+        boolean expected = status == RideStatus.ACCEPTEE || status == RideStatus.SUR_PLACE;
         assertThat(RideRules.driverSeesCustomerPhone(status)).isEqualTo(expected);
 
         StoredRide shown = status == RideStatus.DEMANDEE ? operatorRide() : operatorRide().movedTo(status);

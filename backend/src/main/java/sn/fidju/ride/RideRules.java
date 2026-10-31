@@ -247,12 +247,15 @@ final class RideRules {
     }
 
     /**
-     * Vrai si le numéro du passager ou du client est visible du chauffeur au statut donné : de {@code ACCEPTEE} à
-     * {@code TERMINEE} (schéma {@code PassengerSummary}, opération {@code getRide}).
+     * Vrai si le numéro du passager ou du client est livré au chauffeur au statut donné : {@code ACCEPTEE} et
+     * {@code SUR_PLACE} seulement (ADR 0019, conséquences : « le numéro du passager n'est livré à la tablette que de
+     * {@code ACCEPTEE} à {@code SUR_PLACE} »). Écart connu avec le contrat : le schéma {@code PassengerSummary} et
+     * l'opération {@code getRide} disent encore « de {@code ACCEPTEE} à {@code TERMINEE} » ; l'ADR prime, et
+     * l'architecte alignera le contrat.
      */
     static boolean driverSeesCustomerPhone(RideStatus status) {
         return switch (status) {
-            case ACCEPTEE, SUR_PLACE, EN_COURSE, TERMINEE -> true;
+            case ACCEPTEE, SUR_PLACE -> true;
             default -> false;
         };
     }

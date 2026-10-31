@@ -56,8 +56,9 @@ final class RideViews {
 
         /**
          * Client d'une course saisie par l'opérateur, vu par {@code reader}, ou {@code null} sans client saisi. Le
-         * numéro n'est donné au chauffeur que de {@code ACCEPTEE} à {@code TERMINEE} (minimisation, schéma
-         * {@code PassengerSummary}) ; le back-office le voit toujours.
+         * numéro n'est donné au chauffeur qu'en {@code ACCEPTEE} et {@code SUR_PLACE} (ADR 0019, qui prime sur le
+         * schéma {@code PassengerSummary} du contrat, encore « jusqu'à {@code TERMINEE} » : voir
+         * {@link RideRules#driverSeesCustomerPhone}) ; le back-office le voit toujours.
          */
         static PassengerSummary of(StoredRide ride, RideReader reader) {
             Customer customer = ride.customer();

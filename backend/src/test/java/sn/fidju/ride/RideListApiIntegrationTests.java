@@ -164,22 +164,31 @@ class RideListApiIntegrationTests {
         assertThat((Object) JsonPath.read(page, "$.items[1].passenger")).isNull();
     }
 
+    /** ADR 0019 : numéro du client livré au chauffeur en ACCEPTEE et SUR_PLACE seulement. */
     @Test
-    void aDriverSeesOnlyHisRidesAndTheCustomerPhoneOnlyWhileServingIt() throws Exception {
+    void aDriverSeesOnlyHisRidesAndTheCustomerPhoneOnlyUntilArrival() throws Exception {
         UUID hailed = insertHailed(driverA, V1, shiftA, "TERMINEE", "2026-10-30T08:00:00Z");
-        UUID accepted = insertOperatorRide(driverA, V1, shiftA, "ACCEPTEE", PHONE, "2026-10-30T09:00:00Z");
+        UUID arrived = insertOperatorRide(driverA, V1, shiftA, "SUR_PLACE", PHONE, "2026-10-30T09:00:00Z");
+        UUID completed = insertOperatorRide(driverA, V1, shiftA, "TERMINEE", PHONE, "2026-10-30T07:30:00Z");
         UUID paid = insertOperatorRide(driverA, V1, shiftA, "PAYEE", OTHER_PHONE, "2026-10-30T07:00:00Z");
-        insertHailed(driverB, V2, shiftB, "TERMINEE", "2026-10-30T10:00:00Z");
+        UUID inProgress = insertOperatorRide(driverB, V2, shiftB, "EN_COURSE", PHONE, "2026-10-30T10:00:00Z");
         insertOperatorRide(null, null, null, "RECHERCHE", PHONE, "2026-10-30T11:00:00Z");
 
         String page = as(driverA, "DRIVER", get(RIDES)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(ids(page)).containsExactly(accepted.toString(), hailed.toString(), paid.toString());
-        // Numéro du client visible du chauffeur de ACCEPTEE à TERMINEE seulement (PassengerSummary).
+        assertThat(ids(page))
+                .containsExactly(arrived.toString(), hailed.toString(), completed.toString(), paid.toString());
         assertThat((String) JsonPath.read(page, "$.items[0].passenger.phoneNumber")).isEqualTo(PHONE);
         assertThat((Object) JsonPath.read(page, "$.items[2].passenger.phoneNumber")).isNull();
         assertThat((String) JsonPath.read(page, "$.items[2].passenger.displayName")).isEqualTo(CUSTOMER_NAME);
+        assertThat((Object) JsonPath.read(page, "$.items[3].passenger.phoneNumber")).isNull();
+
+        String driverBPage = as(driverB, "DRIVER", get(RIDES)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(ids(driverBPage)).containsExactly(inProgress.toString());
+        assertThat((Object) JsonPath.read(driverBPage, "$.items[0].passenger.phoneNumber")).isNull();
+        assertThat((String) JsonPath.read(driverBPage, "$.items[0].passenger.displayName")).isEqualTo(CUSTOMER_NAME);
 
         // Un filtre sur un autre chauffeur ne sort pas du périmètre.
         String others = as(driverA, "DRIVER", get(RIDES).param("driverId", driverB.toString()))
