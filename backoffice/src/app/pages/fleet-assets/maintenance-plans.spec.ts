@@ -579,14 +579,16 @@ describe('Plans d’entretien', () => {
       expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe(
         'Enregistrement en cours…',
       );
+      // Même libellé sur le bouton et dans l'annonce (anomalie #128).
+      expect(drawer().querySelector('button[aria-disabled="true"]')?.textContent?.trim()).toBe(
+        'Enregistrement en cours…',
+      );
       expectCreate().error(new ProgressEvent('error'), { status: 0, statusText: '' });
       await settle();
 
-      // Focus sur le message d'erreur, résultat annoncé (anomalie #125).
+      // Focus sur le message d'erreur (anomalie #125), seule annonce de l'échec (anomalie #128).
       expect(document.activeElement).toBe(drawer().querySelector('[data-fj-error-alert]'));
-      expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toContain(
-        "n'a pas abouti",
-      );
+      expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe('');
       expect(drawer().querySelector('.drawer-body')?.hasAttribute('aria-busy')).toBe(false);
       const cancel = button('Annuler', drawer());
       expect(cancel.disabled).toBe(false);

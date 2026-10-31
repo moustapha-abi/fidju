@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TranslatePipe } from '@ngx-translate/core';
 
 import { ApiError } from '../api/problem';
 import { provideI18n } from '../i18n/i18n';
@@ -11,7 +12,7 @@ const NETWORK_ERROR: ApiError = { status: 0, code: null, fieldErrors: [], traceI
 
 /** Page qui ouvre un volet d'enregistrement, comme les écrans du back-office. */
 @Component({
-  imports: [Drawer, BusyButton, ErrorAlert],
+  imports: [Drawer, BusyButton, ErrorAlert, TranslatePipe],
   template: `
     <button id="opener" type="button" (click)="open.set(true)">Ouvrir</button>
     @if (open()) {
@@ -21,7 +22,7 @@ const NETWORK_ERROR: ApiError = { status: 0, code: null, fieldErrors: [], traceI
           <fj-error-alert [error]="failure" />
         }
         <button id="save" type="button" class="btn btn-primary" [fjBusy]="busy()">
-          Enregistrer
+          {{ (busy() ? 'common.saving' : 'common.save') | translate }}
         </button>
       </fj-drawer>
     }
@@ -100,22 +101,24 @@ describe('Volet : annonce et focus pendant l’enregistrement', () => {
   it('annonce l’enregistrement en cours et garde le focus sur le bouton', async () => {
     await openAndSave();
     expect(status().textContent?.trim()).toBe('Enregistrement en cours…');
+    // Un seul libellé pour cet état : celui du bouton occupé (anomalie #128).
+    expect(el('#save').textContent?.trim()).toBe(status().textContent?.trim());
     expect(el('.drawer-body').getAttribute('aria-busy')).toBe('true');
     const save = el<HTMLButtonElement>('#save');
     expect(save.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(save);
   });
 
-  it('après un échec, annonce le résultat et place le focus sur le message d’erreur', async () => {
+  it('après un échec, place le focus sur le message d’erreur, seule annonce du refus', async () => {
     await openAndSave();
     await answer(() => host.error.set(NETWORK_ERROR));
 
     const alert = el('[data-fj-error-alert]');
     expect(alert.getAttribute('tabindex')).toBe('-1');
+    expect(alert.getAttribute('role')).toBe('alert');
     expect(document.activeElement).toBe(alert);
-    expect(status().textContent?.trim()).toBe(
-      "L'enregistrement n'a pas abouti. Le motif est affiché dans le volet.",
-    );
+    // Une seule annonce de l'échec : le message, pas la zone d'annonce (anomalie #128).
+    expect(status().textContent?.trim()).toBe('');
     expect(el('.drawer-body').hasAttribute('aria-busy')).toBe(false);
 
     // Nouvel essai : l'annonce repart.
@@ -130,7 +133,8 @@ describe('Volet : annonce et focus pendant l’enregistrement', () => {
     await openAndSave();
     await answer(() => host.fieldRefused.set(true));
     expect(document.activeElement).toBe(el('#name'));
-    expect(status().textContent?.trim()).toContain("n'a pas abouti");
+    // Le champ qui reçoit le focus porte l'annonce du refus : zone d'annonce vide.
+    expect(status().textContent?.trim()).toBe('');
   });
 
   it('laisse le focus sur le champ refusé où le formulaire l’a placé', async () => {
@@ -142,6 +146,8 @@ describe('Volet : annonce et focus pendant l’enregistrement', () => {
       el<HTMLInputElement>('#name').focus();
     });
     expect(document.activeElement).toBe(el('#name'));
+    // Le message (`role="alert"`) s'annonce seul : zone d'annonce vide.
+    expect(status().textContent?.trim()).toBe('');
   });
 
   it('annonce la fin de l’enregistrement si le volet reste ouvert sans refus', async () => {
