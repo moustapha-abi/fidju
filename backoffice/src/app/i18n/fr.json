@@ -534,7 +534,7 @@
       "intro": "Saisissez le numéro du client, placez le départ et la destination sur la carte, puis affichez le tarif et annoncez-le au client avant de créer la course.",
       "customer": "Client",
       "phone": "Téléphone du client",
-      "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif {{prefix}} (exemple : 77 000 00 00).",
+      "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif\u00a0{{prefix}} (exemple : 77\u00a0000\u00a000\u00a000).",
       "phoneRefused": "Le serveur a refusé ce numéro. Vérifiez-le avec le client.",
       "name": "Nom du client",
       "trip": "Trajet",
