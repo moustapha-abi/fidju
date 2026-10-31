@@ -1,6 +1,7 @@
 {
   "app": {
     "name": "FIDJU",
+    "logoAlt": "FIDJU",
     "area": "Back-office",
     "context": "Pilote Ziguinchor",
     "pageTitle": "{{page}} · {{app}}",

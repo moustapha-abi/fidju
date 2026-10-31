@@ -43,15 +43,23 @@
 .brand {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: flex-start;
+  gap: 8px;
   padding: 0 12px 24px;
 }
 
-.brand-name {
-  color: var(--fj-yellow);
-  font-size: 1.75rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+/* Plaque blanche du logo (fichiers à fond blanc et lettres noires, charte, section 0). */
+.brand-plate {
+  display: inline-flex;
+  padding: 10px;
+  border-radius: 14px;
+  background: #ffffff;
+}
+
+.brand-logo {
+  display: block;
+  width: 166px;
+  height: 40px;
 }
 
 .brand-area {
@@ -191,12 +199,6 @@
   padding: 32px;
   border-radius: 22px;
   background: var(--fj-surface);
-}
-
-.status-card .brand-name {
-  padding: 4px 12px;
-  border-radius: 12px;
-  background: var(--fj-black);
 }
 
 .status-title {
