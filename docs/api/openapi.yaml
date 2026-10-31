@@ -1321,7 +1321,14 @@ paths:
       tags: [driver]
       operationId: listDrivers
       summary: Lister les chauffeurs et leur disponibilité
-      description: Sert notamment à l'attribution manuelle. Tri par nom.
+      description: |
+        Chauffeurs avec leur disponibilité et leur véhicule. Tri par nom. L'opérateur s'en sert
+        pour l'attribution manuelle d'une course, sur la seule disponibilité.
+
+        **Note moyenne** (`averageRating`, ADR 0033, arbitrage du 31 octobre 2026) : renvoyée au
+        seul gestionnaire de flotte (`FLEET_MANAGER`) et à l'administrateur (`ADMIN`). Pour
+        l'opérateur (`OPERATOR`) et le support (`SUPPORT`), le champ est absent de chaque élément.
+        La note ne sert pas à l'attribution des courses, ni automatique ni manuelle.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -4991,7 +4998,24 @@ components:
           format: double
           minimum: 1
           maximum: 5
-          description: Note moyenne reçue (passager ou chauffeur).
+          description: |
+            Note moyenne reçue par l'utilisateur connecté (passager ou chauffeur). `null` ou absent
+            pour les rôles du back-office.
+
+            **Rôle `PASSENGER`** : note moyenne reçue par le passager. Inchangé en 2.2.0 : l'ADR 0033
+            ne porte que sur la note du chauffeur.
+
+            **Rôle `DRIVER`** (ADR 0033, arbitrage du 31 octobre 2026) : sa propre note, la même
+            valeur que celle que voit le passager (`DriverSummary.averageRating`), mais recalculée
+            une fois par nuit et non après chaque course. Elle porte sur les notes reçues des
+            passagers et enregistrées pendant les 12 mois qui précèdent le dernier passage de minuit
+            (00 h 00, fuseau `Africa/Dakar`) ; une note reçue depuis ce passage ne compte qu'à partir
+            de la nuit suivante. L'instant d'enregistrement d'une note est l'heure du serveur à sa
+            réception. `null` sous 5 notes sur cette période (la tablette affiche « Nouveau
+            chauffeur »). Arrondie au dixième le plus proche, la moitié vers le haut, en nombres
+            entiers à partir du nombre et de la somme des notes. La valeur ne change donc qu'au
+            passage de minuit, quel que soit le nombre de lectures dans la journée. Ni le nombre de
+            notes, ni les notes une à une, ni les commentaires ne sont exposés au chauffeur.
     UserProfileUpdate:
       type: object
       minProperties: 1
@@ -5659,6 +5683,23 @@ components:
         averageRating:
           type: [number, 'null']
           format: double
+          minimum: 1
+          maximum: 5
+          examples:
+            - 4.4
+          description: |
+            Note moyenne du chauffeur, vue du gestionnaire de flotte et de l'administrateur
+            (ADR 0033, arbitrage du 31 octobre 2026). Même règle que la note montrée au passager
+            (`DriverSummary.averageRating`) : notes reçues des passagers pendant les 12 derniers mois
+            glissants, à l'instant de la lecture ; `null` sous 5 notes sur la période ; arrondie au
+            dixième le plus proche, la moitié vers le haut, en nombres entiers à partir du nombre et
+            de la somme des notes. Ni le nombre de notes, ni les notes, ni les commentaires ne sont
+            exposés.
+
+            Renseigné seulement pour `FLEET_MANAGER` et `ADMIN`. **Absent** de la réponse pour
+            `OPERATOR` et `SUPPORT` : le serveur n'écrit pas le champ, et le back-office n'affiche
+            aucune note pour ces rôles. La note ne sert pas à l'attribution des courses. Règle de
+            renseignement précisée en 2.2.0.
         enabled:
           type: boolean
     DriverPage:
@@ -6904,14 +6945,20 @@ components:
           description: |
             Note moyenne du chauffeur montrée au passager (ADR 0033). Calculée par le serveur sur les
             notes reçues des passagers pendant les 12 derniers mois glissants, à l'instant de la
-            lecture, et arrondie à une décimale (au dixième le plus proche, la moitié vers le haut :
-            4,75 donne 4,8). `null` quand le chauffeur a moins de 5 notes sur la période : l'app
-            affiche alors « Nouveau chauffeur ». Le nombre de notes n'est pas exposé au passager.
+            lecture. `null` quand le chauffeur a moins de 5 notes sur la période : l'app affiche
+            alors « Nouveau chauffeur ». Le nombre de notes n'est pas exposé au passager.
+
+            Arrondi au dixième le plus proche, la moitié vers le haut, en nombres entiers : avec `n`
+            notes de somme `s`, la note vaut ⌊(20 × s + n) / (2 × n)⌋ dixièmes. Exemples : 87 pour
+            20 notes donnent 4.4 ; 93 pour 20 donnent 4.7 ; 38 pour 8 donnent 4.8 ; 25 pour 5
+            donnent 5.0. Aucune moyenne n'est calculée en virgule flottante.
 
             Renseigné seulement dans la vue du passager d'une course `ACCEPTEE`, `SUR_PLACE` ou
             `EN_COURSE` (écrans de suivi). `null` ou absent dans tous les autres cas : autres statuts,
-            vue du chauffeur, vues du back-office (course, carte des véhicules, alertes), où la note
-            se consulte par le chauffeur (`Driver.averageRating`). Le client traite un champ absent
+            vue du chauffeur, vues du back-office (course, carte des véhicules, alertes). Le
+            gestionnaire de flotte et l'administrateur consultent la note dans la liste des
+            chauffeurs (`Driver.averageRating`) ; le chauffeur voit la sienne, recalculée une fois
+            par nuit, dans son profil (`UserProfile.averageRating`). Le client traite un champ absent
             comme `null`. Une variation de la note pendant la course ne fait pas avancer
             `Ride.revision`. Ajouté en 2.2.0.
     RideCancellationInfo:
