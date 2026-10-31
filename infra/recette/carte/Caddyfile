@@ -1,0 +1,43 @@
+# Serveur du fond de carte (image fidju-carte), derrière le frontal de la recette, qui le sert
+# sous /carte/* à la même origine que le back-office (infra/recette/README.md, « Fond de carte »).
+# HTTP sur le port 8080 du réseau interne : le TLS est au frontal. Aucun journal d'accès (pas de
+# directive `log`) : le frontal ne journalise pas non plus /carte/*.
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+
+	# Tuiles : un seul fichier lu par plages (Range, réponses 206, gérées par file_server). Nom
+	# fixe : une nouvelle version change l'ETag, que le client PMTiles contrôle à chaque lecture.
+	route /carte/ziguinchor.pmtiles {
+		header Content-Type application/vnd.pmtiles
+		header Cache-Control "public, max-age=3600"
+		file_server
+	}
+
+	# Glyphes : toute pile de polices demandée par le style (« Noto Sans Regular »,
+	# « Noto Sans Medium », « Noto Sans Italic »…) reçoit le même jeu GoNotoKurrent. Une plage
+	# absente du jeu reçoit une plage vide (200, aucun glyphe) plutôt qu'une erreur.
+	@glyphes path_regexp glyphes ^/carte/polices/[^/]+/([0-9]{1,5}-[0-9]{1,5})\.pbf$
+	route @glyphes {
+		rewrite * /carte/polices/noto/{re.glyphes.1}.pbf
+		try_files {path} /carte/polices/vide.pbf
+		header Content-Type application/x-protobuf
+		header Cache-Control "public, max-age=604800"
+		file_server
+	}
+
+	# Provenance et licences (OFL.txt : texte intégral de l'OFL 1.1, joint aux glyphes).
+	@textes path /carte/source.json /carte/LICENCES.txt /carte/OFL.txt
+	route @textes {
+		header Cache-Control "no-cache"
+		file_server
+	}
+
+	# Tout le reste : 404 (ni liste de dossier, ni accès direct aux autres fichiers).
+	respond 404
+}

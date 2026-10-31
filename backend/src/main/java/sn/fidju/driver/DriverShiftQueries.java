@@ -17,9 +17,20 @@ class DriverShiftQueries implements ShiftQueries {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<ShiftPeriod> findShift(UUID shiftId) {
+        return shifts.findById(shiftId).map(DriverShiftQueries::period);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId) {
         return shifts.findByDriverIdAndStatusForUpdate(driverId, ShiftStatus.OPEN).map(DriverShiftQueries::openShift);
+    }
+
+    static ShiftPeriod period(ShiftEntity shift) {
+        return new ShiftPeriod(
+                shift.getId(), shift.driverId(), shift.vehicleId(), shift.startedAt(), shift.endedAt());
     }
 
     static OpenShift openShift(ShiftEntity shift) {

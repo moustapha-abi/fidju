@@ -2,8 +2,7 @@
 --
 -- Exécutée par Flyway sous le rôle fidju_migration, propriétaire du schéma fidju. Les droits de fidju_app viennent
 -- des droits par défaut posés par infra/recette/postgres/roles-coeur.sh : aucun GRANT ici. Le journal des transitions
--- est rendu append-only par afterMigrate.sql. Les versions 8 et 9 sont réservées par d'autres pull requests (#120,
--- #126).
+-- est rendu append-only par afterMigrate.sql.
 --
 -- Colonnes : seulement les champs du schéma Ride du contrat (docs/api/openapi.yaml) qu'une course hélée renseigne,
 -- plus l'identifiant de la version du tarif figée à la création (ADR 0007, CurrentFare). Les autres champs (passager,

@@ -7,8 +7,8 @@
 #   printf '%s' "$JETON_GHCR" | ssh recette "deployer <compte-ghcr>"
 #
 # Étapes :
-#   1. contrôles : secrets présents, .env écrit par le workflow, images du cœur et du back-office
-#      épinglées par empreinte, configuration docker compose valide ;
+#   1. contrôles : secrets présents, .env écrit par le workflow, images du cœur, du back-office et
+#      du fond de carte épinglées par empreinte, configuration docker compose valide ;
 #   2. téléchargement des images (connexion à GHCR avec le jeton éphémère du workflow, lu sur
 #      l'entrée standard, dans un dossier de configuration Docker temporaire supprimé aussitôt) ;
 #   3. bascule : la version en service devient /opt/fidju/infra.precedent, la nouvelle
@@ -33,7 +33,7 @@ readonly actuel="$racine/infra"
 readonly precedent="$racine/infra.precedent"
 readonly secrets_requis=(postgres_password keycloak_db_password keycloak_admin_password
   fidju_db_migration_password fidju_db_app_password)
-readonly services_sante=(postgres keycloak coeur backoffice osrm)
+readonly services_sante=(postgres keycloak coeur backoffice carte osrm)
 readonly delai_sante="${FIDJU_DELAI_SANTE:-900}"
 
 log() { printf '[deployer] %s\n' "$*"; }
@@ -58,7 +58,7 @@ secrets_dir="$(valeur_env FIDJU_SECRETS_DIR)"
 for s in "${secrets_requis[@]}"; do
   [ -s "$secrets_dir/$s" ] || die "secret manquant : $secrets_dir/$s. Lancer infra/scripts/preparer-deploiement.sh (compte d'administration)."
 done
-for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE; do
+for v in FIDJU_CORE_IMAGE FIDJU_BACKOFFICE_IMAGE FIDJU_CARTE_IMAGE; do
   [[ "$(valeur_env "$v")" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] ||
     die "$v doit désigner une image GHCR par empreinte (…@sha256:…)."
 done
