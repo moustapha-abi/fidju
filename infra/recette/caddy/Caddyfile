@@ -41,7 +41,6 @@
 				replace code REDACTED
 				replace state REDACTED
 				replace session_state REDACTED
-
 				replace customerPhone REDACTED
 			}
 			request>headers>Referer query {
@@ -49,7 +48,6 @@
 				replace code REDACTED
 				replace state REDACTED
 				replace session_state REDACTED
-
 				replace customerPhone REDACTED
 			}
 			# Redirection de Keycloak vers le back-office (après le mot de passe, l'OTP ou par la
