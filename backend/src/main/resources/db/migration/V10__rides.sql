@@ -34,7 +34,9 @@ CREATE TABLE rides (
     CONSTRAINT rides_pk PRIMARY KEY (id),
     CONSTRAINT rides_vehicle_fk FOREIGN KEY (vehicle_id) REFERENCES vehicles (id),
     CONSTRAINT rides_shift_fk FOREIGN KEY (shift_id) REFERENCES shifts (id),
-    CONSTRAINT rides_fare_fk FOREIGN KEY (fare_id) REFERENCES fares (id),
+    -- Pas de clé étrangère vers fares : une version du tarif ne se supprime jamais (déclencheur fares_history_guard,
+    -- V3), et une clé étrangère ferait refuser TRUNCATE par PostgreSQL avant ce déclencheur, qui doit rester le seul
+    -- motif de refus éprouvé pour le propriétaire de la table.
     -- RideOrigin, RideStatus et PaymentMethod du contrat.
     CONSTRAINT rides_origin_ck CHECK (origin IN ('APP', 'OPERATEUR', 'HELEE')),
     CONSTRAINT rides_status_ck CHECK (status IN ('DEMANDEE', 'RECHERCHE', 'DISPATCH_OPERATEUR', 'ACCEPTEE',
