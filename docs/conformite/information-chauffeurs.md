@@ -1,6 +1,6 @@
 # FIDJU — Note d'information des chauffeurs sur la géolocalisation
 
-Équipe FIDJU, conformité et sécurité · brouillon du 23 octobre 2026, mis à jour le 31 octobre 2026 (note moyenne montrée aux passagers, ADR 0033) · story L0-07 (issue #62)
+Équipe FIDJU, conformité et sécurité · brouillon du 23 octobre 2026, mis à jour le 31 octobre 2026 (note moyenne montrée aux passagers, ADR 0033 ; arbitrages du même jour, #58) · story L0-07 (issue #62)
 
 ## À l'attention de l'équipe (ne fait pas partie de la note remise)
 
@@ -10,7 +10,7 @@
 - **Version wolof** : emplacement prévu `docs/conformite/information-chauffeurs-wo.md`. Elle n'est pas rédigée ici : elle doit être traduite à partir de la version française validée, puis relue par un locuteur natif, idéalement de Ziguinchor. La traduction suit la version française ; toute modification de la note française entraîne celle de la version wolof.
 - **Sources** : ADR 0001, 0003, 0010, 0011, 0012, 0013, 0033 ; dossier de conception, sections 2 et 8 ; L1-TRK-01, L1-TRK-03, L1-DRV-01 à L1-DRV-04, L1-RID-04, L1-SAF-01, L1-SAF-02 ; issues #17, #23 (rappel C27), #24, #25, #34, #56, #58 ; `registre-traitements.md` (T3, T4, T5, T8).
 - **Accusé de réception, pas consentement** : le chauffeur signe qu'il a reçu et compris la note. On ne lui demande pas son accord, qui ne serait pas libre dans une relation de travail (à vérifier par le juriste).
-- **Note moyenne montrée aux passagers (ADR 0033)** : c'est l'évaluation d'un salarié, montrée à chaque passager. La section 6 en donne la finalité, le seuil, la période de calcul, ce qui n'est jamais montré et la durée de conservation. **La note ne doit pas être affichée aux passagers avant que chaque chauffeur concerné ait reçu cette note d'information**, contre accusé de réception. Les valeurs du seuil (5 notes) et de la période (12 mois) sont celles de l'ADR 0033 et de la politique de confidentialité publiée ; si elles changent, cette note, la politique et le registre changent avec eux.
+- **Note moyenne montrée aux passagers (ADR 0033)** : c'est l'évaluation d'un salarié, montrée à chaque passager. La section 6 en donne la finalité, le seuil, la période de calcul, ce qui n'est jamais montré et la durée de conservation. Elle suit aussi les arbitrages du product owner titulaire du 31 octobre 2026 (dernier commentaire de #58) : au back-office, seuls le gestionnaire de flotte et l'administrateur voient la note, qui ne sert pas à l'attribution des courses ; le chauffeur voit sa propre note, recalculée une fois par nuit. Restent entre crochets l'usage des notes par l'employeur et le traitement d'une note abusive (#58). **La note ne doit pas être affichée aux passagers avant que chaque chauffeur concerné ait reçu cette note d'information**, contre accusé de réception. Les valeurs du seuil (5 notes) et de la période (12 mois) sont celles de l'ADR 0033 et de la politique de confidentialité publiée ; si elles changent, cette note, la politique et le registre changent avec eux.
 - **Repère juridique** : la délibération n° 2020-00491/CDP porte sur la géolocalisation des véhicules des salariés. Son contenu exact (finalités admises, information des salariés, collecte hors temps de travail) est à vérifier avant de valider cette note.
 
 ---
@@ -109,20 +109,22 @@ Quand aucun service n'est ouvert, **la tablette n'envoie rien.** Aucune position
 | Prise de service en dehors de votre planning | Prévenir le gestionnaire (retard, autre tricycle) | Le gestionnaire seulement |
 | Kilométrage saisi | Suivre l'entretien du tricycle | Gestionnaire |
 | Encaissements, écarts déclarés, remise de caisse | Contrôler les recettes en espèces | Vous, le gestionnaire, l'administrateur, le comptable |
-| Notes et commentaires des passagers | Suivre la qualité du service ; informer le passager de votre note moyenne | Le gestionnaire et le support : les notes et les commentaires. Les passagers : votre note moyenne seulement, pendant leur course (ci-dessous) |
+| Notes et commentaires des passagers | Suivre la qualité du service ; informer le passager de votre note moyenne | Le gestionnaire et le support : les notes et les commentaires. Le gestionnaire et l'administrateur : votre note moyenne. Vous : votre note moyenne, mise à jour une fois par jour. Les passagers : votre note moyenne seulement, pendant leur course (ci-dessous) |
 | Alertes de sécurité que vous déclenchez | Vous porter secours | Opérateur, équipe d'astreinte |
 
 ### Votre note moyenne, montrée aux passagers
 
 Après chaque course, le passager peut vous donner une note de 1 à 5 et écrire un commentaire. FIDJU calcule votre note moyenne et la montre aux passagers.
 
-- **Pourquoi** : informer le passager sur le chauffeur qui vient le chercher. [La note ne sert pas à attribuer les courses : une course est proposée au tricycle le plus proche, ou attribuée par l'opérateur. Engagement à garder seulement si l'opérateur ne voit plus la note quand il attribue une course (constat C84).]
+- **Pourquoi** : informer le passager sur le chauffeur qui vient le chercher. La note ne sert pas à attribuer les courses : une course est proposée au tricycle le plus proche, ou attribuée par l'opérateur, qui ne voit pas votre note.
 - **Ce que voit le passager** : pendant sa course seulement, de l'acceptation jusqu'à l'arrivée, votre note moyenne avec une décimale, par exemple « 4,8 ★ ». Elle n'apparaît ni sur le reçu, ni dans l'historique de ses courses.
 - **Calcul** : moyenne des notes que les passagers vous ont données pendant les 12 derniers mois. Les notes plus anciennes ne comptent plus. Le calcul est fait par le serveur de FIDJU, de la même façon pour tous les chauffeurs.
 - **Seuil** : tant que vous avez moins de 5 notes sur ces 12 mois, aucune moyenne n'est montrée ; le passager voit « Nouveau chauffeur ». Ce libellé ne dit rien de la qualité de votre travail.
 - **Ce que le passager ne voit jamais** : le nombre de vos notes, les notes une à une, les commentaires, ni qui vous a noté.
+- **Au back-office** : seuls le gestionnaire de flotte et l'administrateur voient votre note moyenne, calculée de la même façon. L'opérateur et le support ne la voient pas.
+- **Votre propre note** : vous voyez votre note moyenne sur la tablette. C'est la même que celle que voient les passagers, avec le même seuil (« Nouveau chauffeur » sous 5 notes), mais elle n'est mise à jour qu'une fois par jour, pendant la nuit, et non après chaque course : une note reçue dans la journée ne compte qu'à partir du lendemain. Vous ne pouvez donc pas relier un changement de votre note à une course précise, ce qui protège les passagers qui vous notent. Vous ne voyez ni le nombre de vos notes, ni les notes une à une, ni les commentaires sur la tablette ; vous pouvez les demander (« Vos droits »).
 - **Ce que FIDJU fait des notes** : le gestionnaire de flotte et le support les lisent, avec les commentaires, pour suivre la qualité du service. [Usage des notes par l'employeur : à préciser par l'employeur, par exemple « les notes servent à parler avec vous de la qualité du service ; aucune sanction n'est prise sur la seule base de la note moyenne ». Engagement à confirmer.]
-- **Vos droits** : vous pouvez demander à connaître votre note moyenne, vos notes et les commentaires qui vous concernent, et dire si une note vous paraît abusive (section 9). [Affichage de votre propre note sur la tablette, et traitement d'une note abusive : à décider, #58.]
+- **Vos droits** : vous pouvez demander à connaître votre note moyenne, vos notes et les commentaires qui vous concernent, et dire si une note vous paraît abusive (section 9). [Traitement d'une note abusive : à décider, #58.]
 
 Les appels entre vous et les passagers passent par la tablette : [règle du numéro du passager et du journal d'appels, décision attendue, #56]. Ne notez jamais le numéro d'un passager.
 
