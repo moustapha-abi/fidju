@@ -100,6 +100,27 @@ describe('App', () => {
     expect(navLabels(root)).toEqual(expected);
   });
 
+  function expectLogo(logo: HTMLImageElement | null) {
+    expect(logo).not.toBeNull();
+    expect(logo?.getAttribute('src')).toBe('images/logo-fidju-entete.webp');
+    expect(logo?.getAttribute('srcset')).toBe(
+      'images/logo-fidju-entete.webp 1x, images/logo-fidju-entete-2x.webp 2x',
+    );
+    expect(logo?.getAttribute('alt')).toBe('FIDJU');
+    expect(logo?.getAttribute('width')).toBe('166');
+    expect(logo?.getAttribute('height')).toBe('40');
+  }
+
+  it('affiche le logo du client sur une plaque blanche dans le menu, pas un texte', async () => {
+    const root = await render('/');
+    const brand = root.querySelector('.sidebar .brand') as HTMLElement;
+
+    expectLogo(brand.querySelector('.brand-plate > img'));
+    expect(brand.querySelector('.brand-name')).toBeNull();
+    expect(brand.querySelector('.brand-area')?.textContent?.trim()).toBe('Back-office');
+    expect(brand.querySelector('.brand-plate .brand-area')).toBeNull();
+  });
+
   it('affiche le nom, les rôles et le bouton de déconnexion dans l’en-tête', async () => {
     auth.signIn(['FLEET_MANAGER', 'ADMIN'], 'Awa Diatta');
     const root = await render('/');
@@ -173,6 +194,8 @@ describe('App', () => {
     expect(auth.login).toHaveBeenCalledWith('/vehicules-tablettes');
     expect(root.querySelector('nav')).toBeNull();
     expect(root.querySelector('.status-card')).not.toBeNull();
+    expectLogo(root.querySelector('.status-card > img'));
+    expect(root.querySelector('.status-card .brand-name')).toBeNull();
   });
 
   it('annonce la déconnexion locale et propose de se reconnecter', async () => {

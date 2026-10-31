@@ -1,0 +1,632 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import {
+  ActivatedRouteSnapshot,
+  provideRouter,
+  RouterStateSnapshot,
+  UrlTree,
+} from '@angular/router';
+
+import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { problem } from '../../../testing/fleet-fixtures';
+import { ride } from '../../../testing/ride-fixtures';
+import { DriverSummary, Ride, RIDE_STATUSES } from '../../api/ride.models';
+import { routes } from '../../app.routes';
+import { roleGuard } from '../../auth/auth.guards';
+import { BackofficeRole } from '../../auth/roles';
+import { provideI18n } from '../../i18n/i18n';
+import { NAVIGATION } from '../../layout/navigation';
+import { formatPhoneNumber } from './ride-format';
+import { RIDE_PAGE_SIZE, RIDE_READ_ROLES, Rides } from './rides';
+
+const RIDES_URL = '/api/v1/rides';
+
+/** Course hélée en cours, sans destination ni client (cas le plus fréquent). */
+const HAILED = ride({
+  id: 'r-3',
+  origin: 'HELEE',
+  status: 'EN_COURSE',
+  passenger: null,
+  vehicle: { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' },
+  pickup: { point: { lat: 12.5612, lng: -16.2733 }, label: 'Lyndiane (démo)' },
+  dropoff: null,
+  announcedPriceXof: 500,
+  amountDueXof: 500,
+  createdAt: '2026-10-31T10:12:00Z',
+});
+
+/** Course saisie par l'opérateur, sans chauffeur : à attribuer. */
+const OPERATOR = ride({
+  id: 'r-2',
+  origin: 'OPERATEUR',
+  status: 'DISPATCH_OPERATEUR',
+  passenger: { id: null, displayName: 'Client DÉMO', phoneNumber: '+221770000001' },
+  vehicle: null,
+  driver: null,
+  announcedPriceXof: 1500,
+  amountDueXof: 1500,
+  createdAt: '2026-10-31T09:40:00Z',
+});
+
+/** Course de l'app, payée, avec une réduction ; le chauffeur porte une note qui ne doit pas sortir. */
+const PAID = ride({
+  id: 'r-1',
+  origin: 'APP',
+  status: 'PAYEE',
+  passenger: { id: 'p-1', displayName: 'Passager DÉMO', phoneNumber: null },
+  // Champ hors du type du client : on vérifie qu'il n'est pas affiché s'il arrive quand même.
+  driver: { id: 'd-1', firstName: 'Modou', lastName: 'DÉMO', averageRating: 4.8 } as DriverSummary,
+  announcedPriceXof: 500,
+  discountXof: 100,
+  amountDueXof: 400,
+  createdAt: '2026-10-30T18:05:00Z',
+});
+
+function text(node: Element | null | undefined): string {
+  return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Texte vu à l'écran : sans les libellés réservés aux lecteurs d'écran ni les décors. */
+function visible(node: Element | null | undefined): string {
+  if (!node) {
+    return '';
+  }
+  const copy = node.cloneNode(true) as Element;
+  copy.querySelectorAll('.visually-hidden, [aria-hidden="true"]').forEach((item) => item.remove());
+  return text(copy);
+}
+
+describe('Courses : liste', () => {
+  let fixture: ComponentFixture<Rides>;
+  let http: HttpTestingController;
+  let root: HTMLElement;
+  let auth: FakeAuthService;
+
+  async function render(roles: readonly BackofficeRole[] = ['OPERATOR']) {
+    auth = new FakeAuthService(roles);
+    TestBed.configureTestingModule({
+      imports: [Rides],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideI18n(),
+        provideFakeAuth(auth),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(Rides);
+    root = fixture.nativeElement as HTMLElement;
+    await settle();
+  }
+
+  async function settle() {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function expectRides(): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === RIDES_URL);
+  }
+
+  async function load(items: Ride[] = [HAILED, OPERATOR, PAID], nextCursor: string | null = null) {
+    await render();
+    expectRides().flush({ items, nextCursor });
+    await settle();
+  }
+
+  function rows(): string[] {
+    return Array.from(root.querySelectorAll('tbody tr')).map((row) => text(row));
+  }
+
+  function cells(index: number): string[] {
+    const row = root.querySelectorAll('tbody tr')[index];
+    return Array.from(row.querySelectorAll('th, td')).map((cell) => visible(cell));
+  }
+
+  function cell(index: number, testId: string): string {
+    const row = root.querySelectorAll('tbody tr')[index];
+    return visible(row.querySelector(`[data-testid="${testId}"]`));
+  }
+
+  /** Textes des lignes d'une cellule (éléments `span` empilés). */
+  function lines(index: number, testId: string): string[] {
+    const row = root.querySelectorAll('tbody tr')[index];
+    return Array.from(row.querySelectorAll(`[data-testid="${testId}"] > span`)).map(text);
+  }
+
+  function button(label: string): HTMLButtonElement {
+    const found = Array.from(root.querySelectorAll('button')).find((item) => text(item) === label);
+    if (!found) {
+      throw new Error(`Bouton introuvable : ${label}`);
+    }
+    return found;
+  }
+
+  function hasButton(label: string): boolean {
+    return Array.from(root.querySelectorAll('button')).some((item) => text(item) === label);
+  }
+
+  async function chooseStatus(value: string) {
+    const field = root.querySelector('#ride-status') as HTMLSelectElement;
+    field.value = value;
+    field.dispatchEvent(new Event('change'));
+    await settle();
+  }
+
+  async function submitFilters() {
+    root.querySelector('form')?.dispatchEvent(new Event('submit'));
+    await settle();
+  }
+
+  afterEach(() => http.verify());
+
+  describe('affichage', () => {
+    it('annonce le chargement, puis demande la première page avec la taille prévue', async () => {
+      await render();
+      const summary = root.querySelector('[data-testid="rides-summary"]');
+      expect(summary?.getAttribute('aria-live')).toBe('polite');
+      expect(text(summary)).toBe('Chargement des courses…');
+      // Le bouton reste actif (le focus clavier n'est pas perdu pendant la lecture).
+      expect(button('Actualiser').disabled).toBe(false);
+
+      const request = expectRides();
+      expect(request.request.params.keys()).toEqual(['limit']);
+      expect(request.request.params.get('limit')).toBe(String(RIDE_PAGE_SIZE));
+      request.flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(2);
+      expect(text(summary)).toMatch(
+        /^2 courses affichées · liste lue le \d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}$/,
+      );
+      expect(button('Actualiser').disabled).toBe(false);
+    });
+
+    it('affiche une course hélée sans destination ni client', async () => {
+      await load();
+
+      expect(lines(0, 'ride-driver')).toEqual(['DEMO-ZG-02', 'N° 02']);
+      expect(cells(0)).toEqual([
+        '31/10/2026 · 10:12',
+        'En course',
+        'Hélée',
+        'Lyndiane (démo) Destination non saisie',
+        '—',
+        'DEMO-ZG-02N° 02',
+        '500 FCFA',
+      ]);
+      expect(cell(0, 'ride-pickup')).toBe('Lyndiane (démo)');
+      expect(cell(0, 'ride-dropoff')).toBe('Destination non saisie');
+      // Lecteur d'écran : chaque ligne du trajet est annoncée par son libellé.
+      const row = root.querySelectorAll('tbody tr')[0];
+      expect(
+        Array.from(row.querySelectorAll('.place .visually-hidden')).map((label) => text(label)),
+      ).toEqual(['Départ :', 'Destination :']);
+    });
+
+    it('affiche une course opérateur à attribuer, avec le client et son numéro servis par l’API', async () => {
+      await load();
+
+      expect(cell(1, 'ride-status')).toBe('À attribuer');
+      expect(cell(1, 'ride-origin')).toBe('Opérateur');
+      expect(lines(1, 'ride-customer')).toEqual(['Client DÉMO', '+221 77 000 00 01']);
+      expect(cell(1, 'ride-driver')).toBe('Non attribuée');
+      expect(cell(1, 'ride-dropoff')).toBe('Hôpital régional (démo)');
+    });
+
+    it('affiche le chauffeur et le véhicule, sans jamais la note du chauffeur (ADR 0033)', async () => {
+      await load();
+
+      expect(cell(2, 'ride-origin')).toBe('App');
+      expect(cell(2, 'ride-status')).toBe('Payée');
+      expect(lines(2, 'ride-driver')).toEqual(['Modou DÉMO', 'DEMO-ZG-01', 'N° 01']);
+      expect(cell(2, 'ride-customer')).toBe('Passager DÉMO');
+      expect(root.textContent).not.toMatch(/4[,.]8|★|note/i);
+    });
+
+    it('n’affiche aucune coordonnée brute', async () => {
+      await load();
+
+      expect(root.textContent).not.toMatch(/12[.,]5\d|-?16[.,]2\d|lat|lng/);
+    });
+
+    it('rend chaque statut du contrat par son libellé français', async () => {
+      await load(RIDE_STATUSES.map((status, index) => ride({ id: `r-${index}`, status })));
+
+      expect(Array.from(root.querySelectorAll('[data-testid="ride-status"]')).map(text)).toEqual([
+        'Demandée',
+        "Recherche d'un chauffeur",
+        'À attribuer',
+        'Acceptée',
+        'Sur place',
+        'En course',
+        'Terminée',
+        'Payée',
+        'Annulée',
+      ]);
+    });
+
+    it('rend un statut ou une origine inconnus par un libellé fixe', async () => {
+      await load([ride({ status: 'NOUVEAU' as never, origin: 'AUTRE' as never })]);
+
+      expect(cell(0, 'ride-status')).toBe('Statut inconnu');
+      expect(cell(0, 'ride-origin')).toBe('Origine inconnue');
+    });
+
+    it('affiche le prix annoncé en FCFA entiers avec séparateur des milliers, et le montant dû', async () => {
+      await load([
+        OPERATOR,
+        PAID,
+        ride({ id: 'r-big', announcedPriceXof: 1_234_567, amountDueXof: 1_234_567 }),
+      ]);
+
+      expect(cell(0, 'ride-price')).toBe('1 500 FCFA');
+      // Espace insécable fine des milliers et espace insécable avant l'unité (charte).
+      expect(root.querySelector('[data-testid="ride-price"] .strong')?.textContent?.trim()).toBe(
+        '1 500 FCFA',
+      );
+      expect(lines(1, 'ride-price')).toEqual(['500 FCFA', 'Dû : 400 FCFA']);
+      expect(cell(2, 'ride-price')).toBe('1 234 567 FCFA');
+    });
+
+    it('n’affiche jamais un montant arrondi ou invalide', async () => {
+      await load([
+        ride({ id: 'r-a', announcedPriceXof: 500.5 }),
+        ride({ id: 'r-b', announcedPriceXof: Number.MAX_SAFE_INTEGER + 2 }),
+        ride({ id: 'r-c', announcedPriceXof: 0, amountDueXof: 0 }),
+      ]);
+
+      expect(cell(0, 'ride-price')).toBe('Montant non affichable');
+      expect(cell(1, 'ride-price')).toBe('Montant non affichable');
+      expect(cell(2, 'ride-price')).toBe('0 FCFA');
+    });
+
+    it('affiche l’heure de création dans le fuseau Africa/Dakar, pas dans celui du poste', async () => {
+      await load([ride({ createdAt: '2026-10-30T22:45:00-02:00' })]);
+
+      // 22:45 à UTC−2 : 00:45 le lendemain à Dakar (UTC+0).
+      expect(cells(0)[0]).toBe('31/10/2026 · 00:45');
+    });
+
+    it('distingue un lieu sans libellé d’une destination non saisie', async () => {
+      await load([
+        ride({
+          pickup: { point: { lat: 12.56, lng: -16.27 }, label: null },
+          dropoff: { point: { lat: 12.57, lng: -16.26 }, label: '  ' },
+        }),
+      ]);
+
+      expect(cell(0, 'ride-pickup')).toBe('Lieu sans libellé');
+      expect(cell(0, 'ride-dropoff')).toBe('Lieu sans libellé');
+    });
+
+    it('garde l’ordre du serveur : création décroissante', async () => {
+      await load();
+
+      expect(rows().map((row) => row.slice(0, 18))).toEqual([
+        '31/10/2026 · 10:12',
+        '31/10/2026 · 09:40',
+        '30/10/2026 · 18:05',
+      ]);
+    });
+
+    it('présente un tableau accessible : légende, en-têtes de colonne et de ligne', async () => {
+      await load();
+
+      expect(text(root.querySelector('caption'))).toBe(
+        'Courses, de la plus récemment créée à la plus ancienne',
+      );
+      expect(
+        Array.from(root.querySelectorAll('thead th')).map((th) => th.getAttribute('scope')),
+      ).toEqual(Array(7).fill('col'));
+      expect(root.querySelector('tbody th')?.getAttribute('scope')).toBe('row');
+      const region = root.querySelector('.table-scroll');
+      expect(region?.getAttribute('tabindex')).toBe('0');
+      expect(region?.getAttribute('aria-label')).toBe('Liste des courses');
+    });
+
+    it('ne journalise aucune donnée de la course dans la console', async () => {
+      const spies = (['log', 'info', 'debug', 'warn', 'error'] as const).map((name) =>
+        vi.spyOn(console, name).mockImplementation(() => undefined),
+      );
+      await load();
+      for (const spy of spies) {
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+      }
+    });
+
+    it('n’affiche aucune clé de traduction brute', async () => {
+      await load();
+      expect(root.textContent).not.toMatch(/rides\.|nav\.|common\./);
+    });
+
+    it('affiche la liste vide', async () => {
+      await load([]);
+
+      expect(root.querySelector('table')).toBeNull();
+      expect(root.textContent).toContain('Aucune course enregistrée pour le moment.');
+      expect(text(root.querySelector('[data-testid="rides-summary"]'))).toMatch(
+        /^Aucune course affichée · liste lue le /,
+      );
+    });
+  });
+
+  describe('actualisation', () => {
+    it('relit la première page avec le filtre appliqué et remplace la liste', async () => {
+      await load([HAILED, OPERATOR], 'curseur-2');
+      await chooseStatus('EN_COURSE');
+      await submitFilters();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+
+      button('Actualiser').click();
+      await settle();
+      const request = expectRides();
+      expect(request.request.params.getAll('status')).toEqual(['EN_COURSE']);
+      expect(request.request.params.has('cursor')).toBe(false);
+      request.flush({
+        items: [ride({ id: 'r-new', status: 'EN_COURSE', createdAt: '2026-10-31T10:30:00Z' })],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(rows()).toHaveLength(1);
+      expect(cells(0)[0]).toBe('31/10/2026 · 10:30');
+      expect(text(root.querySelector('[data-testid="rides-summary"]'))).toMatch(
+        /^1 course affichée · /,
+      );
+    });
+
+    it('abandonne une page suivante en cours : ses lignes ne rejoignent pas la liste relue', async () => {
+      await load([HAILED], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      const pending = expectRides();
+
+      button('Actualiser').click();
+      await settle();
+      expect(pending.cancelled).toBe(true);
+      expectRides().flush({ items: [OPERATOR], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(1);
+      expect(cell(0, 'ride-origin')).toBe('Opérateur');
+    });
+  });
+
+  describe('pagination', () => {
+    it('ajoute la page suivante avec le curseur, puis retire « Afficher plus »', async () => {
+      await load([HAILED, OPERATOR], 'curseur-2');
+
+      button('Afficher plus').click();
+      await settle();
+      const request = expectRides();
+      expect(request.request.params.get('cursor')).toBe('curseur-2');
+      expect(request.request.params.get('limit')).toBe(String(RIDE_PAGE_SIZE));
+      request.flush({ items: [PAID], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(3);
+      expect(hasButton('Afficher plus')).toBe(false);
+    });
+
+    it('garde le filtre sur la page suivante', async () => {
+      await load();
+      await chooseStatus('PAYEE');
+      await submitFilters();
+      expectRides().flush({ items: [PAID], nextCursor: 'curseur-f' });
+      await settle();
+
+      button('Afficher plus').click();
+      await settle();
+      const request = expectRides();
+      expect(request.request.params.getAll('status')).toEqual(['PAYEE']);
+      expect(request.request.params.get('cursor')).toBe('curseur-f');
+      request.flush({ items: [], nextCursor: null });
+    });
+
+    it('garde la liste après l’échec de la page suivante et réessaie la même page', async () => {
+      await load([HAILED, OPERATOR], 'curseur-2');
+
+      button('Afficher plus').click();
+      await settle();
+      expectRides().error(new ProgressEvent('error'));
+      await settle();
+
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain(
+        'Le serveur ne répond pas',
+      );
+
+      button('Réessayer').click();
+      await settle();
+      const retry = expectRides();
+      expect(retry.request.params.get('cursor')).toBe('curseur-2');
+      retry.flush({ items: [PAID], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(3);
+      expect(root.textContent).not.toContain('Le serveur ne répond pas');
+    });
+
+    it('propose de se reconnecter sur un 401 de la page suivante et garde la liste', async () => {
+      await load([HAILED, OPERATOR], 'curseur-2');
+
+      button('Afficher plus').click();
+      await settle();
+      expectRides().flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(rows()).toHaveLength(2);
+      expect(hasButton('Réessayer')).toBe(false);
+      button('Se reconnecter').click();
+      expect(auth.login).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('filtre', () => {
+    it('propose tous les statuts du contrat', async () => {
+      await load();
+
+      const options = Array.from(root.querySelectorAll('#ride-status option')).map((o) => text(o));
+      expect(options).toEqual([
+        'Tous les statuts',
+        'Demandée',
+        "Recherche d'un chauffeur",
+        'À attribuer',
+        'Acceptée',
+        'Sur place',
+        'En course',
+        'Terminée',
+        'Payée',
+        'Annulée',
+      ]);
+      expect(text(root.querySelector('label[for="ride-status"]'))).toBe('Statut');
+    });
+
+    it('envoie le statut choisi, sans curseur, et annonce une liste filtrée vide', async () => {
+      await load();
+      await chooseStatus('ANNULEE');
+      await submitFilters();
+
+      const request = expectRides();
+      expect(request.request.params.getAll('status')).toEqual(['ANNULEE']);
+      expect(request.request.params.has('cursor')).toBe(false);
+      request.flush({ items: [], nextCursor: null });
+      await settle();
+
+      expect(root.querySelector('table')).toBeNull();
+      expect(root.textContent).toContain('Aucune course ne correspond à ce filtre.');
+    });
+
+    it('efface le filtre et relit la liste complète', async () => {
+      await load();
+      await chooseStatus('EN_COURSE');
+      await submitFilters();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+
+      button('Effacer le filtre').click();
+      await settle();
+      const request = expectRides();
+      expect(request.request.params.keys()).toEqual(['limit']);
+      request.flush({ items: [HAILED, OPERATOR, PAID], nextCursor: null });
+      await settle();
+
+      expect((root.querySelector('#ride-status') as HTMLSelectElement).value).toBe('');
+      expect(rows()).toHaveLength(3);
+    });
+  });
+
+  describe('erreurs', () => {
+    it('signale une erreur réseau et recharge à la demande', async () => {
+      await render();
+      expectRides().error(new ProgressEvent('error'));
+      await settle();
+
+      const alert = root.querySelector('.state-error');
+      expect(alert?.getAttribute('role')).toBe('alert');
+      expect(text(alert?.querySelector('p'))).toBe(
+        'Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.',
+      );
+      button('Réessayer').click();
+      await settle();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('signale un refus 403 de l’API sans proposer de réessayer', async () => {
+      await render(['SUPPORT']);
+      expectRides().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(text(root.querySelector('.state-error p'))).toContain("n'a pas le droit");
+      expect(root.querySelector('.state-error button')).toBeNull();
+    });
+
+    it('propose de se reconnecter sur un 401', async () => {
+      await render();
+      expectRides().flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      button('Se reconnecter').click();
+      expect(auth.login).toHaveBeenCalledOnce();
+    });
+
+    it('signale une erreur du serveur sans montrer de code technique', async () => {
+      await render();
+      expectRides().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+
+      expect(text(root.querySelector('.state-error p'))).toContain(
+        'Le serveur a rencontré une erreur.',
+      );
+      expect(root.textContent).not.toContain('INTERNAL_ERROR');
+    });
+  });
+});
+
+describe('Courses : format du numéro du client', () => {
+  it('groupe un numéro sénégalais E.164 et laisse tout autre texte tel quel', () => {
+    expect(formatPhoneNumber('+221770000001')).toBe('+221 77 000 00 01');
+    expect(formatPhoneNumber('0770000001')).toBe('0770000001');
+    expect(formatPhoneNumber(null)).toBe('');
+  });
+});
+
+describe('Courses : rôles', () => {
+  function guard(roles: readonly BackofficeRole[]): boolean | UrlTree {
+    const fake = new FakeAuthService(roles);
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideFakeAuth(fake)] });
+    const route = (routes[0].children ?? []).find((child) => child.path === 'courses');
+    const snapshot = { data: route?.data ?? {} } as unknown as ActivatedRouteSnapshot;
+    return TestBed.runInInjectionContext(
+      () => roleGuard(snapshot, {} as RouterStateSnapshot) as boolean | UrlTree,
+    );
+  }
+
+  it('reprend les rôles du back-office de listRides dans le contrat, sans ADMIN', () => {
+    expect(RIDE_READ_ROLES).toEqual(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT']);
+    const item = NAVIGATION.find((entry) => entry.path === 'courses');
+    expect(item?.roles).toEqual(RIDE_READ_ROLES);
+    expect(item?.roles).not.toContain('ADMIN');
+  });
+
+  it('sert l’écran des courses, plus la page « À venir »', async () => {
+    const route = (routes[0].children ?? []).find((child) => child.path === 'courses');
+    const component = await (route?.loadComponent as () => Promise<unknown>)();
+    expect(component).toBe(Rides);
+  });
+
+  it.each<BackofficeRole>(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'])(
+    'ouvre l’écran au rôle %s',
+    (role) => {
+      expect(guard([role])).toBe(true);
+    },
+  );
+
+  it('conduit l’administrateur à « Accès refusé »', () => {
+    const result = guard(['ADMIN']);
+    expect(result instanceof UrlTree).toBe(true);
+    expect(String(result)).toBe('/acces-refuse');
+  });
+});

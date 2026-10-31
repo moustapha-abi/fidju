@@ -1,0 +1,217 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'nav.rides' | translate }}</h1>
+  <p class="page-intro">{{ 'rides.intro' | translate }}</p>
+</header>
+
+<section class="block" aria-labelledby="rides-title">
+  <div class="block-head">
+    <h2 id="rides-title" class="block-title">{{ 'rides.title' | translate }}</h2>
+    <div class="refresh">
+      <p class="read-at" aria-live="polite" data-testid="rides-summary">
+        @if (rides().kind === 'loading') {
+          {{ 'rides.loading' | translate }}
+        } @else if (rides().kind === 'loaded' && readAt(); as at) {
+          {{
+            readAtKey(rides().items.length)
+              | translate: { count: rides().items.length, at: (at | fjDateTime) }
+          }}
+        }
+      </p>
+      <!-- Jamais désactivé : le focus reste sur le bouton ; un nouveau clic relance la lecture. -->
+      <button type="button" class="btn btn-secondary" (click)="loadRides()">
+        {{ 'rides.refresh' | translate }}
+      </button>
+    </div>
+  </div>
+
+  <form
+    class="filters"
+    [formGroup]="filters"
+    (ngSubmit)="applyFilters()"
+    novalidate
+    [attr.aria-label]="'rides.filters.label' | translate"
+  >
+    <div class="field">
+      <label class="field-label" for="ride-status">{{ 'rides.filters.status' | translate }}</label>
+      <select id="ride-status" class="field-input" formControlName="status">
+        <option value="">{{ 'rides.filters.allStatuses' | translate }}</option>
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ statusKey(status) | translate }}</option>
+        }
+      </select>
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-dark">{{ 'rides.filters.apply' | translate }}</button>
+      <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+        {{ 'rides.filters.reset' | translate }}
+      </button>
+    </div>
+  </form>
+
+  @if (rides().kind === 'loading') {
+    <!-- Annoncé par le résumé persistant (aria-live) de l'en-tête du bloc. -->
+    <div class="state state-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'rides.loading' | translate }}</p>
+    </div>
+  } @else if (rides().kind === 'error' && rides().error; as failure) {
+    <div class="state state-error" role="alert">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="loadRides()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  } @else if (rides().items.length === 0) {
+    <div class="state state-empty">
+      <p>{{ (filtered() ? 'rides.emptyFiltered' : 'rides.empty') | translate }}</p>
+    </div>
+  } @else {
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="'rides.title' | translate"
+    >
+      <table class="table">
+        <caption class="visually-hidden">
+          {{
+            'rides.caption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'rides.table.createdAt' | translate }}</th>
+            <th scope="col">{{ 'rides.table.status' | translate }}</th>
+            <th scope="col">{{ 'rides.table.origin' | translate }}</th>
+            <th scope="col">{{ 'rides.table.trip' | translate }}</th>
+            <th scope="col">{{ 'rides.table.customer' | translate }}</th>
+            <th scope="col">{{ 'rides.table.driverVehicle' | translate }}</th>
+            <th scope="col" class="num">{{ 'rides.table.price' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of rides().items; track item.id) {
+            <tr>
+              <th scope="row" class="strong">{{ item.createdAt | fjDateTime }}</th>
+              <td class="status-cell">
+                <span class="badge" [class]="'status-' + item.status" data-testid="ride-status">
+                  {{ statusKey(item.status) | translate }}
+                </span>
+              </td>
+              <td>
+                <span class="badge" [class]="'origin-' + item.origin" data-testid="ride-origin">
+                  {{ originKey(item.origin) | translate }}
+                </span>
+              </td>
+              <td class="place">
+                <!-- Départ puis destination, chacun annoncé par son libellé masqué. -->
+                <span class="trip-line" data-testid="ride-pickup">
+                  <span class="visually-hidden">{{ 'rides.table.pickup' | translate }}</span>
+                  @if (placeLabel(item.pickup); as label) {
+                    {{ label }}
+                  } @else {
+                    <span class="muted">{{ 'rides.table.noPlaceLabel' | translate }}</span>
+                  }
+                </span>
+                <span class="trip-line sub" data-testid="ride-dropoff">
+                  <span class="visually-hidden">{{ 'rides.table.dropoff' | translate }}</span>
+                  <span class="trip-arrow" aria-hidden="true">→</span>
+                  @if (!item.dropoff) {
+                    <span class="no-dropoff">{{ 'rides.table.noDropoff' | translate }}</span>
+                  } @else if (placeLabel(item.dropoff); as label) {
+                    {{ label }}
+                  } @else {
+                    {{ 'rides.table.noPlaceLabel' | translate }}
+                  }
+                </span>
+              </td>
+              <td class="customer" data-testid="ride-customer">
+                @let customer = item.passenger;
+                @if (customer && (customer.displayName || customer.phoneNumber)) {
+                  @if (customer.displayName) {
+                    <span class="strong">{{ customer.displayName }}</span>
+                  }
+                  @if (customer.phoneNumber) {
+                    <span class="sub mono">{{ phone(customer.phoneNumber) }}</span>
+                  }
+                } @else {
+                  <span class="muted">{{ 'rides.table.noValue' | translate }}</span>
+                }
+              </td>
+              <td data-testid="ride-driver">
+                @if (driverName(item) || item.vehicle) {
+                  @if (driverName(item); as name) {
+                    <span class="strong">{{ name }}</span>
+                  }
+                  @if (item.vehicle; as vehicle) {
+                    <span [class]="driverName(item) ? 'sub' : 'strong'">{{
+                      vehicle.plateNumber
+                    }}</span>
+                    @if (vehicle.fleetNumber) {
+                      <span class="sub">{{
+                        'rides.table.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                      }}</span>
+                    }
+                  }
+                } @else {
+                  <span class="muted">{{ 'rides.table.unassigned' | translate }}</span>
+                }
+              </td>
+              <td class="num" data-testid="ride-price">
+                @let price = xof(item.announcedPriceXof);
+                @if (price !== null) {
+                  <span class="strong">{{
+                    'rides.amount' | translate: { amount: (price | fjInteger) }
+                  }}</span>
+                } @else {
+                  <span class="muted">{{ 'rides.amountUnavailable' | translate }}</span>
+                }
+                @let due = xof(item.amountDueXof);
+                @if (item.discountXof > 0 && due !== null) {
+                  <span class="sub">{{
+                    'rides.table.amountDue' | translate: { amount: (due | fjInteger) }
+                  }}</span>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (rides().error; as failure) {
+      <div class="more-error">
+        <fj-error-alert [error]="withoutFieldMessages(failure)" />
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else {
+          <button type="button" class="btn btn-secondary btn-small" (click)="retryRides()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    }
+
+    @if (rides().nextCursor) {
+      <div class="more">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="rides().loadingMore"
+          (click)="loadMore()"
+        >
+          {{ (rides().loadingMore ? 'rides.loadingMore' : 'rides.more') | translate }}
+        </button>
+      </div>
+    }
+  }
+</section>

@@ -6,7 +6,18 @@
   <div class="shell">
     <aside class="sidebar">
       <div class="brand">
-        <span class="brand-name">{{ 'app.name' | translate }}</span>
+        <!-- Logo du client, copié sans modification de site/images/ (logo-fidju-entete*.webp). -->
+        <!-- Fond blanc, lettres noires : posé sur une plaque blanche, jamais sur le noir. -->
+        <span class="brand-plate">
+          <img
+            class="brand-logo"
+            src="images/logo-fidju-entete.webp"
+            srcset="images/logo-fidju-entete.webp 1x, images/logo-fidju-entete-2x.webp 2x"
+            width="166"
+            height="40"
+            [alt]="'app.logoAlt' | translate"
+          />
+        </span>
         <span class="brand-area">{{ 'app.area' | translate }}</span>
       </div>
 
@@ -60,7 +71,15 @@
 } @else {
   <main class="status-screen">
     <div class="status-card" role="status" aria-live="polite">
-      <span class="brand-name">{{ 'app.name' | translate }}</span>
+      <!-- Logo du client, copié sans modification de site/images/ ; la carte est blanche. -->
+      <img
+        class="brand-logo"
+        src="images/logo-fidju-entete.webp"
+        srcset="images/logo-fidju-entete.webp 1x, images/logo-fidju-entete-2x.webp 2x"
+        width="166"
+        height="40"
+        [alt]="'app.logoAlt' | translate"
+      />
       @switch (auth.status()) {
         @case ('error') {
           <h1 class="status-title">{{ 'auth.error.title' | translate }}</h1>
