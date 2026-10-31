@@ -149,4 +149,16 @@ class VehicleEntity implements Persistable<UUID> {
     long odometerKm() {
         return odometerKm;
     }
+
+    /**
+     * Nouveau dernier kilométrage connu, relevé à un entretien réalisé. Le service a vérifié avant qu'il n'est pas
+     * inférieur au dernier kilométrage connu du véhicule ({@code ODOMETER_INVALID}) : le kilométrage ne baisse jamais ici
+     * (seule une correction de relevé, à venir, pourra l'abaisser).
+     */
+    void recordOdometer(long km) {
+        if (km < odometerKm) {
+            throw new IllegalStateException("Le kilométrage d'un véhicule ne baisse pas par un relevé ordinaire.");
+        }
+        odometerKm = km;
+    }
 }

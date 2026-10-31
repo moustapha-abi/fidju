@@ -14,10 +14,9 @@ import java.util.UUID;
  * @param noticeKm préavis en kilomètres, {@code null} sans préavis
  * @param noticeDays préavis en jours, {@code null} sans préavis
  * @param remainingKm kilomètres restants d'après le dernier kilométrage connu du véhicule (négatif si l'échéance est
- *     dépassée), {@code null} sans échéance par kilométrage
+ *     dépassée), {@code null} sans échéance par kilométrage ou pour un plan terminé ({@code COMPLETED})
  * @param dueStatus état de l'échéance, calculé à la lecture ({@link MaintenanceDueRules})
- * @param lastMaintenanceRecordId dernier entretien réalisé ; toujours {@code null} tant que l'enregistrement des
- *     entretiens n'existe pas
+ * @param lastMaintenanceRecordId dernier entretien réalisé rattaché au plan, {@code null} s'il n'y en a pas
  */
 public record MaintenancePlan(
         UUID id,

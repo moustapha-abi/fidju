@@ -16,7 +16,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Persistable;
 
-/** Ligne de la table {@code maintenance_plans} (migration V7). */
+/** Ligne de la table {@code maintenance_plans} (migrations V7 et V14). */
 @Entity
 @Table(name = "maintenance_plans")
 class MaintenancePlanEntity implements Persistable<UUID> {
@@ -55,6 +55,14 @@ class MaintenancePlanEntity implements Persistable<UUID> {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
+
+    /** Dernier entretien réalisé rattaché au plan ({@code lastMaintenanceRecordId}). */
+    @Column(name = "last_maintenance_record_id")
+    private UUID lastMaintenanceRecordId;
+
+    /** Fin d'un plan non périodique, à l'enregistrement de son entretien ({@code dueStatus} {@code COMPLETED}). */
+    @Column(name = "completed_at")
+    private Instant completedAt;
 
     /** Identifiant fixé par le cœur avant l'insertion : la ligne est nouvelle tant qu'elle n'a été ni insérée ni lue. */
     @Transient
@@ -126,6 +134,27 @@ class MaintenancePlanEntity implements Persistable<UUID> {
         return List.copyOf(changed);
     }
 
+    /**
+     * Effet d'un entretien réalisé rattaché au plan ({@code recordMaintenance}) : le plan retient l'entretien
+     * ({@code lastMaintenanceRecordId}) ; un plan périodique reçoit son échéance suivante
+     * ({@link MaintenanceDueRules#nextDue}), un plan non périodique est terminé ({@code COMPLETED}). Le service a
+     * vérifié avant que le plan est actif, non terminé et du véhicule de l'entretien.
+     *
+     * @return vrai si le plan est terminé par cet entretien
+     */
+    boolean recordMaintenance(UUID recordId, long odometerKm, LocalDate performedOn, Instant now) {
+        MaintenanceDueRules.NextDue next =
+                MaintenanceDueRules.nextDue(intervalKm, intervalDays, odometerKm, performedOn);
+        lastMaintenanceRecordId = Objects.requireNonNull(recordId, "recordId");
+        if (next == null) {
+            completedAt = Objects.requireNonNull(now, "now");
+            return true;
+        }
+        dueOdometerKm = next.dueOdometerKm();
+        dueDate = next.dueDate();
+        return false;
+    }
+
     /** Champ absent ({@code null}) : valeur actuelle ; présent : sa valeur, ou {@code null} s'il est effacé. */
     private static <T> T valueOrCurrent(Optional<T> change, T current) {
         return change == null ? current : change.orElse(null);
@@ -136,9 +165,10 @@ class MaintenancePlanEntity implements Persistable<UUID> {
      * le fuseau métier.
      */
     MaintenancePlan toView(long vehicleOdometerKm, LocalDate today) {
-        Long remainingKm = MaintenanceDueRules.remainingKm(dueOdometerKm, vehicleOdometerKm);
-        MaintenanceDueStatus status =
-                MaintenanceDueRules.status(active, remainingKm, noticeKm, dueDate, noticeDays, today);
+        // Plan terminé : plus d'échéance à venir, donc pas de kilomètres restants.
+        Long remainingKm = completed() ? null : MaintenanceDueRules.remainingKm(dueOdometerKm, vehicleOdometerKm);
+        MaintenanceDueStatus status = MaintenanceDueRules.status(
+                active, completed(), remainingKm, noticeKm, dueDate, noticeDays, today);
         return new MaintenancePlan(
                 id,
                 vehicleId,
@@ -152,7 +182,7 @@ class MaintenancePlanEntity implements Persistable<UUID> {
                 remainingKm,
                 status,
                 active,
-                null,
+                lastMaintenanceRecordId,
                 createdAt);
     }
 
@@ -178,5 +208,10 @@ class MaintenancePlanEntity implements Persistable<UUID> {
 
     boolean active() {
         return active;
+    }
+
+    /** Vrai si le plan, non périodique, est terminé par un entretien réalisé. */
+    boolean completed() {
+        return completedAt != null;
     }
 }

@@ -1,12 +1,15 @@
 package sn.fidju.fleet;
 
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.regex.Pattern;
 
 /**
- * Règles de saisie des véhicules, des tablettes et des plans d'entretien, reprises des schémas {@code VehicleCreate},
- * {@code VehicleUpdate}, {@code TabletCreate}, {@code TabletUpdate}, {@code MaintenancePlanCreate} et
- * {@code MaintenancePlanUpdate} du contrat. Les mêmes bornes sont tenues en base (migrations V1 et V7).
+ * Règles de saisie des véhicules, des tablettes, des plans d'entretien et des entretiens réalisés, reprises des schémas
+ * {@code VehicleCreate}, {@code VehicleUpdate}, {@code TabletCreate}, {@code TabletUpdate}, {@code MaintenancePlanCreate},
+ * {@code MaintenancePlanUpdate} et {@code MaintenanceRecordCreate} du contrat. Les mêmes bornes sont tenues en base
+ * (migrations V1, V7 et V14).
  *
  * <p>Les textes sont débarrassés de leurs espaces de début et de fin ; un texte facultatif vide devient absent.
  */
@@ -18,8 +21,11 @@ final class FleetRules {
     static final int SIM_NUMBER_MAX = 20;
     static final int APP_VERSION_MAX = 30;
     static final int MAINTENANCE_LABEL_MAX = 100;
+    static final int MAINTENANCE_DESCRIPTION_MAX = 2000;
     static final LocalDate MIN_DUE_DATE = LocalDate.of(1, 1, 1);
     static final LocalDate MAX_DUE_DATE = LocalDate.of(9999, 12, 31);
+    static final Instant MIN_INSTANT = Instant.parse("0001-01-01T00:00:00Z");
+    static final Instant MAX_INSTANT = Instant.parse("9999-12-31T23:59:59.999Z");
     static final int PAGE_LIMIT_DEFAULT = 20;
     static final int PAGE_LIMIT_MAX = 100;
 
@@ -127,6 +133,62 @@ final class FleetRules {
                     FleetErrorCode.VALIDATION_ERROR,
                     "Au moins une échéance est obligatoire : dueOdometerKm ou dueDate.");
         }
+    }
+
+    // ---------------------------------------------------------------- entretiens réalisés (MaintenanceRecordCreate)
+
+    /**
+     * Description d'un entretien réalisé : texte libre du gestionnaire, de 1 à 2000 caractères ({@code minLength},
+     * {@code maxLength} du contrat, comptés en points de code comme JSON Schema), après retrait des espaces de début et
+     * de fin. Contrairement aux champs courts, tabulation et retours à la ligne sont admis (texte sur plusieurs lignes) ;
+     * tout autre caractère de contrôle, dont NUL, est refusé en {@code 400} (PostgreSQL refuserait NUL en erreur
+     * serveur). Le message ne recopie jamais la valeur.
+     */
+    static String maintenanceDescription(String value) {
+        if (value != null && value.codePoints().anyMatch(FleetRules::isForbiddenInMultilineText)) {
+            throw FleetException.invalid(
+                    "description", "Le champ description contient un caractère de contrôle non autorisé.");
+        }
+        String text = value == null ? "" : value.strip();
+        if (text.isEmpty()) {
+            throw FleetException.invalid("description", "Le champ description est obligatoire.");
+        }
+        if (text.codePointCount(0, text.length()) > MAINTENANCE_DESCRIPTION_MAX) {
+            throw FleetException.invalid(
+                    "description", "Le champ description dépasse " + MAINTENANCE_DESCRIPTION_MAX + " caractères.");
+        }
+        return text;
+    }
+
+    /**
+     * Date de réalisation d'un entretien : obligatoire, tronquée à la milliseconde (ADR 0015, point 2), de l'an 1 à l'an
+     * 9999 (UTC), pour rester dans ce que la base et les clients savent représenter. Aucune autre borne : le contrat ne
+     * refuse ni une date ancienne ni une date à venir.
+     */
+    static Instant performedAt(Instant value) {
+        if (value == null) {
+            throw FleetException.invalid("performedAt", "Le champ performedAt est obligatoire.");
+        }
+        Instant truncated = value.truncatedTo(ChronoUnit.MILLIS);
+        if (truncated.isBefore(MIN_INSTANT) || truncated.isAfter(MAX_INSTANT)) {
+            throw FleetException.invalid("performedAt", "La date de réalisation est hors de la plage acceptée.");
+        }
+        return truncated;
+    }
+
+    /** Kilométrage saisi, obligatoire et positif ou nul ({@code minimum: 0}). */
+    static long requiredOdometerKm(Long value) {
+        if (value == null) {
+            throw FleetException.invalid("odometerKm", "Le champ odometerKm est obligatoire.");
+        }
+        return odometerKm(value);
+    }
+
+    private static boolean isForbiddenInMultilineText(int codePoint) {
+        return Character.getType(codePoint) == Character.CONTROL
+                && codePoint != '\t'
+                && codePoint != '\n'
+                && codePoint != '\r';
     }
 
     /** Taille d'une page de liste (paramètre {@code Limit} du contrat) : de 1 à 100, 20 si elle est absente. */
