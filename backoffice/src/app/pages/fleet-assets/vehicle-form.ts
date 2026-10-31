@@ -21,6 +21,7 @@ import {
 } from '../../api/fleet.models';
 import { IdempotencyKey } from '../../api/idempotency';
 import { ApiError, toApiError } from '../../api/problem';
+import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { integerValidator, trimmed } from '../../shared/form-helpers';
 import { FieldMessage } from '../../shared/field-message';
@@ -31,7 +32,7 @@ import { FieldMessage } from '../../shared/field-message';
  */
 @Component({
   selector: 'fj-vehicle-form',
-  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert],
+  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, BusyButton],
   templateUrl: './vehicle-form.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -40,6 +41,11 @@ export class VehicleForm implements OnInit {
   readonly vehicle = input<Vehicle | null>(null);
   readonly saved = output<Vehicle>();
   readonly cancelled = output<void>();
+  /**
+   * Enregistrement en cours : le parent garde le volet ouvert (`busy`), car la réponse doit
+   * encore recharger la liste, et une nouvelle saisie identique partirait avec une autre clé.
+   */
+  readonly busy = output<boolean>();
 
   private readonly api = inject(FleetApi);
   private readonly key = new IdempotencyKey();
@@ -84,6 +90,9 @@ export class VehicleForm implements OnInit {
   }
 
   protected submit(): void {
+    if (this.saving()) {
+      return;
+    }
     this.unchanged.set(false);
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -105,17 +114,20 @@ export class VehicleForm implements OnInit {
 
   private send(request: ReturnType<FleetApi['createVehicle']>): void {
     this.saving.set(true);
+    this.busy.emit(true);
     this.error.set(null);
     request.subscribe({
       next: (vehicle) => {
         this.key.reset();
         this.saving.set(false);
+        this.busy.emit(false);
         this.saved.emit(vehicle);
       },
       error: (failure: unknown) => {
         const error = toApiError(failure);
         this.key.afterFailure(error);
         this.saving.set(false);
+        this.busy.emit(false);
         this.error.set(error);
       },
     });

@@ -3,7 +3,9 @@ name: Recette
 # Mise en ligne de la recette sur https://recette.fidju.sn (issue #74).
 #
 # 1. Construit les images du cœur et du back-office (infra/recette/images/) et les publie sur le
-#    registre GitHub (GHCR), désignées ensuite par leur empreinte.
+#    registre GitHub (GHCR), désignées ensuite par leur empreinte. Image du fond de carte
+#    (fidju-carte, L1-TRK-03) : extraite et construite une seule fois par version de ses sources
+#    (infra/recette/images/image-carte.sh), puis reprise ; le serveur ne télécharge aucune carte.
 # 2. Déploie par SSH sur le serveur de recette, compte `deploy` (sans sudo, membre du groupe
 #    docker). La clé n'ouvre que la commande imposée /usr/local/sbin/fidju-deploiement
 #    (infra/scripts/fidju-deploiement.sh), qui accepte deux opérations : « recevoir » (archive
@@ -91,6 +93,7 @@ jobs:
     outputs:
       coeur: ${{ steps.publier.outputs.coeur }}
       backoffice: ${{ steps.publier.outputs.backoffice }}
+      carte: ${{ steps.publier.outputs.carte }}
     steps:
       - name: Récupérer le code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -120,6 +123,12 @@ jobs:
             echo "${app}=${image}@${empreinte}" >> "$GITHUB_OUTPUT"
             echo "- \`${image}@${empreinte}\`" >> "$GITHUB_STEP_SUMMARY"
           done
+          # Fond de carte (L1-TRK-03) : extrait et construit une seule fois par version de ses
+          # sources (étiquette source-<empreinte>), repris ensuite tel quel.
+          carte="$(infra/recette/images/image-carte.sh "ghcr.io/${proprietaire}/fidju-carte" fidju-carte:recette --publier | tail -n 1)"
+          [[ "$carte" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || { echo "Référence illisible pour fidju-carte." >&2; exit 1; }
+          echo "carte=${carte}" >> "$GITHUB_OUTPUT"
+          echo "- \`${carte}\`" >> "$GITHUB_STEP_SUMMARY"
           docker logout ghcr.io
 
   deployer:
@@ -171,6 +180,7 @@ jobs:
         env:
           FIDJU_CORE_IMAGE: ${{ needs.images.outputs.coeur }}
           FIDJU_BACKOFFICE_IMAGE: ${{ needs.images.outputs.backoffice }}
+          FIDJU_CARTE_IMAGE: ${{ needs.images.outputs.carte }}
         run: |
           set -euo pipefail
           paquet="${RUNNER_TEMP}/paquet"
@@ -182,6 +192,7 @@ jobs:
             echo "FIDJU_DOMAIN=${FIDJU_DOMAIN}"
             echo "FIDJU_CORE_IMAGE=${FIDJU_CORE_IMAGE}"
             echo "FIDJU_BACKOFFICE_IMAGE=${FIDJU_BACKOFFICE_IMAGE}"
+            echo "FIDJU_CARTE_IMAGE=${FIDJU_CARTE_IMAGE}"
             echo "FIDJU_SECRETS_DIR=/opt/fidju/secrets"
             echo "FIDJU_OSRM_EXTRACT_URL=${FIDJU_OSRM_EXTRACT_URL}"
           } > "$paquet/recette/.env"

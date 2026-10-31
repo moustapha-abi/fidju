@@ -96,10 +96,15 @@ jobs:
     name: Pile de recette
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # Lecture de l'image du fond de carte déjà publiée sur GHCR (image-carte.sh).
+    permissions:
+      contents: read
+      packages: read
     env:
       FIDJU_DOMAIN: localhost
       FIDJU_CORE_IMAGE: fidju-coeur:ci
       FIDJU_BACKOFFICE_IMAGE: fidju-backoffice:ci
+      FIDJU_CARTE_IMAGE: fidju-carte:ci
       FIDJU_OSRM_EXTRACT_URL: https://download.geofabrik.de/africa/senegal-and-gambia-latest.osm.pbf
       COMPOSE_FILE: infra/recette/compose.yaml
 
@@ -112,12 +117,23 @@ jobs:
       - name: Contrôler les fichiers
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
-            infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
+            infra/recette/images/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
           infra/scripts/controler-royaume-recette.sh
           # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
           infra/scripts/tester-fidju-deploiement.sh
           # Nettoyage des images en fin de déploiement : version précédente conservée (fil 4377192699).
           infra/scripts/tester-nettoyer-images.sh
+
+      # Extraction du fond de carte (L1-TRK-03), essayée sans réseau : source PMTiles et paquet de
+      # glyphes factices. Dépendance vérifiée par empreinte (--require-hashes).
+      - name: Essayer l'extraction du fond de carte
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv-carte"
+          "$RUNNER_TEMP/venv-carte/bin/pip" install --quiet --disable-pip-version-check --no-deps --require-hashes \
+            -r infra/recette/carte/requirements.txt
+          "$RUNNER_TEMP/venv-carte/bin/python" -m unittest discover -s infra/recette/carte -p 'test_*.py' -v
 
       # Une image tierce sans empreinte fait échouer le job (dernière étape), après les autres
       # contrôles : l'empreinte à reporter est dans le résumé du job et en annotation.
@@ -170,6 +186,21 @@ jobs:
         run: |
           docker build --file infra/recette/images/coeur.Dockerfile --tag "$FIDJU_CORE_IMAGE" .
           docker build --file infra/recette/images/backoffice.Dockerfile --tag "$FIDJU_BACKOFFICE_IMAGE" .
+
+      # Fond de carte : image publiée par le workflow « Recette » reprise si les sources de la
+      # carte n'ont pas changé ; sinon, extraction réelle (build Protomaps, glyphes) et
+      # construction, sans publication. Connexion à GHCR en lecture seule, jeton éphémère.
+      - name: Obtenir l'image du fond de carte
+        timeout-minutes: 15
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null ||
+            echo "::warning::Connexion à GHCR impossible : l'image du fond de carte sera construite."
+          infra/recette/images/image-carte.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fidju-carte" "$FIDJU_CARTE_IMAGE"
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          docker run --rm --entrypoint cat "$FIDJU_CARTE_IMAGE" /srv/carte/source.json | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Tirer les images tierces
         timeout-minutes: 10
@@ -252,7 +283,7 @@ jobs:
           docker compose logs --no-color keycloak 2>/dev/null | grep -F '[fidju-keycloak]' | tail -n 5 |
             while IFS= read -r l; do echo "::warning title=keycloak::$l"; done
           docker compose ps -a
-          docker compose logs --no-color --timestamps --tail 200 frontal backoffice coeur keycloak postgres
+          docker compose logs --no-color --timestamps --tail 200 frontal backoffice carte coeur keycloak postgres
 
       - name: Arrêter la pile
         if: always()

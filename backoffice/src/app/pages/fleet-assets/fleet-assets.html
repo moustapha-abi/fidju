@@ -288,6 +288,9 @@
   }
 </section>
 
+<!-- Plans d'entretien -->
+<fj-maintenance-plans [vehicles]="vehicleItems()" (vehiclesStale)="loadVehicles()" />
+
 @if (panel(); as current) {
   @switch (current.kind) {
     @case ('vehicle') {
@@ -297,12 +300,14 @@
             (current.vehicle ? 'fleet.vehicles.editTitle' : 'fleet.vehicles.addTitle') | translate
           "
           [subtitle]="current.vehicle?.plateNumber ?? ''"
+          [busy]="saving()"
           (closed)="close()"
         >
           <fj-vehicle-form
             [vehicle]="current.vehicle"
             (saved)="vehicleSaved($event, !current.vehicle)"
             (cancelled)="close()"
+            (busy)="saving.set($event)"
           />
         </fj-drawer>
       }
@@ -318,12 +323,14 @@
               ? ('fleet.tablets.imeiSubtitle' | translate: { imei: current.tablet.imei })
               : ''
           "
+          [busy]="saving()"
           (closed)="close()"
         >
           <fj-tablet-form
             [tablet]="current.tablet"
             (saved)="tabletSaved($event, !current.tablet)"
             (cancelled)="close()"
+            (busy)="saving.set($event)"
           />
         </fj-drawer>
       }
@@ -336,6 +343,7 @@
               | translate
           "
           [subtitle]="'fleet.tablets.imeiSubtitle' | translate: { imei: tablet.imei }"
+          [busy]="saving()"
           (closed)="close()"
         >
           <fj-tablet-association
@@ -344,6 +352,7 @@
             (done)="associationDone($event)"
             (stale)="refreshAll()"
             (cancelled)="close()"
+            (busy)="saving.set($event)"
           />
         </fj-drawer>
       }

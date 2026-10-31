@@ -25,6 +25,9 @@
   --fj-on-black-muted: #b8b8b8;
   --fj-black-hover: #2b2b2b;
   --fj-on-green: #ffffff;
+  /* Bouton désactivé (charte §5 : fond gris, texte gris foncé) : --gris-200 et --gris-600, 5,22:1. */
+  --fj-disabled-bg: var(--fj-border);
+  --fj-disabled-text: var(--fj-text-secondary);
 
   --fj-sidebar-width: 264px;
   --fj-font:
@@ -79,17 +82,12 @@ body {
   cursor: pointer;
 }
 
-.btn:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
-}
-
 .btn-primary {
   background: var(--fj-yellow);
   color: var(--fj-black);
 }
 
-.btn-primary:hover:not(:disabled) {
+.btn-primary:hover:not(:disabled, [aria-disabled='true']) {
   background: #edb80f;
 }
 
@@ -99,13 +97,26 @@ body {
   box-shadow: inset 0 0 0 2px var(--fj-black);
 }
 
-.btn-secondary:hover:not(:disabled) {
+.btn-secondary:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--fj-field-bg);
 }
 
 .btn-dark {
   background: var(--fj-black);
   color: var(--fj-on-black);
+}
+
+/*
+ * Désactivé, toutes variantes (charte §5) : fond gris, texte gris foncé, sans contour ni opacité
+ * (contraste 5,22:1). `aria-disabled` couvre le bouton d'un enregistrement en cours, qui garde
+ * le focus (directive `fjBusy`). Placé après les variantes pour l'emporter sur elles.
+ */
+.btn:disabled,
+.btn[aria-disabled='true'] {
+  background: var(--fj-disabled-bg);
+  color: var(--fj-disabled-text);
+  box-shadow: none;
+  cursor: not-allowed;
 }
 
 .btn-small {
@@ -160,6 +171,12 @@ body {
   background: var(--fj-red-light);
   color: var(--fj-red);
   font-weight: 600;
+}
+
+/* Message d'erreur qui reçoit le focus après un échec (volets) : contour toujours visible. */
+.alert[tabindex='-1']:focus {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 2px;
 }
 
 .alert-success {
@@ -259,6 +276,44 @@ body {
 .field-error {
   color: var(--fj-red);
   font-weight: 600;
+}
+
+/* Groupe de champs (échéance, périodicité…) : légende en titre, champs côte à côte si besoin. */
+
+.form-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.form-legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 800;
+}
+
+.field-row {
+  display: flex;
+  gap: 12px;
+}
+
+.field-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  cursor: pointer;
+}
+
+.field-check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--fj-black);
 }
 
 .form-actions {

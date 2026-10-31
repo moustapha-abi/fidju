@@ -1,6 +1,8 @@
 import {
+  CalendarDayPipe,
   DakarDateTimePipe,
   DISPLAY_TIME_ZONE,
+  formatCalendarDay,
   formatDakarDateTime,
   IntegerPipe,
 } from './format.pipes';
@@ -32,5 +34,12 @@ describe('Affichage des dates et des nombres', () => {
     expect(pipe.transform(12450).replace(/\s/g, ' ')).toBe('12 450');
     expect(pipe.transform(0)).toBe('0');
     expect(pipe.transform(null)).toBe('');
+  });
+
+  it('affiche un jour civil du contrat sans conversion de fuseau', () => {
+    expect(formatCalendarDay('2026-12-01')).toBe('01/12/2026');
+    expect(new CalendarDayPipe().transform('2027-01-31')).toBe('31/01/2027');
+    expect(formatCalendarDay(null)).toBe('');
+    expect(formatCalendarDay('01/12/2026')).toBe('');
   });
 });

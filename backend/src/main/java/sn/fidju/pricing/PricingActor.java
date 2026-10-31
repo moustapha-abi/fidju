@@ -1,14 +1,17 @@
 package sn.fidju.pricing;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
- * Auteur d'une modification du tarif : le {@code sub} du jeton d'accès, identifiant technique du compte Keycloak (un
+ * Auteur d'une modification du tarif ou d'une estimation du prix : le {@code sub} du jeton d'accès, identifiant technique du compte Keycloak (un
  * UUID). Jamais le nom, le courriel ni le numéro de téléphone (même règle que le module Flotte, C59).
  */
 final class PricingActor {
@@ -46,6 +49,31 @@ final class PricingActor {
             throw new AccessDeniedException("Auteur de la modification du tarif non identifié.");
         }
         return userId;
+    }
+
+    /**
+     * Auteur obligatoire d'une estimation du prix : le {@code sub} du jeton, qui doit être un UUID (même règle que
+     * {@link #requiredUserId()}, avec un message propre à l'estimation).
+     *
+     * @throws AccessDeniedException si l'appel n'a pas de jeton ou si son {@code sub} n'est pas un UUID
+     */
+    static UUID requiredCallerId() {
+        UUID userId = currentUserId();
+        if (userId == null) {
+            throw new AccessDeniedException("Appelant non identifié.");
+        }
+        return userId;
+    }
+
+    /** Autorités de la requête en cours ({@code ROLE_*}) ; vide sans authentification. */
+    static Set<String> currentAuthorities() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null) {
+            return Set.of();
+        }
+        return authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** Valeur à écrire dans un journal pour l'auteur {@code userId}. */

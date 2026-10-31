@@ -8,6 +8,8 @@ Les stories P1 ajoutées par l'ADR 0013 (L1-PRC-02, L1-PAY-03, L1-PAY-04, L1-DRV
 
 Story ajoutée par décision du product owner titulaire du 30 octobre 2026 : L1-ACC-03, suppression du compte passager, exigée par l'App Store et par Google Play (constat B5 de la revue du contrat v1).
 
+Décision du product owner titulaire du 31 octobre 2026 intégrée : ADR 0033, note du chauffeur montrée au passager à partir de 5 notes (critères ajoutés à L1-RID-04 et L1-SAF-02). Arbitrages du même jour (issue #58) intégrés, avec l'autorisation du product owner titulaire : note vue au back-office par le gestionnaire de flotte et l'administrateur seulement, sans usage pour l'attribution (L1-SAF-02, L1-DSP-02) ; note vue par le chauffeur, recalculée une fois par nuit ; conservation des notes et des signalements ; L1-SAF-02 passe en validation humaine.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -377,13 +379,14 @@ Critères d'acceptation
 - Faute de candidat, la course passe au statut `DISPATCH_OPERATEUR` et apparaît dans « Demandes sans chauffeur ».
 - L'opérateur attribue la course à un chauffeur, ou l'annule en informant le passager.
 - Le passager voit un message clair pendant l'attente.
+- La note moyenne des chauffeurs n'est pas montrée à l'opérateur ni au support (ADR 0033, arbitrage du 31 octobre 2026) : la liste des chauffeurs proposée pour l'attribution n'affiche ni note ni classement par note, et la réponse de `listDrivers` ne contient pas `averageRating` pour les rôles `OPERATOR` et `SUPPORT` (test d'API pour chacun des deux rôles). La note n'entre pas dans l'attribution.
 
 ### L1-RID-04 — Suivi et cycle de vie de la course
 
 - Module : ride
 - Agents : backend, mobile, backoffice
 - Priorité : P0
-- Validation humaine : non
+- Validation humaine : oui
 
 En tant que passager, je veux suivre l'approche du chauffeur et les étapes de la course afin de savoir où j'en suis.
 
@@ -392,6 +395,10 @@ Critères d'acceptation
 - Le passager voit la position du chauffeur, le temps d'arrivée estimé et les étapes Acceptée, Sur place, En course.
 - L'annulation est possible jusqu'à la prise en charge, par le passager, le chauffeur ou l'opérateur.
 - Le passager peut partager son trajet par lien SMS.
+- Note du chauffeur (ADR 0033) : étant donné un chauffeur qui a reçu au moins 5 notes de passagers sur les 12 derniers mois glissants, quand le passager est sur un écran de suivi (Acceptée, Sur place, En course), alors la carte du chauffeur affiche sa note moyenne au format « 4,8 ★ » : une décimale, virgule, étoile ; une moyenne entière s'affiche « 5,0 ★ ».
+- Étant donné un chauffeur qui a moins de 5 notes sur les 12 derniers mois glissants (notes plus anciennes non comptées), alors la carte du chauffeur affiche « Nouveau chauffeur » sur les trois écrans de suivi, sans moyenne.
+- La moyenne, la fenêtre de 12 mois, le seuil et l'arrondi sont calculés par le serveur (`DriverSummary.averageRating`, `null` sous le seuil) ; l'app affiche la valeur reçue sans la recalculer ni l'arrondir. Ni le nombre de notes ni les commentaires ne sont envoyés au passager ; la note n'est renseignée ni dans les autres statuts, ni dans la vue du chauffeur, ni dans les vues du back-office (test d'API sur chaque vue).
+- Libellé accessible : le lecteur d'écran annonce « Note moyenne 4,8 sur 5 » (l'étoile seule n'est pas lue), ou « Nouveau chauffeur » ; textes dans les fichiers de traduction `fr` et `wo`, le wolof relu par un locuteur natif avant publication.
 - Étant donné une course qui passe à `TERMINEE`, alors le passager et le chauffeur voient le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; la course passe à `PAYEE` à l'encaissement en espèces (L1-PAY-01) ou à la confirmation du paiement mobile (L1-PAY-02).
 - Une course terminée et non payée reste au statut `TERMINEE` (ADR 0009).
 
@@ -585,12 +592,20 @@ Critères d'acceptation
 - Module : safety
 - Agents : mobile, backend
 - Priorité : P1
-- Validation humaine : non
+- Validation humaine : oui (évaluation d'un salarié, commentaires libres sur des personnes, note montrée aux passagers ; règle de `CLAUDE.md` sur les données personnelles, réserve R106 de l'avis de conformité sur l'ADR 0033)
 
 En tant que passager, je veux noter la course afin de signaler un problème ou une bonne expérience.
 
 Critères d'acceptation
 - Note de 1 à 5 et commentaire facultatif après la course ; le chauffeur peut aussi signaler un passager.
+- Note moyenne montrée au passager (ADR 0033, affichage dans L1-RID-04) : le serveur ne compte que les notes données au chauffeur par les passagers et enregistrées pendant les 12 mois glissants qui précèdent la lecture. Tests aux bornes : 4 notes dans la fenêtre donnent `null` ; 5 notes donnent la moyenne ; une note enregistrée il y a plus de 12 mois n'est pas comptée.
+- Arrondi côté serveur au dixième le plus proche, la moitié vers le haut, en nombres entiers : avec `n` notes de somme `s`, la note vaut ⌊(20 × s + n) / (2 × n)⌋ dixièmes, sans aucun calcul en virgule flottante. Tests unitaires : 20 notes de total 87 (moyenne 4,35) donnent 4,4 ; 20 notes de total 93 (4,65) donnent 4,7 ; 8 notes de total 38 (4,75) donnent 4,8 ; 5 notes de total 25 donnent 5,0. La valeur renvoyée par l'API est exactement `4.4`, `4.7`, `4.8` ou `5.0`.
+- `DriverRatingProvider` (`safety`) renvoie, pour un chauffeur et une fenêtre donnée, le nombre de notes et leur somme, deux entiers ; `driver` applique la fenêtre, le seuil et l'arrondi (`docs/conception/evenements-modules.md`). Aucune note individuelle ni aucun commentaire ne sort du module `safety` par ce chemin.
+- Note vue par le chauffeur (arbitrage du 31 octobre 2026, `UserProfile.averageRating`) : même règle que celle du passager, recalculée une fois par nuit. Étant donné un chauffeur dont la note du jour est calculée, quand il reçoit une nouvelle note dans la journée, alors sa note sur la tablette ne change pas avant le passage de minuit (`Africa/Dakar`), et elle en tient compte après (test avec horloge simulée). Rien n'est enregistré par course.
+- Note vue au back-office (arbitrage du 31 octobre 2026, `Driver.averageRating` de `listDrivers`) : même calcul que celle du passager, renvoyée au gestionnaire de flotte et à l'administrateur seulement ; absente pour l'opérateur et le support (test d'API pour chacun des quatre rôles). Elle ne sert pas à l'attribution des courses.
+- Une note, un commentaire ou un signalement est horodaté par le serveur à sa réception, jamais par l'appareil ; une note rejouée depuis la file hors ligne avec la même clé d'idempotence n'est comptée qu'une fois.
+- Conservation : notes et commentaires 12 mois après leur enregistrement (politique de confidentialité publiée, PR #92) ; signalements 12 mois après leur dépôt (arbitrage du 31 octobre 2026). Test de purge avec horloge simulée : au passage de minuit, une note enregistrée plus de 12 mois avant est supprimée avec son commentaire, une note enregistrée moins de 12 mois avant est gardée et reste comptée dans la moyenne ; un signalement déposé plus de 12 mois avant est supprimé, un signalement plus récent est gardé.
+- Le cœur refuse de démarrer si le seuil est inférieur à 1 ou si la fenêtre de calcul dépasse la durée de conservation des notes (test de démarrage).
 
 ## Notifications
 

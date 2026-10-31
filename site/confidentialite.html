@@ -122,7 +122,9 @@
 
           <p><strong>Ce que voit le chauffeur.</strong> Pendant votre course, le chauffeur voit votre nom d'affichage, votre départ et votre arrivée. Votre numéro de téléphone n'est pas affiché sur la tablette&nbsp;: l'appel entre vous et le chauffeur est lancé depuis l'application, et le journal d'appels de la tablette est effacé à la fin de chaque course. Votre numéro n'est transmis à la tablette que de l'acceptation de la course jusqu'à l'arrivée du tricycle au point de départ.</p>
 
-          <p><strong>Ce que vous voyez du chauffeur.</strong> Pendant votre course, vous voyez la position du tricycle, le prénom du chauffeur et le tricycle. Vous ne voyez ni son nom de famille, ni sa note.</p>
+          <p><strong>Ce que vous voyez du chauffeur.</strong> Pendant votre course, vous voyez la position du tricycle, le prénom du chauffeur et le tricycle. Vous ne voyez pas son nom de famille.</p>
+
+          <p><strong>La note du chauffeur.</strong> Pendant votre course, de l'acceptation jusqu'à l'arrivée, vous voyez aussi la note moyenne du chauffeur, par exemple «&nbsp;4,8&nbsp;★&nbsp;». C'est la moyenne des notes que les passagers lui ont données au cours des 12&nbsp;derniers mois. Elle n'est affichée qu'à partir de 5&nbsp;notes&nbsp;: en dessous, vous voyez «&nbsp;Nouveau chauffeur&nbsp;». Elle sert à vous informer. Vous ne voyez ni le nombre de notes du chauffeur, ni les commentaires des passagers.</p>
 
           <p><strong>Cartes et adresses.</strong> Les cartes, la recherche d'adresses et le calcul des itinéraires fonctionnent sur les serveurs de FIDJU. Votre position n'est envoyée à aucun service de cartographie extérieur.</p>
 
@@ -144,7 +146,7 @@
                 <tr><td>Dossier du chauffeur</td><td>Permis de conduire (numéro, dates, copie), pièce d'identité (numéro, dates, copie), photo.</td></tr>
                 <tr><td>Activité</td><td>Planning, prises et fins de service, tricycle utilisé, kilométrage saisi, courses réalisées.</td></tr>
                 <tr><td>Encaissements</td><td>Paiements en espèces encaissés, écarts déclarés, remise de caisse en fin de service.</td></tr>
-                <tr><td>Qualité de service</td><td>Notes et commentaires des passagers. La note n'est pas montrée aux passagers.</td></tr>
+                <tr><td>Qualité de service</td><td>Notes et commentaires des passagers. Pendant la course, le passager voit la note moyenne du chauffeur sur les 12&nbsp;derniers mois, à partir de 5&nbsp;notes, sans le nombre de notes ni les commentaires. Le chauffeur voit sa propre note, mise à jour une fois par jour. Au back-office, seuls le gestionnaire de flotte et l'administrateur la voient&nbsp;: l'opérateur ne la voit pas. La note ne joue aucun rôle dans l'attribution des courses.</td></tr>
                 <tr><td>Alertes de sécurité</td><td>Alertes déclenchées depuis la tablette.</td></tr>
                 <tr><td>Tablette</td><td>Identifiants de la tablette et de sa carte SIM.</td></tr>
                 <tr><td>Positions du tricycle</td><td>Voir ci-dessous.</td></tr>
@@ -180,6 +182,7 @@
                 <tr><td>Vous informer des étapes de la course, par notification ou par SMS</td><td>Passagers, clients par téléphone</td></tr>
                 <tr><td>Porter secours lors d'une alerte</td><td>Passagers, chauffeurs</td></tr>
                 <tr><td>Suivre la qualité du service (notes, signalements)</td><td>Passagers, chauffeurs</td></tr>
+                <tr><td>Informer le passager de la note moyenne de son chauffeur pendant la course</td><td>Chauffeurs&nbsp;; passagers qui les notent</td></tr>
                 <tr><td>Gérer les chauffeurs&nbsp;: permis valide, planning, services, remise de caisse</td><td>Chauffeurs</td></tr>
                 <tr><td>Géolocaliser les tricycles en service</td><td>Chauffeurs&nbsp;; passagers pendant la course</td></tr>
                 <tr><td>Repérer un déplacement du tricycle hors service, pendant les heures d'ouverture</td><td>Chauffeurs</td></tr>
@@ -199,7 +202,7 @@
           <h3 id="destinataires-fidju">Au sein de FIDJU</h3>
           <p>Chacun ne voit que ce dont il a besoin&nbsp;:</p>
           <ul>
-            <li><strong>le passager</strong>&nbsp;: ses courses, ses paiements et ses reçus&nbsp;; la position du tricycle pendant sa course&nbsp;;</li>
+            <li><strong>le passager</strong>&nbsp;: ses courses, ses paiements et ses reçus&nbsp;; la position du tricycle et la note moyenne du chauffeur pendant sa course&nbsp;;</li>
             <li><strong>le chauffeur</strong>&nbsp;: pendant la course, le nom d'affichage du passager, le départ et l'arrivée&nbsp;; son planning, ses encaissements et ses remises de caisse&nbsp;;</li>
             <li><strong>l'opérateur</strong>&nbsp;: les courses en cours, les tricycles en service sur la carte, les alertes de sécurité&nbsp;;</li>
             <li><strong>le gestionnaire de flotte</strong>&nbsp;: les tricycles en service, les alertes de la flotte, le dossier et l'activité des chauffeurs, les remises de caisse&nbsp;;</li>
@@ -246,7 +249,8 @@
                 <tr><td>Compte passager</td><td>Jusqu'à sa suppression, ou 24&nbsp;mois sans connexion</td></tr>
                 <tr><td>Courses</td><td>12&nbsp;mois&nbsp;; ensuite, le départ et l'arrivée sont supprimés ou arrondis au quartier</td></tr>
                 <tr><td>Reçus, paiements, remboursements, remises de caisse</td><td>Durée légale de conservation des pièces comptables, sans départ ni arrivée</td></tr>
-                <tr><td>Notes, commentaires et signalements</td><td>12&nbsp;mois</td></tr>
+                <tr><td>Notes et commentaires</td><td>12&nbsp;mois</td></tr>
+                <tr><td>Signalements</td><td>12&nbsp;mois après leur dépôt</td></tr>
                 <tr><td>Alertes de sécurité</td><td>12&nbsp;mois après leur clôture</td></tr>
                 <tr><td>Dossier du chauffeur</td><td>Pendant l'emploi&nbsp;; après son départ, pendant une durée limitée au besoin, puis suppression. Une pièce remplacée est supprimée dans les 30&nbsp;jours</td></tr>
                 <tr><td>Journal des SMS et notifications</td><td>3&nbsp;mois, numéro masqué, sans le texte du message</td></tr>

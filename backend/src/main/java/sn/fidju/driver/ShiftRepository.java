@@ -23,6 +23,12 @@ interface ShiftRepository extends JpaRepository<ShiftEntity, UUID> {
 
     Optional<ShiftEntity> findByDriverIdAndStatus(UUID driverId, ShiftStatus status);
 
+    /** Service du chauffeur au statut donné, verrouillé jusqu'à la fin de la transaction (même verrou que la fermeture). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from ShiftEntity s where s.driverId = :driverId and s.status = :status")
+    Optional<ShiftEntity> findByDriverIdAndStatusForUpdate(
+            @Param("driverId") UUID driverId, @Param("status") ShiftStatus status);
+
     boolean existsByDriverIdAndStatus(UUID driverId, ShiftStatus status);
 
     boolean existsByVehicleIdAndStatus(UUID vehicleId, ShiftStatus status);

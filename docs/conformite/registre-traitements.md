@@ -1,6 +1,6 @@
 # FIDJU — Registre des traitements de données personnelles
 
-Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026 · story L0-07 (issue #62)
+Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026, mis à jour le 31 octobre 2026 (T8 : note du chauffeur montrée au passager, ADR 0033, et arbitrages du même jour, #58) · story L0-07 (issue #62)
 
 > **Statut : projet de travail.** Ce registre prépare la déclaration à la Commission de protection des Données Personnelles (CDP, voir `dossier-cdp.md`). Il ne vaut pas avis juridique : il est à valider par le product owner titulaire et par un juriste. Les mentions « à vérifier » signalent ce qui n'est établi ni par les repères juridiques cités, ni par les documents du dépôt. Les mentions « à décider » renvoient à l'issue où l'arbitrage est attendu.
 
@@ -35,7 +35,7 @@
 | T5 | Paiements (Wave, Orange Money, espèces), reçus, remboursements, remises de caisse | Passagers, clients sans compte, chauffeurs, personnel | Déclaration (hypothèse) | Pièces comptables : durée légale (à vérifier) ; reste à décider |
 | T6 | SMS et notifications | Passagers, clients sans compte, chauffeurs, personnel d'astreinte | Déclaration (hypothèse), avec T1 et T2 | À décider |
 | T7 | Alertes de sécurité | Passagers, chauffeurs, personnel d'astreinte | Déclaration ; régime renforcé si données de santé (à vérifier, #59) | À décider (#59) |
-| T8 | Support, réclamations, notation et signalements | Passagers, chauffeurs | Déclaration (hypothèse) | À décider (#58) |
+| T8 | Support, réclamations, notation et signalements | Passagers, chauffeurs | Déclaration (hypothèse) | Notes et commentaires : 12 mois après leur enregistrement (politique publiée, PR #92) ; signalements : 12 mois après leur dépôt (arbitrage du 31 octobre 2026, #58) ; tickets du lot 2 : à décider |
 | T9 | Journaux techniques, journal d'audit et supervision | Tous les utilisateurs, personnel | Mesure de sécurité des autres traitements (à vérifier) | À décider |
 | T10 | Sauvegardes | Toutes les personnes des traitements T1 à T9 | Mesure de sécurité des autres traitements (à vérifier) | À décider |
 | T11 | Comptes et accès du personnel du back-office | Opérateurs, gestionnaires, support, administrateurs | Déclaration, avec T4 (hypothèse) | À décider |
@@ -84,7 +84,7 @@ L'ADR 0004 prévoit une migration possible vers une région africaine d'OVHcloud
 - **Finalités** : créer le compte du passager à sa première connexion ; l'authentifier par un code reçu par SMS ; gérer son profil (langue, nom) et ses sessions ; lutter contre l'envoi abusif de codes.
 - **Base légale envisagée** : exécution du contrat de transport et des conditions d'utilisation acceptées par le passager (à vérifier par le juriste).
 - **Personnes** : passagers qui installent l'app.
-- **Données** : numéro de téléphone ; prénom et nom facultatifs (contrat `UserProfile`), réduits à un nom d'affichage selon la recommandation de #59 ; langue (`fr`, `wo`) ; identifiant Keycloak ; note moyenne reçue (T8) ; demandes de code : horodatage, nombre d'essais, blocage. Le code n'est jamais journalisé ni renvoyé (L1-ACC-01).
+- **Données** : numéro de téléphone ; prénom et nom facultatifs (contrat `UserProfile`), réduits à un nom d'affichage selon la recommandation de #59 ; langue (`fr`, `wo`) ; identifiant Keycloak ; note moyenne reçue (T8 ; renvoyée par `getMyProfile` sans règle de calcul ni décalage, constat C85) ; demandes de code : horodatage, nombre d'essais, blocage. Le code n'est jamais journalisé ni renvoyé (L1-ACC-01).
 - **Source** : le passager.
 - **Destinataires internes** : le passager ; le support pour l'assistance ; l'administrateur pour la gestion des comptes.
 - **Sous-traitants** : ABI, OVHcloud, passerelle SMS (envoi du code), FCM (installation push, T6).
@@ -167,7 +167,7 @@ La tablette Android fixée au tricycle sert de traceur GPS (ADR 0003). Elle est 
   - compte : mot de passe dans Keycloak, jamais vu par le cœur ni journalisé (ADR 0010) ;
   - pièces du dossier (L1-DRV-03, ADR 0013) : pièce d'identité (numéro, dates, copie), permis (numéro, date de délivrance, date d'expiration, copie), photo. Fichiers chiffrés, numéro de pièce chiffré (#33) ;
   - activité : créneaux planifiés, services (début, fin, véhicule, kilométrage, indicateur hors planning), alertes de prise de service hors planning et de permis bientôt expiré, courses réalisées ;
-  - évaluation : notes et commentaires des passagers (T8, #58) ;
+  - évaluation : notes et commentaires des passagers (T8) ; note moyenne montrée au passager pendant sa course, à partir de 5 notes sur 12 mois glissants, vue aussi par le gestionnaire de flotte et l'administrateur, et par le chauffeur lui-même (ADR 0033, T8) ;
   - caisse : encaissements, écarts déclarés et remises de caisse (T5).
 - **Destinataires internes** : gestionnaire de flotte et administrateur pour le dossier, avec consultations journalisées (dossier §8). Recommandation : pas d'accès de l'administrateur aux fichiers (#25) ; ce changement demanderait une nouvelle décision remplaçant en partie l'ADR 0013. Alerte de prise de service hors planning réservée au gestionnaire de flotte, alerte de permis bientôt expiré au gestionnaire et à l'administrateur ; ni l'opérateur ni le support ne les voient (contrat 2.0.0, #34). Le chauffeur voit son planning et ses remises.
 - **Sous-traitants** : ABI, OVHcloud, MDM (compte sur la tablette).
@@ -225,17 +225,28 @@ La tablette Android fixée au tricycle sert de traceur GPS (ADR 0003). Elle est 
 
 ### T8 — Support, réclamations, notation et signalements
 
-- **Finalités** : lot 1 : notation mutuelle après la course, signalement d'un problème par le passager ou d'un passager par le chauffeur (enregistré sans traitement par le support avant le lot 2, ADR 0013) ; remboursements (T5). Lot 2 : tickets de réclamation, objets perdus, historique client (dossier §3). Traitement des demandes d'accès et de suppression des personnes (dossier §8).
-- **Base légale envisagée** : exécution du contrat de transport ; pour la notation des chauffeurs, exécution du contrat de travail (évaluation de la qualité de service), à vérifier.
+- **Finalités** : lot 1 : notation mutuelle après la course ; information du passager sur la note moyenne de son chauffeur, pendant sa course (ADR 0033) ; signalement d'un problème par le passager ou d'un passager par le chauffeur (enregistré sans traitement par le support avant le lot 2, ADR 0013) ; remboursements (T5). Lot 2 : tickets de réclamation, objets perdus, historique client (dossier §3). Traitement des demandes d'accès et de suppression des personnes (dossier §8).
+- **Base légale envisagée** : exécution du contrat de transport ; pour la notation des chauffeurs, exécution du contrat de travail (évaluation de la qualité de service), à vérifier. Pour l'affichage de la note moyenne aux passagers, base à qualifier par le juriste : ce n'est pas une nécessité du contrat de transport, et le consentement du chauffeur salarié ne serait pas libre (M16 du dossier CDP).
 - **Personnes** : passagers, chauffeurs.
-- **Données** : note de 1 à 5, commentaire libre (1 000 caractères au plus), auteur, personne notée, course ; signalement (description libre, 2 000 caractères au plus) ; échanges avec le support (lot 2).
-- **Notation des chauffeurs salariés** : c'est une évaluation du personnel. Le prototype affiche la note moyenne au passager ; recommandation : ne pas l'afficher, la réserver au gestionnaire (**à décider, #58**). La note d'information des chauffeurs en décrit la finalité, l'usage par l'employeur et la conservation.
-- **Destinataires internes** : support ; gestionnaire pour les notes et signalements concernant les chauffeurs ; chauffeur pour sa propre note (à décider).
+- **Données** : note de 1 à 5, commentaire libre (1 000 caractères au plus), auteur, personne notée, course, date d'enregistrement ; note moyenne d'un chauffeur montrée au passager, calculée à chaque lecture et jamais enregistrée (ADR 0033) ; signalement (description libre, 2 000 caractères au plus) ; échanges avec le support (lot 2).
+- **Notation des chauffeurs salariés** : c'est une évaluation du personnel. La conformité recommandait de ne pas montrer la note moyenne au passager (constat C24 de la revue de la PR #54, ADR 0018). Le product owner titulaire en a décidé autrement le 31 octobre 2026 : **ADR 0033, qui remplace l'ADR 0018 pour la note**.
+  - **Finalité de l'affichage** : informer le passager sur le chauffeur qui vient le chercher. La note ne sert pas à l'attribution des courses, ni automatique ni manuelle (ADR 0033, arbitrage du 31 octobre 2026, #58) : `dispatch` ne la lit pas, et l'opérateur ne la voit pas (constat C84, traité).
+  - **Ce qui est montré** : la note moyenne, arrondie à une décimale (« 4,8 ★ »), sur les écrans de suivi de la course du passager (`ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) et nulle part ailleurs pour le passager : ni reçu, ni historique (`DriverSummary.averageRating`, contrat 2.2.0). Ce champ reste vide dans la vue de la course du chauffeur et dans les vues du back-office.
+  - **Back-office** (arbitrage du 31 octobre 2026, constat C84) : la note moyenne n'est vue que par le gestionnaire de flotte et l'administrateur, dans la liste des chauffeurs (`Driver.averageRating`, `listDrivers`), avec le même calcul que pour le passager. Le champ est absent de la réponse pour l'opérateur et le support.
+  - **Le chauffeur, pour sa propre note** (arbitrage du 31 octobre 2026, constat C83) : même valeur que celle du passager, mais recalculée une fois par nuit, sur les notes enregistrées pendant les 12 mois qui précèdent le dernier passage de minuit (`Africa/Dakar`) ; « Nouveau chauffeur » sous 5 notes (`UserProfile.averageRating`, rôle `DRIVER`). Le chauffeur ne peut donc pas relier une variation de sa note à sa dernière course ni retrouver le passager qui l'a notée. Ni le nombre de notes, ni les notes, ni les commentaires ne lui sont montrés sur la tablette.
+  - **Garde-fous** : moyenne sur les notes des 12 derniers mois glissants ; affichage à partir de 5 notes sur la période, « Nouveau chauffeur » en dessous ; calcul, seuil et arrondi faits par le serveur, en nombres entiers à partir du nombre et de la somme des notes (constat C82, traité) ; le passager ne reçoit ni le nombre de notes, ni les notes une à une, ni les commentaires, ni l'identité des auteurs. Fenêtre et seuil sont des valeurs de configuration du serveur fixées par l'ADR 0033, pas des paramètres d'administration : les changer demande une nouvelle décision et la mise à jour de la politique publiée et de la note d'information.
+  - **Information des chauffeurs** : la note d'information (`information-chauffeurs.md`, section 6) décrit la finalité, l'affichage, le seuil, la période, ce qui n'est jamais montré et la conservation. **L'affichage aux passagers ne commence pas avant sa remise à chaque chauffeur**, contre accusé de réception.
+  - **Points ouverts** : usage des notes par l'employeur (entretien, évaluation, sanction) ; traitement d'une note abusive ; sort des notes d'un passager qui supprime son compte (question 9 de L1-ACC-03) : #58. Lecture des notes une à une et des commentaires au back-office : aucune route au lot 1 ; à définir avant d'en ouvrir une, pour que le support ne puisse pas reconstituer la note moyenne (réserve R113).
+- **Destinataires internes** : support ; gestionnaire pour les notes et signalements concernant les chauffeurs ; note moyenne d'un chauffeur : gestionnaire de flotte et administrateur seulement au back-office, ni opérateur ni support ; passager, pour la seule note moyenne de son chauffeur pendant sa course ; chauffeur, pour sa propre note, recalculée une fois par nuit (ADR 0033, arbitrages du 31 octobre 2026, #58).
 - **Sous-traitants** : ABI, OVHcloud.
 - **Transferts** : Europe (OVHcloud).
-- **Conservation** : **à décider (#58 pour la notation)**. Propositions : note moyenne calculée sur 12 mois glissants, notes et commentaires 12 mois ; signalements 12 mois après leur clôture ; tickets du lot 2 à fixer avec le module Support.
-- **Mesures de sécurité** : commentaires et signalements non visibles de la personne notée sans modération (à décider) ; consigne de ne pas saisir de donnée sensible ; contrôle d'accès par rôle.
-- **Information des personnes** : politique de confidentialité ; note d'information des chauffeurs.
+- **Conservation** :
+  - **notes et commentaires : 12 mois après leur enregistrement**. Durée annoncée par la politique de confidentialité publiée le 31 octobre 2026 (§7, « Notes, commentaires et signalements : 12 mois »), retenue par le product owner titulaire le 30 octobre 2026 sous réserve de l'avis du juriste et approuvée à la fusion de la PR #92. La note moyenne n'est pas conservée : elle est recalculée à chaque lecture sur les notes des 12 derniers mois glissants (ADR 0033). La durée de conservation ne doit pas être plus courte que la fenêtre de calcul ;
+  - **signalements : 12 mois après leur dépôt**. Point de départ fixé par le product owner titulaire le 31 octobre 2026 (#58) et écrit dans la politique publiée (§7). Le dépôt est l'heure de réception par le serveur, jamais l'heure de l'appareil ;
+  - **purge** : chaque nuit, au passage de minuit (`Africa/Dakar`), elle supprime les notes et commentaires enregistrés, et les signalements déposés, plus de 12 mois avant (conception, module `safety`). Une donnée est ainsi supprimée dans les 24 heures qui suivent ses 12 mois, puis disparaît des sauvegardes à leur rotation (T10). Le cœur refuse de démarrer si la fenêtre de calcul dépasse la conservation des notes ;
+  - tickets du lot 2 : à fixer avec le module Support.
+- **Mesures de sécurité** : commentaires et signalements non visibles de la personne notée sans modération (à décider) ; consigne de ne pas saisir de donnée sensible ; contrôle d'accès par rôle ; la note moyenne passe par `DriverPublicRating` (`driver`), qui ne renvoie ni le nombre de notes, ni les notes, ni les commentaires, et n'est renseignée que dans la vue du passager (test d'API sur chaque vue, L1-RID-04) ; `Driver.averageRating` absent pour l'opérateur et le support (tests d'API par rôle, L1-SAF-02 et L1-DSP-02) ; note du chauffeur pour lui-même lue par la SPI `DriverOwnRatingProvider`, sans nombre ni détail des notes ; horodatage par le serveur ; purge nocturne des notes, commentaires et signalements à 12 mois, avec un test de purge (L1-SAF-02).
+- **Information des personnes** : politique de confidentialité (§3.1 « La note du chauffeur », §3.3, §4 et §5, modifiés le 31 octobre 2026 ; §3.3 et §7 complétés après les arbitrages du même jour) ; note d'information des chauffeurs (section 6), remise avant l'affichage.
 
 ### T9 — Journaux techniques, journal d'audit et supervision
 
@@ -331,7 +342,8 @@ Reprises du dossier de conception (section 8) et des revues de conformité :
 | Pièces comptables | Durée légale | Durée légale des pièces comptables (10 ans selon l'Acte uniforme OHADA, à confirmer par le comptable), sans trajet | Issue à ouvrir |
 | Notifications brutes des opérateurs de paiement | À décider | 90 jours | Issue à ouvrir |
 | Alertes de sécurité et comptes rendus | À décider | 12 mois après clôture | #59 |
-| Notes, commentaires, signalements | À décider | 12 mois | #58 |
+| Notes et commentaires | Annoncée dans la politique publiée (PR #92), sous réserve du juriste | 12 mois après leur enregistrement ; note moyenne jamais conservée, recalculée sur 12 mois glissants (ADR 0033) | #58 |
+| Signalements | Annoncée dans la politique publiée, sous réserve du juriste ; point de départ fixé le 31 octobre 2026 | 12 mois après leur dépôt | #58 |
 | Journal des SMS et notifications | À décider | 3 mois, numéro masqué | Issue à ouvrir |
 | Journaux techniques | À décider | 30 jours (applicatifs, proxy), 90 jours (Keycloak) | Issue à ouvrir |
 | Journal d'audit | À décider | 12 mois, ou durée de l'objet audité | Issue à ouvrir |

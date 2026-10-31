@@ -3,6 +3,10 @@ import { inject, Injectable } from '@angular/core';
 import { EMPTY, expand, map, Observable, reduce } from 'rxjs';
 
 import {
+  MaintenancePlan,
+  MaintenancePlanCreate,
+  MaintenancePlanPage,
+  MaintenancePlanUpdate,
   Tablet,
   TabletCreate,
   TabletPage,
@@ -35,11 +39,19 @@ export interface TabletListQuery {
   associated?: boolean;
 }
 
+export interface MaintenancePlanListQuery {
+  cursor?: string;
+  limit?: number;
+  vehicleId?: Uuid;
+  active?: boolean;
+}
+
 /**
  * Client du tag `fleet` de `docs/api/openapi.yaml`. Rôles (`x-roles`) :
  * - lecture des véhicules : OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN ;
  * - lecture des tablettes : FLEET_MANAGER, SUPPORT, ADMIN ;
- * - écriture (création, modification, association, dissociation) : FLEET_MANAGER, ADMIN.
+ * - écriture (création, modification, association, dissociation) : FLEET_MANAGER, ADMIN ;
+ * - plans d'entretien, lecture et écriture : FLEET_MANAGER, ADMIN.
  */
 @Injectable({ providedIn: 'root' })
 export class FleetApi {
@@ -131,6 +143,36 @@ export class FleetApi {
     return this.http.delete<Tablet>(`${tabletUrl(tabletId)}/vehicle`, {
       headers: idempotencyHeaders(idempotencyKey),
     });
+  }
+
+  /** `listMaintenancePlans` : une page, échéance la plus proche d'abord. */
+  listMaintenancePlans(query: MaintenancePlanListQuery = {}): Observable<MaintenancePlanPage> {
+    return this.http.get<MaintenancePlanPage>(`${API_BASE}/maintenance-plans`, {
+      params: toParams(query),
+    });
+  }
+
+  /** `createMaintenancePlan` : le plan est créé actif. Véhicule `RETIRED` : `409 VEHICLE_NOT_AVAILABLE`. */
+  createMaintenancePlan(
+    body: MaintenancePlanCreate,
+    idempotencyKey?: string,
+  ): Observable<MaintenancePlan> {
+    return this.http.post<MaintenancePlan>(`${API_BASE}/maintenance-plans`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /** `updateMaintenancePlan` : seuls les champs présents changent ; `active: false` désactive. */
+  updateMaintenancePlan(
+    maintenancePlanId: Uuid,
+    body: MaintenancePlanUpdate,
+    idempotencyKey?: string,
+  ): Observable<MaintenancePlan> {
+    return this.http.patch<MaintenancePlan>(
+      `${API_BASE}/maintenance-plans/${encodeURIComponent(maintenancePlanId)}`,
+      body,
+      { headers: idempotencyHeaders(idempotencyKey) },
+    );
   }
 }
 

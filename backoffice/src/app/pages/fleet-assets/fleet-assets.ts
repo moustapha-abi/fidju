@@ -18,6 +18,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { MaintenancePlans } from './maintenance-plans';
 import { TabletAssociation } from './tablet-association';
 import { TabletForm } from './tablet-form';
 import { VehicleForm } from './vehicle-form';
@@ -39,7 +40,8 @@ type Panel =
 
 /**
  * « Véhicules et tablettes » (L1-FLT-01) : liste des tricycles et de leurs tablettes,
- * enregistrement, modification, association et dissociation. L'écriture n'est proposée qu'au
+ * enregistrement, modification, association et dissociation ; puis les plans d'entretien des
+ * véhicules (L1-FLT-02, section `fj-maintenance-plans`). L'écriture n'est proposée qu'au
  * gestionnaire de flotte et à l'administrateur ; l'API refuse de toute façon les autres rôles.
  */
 @Component({
@@ -52,6 +54,7 @@ type Panel =
     VehicleForm,
     TabletForm,
     TabletAssociation,
+    MaintenancePlans,
   ],
   templateUrl: './fleet-assets.html',
   styleUrl: './fleet-assets.css',
@@ -68,6 +71,8 @@ export class FleetAssets implements OnInit {
   protected readonly vehicles = signal<ListState<Vehicle>>({ kind: 'loading' });
   protected readonly tablets = signal<ListState<Tablet>>({ kind: 'loading' });
   protected readonly panel = signal<Panel | null>(null);
+  /** Enregistrement du volet en cours : fermeture refusée (« Annuler », « Fermer », Échap). */
+  protected readonly saving = signal(false);
   /** Dernière action réussie, annoncée par la zone d'état de la page. */
   protected readonly notice = signal<{ key: string; params?: Record<string, string> } | null>(null);
 
@@ -118,14 +123,23 @@ export class FleetAssets implements OnInit {
 
   protected open(panel: Panel): void {
     this.notice.set(null);
+    this.saving.set(false);
     this.panel.set(panel);
   }
 
+  /**
+   * Fermeture refusée pendant l'enregistrement : la réponse doit encore recharger la liste, et
+   * une nouvelle saisie identique partirait avec une autre clé d'idempotence (doublon).
+   */
   protected close(): void {
+    if (this.saving()) {
+      return;
+    }
     this.panel.set(null);
   }
 
   protected vehicleSaved(vehicle: Vehicle, created: boolean): void {
+    this.saving.set(false);
     this.panel.set(null);
     this.notice.set({
       key: created ? 'fleet.notice.vehicleCreated' : 'fleet.notice.vehicleUpdated',
@@ -135,6 +149,7 @@ export class FleetAssets implements OnInit {
   }
 
   protected tabletSaved(tablet: Tablet, created: boolean): void {
+    this.saving.set(false);
     this.panel.set(null);
     this.notice.set({
       key: created ? 'fleet.notice.tabletCreated' : 'fleet.notice.tabletUpdated',
@@ -152,6 +167,7 @@ export class FleetAssets implements OnInit {
   }
 
   protected associationDone(tablet: Tablet): void {
+    this.saving.set(false);
     this.panel.set(null);
     const vehicle = this.vehicleOf(tablet);
     this.notice.set(

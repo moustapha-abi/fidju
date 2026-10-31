@@ -32,3 +32,42 @@ GRANT UPDATE (effective_until) ON TABLE "${flyway:defaultSchema}".fares TO fidju
 -- renommerait otp_requests adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".otp_requests FROM fidju_app;
 GRANT UPDATE (consumed_at, superseded_at) ON TABLE "${flyway:defaultSchema}".otp_requests TO fidju_app;
+
+-- Estimations du prix (L1-RID-02, partie 1, V8). Une estimation est écrite une fois et jamais modifiée : fidju_app garde
+-- SELECT, INSERT et DELETE (purge des estimations échues, durée de conservation encore à fixer), perd UPDATE et
+-- TRUNCATE. Même avec les identifiants de fidju_app, le prix, le tarif, l'auteur, le numéro ou l'expiration d'une
+-- estimation ne se réécrivent pas.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V8 ; une migration qui supprimerait ou
+-- renommerait price_estimates adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".price_estimates FROM fidju_app;
+
+-- Positions GPS (L1-TRK-01, partie 1, V9). Une position est écrite une fois et jamais modifiée : fidju_app garde
+-- SELECT, INSERT et DELETE (purge par catégorie, ADR 0022, partie 2), perd UPDATE et TRUNCATE. Même avec les
+-- identifiants de fidju_app, l'heure, le point, la catégorie ou le service d'une position ne se réécrivent pas.
+-- TimescaleDB reporte les droits de l'hypertable sur ses morceaux, existants et futurs.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V9 ; une migration qui supprimerait ou
+-- renommerait vehicle_positions adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".vehicle_positions FROM fidju_app;
+-- Défense en profondeur (revue conformité) : chaque morceau existant est une table à part, que fidju_app pourrait
+-- modifier directement. Le retrait est rejoué explicitement sur chacun, sans compter sur le report de TimescaleDB.
+-- fidju_migration, propriétaire de l'hypertable, l'est aussi de ses morceaux.
+DO $$
+DECLARE
+    chunk regclass;
+BEGIN
+    FOR chunk IN SELECT show_chunks('"${flyway:defaultSchema}".vehicle_positions'::regclass) LOOP
+        EXECUTE format('REVOKE UPDATE, TRUNCATE ON TABLE %s FROM fidju_app', chunk);
+    END LOOP;
+END
+$$;
+
+-- Journal des transitions de statut des courses (L1-RID-03, partie 1, V10). Un événement de course est écrit une fois
+-- et jamais modifié : fidju_app garde SELECT, INSERT et DELETE (purge selon les durées de l'ADR 0030, à venir), perd
+-- UPDATE et TRUNCATE. Même avec les identifiants de fidju_app, le statut, l'auteur ou l'heure d'une transition ne se
+-- réécrivent pas.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V10 ; une migration qui supprimerait ou
+-- renommerait ride_events adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_events FROM fidju_app;
