@@ -1,6 +1,6 @@
 # Charte des applications FIDJU
 
-Version du 30 octobre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08 · à valider par le product owner
+Version du 31 octobre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08, version vectorielle du logo (issue #81) · à valider par le product owner
 
 Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (tablette fixée au tricycle), au back-office et au site public `fidju.sn`. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
 
@@ -21,12 +21,36 @@ Lettres « FIDJU » noires avec des accents jaunes, un tricycle jaune dans le «
 | `logo/logo-fidju-sans-slogan.png` | Lettres et tricycle, sans le slogan | 1026 × 247, PNG | En-têtes, barres de titre, petites tailles |
 | `logo/logo-fidju-icone.png` | Lettre F du logo sur carré blanc | 512 × 512, PNG | Icônes (favicon du site, raccourci d'écran d'accueil) |
 | `logo/generer_declinaisons.py` | Script qui produit les déclinaisons et les fichiers du site | | `python3 -I docs/design/logo/generer_declinaisons.py` |
+| `logo/vectoriel/logo-fidju-complet.svg` | Logo complet avec le slogan, vectoriel, fond transparent | viewBox 1044 × 374 (même cadre que le PNG), 539 Ko | À valider par le product owner (voir ci-dessous) |
+| `logo/vectoriel/logo-fidju-sans-slogan.svg` | Lettres et tricycle, vectoriel, fond transparent | viewBox 1026 × 247 (même cadre que le PNG), 522 Ko | À valider par le product owner |
+| `logo/vectoriel/logo-fidju-icone.svg` | Lettre F sur carré blanc, même découpe que le PNG | viewBox 512 × 512, 2 Ko | À valider par le product owner, puis par le client |
+| `logo/vectoriel/generer_vectoriel.py` | Script qui produit les trois SVG et, sur demande, les contrôles de fidélité | | `python3 -I docs/design/logo/vectoriel/generer_vectoriel.py [--controle DOSSIER]` |
 
 Le site public sert des versions WebP légères, produites par le même script : `site/images/logo-fidju-entete.webp` (48 px de haut) et `-2x.webp` (96 px, écrans haute densité), `site/images/logo-fidju-complet-480.webp` et `-960.webp`, ainsi que `site/favicon.svg` et `site/apple-touch-icon.png`.
 
 Opérations faites sur l'original, et seulement celles-ci : recadrage, redimensionnement proportionnel, encodage. Le fond presque blanc relié au bord de l'image (composantes à 244 ou plus) est passé en blanc pur `#FFFFFF`, pour que le logo se fonde dans un fond blanc de page ; l'écart est de 11 niveaux au plus, invisible.
 
-**Pas de version détourée (fond transparent).** Le toit et les reflets du tricycle sont blancs et touchent le fond : un détourage les effacerait, et les bords adoucis des lettres garderaient un liseré blanc sur fond sombre. Une version transparente propre ne peut venir que du fichier vectoriel du créateur du logo, à demander au client.
+**Pas de version détourée des PNG (fond transparent).** Le toit et les reflets du tricycle sont blancs et touchent le fond : un détourage les effacerait, et les bords adoucis des lettres garderaient un liseré blanc sur fond sombre. La version à fond transparent est la version vectorielle ci-dessous.
+
+### Version vectorielle (31 octobre 2026, à valider)
+
+Vectorisation réalisée par l'équipe à partir du logo validé par le client ; fichier d'origine du créateur non disponible. Les SVG reproduisent l'original JPEG trait pour trait : rien n'est redessiné, ni la typographie, ni les proportions, ni le tricycle, ni le slogan. Ils ne remplacent pas encore les PNG : ni le site, ni les apps ne les utilisent avant la validation du product owner.
+
+- **Lettres, slogan, vague** : aplats unis, tracés au demi-pixel près sur l'original (écart de contour de 0,25 à 0,5 px dans 99 % des cas).
+- **Tricycle** : son rendu est photographique dans l'original (ombres et reflets en dégradés). Il est reproduit par 48 aplats superposés, sans dégradé SVG ; à 100 %, il ne se distingue pas de l'original, mais un fort agrandissement montre des à-plats là où l'original est fondu.
+- **Fond transparent** : le toit du tricycle, le liseré blanc qui le sépare du U et l'intérieur du U sont une forme blanche explicite, visible sur tout fond. Sur la droite du toit, l'original est blanc sur blanc, sans aucun contour : le bord du toit y est prolongé en ligne droite entre ses parties visibles (100 pixels de l'original, au-dessus de la cabine).
+- **Couleurs** : mesurées sur l'original, sur des zones pleines, puis comparées aux jetons de la section 2. Sous 3 % d'écart (distance RVB rapportée à l'écart entre noir et blanc), le jeton est retenu.
+
+| Couleur | Mesurée | Jeton | Écart | Retenue |
+| --- | --- | --- | --- | --- |
+| Jaune (lettres, vague) | `#FEC209` | `#F6C21C` | 4,7 % | `#FEC209` (mesurée) |
+| Noir des lettres | `#0E0E0C` | `#141414` | 2,6 % | `#141414` (jeton) |
+| Noir du slogan | `#010101` | `#141414` | 7,5 % | `#010101` (mesurée) |
+| Vert du slogan | `#095A25` | `#1B7A2E` | 8,6 % | `#095A25` (mesurée) |
+
+L'original emploie deux noirs : `#0E0E0C` pour les lettres, `#010101` pour « Petit prix, ». Leur écart (CIEDE2000 de 3,6 entre `#010101` et `#141414`) est à peine perceptible ; les unifier est une décision du product owner.
+
+Les règles de fond, de zone de protection et de taille minimale ci-dessous valent pour les PNG. Pour les SVG, elles seront précisées à leur validation (pose directe sur le jaune ou le noir, notamment).
 
 ### Fond, zone de protection, taille minimale
 
