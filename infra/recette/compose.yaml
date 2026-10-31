@@ -62,6 +62,10 @@ services:
       - /config
       - /data
     cap_drop: [ALL]
+    # Le binaire Caddy de l'image officielle porte la capacité de fichier cap_net_bind_service :
+    # sans elle dans l'ensemble autorisé, no-new-privileges fait échouer son lancement
+    # (« exec /usr/bin/caddy: operation not permitted »). Même réglage que le service backoffice.
+    cap_add: [NET_BIND_SERVICE]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 64m
     healthcheck:
