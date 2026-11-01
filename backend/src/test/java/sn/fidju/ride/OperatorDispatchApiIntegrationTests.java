@@ -105,6 +105,17 @@ class OperatorDispatchApiIntegrationTests {
     private static final String PHONE = "+221700000009";
     private static final String CUSTOMER_NAME = "Client Fictif Dispatch";
 
+    /**
+     * Coordonnées et libellés fictifs et reconnaissables (dans la zone de service de test), cherchés dans les journaux :
+     * assez de décimales pour ne pas se confondre avec une durée ou un compteur journalisé.
+     */
+    private static final double PICKUP_LAT = 0.4343434343;
+    private static final double PICKUP_LNG = 0.7171717171;
+    private static final double DROPOFF_LAT = 0.5252525252;
+    private static final double DROPOFF_LNG = 0.6161616161;
+    private static final String PICKUP_LABEL = "Départ fictif dispatch";
+    private static final String DROPOFF_LABEL = "Arrivée fictive dispatch";
+
     private static final Set<String> ALL_ROLES =
             Set.of("PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET");
 
@@ -682,7 +693,9 @@ class OperatorDispatchApiIntegrationTests {
         assertThat(output.getAll()).contains("Course " + ride + " attribuée par l'opérateur " + operator
                 + " au chauffeur " + driverA);
         assertThat(output.getAll()).contains("basculée en dispatch opérateur faute de chauffeur disponible");
-        for (String secret : List.of(PHONE, "700000009", CUSTOMER_NAME)) {
+        for (String secret : List.of(PHONE, "700000009", CUSTOMER_NAME, String.valueOf(PICKUP_LAT),
+                String.valueOf(PICKUP_LNG), String.valueOf(DROPOFF_LAT), String.valueOf(DROPOFF_LNG), PICKUP_LABEL,
+                DROPOFF_LABEL)) {
             assertThat(output.getAll()).as("journaux").doesNotContain(secret);
         }
     }
@@ -717,8 +730,8 @@ class OperatorDispatchApiIntegrationTests {
 
     /** Course saisie par l'opérateur {@link #operator} par les vraies routes : estimation puis création. */
     private String createOperatorRide() throws Exception {
-        String point = "{\"lat\":0.42,\"lng\":0.73}";
-        String dropoff = "{\"lat\":0.51,\"lng\":0.62}";
+        String point = "{\"lat\":" + PICKUP_LAT + ",\"lng\":" + PICKUP_LNG + "}";
+        String dropoff = "{\"lat\":" + DROPOFF_LAT + ",\"lng\":" + DROPOFF_LNG + "}";
         String estimate = as(operator, "OPERATOR", post(ESTIMATES)
                         .header(KEY, UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -728,7 +741,8 @@ class OperatorDispatchApiIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         String body = "{\"priceEstimateId\":\"" + JsonPath.read(estimate, "$.id") + "\","
                 + "\"customerPhone\":\"" + PHONE + "\",\"customerName\":\"" + CUSTOMER_NAME + "\","
-                + "\"pickup\":{\"point\":" + point + "},\"dropoff\":{\"point\":" + dropoff + "}}";
+                + "\"pickup\":{\"point\":" + point + ",\"label\":\"" + PICKUP_LABEL + "\"},"
+                + "\"dropoff\":{\"point\":" + dropoff + ",\"label\":\"" + DROPOFF_LABEL + "\"}}";
         return as(operator, "OPERATOR", post(OPERATOR_RIDES)
                         .header(KEY, UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
