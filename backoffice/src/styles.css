@@ -371,32 +371,33 @@ body {
 }
 
 /*
- * Carte MapLibre (zones, L1-TRK-03) : ces éléments sont créés par MapLibre hors des composants
- * Angular, d'où leur place ici. Préfixe `fj-zone-map` : la feuille de MapLibre, chargée après
- * celle-ci avec la carte, ne doit pas l'emporter. Boutons de zoom de 48 px (zones tactiles).
+ * Cartes MapLibre (zones, L1-TRK-03 ; lieux d'une nouvelle course, L1-RID-02) : ces éléments sont
+ * créés par MapLibre hors des composants Angular, d'où leur place ici. Préfixe de l'élément de la
+ * carte : la feuille de MapLibre, chargée après celle-ci avec la carte, ne doit pas l'emporter.
+ * Boutons de zoom de 48 px (zones tactiles).
  */
 
-fj-zone-map .maplibregl-ctrl-group button {
+:is(fj-zone-map, fj-place-map) .maplibregl-ctrl-group button {
   width: 48px;
   height: 48px;
 }
 
-fj-zone-map .maplibregl-ctrl-group button:focus-visible,
-fj-zone-map .maplibregl-canvas:focus-visible {
+:is(fj-zone-map, fj-place-map) .maplibregl-ctrl-group button:focus-visible,
+:is(fj-zone-map, fj-place-map) .maplibregl-canvas:focus-visible {
   outline: 3px solid var(--fj-black);
   outline-offset: -3px;
   box-shadow: none;
 }
 
 /* Attribution OpenStreetMap toujours lisible : texte noir sur fond blanc (18,4:1). */
-fj-zone-map .maplibregl-ctrl.maplibregl-ctrl-attrib {
+:is(fj-zone-map, fj-place-map) .maplibregl-ctrl.maplibregl-ctrl-attrib {
   background: rgb(255 255 255 / 92%);
   color: var(--fj-black);
   font-family: var(--fj-font);
   font-size: 0.75rem;
 }
 
-fj-zone-map .maplibregl-ctrl-attrib a {
+:is(fj-zone-map, fj-place-map) .maplibregl-ctrl-attrib a {
   color: var(--fj-black);
   text-decoration: underline;
 }
@@ -436,4 +437,31 @@ fj-zone-map .maplibregl-ctrl-attrib a {
     inset 0 0 0 3px var(--fj-yellow),
     0 0 0 2px #ffffff;
   color: var(--fj-yellow);
+}
+
+/*
+ * Repères d'une nouvelle course (L1-RID-02) : départ en noir (lettre jaune, 11,1:1), destination
+ * en vert (lettre blanche, 5,43:1 ; charte : vert = arrivée), cerclés de blanc sur le fond de carte.
+ */
+.fj-place-marker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #ffffff;
+  font-family: var(--fj-font);
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.fj-place-marker-pickup {
+  background: var(--fj-black);
+  color: var(--fj-yellow);
+}
+
+.fj-place-marker-dropoff {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
 }

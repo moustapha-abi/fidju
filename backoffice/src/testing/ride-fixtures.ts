@@ -1,4 +1,11 @@
 import { Ride } from '../app/api/ride.models';
+import { Position } from '../app/api/zone.models';
+import {
+  PlacedPoints,
+  PlaceMapFactory,
+  PlaceMapOptions,
+  PlaceMapView,
+} from '../app/pages/rides/new-ride/place-map-adapter';
 
 /**
  * Course fictive conforme au schéma `Ride` du contrat (identifiants, noms, numéros et
@@ -37,4 +44,36 @@ export function ride(overrides: Partial<Ride> = {}): Ride {
     createdAt: '2026-10-31T10:12:00Z',
     ...overrides,
   };
+}
+
+/** Carte des lieux simulée : garde les repères affichés, sans WebGL. */
+export class FakePlaceMap implements PlaceMapView {
+  options!: PlaceMapOptions;
+  points: PlacedPoints = { pickup: null, dropoff: null };
+  mapCenter: Position = [-16.27, 12.57];
+  destroyed = false;
+
+  showPoints(points: PlacedPoints): void {
+    this.points = points;
+  }
+
+  center(): Position {
+    return this.mapCenter;
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+  }
+
+  /** Clic simulé sur la carte. */
+  click(position: Position): void {
+    this.options.events.mapClicked(position);
+  }
+
+  factory(): PlaceMapFactory {
+    return async (options) => {
+      this.options = options;
+      return this;
+    };
+  }
 }
