@@ -172,7 +172,7 @@
                     <span class="strong">{{ record.recordedBy.displayName }}</span>
                     <span class="sub">{{ roleKey(record.recordedBy) | translate }}</span>
                   } @else {
-                    {{ roleKey(record.recordedBy) | translate }}
+                    <span class="strong">{{ roleKey(record.recordedBy) | translate }}</span>
                   }
                   <span class="sub">{{
                     'maintenanceRecords.record.recordedAt'

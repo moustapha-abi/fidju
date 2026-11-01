@@ -61,7 +61,7 @@ const R2 = maintenanceRecord({
   performedAt: '2026-10-12T15:10:00Z',
   odometerKm: 9800,
   description: 'Crevaison réparée (démo)',
-  recordedBy: { userId: 'u2', role: 'ADMIN', displayName: null },
+  recordedBy: { userId: '0193f0c2-0000-7000-8000-0000000000f2', role: 'ADMIN', displayName: null },
   createdAt: '2026-10-12T16:00:00Z',
 });
 const R3 = maintenanceRecord({
@@ -268,6 +268,54 @@ describe('Entretiens réalisés', () => {
       expect(root.textContent).not.toMatch(
         /\b(maintenanceRecords|maintenance|errors|form|common|roles)\.[a-zA-Z]/,
       );
+    });
+
+    it('n’expose jamais l’identifiant de l’auteur dans la page', async () => {
+      await render(['ADMIN']);
+      const withoutName = maintenanceRecord({
+        id: 'r4',
+        vehicleId: 'v1',
+        recordedBy: {
+          userId: '0193f0c2-0000-7000-8000-0000000000f3',
+          role: 'FLEET_MANAGER',
+          displayName: null,
+        },
+      });
+      await load([R1, R2, R3, withoutName]);
+
+      const userIds = [R1, R2, R3, withoutName]
+        .map((record) => record.recordedBy.userId)
+        .filter((id): id is string => !!id);
+      expect(userIds).toHaveLength(3);
+      // Texte, attributs et identifiants d'éléments compris.
+      for (const id of userIds) {
+        expect(root.outerHTML).not.toContain(id);
+      }
+    });
+
+    it('affiche le rôle seul, mis en avant, quand le cœur ne renvoie pas de nom', async () => {
+      await render(['FLEET_MANAGER']);
+      const withoutName = maintenanceRecord({
+        id: 'r4',
+        vehicleId: 'v1',
+        recordedBy: {
+          userId: '0193f0c2-0000-7000-8000-0000000000f3',
+          role: 'FLEET_MANAGER',
+          displayName: null,
+        },
+        createdAt: '2026-10-31T17:05:00Z',
+      });
+      await load([withoutName]);
+
+      const author = rows()[0].querySelector('td:last-child') as HTMLElement;
+      const strong = Array.from(author.querySelectorAll('.strong')).map((e) => text(e).trim());
+      expect(strong).toEqual(['Gestionnaire de flotte']);
+      const sub = Array.from(author.querySelectorAll('.sub')).map((e) => text(e).trim());
+      expect(sub).toEqual(['le 31/10/2026 · 17:05']);
+      // Rien d'autre que le rôle et l'heure : ni nom, ni texte hors des deux lignes.
+      expect(author.children).toHaveLength(2);
+      expect(text(author).replace(/\s/g, '')).toBe((strong[0] + sub[0]).replace(/\s/g, ''));
+      expect(text(author)).not.toContain('Gestionnaire Démo');
     });
 
     it('affiche un historique vide', async () => {

@@ -304,7 +304,7 @@
       "performedAtHelp": "Heure de Dakar.",
       "currentOdometer": "Dernier kilométrage connu : {{km}} km.",
       "odometerHelp": "Le kilométrage ne peut pas être inférieur au dernier relevé du véhicule.",
-      "descriptionHelp": "Nature de l'entretien et commentaire, 2 000 caractères au plus.",
+      "descriptionHelp": "Nature de l'entretien et commentaire technique, 2 000 caractères au plus. N'y inscrivez ni nom, ni numéro de téléphone, ni information sur une personne.",
       "noPlan": "Aucun plan (entretien non planifié)",
       "planChooseVehicle": "Choisissez d'abord le véhicule pour voir ses plans d'entretien.",
       "planLoading": "Chargement des plans du véhicule…",
