@@ -3,7 +3,14 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { API_BASE, idempotencyHeaders, toParams } from './http-options';
-import { Fare, FareRecord, FareRecordPage, FareUpdate } from './pricing.models';
+import {
+  Fare,
+  FareRecord,
+  FareRecordPage,
+  FareUpdate,
+  PriceEstimate,
+  PriceEstimateRequest,
+} from './pricing.models';
 
 export interface FareHistoryQuery {
   /** Curseur opaque renvoyé dans `nextCursor` de la page précédente. */
@@ -16,7 +23,8 @@ export interface FareHistoryQuery {
  * Client du tarif unique (tag `pricing` de `docs/api/openapi.yaml`, ADR 0007). Rôles
  * (`x-roles`) :
  * - `getCurrentFare` : PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN ;
- * - `updateFare` et `listFareHistory` : ADMIN seul.
+ * - `updateFare` et `listFareHistory` : ADMIN seul ;
+ * - `createPriceEstimate` : PASSENGER, OPERATOR, DRIVER (au back-office, l'opérateur seul).
  */
 @Injectable({ providedIn: 'root' })
 export class PricingApi {
@@ -41,6 +49,19 @@ export class PricingApi {
   listFareHistory(query: FareHistoryQuery = {}): Observable<FareRecordPage> {
     return this.http.get<FareRecordPage>(`${API_BASE}/admin/pricing/fares`, {
       params: toParams(query),
+    });
+  }
+
+  /**
+   * `createPriceEstimate` : tarif unique en vigueur pour un départ et une arrivée dans la zone de
+   * service (`422 OUTSIDE_SERVICE_AREA` sinon). `Idempotency-Key` obligatoire dans le contrat.
+   */
+  createPriceEstimate(
+    body: PriceEstimateRequest,
+    idempotencyKey: string,
+  ): Observable<PriceEstimate> {
+    return this.http.post<PriceEstimate>(`${API_BASE}/pricing/estimates`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
     });
   }
 }

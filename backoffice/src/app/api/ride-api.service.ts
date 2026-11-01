@@ -3,8 +3,8 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { DateTimeUtc, Uuid } from './fleet.models';
-import { API_BASE, toParams } from './http-options';
-import { RideOrigin, RidePage, RideStatus } from './ride.models';
+import { API_BASE, idempotencyHeaders, toParams } from './http-options';
+import { OperatorRideCreate, Ride, RideOrigin, RidePage, RideStatus } from './ride.models';
 
 /**
  * Paramètres de `listRides` utilisés par le back-office ; les valeurs absentes ou vides ne sont pas
@@ -29,7 +29,8 @@ export interface RideListQuery {
 
 /**
  * Client des courses (tag `ride` de `docs/api/openapi.yaml`). Rôles (`x-roles`) côté
- * back-office : `listRides` est lu par OPERATOR, FLEET_MANAGER et SUPPORT, pas par ADMIN.
+ * back-office : `listRides` est lu par OPERATOR, FLEET_MANAGER et SUPPORT, pas par ADMIN ;
+ * `createOperatorRide` est réservé à OPERATOR.
  */
 @Injectable({ providedIn: 'root' })
 export class RideApi {
@@ -43,5 +44,16 @@ export class RideApi {
       params = params.append('status', value);
     }
     return this.http.get<RidePage>(`${API_BASE}/rides`, { params });
+  }
+
+  /**
+   * `createOperatorRide` : course d'origine `OPERATEUR` pour le client qui appelle.
+   * `Idempotency-Key` facultatif dans le contrat, toujours envoyé par l'écran (constat 10 de la
+   * revue de conformité de #137) : la même clé à chaque renvoi du même corps.
+   */
+  createOperatorRide(body: OperatorRideCreate, idempotencyKey: string): Observable<Ride> {
+    return this.http.post<Ride>(`${API_BASE}/operator/rides`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
   }
 }
