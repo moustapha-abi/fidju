@@ -196,7 +196,12 @@ class OperatorRideRulesTests {
         boolean expected = status == RideStatus.ACCEPTEE || status == RideStatus.SUR_PLACE;
         assertThat(RideRules.driverSeesCustomerPhone(status)).isEqualTo(expected);
 
-        StoredRide shown = status == RideStatus.DEMANDEE ? operatorRide() : operatorRide().movedTo(status);
+        // Une course annulée passe par cancelled(), qui exige un motif (StoredRide.movedTo refuse ANNULEE).
+        StoredRide shown = switch (status) {
+            case DEMANDEE -> operatorRide();
+            case ANNULEE -> operatorRide().cancelled(UUID.randomUUID(), Role.OPERATOR, "Client injoignable", NOW);
+            default -> operatorRide().movedTo(status);
+        };
         PassengerSummary driverView = PassengerSummary.of(shown, new RideReader(UUID.randomUUID(), Set.of(Role.DRIVER)));
         assertThat(driverView.phoneNumber()).isEqualTo(expected ? PHONE : null);
         assertThat(driverView.displayName()).isEqualTo(NAME);
