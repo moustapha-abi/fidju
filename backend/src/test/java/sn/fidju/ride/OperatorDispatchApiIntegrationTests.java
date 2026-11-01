@@ -263,22 +263,31 @@ class OperatorDispatchApiIntegrationTests {
                 .andExpect(jsonPath("$.items[0].version").value(3));
     }
 
-    /** Un chauffeur disponible : la course reste en RECHERCHE (l'attribution automatique relève de L1-DSP-01). */
+    /**
+     * Deux chauffeurs disponibles : la course bascule quand même chez l'opérateur, aussitôt, tant que l'attribution
+     * automatique (L1-DSP-01) n'existe pas (décision du product owner du 1er novembre 2026).
+     */
     @Test
-    void withAnAvailableDriverTheRideStaysSearching() throws Exception {
+    void withAvailableDriversTheRideIsStillHandedOverToTheOperator() throws Exception {
         String rideId = JsonPath.read(createOperatorRide(), "$.id");
         awaitDelivered(rideId);
 
-        assertStatus(UUID.fromString(rideId), "RECHERCHE");
-        assertThat(journal(rideId)).hasSize(2);
+        assertStatus(UUID.fromString(rideId), "DISPATCH_OPERATEUR");
+        List<Map<String, Object>> journal = journal(rideId);
+        assertThat(journal).hasSize(3);
+        assertThat(journal.get(2)).containsEntry("from_status", "RECHERCHE")
+                .containsEntry("to_status", "DISPATCH_OPERATEUR")
+                .containsEntry("actor", null)
+                .containsEntry("actor_role", "SYSTEM");
         as(operator, "OPERATOR", get(UNASSIGNED))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items.length()").value(0));
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(rideId));
     }
 
     /**
-     * Un chauffeur en service sur un véhicule en entretien, un autre déjà en course : aucun n'est disponible, la course
-     * bascule chez l'opérateur.
+     * Un chauffeur en service sur un véhicule en entretien, un autre déjà en course : la course bascule chez
+     * l'opérateur, comme dans tous les cas tant que l'attribution automatique n'existe pas.
      */
     @Test
     void driversOnAVehicleUnderMaintenanceOrAlreadyOnARideAreNotAvailable() throws Exception {
@@ -293,21 +302,26 @@ class OperatorDispatchApiIntegrationTests {
         assertThat(journal(rideId)).hasSize(3);
     }
 
-    /** Un chauffeur en course redevient disponible quand sa course est annulée : la course suivante reste en RECHERCHE. */
+    /**
+     * Un chauffeur en course n'est pas disponible ; il le redevient quand sa course est annulée : l'opérateur peut alors
+     * lui attribuer la course suivante.
+     */
     @Test
     void aDriverWhoseRideIsCancelledIsAvailableAgain() throws Exception {
-        jdbc.update("DELETE FROM fidju.shifts WHERE id = ?", shiftB);
         UUID busy = insertOperatorRide(driverA, V1, shiftA, "ACCEPTEE", "2026-10-31T07:00:00Z");
+        UUID next = insertOperatorRide(null, null, null, "DISPATCH_OPERATEUR", "2026-10-31T07:30:00Z");
+        expectProblem(assign(operator, next, UUID.randomUUID(), driverA), 409, "DRIVER_NOT_AVAILABLE");
         as(operator, "OPERATOR", post(RIDES + "/" + busy + "/cancel")
                         .header(KEY, UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"reason\":\"Motif fictif\"}"))
                 .andExpect(status().isOk());
 
-        String rideId = JsonPath.read(createOperatorRide(), "$.id");
-        awaitDelivered(rideId);
-
-        assertStatus(UUID.fromString(rideId), "RECHERCHE");
+        assign(operator, next, UUID.randomUUID(), driverA)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACCEPTEE"))
+                .andExpect(jsonPath("$.shiftId").value(shiftA.toString()));
+        assertStatus(next, "ACCEPTEE");
     }
 
     /**
@@ -711,7 +725,6 @@ class OperatorDispatchApiIntegrationTests {
 
         assign(operator, ride, UUID.randomUUID(), driverA).andExpect(status().isOk());
         expectProblem(assign(operator, ride, UUID.randomUUID(), driverB), 409, "RIDE_NOT_AWAITING_OPERATOR");
-        jdbc.update("DELETE FROM fidju.shifts WHERE driver_id <> ?", driverA);
         String handedOver = JsonPath.read(createOperatorRide(), "$.id");
         awaitDelivered(handedOver);
         assertStatus(UUID.fromString(handedOver), "DISPATCH_OPERATEUR");
@@ -719,7 +732,7 @@ class OperatorDispatchApiIntegrationTests {
 
         assertThat(output.getAll()).contains("Course " + ride + " attribuée par l'opérateur " + operator
                 + " au chauffeur " + driverA);
-        assertThat(output.getAll()).contains("basculée en dispatch opérateur faute de chauffeur disponible");
+        assertThat(output.getAll()).contains("Course " + handedOver + " basculée en dispatch opérateur : version 3");
         for (String secret : List.of(PHONE, "700000009", CUSTOMER_NAME, String.valueOf(PICKUP_LAT),
                 String.valueOf(PICKUP_LNG), String.valueOf(DROPOFF_LAT), String.valueOf(DROPOFF_LNG), PICKUP_LABEL,
                 DROPOFF_LABEL)) {

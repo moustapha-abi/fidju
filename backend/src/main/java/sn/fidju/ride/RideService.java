@@ -72,12 +72,12 @@ import sn.fidju.tracking.ServiceZones;
  *   <li>course écrite au statut {@code DEMANDEE}, sans chauffeur, avec le prix annoncé, la réduction et le montant dû de
  *       l'estimation ; puis passage à {@code RECHERCHE}, action du système. Chaque transition est écrite dans le
  *       journal des événements de course et publiée ({@link RideStatusChanged}). Après validation de la transaction,
- *       le module {@code dispatch} reçoit l'événement vers {@code RECHERCHE} : faute de chauffeur disponible (service
- *       ouvert, véhicule {@code ACTIVE}, aucune course active), il fait basculer la course en
- *       {@code DISPATCH_OPERATEUR} ({@link #handOverToOperator}, L1-DSP-02) ; sinon la course reste en
- *       {@code RECHERCHE}, l'attribution automatique (L1-DSP-01) n'étant pas réalisée. La réponse de la création, et la
- *       réponse mémorisée avec la clé d'idempotence, donnent la course au statut {@code RECHERCHE} : la bascule suit la
- *       création. Les SMS au client (L1-NOT-01) ne sont pas réalisés.
+ *       le module {@code dispatch} reçoit l'événement vers {@code RECHERCHE} et fait basculer la course en
+ *       {@code DISPATCH_OPERATEUR} ({@link #handOverToOperator}, L1-DSP-02) : aussitôt, même si un chauffeur est
+ *       disponible, tant que l'attribution automatique (L1-DSP-01) n'existe pas (décision du product owner du
+ *       1er novembre 2026). La réponse de la création, et la réponse mémorisée avec la clé d'idempotence, donnent la
+ *       course au statut {@code RECHERCHE} : la bascule suit la création. Les SMS au client (L1-NOT-01) ne sont pas
+ *       réalisés.
  * </ol>
  *
  * <p>Heures : création et transitions à l'heure de réception par le serveur, qui seule fait foi. L'heure du geste sur
@@ -198,8 +198,8 @@ class RideService implements RideAssignment {
         recordTransition(null, requested, actor, null, now);
 
         // Passage aussitôt à RECHERCHE, action du système. Le module dispatch reçoit l'événement après validation et
-        // fait basculer la course chez l'opérateur faute de chauffeur disponible (L1-DSP-02) ; l'attribution
-        // automatique (L1-DSP-01) n'existe pas encore.
+        // fait basculer la course chez l'opérateur (L1-DSP-02) : aussitôt, tant que l'attribution automatique
+        // (L1-DSP-01) n'existe pas.
         StoredRide searching = requested.movedTo(RideStatus.RECHERCHE);
         rides.updateStatus(requested, searching);
         recordTransition(requested, searching, null, null, now);
@@ -267,8 +267,7 @@ class RideService implements RideAssignment {
     }
 
     /**
-     * Bascule en dispatch opérateur (L1-DSP-02), demandée par le module {@code dispatch} faute de chauffeur disponible
-     * : course verrouillée ({@link RideRepository#lockById}), puis, si elle est encore en {@code RECHERCHE}
+     * Bascule en dispatch opérateur (L1-DSP-02), demandée par le module {@code dispatch} : course verrouillée ({@link RideRepository#lockById}), puis, si elle est encore en {@code RECHERCHE}
      * ({@link RideRules#mayHandOverToOperator}), écrite au statut {@code DISPATCH_OPERATEUR}, {@code version} et
      * {@code revision} avancées de 1 ; transition écrite dans le journal des événements de course, action du système
      * ({@code SYSTEM}) ; événement {@link RideStatusChanged} publié. Une course inconnue ou qui a changé de statut
@@ -291,7 +290,7 @@ class RideService implements RideAssignment {
         rides.updateStatus(searching, awaiting);
         recordTransition(searching, awaiting, null, null, now);
         log.info(
-                "Course {} basculée en dispatch opérateur faute de chauffeur disponible : version {}, révision {}.",
+                "Course {} basculée en dispatch opérateur : version {}, révision {}.",
                 awaiting.id(),
                 awaiting.version(),
                 awaiting.revision());

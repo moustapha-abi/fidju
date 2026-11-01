@@ -14,6 +14,10 @@ import java.util.UUID;
  *
  * <p>La disponibilité n'est pas enregistrée : elle se déduit à chaque lecture du service ouvert, du statut du véhicule
  * et des courses, si bien qu'aucune transition de course n'a à la tenir à jour.
+ *
+ * <p>Utilisé aujourd'hui par l'attribution manuelle ({@link #lockIfAvailable}). {@link #availableDrivers} servira à
+ * l'attribution automatique (L1-DSP-01) : en attendant, la bascule en dispatch opérateur ne lit pas la disponibilité
+ * (décision du product owner du 1er novembre 2026).
  */
 public interface DriverAvailability {
 

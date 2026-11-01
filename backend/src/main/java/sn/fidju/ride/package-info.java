@@ -18,7 +18,7 @@
  *
  * <p>Pas encore : commande depuis l'app passager ({@code createPassengerRide}, L1-RID-01) et lien d'une course à un
  * compte passager, destination et fin de course ({@code setRideDropoff}, {@code completeRide}), attribution automatique
- * (L1-DSP-01 : une course saisie par l'opérateur reste en {@code RECHERCHE} quand un chauffeur est disponible), SMS au
+ * (L1-DSP-01 : en attendant, toute course qui entre en {@code RECHERCHE} bascule aussitôt chez l'opérateur), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), messages WebSocket, information du passager et du chauffeur
  * à l'annulation, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), API publique
  * {@code RideQueries}.

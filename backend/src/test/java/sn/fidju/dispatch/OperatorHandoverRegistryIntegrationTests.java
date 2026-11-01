@@ -2,7 +2,6 @@ package sn.fidju.dispatch;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -27,11 +26,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.modulith.events.IncompleteEventPublications;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import sn.fidju.TestDatabaseConfiguration;
-import sn.fidju.driver.AvailableDriver;
-import sn.fidju.driver.DriverAvailability;
 import sn.fidju.ride.RideStatusChanged;
 
 /**
@@ -39,20 +35,21 @@ import sn.fidju.ride.RideStatusChanged;
  * la pull request #158 ; {@code docs/conception/evenements-modules.md}, règles 5, 7 et 11), sur la vraie base
  * (table {@code fidju.event_publication}, migration V16).
  *
- * <p>Le module Chauffeurs est remplacé par un faux ({@link DriverAvailability}) : il permet de retenir l'écouteur
- * pendant qu'on lit le registre, ou de le faire échouer. Le passage en {@code RECHERCHE} est publié comme le fait le
- * module Courses, dans une transaction validée. La reprise périodique est repoussée à une heure : seule la reprise du
- * démarrage agit ici (la reprise périodique est éprouvée par {@link OperatorHandoverResubmissionIntegrationTests}).
+ * <p>La bascule passe par {@link ControllableRideAssignment}, qui délègue au vrai module Courses après un crochet : il
+ * permet de retenir l'écouteur pendant qu'on lit le registre, ou de le faire échouer. Le passage en {@code RECHERCHE}
+ * est publié comme le fait le module Courses, dans une transaction validée. La reprise périodique est repoussée à une
+ * heure : seule la reprise du démarrage agit ici (la reprise périodique est éprouvée par
+ * {@link OperatorHandoverResubmissionIntegrationTests}).
  */
 @SpringBootTest(properties = "fidju.events.resubmission.interval=1h")
-@Import(TestDatabaseConfiguration.class)
+@Import({TestDatabaseConfiguration.class, ControllableRideAssignment.Beans.class})
 @ExtendWith(OutputCaptureExtension.class)
 class OperatorHandoverRegistryIntegrationTests {
 
     private static final Duration WAIT = Duration.ofSeconds(20);
 
-    @MockitoBean
-    private DriverAvailability availability;
+    @Autowired
+    private ControllableRideAssignment assignment;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -76,10 +73,12 @@ class OperatorHandoverRegistryIntegrationTests {
     void anEmptyRegistry() {
         rides = new RegistryTestRides(jdbc, publisher, transactionManager);
         rides.emptyRegistry();
+        assignment.reset();
     }
 
     @AfterEach
     void leaveNoRide() {
+        assignment.reset();
         created.forEach(rides::delete);
     }
 
@@ -111,12 +110,11 @@ class OperatorHandoverRegistryIntegrationTests {
     void aDeliveryIsRecordedThenDeletedOnceHandled() throws Exception {
         CountDownLatch listening = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        when(availability.availableDrivers()).thenAnswer(invocation -> {
+        assignment.beforeHandOver(rideId -> {
             listening.countDown();
             if (!release.await(30, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("Le test n'a pas relâché l'écouteur.");
             }
-            return List.<AvailableDriver>of();
         });
         UUID ride = searchingRide();
 
@@ -157,12 +155,11 @@ class OperatorHandoverRegistryIntegrationTests {
     void aFailedDeliveryStaysInTheRegistryAndIsReplayedOnRestart(CapturedOutput output) throws Exception {
         AtomicBoolean failing = new AtomicBoolean(true);
         AtomicInteger failures = new AtomicInteger();
-        when(availability.availableDrivers()).thenAnswer(invocation -> {
+        assignment.beforeHandOver(rideId -> {
             if (failing.get()) {
                 failures.incrementAndGet();
-                throw new IllegalStateException("Panne simulée du module Chauffeurs.");
+                throw new IllegalStateException("Panne simulée de la bascule.");
             }
-            return List.<AvailableDriver>of();
         });
         UUID ride = searchingRide();
 
@@ -196,7 +193,6 @@ class OperatorHandoverRegistryIntegrationTests {
     /** Rejouée une seconde fois après la bascule, la même livraison ne fait aucune transition de plus (règle 7). */
     @Test
     void aDeliveryReplayedAfterTheHandOverChangesNothing() {
-        when(availability.availableDrivers()).thenReturn(List.<AvailableDriver>of());
         UUID ride = searchingRide();
 
         rides.publishSearchStarted(ride);

@@ -4,9 +4,9 @@ import java.util.UUID;
 
 /**
  * Transitions d'attribution d'une course demandées par le module {@code dispatch}
- * ({@code docs/conception/evenements-modules.md}, section 3.6). Pour l'instant, la bascule en dispatch opérateur faute
- * de chauffeur disponible (L1-DSP-02) ; l'attribution après acceptation d'une proposition ({@code assign}, L1-DSP-01)
- * viendra avec l'attribution automatique.
+ * ({@code docs/conception/evenements-modules.md}, section 3.6). Pour l'instant, la bascule en dispatch opérateur
+ * (L1-DSP-02) ; l'attribution après acceptation d'une proposition ({@code assign}, L1-DSP-01) viendra avec
+ * l'attribution automatique.
  */
 public interface RideAssignment {
 

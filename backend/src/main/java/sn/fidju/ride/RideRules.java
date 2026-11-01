@@ -331,9 +331,9 @@ final class RideRules {
     }
 
     /**
-     * Vrai si une course au statut donné bascule chez l'opérateur faute de chauffeur disponible : depuis
-     * {@code RECHERCHE} seulement (section 6 du dossier : « {@code RECHERCHE --> DISPATCH_OPERATEUR} : aucun
-     * chauffeur »). Une course déjà attribuée, annulée ou déjà chez l'opérateur ne bascule pas.
+     * Vrai si une course au statut donné peut basculer chez l'opérateur : depuis {@code RECHERCHE} seulement (section 6
+     * du dossier : « {@code RECHERCHE --> DISPATCH_OPERATEUR} »). Une course déjà attribuée, annulée ou déjà chez
+     * l'opérateur ne bascule pas.
      */
     static boolean mayHandOverToOperator(RideStatus status) {
         return status == RideStatus.RECHERCHE;

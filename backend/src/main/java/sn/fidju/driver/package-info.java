@@ -16,7 +16,8 @@
  * ({@link sn.fidju.driver.ShiftQueries#lockOpenShiftOfDriver}, {@link sn.fidju.driver.OpenShift}), pour la création
  * d'une course hélée par le module Courses (L1-RID-03) ; la disponibilité des chauffeurs
  * ({@link sn.fidju.driver.DriverAvailability}, {@link sn.fidju.driver.AvailableDriver} : service ouvert, véhicule
- * {@code ACTIVE}, aucune course active), pour la bascule en dispatch opérateur et l'attribution manuelle (L1-DSP-02).
+ * {@code ACTIVE}, aucune course active), pour l'attribution manuelle (L1-DSP-02) et, plus tard, l'attribution
+ * automatique (L1-DSP-01).
  * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur), implémentée par le module
  * Courses. Implémente les SPI
  * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.VehicleShiftOdometer} du module Flotte. Entités,
