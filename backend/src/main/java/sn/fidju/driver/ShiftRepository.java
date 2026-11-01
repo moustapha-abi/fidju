@@ -36,4 +36,13 @@ interface ShiftRepository extends JpaRepository<ShiftEntity, UUID> {
     /** Services du véhicule, du plus récemment ouvert au plus ancien ; une page d'un élément donne le dernier. */
     @Query("select s from ShiftEntity s where s.vehicleId = :vehicleId order by s.startedAt desc, s.id desc")
     List<ShiftEntity> findLatestOfVehicle(@Param("vehicleId") UUID vehicleId, Pageable page);
+
+    /**
+     * Dernier service du véhicule, comme {@link #findLatestOfVehicle}, verrouillé jusqu'à la fin de la transaction
+     * ({@code SELECT ... FOR UPDATE}, même verrou que la fermeture, {@link #findByIdForUpdate}) : une fermeture en cours
+     * est attendue, et son kilométrage de fin relu une fois validé.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from ShiftEntity s where s.vehicleId = :vehicleId order by s.startedAt desc, s.id desc")
+    List<ShiftEntity> findLatestOfVehicleForUpdate(@Param("vehicleId") UUID vehicleId, Pageable page);
 }

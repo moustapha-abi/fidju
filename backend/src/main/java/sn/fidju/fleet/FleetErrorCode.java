@@ -18,7 +18,11 @@ public enum FleetErrorCode {
     /** 409 : véhicule en service. */
     VEHICLE_IN_SHIFT(409),
     /** 409 : véhicule non {@code ACTIVE} ; pour un plan d'entretien, véhicule {@code RETIRED}. */
-    VEHICLE_NOT_AVAILABLE(409);
+    VEHICLE_NOT_AVAILABLE(409),
+    /** 409 : plan d'entretien inactif, terminé ou d'un autre véhicule ({@code recordMaintenance}). */
+    MAINTENANCE_PLAN_NOT_APPLICABLE(409),
+    /** 422 : kilométrage inférieur au dernier kilométrage connu du véhicule. */
+    ODOMETER_INVALID(422);
 
     private final int httpStatus;
 

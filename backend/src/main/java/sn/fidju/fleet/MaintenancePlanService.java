@@ -25,8 +25,12 @@ import sn.fidju.shared.IdGenerator;
  * d'après le dernier kilométrage connu du véhicule ({@code vehicles.odometer_km}) et la date du jour dans le fuseau
  * métier ({@link BusinessZone}) ; elle n'est pas stockée.
  *
- * <p>Pas encore : état {@code COMPLETED} et {@code lastMaintenanceRecordId} (entretiens réalisés), alerte
- * {@code MAINTENANCE_DUE} et événement {@code MaintenanceDueChanged} (parties suivantes de L1-FLT-02).
+ * <p>Un entretien réalisé ({@link MaintenanceRecordService}) renseigne {@code lastMaintenanceRecordId}, recalcule
+ * l'échéance d'un plan périodique ou termine un plan ponctuel ({@code COMPLETED}). Une modification d'un plan terminé
+ * ne le rouvre pas (aucune règle écrite à ce sujet).
+ *
+ * <p>Pas encore : alerte {@code MAINTENANCE_DUE} et événement {@code MaintenanceDueChanged} (parties suivantes de
+ * L1-FLT-02).
  *
  * <p>Journaux : chaque création et modification est journalisée avec les identifiants du plan et du véhicule, le
  * {@code sub} du compte ({@link FleetActor}) et, pour une modification, les noms des champs modifiés ; jamais une valeur

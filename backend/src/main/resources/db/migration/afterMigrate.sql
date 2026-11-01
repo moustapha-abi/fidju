@@ -80,3 +80,14 @@ REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_events FROM fidj
 -- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V12 ; une migration qui supprimerait ou
 -- renommerait planned_shift_changes adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".planned_shift_changes FROM fidju_app;
+
+-- Historique des entretiens réalisés (L1-FLT-02, partie 3, V14 ; même règle que price_estimates et ride_events,
+-- constats C78 et R104). Un entretien est écrit une fois et jamais modifié : le cœur n'écrit jamais deux fois un
+-- entretien. fidju_app garde SELECT, INSERT et DELETE, perd UPDATE et TRUNCATE. Même avec les identifiants de
+-- fidju_app, le véhicule, le plan, la date, le kilométrage, l'auteur ou la description d'un entretien ne se
+-- réécrivent pas. Si la correction du kilométrage (correctOdometerReading) doit un jour modifier une ligne, elle
+-- recevra ici un droit de colonne explicite, comme effective_until sur fares.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V14 ; une migration qui supprimerait ou
+-- renommerait maintenance_records adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".maintenance_records FROM fidju_app;

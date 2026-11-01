@@ -13,8 +13,9 @@ import java.util.UUID;
  *
  * <p>Forme décodée : {@code <sorte>:<identifiant>:<valeur>}, la sorte distinguant les listes ({@code v1} pour les
  * véhicules, avec l'immatriculation ; {@code t1} pour les tablettes, avec la date d'enregistrement ; {@code m1} pour les
- * plans d'entretien, avec le rang d'urgence, les kilomètres restants et la date d'échéance). Le curseur ne
- * contient ni IMEI ni numéro de SIM. Un curseur illisible, trop long ou d'une autre liste est refusé par
+ * plans d'entretien, avec le rang d'urgence, les kilomètres restants et la date d'échéance ; {@code r1} pour les
+ * entretiens réalisés, avec la date de réalisation). Le curseur ne contient ni la description d'un entretien, ni
+ * IMEI, ni numéro de SIM. Un curseur illisible, trop long ou d'une autre liste est refusé par
  * {@code VALIDATION_ERROR} sur le champ {@code cursor}.
  */
 final class FleetCursor {
@@ -33,6 +34,7 @@ final class FleetCursor {
     private static final String VEHICLE_KIND = "v1";
     private static final String TABLET_KIND = "t1";
     private static final String PLAN_KIND = "m1";
+    private static final String RECORD_KIND = "r1";
     private static final int MAX_URGENCY = MaintenanceDueStatus.values().length - 1;
     private static final int UUID_LENGTH = 36;
     private static final int VALUE_START = VEHICLE_KIND.length() + 1 + UUID_LENGTH + 1;
@@ -49,6 +51,9 @@ final class FleetCursor {
      * l'échéance correspondante.
      */
     record PlanKey(int urgency, Long remainingKm, LocalDate dueDate, UUID id) {}
+
+    /** Clé de tri d'un entretien réalisé ({@code listMaintenanceRecords}) : date de réalisation, identifiant. */
+    record RecordKey(Instant performedAt, UUID id) {}
 
     static String vehicle(String plateNumber, UUID id) {
         return encode(VEHICLE_KIND, id, plateNumber);
@@ -109,6 +114,23 @@ final class FleetCursor {
             LocalDate dueDate = parts[2].isEmpty() ? null : LocalDate.parse(parts[2]);
             return new PlanKey(urgency, remainingKm, dueDate, idOf(raw));
         } catch (NumberFormatException | DateTimeParseException e) {
+            throw invalid();
+        }
+    }
+
+    static String maintenanceRecord(Instant performedAt, UUID id) {
+        return encode(RECORD_KIND, id, performedAt.toString());
+    }
+
+    /** Clé du curseur d'entretiens réalisés, ou {@code null} pour la première page (curseur absent ou vide). */
+    static RecordKey readMaintenanceRecord(String cursor) {
+        if (cursor == null || cursor.isEmpty()) {
+            return null;
+        }
+        String raw = decode(cursor, RECORD_KIND);
+        try {
+            return new RecordKey(Instant.parse(raw.substring(VALUE_START)), idOf(raw));
+        } catch (DateTimeParseException e) {
             throw invalid();
         }
     }

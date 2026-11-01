@@ -27,7 +27,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * ({@code sn.fidju.account.security}).
  */
 @RestControllerAdvice(
-        assignableTypes = {VehicleController.class, TabletController.class, MaintenancePlanController.class})
+        assignableTypes = {
+            VehicleController.class,
+            TabletController.class,
+            MaintenancePlanController.class,
+            MaintenanceRecordController.class
+        })
 class FleetProblemHandler {
 
     static final String PROBLEM_TYPE_BASE = "https://fidju.sn/problems/";
@@ -97,6 +102,8 @@ class FleetProblemHandler {
             case TABLET_ALREADY_ASSOCIATED -> "Tablette déjà associée";
             case VEHICLE_IN_SHIFT -> "Véhicule en service";
             case VEHICLE_NOT_AVAILABLE -> "Véhicule non disponible";
+            case MAINTENANCE_PLAN_NOT_APPLICABLE -> "Plan d'entretien non applicable";
+            case ODOMETER_INVALID -> "Kilométrage invalide";
         };
     }
 

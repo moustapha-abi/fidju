@@ -14,9 +14,9 @@
  * ({@link sn.fidju.driver.ShiftQueries#findShift}, {@link sn.fidju.driver.ShiftPeriod}), pour le rattachement des
  * positions par le module Suivi (L1-TRK-01) ; le service ouvert d'un chauffeur, verrouillé
  * ({@link sn.fidju.driver.ShiftQueries#lockOpenShiftOfDriver}, {@link sn.fidju.driver.OpenShift}), pour la création
- * d'une course hélée par le module Courses (L1-RID-03). Implémente la SPI
- * {@link sn.fidju.fleet.VehicleShiftGuard} du module Flotte. Entités, dépôts, services, contrôleur et corps de requête
- * et de réponse restent en visibilité package.
+ * d'une course hélée par le module Courses (L1-RID-03). Implémente les SPI
+ * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.VehicleShiftOdometer} du module Flotte. Entités,
+ * dépôts, services, contrôleur et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Dépend du module Flotte par son API publique ({@link sn.fidju.fleet.FleetService}, {@link sn.fidju.fleet.Vehicle},
  * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard}) et du paquet technique partagé. La
