@@ -103,6 +103,11 @@ class OperatorRideApiIntegrationTests {
 
     private UUID operator;
 
+    /**
+     * Un chauffeur disponible (service ouvert sur un véhicule actif, sans course) : la course créée reste en
+     * {@code RECHERCHE} et n'est pas basculée chez l'opérateur (L1-DSP-02, éprouvée par
+     * {@code OperatorDispatchApiIntegrationTests}).
+     */
     @BeforeEach
     void emptyRidesAndATestServiceZone() {
         emptyRideTables();
@@ -114,6 +119,25 @@ class OperatorRideApiIntegrationTests {
                 UUID.randomUUID(),
                 TEST_SERVICE_SQUARE);
         operator = UUID.randomUUID();
+        jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
+        // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
+        jdbc.update("DELETE FROM fidju.planned_shift_changes");
+        jdbc.update("DELETE FROM fidju.planned_shifts");
+        jdbc.update("DELETE FROM fidju.shifts");
+        jdbc.update("DELETE FROM fidju.maintenance_plans");
+        jdbc.update("DELETE FROM fidju.tablets");
+        jdbc.update("DELETE FROM fidju.vehicles");
+        UUID vehicle = UUID.fromString("0190d0a0-0000-7000-8000-0000000005e1");
+        jdbc.update(
+                "INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status, created_at)"
+                        + " VALUES (?, 'ZG-701', 'Modèle fictif', 3, 1000, 'ACTIVE', now())",
+                vehicle);
+        jdbc.update(
+                "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
+                        + " VALUES (?, ?, ?, 'OPEN', '2026-10-31T06:00:00Z', 1000)",
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                vehicle);
     }
 
     @AfterEach

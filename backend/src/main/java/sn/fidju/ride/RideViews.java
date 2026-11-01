@@ -113,7 +113,8 @@ final class RideViews {
      *   <li>{@code passenger} d'une course hélée : ni compte passager ni client saisi ;
      *   <li>{@code driver} : {@code DriverSummary} exige le prénom du chauffeur, que le cœur ne connaît pas encore
      *       (annuaire des utilisateurs du module {@code account}) ; le chauffeur se retrouve par {@code shiftId}. La note
-     *       du chauffeur ({@code driver.averageRating}, ADR 0033) n'est donc jamais servie ;
+     *       du chauffeur ({@code driver.averageRating}, ADR 0033) n'est donc jamais servie, ni dans les autres vues, ni
+     *       dans la file des demandes sans chauffeur et l'attribution manuelle (L1-DSP-02) ;
      *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
      *   <li>{@code finalPriceXof}, {@code paymentStatus}, {@code mobilePaymentDeadlineAt} : aucun paiement avant
      *       {@code TERMINEE} (ADR 0009) ;
@@ -184,7 +185,7 @@ final class RideViews {
                     null,
                     CancellationView.of(cancellation),
                     ride.createdAt(),
-                    null,
+                    ride.acceptedAt(),
                     null,
                     ride.startedAt(),
                     null,

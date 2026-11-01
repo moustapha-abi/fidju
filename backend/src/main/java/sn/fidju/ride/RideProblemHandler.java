@@ -22,7 +22,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * recopier une coordonnée reçue. Les refus d'accès (401, 403) sont rendus par la sécurité du cœur
  * ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = RideController.class)
+@RestControllerAdvice(assignableTypes = {RideController.class, OperatorDispatchController.class})
 class RideProblemHandler {
 
     @ExceptionHandler(RideException.class)

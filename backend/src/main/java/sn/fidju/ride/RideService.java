@@ -17,6 +17,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.Role;
+import sn.fidju.driver.AvailableDriver;
+import sn.fidju.driver.DriverAvailability;
 import sn.fidju.driver.OpenShift;
 import sn.fidju.driver.ShiftQueries;
 import sn.fidju.fleet.FleetService;
@@ -34,7 +36,8 @@ import sn.fidju.tracking.ServiceZones;
 
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
- * annulation avec motif (L1-RID-04, partie 1), consultation d'une course et liste des courses.
+ * annulation avec motif (L1-RID-04, partie 1), consultation d'une course et liste des courses ; bascule en dispatch
+ * opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1).
  *
  * <p>Les créations et l'annulation exigent une transaction en cours, celle de {@link RideIdempotency}, qui mémorise la
  * réponse avec la clé {@code Idempotency-Key} quand elle est fournie. Elles font tous leurs contrôles avant d'écrire, et un refus
@@ -68,8 +71,13 @@ import sn.fidju.tracking.ServiceZones;
  *       de la course aux points de l'estimation : ils sont contrôlés à leur tour) ;
  *   <li>course écrite au statut {@code DEMANDEE}, sans chauffeur, avec le prix annoncé, la réduction et le montant dû de
  *       l'estimation ; puis passage à {@code RECHERCHE}, action du système. Chaque transition est écrite dans le
- *       journal des événements de course et publiée ({@link RideStatusChanged}). L'attribution automatique (L1-DSP-01)
- *       et les SMS au client (L1-NOT-01) ne sont pas réalisés : la course reste en {@code RECHERCHE}.
+ *       journal des événements de course et publiée ({@link RideStatusChanged}). Après validation de la transaction,
+ *       le module {@code dispatch} reçoit l'événement vers {@code RECHERCHE} : faute de chauffeur disponible (service
+ *       ouvert, véhicule {@code ACTIVE}, aucune course active), il fait basculer la course en
+ *       {@code DISPATCH_OPERATEUR} ({@link #handOverToOperator}, L1-DSP-02) ; sinon la course reste en
+ *       {@code RECHERCHE}, l'attribution automatique (L1-DSP-01) n'étant pas réalisée. La réponse de la création, et la
+ *       réponse mémorisée avec la clé d'idempotence, donnent la course au statut {@code RECHERCHE} : la bascule suit la
+ *       création. Les SMS au client (L1-NOT-01) ne sont pas réalisés.
  * </ol>
  *
  * <p>Heures : création et transitions à l'heure de réception par le serveur, qui seule fait foi. L'heure du geste sur
@@ -80,12 +88,13 @@ import sn.fidju.tracking.ServiceZones;
  * compteurs ; jamais une coordonnée, un libellé de lieu, un nom, un numéro ni une indication saisie.
  */
 @Service
-class RideService {
+class RideService implements RideAssignment {
 
     private static final Logger log = LoggerFactory.getLogger(RideService.class);
 
     private final RideRepository rides;
     private final ShiftQueries shifts;
+    private final DriverAvailability availability;
     private final FareService fares;
     private final PriceEstimates estimates;
     private final FleetService fleet;
@@ -97,6 +106,7 @@ class RideService {
     RideService(
             RideRepository rides,
             ShiftQueries shifts,
+            DriverAvailability availability,
             FareService fares,
             PriceEstimates estimates,
             FleetService fleet,
@@ -106,6 +116,7 @@ class RideService {
             ApplicationEventPublisher events) {
         this.rides = rides;
         this.shifts = shifts;
+        this.availability = availability;
         this.fares = fares;
         this.estimates = estimates;
         this.fleet = fleet;
@@ -186,7 +197,9 @@ class RideService {
         rides.insert(requested);
         recordTransition(null, requested, actor, null, now);
 
-        // Passage aussitôt à RECHERCHE, action du système ; l'attribution (L1-DSP-01) n'existe pas encore.
+        // Passage aussitôt à RECHERCHE, action du système. Le module dispatch reçoit l'événement après validation et
+        // fait basculer la course chez l'opérateur faute de chauffeur disponible (L1-DSP-02) ; l'attribution
+        // automatique (L1-DSP-01) n'existe pas encore.
         StoredRide searching = requested.movedTo(RideStatus.RECHERCHE);
         rides.updateStatus(requested, searching);
         recordTransition(requested, searching, null, null, now);
@@ -251,6 +264,124 @@ class RideService {
                 cancelled.version(),
                 cancelled.revision());
         return view(cancelled, reader, new HashMap<>());
+    }
+
+    /**
+     * Bascule en dispatch opérateur (L1-DSP-02), demandée par le module {@code dispatch} faute de chauffeur disponible
+     * : course verrouillée ({@link RideRepository#lockById}), puis, si elle est encore en {@code RECHERCHE}
+     * ({@link RideRules#mayHandOverToOperator}), écrite au statut {@code DISPATCH_OPERATEUR}, {@code version} et
+     * {@code revision} avancées de 1 ; transition écrite dans le journal des événements de course, action du système
+     * ({@code SYSTEM}) ; événement {@link RideStatusChanged} publié. Une course inconnue ou qui a changé de statut
+     * entre-temps (attribuée, annulée, déjà basculée) n'est pas modifiée.
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean handOverToOperator(UUID rideId) {
+        Optional<StoredRide> found = rides.lockById(rideId);
+        if (found.isEmpty() || !RideRules.mayHandOverToOperator(found.get().status())) {
+            log.info(
+                    "Course {} non basculée en dispatch opérateur : statut {}.",
+                    rideId,
+                    found.map(StoredRide::status).map(Enum::name).orElse("inconnue"));
+            return false;
+        }
+        StoredRide searching = found.get();
+        Instant now = now();
+        StoredRide awaiting = searching.movedTo(RideStatus.DISPATCH_OPERATEUR);
+        rides.updateStatus(searching, awaiting);
+        recordTransition(searching, awaiting, null, null, now);
+        log.info(
+                "Course {} basculée en dispatch opérateur faute de chauffeur disponible : version {}, révision {}.",
+                awaiting.id(),
+                awaiting.version(),
+                awaiting.revision());
+        return true;
+    }
+
+    /**
+     * File des demandes sans chauffeur ({@code listUnassignedRides}) : courses {@code DISPATCH_OPERATEUR}, des plus
+     * anciennes aux plus récentes (heure de création, puis identifiant).
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur {@code cursor} ou {@code limit}
+     */
+    @Transactional(readOnly = true)
+    public RidePage listAwaitingOperator(RideReader reader, String cursor, Integer limit) {
+        int size = RideRules.pageLimit(limit);
+        RideCursor.Key after = RideCursor.readUnassigned(cursor);
+        List<StoredRide> found = rides.findAwaitingOperatorPage(after, size + 1);
+        boolean more = found.size() > size;
+        List<StoredRide> served = more ? found.subList(0, size) : found;
+        Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        List<RideView> items = new ArrayList<>(served.size());
+        for (StoredRide ride : served) {
+            items.add(view(ride, reader, vehicles));
+        }
+        String next = null;
+        if (more) {
+            StoredRide last = served.get(served.size() - 1);
+            next = RideCursor.ofUnassigned(last.createdAt(), last.id());
+        }
+        return new RidePage(items, next);
+    }
+
+    /**
+     * Attribution manuelle d'une course sans chauffeur par l'opérateur ({@code assignRideManually}, L1-DSP-02), dans cet
+     * ordre :
+     *
+     * <ol>
+     *   <li>course lue et verrouillée jusqu'à la fin de la transaction ({@link RideRepository#lockById}) : deux
+     *       attributions simultanées de la même course passent l'une après l'autre, la seconde voit la course
+     *       {@code ACCEPTEE} et reçoit {@code 409 RIDE_NOT_AWAITING_OPERATOR} ; course inconnue :
+     *       {@code 404 RESOURCE_NOT_FOUND} ;
+     *   <li>course pas au statut {@code DISPATCH_OPERATEUR} ({@link RideRules#isAwaitingOperator}) :
+     *       {@code 409 RIDE_NOT_AWAITING_OPERATOR} ;
+     *   <li>chauffeur disponible, lu par le module Chauffeurs ({@link DriverAvailability#lockIfAvailable}), qui
+     *       verrouille son service ouvert jusqu'à la fin de la transaction : deux attributions simultanées du même
+     *       chauffeur passent l'une après l'autre, la seconde voit la course active écrite par la première. Pas de
+     *       service ouvert, véhicule pas {@code ACTIVE} ou course active : {@code 409 DRIVER_NOT_AVAILABLE}. L'index
+     *       unique {@code rides_active_driver_uk} (V10) tient la même règle en base ;
+     *   <li>course écrite au statut {@code ACCEPTEE} avec le chauffeur, le véhicule et le service de son service ouvert
+     *       et l'heure d'attribution, {@code version} et {@code revision} avancées de 1 ; transition écrite dans le
+     *       journal des événements de course avec l'opérateur pour auteur ; événement {@link RideStatusChanged} publié
+     *       ({@code DISPATCH_OPERATEUR} → {@code ACCEPTEE}, avec le chauffeur, le véhicule et le service), que le module
+     *       {@code notification} écoutera pour prévenir le chauffeur (L1-NOT-01, pas encore réalisée).
+     * </ol>
+     *
+     * <p>La note du chauffeur n'entre pas dans l'attribution et n'est pas servie (ADR 0033).
+     *
+     * @param reader opérateur appelant et ses rôles
+     * @param driverId chauffeur choisi
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView assignByOperator(UUID rideId, RideReader reader, UUID driverId) {
+        StoredRide ride = rides.lockById(rideId).orElseThrow(RideException::notFound);
+        if (!RideRules.isAwaitingOperator(ride.status())) {
+            throw new RideException(
+                    RideErrorCode.RIDE_NOT_AWAITING_OPERATOR,
+                    "La course n'attend pas d'attribution par l'opérateur : elle est déjà attribuée, annulée ou en"
+                            + " recherche d'un chauffeur.");
+        }
+        AvailableDriver driver = availability.lockIfAvailable(driverId)
+                .orElseThrow(() -> new RideException(
+                        RideErrorCode.DRIVER_NOT_AVAILABLE,
+                        "Le chauffeur n'est pas disponible : hors service, déjà en course ou sur un véhicule"
+                                + " indisponible."));
+
+        Instant now = now();
+        StoredRide accepted = ride.assigned(driver, now);
+        rides.updateStatus(ride, accepted);
+        recordTransition(ride, accepted, new RideStatusChanged.Actor(reader.userId(), Role.OPERATOR), null, now);
+        log.info(
+                "Course {} attribuée par l'opérateur {} au chauffeur {} (service {}, véhicule {}) : version {},"
+                        + " révision {}.",
+                accepted.id(),
+                reader.userId(),
+                driver.driverId(),
+                driver.shiftId(),
+                driver.vehicleId(),
+                accepted.version(),
+                accepted.revision());
+        return view(accepted, reader, new HashMap<>());
     }
 
     /**
