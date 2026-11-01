@@ -36,6 +36,8 @@ Conséquence : la question 1 du message 1 reste nécessaire. La réponse de Wave
 
 Pièces à avoir sous la main pour Wave et Orange Money : RCCM, NINEA, statuts, pièce d'identité du gérant, justificatif d'adresse du siège.
 
+Ces pièces ne sont pas jointes au premier message : elles ne partent que par le canal officiel indiqué par l'opérateur dans sa réponse, et ne sont jamais versées au dépôt. Aucun compte n'est créé et aucune pièce n'est déposée sur `developer.wave.com` ni sur un autre portail cité par un prestataire tant que Wave ne l'a pas confirmé par écrit (risque d'hameçonnage).
+
 ## 4. Ajout au message 1 (une ligne)
 
 Ajouter une question 5 au message 1 du 27 octobre (texte complet dans [#12](https://github.com/moustapha-abi/fidju/issues/12#issuecomment-6436489270)) :
@@ -45,7 +47,9 @@ Ajouter une question 5 au message 1 du 27 octobre (texte complet dans [#12](http
 ## 5. Après les envois
 
 - Consigner dans #12 la date d'envoi de chaque message (cases « Message 1 envoyé », « Message 2 envoyé », « Message envoyé à Orange Money »).
-- Réponse de Wave sur le test : l'agent `architecte` décide si le bouchon local reste la seule cible des tests du lot 1.
-- Clés API : créées par le titulaire dans le portail, jamais transmises à un agent ni versées au dépôt ; signature des requêtes activée à la création (choix irréversible, consigne du 24 octobre).
+- Réponse de Wave sur le test : l'agent `architecte` propose si le bouchon local reste la seule cible des tests du lot 1. S'il n'existe aucun environnement de test, tout usage d'une clé de production avant le pilote est une exception à `CLAUDE.md` : il demande une ADR validée par le product owner titulaire, pas le seul choix de l'architecte.
+- Clés API, secret de signature des webhooks Wave et, au lot 2, identifiants Orange Money : créés par le titulaire dans le portail, jamais transmis à un agent ni versés au dépôt ; ils vivent hors du dépôt, dans le gestionnaire de secrets du serveur (seul `.env.example` est versionné).
+- Signature des requêtes Wave : choix irréversible à la création de la clé ; l'architecte le confirme avant la création (consigne du 24 octobre).
+- Liste blanche d'adresses IP : une adresse IP sortante fixe est nécessaire pour la recette comme pour la production (à voir avec l'agent `devops`) ; les adresses ne sont écrites que dans `infra/`.
 
 — Équipe FIDJU (agent product-owner)
