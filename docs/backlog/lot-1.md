@@ -10,6 +10,8 @@ Story ajoutée par décision du product owner titulaire du 30 octobre 2026 : L1-
 
 Décision du product owner titulaire du 31 octobre 2026 intégrée : ADR 0033, note du chauffeur montrée au passager à partir de 5 notes (critères ajoutés à L1-RID-04 et L1-SAF-02). Arbitrages du même jour (issue #58) intégrés, avec l'autorisation du product owner titulaire : note vue au back-office par le gestionnaire de flotte et l'administrateur seulement, sans usage pour l'attribution (L1-SAF-02, L1-DSP-02) ; note vue par le chauffeur, recalculée une fois par nuit ; conservation des notes et des signalements ; L1-SAF-02 passe en validation humaine.
 
+Décisions du product owner titulaire du 1er novembre 2026 intégrées : ADR 0039. L1-DSP-02 passe en validation humaine ; tant que L1-DSP-01 n'est pas livrée, toute course qui entre en `RECHERCHE` bascule aussitôt chez l'opérateur (critère ajouté à L1-DSP-02) ; livraisons d'événements en échec : alerte à 5 minutes, réessais pendant 1 heure, conservation de 30 jours.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -371,12 +373,13 @@ Critères d'acceptation
 - Module : dispatch
 - Agents : backend, backoffice
 - Priorité : P0
-- Validation humaine : non
+- Validation humaine : oui (décision du 1er novembre 2026, ADR 0039 : nom et lieux du client transmis au chauffeur, contrôle d'accès)
 
 En tant qu'opérateur, je veux recevoir les courses sans chauffeur afin de les attribuer à la main ou de rappeler le client.
 
 Critères d'acceptation
 - Faute de candidat, la course passe au statut `DISPATCH_OPERATEUR` et apparaît dans « Demandes sans chauffeur ».
+- Tant que L1-DSP-01 n'est pas livrée (ADR 0039) : étant donné un chauffeur disponible, quand une course entre en `RECHERCHE`, alors elle passe aussitôt en `DISPATCH_OPERATEUR` et apparaît dans « Demandes sans chauffeur ». La transition est journalisée avec l'auteur `SYSTEM`. La règle « faute de candidat » s'applique de nouveau avec L1-DSP-01.
 - L'opérateur attribue la course à un chauffeur, ou l'annule en informant le passager.
 - Le passager voit un message clair pendant l'attente.
 - La note moyenne des chauffeurs n'est pas montrée à l'opérateur ni au support (ADR 0033, arbitrage du 31 octobre 2026) : la liste des chauffeurs proposée pour l'attribution n'affiche ni note ni classement par note, et la réponse de `listDrivers` ne contient pas `averageRating` pour les rôles `OPERATOR` et `SUPPORT` (test d'API pour chacun des deux rôles). La note n'entre pas dans l'attribution.
