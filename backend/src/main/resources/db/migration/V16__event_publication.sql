@@ -14,10 +14,10 @@
 -- transaction qui publie l'événement, supprimée dès que l'écouteur a terminé (spring.modulith.events.completion-mode=
 -- DELETE, règle 11) ; une ligne qui reste est une livraison en échec ou en cours, reprise au redémarrage et
 -- périodiquement (backend/README.md, « Registre de publications des événements »). serialized_event contient
--- l'événement en JSON : identifiants, statuts et heures seulement, jamais de donnée personnelle ni de position
+-- l'événement en JSON : identifiants pseudonymes, statuts et heures seulement ; ni numéro, ni nom, ni position
 -- (règles 5 et 6).
 
-CREATE TABLE IF NOT EXISTS event_publication
+CREATE TABLE event_publication
 (
   id               UUID NOT NULL,
   listener_id      TEXT NOT NULL,
@@ -28,9 +28,9 @@ CREATE TABLE IF NOT EXISTS event_publication
   PRIMARY KEY (id)
 );
 -- Complétion d'une livraison retrouvée par événement sérialisé et écouteur.
-CREATE INDEX IF NOT EXISTS event_publication_serialized_event_hash_idx ON event_publication USING hash(serialized_event);
+CREATE INDEX event_publication_serialized_event_hash_idx ON event_publication USING hash(serialized_event);
 -- Recherche des livraisons incomplètes (reprise).
-CREATE INDEX IF NOT EXISTS event_publication_by_completion_date_idx ON event_publication (completion_date);
+CREATE INDEX event_publication_by_completion_date_idx ON event_publication (completion_date);
 
 COMMENT ON TABLE event_publication IS
     'Registre de publications de Spring Modulith : livraisons en attente ou en échec, supprimées une fois traitées.';
