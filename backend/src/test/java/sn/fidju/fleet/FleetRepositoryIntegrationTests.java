@@ -49,6 +49,9 @@ class FleetRepositoryIntegrationTests {
     void emptyTables() {
         // Les services (module driver) référencent les véhicules (shifts_vehicle_fk) : supprimés d'abord, en SQL
         // puisque leur dépôt est interne au module driver.
+        // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
+        entityManager.createNativeQuery("DELETE FROM fidju.planned_shift_changes").executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM fidju.planned_shifts").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM fidju.shifts").executeUpdate();
         plans.deleteAllInBatch();
         tablets.deleteAllInBatch();

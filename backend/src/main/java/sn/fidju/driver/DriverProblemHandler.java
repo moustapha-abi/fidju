@@ -15,14 +15,14 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 /**
  * Erreurs des routes du module au format Problem Details (RFC 9457), type {@code application/problem+json}, avec le
- * champ {@code code} du contrat. Les refus métier d'{@code openShift} et de {@code closeShift} sont rendus (et
- * mémorisés) par {@link ShiftIdempotency} ; ici, les erreurs de lecture de la requête et les refus de
- * {@code listShifts}.
+ * champ {@code code} du contrat. Les refus métier d'{@code openShift} et de {@code closeShift}, et ceux des écritures du
+ * planning portant un en-tête {@code Idempotency-Key}, sont rendus (et mémorisés) par {@link ShiftIdempotency} ; ici,
+ * les erreurs de lecture de la requête, les refus des listes et ceux des écritures du planning sans clé.
  *
  * <p>Le champ {@code detail} est un texte fixe du module, jamais le message d'une exception technique. Les refus
  * d'accès (401, 403) sont rendus par la sécurité du cœur ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = ShiftController.class)
+@RestControllerAdvice(assignableTypes = {ShiftController.class, PlannedShiftController.class})
 class DriverProblemHandler {
 
     @ExceptionHandler(DriverException.class)

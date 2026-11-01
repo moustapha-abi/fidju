@@ -71,3 +71,12 @@ $$;
 -- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V10 ; une migration qui supprimerait ou
 -- renommerait ride_events adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_events FROM fidju_app;
+
+-- Journal des créneaux planifiés (L1-DRV-04, partie 1, V12). Une action sur un créneau (création, modification,
+-- annulation) est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et DELETE (purge future, durée de
+-- conservation à fixer), perd UPDATE et TRUNCATE. Même avec les identifiants de fidju_app, l'auteur, l'heure ou les
+-- états avant et après d'une action ne se réécrivent pas.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V12 ; une migration qui supprimerait ou
+-- renommerait planned_shift_changes adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".planned_shift_changes FROM fidju_app;
