@@ -242,9 +242,9 @@ describe('Courses : annulation par l’opérateur', () => {
       // Aucune note du chauffeur (ADR 0033), aucune coordonnée.
       expect(drawer().textContent).not.toMatch(/4[,.]8|★|note/i);
       expect(drawer().textContent).not.toMatch(/12[.,]5\d|-?16[.,]2\d/);
-      // Action destructrice distincte du bouton principal jaune.
+      // Confirmation en bouton sombre (relecture design) : pas le jaune du principal, pas de rouge.
       const submit = drawer().querySelector('button[type="submit"]');
-      expect(submit?.classList).toContain('btn-destructive');
+      expect(submit?.classList).toContain('btn-dark');
       expect(submit?.classList).not.toContain('btn-primary');
     });
 
@@ -341,7 +341,7 @@ describe('Courses : annulation par l’opérateur', () => {
       expect(notice?.getAttribute('role')).toBe('status');
       expect(notice?.getAttribute('aria-live')).toBe('polite');
       expect(text(notice)).toBe(
-        'Course annulée. Elle reste dans la liste avec le statut « Annulée » ; le client et le chauffeur attribué sont prévenus.',
+        "Course annulée. Elle reste dans la liste avec le statut « Annulée ». Le client est prévenu, ainsi que le chauffeur s'il y en avait un.",
       );
       expect(root.textContent).not.toContain(REASON);
       // L'action a disparu : le focus va à la ligne de la course.
@@ -459,7 +459,7 @@ describe('Courses : annulation par l’opérateur', () => {
 
       const alert = drawer().querySelector('[data-fj-error-alert]');
       expect(text(alert)).toBe(
-        'Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. La liste des courses a été relue.',
+        'Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. Son statut à jour est affiché ci-dessus.',
       );
       expect(document.activeElement).toBe(alert);
       expect(drawerStatus()).toBe('');
@@ -467,6 +467,10 @@ describe('Courses : annulation par l’opérateur', () => {
       // Plus de confirmation possible : il ne reste qu'à fermer.
       expect(drawer().querySelector('button[type="submit"]')).toBeNull();
       expect(reason().readOnly).toBe(true);
+      // Conséquence et aide retirées : message et « Fermer » restent visibles sans défiler.
+      expect(drawer().querySelector('.alert-info')).toBeNull();
+      expect(drawer().querySelector('#cancel-ride-reason-help')).toBeNull();
+      expect(reason().getAttribute('aria-describedby')).toBe('cancel-ride-reason-error');
 
       // La liste est relue aussitôt : la course y apparaît avec son statut à jour.
       expectRides().flush({

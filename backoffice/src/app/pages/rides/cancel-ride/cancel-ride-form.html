@@ -45,7 +45,11 @@
     </div>
   </dl>
 
-  <p class="alert alert-info">{{ 'rides.cancel.effect' | translate }}</p>
+  <!-- Après un refus définitif, conséquence et aide sont retirées : le message d'erreur et
+       « Fermer » restent visibles sans défiler, à 800 px de haut. -->
+  @if (!closedOut()) {
+    <p class="alert alert-info">{{ 'rides.cancel.effect' | translate }}</p>
+  }
 
   <div class="field">
     <label class="field-label" for="cancel-ride-reason">
@@ -63,12 +67,18 @@
       [attr.aria-invalid]="
         reasonRefused() || (form.controls.reason.invalid && form.controls.reason.touched)
       "
-      aria-describedby="cancel-ride-reason-help cancel-ride-reason-error"
+      [attr.aria-describedby]="
+        closedOut()
+          ? 'cancel-ride-reason-error'
+          : 'cancel-ride-reason-help cancel-ride-reason-error'
+      "
       [readOnly]="closedOut()"
     ></textarea>
-    <p class="field-help" id="cancel-ride-reason-help">
-      {{ 'rides.cancel.reasonHelp' | translate: { max: limits.reasonMax } }}
-    </p>
+    @if (!closedOut()) {
+      <p class="field-help" id="cancel-ride-reason-help">
+        {{ 'rides.cancel.reasonHelp' | translate: { max: limits.reasonMax } }}
+      </p>
+    }
     <fj-field-message
       messageId="cancel-ride-reason-error"
       [control]="form.controls.reason"
@@ -99,7 +109,7 @@
       >
         {{ 'rides.cancel.keep' | translate }}
       </button>
-      <button type="submit" class="btn btn-destructive" [fjBusy]="saving()">
+      <button type="submit" class="btn btn-dark" [fjBusy]="saving()">
         {{ submitKey() | translate }}
       </button>
     }
