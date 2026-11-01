@@ -296,10 +296,10 @@ class OperatorDispatchApiIntegrationTests {
         UUID accepted = insertOperatorRide(driverA, V1, shiftA, "ACCEPTEE", "2026-10-31T07:01:00Z");
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
 
-        assertThat(transaction.execute(status -> assignment.handOverToOperator(searching))).isTrue();
-        assertThat(transaction.execute(status -> assignment.handOverToOperator(searching))).isFalse();
-        assertThat(transaction.execute(status -> assignment.handOverToOperator(accepted))).isFalse();
-        assertThat(transaction.execute(status -> assignment.handOverToOperator(UUID.randomUUID()))).isFalse();
+        assertThat(transaction.<Boolean>execute(status -> assignment.handOverToOperator(searching))).isTrue();
+        assertThat(transaction.<Boolean>execute(status -> assignment.handOverToOperator(searching))).isFalse();
+        assertThat(transaction.<Boolean>execute(status -> assignment.handOverToOperator(accepted))).isFalse();
+        assertThat(transaction.<Boolean>execute(status -> assignment.handOverToOperator(UUID.randomUUID()))).isFalse();
 
         assertStatus(searching, "DISPATCH_OPERATEUR");
         assertEventCount(searching, 1);
