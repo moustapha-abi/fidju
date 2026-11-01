@@ -1,5 +1,5 @@
 import { isExactAmount } from '../../api/pricing.models';
-import { RIDE_ORIGINS, RIDE_STATUSES } from '../../api/ride.models';
+import { Place, Ride, RIDE_ORIGINS, RIDE_STATUSES } from '../../api/ride.models';
 
 /** Numéro sénégalais E.164 du contrat (`PhoneNumber`). */
 const SENEGAL_PHONE = /^\+221(\d{2})(\d{3})(\d{2})(\d{2})$/;
@@ -36,4 +36,18 @@ export function rideOriginKey(origin: string): string {
  */
 export function exactXof(value: unknown): number | null {
   return isExactAmount(value) && value >= 0 ? value : null;
+}
+
+/** Prénom et nom du chauffeur (le nom n'est servi qu'au back-office) ; jamais sa note. */
+export function rideDriverName(item: Ride): string {
+  const driver = item.driver;
+  if (!driver) {
+    return '';
+  }
+  return [driver.firstName, driver.lastName].filter((part) => !!part).join(' ');
+}
+
+/** Libellé d'un lieu ; jamais ses coordonnées. */
+export function ridePlaceLabel(place: Place | null | undefined): string {
+  return place?.label?.trim() ?? '';
 }

@@ -107,6 +107,35 @@ body {
 }
 
 /*
+ * Action destructrice confirmée (annuler une course) : fond blanc, texte et contour rouges de
+ * 2 px (6,57:1). Le rouge plein reste réservé à l'alerte de sécurité (charte §5, « Danger ») ;
+ * ce bouton se distingue ainsi du principal jaune comme du secondaire noir.
+ */
+.btn-destructive {
+  background: var(--fj-surface);
+  color: var(--fj-red);
+  box-shadow: inset 0 0 0 2px var(--fj-red);
+}
+
+.btn-destructive:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--fj-red-light);
+}
+
+/* Lien (charte §5) : texte souligné 600, zone cliquable de 48 × 48 px, pour une action mineure. */
+.btn-link {
+  padding: 0 8px;
+  background: transparent;
+  color: var(--fj-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.btn-link:hover:not(:disabled, [aria-disabled='true']) {
+  text-decoration-thickness: 2px;
+}
+
+/*
  * Désactivé, toutes variantes (charte §5) : fond gris, texte gris foncé, sans contour ni opacité
  * (contraste 5,22:1). `aria-disabled` couvre le bouton d'un enregistrement en cours, qui garde
  * le focus (directive `fjBusy`). Placé après les variantes pour l'emporter sur elles.

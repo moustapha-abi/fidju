@@ -41,7 +41,8 @@ export type FleetErrorCode =
   | 'INVALID_PHONE_NUMBER'
   | 'OUTSIDE_SERVICE_AREA'
   | 'ESTIMATE_EXPIRED'
-  | 'RATE_LIMITED';
+  | 'RATE_LIMITED'
+  | 'RIDE_NOT_CANCELLABLE';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
 export interface ApiError {
@@ -98,6 +99,7 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   OUTSIDE_SERVICE_AREA: 'errors.outsideServiceArea',
   ESTIMATE_EXPIRED: 'errors.estimateExpired',
   RATE_LIMITED: 'errors.rateLimited',
+  RIDE_NOT_CANCELLABLE: 'errors.rideNotCancellable',
 };
 
 /**

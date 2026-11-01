@@ -59,6 +59,7 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 | `src/app/pages/fleet-assets/` | « Véhicules et tablettes » : listes, formulaires dans un volet latéral, association et dissociation, plans d'entretien |
 | `src/app/pages/drivers-shifts/` | « Chauffeurs et services » : liste des services filtrée par statut, véhicule et période ; chauffeurs et planning à venir |
 | `src/app/pages/pricing-zones/` | « Tarifs et zones » : tarif en vigueur, modification avec confirmation, historique ; zones à venir |
+| `src/app/pages/rides/` | « Courses » : liste filtrée par statut, création d'une course pour un client qui appelle (`new-ride/`), annulation par l'opérateur avec motif obligatoire jusqu'à la prise en charge (`cancel-ride/`) |
 | `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet`, `pricing` (tarif) et `driver` (services), erreurs Problem Details, clé d'idempotence |
 | `src/app/shared/` | Volet latéral (dialogue modal), message d'erreur d'une requête, message sous un champ, validateurs de formulaire, affichage des dates en `Africa/Dakar` et des nombres |
 | `src/testing/` | Doublures pour les tests unitaires (session simulée, données fictives du contrat) |

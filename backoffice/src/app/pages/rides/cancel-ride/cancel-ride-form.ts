@@ -1,0 +1,175 @@
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Router } from '@angular/router';
+import { TranslatePipe } from '@ngx-translate/core';
+
+import { IdempotencyKey } from '../../../api/idempotency';
+import { ApiError, toApiError } from '../../../api/problem';
+import { RideApi } from '../../../api/ride-api.service';
+import { Ride, RIDE_CANCELLATION_LIMITS, RideCancellation } from '../../../api/ride.models';
+import { AuthService } from '../../../auth/auth.service';
+import { BusyButton } from '../../../shared/busy-button';
+import { ErrorAlert } from '../../../shared/error-alert';
+import { FieldMessage } from '../../../shared/field-message';
+import { trimmed } from '../../../shared/form-helpers';
+import { DakarDateTimePipe } from '../../../shared/format.pipes';
+import { ridePlaceLabel, rideDriverName, rideStatusKey } from '../ride-format';
+
+/** Échec après lequel le serveur a pu annuler la course (ou le fait encore). */
+function isOutcomeUnknown(error: ApiError): boolean {
+  return (
+    error.status === 0 ||
+    error.status >= 500 ||
+    error.status === 429 ||
+    error.code === 'IDEMPOTENCY_REQUEST_IN_PROGRESS'
+  );
+}
+
+/**
+ * Refus définitif : la course ne peut plus être annulée depuis ce volet (déjà prise en charge,
+ * terminée ou annulée ; disparue ; action interdite au compte). Le bouton de confirmation est
+ * retiré, il ne reste qu'à fermer le volet.
+ */
+function isFinalRefusal(error: ApiError): boolean {
+  return error.code === 'RIDE_NOT_CANCELLABLE' || error.status === 403 || error.status === 404;
+}
+
+/**
+ * « Annuler la course » (L1-RID-04, partie 2) : l'opérateur annule une course jusqu'à la prise en
+ * charge (`cancelRide`), avec un motif obligatoire, après avoir vu de quelle course il s'agit et
+ * ce que l'annulation entraîne.
+ *
+ * Une `Idempotency-Key` par tentative : la même à chaque renvoi du même motif après une coupure,
+ * une erreur serveur ou une requête encore en cours, pour que la course ne soit annulée qu'une
+ * fois ; une nouvelle après un refus mémorisé ou si le motif change.
+ *
+ * Le motif est un texte libre : il n'est ni journalisé ni gardé dans le stockage du navigateur,
+ * et il n'est rendu que par l'interpolation d'Angular (jamais `innerHTML`). Les messages reçus du
+ * serveur ne sont pas recopiés à l'écran : seul le champ refusé est signalé.
+ */
+@Component({
+  selector: 'fj-cancel-ride-form',
+  imports: [
+    ReactiveFormsModule,
+    TranslatePipe,
+    FieldMessage,
+    ErrorAlert,
+    BusyButton,
+    DakarDateTimePipe,
+  ],
+  templateUrl: './cancel-ride-form.html',
+  styleUrl: './cancel-ride-form.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class CancelRideForm {
+  /** Course à annuler, telle qu'elle est affichée dans la liste. */
+  readonly ride = input.required<Ride>();
+  /** Course annulée : la réponse du serveur, au statut `ANNULEE`. */
+  readonly saved = output<Ride>();
+  /** L'opérateur renonce, ou ferme le volet après un refus définitif. */
+  readonly dismissed = output<void>();
+  /** Envoi en cours : le parent empêche la fermeture du volet. */
+  readonly busy = output<boolean>();
+  /** Échec dont l'issue est inconnue : la course a pu être annulée ; le parent relit la liste. */
+  readonly uncertain = output<void>();
+  /** La course a changé entre-temps (`409 RIDE_NOT_CANCELLABLE`) : le parent relit la liste. */
+  readonly stale = output<void>();
+
+  private readonly rideApi = inject(RideApi);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly key = new IdempotencyKey();
+
+  protected readonly limits = RIDE_CANCELLATION_LIMITS;
+  protected readonly statusKey = rideStatusKey;
+  protected readonly placeLabel = ridePlaceLabel;
+  protected readonly driverName = rideDriverName;
+
+  protected readonly form = inject(NonNullableFormBuilder).group({
+    reason: [
+      '',
+      [Validators.required, trimmed, Validators.maxLength(RIDE_CANCELLATION_LIMITS.reasonMax)],
+    ],
+  });
+
+  protected readonly saving = signal(false);
+  protected readonly error = signal<ApiError | null>(null);
+  /** Refus du serveur qui porte sur le motif (`400`, champ `reason`). */
+  protected readonly reasonRefused = signal(false);
+  /** Refus définitif : plus de confirmation possible depuis ce volet. */
+  protected readonly closedOut = signal(false);
+
+  /** Un seul libellé par état : celui du bouton occupé est celui qu'annonce le volet (#145). */
+  protected readonly submitKey = computed(() =>
+    this.saving() ? 'common.saving' : 'rides.cancel.confirm',
+  );
+
+  private readonly reasonInput = viewChild.required<ElementRef<HTMLTextAreaElement>>('reasonInput');
+
+  constructor() {
+    this.form.controls.reason.valueChanges.subscribe(() => this.reasonRefused.set(false));
+    // À l'ouverture du volet, le focus va au motif, seul champ à remplir.
+    afterNextRender(() => this.reasonInput().nativeElement.focus());
+  }
+
+  protected submit(): void {
+    if (this.saving() || this.closedOut()) {
+      return;
+    }
+    this.error.set(null);
+    const control = this.form.controls.reason;
+    if (control.invalid) {
+      control.markAsTouched();
+      this.reasonInput().nativeElement.focus();
+      return;
+    }
+    const rideId = this.ride().id;
+    const body: RideCancellation = { reason: control.value.trim() };
+    this.saving.set(true);
+    this.busy.emit(true);
+    this.rideApi.cancelRide(rideId, body, this.key.for({ rideId, ...body })).subscribe({
+      next: (ride) => {
+        this.key.reset();
+        this.saving.set(false);
+        this.busy.emit(false);
+        this.saved.emit(ride);
+      },
+      error: (failure: unknown) => this.failed(toApiError(failure)),
+    });
+  }
+
+  protected reconnect(): void {
+    this.auth.login(this.router.url);
+  }
+
+  private failed(error: ApiError): void {
+    // Clé gardée sans réponse, après une 5xx, une 429 ou une requête encore en cours.
+    this.key.afterFailure(error);
+    this.saving.set(false);
+    if (isOutcomeUnknown(error)) {
+      this.uncertain.emit();
+    }
+    const onReason =
+      error.status === 400 && error.fieldErrors.some((fieldError) => fieldError.field === 'reason');
+    this.reasonRefused.set(onReason);
+    this.closedOut.set(isFinalRefusal(error));
+    // Les messages reçus ne sont jamais affichés tels quels.
+    this.error.set({ ...error, fieldErrors: [] });
+    if (error.code === 'RIDE_NOT_CANCELLABLE') {
+      this.stale.emit();
+    }
+    // Fin de l'envoi : le volet place le focus sur le message d'erreur, seule annonce de l'échec.
+    this.busy.emit(false);
+  }
+}

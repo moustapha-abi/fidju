@@ -1,11 +1,15 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
+  Injector,
   OnInit,
   signal,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -13,20 +17,31 @@ import { Subscription } from 'rxjs';
 
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { RideApi, RideListQuery } from '../../api/ride-api.service';
-import { Ride, RIDE_STATUSES, RideStatus } from '../../api/ride.models';
+import { isCancellable, Ride, RIDE_STATUSES, RideStatus } from '../../api/ride.models';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { CancelRideForm } from './cancel-ride/cancel-ride-form';
 import { NewRideForm } from './new-ride/new-ride-form';
-import { exactXof, formatPhoneNumber, rideOriginKey, rideStatusKey } from './ride-format';
+import {
+  exactXof,
+  formatPhoneNumber,
+  rideDriverName,
+  rideOriginKey,
+  ridePlaceLabel,
+  rideStatusKey,
+} from './ride-format';
 
 /** Rôles du back-office dans le contrat (`x-roles`) de `listRides` : sans ADMIN. */
 export const RIDE_READ_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'];
 
 /** Rôles du contrat (`x-roles`) de `createOperatorRide` : l'opérateur seul. */
 export const RIDE_CREATE_ROLES: readonly BackofficeRole[] = ['OPERATOR'];
+
+/** Rôles du back-office dans le contrat (`x-roles`) de `cancelRide` : l'opérateur seul. */
+export const RIDE_CANCEL_ROLES: readonly BackofficeRole[] = ['OPERATOR'];
 
 /** Taille d'une page de courses (`limit`, de 1 à 100 dans le contrat). */
 export const RIDE_PAGE_SIZE = 20;
@@ -66,6 +81,10 @@ const INITIAL_RIDES: RidesState = {
  *
  * L'opérateur crée ici une course pour un client qui appelle (L1-RID-02, partie 3) : volet
  * « Nouvelle course », puis liste relue sans filtre, la nouvelle course en tête.
+ *
+ * Il annule une course jusqu'à la prise en charge (L1-RID-04, partie 2) : action « Annuler la
+ * course » sur les seules lignes annulables, volet de confirmation avec motif obligatoire, puis
+ * ligne mise à jour avec la course renvoyée par le serveur, sans relire la liste.
  */
 @Component({
   selector: 'fj-rides',
@@ -77,6 +96,7 @@ const INITIAL_RIDES: RidesState = {
     ErrorAlert,
     Drawer,
     NewRideForm,
+    CancelRideForm,
   ],
   templateUrl: './rides.html',
   styleUrl: './rides.css',
@@ -86,6 +106,9 @@ export class Rides implements OnInit {
   private readonly rideApi = inject(RideApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly document = inject(DOCUMENT);
   private ridesRequest?: Subscription;
 
   protected readonly statuses = RIDE_STATUSES;
@@ -112,7 +135,24 @@ export class Rides implements OnInit {
    * relue à la fermeture du volet.
    */
   protected outcomeUnknown = false;
-  /** Dernière création réussie, annoncée par la zone d'état de la page. */
+
+  protected readonly canCancel = computed(() => this.auth.hasAnyRole(RIDE_CANCEL_ROLES));
+  /** Course dont le volet « Annuler la course » est ouvert. */
+  protected readonly cancelling = signal<Ride | null>(null);
+  /**
+   * Course montrée dans le volet : celle de la liste si elle y est (relue après un refus
+   * `RIDE_NOT_CANCELLABLE`, son statut est alors à jour), sinon celle de l'ouverture du volet.
+   */
+  protected readonly cancelView = computed(() => {
+    const target = this.cancelling();
+    return target ? (this.rides().items.find((item) => item.id === target.id) ?? target) : null;
+  });
+  /** Annulation en cours : le volet ne peut pas être fermé. */
+  protected readonly savingCancel = signal(false);
+  /** Un envoi d'annulation a échoué sans issue connue : liste relue à la fermeture du volet. */
+  protected cancelOutcomeUnknown = false;
+
+  /** Dernière création ou annulation réussie, annoncée par la zone d'état de la page. */
   protected readonly notice = signal<string | null>(null);
 
   protected readonly errorKey = errorMessageKey;
@@ -120,6 +160,8 @@ export class Rides implements OnInit {
   protected readonly originKey = rideOriginKey;
   protected readonly phone = formatPhoneNumber;
   protected readonly xof = exactXof;
+  protected readonly driverName = rideDriverName;
+  protected readonly placeLabel = ridePlaceLabel;
 
   ngOnInit(): void {
     this.loadRides();
@@ -236,22 +278,78 @@ export class Rides implements OnInit {
     this.loadRides();
   }
 
+  /** Action « Annuler la course » : opérateur, et course encore avant la prise en charge. */
+  protected canCancelRide(item: Ride): boolean {
+    return this.canCancel() && isCancellable(item.status);
+  }
+
+  protected openCancel(item: Ride): void {
+    this.notice.set(null);
+    this.savingCancel.set(false);
+    this.cancelOutcomeUnknown = false;
+    this.cancelling.set(item);
+  }
+
+  /** Fermeture refusée pendant l'envoi ; après un échec d'issue inconnue, liste relue. */
+  protected closeCancel(): void {
+    const target = this.cancelling();
+    if (this.savingCancel() || !target) {
+      return;
+    }
+    this.cancelling.set(null);
+    if (this.cancelOutcomeUnknown) {
+      this.cancelOutcomeUnknown = false;
+      this.loadRides();
+    }
+    this.restoreFocus(target.id);
+  }
+
+  /**
+   * Course annulée : sa ligne prend la course renvoyée par le serveur (statut « Annulée »), sans
+   * relire la liste ; le volet se ferme et la page annonce l'annulation. Le motif n'est pas repris.
+   */
+  protected rideCancelled(updated: Ride): void {
+    const target = this.cancelling();
+    this.savingCancel.set(false);
+    this.cancelOutcomeUnknown = false;
+    this.cancelling.set(null);
+    const state = this.rides();
+    this.rides.set({
+      ...state,
+      items: state.items.map((item) => (item.id === updated.id ? updated : item)),
+    });
+    this.notice.set('rides.notice.cancelled');
+    this.restoreFocus(target?.id ?? updated.id);
+  }
+
+  /**
+   * Volet fermé : le volet rend le focus au bouton qui l'a ouvert. Si ce bouton a disparu (course
+   * annulée, liste relue), le focus va à la ligne de la course, ou à défaut à « Actualiser ».
+   */
+  private restoreFocus(rideId: string): void {
+    afterNextRender(
+      () => {
+        const active = this.document.activeElement;
+        if (active && active !== this.document.body && this.host.nativeElement.contains(active)) {
+          return;
+        }
+        const root = this.host.nativeElement;
+        const target =
+          Array.from(root.querySelectorAll<HTMLElement>('[data-cancel-ride]')).find(
+            (item) => item.dataset['cancelRide'] === rideId,
+          ) ??
+          Array.from(root.querySelectorAll<HTMLElement>('[data-ride-row]')).find(
+            (item) => item.dataset['rideRow'] === rideId,
+          ) ??
+          root.querySelector<HTMLElement>('[data-testid="rides-refresh"]');
+        target?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
   protected reconnect(): void {
     this.auth.login(this.router.url);
-  }
-
-  /** Prénom et nom du chauffeur (le nom n'est servi qu'au back-office). */
-  protected driverName(item: Ride): string {
-    const driver = item.driver;
-    if (!driver) {
-      return '';
-    }
-    return [driver.firstName, driver.lastName].filter((part) => !!part).join(' ');
-  }
-
-  /** Libellé d'un lieu ; jamais ses coordonnées. */
-  protected placeLabel(place: Ride['pickup'] | null | undefined): string {
-    return place?.label?.trim() ?? '';
   }
 
   /** Résumé annoncé après une lecture : aucune, une ou plusieurs courses affichées. */

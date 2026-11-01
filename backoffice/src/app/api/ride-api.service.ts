@@ -4,7 +4,14 @@ import { Observable } from 'rxjs';
 
 import { DateTimeUtc, Uuid } from './fleet.models';
 import { API_BASE, idempotencyHeaders, toParams } from './http-options';
-import { OperatorRideCreate, Ride, RideOrigin, RidePage, RideStatus } from './ride.models';
+import {
+  OperatorRideCreate,
+  Ride,
+  RideCancellation,
+  RideOrigin,
+  RidePage,
+  RideStatus,
+} from './ride.models';
 
 /**
  * Paramètres de `listRides` utilisés par le back-office ; les valeurs absentes ou vides ne sont pas
@@ -30,7 +37,8 @@ export interface RideListQuery {
 /**
  * Client des courses (tag `ride` de `docs/api/openapi.yaml`). Rôles (`x-roles`) côté
  * back-office : `listRides` est lu par OPERATOR, FLEET_MANAGER et SUPPORT, pas par ADMIN ;
- * `createOperatorRide` est réservé à OPERATOR.
+ * `createOperatorRide` est réservé à OPERATOR, comme `cancelRide` (dont les autres rôles,
+ * PASSENGER et DRIVER, relèvent des apps).
  */
 @Injectable({ providedIn: 'root' })
 export class RideApi {
@@ -53,6 +61,18 @@ export class RideApi {
    */
   createOperatorRide(body: OperatorRideCreate, idempotencyKey: string): Observable<Ride> {
     return this.http.post<Ride>(`${API_BASE}/operator/rides`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /**
+   * `cancelRide` : la course passe à `ANNULEE` avec le motif donné, depuis `DEMANDEE`,
+   * `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE` ou `SUR_PLACE` (sinon
+   * `409 RIDE_NOT_CANCELLABLE`). `Idempotency-Key` obligatoire : la même clé à chaque renvoi du
+   * même motif après une coupure, pour que la course ne soit annulée qu'une fois.
+   */
+  cancelRide(rideId: Uuid, body: RideCancellation, idempotencyKey: string): Observable<Ride> {
+    return this.http.post<Ride>(`${API_BASE}/rides/${encodeURIComponent(rideId)}/cancel`, body, {
       headers: idempotencyHeaders(idempotencyKey),
     });
   }
