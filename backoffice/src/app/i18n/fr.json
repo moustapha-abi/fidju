@@ -79,6 +79,7 @@
     "chooseVehicle": "Choisissez un véhicule.",
     "tooLarge": "Ce nombre est trop grand.",
     "day": "Saisissez une date valide.",
+    "dateTime": "Saisissez une date et une heure valides.",
     "phone": "Saisissez les 9 chiffres du numéro, sans l'indicatif +221."
   },
   "errors": {
@@ -103,7 +104,9 @@
     "zoneGeometryInvalid": "Le serveur a refusé ce contour : il se croise, un côté en touche un autre ou il n'a pas de surface. Corrigez le tracé, puis réessayez.",
     "invalidPhoneNumber": "Le serveur a refusé ce numéro : ce n'est pas un numéro sénégalais valide. Vérifiez-le avec le client.",
     "outsideServiceArea": "Le départ ou la destination est hors de la zone de service. Placez les deux lieux dans la zone, puis réessayez.",
-    "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course."
+    "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course.",
+    "odometerInvalid": "Ce kilométrage est inférieur au dernier relevé du véhicule. Vérifiez le compteur, puis corrigez la saisie.",
+    "maintenancePlanNotApplicable": "Ce plan ne s'applique plus à cet entretien : il est désactivé, déjà réalisé ou d'un autre véhicule. Choisissez un autre plan ou aucun."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
@@ -268,6 +271,54 @@
     "notice": {
       "created": "Entretien « {{label}} » planifié.",
       "updated": "Plan d'entretien « {{label}} » modifié."
+    }
+  },
+  "maintenanceRecords": {
+    "title": "Entretiens réalisés",
+    "intro": "L'historique des entretiens des tricycles, du plus récent au plus ancien. Dates et heures de Dakar.",
+    "restricted": "Les entretiens réalisés sont réservés au gestionnaire de flotte et à l'administrateur.",
+    "add": "Enregistrer un entretien",
+    "addTitle": "Enregistrer un entretien réalisé",
+    "loading": "Chargement des entretiens réalisés…",
+    "empty": "Aucun entretien enregistré pour l'instant.",
+    "emptyFiltered": "Aucun entretien enregistré pour ce véhicule.",
+    "emptyHelp": "Après un entretien, enregistrez-le avec « Enregistrer un entretien » : date, kilométrage et description.",
+    "caption": "Entretiens réalisés, du plus récent au plus ancien",
+    "record": {
+      "performedAt": "Date de réalisation",
+      "vehicle": "Véhicule",
+      "odometerKm": "Kilométrage",
+      "description": "Description",
+      "plan": "Plan d'entretien",
+      "recordedBy": "Enregistré par",
+      "recordedAt": "le {{date}}",
+      "unplanned": "Non planifié",
+      "planned": "Plan d'entretien",
+      "system": "Système",
+      "otherRole": "Autre compte"
+    },
+    "form": {
+      "intro": "Saisissez l'entretien tel qu'il a été fait. Le kilométrage saisi devient le dernier relevé du véhicule.",
+      "vehicleHelp": "Choisissez le tricycle entretenu.",
+      "vehicleStatus": "Statut actuel du véhicule : {{status}}.",
+      "performedAtHelp": "Heure de Dakar.",
+      "currentOdometer": "Dernier kilométrage connu : {{km}} km.",
+      "odometerHelp": "Le kilométrage ne peut pas être inférieur au dernier relevé du véhicule.",
+      "descriptionHelp": "Nature de l'entretien et commentaire, 2 000 caractères au plus.",
+      "noPlan": "Aucun plan (entretien non planifié)",
+      "planChooseVehicle": "Choisissez d'abord le véhicule pour voir ses plans d'entretien.",
+      "planLoading": "Chargement des plans du véhicule…",
+      "planError": "Les plans du véhicule n'ont pas pu être chargés. Vous pouvez enregistrer l'entretien sans plan, ou réessayer.",
+      "planRetry": "Recharger les plans",
+      "planHelp": "Liez l'entretien à son plan : l'échéance suivante est recalculée, ou le plan est marqué réalisé.",
+      "statusUnchanged": "L'enregistrement ne change pas le statut du véhicule. Pour remettre un véhicule « En entretien » au statut « Actif », utilisez « Modifier » dans la liste des véhicules."
+    },
+    "notice": {
+      "recorded": "Entretien du {{date}} enregistré pour {{plate}}.",
+      "recordedNoPlate": "Entretien du {{date}} enregistré.",
+      "stillInMaintenance": "{{plate}} est toujours au statut « En entretien » : passez-le à « Actif » quand il peut rouler.",
+      "editVehicle": "Modifier le véhicule",
+      "editVehicleLabel": "Modifier le véhicule {{plate}}"
     }
   },
   "pricing": {

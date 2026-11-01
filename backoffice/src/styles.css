@@ -249,6 +249,14 @@ body {
   font: inherit;
 }
 
+/* Texte long (description d'un entretien…) : plusieurs lignes, hauteur ajustable. */
+.field-textarea {
+  min-height: 112px;
+  padding: 12px 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
 .field-input:focus {
   border-color: var(--fj-black);
   background: var(--fj-surface);

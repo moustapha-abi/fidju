@@ -191,6 +191,47 @@ export interface MaintenancePlanPage extends PageInfo {
   items: MaintenancePlan[];
 }
 
+/** `components.schemas.Actor` : auteur d'une action. */
+export interface Actor {
+  /** Absent pour une action du système. */
+  userId?: Uuid | null;
+  role: 'PASSENGER' | 'DRIVER' | 'OPERATOR' | 'FLEET_MANAGER' | 'SUPPORT' | 'ADMIN' | 'SYSTEM';
+  displayName?: string | null;
+}
+
+/** `components.schemas.MaintenanceRecord` : entretien réalisé. */
+export interface MaintenanceRecord {
+  id: Uuid;
+  vehicleId: Uuid;
+  /** Plan d'entretien concerné ; absent pour un entretien non planifié (réparation). */
+  maintenancePlanId?: Uuid | null;
+  performedAt: DateTimeUtc;
+  odometerKm: number;
+  description: string;
+  recordedBy: Actor;
+  createdAt: DateTimeUtc;
+}
+
+/**
+ * `components.schemas.MaintenanceRecordCreate`. Le kilométrage devient un relevé du véhicule :
+ * jamais inférieur au dernier relevé valide (`422 ODOMETER_INVALID`). Le statut du véhicule ne
+ * change pas.
+ */
+export interface MaintenanceRecordCreate {
+  vehicleId: Uuid;
+  maintenancePlanId?: Uuid;
+  performedAt: DateTimeUtc;
+  /** Au moins 0. */
+  odometerKm: number;
+  /** 1 à 2 000 caractères. */
+  description: string;
+}
+
+/** `components.schemas.MaintenanceRecordPage`. */
+export interface MaintenanceRecordPage extends PageInfo {
+  items: MaintenanceRecord[];
+}
+
 /** Contraintes des schémas, reprises par les formulaires. */
 export const FLEET_LIMITS = {
   plateNumberMax: 20,
@@ -208,6 +249,8 @@ export const FLEET_LIMITS = {
   maintenanceIntervalMin: 1,
   /** `noticeDays` : au moins 0. */
   maintenanceNoticeDaysMin: 0,
+  /** `MaintenanceRecordCreate.description` : 2 000 caractères au plus. */
+  maintenanceDescriptionMax: 2000,
   /** Plus grand entier `format: int32` (`intervalDays`, `noticeDays`). */
   int32Max: 2_147_483_647,
 } as const;

@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
-import { maintenancePlan, tablet, vehicle } from '../../testing/fleet-fixtures';
+import { maintenancePlan, maintenanceRecord, tablet, vehicle } from '../../testing/fleet-fixtures';
 import { FleetApi } from './fleet-api.service';
 
 describe('FleetApi', () => {
@@ -142,5 +142,55 @@ describe('FleetApi', () => {
     expect(update.request.body).toEqual({ noticeKm: null, active: false });
     expect(update.request.headers.get('Idempotency-Key')).toBe('cle-7');
     update.flush(maintenancePlan({ active: false, dueStatus: 'INACTIVE' }));
+  });
+
+  it('lit tous les plans actifs d’un véhicule en suivant nextCursor', async () => {
+    const all = firstValueFrom(api.listAllMaintenancePlans({ vehicleId: 'v1', active: true }));
+
+    const first = http.expectOne(
+      (r) => r.url === '/api/v1/maintenance-plans' && !r.params.has('cursor'),
+    );
+    expect(first.request.params.get('limit')).toBe('100');
+    expect(first.request.params.get('vehicleId')).toBe('v1');
+    expect(first.request.params.get('active')).toBe('true');
+    first.flush({ items: [maintenancePlan({ id: 'p1' })], nextCursor: 'page-2' });
+    const second = http.expectOne(
+      (r) => r.url === '/api/v1/maintenance-plans' && r.params.get('cursor') === 'page-2',
+    );
+    expect(second.request.params.get('vehicleId')).toBe('v1');
+    second.flush({ items: [maintenancePlan({ id: 'p2' })], nextCursor: null });
+
+    expect((await all).map((item) => item.id)).toEqual(['p1', 'p2']);
+  });
+
+  it('lit une page d’entretiens réalisés avec curseur, limite, véhicule et plan', () => {
+    api
+      .listMaintenanceRecords({ cursor: 'c3', limit: 20, vehicleId: 'v1', maintenancePlanId: 'p1' })
+      .subscribe();
+
+    const request = http.expectOne((r) => r.url === '/api/v1/maintenance-records');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('cursor')).toBe('c3');
+    expect(request.request.params.get('limit')).toBe('20');
+    expect(request.request.params.get('vehicleId')).toBe('v1');
+    expect(request.request.params.get('maintenancePlanId')).toBe('p1');
+    request.flush({ items: [maintenanceRecord()], nextCursor: null });
+  });
+
+  it('enregistre un entretien réalisé par POST avec la clé d’idempotence', () => {
+    const body = {
+      vehicleId: 'v1',
+      maintenancePlanId: 'p1',
+      performedAt: '2026-10-30T09:45:00.000Z',
+      odometerKm: 12500,
+      description: 'Vidange (démo)',
+    };
+    api.recordMaintenance(body, 'cle-8').subscribe();
+
+    const request = http.expectOne('/api/v1/maintenance-records');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-8');
+    request.flush(maintenanceRecord(), { status: 201, statusText: 'Created' });
   });
 });

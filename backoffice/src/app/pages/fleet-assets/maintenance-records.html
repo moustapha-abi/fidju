@@ -1,0 +1,236 @@
+<section class="block" aria-labelledby="maintenance-records-title">
+  <div class="block-head">
+    <h2 id="maintenance-records-title" class="block-title">
+      {{ 'maintenanceRecords.title' | translate }}
+    </h2>
+    @if (allowed()) {
+      <button type="button" class="btn btn-primary" (click)="open()">
+        {{ 'maintenanceRecords.add' | translate }}
+      </button>
+    }
+  </div>
+
+  @if (!allowed()) {
+    <div class="state">
+      <p>{{ 'maintenanceRecords.restricted' | translate }}</p>
+    </div>
+  } @else {
+    <p class="block-intro">{{ 'maintenanceRecords.intro' | translate }}</p>
+
+    <div class="notice-zone" role="status" aria-live="polite">
+      @if (notice(); as current) {
+        <div class="alert alert-success">
+          <p class="alert-text">
+            {{
+              (current.plate
+                ? 'maintenanceRecords.notice.recorded'
+                : 'maintenanceRecords.notice.recordedNoPlate'
+              ) | translate: { date: current.date, plate: current.plate }
+            }}
+          </p>
+          @if (vehicleInMaintenance(); as vehicle) {
+            <p class="alert-text">
+              {{
+                'maintenanceRecords.notice.stillInMaintenance'
+                  | translate: { plate: vehicle.plateNumber }
+              }}
+            </p>
+          }
+        </div>
+      }
+    </div>
+    @if (vehicleInMaintenance(); as vehicle) {
+      <div class="notice-action">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [attr.aria-label]="
+            'maintenanceRecords.notice.editVehicleLabel' | translate: { plate: vehicle.plateNumber }
+          "
+          (click)="editVehicle.emit(vehicle)"
+        >
+          {{ 'maintenanceRecords.notice.editVehicle' | translate }}
+        </button>
+      </div>
+    }
+
+    <div class="filters">
+      <div class="field field-vehicle">
+        <label class="field-label" for="maintenance-records-vehicle-filter">{{
+          'maintenance.filter.vehicle' | translate
+        }}</label>
+        <select
+          id="maintenance-records-vehicle-filter"
+          class="field-input"
+          (change)="filterBy($any($event.target).value)"
+        >
+          <option value="" [selected]="vehicleFilter() === ''">
+            {{ 'maintenance.filter.allVehicles' | translate }}
+          </option>
+          @for (vehicle of vehicles(); track vehicle.id) {
+            <option [value]="vehicle.id" [selected]="vehicleFilter() === vehicle.id">
+              @if (vehicle.fleetNumber) {
+                {{
+                  'maintenance.vehicleOption'
+                    | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+                }}
+              } @else {
+                {{ vehicle.plateNumber }}
+              }
+            </option>
+          }
+        </select>
+      </div>
+    </div>
+
+    @if (records().kind === 'loading') {
+      <div class="state state-loading" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'maintenanceRecords.loading' | translate }}</p>
+      </div>
+    } @else if (records().kind === 'error' && records().error; as failure) {
+      <div class="state state-error" role="alert">
+        <p>{{ errorKey(failure) | translate }}</p>
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (failure.status !== 403) {
+          <button type="button" class="btn btn-secondary" (click)="retry()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    } @else if (records().items.length === 0) {
+      <div class="state state-empty">
+        <p>
+          {{
+            (vehicleFilter() ? 'maintenanceRecords.emptyFiltered' : 'maintenanceRecords.empty')
+              | translate
+          }}
+        </p>
+        <p class="state-help">{{ 'maintenanceRecords.emptyHelp' | translate }}</p>
+      </div>
+    } @else {
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        [attr.aria-label]="'maintenanceRecords.title' | translate"
+      >
+        <table class="table">
+          <caption class="visually-hidden">
+            {{
+              'maintenanceRecords.caption' | translate
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'maintenanceRecords.record.performedAt' | translate }}</th>
+              <th scope="col">{{ 'maintenanceRecords.record.vehicle' | translate }}</th>
+              <th scope="col" class="num">
+                {{ 'maintenanceRecords.record.odometerKm' | translate }}
+              </th>
+              <th scope="col">{{ 'maintenanceRecords.record.description' | translate }}</th>
+              <th scope="col">{{ 'maintenanceRecords.record.plan' | translate }}</th>
+              <th scope="col">{{ 'maintenanceRecords.record.recordedBy' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (record of records().items; track record.id) {
+              <tr>
+                <th scope="row" class="strong">{{ record.performedAt | fjDateTime }}</th>
+                <td>
+                  @if (vehicleOf(record); as vehicle) {
+                    <span class="strong">{{ vehicle.plateNumber }}</span>
+                    @if (vehicle.fleetNumber) {
+                      <span class="sub">{{
+                        'maintenance.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                      }}</span>
+                    }
+                  } @else {
+                    <span class="muted">{{ 'maintenance.unknownVehicle' | translate }}</span>
+                  }
+                </td>
+                <td class="num">
+                  {{ 'maintenance.km' | translate: { km: (record.odometerKm | fjInteger) } }}
+                </td>
+                <td class="description">{{ record.description }}</td>
+                <td class="plan-cell">
+                  @if (!record.maintenancePlanId) {
+                    <span class="muted">{{
+                      'maintenanceRecords.record.unplanned' | translate
+                    }}</span>
+                  } @else if (planOf(record); as plan) {
+                    {{ plan.label }}
+                  } @else {
+                    {{ 'maintenanceRecords.record.planned' | translate }}
+                  }
+                </td>
+                <td>
+                  @if (record.recordedBy.displayName) {
+                    <span class="strong">{{ record.recordedBy.displayName }}</span>
+                    <span class="sub">{{ roleKey(record.recordedBy) | translate }}</span>
+                  } @else {
+                    {{ roleKey(record.recordedBy) | translate }}
+                  }
+                  <span class="sub">{{
+                    'maintenanceRecords.record.recordedAt'
+                      | translate: { date: (record.createdAt | fjDateTime) }
+                  }}</span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (records().retry === 'more' && records().error; as failure) {
+        <div class="more-error">
+          <fj-error-alert [error]="withoutFieldMessages(failure)" />
+          @if (failure.status === 401) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          } @else if (failure.status !== 403) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      }
+
+      @if (records().nextCursor) {
+        <div class="more">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [disabled]="records().loadingMore"
+            (click)="loadMore()"
+          >
+            {{
+              (records().loadingMore ? 'maintenance.loadingMore' : 'maintenance.more') | translate
+            }}
+          </button>
+        </div>
+      }
+    }
+  }
+</section>
+
+@if (panelOpen()) {
+  <fj-drawer
+    [title]="'maintenanceRecords.addTitle' | translate"
+    [busy]="saving()"
+    (closed)="close()"
+  >
+    <fj-maintenance-record-form
+      [vehicles]="vehicles()"
+      [preselectedVehicleId]="vehicleFilter()"
+      (saved)="saved($event)"
+      (stale)="stale()"
+      (cancelled)="close()"
+      (busy)="saving.set($event)"
+    />
+  </fj-drawer>
+}
