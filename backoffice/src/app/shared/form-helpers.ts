@@ -61,5 +61,6 @@ export function validationMessage(control: AbstractControl): ValidationMessage |
   if (errors['tooLarge']) return { key: 'form.tooLarge' };
   if (errors['pattern']) return { key: 'form.imei' };
   if (errors['day']) return { key: 'form.day' };
+  if (errors['phone']) return { key: 'form.phone' };
   return { key: 'form.invalid' };
 }

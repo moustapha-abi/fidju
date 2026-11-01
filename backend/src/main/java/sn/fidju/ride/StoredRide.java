@@ -3,13 +3,14 @@ package sn.fidju.ride;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import sn.fidju.account.Role;
 import sn.fidju.driver.OpenShift;
 import sn.fidju.pricing.CurrentFare;
 import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.shared.GeoPoint;
 
 /**
- * Ligne de la table {@code rides} (migrations V10 et V11).
+ * Ligne de la table {@code rides} (migrations V10, V11 et V13).
  *
  * <p>Porte des positions et, pour une course saisie par l'opérateur, des données personnelles : {@link #toString()} ne
  * montre que l'identifiant, l'origine, le statut et les compteurs.
@@ -22,6 +23,7 @@ import sn.fidju.shared.GeoPoint;
  * @param driverNote indication pour le chauffeur saisie par l'opérateur ({@code OperatorRideCreate.note}), ou
  *     {@code null}
  * @param startedAt heure de réception du passage à {@code EN_COURSE}, {@code null} avant
+ * @param cancellation annulation, renseignée si et seulement si la course est {@code ANNULEE}
  */
 record StoredRide(
         UUID id,
@@ -43,7 +45,8 @@ record StoredRide(
         UUID priceEstimateId,
         String driverNote,
         Instant createdAt,
-        Instant startedAt) {
+        Instant startedAt,
+        Cancellation cancellation) {
 
     StoredRide {
         Objects.requireNonNull(id, "id");
@@ -53,6 +56,38 @@ record StoredRide(
         Objects.requireNonNull(fareId, "fareId");
         Objects.requireNonNull(paymentMethod, "paymentMethod");
         Objects.requireNonNull(createdAt, "createdAt");
+        if ((status == RideStatus.ANNULEE) != (cancellation != null)) {
+            throw new IllegalArgumentException("Annulation renseignée si et seulement si la course est ANNULEE.");
+        }
+    }
+
+    /**
+     * Annulation d'une course ({@code RideCancellationInfo} du contrat, migration V13).
+     *
+     * <p>Le motif est un texte libre qui peut contenir des données personnelles : {@link #toString()} ne le montre pas.
+     *
+     * @param byUserId auteur ({@code sub} du jeton)
+     * @param byRole rôle du contrat sous lequel l'auteur a annulé : {@code PASSENGER}, {@code DRIVER} ou
+     *     {@code OPERATOR}
+     * @param reason motif, tel que reçu
+     * @param fromStatus statut de la course au moment de l'annulation
+     * @param at heure de réception de l'annulation par le serveur, qui seule fait foi
+     */
+    record Cancellation(UUID byUserId, Role byRole, String reason, RideStatus fromStatus, Instant at) {
+
+        Cancellation {
+            Objects.requireNonNull(byUserId, "byUserId");
+            Objects.requireNonNull(byRole, "byRole");
+            Objects.requireNonNull(reason, "reason");
+            Objects.requireNonNull(fromStatus, "fromStatus");
+            Objects.requireNonNull(at, "at");
+        }
+
+        @Override
+        public String toString() {
+            return "Cancellation[byUserId=" + byUserId + ", byRole=" + byRole + ", fromStatus=" + fromStatus
+                    + ", at=" + at + ", motif masqué]";
+        }
     }
 
     /**
@@ -85,7 +120,8 @@ record StoredRide(
                 null,
                 null,
                 now,
-                now);
+                now,
+                null);
     }
 
     /**
@@ -120,6 +156,7 @@ record StoredRide(
                 estimate.estimateId(),
                 order.note(),
                 now,
+                null,
                 null);
     }
 
@@ -128,6 +165,30 @@ record StoredRide(
      * et {@code revision} avancent de 1.
      */
     StoredRide movedTo(RideStatus status) {
+        if (status == RideStatus.ANNULEE) {
+            throw new IllegalArgumentException("Une annulation passe par cancelled(), avec son motif.");
+        }
+        return moved(status, null);
+    }
+
+    /**
+     * La même course annulée : statut {@code ANNULEE}, {@code version} et {@code revision} avancent de 1, annulation
+     * renseignée avec le statut courant comme statut de départ.
+     *
+     * @param byUserId auteur
+     * @param byRole rôle sous lequel l'auteur annule
+     * @param reason motif déjà contrôlé
+     * @param now heure de réception par le serveur
+     * @throws IllegalStateException si la course n'est pas annulable ({@link RideRules#isCancellable})
+     */
+    StoredRide cancelled(UUID byUserId, Role byRole, String reason, Instant now) {
+        if (!RideRules.isCancellable(this.status)) {
+            throw new IllegalStateException("Course " + id + " non annulable au statut " + this.status + ".");
+        }
+        return moved(RideStatus.ANNULEE, new Cancellation(byUserId, byRole, reason, this.status, now));
+    }
+
+    private StoredRide moved(RideStatus status, Cancellation cancellation) {
         return new StoredRide(
                 id,
                 origin,
@@ -148,7 +209,8 @@ record StoredRide(
                 priceEstimateId,
                 driverNote,
                 createdAt,
-                startedAt);
+                startedAt,
+                cancellation);
     }
 
     @Override

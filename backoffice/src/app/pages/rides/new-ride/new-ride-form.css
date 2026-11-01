@@ -1,0 +1,88 @@
+.phone-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.phone-prefix {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.phone-input {
+  font-variant-numeric: tabular-nums;
+}
+
+.point-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.point-state-set {
+  color: var(--fj-green);
+}
+
+/* Pastilles reprises des repères de la carte (styles.css, `.fj-place-marker`). */
+.point-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.point-marker-pickup {
+  background: var(--fj-black);
+  color: var(--fj-yellow);
+}
+
+.point-marker-dropoff {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.target-choice {
+  display: flex;
+  gap: 24px;
+}
+
+.target-option {
+  font-weight: 600;
+}
+
+/* Encart prix (charte : jaune clair, montant en gros, texte noir 16,59:1). */
+.price-card {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.price-label,
+.price-note {
+  margin: 0;
+  color: var(--fj-on-yellow-light);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.price-amount {
+  margin: 4px 0 6px;
+  color: var(--fj-text);
+  font-size: 1.8rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ramenés à l'écran après « Afficher le tarif » : un peu d'air sous les boutons. */
+.form-actions {
+  scroll-margin-bottom: 24px;
+}

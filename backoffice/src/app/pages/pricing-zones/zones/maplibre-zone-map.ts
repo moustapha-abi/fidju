@@ -1,21 +1,18 @@
 import {
-  addProtocol,
   AttributionControl,
   GeoJSONSource,
   Map as MapLibreMap,
   MapMouseEvent,
   Marker,
   NavigationControl,
-  setWorkerUrl,
 } from 'maplibre-gl';
-import { Protocol } from 'pmtiles';
 
 import { Position, Zone } from '../../../api/zone.models';
+import { prepareMapLibre, watchBasemap } from './maplibre-setup';
 import { PolygonDraft } from './polygon-draft';
 import { ZoneMapOptions, ZoneMapView } from './zone-map-adapter';
 import {
   attributionHtml,
-  BASEMAP_SOURCE,
   DRAFT_SOURCE,
   draftFeatures,
   MAP_VIEW,
@@ -23,43 +20,6 @@ import {
   zoneMapStyle,
   ZONES_SOURCE,
 } from './zone-map-style';
-
-/**
- * Fil de calcul de MapLibre, copié du paquet `maplibre-gl` dans le build du back-office
- * (`angular.json`) et servi par lui : la CSP du back-office (`worker-src 'self'`) refuse les
- * adresses `blob:` et toute autre origine.
- */
-export const MAPLIBRE_WORKER_PATH = '/maplibre/maplibre-gl-worker.mjs';
-
-/**
- * Feuille de style de MapLibre, produite à part par le build (`angular.json`, `inject: false`) :
- * chargée avec la carte seulement, elle ne pèse pas sur le premier affichage du back-office.
- */
-export const MAPLIBRE_STYLESHEET_PATH = '/maplibre-gl.css';
-
-function loadStylesheet(origin: string): Promise<void> {
-  if (document.querySelector('link[data-fj-maplibre]')) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve, reject) => {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = `${origin}${MAPLIBRE_STYLESHEET_PATH}`;
-    link.dataset['fjMaplibre'] = '';
-    link.onload = () => resolve();
-    link.onerror = () => {
-      link.remove();
-      reject(new Error('Feuille de style de la carte non chargée'));
-    };
-    document.head.append(link);
-  });
-}
-
-/** Protocole `pmtiles://`, enregistré une seule fois pour toute l'application. */
-let pmtilesRegistered = false;
-
-/** Image vide donnée aux icônes du style Protomaps : aucune icône n'est servie (pas de sprite). */
-const EMPTY_IMAGE = { width: 1, height: 1, data: new Uint8Array(4) };
 
 const VERTEX_CLASS = 'fj-vertex';
 
@@ -69,12 +29,7 @@ const VERTEX_CLASS = 'fj-vertex';
  */
 export async function createMapLibreZoneMap(options: ZoneMapOptions): Promise<ZoneMapView> {
   const { container, origin, texts, events } = options;
-  await loadStylesheet(origin);
-  setWorkerUrl(`${origin}${MAPLIBRE_WORKER_PATH}`);
-  if (!pmtilesRegistered) {
-    addProtocol('pmtiles', new Protocol().tile);
-    pmtilesRegistered = true;
-  }
+  await prepareMapLibre(origin);
 
   const map = new MapLibreMap({
     container,
@@ -109,21 +64,7 @@ export async function createMapLibreZoneMap(options: ZoneMapOptions): Promise<Zo
     'bottom-right',
   );
 
-  map.on('styleimagemissing', (event: { id: string }) => {
-    if (!map.hasImage(event.id)) {
-      map.addImage(event.id, EMPTY_IMAGE);
-    }
-  });
-  let basemapReported = false;
-  map.on('error', (event) => {
-    // Erreur de source : MapLibre y joint `sourceId` ; erreur de glyphes : l'adresse lue.
-    const sourceId = (event as { sourceId?: unknown }).sourceId;
-    const message = event.error?.message ?? '';
-    if (!basemapReported && (sourceId === BASEMAP_SOURCE || message.includes('/carte/'))) {
-      basemapReported = true;
-      events.basemapFailed();
-    }
-  });
+  watchBasemap(map, () => events.basemapFailed());
 
   await new Promise<void>((resolve) => map.once('load', () => resolve()));
 

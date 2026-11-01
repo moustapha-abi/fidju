@@ -4,6 +4,7 @@
  * `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord, puis ici.
  */
 import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+import { Point } from './ride.models';
 
 /** `components.schemas.Fare` : tarif unique en vigueur. */
 export interface Fare {
@@ -60,6 +61,38 @@ export interface FareUpdate {
 export const FARE_LIMITS = {
   priceXofMin: 1,
 } as const;
+
+/**
+ * `components.schemas.PriceEstimateRequest` (`createPriceEstimate`) : départ et arrivée, servis
+ * uniquement au contrôle de la zone de service. Sans code promotionnel, le numéro du client
+ * n'est pas envoyé.
+ */
+export interface PriceEstimateRequest {
+  pickup: Point;
+  dropoff: Point;
+}
+
+/**
+ * `components.schemas.PriceEstimate`. Le tracé du trajet (`route`), la distance et la durée ne
+ * sont pas lus par le back-office.
+ */
+export interface PriceEstimate {
+  /** Identifiant à reprendre à la création de la course. */
+  id: Uuid;
+  /** Tarif unique en vigueur, en francs CFA entiers. */
+  priceXof: number;
+  currency: 'XOF';
+  fareId: Uuid;
+  promoCode?: string | null;
+  /** Réduction du code promotionnel ; 0 sans code. */
+  discountXof: number;
+  /** `priceXof - discountXof`. */
+  amountDueXof: number;
+  pickup: Point;
+  dropoff: Point;
+  /** Fin de validité de l'estimation. */
+  expiresAt: DateTimeUtc;
+}
 
 /**
  * Montant reçu (`priceXof` du tarif, de l'historique ou de la réponse de `updateFare`)

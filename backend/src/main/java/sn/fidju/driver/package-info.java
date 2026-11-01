@@ -4,6 +4,11 @@
  * <p>L1-DRV-01, partie 1 : prise et fin de service (routes {@code /api/v1/driver/shifts},
  * {@code /api/v1/driver/shifts/current}, {@code /api/v1/driver/shifts/{shiftId}/close} et {@code /api/v1/shifts}).
  *
+ * <p>L1-DRV-04, partie 1 : planning des services (routes {@code /api/v1/planned-shifts},
+ * {@code /api/v1/planned-shifts/{plannedShiftId}}, {@code /api/v1/planned-shifts/{plannedShiftId}/cancel} et
+ * {@code /api/v1/driver/planned-shifts}), interne au module ({@code evenements-modules.md}, section 3.3), avec le
+ * journal de ses créations, modifications et annulations.
+ *
  * <p>API publique : l'événement {@link sn.fidju.driver.ShiftOpened}, publié à l'ouverture d'un service
  * ({@code docs/conception/evenements-modules.md}, section 3.3) ; la lecture d'un service par son identifiant
  * ({@link sn.fidju.driver.ShiftQueries#findShift}, {@link sn.fidju.driver.ShiftPeriod}), pour le rattachement des

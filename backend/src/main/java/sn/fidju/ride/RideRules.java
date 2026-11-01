@@ -2,6 +2,9 @@ package sn.fidju.ride;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
+import java.util.UUID;
+import sn.fidju.account.Role;
 import sn.fidju.ride.HailedRideRequest.PlaceBody;
 import sn.fidju.ride.HailedRideRequest.PointBody;
 import sn.fidju.shared.GeoPoint;
@@ -9,10 +12,10 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Règles de {@code createHailedRide}, {@code createOperatorRide} et {@code listRides} reprises du contrat (opérations,
- * schémas {@code HailedRideCreate}, {@code OperatorRideCreate}, {@code Place}, {@code Point}, {@code Ride}) et de
- * l'ADR 0015. Aucun prix, délai, tolérance ni zone n'est fixé ici : le prix vient du module Tarification, la zone de
- * service du module Suivi.
+ * Règles de {@code createHailedRide}, {@code createOperatorRide}, {@code listRides} et {@code cancelRide} reprises du
+ * contrat (opérations, schémas {@code HailedRideCreate}, {@code OperatorRideCreate}, {@code RideCancellation},
+ * {@code Place}, {@code Point}, {@code Ride}) et de l'ADR 0015. Aucun prix, délai, tolérance ni zone n'est fixé ici :
+ * le prix vient du module Tarification, la zone de service du module Suivi.
  *
  * <p>Les messages d'erreur ne recopient jamais une valeur reçue (coordonnée, libellé, numéro, nom).
  *
@@ -30,6 +33,9 @@ final class RideRules {
 
     /** {@code maxLength} de {@code OperatorRideCreate.note}. */
     static final int NOTE_MAX_LENGTH = 500;
+
+    /** {@code maxLength} de {@code RideCancellation.reason} ({@code minLength} : 1). */
+    static final int CANCELLATION_REASON_MAX_LENGTH = 500;
 
     /** Paramètre {@code limit} du contrat : 20 par défaut, au plus 100. */
     static final int PAGE_LIMIT_DEFAULT = 20;
@@ -247,6 +253,84 @@ final class RideRules {
     }
 
     /**
+     * Vrai si une course au statut donné peut être annulée ({@code cancelRide}) : jusqu'à la prise en charge, depuis
+     * {@code DEMANDEE}, {@code RECHERCHE}, {@code DISPATCH_OPERATEUR}, {@code ACCEPTEE} ou {@code SUR_PLACE} ; tout autre
+     * statut reçoit {@code 409 RIDE_NOT_CANCELLABLE}. Le contrat (tag {@code ride} et {@code cancelRide}) et
+     * L1-DSP-02 permettent l'annulation depuis {@code DISPATCH_OPERATEUR}, que le diagramme de la section 6 du dossier
+     * ne trace pas.
+     */
+    static boolean isCancellable(RideStatus status) {
+        return switch (status) {
+            case DEMANDEE, RECHERCHE, DISPATCH_OPERATEUR, ACCEPTEE, SUR_PLACE -> true;
+            case EN_COURSE, TERMINEE, PAYEE, ANNULEE -> false;
+        };
+    }
+
+    /**
+     * Rôle sous lequel l'appelant peut annuler la course, selon {@code cancelRide} : l'opérateur annule toutes les
+     * courses, le chauffeur celles qui lui sont attribuées, le passager les siennes. Aucune course n'a encore de compte
+     * passager (L1-RID-01 non réalisée) : un passager n'en annule aucune. Si l'appelant porte plusieurs rôles,
+     * {@code OPERATOR} l'emporte.
+     *
+     * @return le rôle retenu pour l'auteur de l'annulation, ou vide si la course est hors du périmètre de l'appelant
+     *     (rendu comme une course inconnue, {@code 404 RESOURCE_NOT_FOUND})
+     */
+    static Optional<Role> cancellationRole(RideReader reader, StoredRide ride) {
+        if (reader.roles().contains(Role.OPERATOR)) {
+            return Optional.of(Role.OPERATOR);
+        }
+        if (reader.roles().contains(Role.DRIVER) && reader.userId().equals(ride.driverId())) {
+            return Optional.of(Role.DRIVER);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Corps {@code RideCancellation} : {@code reason} obligatoire, de 1 à 500 caractères (points de code, comme
+     * {@code minLength} et {@code maxLength} de JSON Schema ; un motif fait d'espaces respecte {@code minLength} et
+     * est accepté, comme le contrat), sans caractère de contrôle hors tabulation, saut de ligne et retour chariot
+     * ({@link #hasForbiddenControl}) ; {@code position} facultative au format {@code Point} ; {@code occurredAt}
+     * facultatif, contrôlé dans son seul format à la lecture du corps. Les messages ne recopient jamais la valeur
+     * reçue.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static RideCancellationOrder cancellation(RideCancellationRequest body) {
+        if (body == null) {
+            throw RideException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        String reason = body.reason();
+        if (reason == null || reason.isEmpty()) {
+            throw RideException.invalid("reason", "Le motif d'annulation est obligatoire.");
+        }
+        if (length(reason) > CANCELLATION_REASON_MAX_LENGTH) {
+            throw RideException.invalid(
+                    "reason",
+                    "Le motif d'annulation ne doit pas dépasser " + CANCELLATION_REASON_MAX_LENGTH + " caractères.");
+        }
+        if (hasForbiddenControl(reason)) {
+            throw RideException.invalid(
+                    "reason", "Le motif d'annulation contient un caractère de contrôle non autorisé.");
+        }
+        GeoPoint position = body.position() == null ? null : point("position", body.position());
+        return new RideCancellationOrder(reason, position, truncated(body.occurredAt()));
+    }
+
+    /**
+     * Forme canonique d'un corps {@code RideCancellation} contrôlé, pour l'idempotence : la course visée, le motif, la
+     * position et l'heure du geste. Seule son empreinte SHA-256 est conservée, jamais cette forme.
+     */
+    static String fingerprint(UUID rideId, RideCancellationOrder order) {
+        GeoPoint position = order.position();
+        return new StringBuilder()
+                .append("rideId=").append(rideId)
+                .append("|reason=").append(sized(order.reason()))
+                .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
+                .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
+                .toString();
+    }
+
+    /**
      * Vrai si le numéro du passager ou du client est livré au chauffeur au statut donné : {@code ACCEPTEE} et
      * {@code SUR_PLACE} seulement (ADR 0019, conséquences : « le numéro du passager n'est livré à la tablette que de
      * {@code ACCEPTEE} à {@code SUR_PLACE} »). Écart connu avec le contrat : le schéma {@code PassengerSummary} et
@@ -263,6 +347,15 @@ final class RideRules {
     private static String canonical(Place place) {
         return place.point().lat() + "," + place.point().lng() + "|label=" + sized(place.label()) + "|landmarkId="
                 + (place.landmarkId() == null ? "-" : place.landmarkId());
+    }
+
+    /**
+     * Vrai si le texte contient un caractère de contrôle (catégorie Unicode {@code Cc} : U+0000 à U+001F, U+007F à
+     * U+009F) autre que la tabulation, le saut de ligne et le retour chariot. U+0000 est refusé par PostgreSQL dans un
+     * texte et provoquerait une erreur 500. Appliqué au seul motif d'annulation.
+     */
+    static boolean hasForbiddenControl(String text) {
+        return text.codePoints().anyMatch(c -> Character.isISOControl(c) && c != '\t' && c != '\n' && c != '\r');
     }
 
     /** Longueur en caractères (points de code), comme {@code maxLength} de JSON Schema. */

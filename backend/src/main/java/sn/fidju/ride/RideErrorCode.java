@@ -14,6 +14,8 @@ enum RideErrorCode {
     NO_OPEN_SHIFT(409, "Aucun service ouvert"),
     /** 409 : une course est en cours. */
     RIDE_IN_PROGRESS(409, "Course en cours"),
+    /** 409 : course déjà prise en charge ou close, qui ne peut plus être annulée. */
+    RIDE_NOT_CANCELLABLE(409, "Course non annulable"),
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
     /** 422 : départ ou arrivée hors zone de service. */

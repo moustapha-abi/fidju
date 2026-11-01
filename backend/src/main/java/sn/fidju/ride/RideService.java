@@ -34,10 +34,10 @@ import sn.fidju.tracking.ServiceZones;
 
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
- * consultation d'une course et liste des courses.
+ * annulation avec motif (L1-RID-04, partie 1), consultation d'une course et liste des courses.
  *
- * <p>Les créations exigent une transaction en cours, celle de {@link RideIdempotency}, qui mémorise la réponse avec la
- * clé {@code Idempotency-Key} quand elle est fournie. Elles font tous leurs contrôles avant d'écrire, et un refus
+ * <p>Les créations et l'annulation exigent une transaction en cours, celle de {@link RideIdempotency}, qui mémorise la
+ * réponse avec la clé {@code Idempotency-Key} quand elle est fournie. Elles font tous leurs contrôles avant d'écrire, et un refus
  * ({@link RideException}) ne marque pas la transaction comme à annuler : le refus est mémorisé dans la même transaction.
  *
  * <p>Création d'une course hélée ({@code createHailedRide}), dans cet ordre :
@@ -200,6 +200,57 @@ class RideService {
                 searching.version(),
                 searching.revision());
         return view(searching, reader, new HashMap<>());
+    }
+
+    /**
+     * Annulation d'une course avec motif ({@code cancelRide}, L1-RID-04, partie 1), dans cet ordre :
+     *
+     * <ol>
+     *   <li>course lue et verrouillée jusqu'à la fin de la transaction ({@link RideRepository#lockById}) : une autre
+     *       annulation ou transition de la même course attend, puis relit l'état validé ; deux annulations simultanées
+     *       ne font donc qu'une transition, la seconde reçoit {@code 409 RIDE_NOT_CANCELLABLE} ;
+     *   <li>course inconnue ou hors du périmètre d'annulation de l'appelant ({@link RideRules#cancellationRole}) :
+     *       {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide}, pour ne pas révéler son existence ;
+     *   <li>statut non annulable ({@link RideRules#isCancellable}) : {@code 409 RIDE_NOT_CANCELLABLE} ;
+     *   <li>course écrite au statut {@code ANNULEE} avec son annulation (auteur, rôle, motif, statut de départ, heure de
+     *       réception), {@code version} et {@code revision} avancées de 1 ; transition écrite dans le journal des
+     *       événements de course ; événement {@link RideStatusChanged} publié. Le chauffeur attribué garde la course
+     *       dans son historique, et l'index de course active ne le retient plus.
+     * </ol>
+     *
+     * <p>Hors de cette partie : messages WebSocket, information du passager et du chauffeur (push, SMS, L1-NOT-01 :
+     * l'événement suffit à ses futurs consommateurs), libération d'un code promotionnel (L1-PRC-02 non réalisée).
+     *
+     * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal (aucun consommateur) ; elle n'est
+     * conservée qu'au travers de l'empreinte d'idempotence calculée par le contrôleur ; c'est une pseudonymisation,
+     * pas une anonymisation, supprimée avec la clé (#115). Le motif, texte libre, n'est jamais journalisé.
+     *
+     * @param reader appelant et ses rôles
+     * @param order corps déjà contrôlé
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView cancel(UUID rideId, RideReader reader, RideCancellationOrder order) {
+        StoredRide ride = rides.lockById(rideId).orElseThrow(RideException::notFound);
+        Role role = RideRules.cancellationRole(reader, ride).orElseThrow(RideException::notFound);
+        if (!RideRules.isCancellable(ride.status())) {
+            throw new RideException(
+                    RideErrorCode.RIDE_NOT_CANCELLABLE,
+                    "La course ne peut plus être annulée : elle est déjà prise en charge ou close.");
+        }
+
+        Instant now = now();
+        StoredRide cancelled = ride.cancelled(reader.userId(), role, order.reason(), now);
+        rides.updateStatus(ride, cancelled);
+        recordTransition(ride, cancelled, new RideStatusChanged.Actor(reader.userId(), role), order.occurredAt(), now);
+        log.info(
+                "Course {} annulée par {} ({}) depuis le statut {} : version {}, révision {}.",
+                cancelled.id(),
+                reader.userId(),
+                role,
+                ride.status(),
+                cancelled.version(),
+                cancelled.revision());
+        return view(cancelled, reader, new HashMap<>());
     }
 
     /**

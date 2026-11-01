@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  OnInit,
+  signal,
+} from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -9,12 +16,17 @@ import { RideApi, RideListQuery } from '../../api/ride-api.service';
 import { Ride, RIDE_STATUSES, RideStatus } from '../../api/ride.models';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
+import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { NewRideForm } from './new-ride/new-ride-form';
 import { exactXof, formatPhoneNumber, rideOriginKey, rideStatusKey } from './ride-format';
 
 /** Rôles du back-office dans le contrat (`x-roles`) de `listRides` : sans ADMIN. */
 export const RIDE_READ_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'];
+
+/** Rôles du contrat (`x-roles`) de `createOperatorRide` : l'opérateur seul. */
+export const RIDE_CREATE_ROLES: readonly BackofficeRole[] = ['OPERATOR'];
 
 /** Taille d'une page de courses (`limit`, de 1 à 100 dans le contrat). */
 export const RIDE_PAGE_SIZE = 20;
@@ -51,10 +63,21 @@ const INITIAL_RIDES: RidesState = {
  *
  * Aucune coordonnée, aucune note du chauffeur (ADR 0033) ; le numéro du client n'est affiché que
  * si le serveur le sert au rôle connecté, et n'est jamais journalisé.
+ *
+ * L'opérateur crée ici une course pour un client qui appelle (L1-RID-02, partie 3) : volet
+ * « Nouvelle course », puis liste relue sans filtre, la nouvelle course en tête.
  */
 @Component({
   selector: 'fj-rides',
-  imports: [TranslatePipe, ReactiveFormsModule, DakarDateTimePipe, IntegerPipe, ErrorAlert],
+  imports: [
+    TranslatePipe,
+    ReactiveFormsModule,
+    DakarDateTimePipe,
+    IntegerPipe,
+    ErrorAlert,
+    Drawer,
+    NewRideForm,
+  ],
   templateUrl: './rides.html',
   styleUrl: './rides.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -78,6 +101,19 @@ export class Rides implements OnInit {
   protected readonly rides = signal<RidesState>(INITIAL_RIDES);
   /** Heure de la dernière lecture réussie de la première page. */
   protected readonly readAt = signal<Date | null>(null);
+
+  protected readonly canCreate = computed(() => this.auth.hasAnyRole(RIDE_CREATE_ROLES));
+  /** Volet « Nouvelle course » ouvert. */
+  protected readonly creating = signal(false);
+  /** Création en cours : le volet ne peut pas être fermé. */
+  protected readonly savingRide = signal(false);
+  /**
+   * Un envoi du volet ouvert a échoué sans issue connue : la course a pu être créée, la liste est
+   * relue à la fermeture du volet.
+   */
+  protected outcomeUnknown = false;
+  /** Dernière création réussie, annoncée par la zone d'état de la page. */
+  protected readonly notice = signal<string | null>(null);
 
   protected readonly errorKey = errorMessageKey;
   protected readonly statusKey = rideStatusKey;
@@ -160,6 +196,40 @@ export class Rides implements OnInit {
   }
 
   protected resetFilters(): void {
+    this.filters.reset();
+    this.applied = {};
+    this.filtered.set(false);
+    this.loadRides();
+  }
+
+  protected openCreate(): void {
+    this.notice.set(null);
+    this.savingRide.set(false);
+    this.outcomeUnknown = false;
+    this.creating.set(true);
+  }
+
+  /** Fermeture refusée pendant la création ; après un échec d'issue inconnue, liste relue. */
+  protected closeCreate(): void {
+    if (this.savingRide()) {
+      return;
+    }
+    this.creating.set(false);
+    if (this.outcomeUnknown) {
+      this.outcomeUnknown = false;
+      this.loadRides();
+    }
+  }
+
+  /**
+   * Course créée : volet fermé, filtre effacé (la course est `DEMANDEE` ou déjà `RECHERCHE`) et
+   * liste relue, la nouvelle course en tête. Le numéro du client n'est pas repris dans l'annonce.
+   */
+  protected rideCreated(): void {
+    this.savingRide.set(false);
+    this.outcomeUnknown = false;
+    this.creating.set(false);
+    this.notice.set('rides.notice.created');
     this.filters.reset();
     this.applied = {};
     this.filtered.set(false);

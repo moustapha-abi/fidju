@@ -104,6 +104,9 @@ class MaintenancePlanApiIntegrationTests {
 
     private void deleteAll() {
         // Les services (module driver) référencent aussi les véhicules (shifts_vehicle_fk) : supprimés d'abord.
+        // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
+        jdbc.update("DELETE FROM fidju.planned_shift_changes");
+        jdbc.update("DELETE FROM fidju.planned_shifts");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
