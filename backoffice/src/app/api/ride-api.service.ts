@@ -38,7 +38,8 @@ export interface RideListQuery {
  * Client des courses (tag `ride` de `docs/api/openapi.yaml`). Rôles (`x-roles`) côté
  * back-office : `listRides` est lu par OPERATOR, FLEET_MANAGER et SUPPORT, pas par ADMIN ;
  * `createOperatorRide` est réservé à OPERATOR, comme `cancelRide` (dont les autres rôles,
- * PASSENGER et DRIVER, relèvent des apps).
+ * PASSENGER et DRIVER, relèvent des apps) ; `getRide` est lu par OPERATOR, FLEET_MANAGER et
+ * SUPPORT.
  */
 @Injectable({ providedIn: 'root' })
 export class RideApi {
@@ -52,6 +53,15 @@ export class RideApi {
       params = params.append('status', value);
     }
     return this.http.get<RidePage>(`${API_BASE}/rides`, { params });
+  }
+
+  /**
+   * `getRide` : une course par son identifiant, quels que soient les filtres et la page de la
+   * liste. La note du chauffeur (`driver.averageRating`) n'est servie qu'au passager et n'est
+   * jamais affichée par le back-office.
+   */
+  getRide(rideId: Uuid): Observable<Ride> {
+    return this.http.get<Ride>(`${API_BASE}/rides/${encodeURIComponent(rideId)}`);
   }
 
   /**

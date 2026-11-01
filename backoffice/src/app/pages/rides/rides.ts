@@ -139,13 +139,23 @@ export class Rides implements OnInit {
   protected readonly canCancel = computed(() => this.auth.hasAnyRole(RIDE_CANCEL_ROLES));
   /** Course dont le volet « Annuler la course » est ouvert. */
   protected readonly cancelling = signal<Ride | null>(null);
+  /** Course relue par son identifiant après un refus `RIDE_NOT_CANCELLABLE` (`getRide`). */
+  protected readonly cancelRefreshed = signal<Ride | null>(null);
   /**
-   * Course montrée dans le volet : celle de la liste si elle y est (relue après un refus
-   * `RIDE_NOT_CANCELLABLE`, son statut est alors à jour), sinon celle de l'ouverture du volet.
+   * Course montrée dans le volet : d'abord celle relue par son identifiant après un refus
+   * `RIDE_NOT_CANCELLABLE` (à jour, quels que soient les filtres et la pagination), puis celle de
+   * la liste si elle y est, sinon celle de l'ouverture du volet.
    */
   protected readonly cancelView = computed(() => {
     const target = this.cancelling();
-    return target ? (this.rides().items.find((item) => item.id === target.id) ?? target) : null;
+    if (!target) {
+      return null;
+    }
+    const refreshed = this.cancelRefreshed();
+    if (refreshed?.id === target.id) {
+      return refreshed;
+    }
+    return this.rides().items.find((item) => item.id === target.id) ?? target;
   });
   /** Annulation en cours : le volet ne peut pas être fermé. */
   protected readonly savingCancel = signal(false);
@@ -287,6 +297,7 @@ export class Rides implements OnInit {
     this.notice.set(null);
     this.savingCancel.set(false);
     this.cancelOutcomeUnknown = false;
+    this.cancelRefreshed.set(null);
     this.cancelling.set(item);
   }
 
@@ -297,6 +308,7 @@ export class Rides implements OnInit {
       return;
     }
     this.cancelling.set(null);
+    this.cancelRefreshed.set(null);
     if (this.cancelOutcomeUnknown) {
       this.cancelOutcomeUnknown = false;
       this.loadRides();
@@ -313,6 +325,7 @@ export class Rides implements OnInit {
     this.savingCancel.set(false);
     this.cancelOutcomeUnknown = false;
     this.cancelling.set(null);
+    this.cancelRefreshed.set(null);
     const state = this.rides();
     this.rides.set({
       ...state,

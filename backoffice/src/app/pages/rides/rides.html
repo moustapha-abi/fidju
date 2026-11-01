@@ -282,6 +282,7 @@
       (busy)="savingCancel.set($event)"
       (uncertain)="cancelOutcomeUnknown = true"
       (stale)="loadRides()"
+      (refreshed)="cancelRefreshed.set($event)"
     />
   </fj-drawer>
 }

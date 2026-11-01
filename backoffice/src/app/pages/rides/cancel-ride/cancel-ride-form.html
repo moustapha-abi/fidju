@@ -87,7 +87,7 @@
   </div>
 
   @if (error(); as failure) {
-    <fj-error-alert [error]="failure" />
+    <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
     @if (failure.status === 401) {
       <button type="button" class="btn btn-secondary" (click)="reconnect()">
         {{ 'auth.expired.reconnect' | translate }}

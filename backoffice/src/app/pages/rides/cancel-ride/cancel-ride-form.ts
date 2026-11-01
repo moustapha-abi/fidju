@@ -85,6 +85,11 @@ export class CancelRideForm {
   readonly uncertain = output<void>();
   /** La course a changé entre-temps (`409 RIDE_NOT_CANCELLABLE`) : le parent relit la liste. */
   readonly stale = output<void>();
+  /**
+   * Après ce refus, la course relue par son identifiant (`getRide`) : le parent la montre dans le
+   * volet, même si les filtres ou la pagination l'écartent de la liste relue.
+   */
+  readonly refreshed = output<Ride>();
 
   private readonly rideApi = inject(RideApi);
   private readonly auth = inject(AuthService);
@@ -105,6 +110,11 @@ export class CancelRideForm {
 
   protected readonly saving = signal(false);
   protected readonly error = signal<ApiError | null>(null);
+  /**
+   * Message qui remplace celui du code d'erreur : après un refus `RIDE_NOT_CANCELLABLE` dont la
+   * relecture a échoué, le volet n'affirme pas que le statut affiché est à jour.
+   */
+  protected readonly errorMessage = signal<string | null>(null);
   /** Refus du serveur qui porte sur le motif (`400`, champ `reason`). */
   protected readonly reasonRefused = signal(false);
   /** Refus définitif : plus de confirmation possible depuis ce volet. */
@@ -128,6 +138,7 @@ export class CancelRideForm {
       return;
     }
     this.error.set(null);
+    this.errorMessage.set(null);
     const control = this.form.controls.reason;
     if (control.invalid) {
       control.markAsTouched();
@@ -156,6 +167,23 @@ export class CancelRideForm {
   private failed(error: ApiError): void {
     // Clé gardée sans réponse, après une 5xx, une 429 ou une requête encore en cours.
     this.key.afterFailure(error);
+    if (error.code === 'RIDE_NOT_CANCELLABLE') {
+      // Le parent relit la liste ; la course est relue ici par son identifiant, envoi toujours en
+      // cours : une seule annonce de l'échec, avec un message juste selon l'issue de la relecture.
+      this.stale.emit();
+      this.rideApi.getRide(this.ride().id).subscribe({
+        next: (ride) => {
+          this.refreshed.emit(ride);
+          this.showFailure(error, null);
+        },
+        error: () => this.showFailure(error, 'rides.cancel.notCancellableUnread'),
+      });
+      return;
+    }
+    this.showFailure(error, null);
+  }
+
+  private showFailure(error: ApiError, messageKey: string | null): void {
     this.saving.set(false);
     if (isOutcomeUnknown(error)) {
       this.uncertain.emit();
@@ -166,9 +194,7 @@ export class CancelRideForm {
     this.closedOut.set(isFinalRefusal(error));
     // Les messages reçus ne sont jamais affichés tels quels.
     this.error.set({ ...error, fieldErrors: [] });
-    if (error.code === 'RIDE_NOT_CANCELLABLE') {
-      this.stale.emit();
-    }
+    this.errorMessage.set(messageKey);
     // Fin de l'envoi : le volet place le focus sur le message d'erreur, seule annonce de l'échec.
     this.busy.emit(false);
   }

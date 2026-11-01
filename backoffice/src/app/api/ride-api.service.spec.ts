@@ -113,6 +113,20 @@ describe('RideApi', () => {
     expect((await result).origin).toBe('OPERATEUR');
   });
 
+  it('lit une course par son identifiant encodé (getRide)', async () => {
+    const result = firstValueFrom(api.getRide('0193f0c2-0000-7000-8000-0000000000d1'));
+
+    const request = http.expectOne('/api/v1/rides/0193f0c2-0000-7000-8000-0000000000d1');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.body).toBeNull();
+    request.flush(ride({ status: 'EN_COURSE' }));
+
+    expect((await result).status).toBe('EN_COURSE');
+
+    api.getRide('a/b').subscribe();
+    http.expectOne('/api/v1/rides/a%2Fb').flush(ride());
+  });
+
   it('annule une course en POST avec le motif et la clé d’idempotence (cancelRide)', async () => {
     const result = firstValueFrom(
       api.cancelRide('0193f0c2-0000-7000-8000-0000000000d1', { reason: 'Motif (démo)' }, 'cle-1'),

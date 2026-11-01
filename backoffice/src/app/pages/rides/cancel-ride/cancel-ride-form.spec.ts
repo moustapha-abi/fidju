@@ -98,6 +98,10 @@ describe('Courses : annulation par l’opérateur', () => {
     return http.expectOne((r) => r.method === 'POST' && r.url === `${RIDES_URL}/${rideId}/cancel`);
   }
 
+  function expectGetRide(rideId = TO_ASSIGN.id): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${rideId}`);
+  }
+
   function row(rideId: string): HTMLTableRowElement {
     const header = root.querySelector(`[data-ride-row="${rideId}"]`);
     const found = header?.closest('tr');
@@ -229,7 +233,11 @@ describe('Courses : annulation par l’opérateur', () => {
       expect(recap).toContain('Acceptée');
       expect(recap).toContain('Gare routière (démo)');
       expect(recap).toContain('Modou DÉMO');
-      expect(drawer().textContent).toContain('La course passera au statut « Annulée ».');
+      expect(text(drawer().querySelector('.alert-info'))).toBe(
+        "La course passera au statut « Annulée ». Rien à rembourser : le paiement se fait après la course. Les messages automatiques ne sont pas encore en place : prévenez vous-même le client, et le chauffeur s'il y en a un.",
+      );
+      // Aucune notification n'est encore envoyée (L1-NOT-01) : le volet n'en promet pas.
+      expect(drawer().textContent).not.toMatch(/sera prévenu|notification|SMS/);
       expect(text(drawer().querySelector('label[for="cancel-ride-reason"]'))).toBe(
         "Motif de l'annulation",
       );
@@ -341,8 +349,9 @@ describe('Courses : annulation par l’opérateur', () => {
       expect(notice?.getAttribute('role')).toBe('status');
       expect(notice?.getAttribute('aria-live')).toBe('polite');
       expect(text(notice)).toBe(
-        "Course annulée. Elle reste dans la liste avec le statut « Annulée ». Le client est prévenu, ainsi que le chauffeur s'il y en avait un.",
+        "Course annulée. Elle reste dans la liste avec le statut « Annulée ». Pensez à prévenir le client, et le chauffeur s'il y en avait un.",
       );
+      expect(text(notice)).not.toContain('est prévenu');
       expect(root.textContent).not.toContain(REASON);
       // L'action a disparu : le focus va à la ligne de la course.
       expect(document.activeElement).toBe(root.querySelector(`[data-ride-row="${TO_ASSIGN.id}"]`));
@@ -448,12 +457,26 @@ describe('Courses : annulation par l’opérateur', () => {
   });
 
   describe('refus', () => {
-    it('course déjà prise en charge (409 RIDE_NOT_CANCELLABLE) : message clair, liste relue', async () => {
+    it('course déjà prise en charge (409 RIDE_NOT_CANCELLABLE) : course relue par son identifiant, liste relue', async () => {
       await render();
       await openAndConfirm();
       expectCancel().flush(problem(409, 'RIDE_NOT_CANCELLABLE'), {
         status: 409,
         statusText: 'Conflict',
+      });
+      await settle();
+
+      // La liste et la course sont relues aussitôt ; l'envoi reste en cours jusqu'à la relecture
+      // de la course, pour une seule annonce de l'échec.
+      const list = expectRides();
+      const single = expectGetRide();
+      expect(single.request.body).toBeNull();
+      expect(drawer().querySelector('[data-fj-error-alert]')).toBeNull();
+      expect(button('Fermer', drawer()).disabled).toBe(true);
+      single.flush({
+        ...TO_ASSIGN,
+        status: 'EN_COURSE',
+        driver: { id: 'd-1', firstName: 'Modou', lastName: 'DÉMO', averageRating: 4.8 },
       });
       await settle();
 
@@ -463,7 +486,13 @@ describe('Courses : annulation par l’opérateur', () => {
       );
       expect(document.activeElement).toBe(alert);
       expect(drawerStatus()).toBe('');
+      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(1);
       expect(root.textContent).not.toContain('RIDE_NOT_CANCELLABLE');
+      // Le volet montre la course relue, sans la note du chauffeur (ADR 0033).
+      const recap = text(drawer().querySelector('[data-testid="cancel-ride-recap"]'));
+      expect(recap).toContain('En course');
+      expect(recap).toContain('Modou DÉMO');
+      expect(drawer().textContent).not.toMatch(/4[,.]8|★/);
       // Plus de confirmation possible : il ne reste qu'à fermer.
       expect(drawer().querySelector('button[type="submit"]')).toBeNull();
       expect(reason().readOnly).toBe(true);
@@ -472,13 +501,12 @@ describe('Courses : annulation par l’opérateur', () => {
       expect(drawer().querySelector('#cancel-ride-reason-help')).toBeNull();
       expect(reason().getAttribute('aria-describedby')).toBe('cancel-ride-reason-error');
 
-      // La liste est relue aussitôt : la course y apparaît avec son statut à jour.
-      expectRides().flush({
+      // La liste relue arrive ensuite : le volet garde le statut relu.
+      list.flush({
         items: [ONGOING, { ...TO_ASSIGN, status: 'EN_COURSE' }, ACCEPTED],
         nextCursor: null,
       });
       await settle();
-      // Le volet reste ouvert et montre le statut relu, avec le message d'échec.
       expect(text(drawer().querySelector('[data-testid="cancel-ride-recap"]'))).toContain(
         'En course',
       );
@@ -494,6 +522,69 @@ describe('Courses : annulation par l’opérateur', () => {
       );
       expect(cancelAction(TO_ASSIGN.id)).toBeNull();
       expect(document.activeElement).toBe(root.querySelector(`[data-ride-row="${TO_ASSIGN.id}"]`));
+    });
+
+    it('refus 409 avec un filtre de statut : le volet montre la course relue, absente de la liste', async () => {
+      await render();
+      const select = root.querySelector<HTMLSelectElement>('#ride-status');
+      if (!select) {
+        throw new Error('Filtre de statut introuvable');
+      }
+      select.value = 'DISPATCH_OPERATEUR';
+      select.dispatchEvent(new Event('change'));
+      button('Filtrer').click();
+      await settle();
+      const filtered = expectRides();
+      expect(filtered.request.params.getAll('status')).toEqual(['DISPATCH_OPERATEUR']);
+      filtered.flush({ items: [TO_ASSIGN], nextCursor: null });
+      await settle();
+
+      await openAndConfirm();
+      expectCancel().flush(problem(409, 'RIDE_NOT_CANCELLABLE'), {
+        status: 409,
+        statusText: 'Conflict',
+      });
+      await settle();
+
+      // La liste relue garde le filtre : la course, prise en charge entre-temps, n'y est plus.
+      const list = expectRides();
+      expect(list.request.params.getAll('status')).toEqual(['DISPATCH_OPERATEUR']);
+      list.flush({ items: [], nextCursor: null });
+      await settle();
+      expectGetRide().flush({ ...TO_ASSIGN, status: 'EN_COURSE' });
+      await settle();
+
+      const recap = text(drawer().querySelector('[data-testid="cancel-ride-recap"]'));
+      expect(recap).toContain('En course');
+      expect(recap).not.toContain('À attribuer');
+      expect(text(drawer().querySelector('[data-fj-error-alert]'))).toContain(
+        'Son statut à jour est affiché ci-dessus.',
+      );
+    });
+
+    it('refus 409 puis échec de la relecture : le volet n’affirme pas que le statut est à jour', async () => {
+      await render();
+      await openAndConfirm();
+      expectCancel().flush(problem(409, 'RIDE_NOT_CANCELLABLE'), {
+        status: 409,
+        statusText: 'Conflict',
+      });
+      await settle();
+
+      expectRides().flush({ items: [ONGOING, TO_ASSIGN, ACCEPTED], nextCursor: null });
+      expectGetRide().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
+
+      const alert = drawer().querySelector('[data-fj-error-alert]');
+      expect(text(alert)).toBe(
+        'Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. Actualisez la liste pour voir son statut.',
+      );
+      expect(text(alert)).not.toContain('à jour');
+      expect(document.activeElement).toBe(alert);
+      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect(drawer().querySelector('button[type="submit"]')).toBeNull();
+      expect(reason().readOnly).toBe(true);
+      expect(button('Fermer', drawer()).disabled).toBe(false);
     });
 
     it('motif refusé (400) : signalé sous le champ sans recopier le message, nouvelle clé ensuite', async () => {
