@@ -1,6 +1,7 @@
 package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
@@ -14,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -63,10 +65,12 @@ import sn.fidju.account.security.TestTokens;
  * du véhicule) et Attribution (écouteur de la bascule), et vraie base PostgreSQL avec PostGIS (Testcontainers).
  *
  * <p>La bascule est éprouvée sur des courses créées par la vraie route {@code createOperatorRide} : l'écouteur du module
- * {@code dispatch} s'exécute après la validation de la transaction de création, dans le fil de la requête (aucun
- * exécuteur asynchrone n'est configuré dans le cœur), si bien que son effet est visible au retour de la requête. Les
- * courses des autres tests sont écrites directement en base, pour fixer leur statut, leur chauffeur et leur heure de
- * création.
+ * {@code dispatch} ({@code @ApplicationModuleListener}) s'exécute après la validation de la transaction de création,
+ * dans un autre fil. Le test attend donc, dans une limite de temps, que la livraison de chaque événement de la
+ * course soit terminée, c'est-à-dire supprimée du registre de publications ({@code fidju.event_publication}), avant
+ * de lire le statut. Les événements publiés dans ce fil sont relevés par un écouteur de test synchrone
+ * ({@link PublishedRideEvents}), {@link ApplicationEvents} ne voyant que les événements du fil du test. Les courses des
+ * autres tests sont écrites directement en base, pour fixer leur statut, leur chauffeur et leur heure de création.
  *
  * <p>Chaque test part de tables de courses vides, avec une zone de service de test, deux véhicules actifs, un véhicule
  * en entretien et un service ouvert par véhicule actif, et laisse les tables de courses vides.
@@ -80,7 +84,11 @@ import sn.fidju.account.security.TestTokens;
     "fidju.pricing.estimate-validity=10m"
 })
 @AutoConfigureMockMvc
-@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@Import({
+    TestJwtDecoderConfiguration.class,
+    TestDatabaseConfiguration.class,
+    PublishedRideEvents.class
+})
 @RecordApplicationEvents
 @ExtendWith(OutputCaptureExtension.class)
 class OperatorDispatchApiIntegrationTests {
@@ -121,6 +129,9 @@ class OperatorDispatchApiIntegrationTests {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /** Attente maximale de la fin d'une livraison asynchrone (écouteur de la bascule). */
+    private static final Duration DELIVERY_WAIT = Duration.ofSeconds(20);
+
     @Autowired
     private MockMvc mvc;
 
@@ -129,6 +140,9 @@ class OperatorDispatchApiIntegrationTests {
 
     @Autowired
     private ApplicationEvents events;
+
+    @Autowired
+    private PublishedRideEvents recorder;
 
     @Autowired
     private RideAssignment assignment;
@@ -172,6 +186,12 @@ class OperatorDispatchApiIntegrationTests {
 
     @AfterEach
     void leaveNoRide() {
+        // L'écouteur de la bascule tourne dans un autre fil : ses livraisons sont terminées avant de vider les tables.
+        await().atMost(DELIVERY_WAIT).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.event_publication p WHERE EXISTS (SELECT 1 FROM fidju.rides r"
+                                + " WHERE p.serialized_event LIKE '%' || r.id::text || '%')",
+                        Integer.class))
+                .isZero());
         emptyRideTables();
     }
 
@@ -196,12 +216,12 @@ class OperatorDispatchApiIntegrationTests {
     @Test
     void withoutAnyDriverOnShiftTheRideIsHandedOverToTheOperator() throws Exception {
         jdbc.update("DELETE FROM fidju.shifts");
-        long before = events.stream(RideStatusChanged.class).count();
 
         String created = createOperatorRide();
         String rideId = JsonPath.read(created, "$.id");
         // La réponse de la création donne la course en RECHERCHE : la bascule suit la validation de la création.
         assertThat((String) JsonPath.read(created, "$.status")).isEqualTo("RECHERCHE");
+        awaitDelivered(rideId);
 
         Map<String, Object> row = jdbc.queryForMap(
                 "SELECT status, version, revision, driver_id, accepted_at FROM fidju.rides WHERE id = ?::uuid",
@@ -222,9 +242,10 @@ class OperatorDispatchApiIntegrationTests {
                 .containsEntry("actor_role", "SYSTEM");
         assertThat(journal.get(2).get("recorded_at")).isNotNull();
 
-        List<RideStatusChanged> published = events.stream(RideStatusChanged.class).toList();
-        assertThat(published).hasSize((int) before + 3);
-        RideStatusChanged handedOver = published.get(published.size() - 1);
+        List<RideStatusChanged> published = recorder.of(rideId);
+        assertThat(published).extracting(RideStatusChanged::toStatus)
+                .containsExactly(RideStatus.DEMANDEE, RideStatus.RECHERCHE, RideStatus.DISPATCH_OPERATEUR);
+        RideStatusChanged handedOver = published.get(2);
         assertThat(handedOver.rideId()).hasToString(rideId);
         assertThat(handedOver.version()).isEqualTo(3L);
         assertThat(handedOver.revision()).isEqualTo(3L);
@@ -246,6 +267,7 @@ class OperatorDispatchApiIntegrationTests {
     @Test
     void withAnAvailableDriverTheRideStaysSearching() throws Exception {
         String rideId = JsonPath.read(createOperatorRide(), "$.id");
+        awaitDelivered(rideId);
 
         assertStatus(UUID.fromString(rideId), "RECHERCHE");
         assertThat(journal(rideId)).hasSize(2);
@@ -265,6 +287,7 @@ class OperatorDispatchApiIntegrationTests {
         insertOperatorRide(driverB, V2, shiftB, "ACCEPTEE", "2026-10-31T07:00:00Z");
 
         String rideId = JsonPath.read(createOperatorRide(), "$.id");
+        awaitDelivered(rideId);
 
         assertStatus(UUID.fromString(rideId), "DISPATCH_OPERATEUR");
         assertThat(journal(rideId)).hasSize(3);
@@ -282,6 +305,7 @@ class OperatorDispatchApiIntegrationTests {
                 .andExpect(status().isOk());
 
         String rideId = JsonPath.read(createOperatorRide(), "$.id");
+        awaitDelivered(rideId);
 
         assertStatus(UUID.fromString(rideId), "RECHERCHE");
     }
@@ -454,6 +478,7 @@ class OperatorDispatchApiIntegrationTests {
     void aRideHandedOverToTheOperatorIsAssignedOnceADriverIsOnShift() throws Exception {
         jdbc.update("DELETE FROM fidju.shifts");
         String rideId = JsonPath.read(createOperatorRide(), "$.id");
+        awaitDelivered(rideId);
         assertStatus(UUID.fromString(rideId), "DISPATCH_OPERATEUR");
         UUID shift = insertOpenShift(driverA, V1);
 
@@ -687,7 +712,9 @@ class OperatorDispatchApiIntegrationTests {
         assign(operator, ride, UUID.randomUUID(), driverA).andExpect(status().isOk());
         expectProblem(assign(operator, ride, UUID.randomUUID(), driverB), 409, "RIDE_NOT_AWAITING_OPERATOR");
         jdbc.update("DELETE FROM fidju.shifts WHERE driver_id <> ?", driverA);
-        createOperatorRide();
+        String handedOver = JsonPath.read(createOperatorRide(), "$.id");
+        awaitDelivered(handedOver);
+        assertStatus(UUID.fromString(handedOver), "DISPATCH_OPERATEUR");
         as(operator, "OPERATOR", get(UNASSIGNED)).andExpect(status().isOk());
 
         assertThat(output.getAll()).contains("Course " + ride + " attribuée par l'opérateur " + operator
@@ -812,6 +839,19 @@ class OperatorDispatchApiIntegrationTests {
                         "https://fidju.sn/problems/" + code.toLowerCase(Locale.ROOT).replace('_', '-')))
                 .andExpect(jsonPath("$.title").value(notNullValue()))
                 .andExpect(jsonPath("$.detail").value(notNullValue()));
+    }
+
+    /**
+     * Attend que toutes les livraisons des événements de la course soient terminées : plus aucune ligne du registre de
+     * publications ne la porte (mode de complétion par suppression). La bascule écrit sa propre publication avant que
+     * celle de RECHERCHE soit supprimée : le registre n'est jamais vide pour la course entre les deux.
+     */
+    private void awaitDelivered(String rideId) {
+        await().atMost(DELIVERY_WAIT).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.event_publication WHERE serialized_event LIKE ?",
+                        Integer.class,
+                        "%" + rideId + "%"))
+                .isZero());
     }
 
     private List<Map<String, Object>> journal(String rideId) {

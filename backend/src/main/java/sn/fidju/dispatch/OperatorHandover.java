@@ -3,11 +3,8 @@ package sn.fidju.dispatch;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 import sn.fidju.driver.AvailableDriver;
 import sn.fidju.driver.DriverAvailability;
 import sn.fidju.ride.RideAssignment;
@@ -22,12 +19,19 @@ import sn.fidju.ride.RideStatusChanged;
  * classement par temps d'arrivée, rayon et propositions successives relèvent de l'attribution automatique (L1-DSP-01),
  * pas encore réalisée.
  *
- * <p>Écoute {@link RideStatusChanged} après validation de la transaction qui l'a publié, dans une nouvelle transaction
- * ({@code docs/conception/evenements-modules.md}, section 1, règle 5, et section 3.7). Le registre de publications de
- * Spring Modulith n'est pas encore en place dans le cœur : l'écouteur est un {@code @TransactionalEventListener}, exécuté
- * à la suite de la transaction de l'émetteur, sans rejeu en cas d'échec. Un échec est journalisé par Spring et laisse
- * la course en {@code RECHERCHE}. Un événement livré deux fois ne fait qu'une transition : la bascule n'agit que sur une
- * course encore en {@code RECHERCHE}, verrouillée.
+ * <p>Écoute {@link RideStatusChanged} en {@code @ApplicationModuleListener}
+ * ({@code docs/conception/evenements-modules.md}, section 1, règle 5, et section 3.7) : après validation de la
+ * transaction qui l'a publié, de façon asynchrone, dans une nouvelle transaction. Chaque livraison est enregistrée dans le registre de publications de Spring Modulith
+ * ({@code fidju.event_publication}, migration V16) dans la transaction de l'émetteur, et supprimée une fois
+ * l'écouteur terminé. Si le processus s'arrête avant, ou si l'écouteur échoue (sa transaction est annulée, la course
+ * reste en {@code RECHERCHE}), la livraison reste au registre : elle est rejouée au redémarrage et par la reprise
+ * périodique ({@code sn.fidju.shared.EventPublicationResubmission}). La course ne reste donc pas en {@code RECHERCHE}
+ * hors de la file de l'opérateur.
+ *
+ * <p>Idempotent (règle 7) : un événement livré deux fois (rejeu, reprise d'une livraison encore en cours) ne fait
+ * qu'une transition, la bascule n'agissant que sur une course encore en {@code RECHERCHE}, verrouillée. Le nom de la
+ * méthode et de la classe forment l'identifiant de l'écouteur au registre : les renommer laisserait sans écouteur les
+ * livraisons en attente.
  *
  * <p>La note des chauffeurs n'entre pas dans la décision (ADR 0033). Journaux : identifiants seulement.
  */
@@ -54,8 +58,7 @@ class OperatorHandover {
         return available.isEmpty();
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @ApplicationModuleListener
     public void on(RideStatusChanged event) {
         if (!startsSearch(event)) {
             return;

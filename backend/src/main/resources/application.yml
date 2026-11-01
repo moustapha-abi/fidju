@@ -36,6 +36,19 @@ spring:
     # Le schéma est créé par infra/recette/postgres/roles-coeur.sh, propriété de fidju_migration.
     create-schemas: false
     locations: classpath:db/migration
+  # Registre de publications des événements (docs/conception/evenements-modules.md, règles 5 et 11). Détail :
+  # backend/README.md, « Registre de publications des événements ».
+  modulith:
+    events:
+      # Livraison terminée : ligne supprimée, aucun historique des événements livrés (règle 11).
+      completion-mode: DELETE
+      # Au démarrage, toute livraison restée incomplète (arrêt du processus, échec de l'écouteur) est rejouée.
+      republish-outstanding-events-on-restart: true
+      jdbc:
+        # Table fidju.event_publication, créée par la migration V16 : jamais par Spring Modulith.
+        schema: fidju
+        schema-initialization:
+          enabled: false
 
 server:
   port: ${PORT:8080}
@@ -57,6 +70,14 @@ fidju:
   # Fuseau métier (ADR 0015, point 5) : date du jour d'une échéance d'entretien, journée de service. Les instants
   # restent en UTC ; seul le raisonnement en jour local passe par ce fuseau (sn.fidju.shared.BusinessZone).
   business-zone: Africa/Dakar
+  # Reprise périodique des livraisons d'événements en échec (sn.fidju.shared.EventPublicationResubmission). Valeurs
+  # techniques, pas des règles métier : toutes les `interval`, chaque livraison incomplète depuis plus de `older-than`
+  # est rejouée. Les écouteurs sont idempotents (règle 7) : une livraison encore en cours rejouée par erreur ne fait
+  # rien de plus. Valeurs par défaut dans EventPublicationResubmissionProperties : 1m et 1m.
+  # events:
+  #   resubmission:
+  #     interval: 1m
+  #     older-than: 1m
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:
