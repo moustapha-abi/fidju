@@ -16,16 +16,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.modulith.events.IncompleteEventPublications;
 import org.springframework.transaction.PlatformTransactionManager;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.ride.RideStatusChanged;
@@ -39,7 +40,8 @@ import sn.fidju.ride.RideStatusChanged;
  * permet de retenir l'écouteur pendant qu'on lit le registre, ou de le faire échouer. Le passage en {@code RECHERCHE}
  * est publié comme le fait le module Courses, dans une transaction validée. La reprise périodique est repoussée à une
  * heure : seule la reprise du démarrage agit ici (la reprise périodique est éprouvée par
- * {@link OperatorHandoverResubmissionIntegrationTests}).
+ * {@link OperatorHandoverResubmissionIntegrationTests}, ses limites d'âge par
+ * {@code sn.fidju.shared.EventPublicationRetentionIntegrationTests}).
  */
 @SpringBootTest(properties = "fidju.events.resubmission.interval=1h")
 @Import({TestDatabaseConfiguration.class, ControllableRideAssignment.Beans.class})
@@ -61,7 +63,7 @@ class OperatorHandoverRegistryIntegrationTests {
     private PlatformTransactionManager transactionManager;
 
     @Autowired
-    private IncompleteEventPublications incompletePublications;
+    private ConfigurableApplicationContext context;
 
     @Autowired
     private Environment environment;
@@ -147,9 +149,10 @@ class OperatorHandoverRegistryIntegrationTests {
 
     /**
      * L'écouteur échoue : sa transaction est annulée, la course reste en {@code RECHERCHE} et la livraison reste au
-     * registre. Au démarrage suivant du cœur, Spring Modulith la rejoue
-     * ({@code spring.modulith.events.republish-outstanding-events-on-restart}) et la course bascule. Le démarrage est
-     * simulé par l'appel que Spring fait à la fin du démarrage du contexte.
+     * registre. Au démarrage suivant du cœur, la livraison, de moins d'une heure, est rejouée par
+     * {@code sn.fidju.shared.EventPublicationResubmission} (la reprise au démarrage de Spring Modulith,
+     * {@code spring.modulith.events.republish-outstanding-events-on-restart}, est désactivée) et la course bascule. Le
+     * démarrage est simulé par l'événement que Spring Boot publie à la fin du démarrage ({@link ApplicationReadyEvent}).
      */
     @Test
     void aFailedDeliveryStaysInTheRegistryAndIsReplayedOnRestart(CapturedOutput output) throws Exception {
@@ -175,9 +178,8 @@ class OperatorHandoverRegistryIntegrationTests {
         failing.set(false);
         assertThat(environment.getProperty(
                         "spring.modulith.events.republish-outstanding-events-on-restart", Boolean.class))
-                .isTrue();
-        assertThat(incompletePublications).isInstanceOf(SmartInitializingSingleton.class);
-        ((SmartInitializingSingleton) incompletePublications).afterSingletonsInstantiated();
+                .isFalse();
+        context.publishEvent(new ApplicationReadyEvent(new SpringApplication(), new String[0], context, Duration.ZERO));
 
         await().atMost(WAIT).untilAsserted(() -> {
             assertThat(rides.status(ride)).isEqualTo("DISPATCH_OPERATEUR");

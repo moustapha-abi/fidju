@@ -24,7 +24,8 @@ import sn.fidju.ride.RideStatusChanged;
  * le registre de publications de Spring Modulith ({@code fidju.event_publication}, migration V16) dans la transaction
  * de l'émetteur, et supprimée une fois l'écouteur terminé. Si le processus s'arrête avant, ou si l'écouteur échoue (sa
  * transaction est annulée, la course reste en {@code RECHERCHE}), la livraison reste au registre : elle est rejouée au
- * redémarrage et par la reprise périodique ({@code sn.fidju.shared.EventPublicationResubmission}).
+ * redémarrage et par la reprise périodique pendant une heure, et signalée par une alerte d'exploitation au bout de
+ * cinq minutes ({@code sn.fidju.shared.EventPublicationResubmission}).
  *
  * <p>Idempotent (règle 7) : un événement livré deux fois (rejeu, reprise d'une livraison encore en cours) ne fait
  * qu'une transition, la bascule n'agissant que sur une course encore en {@code RECHERCHE}, verrouillée ; elle est
