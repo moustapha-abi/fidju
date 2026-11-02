@@ -13,7 +13,17 @@
     </div>
     <div class="recap-item">
       <dt>{{ 'plannedShifts.field.vehicle' | translate }}</dt>
-      <dd>{{ current.vehicle.plateNumber }}</dd>
+      <dd>
+        @if (current.vehicle.fleetNumber) {
+          {{
+            'plannedShifts.form.vehicleOption'
+              | translate
+                : { plate: current.vehicle.plateNumber, fleet: current.vehicle.fleetNumber }
+          }}
+        } @else {
+          {{ current.vehicle.plateNumber }}
+        }
+      </dd>
     </div>
     <div class="recap-item">
       <dt>{{ 'plannedShifts.field.startsAt' | translate }}</dt>

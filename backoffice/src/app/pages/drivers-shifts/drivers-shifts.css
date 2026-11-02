@@ -41,6 +41,13 @@
   font-weight: 800;
 }
 
+.block-intro {
+  margin: -4px 0 12px;
+  max-width: 720px;
+  color: var(--fj-text-muted);
+  line-height: 1.5;
+}
+
 .state {
   display: flex;
   flex-direction: column;

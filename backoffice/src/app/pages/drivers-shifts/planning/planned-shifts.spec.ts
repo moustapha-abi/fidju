@@ -270,7 +270,7 @@ describe('Planning des services', () => {
         'DEMO-ZG-01N° 01',
         'Prévu',
         'Relève à la gare routière (démo)',
-        'Annuler',
+        'Annuler le créneau',
       ]);
       // Nom absent du créneau : repris de la liste des chauffeurs.
       expect(cells(1)[1]).toBe('Awa Exemple');
@@ -407,6 +407,12 @@ describe('Planning des services', () => {
       await openCreate();
 
       expect(text(drawer().querySelector('.drawer-title'))).toBe('Planifier un créneau');
+      expect(text(drawer().querySelector('label[for="planned-shift-note"]'))).toBe(
+        'Note (facultative)',
+      );
+      expect(text(drawer().querySelector('#planned-shift-note-help'))).toContain(
+        'notez seulement une consigne pratique',
+      );
       const drivers = Array.from(
         field<HTMLSelectElement>('planned-shift-driverId', drawer()).options,
       ).map((option) => text(option));
@@ -448,7 +454,7 @@ describe('Planning des services', () => {
 
       expect(root.querySelector('dialog')).toBeNull();
       expect(text(root.querySelector('.notice-zone'))).toBe(
-        "Créneau planifié. Le planning est relu à partir d'aujourd'hui.",
+        "Créneau planifié. Le planning est mis à jour à partir d'aujourd'hui.",
       );
       const reload = expectList();
       expect(reload.request.params.get('from')).toBe(TODAY_START);
@@ -530,7 +536,7 @@ describe('Planning des services', () => {
 
       const alert = drawer().querySelector('[data-fj-error-alert]');
       expect(text(alert)).toBe(
-        "Ce créneau chevauche un autre créneau du même chauffeur ou du même véhicule. Consultez le planning, puis changez l'horaire, le chauffeur ou le véhicule.",
+        "Ce créneau chevauche un autre créneau du même chauffeur ou du même véhicule. Fermez le volet pour consulter le planning, puis changez l'horaire, le chauffeur ou le véhicule.",
       );
       expect(drawer().textContent).not.toContain('Overlap');
       expect(document.activeElement).toBe(alert);
@@ -679,7 +685,7 @@ describe('Planning des services', () => {
       expect(text(drawer().querySelector('.drawer-title'))).toBe('Annuler le créneau');
       const recap = text(drawer().querySelector('[data-testid="cancel-planned-shift-recap"]'));
       expect(recap).toContain('Modou Démo');
-      expect(recap).toContain('DEMO-ZG-01');
+      expect(recap).toContain('DEMO-ZG-01 · n° 01');
       expect(recap).toContain('02/11/2026 · 14:00');
       expect(recap).toContain('02/11/2026 · 20:00');
       expect(recap).toContain('Relève à la gare routière (démo)');
