@@ -65,6 +65,17 @@ function isOutcomeUnknown(error: ApiError): boolean {
   );
 }
 
+/** Valeurs du formulaire pour un créneau, début et fin à l'heure de Dakar. */
+function formValueOf(shift: PlannedShift): FormValue {
+  return {
+    driverId: shift.driverId,
+    vehicleId: shift.vehicle.id,
+    startsAt: dakarDateTimeLocal(shift.startsAt),
+    endsAt: dakarDateTimeLocal(shift.endsAt),
+    note: shift.note ?? '',
+  };
+}
+
 /**
  * « Planifier un créneau » (`createPlannedShift`) et « Modifier le créneau »
  * (`updatePlannedShift`), L1-DRV-04 : chauffeur, véhicule, début et fin à l'heure de Dakar, note
@@ -81,6 +92,12 @@ function isOutcomeUnknown(error: ApiError): boolean {
  * erreur serveur ou une requête encore en cours ; une nouvelle après un refus mémorisé ou si la
  * saisie change. La note n'est ni journalisée par le back-office ni gardée dans le navigateur, et
  * les messages reçus du serveur ne sont jamais recopiés à l'écran.
+ *
+ * Modification dont l'issue est inconnue (coupure, 5xx, `429`, requête encore en cours) : le
+ * serveur a pu appliquer les changements. Le même corps peut être renvoyé tel quel, avec la même
+ * clé. Avant tout autre corps, le créneau est relu et les changements sont recalculés contre la
+ * version relue : sinon un champ remis à sa valeur d'ouverture ne serait pas envoyé, alors que le
+ * serveur a pu le changer. Relecture en échec : rien n'est envoyé.
  */
 @Component({
   selector: 'fj-planned-shift-form',
@@ -125,8 +142,15 @@ export class PlannedShiftForm implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
   private readonly key = new IdempotencyKey();
-  /** Valeurs du créneau à l'ouverture du volet de modification. */
-  private initial: FormValue | null = null;
+  /**
+   * Valeurs du créneau contre lesquelles les changements sont calculés : celles de l'ouverture du
+   * volet, puis celles du créneau relu après un envoi dont l'issue est inconnue.
+   */
+  private base: FormValue | null = null;
+  /** Corps de la dernière modification envoyée (sérialisé), pour reconnaître un renvoi. */
+  private lastSent: string | null = null;
+  /** Corps envoyé dont l'issue est inconnue : le serveur a pu l'appliquer. */
+  private uncertainSent: string | null = null;
 
   protected readonly limits = PLANNED_SHIFT_LIMITS;
   protected readonly statusKey = plannedShiftStatusKey;
@@ -207,14 +231,8 @@ export class PlannedShiftForm implements OnInit {
   ngOnInit(): void {
     const shift = this.plannedShift();
     if (shift) {
-      this.initial = {
-        driverId: shift.driverId,
-        vehicleId: shift.vehicle.id,
-        startsAt: dakarDateTimeLocal(shift.startsAt),
-        endsAt: dakarDateTimeLocal(shift.endsAt),
-        note: shift.note ?? '',
-      };
-      this.form.setValue(this.initial);
+      this.base = formValueOf(shift);
+      this.form.setValue(this.base);
     }
     this.form.controls.startsAt.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -244,13 +262,32 @@ export class PlannedShiftForm implements OnInit {
       this.focusFirstInvalid();
       return;
     }
+    const shift = this.plannedShift();
+    if (
+      shift &&
+      this.uncertainSent !== null &&
+      this.serializedUpdate(shift.id, this.changes()) !== this.uncertainSent
+    ) {
+      this.rereadBeforeSending(shift);
+      return;
+    }
+    this.send();
+  }
+
+  private send(): void {
     const request = this.request();
     if (!request) {
+      if (this.saving()) {
+        this.saving.set(false);
+        this.busy.emit(false);
+      }
       this.unchanged.set(true);
       return;
     }
-    this.saving.set(true);
-    this.busy.emit(true);
+    if (!this.saving()) {
+      this.saving.set(true);
+      this.busy.emit(true);
+    }
     request.subscribe({
       next: (result) => {
         this.key.reset();
@@ -259,6 +296,39 @@ export class PlannedShiftForm implements OnInit {
         this.saved.emit(result);
       },
       error: (failure: unknown) => this.failed(toApiError(failure)),
+    });
+  }
+
+  /**
+   * Issue d'un envoi inconnue et corps différent : relecture du créneau, puis changements calculés
+   * contre la version relue. Créneau devenu non modifiable : même chemin qu'un refus
+   * `PLANNED_SHIFT_NOT_EDITABLE`. Relecture en échec : rien n'est envoyé.
+   */
+  private rereadBeforeSending(shift: PlannedShift): void {
+    this.saving.set(true);
+    this.busy.emit(true);
+    this.api.getPlannedShift(shift.id).subscribe({
+      next: (latest) => {
+        this.uncertainSent = null;
+        this.key.reset();
+        this.reread.set(latest);
+        this.refreshed.emit(latest);
+        if (latest.status !== 'PLANNED') {
+          this.showFailure(
+            { status: 409, code: 'PLANNED_SHIFT_NOT_EDITABLE', fieldErrors: [], traceId: null },
+            null,
+          );
+          return;
+        }
+        this.base = formValueOf(latest);
+        this.send();
+      },
+      error: (failure: unknown) => {
+        this.saving.set(false);
+        this.error.set({ ...toApiError(failure), fieldErrors: [] });
+        this.errorMessage.set('plannedShifts.edit.uncertainUnread');
+        this.busy.emit(false);
+      },
     });
   }
 
@@ -287,6 +357,7 @@ export class PlannedShiftForm implements OnInit {
     if (!changes) {
       return null;
     }
+    this.lastSent = this.serializedUpdate(shift.id, changes);
     return this.api.updatePlannedShift(
       shift.id,
       changes,
@@ -294,9 +365,15 @@ export class PlannedShiftForm implements OnInit {
     );
   }
 
+  private serializedUpdate(plannedShiftId: string, changes: PlannedShiftUpdate | null): string {
+    return JSON.stringify({ plannedShiftId, changes });
+  }
+
   private failed(error: ApiError): void {
     this.key.afterFailure(error);
     const shift = this.plannedShift();
+    // Issue inconnue : ce corps a pu être appliqué. Refus du serveur : il ne l'a pas été.
+    this.uncertainSent = shift && isOutcomeUnknown(error) ? this.lastSent : null;
     if (shift && error.code === 'PLANNED_SHIFT_NOT_EDITABLE') {
       // Relecture pendant l'envoi : une seule annonce de l'échec, avec un message juste selon
       // l'issue de la relecture.
@@ -399,31 +476,32 @@ export class PlannedShiftForm implements OnInit {
   }
 
   /**
-   * Champs changés depuis l'ouverture du volet (« Seuls les champs présents sont modifiés ») :
+   * Champs changés depuis l'ouverture du volet, ou depuis la dernière relecture après un envoi dont
+   * l'issue est inconnue (« Seuls les champs présents sont modifiés ») :
    * début et fin comparés à la minute, à l'heure de Dakar ; note comparée sans les espaces autour,
    * et envoyée `null` quand elle est vidée. `null` si rien n'a changé.
    */
   private changes(): PlannedShiftUpdate | null {
-    const initial = this.initial;
-    if (!initial) {
+    const base = this.base;
+    if (!base) {
       return null;
     }
     const value = this.form.getRawValue();
     const changes: PlannedShiftUpdate = {};
-    if (value.driverId !== initial.driverId) {
+    if (value.driverId !== base.driverId) {
       changes.driverId = value.driverId;
     }
-    if (value.vehicleId !== initial.vehicleId) {
+    if (value.vehicleId !== base.vehicleId) {
       changes.vehicleId = value.vehicleId;
     }
-    if (value.startsAt !== initial.startsAt) {
+    if (value.startsAt !== base.startsAt) {
       changes.startsAt = dakarDateTimeUtc(value.startsAt) ?? value.startsAt;
     }
-    if (value.endsAt !== initial.endsAt) {
+    if (value.endsAt !== base.endsAt) {
       changes.endsAt = dakarDateTimeUtc(value.endsAt) ?? value.endsAt;
     }
     const note = value.note.trim();
-    if (note !== initial.note.trim()) {
+    if (note !== base.note.trim()) {
       changes.note = note || null;
     }
     return Object.keys(changes).length > 0 ? changes : null;

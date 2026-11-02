@@ -478,6 +478,154 @@ describe('Planning des services : modification d’un créneau', () => {
     expect(document.activeElement).toBe(editAction('p-1'));
   });
 
+  function expectReread(id = UPCOMING.id): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === `${URL}/${id}`);
+  }
+
+  it('renvoie le même corps après une coupure avec la même clé, sans relire le créneau', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-startsAt', '2026-11-02T15:00');
+    await submit();
+    const first = expectUpdate();
+    const key = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'));
+    await settle();
+
+    await submit();
+    http.expectNone((r) => r.method === 'GET' && r.url === `${URL}/${UPCOMING.id}`);
+    const second = expectUpdate();
+    expect(second.request.body).toEqual({ startsAt: '2026-11-02T15:00:00.000Z' });
+    expect(second.request.headers.get('Idempotency-Key')).toBe(key);
+    second.flush({ ...UPCOMING, startsAt: '2026-11-02T15:00:00Z' });
+    await settle();
+    expectList().flush({ items: [UPCOMING], nextCursor: null });
+    await settle();
+  });
+
+  it('relit le créneau après une coupure avant d’envoyer un autre corps, et calcule les changements contre la version relue', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-startsAt', '2026-11-02T15:00');
+    await submit();
+    const first = expectUpdate();
+    const firstKey = first.request.headers.get('Idempotency-Key');
+    // Coupure : le serveur a pourtant appliqué le début à 15 h.
+    first.error(new ProgressEvent('error'));
+    await settle();
+
+    // L'opérateur remet 14 h (valeur d'ouverture) et change la note.
+    await type('planned-shift-startsAt', '2026-11-02T14:00');
+    await type('planned-shift-note', 'Relève au marché Saint-Maur (démo)');
+    await submit();
+
+    // Relecture d'abord, rien n'est envoyé avant sa réponse.
+    http.expectNone((r) => r.method === 'PATCH');
+    expect(text(drawer().querySelector('button[type="submit"]'))).toBe('Enregistrement en cours…');
+    expectReread().flush({ ...UPCOMING, startsAt: '2026-11-02T15:00:00Z' });
+    await settle();
+
+    const second = expectUpdate();
+    expect(second.request.body).toEqual({
+      startsAt: '2026-11-02T14:00:00.000Z',
+      note: 'Relève au marché Saint-Maur (démo)',
+    });
+    expect(second.request.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(second.request.headers.get('Idempotency-Key')).not.toBe(firstKey);
+    second.flush({ ...UPCOMING, note: 'Relève au marché Saint-Maur (démo)' });
+    await settle();
+
+    expect(root.querySelector('dialog')).toBeNull();
+    expect(text(root.querySelector('.notice-zone'))).toBe(
+      'Créneau modifié. Le planning est à jour. Pensez à prévenir le chauffeur.',
+    );
+    expectList().flush({ items: [UPCOMING], nextCursor: null });
+    await settle();
+  });
+
+  it('n’envoie pas un autre corps après une coupure si la relecture échoue, et permet de réessayer', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-startsAt', '2026-11-02T15:00');
+    await submit();
+    expectUpdate().flush(problem(503, 'UNAVAILABLE'), { status: 503, statusText: 'Unavailable' });
+    await settle();
+
+    await type('planned-shift-note', 'Relève au marché Saint-Maur (démo)');
+    await submit();
+    expectReread().error(new ProgressEvent('error'));
+    await settle();
+
+    http.expectNone((r) => r.method === 'PATCH');
+    expect(text(alert())).toBe(
+      "L'envoi précédent est resté sans réponse et le créneau n'a pas pu être relu : rien n'a été envoyé. Vérifiez la connexion, puis réessayez.",
+    );
+    expect(document.activeElement).toBe(alert());
+    expect(drawer().querySelector('button[type="submit"]')).not.toBeNull();
+
+    // Nouvel essai : nouvelle relecture, puis l'envoi calculé contre la version relue.
+    await submit();
+    expectReread().flush(UPCOMING);
+    await settle();
+    const request = expectUpdate();
+    expect(request.request.body).toEqual({
+      startsAt: '2026-11-02T15:00:00.000Z',
+      note: 'Relève au marché Saint-Maur (démo)',
+    });
+    request.flush(UPCOMING);
+    await settle();
+    expectList().flush({ items: [UPCOMING], nextCursor: null });
+    await settle();
+  });
+
+  it('suit le chemin « non modifiable » si le créneau relu après une coupure ne l’est plus', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-startsAt', '2026-11-02T15:00');
+    await submit();
+    expectUpdate().error(new ProgressEvent('error'));
+    await settle();
+
+    await type('planned-shift-note', 'Relève au marché Saint-Maur (démo)');
+    await submit();
+    expectReread().flush({ ...UPCOMING, status: 'CANCELLED' });
+    await settle();
+
+    http.expectNone((r) => r.method === 'PATCH');
+    expect(text(alert())).toBe(
+      'Ce créneau ne peut plus être annulé ni modifié : il a commencé, un service y est rattaché ou il est déjà annulé. Son statut à jour est affiché ci-dessus.',
+    );
+    expect(text(drawer().querySelector('[data-testid="edit-planned-shift-status-value"] dd'))).toBe(
+      'Annulé',
+    );
+    expect(drawer().querySelector('button[type="submit"]')).toBeNull();
+    expect(text(rows()[0].querySelector('.badge'))).toBe('Annulé');
+  });
+
+  it('dit « Aucune modification » si la saisie correspond déjà au créneau relu après une coupure', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-startsAt', '2026-11-02T15:00');
+    await submit();
+    expectUpdate().error(new ProgressEvent('error'));
+    await settle();
+
+    await type('planned-shift-note', 'Relève au marché Saint-Maur (démo)');
+    await submit();
+    expectReread().flush({
+      ...UPCOMING,
+      startsAt: '2026-11-02T15:00:00Z',
+      note: 'Relève au marché Saint-Maur (démo)',
+    });
+    await settle();
+
+    http.expectNone((r) => r.method === 'PATCH');
+    expect(alert()).toBeNull();
+    expect(text(drawer().querySelector('.unchanged-zone'))).toBe(
+      'Aucune modification à enregistrer. Changez au moins un champ, ou fermez le volet.',
+    );
+  });
+
   it('« Fermer sans enregistrer » ferme le volet sans rien envoyer et rend le focus à « Modifier »', async () => {
     await render();
     await openEdit();

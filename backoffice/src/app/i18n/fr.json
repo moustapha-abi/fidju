@@ -599,7 +599,8 @@
       "driverDisabled": "(compte désactivé)",
       "vehicleRetired": "(sorti de la flotte)",
       "unchanged": "Aucune modification à enregistrer. Changez au moins un champ, ou fermez le volet.",
-      "notEditableUnread": "Ce créneau ne peut plus être modifié : il a commencé, un service y est rattaché ou il est annulé. Actualisez la liste pour voir son statut."
+      "notEditableUnread": "Ce créneau ne peut plus être modifié : il a commencé, un service y est rattaché ou il est annulé. Actualisez la liste pour voir son statut.",
+      "uncertainUnread": "L'envoi précédent est resté sans réponse et le créneau n'a pas pu être relu : rien n'a été envoyé. Vérifiez la connexion, puis réessayez."
     },
     "cancel": {
       "action": "Annuler le créneau",
