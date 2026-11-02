@@ -76,12 +76,14 @@
     "imei": "L'IMEI compte exactement 15 chiffres.",
     "invalid": "Valeur invalide.",
     "optional": "(facultatif)",
+    "optionalFeminine": "(facultative)",
     "unchanged": "Aucune modification à enregistrer.",
     "chooseVehicle": "Choisissez un véhicule.",
     "tooLarge": "Ce nombre est trop grand.",
     "day": "Saisissez une date valide.",
     "dateTime": "Saisissez une date et une heure valides.",
-    "phone": "Saisissez les 9 chiffres du numéro, sans l'indicatif +221."
+    "phone": "Saisissez les 9 chiffres du numéro, sans l'indicatif +221.",
+    "endBeforeStart": "La fin doit être après le début."
   },
   "errors": {
     "network": "Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.",
@@ -110,7 +112,10 @@
     "maintenancePlanNotApplicable": "Ce plan ne s'applique plus à cet entretien : il est désactivé, déjà réalisé ou d'un autre véhicule. Choisissez un autre plan ou aucun.",
     "rideNotCancellable": "Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. Son statut à jour est affiché ci-dessus.",
     "rideNotAwaitingOperator": "Cette course n'attend plus d'attribution : elle a déjà été attribuée, annulée ou modifiée entre-temps. Actualisez la liste.",
-    "driverNotAvailable": "Ce chauffeur n'est pas disponible pour cette action : il est hors service, occupé ou désactivé."
+    "driverNotAvailable": "Ce chauffeur n'est pas disponible pour cette action : il est hors service, occupé ou désactivé.",
+    "plannedShiftConflict": "Ce créneau chevauche un autre créneau du même chauffeur ou du même véhicule. Fermez le volet pour consulter le planning, puis changez l'horaire, le chauffeur ou le véhicule.",
+    "plannedShiftNotEditable": "Ce créneau ne peut plus être annulé ni modifié : il a commencé, un service y est rattaché ou il est déjà annulé. Son statut à jour est affiché ci-dessus.",
+    "plannedShiftStartInPast": "Le début du créneau est déjà passé à l'heure du serveur. Choisissez un début à venir."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
@@ -467,7 +472,8 @@
     }
   },
   "shifts": {
-    "intro": "Les services ouverts et fermés par les chauffeurs sur la tablette, du plus récent au plus ancien. Les heures sont celles de Dakar.",
+    "intro": "Le planning des services prévus, puis les services ouverts et fermés par les chauffeurs sur la tablette. Les heures sont celles de Dakar.",
+    "servicesIntro": "Services ouverts et fermés sur la tablette, du plus récent au plus ancien.",
     "title": "Services",
     "caption": "Services des chauffeurs, du plus récemment ouvert au plus ancien",
     "loading": "Chargement des services…",
@@ -514,8 +520,87 @@
       "unknown": "Statut inconnu"
     },
     "drivers": {
-      "title": "Chauffeurs et planning",
-      "message": "La liste des chauffeurs et le planning des services arriveront dans une prochaine version du back-office."
+      "title": "Chauffeurs",
+      "message": "La liste des chauffeurs arrivera dans une prochaine version du back-office."
+    }
+  },
+  "plannedShifts": {
+    "title": "Planning des services",
+    "intro": "Les créneaux prévus pour chaque chauffeur et chaque tricycle, du plus proche au plus lointain. Par défaut, à partir d'aujourd'hui. Les heures sont celles de Dakar.",
+    "caption": "Créneaux planifiés, par début croissant",
+    "create": "Planifier un créneau",
+    "loading": "Chargement du planning…",
+    "empty": "Aucun créneau planifié à partir d'aujourd'hui.",
+    "emptyFiltered": "Aucun créneau ne correspond à ces filtres.",
+    "field": {
+      "driver": "Chauffeur",
+      "vehicle": "Véhicule",
+      "startsAt": "Début",
+      "endsAt": "Fin",
+      "status": "Statut",
+      "note": "Note"
+    },
+    "table": {
+      "slot": "Créneau",
+      "until": "jusqu'au {{at}}"
+    },
+    "status": {
+      "PLANNED": "Prévu",
+      "STARTED": "Service ouvert",
+      "CANCELLED": "Annulé",
+      "MISSED": "Manqué",
+      "unknown": "Statut inconnu"
+    },
+    "filters": {
+      "label": "Filtrer le planning",
+      "allDrivers": "Tous les chauffeurs",
+      "allVehicles": "Tous les véhicules",
+      "allStatuses": "Tous les statuts",
+      "driversError": "La liste des chauffeurs n'a pas pu être chargée.",
+      "vehiclesError": "La liste des véhicules n'a pas pu être chargée.",
+      "from": "Du",
+      "to": "Au",
+      "periodHelp": "Créneaux qui commencent dans la période, en jours, heure de Dakar, dernier jour compris. Par défaut : à partir d'aujourd'hui.",
+      "apply": "Filtrer",
+      "reset": "Revenir à aujourd'hui"
+    },
+    "form": {
+      "title": "Planifier un créneau",
+      "subtitle": "Chauffeur, tricycle et horaire du service prévu",
+      "intro": "Le créneau apparaît dans le planning du chauffeur sur la tablette. Un chauffeur ou un tricycle ne peut pas avoir deux créneaux qui se chevauchent.",
+      "chooseDriver": "Choisissez un chauffeur",
+      "driverOption": "{{firstName}} {{lastName}} · {{employeeNumber}}",
+      "driverHelp": "Chauffeurs dont le compte est actif.",
+      "driversError": "La liste des chauffeurs n'a pas pu être chargée. Fermez le volet, puis réessayez.",
+      "chooseVehicle": "Choisissez un véhicule",
+      "vehicleOption": "{{plate}} · n° {{fleet}}",
+      "vehicleOptionNoFleet": "{{plate}}",
+      "vehicleInMaintenance": "(en entretien)",
+      "vehicleHelp": "Véhicules de la flotte, hors véhicules sortis de la flotte.",
+      "vehiclesError": "La liste des véhicules n'a pas pu être chargée. Fermez le volet, puis réessayez.",
+      "startsAtHelp": "Date et heure de Dakar. Le début doit être à venir.",
+      "endsAtHelp": "Date et heure de Dakar, après le début.",
+      "noteHelp": "Facultative, {{max}} caractères au plus. Le chauffeur la lit dans son planning : notez seulement une consigne pratique (lieu de relève, horaire). N'y mettez ni numéro de téléphone, ni motif d'absence, ni information de santé ou de discipline, ni information sur un autre chauffeur.",
+      "submit": "Planifier le créneau",
+      "startInPast": "Ce début est déjà passé à l'heure du serveur. Choisissez un début à venir.",
+      "endRefused": "Le serveur a refusé cette fin : elle doit être après le début.",
+      "fieldRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez.",
+      "driverNotAvailable": "Ce chauffeur ne peut pas être planifié : son compte est désactivé. La liste des chauffeurs est relue.",
+      "vehicleNotAvailable": "Ce véhicule ne peut pas être planifié : il est sorti de la flotte. La liste des véhicules est relue."
+    },
+    "cancel": {
+      "action": "Annuler le créneau",
+      "actionLabel": "Annuler le créneau du {{at}} ({{driver}})",
+      "title": "Annuler le créneau",
+      "subtitle": "Possible tant que le créneau n'a pas commencé",
+      "effect": "Le créneau passera au statut « Annulé » et restera visible dans le planning. L'annulation ne peut pas être défaite. Le chauffeur n'est pas prévenu automatiquement : prévenez-le vous-même.",
+      "keep": "Garder le créneau",
+      "confirm": "Annuler le créneau",
+      "notEditableUnread": "Ce créneau ne peut plus être annulé : il a commencé, un service y est rattaché ou il est déjà annulé. Actualisez la liste pour voir son statut."
+    },
+    "notice": {
+      "created": "Créneau planifié. Le planning est mis à jour à partir d'aujourd'hui.",
+      "cancelled": "Créneau annulé. Il reste dans le planning avec le statut « Annulé ». Pensez à prévenir le chauffeur."
     }
   },
   "rides": {

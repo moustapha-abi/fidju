@@ -1,9 +1,10 @@
 /**
- * Types des services (tag `driver` de `docs/api/openapi.yaml`, version 2.1.0), recopiés champ
- * pour champ : mêmes noms, mêmes champs obligatoires, `null` là où le contrat déclare
- * `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord, puis ici.
+ * Types des services (tag `driver` de `docs/api/openapi.yaml`, version 2.1.0 ; créneaux planifiés :
+ * version 3.1.0), recopiés champ pour champ : mêmes noms, mêmes champs obligatoires, `null` là où
+ * le contrat déclare `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord,
+ * puis ici.
  */
-import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+import { Actor, DateTimeUtc, PageInfo, Uuid } from './fleet.models';
 
 /** `components.schemas.ShiftStatus`. */
 export type ShiftStatus = 'OPEN' | 'CLOSED';
@@ -68,4 +69,57 @@ export interface Driver {
 /** `components.schemas.DriverPage`. */
 export interface DriverPage extends PageInfo {
   items: Driver[];
+}
+
+/**
+ * `components.schemas.PlannedShiftStatus` : `PLANNED` à venir, ou en cours sans service ouvert ;
+ * `STARTED` un service y est rattaché ; `CANCELLED` annulé ; `MISSED` passé sans service rattaché.
+ * Seul un créneau `PLANNED` dont le début n'est pas atteint se modifie ou s'annule (ADR 0038).
+ */
+export type PlannedShiftStatus = 'PLANNED' | 'STARTED' | 'CANCELLED' | 'MISSED';
+
+export const PLANNED_SHIFT_STATUSES: readonly PlannedShiftStatus[] = [
+  'PLANNED',
+  'STARTED',
+  'CANCELLED',
+  'MISSED',
+];
+
+/** Limites du contrat pour un créneau planifié (`PlannedShiftCreate`). */
+export const PLANNED_SHIFT_LIMITS = {
+  /** `note.maxLength`. */
+  noteMax: 500,
+} as const;
+
+/** `components.schemas.PlannedShift` : créneau du planning des services (L1-DRV-04). */
+export interface PlannedShift {
+  id: Uuid;
+  driverId: Uuid;
+  /** Prénom et nom, pour l'affichage du planning. */
+  driverName?: string | null;
+  vehicle: VehicleSummary;
+  startsAt: DateTimeUtc;
+  endsAt: DateTimeUtc;
+  status: PlannedShiftStatus;
+  /** Service ouvert sur ce créneau. */
+  shiftId?: Uuid | null;
+  note?: string | null;
+  createdBy?: Actor | null;
+  createdAt: DateTimeUtc;
+}
+
+/** `components.schemas.PlannedShiftCreate`. */
+export interface PlannedShiftCreate {
+  driverId: Uuid;
+  vehicleId: Uuid;
+  /** Postérieur à l'heure du cœur au moment du traitement (`422 PLANNED_SHIFT_START_IN_PAST`). */
+  startsAt: DateTimeUtc;
+  /** Postérieure à `startsAt`. */
+  endsAt: DateTimeUtc;
+  note?: string;
+}
+
+/** `components.schemas.PlannedShiftPage`. */
+export interface PlannedShiftPage extends PageInfo {
+  items: PlannedShift[];
 }

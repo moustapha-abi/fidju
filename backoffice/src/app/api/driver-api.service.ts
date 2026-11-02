@@ -2,9 +2,35 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 
-import { Driver, DriverAvailability, DriverPage, ShiftPage, ShiftStatus } from './driver.models';
+import {
+  Driver,
+  DriverAvailability,
+  DriverPage,
+  PlannedShift,
+  PlannedShiftCreate,
+  PlannedShiftPage,
+  PlannedShiftStatus,
+  ShiftPage,
+  ShiftStatus,
+} from './driver.models';
+import { collectPages, MAX_PAGE_SIZE } from './fleet-api.service';
 import { DateTimeUtc, Uuid } from './fleet.models';
-import { API_BASE, toParams } from './http-options';
+import { API_BASE, idempotencyHeaders, toParams } from './http-options';
+
+/** Paramètres de `listPlannedShifts` ; les valeurs absentes ne sont pas envoyées. */
+export interface PlannedShiftListQuery {
+  /** Curseur opaque renvoyé dans `nextCursor` de la page précédente. */
+  cursor?: string;
+  /** De 1 à 100 ; 20 par défaut côté serveur. */
+  limit?: number;
+  driverId?: Uuid;
+  vehicleId?: Uuid;
+  status?: PlannedShiftStatus;
+  /** Borne basse incluse (UTC). */
+  from?: DateTimeUtc;
+  /** Borne haute exclue (UTC). */
+  to?: DateTimeUtc;
+}
 
 /** Paramètres de `listShifts` ; les valeurs absentes ne sont pas envoyées. */
 export interface ShiftListQuery {
@@ -56,7 +82,8 @@ function keptFields(item: Driver): Driver {
 /**
  * Client des chauffeurs et de leurs services (tag `driver` de `docs/api/openapi.yaml`). Rôles
  * (`x-roles`) : `listShifts` est lu par OPERATOR, FLEET_MANAGER et ADMIN ; `listDrivers` par
- * OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN.
+ * OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN ; les créneaux planifiés (`*PlannedShift*`) par
+ * FLEET_MANAGER et ADMIN seulement.
  */
 @Injectable({ providedIn: 'root' })
 export class DriverApi {
@@ -80,4 +107,50 @@ export class DriverApi {
       })),
     );
   }
+
+  /** Toutes les pages de `listDrivers`, en suivant `nextCursor` (note moyenne retirée). */
+  listAllDrivers(): Observable<Driver[]> {
+    return collectPages((cursor) => this.listDrivers({ cursor, limit: MAX_PAGE_SIZE }));
+  }
+
+  /**
+   * `listPlannedShifts` (FLEET_MANAGER, ADMIN) : une page de créneaux, triée par début croissant
+   * par le serveur.
+   */
+  listPlannedShifts(query: PlannedShiftListQuery = {}): Observable<PlannedShiftPage> {
+    return this.http.get<PlannedShiftPage>(`${API_BASE}/planned-shifts`, {
+      params: toParams(query),
+    });
+  }
+
+  /** `getPlannedShift`. */
+  getPlannedShift(plannedShiftId: Uuid): Observable<PlannedShift> {
+    return this.http.get<PlannedShift>(plannedShiftUrl(plannedShiftId));
+  }
+
+  /**
+   * `createPlannedShift`. Début qui n'est pas dans le futur : `422 PLANNED_SHIFT_START_IN_PAST` ;
+   * chevauchement d'un créneau du chauffeur ou du véhicule : `409 PLANNED_SHIFT_CONFLICT` ;
+   * chauffeur désactivé ou véhicule sorti de la flotte : `409 DRIVER_NOT_AVAILABLE` ou
+   * `409 VEHICLE_NOT_AVAILABLE`.
+   */
+  createPlannedShift(body: PlannedShiftCreate, idempotencyKey?: string): Observable<PlannedShift> {
+    return this.http.post<PlannedShift>(`${API_BASE}/planned-shifts`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /**
+   * `cancelPlannedShift` : sans corps. Créneau qui n'est plus à venir (commencé, rattaché à un
+   * service ou déjà annulé) : `409 PLANNED_SHIFT_NOT_EDITABLE` (ADR 0038, points 1 et 2).
+   */
+  cancelPlannedShift(plannedShiftId: Uuid, idempotencyKey?: string): Observable<PlannedShift> {
+    return this.http.post<PlannedShift>(`${plannedShiftUrl(plannedShiftId)}/cancel`, null, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+}
+
+function plannedShiftUrl(plannedShiftId: Uuid): string {
+  return `${API_BASE}/planned-shifts/${encodeURIComponent(plannedShiftId)}`;
 }

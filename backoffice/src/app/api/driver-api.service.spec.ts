@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
-import { driver, shift } from '../../testing/driver-fixtures';
+import { driver, plannedShift, shift } from '../../testing/driver-fixtures';
 import { DriverApi } from './driver-api.service';
 
 describe('DriverApi', () => {
@@ -105,5 +105,124 @@ describe('DriverApi', () => {
       .flush({ items: [shift()], nextCursor: 'curseur-suivant' });
 
     expect((await result).nextCursor).toBe('curseur-suivant');
+  });
+
+  it('lit tous les chauffeurs en suivant le curseur (listDrivers), note retirée', async () => {
+    const result = firstValueFrom(api.listAllDrivers());
+
+    const first = http.expectOne((r) => r.url === '/api/v1/drivers');
+    expect(first.request.params.get('limit')).toBe('100');
+    expect(first.request.params.has('cursor')).toBe(false);
+    first.flush({ items: [{ ...driver(), averageRating: 4.6 }], nextCursor: 'curseur-2' });
+
+    const second = http.expectOne((r) => r.url === '/api/v1/drivers');
+    expect(second.request.params.get('cursor')).toBe('curseur-2');
+    second.flush({ items: [driver({ id: 'chauffeur-2' })], nextCursor: null });
+
+    const items = await result;
+    expect(items.map((item) => item.id)).toEqual([driver().id, 'chauffeur-2']);
+    expect('averageRating' in items[0]).toBe(false);
+  });
+
+  describe('créneaux planifiés (L1-DRV-04)', () => {
+    const URL = '/api/v1/planned-shifts';
+
+    it('lit une page du planning avec les filtres du contrat (listPlannedShifts)', async () => {
+      const result = firstValueFrom(
+        api.listPlannedShifts({
+          cursor: 'curseur-2',
+          limit: 20,
+          driverId: 'chauffeur-1',
+          vehicleId: 'vehicule-1',
+          status: 'PLANNED',
+          from: '2026-11-01T00:00:00.000Z',
+          to: '2026-11-08T00:00:00.000Z',
+        }),
+      );
+
+      const request = http.expectOne((r) => r.url === URL);
+      expect(request.request.method).toBe('GET');
+      const params = request.request.params;
+      expect(params.keys().sort()).toEqual(
+        ['cursor', 'driverId', 'from', 'limit', 'status', 'to', 'vehicleId'].sort(),
+      );
+      expect(params.get('cursor')).toBe('curseur-2');
+      expect(params.get('limit')).toBe('20');
+      expect(params.get('driverId')).toBe('chauffeur-1');
+      expect(params.get('vehicleId')).toBe('vehicule-1');
+      expect(params.get('status')).toBe('PLANNED');
+      expect(params.get('from')).toBe('2026-11-01T00:00:00.000Z');
+      expect(params.get('to')).toBe('2026-11-08T00:00:00.000Z');
+      expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+      request.flush({ items: [plannedShift()], nextCursor: 'curseur-3' });
+
+      const page = await result;
+      expect(page.items).toEqual([plannedShift()]);
+      expect(page.nextCursor).toBe('curseur-3');
+    });
+
+    it('n’envoie pas les filtres absents ou vides', () => {
+      api.listPlannedShifts({ driverId: '', status: undefined }).subscribe();
+
+      const request = http.expectOne((r) => r.url === URL);
+      expect(request.request.params.keys()).toEqual([]);
+      request.flush({ items: [], nextCursor: null });
+    });
+
+    it('lit un créneau par son identifiant (getPlannedShift)', async () => {
+      const result = firstValueFrom(api.getPlannedShift('créneau/1'));
+
+      const request = http.expectOne(`${URL}/cr%C3%A9neau%2F1`);
+      expect(request.request.method).toBe('GET');
+      request.flush(plannedShift());
+
+      expect(await result).toEqual(plannedShift());
+    });
+
+    it('crée un créneau avec le corps et la clé d’idempotence (createPlannedShift)', async () => {
+      const body = {
+        driverId: 'chauffeur-1',
+        vehicleId: 'vehicule-1',
+        startsAt: '2026-11-03T07:00:00.000Z',
+        endsAt: '2026-11-03T15:00:00.000Z',
+        note: 'Relève à la gare routière (démo)',
+      };
+      const result = firstValueFrom(api.createPlannedShift(body, 'cle-1'));
+
+      const request = http.expectOne(URL);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual(body);
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+      request.flush(plannedShift(), { status: 201, statusText: 'Created' });
+
+      expect((await result).id).toBe(plannedShift().id);
+    });
+
+    it('n’envoie pas d’en-tête d’idempotence sans clé', () => {
+      api
+        .createPlannedShift({
+          driverId: 'chauffeur-1',
+          vehicleId: 'vehicule-1',
+          startsAt: '2026-11-03T07:00:00.000Z',
+          endsAt: '2026-11-03T15:00:00.000Z',
+        })
+        .subscribe();
+
+      const request = http.expectOne(URL);
+      expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+      request.flush(plannedShift());
+    });
+
+    it('annule un créneau sans corps, avec la clé d’idempotence (cancelPlannedShift)', async () => {
+      const result = firstValueFrom(api.cancelPlannedShift('creneau-1', 'cle-2'));
+
+      const request = http.expectOne(`${URL}/creneau-1/cancel`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toBeNull();
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-2');
+      request.flush(plannedShift({ status: 'CANCELLED' }));
+
+      expect((await result).status).toBe('CANCELLED');
+    });
   });
 });

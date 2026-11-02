@@ -65,6 +65,14 @@ export function dakarDayStartUtc(day: string, offsetDays = 0): string | null {
   return new Date(instant).toISOString();
 }
 
+/** Jour civil `AAAA-MM-JJ` d'un instant dans le fuseau `Africa/Dakar` (valeur d'un champ date). */
+export function dakarDay(instant: number): string {
+  const parts = Object.fromEntries(
+    ZONE_PARTS.formatToParts(new Date(instant)).map((part) => [part.type, part.value]),
+  ) as Record<string, string>;
+  return `${parts['year']}-${parts['month']}-${parts['day']}`;
+}
+
 /** Date et heure saisies dans un champ `type="datetime-local"` : `AAAA-MM-JJTHH:MM`. */
 const LOCAL_DATE_TIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/;
 

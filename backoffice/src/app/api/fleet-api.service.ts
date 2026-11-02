@@ -222,7 +222,8 @@ function tabletUrl(tabletId: Uuid): string {
   return `${API_BASE}/tablets/${encodeURIComponent(tabletId)}`;
 }
 
-function collectPages<T>(
+/** Toutes les pages d'une liste paginée par curseur (`nextCursor`), dans la limite `MAX_PAGES`. */
+export function collectPages<T>(
   fetchPage: (cursor?: string) => Observable<{ items: T[]; nextCursor: string | null }>,
 ): Observable<T[]> {
   let pages = 0;

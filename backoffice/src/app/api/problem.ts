@@ -46,7 +46,10 @@ export type FleetErrorCode =
   | 'RATE_LIMITED'
   | 'RIDE_NOT_CANCELLABLE'
   | 'RIDE_NOT_AWAITING_OPERATOR'
-  | 'DRIVER_NOT_AVAILABLE';
+  | 'DRIVER_NOT_AVAILABLE'
+  | 'PLANNED_SHIFT_CONFLICT'
+  | 'PLANNED_SHIFT_NOT_EDITABLE'
+  | 'PLANNED_SHIFT_START_IN_PAST';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
 export interface ApiError {
@@ -108,6 +111,9 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   RIDE_NOT_CANCELLABLE: 'errors.rideNotCancellable',
   RIDE_NOT_AWAITING_OPERATOR: 'errors.rideNotAwaitingOperator',
   DRIVER_NOT_AVAILABLE: 'errors.driverNotAvailable',
+  PLANNED_SHIFT_CONFLICT: 'errors.plannedShiftConflict',
+  PLANNED_SHIFT_NOT_EDITABLE: 'errors.plannedShiftNotEditable',
+  PLANNED_SHIFT_START_IN_PAST: 'errors.plannedShiftStartInPast',
 };
 
 /**
