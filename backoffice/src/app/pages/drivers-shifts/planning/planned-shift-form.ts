@@ -14,6 +14,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
+import { Observable } from 'rxjs';
 
 import { DriverApi } from '../../../api/driver-api.service';
 import {
@@ -21,19 +22,24 @@ import {
   PLANNED_SHIFT_LIMITS,
   PlannedShift,
   PlannedShiftCreate,
+  PlannedShiftUpdate,
 } from '../../../api/driver.models';
 import { Vehicle } from '../../../api/fleet.models';
 import { IdempotencyKey } from '../../../api/idempotency';
 import { ApiError, toApiError } from '../../../api/problem';
 import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
-import { dakarDateTimeUtc } from '../../../shared/dakar-time';
+import { dakarDateTimeLocal, dakarDateTimeUtc } from '../../../shared/dakar-time';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { DakarDateTimePipe } from '../../../shared/format.pipes';
 import { FieldMessage } from '../../../shared/field-message';
 import { dateTimeValidator, endAfterStart } from '../../../shared/form-helpers';
+import { plannedShiftDriverName, plannedShiftStatusKey } from './planning-format';
 
-/** Champs du formulaire, nommés comme ceux de `PlannedShiftCreate`. */
+/** Champs du formulaire, nommés comme ceux de `PlannedShiftCreate` et `PlannedShiftUpdate`. */
 type PlannedShiftField = 'driverId' | 'vehicleId' | 'startsAt' | 'endsAt' | 'note';
+
+type FormValue = Record<PlannedShiftField, string>;
 
 const FIELDS: readonly PlannedShiftField[] = [
   'driverId',
@@ -49,7 +55,7 @@ const FIELDS: readonly PlannedShiftField[] = [
  */
 type FieldRefusals = Partial<Record<PlannedShiftField, string>>;
 
-/** Échec après lequel le créneau a pu être créé (ou l'est encore). */
+/** Échec après lequel le créneau a pu être créé ou modifié (ou l'est encore). */
 function isOutcomeUnknown(error: ApiError): boolean {
   return (
     error.status === 0 ||
@@ -60,11 +66,16 @@ function isOutcomeUnknown(error: ApiError): boolean {
 }
 
 /**
- * « Planifier un créneau » (L1-DRV-04, partie 2) : chauffeur, véhicule, début et fin à l'heure de
- * Dakar, note facultative (`createPlannedShift`). Le serveur juge seul du début dans le passé
- * (`422 PLANNED_SHIFT_START_IN_PAST`, à l'heure du cœur) et du chevauchement
- * (`409 PLANNED_SHIFT_CONFLICT`) : le formulaire ne vérifie que ce qu'il sait sans le serveur
- * (champs remplis, fin après le début, longueur de la note).
+ * « Planifier un créneau » (`createPlannedShift`) et « Modifier le créneau »
+ * (`updatePlannedShift`), L1-DRV-04 : chauffeur, véhicule, début et fin à l'heure de Dakar, note
+ * facultative. Le serveur juge seul du début dans le passé (`422 PLANNED_SHIFT_START_IN_PAST`, à
+ * l'heure du cœur) et du chevauchement (`409 PLANNED_SHIFT_CONFLICT`) : le formulaire ne vérifie
+ * que ce qu'il sait sans le serveur (champs remplis, fin après le début, longueur de la note).
+ *
+ * Modification (`plannedShift` donné) : le formulaire est pré-rempli avec le créneau, et seuls les
+ * champs changés sont envoyés (une note vidée est envoyée `null`, qui l'efface). Sans changement,
+ * rien n'est envoyé. Après un refus `409 PLANNED_SHIFT_NOT_EDITABLE`, le créneau est relu
+ * (`getPlannedShift`) pour montrer son statut à jour, et il ne reste qu'à fermer le volet.
  *
  * Une `Idempotency-Key` par saisie : la même à chaque renvoi du même corps après une coupure, une
  * erreur serveur ou une requête encore en cours ; une nouvelle après un refus mémorisé ou si la
@@ -73,11 +84,21 @@ function isOutcomeUnknown(error: ApiError): boolean {
  */
 @Component({
   selector: 'fj-planned-shift-form',
-  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, BusyButton],
+  imports: [
+    ReactiveFormsModule,
+    TranslatePipe,
+    FieldMessage,
+    ErrorAlert,
+    BusyButton,
+    DakarDateTimePipe,
+  ],
   templateUrl: './planned-shift-form.html',
+  styleUrl: './planned-shift-recap.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PlannedShiftForm implements OnInit {
+  /** Créneau à modifier, tel qu'il est affiché dans la liste ; `null` : création. */
+  readonly plannedShift = input<PlannedShift | null>(null);
   /** Chauffeurs connus (`listDrivers`) ; seuls les comptes actifs sont proposés. */
   readonly drivers = input<readonly Driver[]>([]);
   readonly driversFailed = input(false);
@@ -89,12 +110,14 @@ export class PlannedShiftForm implements OnInit {
   readonly cancelled = output<void>();
   /** Envoi en cours : le parent empêche la fermeture du volet. */
   readonly busy = output<boolean>();
-  /** Échec dont l'issue est inconnue : le créneau a pu être créé ; le parent relit la liste. */
+  /** Échec dont l'issue est inconnue : le créneau a pu être enregistré ; le parent relit la liste. */
   readonly uncertain = output<void>();
   /** Chauffeur refusé ou inconnu : le parent relit la liste des chauffeurs. */
   readonly staleDrivers = output<void>();
   /** Véhicule refusé ou inconnu : le parent relit la liste des véhicules. */
   readonly staleVehicles = output<void>();
+  /** Créneau relu après un refus `PLANNED_SHIFT_NOT_EDITABLE` (modification seulement). */
+  readonly refreshed = output<PlannedShift>();
 
   private readonly api = inject(DriverApi);
   private readonly auth = inject(AuthService);
@@ -102,11 +125,26 @@ export class PlannedShiftForm implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
   private readonly key = new IdempotencyKey();
+  /** Valeurs du créneau à l'ouverture du volet de modification. */
+  private initial: FormValue | null = null;
 
   protected readonly limits = PLANNED_SHIFT_LIMITS;
+  protected readonly statusKey = plannedShiftStatusKey;
   protected readonly saving = signal(false);
   protected readonly error = signal<ApiError | null>(null);
+  /** Message à la place de celui du code d'erreur (relecture du créneau en échec). */
+  protected readonly errorMessage = signal<string | null>(null);
   protected readonly refusals = signal<FieldRefusals>({});
+  /** Envoi demandé sans aucun champ changé (modification). */
+  protected readonly unchanged = signal(false);
+  /**
+   * Créneau devenu non modifiable : champs retirés au profit du créneau relu, il ne reste qu'à
+   * fermer le volet.
+   */
+  protected readonly closedOut = signal(false);
+  /** Créneau relu après un refus ; à défaut, celui de l'ouverture du volet. */
+  private readonly reread = signal<PlannedShift | null>(null);
+  protected readonly current = computed(() => this.reread() ?? this.plannedShift());
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     driverId: ['', [Validators.required]],
@@ -124,12 +162,50 @@ export class PlannedShiftForm implements OnInit {
     this.vehicles().filter((vehicle) => vehicle.status !== 'RETIRED'),
   );
 
+  /**
+   * Chauffeur du créneau modifié absent des chauffeurs proposés (compte désactivé, liste pas
+   * encore lue) : gardé dans la liste pour que le champ montre la valeur actuelle.
+   */
+  protected readonly keptDriver = computed(() => {
+    const shift = this.plannedShift();
+    if (!shift || this.driverOptions().some((driver) => driver.id === shift.driverId)) {
+      return null;
+    }
+    return {
+      id: shift.driverId,
+      name: plannedShiftDriverName(shift, this.drivers()) ?? shift.driverId,
+    };
+  });
+
+  /** Véhicule du créneau modifié absent des véhicules proposés : gardé, comme le chauffeur. */
+  protected readonly keptVehicle = computed(() => {
+    const shift = this.plannedShift();
+    if (!shift || this.vehicleOptions().some((vehicle) => vehicle.id === shift.vehicle.id)) {
+      return null;
+    }
+    return shift.vehicle;
+  });
+
   /** Un seul libellé par état : celui du bouton occupé est celui qu'annonce le volet (#128). */
-  protected readonly submitKey = computed(() =>
-    this.saving() ? 'common.saving' : 'plannedShifts.form.submit',
-  );
+  protected readonly submitKey = computed(() => {
+    if (this.saving()) {
+      return 'common.saving';
+    }
+    return this.plannedShift() ? 'plannedShifts.edit.submit' : 'plannedShifts.form.submit';
+  });
 
   ngOnInit(): void {
+    const shift = this.plannedShift();
+    if (shift) {
+      this.initial = {
+        driverId: shift.driverId,
+        vehicleId: shift.vehicle.id,
+        startsAt: dakarDateTimeLocal(shift.startsAt),
+        endsAt: dakarDateTimeLocal(shift.endsAt),
+        note: shift.note ?? '',
+      };
+      this.form.setValue(this.initial);
+    }
     this.form.controls.startsAt.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.form.controls.endsAt.updateValueAndValidity());
@@ -138,30 +214,39 @@ export class PlannedShiftForm implements OnInit {
     for (const field of FIELDS) {
       this.form.controls[field].valueChanges
         .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe(() => this.clearRefusal(field));
+        .subscribe(() => {
+          this.clearRefusal(field);
+          this.unchanged.set(false);
+        });
     }
   }
 
   protected submit(): void {
-    if (this.saving()) {
+    if (this.saving() || this.closedOut()) {
       return;
     }
     this.error.set(null);
+    this.errorMessage.set(null);
     this.refusals.set({});
+    this.unchanged.set(false);
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       this.focusFirstInvalid();
       return;
     }
-    const body = this.body();
+    const request = this.request();
+    if (!request) {
+      this.unchanged.set(true);
+      return;
+    }
     this.saving.set(true);
     this.busy.emit(true);
-    this.api.createPlannedShift(body, this.key.for(body)).subscribe({
-      next: (created) => {
+    request.subscribe({
+      next: (result) => {
         this.key.reset();
         this.saving.set(false);
         this.busy.emit(false);
-        this.saved.emit(created);
+        this.saved.emit(result);
       },
       error: (failure: unknown) => this.failed(toApiError(failure)),
     });
@@ -181,8 +266,44 @@ export class PlannedShiftForm implements OnInit {
     return this.refusal(field) !== null || (control.invalid && control.touched);
   }
 
+  /** Requête à envoyer : création, ou modification des seuls champs changés (`null` : aucun). */
+  private request(): Observable<PlannedShift> | null {
+    const shift = this.plannedShift();
+    if (!shift) {
+      const body = this.createBody();
+      return this.api.createPlannedShift(body, this.key.for(body));
+    }
+    const changes = this.changes();
+    if (!changes) {
+      return null;
+    }
+    return this.api.updatePlannedShift(
+      shift.id,
+      changes,
+      this.key.for({ plannedShiftId: shift.id, changes }),
+    );
+  }
+
   private failed(error: ApiError): void {
     this.key.afterFailure(error);
+    const shift = this.plannedShift();
+    if (shift && error.code === 'PLANNED_SHIFT_NOT_EDITABLE') {
+      // Relecture pendant l'envoi : une seule annonce de l'échec, avec un message juste selon
+      // l'issue de la relecture.
+      this.api.getPlannedShift(shift.id).subscribe({
+        next: (latest) => {
+          this.reread.set(latest);
+          this.refreshed.emit(latest);
+          this.showFailure(error, null);
+        },
+        error: () => this.showFailure(error, 'plannedShifts.edit.notEditableUnread'),
+      });
+      return;
+    }
+    this.showFailure(error, null);
+  }
+
+  private showFailure(error: ApiError, messageKey: string | null): void {
     this.saving.set(false);
     if (isOutcomeUnknown(error)) {
       this.uncertain.emit();
@@ -199,9 +320,14 @@ export class PlannedShiftForm implements OnInit {
       this.staleDrivers.emit();
       this.staleVehicles.emit();
     }
+    if (error.code === 'PLANNED_SHIFT_NOT_EDITABLE') {
+      this.closedOut.set(true);
+      this.form.disable({ emitEvent: false });
+    }
     // Refus porté par un champ : pas de message général, le champ refusé reçoit le focus.
     // Sinon, message général sans les messages reçus du serveur.
     this.error.set(Object.keys(refusals).length > 0 ? null : { ...error, fieldErrors: [] });
+    this.errorMessage.set(messageKey);
     // Fin de l'envoi : le volet place le focus sur le message ou le premier champ refusé.
     this.busy.emit(false);
   }
@@ -250,7 +376,7 @@ export class PlannedShiftForm implements OnInit {
     }
   }
 
-  private body(): PlannedShiftCreate {
+  private createBody(): PlannedShiftCreate {
     const value = this.form.getRawValue();
     const note = value.note.trim();
     return {
@@ -260,5 +386,36 @@ export class PlannedShiftForm implements OnInit {
       endsAt: dakarDateTimeUtc(value.endsAt) ?? value.endsAt,
       ...(note ? { note } : {}),
     };
+  }
+
+  /**
+   * Champs changés depuis l'ouverture du volet (« Seuls les champs présents sont modifiés ») :
+   * début et fin comparés à la minute, à l'heure de Dakar ; note comparée sans les espaces autour,
+   * et envoyée `null` quand elle est vidée. `null` si rien n'a changé.
+   */
+  private changes(): PlannedShiftUpdate | null {
+    const initial = this.initial;
+    if (!initial) {
+      return null;
+    }
+    const value = this.form.getRawValue();
+    const changes: PlannedShiftUpdate = {};
+    if (value.driverId !== initial.driverId) {
+      changes.driverId = value.driverId;
+    }
+    if (value.vehicleId !== initial.vehicleId) {
+      changes.vehicleId = value.vehicleId;
+    }
+    if (value.startsAt !== initial.startsAt) {
+      changes.startsAt = dakarDateTimeUtc(value.startsAt) ?? value.startsAt;
+    }
+    if (value.endsAt !== initial.endsAt) {
+      changes.endsAt = dakarDateTimeUtc(value.endsAt) ?? value.endsAt;
+    }
+    const note = value.note.trim();
+    if (note !== initial.note.trim()) {
+      changes.note = note || null;
+    }
+    return Object.keys(changes).length > 0 ? changes : null;
   }
 }

@@ -5,7 +5,8 @@ import { BackofficeRole } from '../../../auth/roles';
 
 /**
  * Rôles du contrat (`x-roles`) des opérations du planning (`listPlannedShifts`,
- * `createPlannedShift`, `cancelPlannedShift`) : gestionnaire de flotte et administrateur.
+ * `getPlannedShift`, `createPlannedShift`, `updatePlannedShift`, `cancelPlannedShift`) :
+ * gestionnaire de flotte et administrateur.
  */
 export const PLANNED_SHIFT_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
 
@@ -41,8 +42,8 @@ export function plannedShiftDriverName(
 }
 
 /**
- * Créneau que le back-office propose d'annuler : `PLANNED` et début pas encore atteint à l'heure
- * du poste. Le serveur tranche à l'heure du cœur (`409 PLANNED_SHIFT_NOT_EDITABLE`).
+ * Créneau que le back-office propose de modifier ou d'annuler : `PLANNED` et début pas encore
+ * atteint à l'heure du poste. Le serveur tranche à l'heure du cœur (`409 PLANNED_SHIFT_NOT_EDITABLE`).
  */
 export function isUpcoming(item: PlannedShift, now: number): boolean {
   const start = Date.parse(item.startsAt);

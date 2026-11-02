@@ -85,7 +85,7 @@ export const PLANNED_SHIFT_STATUSES: readonly PlannedShiftStatus[] = [
   'MISSED',
 ];
 
-/** Limites du contrat pour un créneau planifié (`PlannedShiftCreate`). */
+/** Limites du contrat pour un créneau planifié (`PlannedShiftCreate`, `PlannedShiftUpdate`). */
 export const PLANNED_SHIFT_LIMITS = {
   /** `note.maxLength`. */
   noteMax: 500,
@@ -117,6 +117,19 @@ export interface PlannedShiftCreate {
   /** Postérieure à `startsAt`. */
   endsAt: DateTimeUtc;
   note?: string;
+}
+
+/**
+ * `components.schemas.PlannedShiftUpdate` : seuls les champs présents sont modifiés (au moins un).
+ * `note: null` efface la note.
+ */
+export interface PlannedShiftUpdate {
+  driverId?: Uuid;
+  vehicleId?: Uuid;
+  /** Postérieur à l'heure du cœur au moment du traitement (`422 PLANNED_SHIFT_START_IN_PAST`). */
+  startsAt?: DateTimeUtc;
+  endsAt?: DateTimeUtc;
+  note?: string | null;
 }
 
 /** `components.schemas.PlannedShiftPage`. */

@@ -1,4 +1,7 @@
-/* Récapitulatif (charte §5) : libellé à gauche, valeur en gras à droite. */
+/*
+ * Récapitulatif d'un créneau (charte §5), dans les volets d'annulation et de modification :
+ * libellé à gauche, valeur en gras à droite.
+ */
 .recap {
   display: flex;
   flex-direction: column;

@@ -50,6 +50,13 @@
   font-size: 0.8rem;
 }
 
+/* Actions d'un créneau à venir : « Modifier » puis « Annuler le créneau », l'une sous l'autre. */
+.row-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 /* Ligne qui reçoit le focus après une annulation : contour visible. */
 th[data-planned-shift-row]:focus-visible {
   outline: 3px solid var(--fj-black);

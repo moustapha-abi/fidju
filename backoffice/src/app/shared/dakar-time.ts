@@ -100,6 +100,22 @@ export function dakarDateTimeUtc(value: string): string | null {
   return new Date(instant).toISOString();
 }
 
+/**
+ * Valeur d'un champ `datetime-local` (`AAAA-MM-JJTHH:MM`, heure de Dakar) pour un instant UTC reçu
+ * du serveur, quel que soit le fuseau du poste ; les secondes sont ignorées. `''` pour un instant
+ * illisible. Réciproque de `dakarDateTimeUtc` à la minute près.
+ */
+export function dakarDateTimeLocal(instant: string): string {
+  const time = Date.parse(instant);
+  if (Number.isNaN(time)) {
+    return '';
+  }
+  const parts = Object.fromEntries(
+    ZONE_PARTS.formatToParts(new Date(time)).map((part) => [part.type, part.value]),
+  ) as Record<string, string>;
+  return `${parts['year']}-${parts['month']}-${parts['day']}T${parts['hour']}:${parts['minute']}`;
+}
+
 /** Durée entre deux instants, en heures et minutes entières ; `null` si illisible ou négative. */
 export function durationParts(
   start: string | null | undefined,

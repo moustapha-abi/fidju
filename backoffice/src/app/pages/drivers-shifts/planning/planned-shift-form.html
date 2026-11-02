@@ -1,159 +1,207 @@
 <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-  <p class="form-text">{{ 'plannedShifts.form.intro' | translate }}</p>
-
-  <div class="field">
-    <label class="field-label" for="planned-shift-driverId">{{
-      'plannedShifts.field.driver' | translate
-    }}</label>
-    <select
-      id="planned-shift-driverId"
-      class="field-input"
-      formControlName="driverId"
-      aria-required="true"
-      [attr.aria-invalid]="invalid('driverId')"
-      aria-describedby="planned-shift-driverId-help planned-shift-driverId-error"
-    >
-      <option value="">{{ 'plannedShifts.form.chooseDriver' | translate }}</option>
-      @for (driver of driverOptions(); track driver.id) {
-        <option [value]="driver.id">
-          {{
-            'plannedShifts.form.driverOption'
-              | translate
-                : {
-                    firstName: driver.firstName,
-                    lastName: driver.lastName,
-                    employeeNumber: driver.employeeNumber,
-                  }
-          }}
-        </option>
+  @if (current(); as shift) {
+    <!--
+      Créneau modifié : son statut ; après un refus « plus modifiable », le créneau relu (horaire et
+      statut à jour) remplace les champs, devenus inutiles.
+    -->
+    <dl class="recap" data-testid="edit-planned-shift-status">
+      @if (closedOut()) {
+        <div class="recap-item">
+          <dt>{{ 'plannedShifts.field.startsAt' | translate }}</dt>
+          <dd>{{ shift.startsAt | fjDateTime }}</dd>
+        </div>
+        <div class="recap-item">
+          <dt>{{ 'plannedShifts.field.endsAt' | translate }}</dt>
+          <dd>{{ shift.endsAt | fjDateTime }}</dd>
+        </div>
       }
-    </select>
-    <p class="field-help" id="planned-shift-driverId-help">
-      {{
-        (driversFailed() ? 'plannedShifts.form.driversError' : 'plannedShifts.form.driverHelp')
-          | translate
-      }}
-    </p>
-    <fj-field-message
-      messageId="planned-shift-driverId-error"
-      [control]="form.controls.driverId"
-      [serverKey]="refusal('driverId')"
-    />
-  </div>
+      <div class="recap-item" data-testid="edit-planned-shift-status-value">
+        <dt>{{ 'plannedShifts.field.status' | translate }}</dt>
+        <dd>{{ statusKey(shift.status) | translate }}</dd>
+      </div>
+    </dl>
+  }
 
-  <div class="field">
-    <label class="field-label" for="planned-shift-vehicleId">{{
-      'plannedShifts.field.vehicle' | translate
-    }}</label>
-    <select
-      id="planned-shift-vehicleId"
-      class="field-input"
-      formControlName="vehicleId"
-      aria-required="true"
-      [attr.aria-invalid]="invalid('vehicleId')"
-      aria-describedby="planned-shift-vehicleId-help planned-shift-vehicleId-error"
-    >
-      <option value="">{{ 'plannedShifts.form.chooseVehicle' | translate }}</option>
-      @for (vehicle of vehicleOptions(); track vehicle.id) {
-        <option [value]="vehicle.id">
-          {{
-            (vehicle.fleetNumber
-              ? 'plannedShifts.form.vehicleOption'
-              : 'plannedShifts.form.vehicleOptionNoFleet'
-            ) | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
-          }}
-          @if (vehicle.status === 'MAINTENANCE') {
-            {{ 'plannedShifts.form.vehicleInMaintenance' | translate }}
-          }
-        </option>
+  @if (!closedOut()) {
+    <p class="form-text">
+      {{ (plannedShift() ? 'plannedShifts.edit.intro' : 'plannedShifts.form.intro') | translate }}
+    </p>
+
+    <div class="field">
+      <label class="field-label" for="planned-shift-driverId">{{
+        'plannedShifts.field.driver' | translate
+      }}</label>
+      <select
+        id="planned-shift-driverId"
+        class="field-input"
+        formControlName="driverId"
+        aria-required="true"
+        [attr.aria-invalid]="invalid('driverId')"
+        aria-describedby="planned-shift-driverId-help planned-shift-driverId-error"
+      >
+        <option value="">{{ 'plannedShifts.form.chooseDriver' | translate }}</option>
+        @if (keptDriver(); as kept) {
+          <option [value]="kept.id">{{ kept.name }}</option>
+        }
+        @for (driver of driverOptions(); track driver.id) {
+          <option [value]="driver.id">
+            {{
+              'plannedShifts.form.driverOption'
+                | translate
+                  : {
+                      firstName: driver.firstName,
+                      lastName: driver.lastName,
+                      employeeNumber: driver.employeeNumber,
+                    }
+            }}
+          </option>
+        }
+      </select>
+      <p class="field-help" id="planned-shift-driverId-help">
+        {{
+          (driversFailed() ? 'plannedShifts.form.driversError' : 'plannedShifts.form.driverHelp')
+            | translate
+        }}
+      </p>
+      <fj-field-message
+        messageId="planned-shift-driverId-error"
+        [control]="form.controls.driverId"
+        [serverKey]="refusal('driverId')"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="planned-shift-vehicleId">{{
+        'plannedShifts.field.vehicle' | translate
+      }}</label>
+      <select
+        id="planned-shift-vehicleId"
+        class="field-input"
+        formControlName="vehicleId"
+        aria-required="true"
+        [attr.aria-invalid]="invalid('vehicleId')"
+        aria-describedby="planned-shift-vehicleId-help planned-shift-vehicleId-error"
+      >
+        <option value="">{{ 'plannedShifts.form.chooseVehicle' | translate }}</option>
+        @if (keptVehicle(); as kept) {
+          <option [value]="kept.id">
+            {{
+              (kept.fleetNumber
+                ? 'plannedShifts.form.vehicleOption'
+                : 'plannedShifts.form.vehicleOptionNoFleet'
+              ) | translate: { plate: kept.plateNumber, fleet: kept.fleetNumber }
+            }}
+          </option>
+        }
+        @for (vehicle of vehicleOptions(); track vehicle.id) {
+          <option [value]="vehicle.id">
+            {{
+              (vehicle.fleetNumber
+                ? 'plannedShifts.form.vehicleOption'
+                : 'plannedShifts.form.vehicleOptionNoFleet'
+              ) | translate: { plate: vehicle.plateNumber, fleet: vehicle.fleetNumber }
+            }}
+            @if (vehicle.status === 'MAINTENANCE') {
+              {{ 'plannedShifts.form.vehicleInMaintenance' | translate }}
+            }
+          </option>
+        }
+      </select>
+      <p class="field-help" id="planned-shift-vehicleId-help">
+        {{
+          (vehiclesFailed() ? 'plannedShifts.form.vehiclesError' : 'plannedShifts.form.vehicleHelp')
+            | translate
+        }}
+      </p>
+      <fj-field-message
+        messageId="planned-shift-vehicleId-error"
+        [control]="form.controls.vehicleId"
+        [serverKey]="refusal('vehicleId')"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="planned-shift-startsAt">{{
+        'plannedShifts.field.startsAt' | translate
+      }}</label>
+      <input
+        id="planned-shift-startsAt"
+        class="field-input"
+        type="datetime-local"
+        formControlName="startsAt"
+        aria-required="true"
+        [attr.aria-invalid]="invalid('startsAt')"
+        aria-describedby="planned-shift-startsAt-help planned-shift-startsAt-error"
+      />
+      <p class="field-help" id="planned-shift-startsAt-help">
+        {{ 'plannedShifts.form.startsAtHelp' | translate }}
+      </p>
+      <fj-field-message
+        messageId="planned-shift-startsAt-error"
+        [control]="form.controls.startsAt"
+        [serverKey]="refusal('startsAt')"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="planned-shift-endsAt">{{
+        'plannedShifts.field.endsAt' | translate
+      }}</label>
+      <input
+        id="planned-shift-endsAt"
+        class="field-input"
+        type="datetime-local"
+        formControlName="endsAt"
+        aria-required="true"
+        [attr.aria-invalid]="invalid('endsAt')"
+        aria-describedby="planned-shift-endsAt-help planned-shift-endsAt-error"
+      />
+      <p class="field-help" id="planned-shift-endsAt-help">
+        {{ 'plannedShifts.form.endsAtHelp' | translate }}
+      </p>
+      <fj-field-message
+        messageId="planned-shift-endsAt-error"
+        [control]="form.controls.endsAt"
+        [serverKey]="refusal('endsAt')"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="planned-shift-note">
+        {{ 'plannedShifts.field.note' | translate }}
+        <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
+      </label>
+      <textarea
+        id="planned-shift-note"
+        class="field-input field-textarea"
+        formControlName="note"
+        rows="3"
+        autocomplete="off"
+        [attr.maxlength]="limits.noteMax"
+        [attr.aria-invalid]="invalid('note')"
+        aria-describedby="planned-shift-note-help planned-shift-note-error"
+      ></textarea>
+      <p class="field-help" id="planned-shift-note-help">
+        {{ 'plannedShifts.form.noteHelp' | translate: { max: limits.noteMax } }}
+      </p>
+      <fj-field-message
+        messageId="planned-shift-note-error"
+        [control]="form.controls.note"
+        [serverKey]="refusal('note')"
+      />
+    </div>
+  }
+
+  @if (plannedShift()) {
+    <div class="unchanged-zone" role="status">
+      @if (unchanged()) {
+        <p class="alert alert-info">{{ 'plannedShifts.edit.unchanged' | translate }}</p>
       }
-    </select>
-    <p class="field-help" id="planned-shift-vehicleId-help">
-      {{
-        (vehiclesFailed() ? 'plannedShifts.form.vehiclesError' : 'plannedShifts.form.vehicleHelp')
-          | translate
-      }}
-    </p>
-    <fj-field-message
-      messageId="planned-shift-vehicleId-error"
-      [control]="form.controls.vehicleId"
-      [serverKey]="refusal('vehicleId')"
-    />
-  </div>
-
-  <div class="field">
-    <label class="field-label" for="planned-shift-startsAt">{{
-      'plannedShifts.field.startsAt' | translate
-    }}</label>
-    <input
-      id="planned-shift-startsAt"
-      class="field-input"
-      type="datetime-local"
-      formControlName="startsAt"
-      aria-required="true"
-      [attr.aria-invalid]="invalid('startsAt')"
-      aria-describedby="planned-shift-startsAt-help planned-shift-startsAt-error"
-    />
-    <p class="field-help" id="planned-shift-startsAt-help">
-      {{ 'plannedShifts.form.startsAtHelp' | translate }}
-    </p>
-    <fj-field-message
-      messageId="planned-shift-startsAt-error"
-      [control]="form.controls.startsAt"
-      [serverKey]="refusal('startsAt')"
-    />
-  </div>
-
-  <div class="field">
-    <label class="field-label" for="planned-shift-endsAt">{{
-      'plannedShifts.field.endsAt' | translate
-    }}</label>
-    <input
-      id="planned-shift-endsAt"
-      class="field-input"
-      type="datetime-local"
-      formControlName="endsAt"
-      aria-required="true"
-      [attr.aria-invalid]="invalid('endsAt')"
-      aria-describedby="planned-shift-endsAt-help planned-shift-endsAt-error"
-    />
-    <p class="field-help" id="planned-shift-endsAt-help">
-      {{ 'plannedShifts.form.endsAtHelp' | translate }}
-    </p>
-    <fj-field-message
-      messageId="planned-shift-endsAt-error"
-      [control]="form.controls.endsAt"
-      [serverKey]="refusal('endsAt')"
-    />
-  </div>
-
-  <div class="field">
-    <label class="field-label" for="planned-shift-note">
-      {{ 'plannedShifts.field.note' | translate }}
-      <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
-    </label>
-    <textarea
-      id="planned-shift-note"
-      class="field-input field-textarea"
-      formControlName="note"
-      rows="3"
-      autocomplete="off"
-      [attr.maxlength]="limits.noteMax"
-      [attr.aria-invalid]="invalid('note')"
-      aria-describedby="planned-shift-note-help planned-shift-note-error"
-    ></textarea>
-    <p class="field-help" id="planned-shift-note-help">
-      {{ 'plannedShifts.form.noteHelp' | translate: { max: limits.noteMax } }}
-    </p>
-    <fj-field-message
-      messageId="planned-shift-note-error"
-      [control]="form.controls.note"
-      [serverKey]="refusal('note')"
-    />
-  </div>
+    </div>
+  }
 
   @if (error(); as failure) {
-    <fj-error-alert [error]="failure" />
+    <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
     @if (failure.status === 401) {
       <button type="button" class="btn btn-secondary" (click)="reconnect()">
         {{ 'auth.expired.reconnect' | translate }}
@@ -162,16 +210,22 @@
   }
 
   <div class="form-actions">
-    <button
-      type="button"
-      class="btn btn-secondary"
-      [disabled]="saving()"
-      (click)="cancelled.emit()"
-    >
-      {{ 'common.cancel' | translate }}
-    </button>
-    <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
-      {{ submitKey() | translate }}
-    </button>
+    @if (closedOut()) {
+      <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+        {{ 'common.close' | translate }}
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="saving()"
+        (click)="cancelled.emit()"
+      >
+        {{ 'common.cancel' | translate }}
+      </button>
+      <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
+        {{ submitKey() | translate }}
+      </button>
+    }
   </div>
 </form>
