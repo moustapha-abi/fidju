@@ -400,6 +400,18 @@ describe('Demandes sans chauffeur : liste', () => {
       await settle();
     });
 
+    it('abandonne une relecture automatique en cours quand un volet s’ouvre', async () => {
+      await load([OLDEST, MIDDLE]);
+
+      await tick();
+      const pending = expectQueue();
+      button('Annuler').click();
+      await settle();
+
+      // Sa réponse, arrivée après le traitement de la course, ne doit pas remettre la course dans la liste.
+      expect(pending.cancelled).toBe(true);
+    });
+
     it('garde la liste et le signale quand la relecture automatique échoue', async () => {
       await load([OLDEST]);
 

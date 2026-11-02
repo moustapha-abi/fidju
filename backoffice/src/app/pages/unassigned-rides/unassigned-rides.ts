@@ -259,6 +259,7 @@ export class UnassignedRides implements OnInit {
   }
 
   protected openAssign(item: Ride): void {
+    this.dropSilentRefresh();
     this.notice.set(null);
     this.savingAssign.set(false);
     this.assignOutcomeUnknown = false;
@@ -292,6 +293,7 @@ export class UnassignedRides implements OnInit {
   }
 
   protected openCancel(item: Ride): void {
+    this.dropSilentRefresh();
     this.notice.set(null);
     this.savingCancel.set(false);
     this.cancelOutcomeUnknown = false;
@@ -362,6 +364,19 @@ export class UnassignedRides implements OnInit {
       return;
     }
     this.silentRefresh();
+  }
+
+  /**
+   * Une relecture automatique lancée avant l'ouverture d'un volet est abandonnée : sa réponse,
+   * arrivée après une attribution ou une annulation, remettrait la course traitée dans la liste.
+   */
+  private dropSilentRefresh(): void {
+    if (!this.silentRequest) {
+      return;
+    }
+    this.silentRequest = false;
+    this.request?.unsubscribe();
+    this.request = undefined;
   }
 
   private silentRefresh(): void {
