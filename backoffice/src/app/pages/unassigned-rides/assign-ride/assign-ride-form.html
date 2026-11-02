@@ -1,0 +1,186 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @let current = ride();
+  <!-- Course concernée : de quoi la reconnaître avec le client, sans coordonnées. -->
+  <dl class="recap" data-testid="assign-ride-recap">
+    <div class="recap-item">
+      <dt>{{ 'unassigned.table.requestedAt' | translate }}</dt>
+      <dd>{{ current.createdAt | fjDateTime }}</dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'rides.table.trip' | translate }}</dt>
+      <dd>
+        <span class="recap-line">
+          <span class="visually-hidden">{{ 'rides.table.pickup' | translate }}</span>
+          {{ placeLabel(current.pickup) || ('rides.table.noPlaceLabel' | translate) }}
+        </span>
+        <span class="recap-line">
+          <span class="visually-hidden">{{ 'rides.table.dropoff' | translate }}</span>
+          <span aria-hidden="true">→</span>
+          @if (!current.dropoff) {
+            {{ 'rides.table.noDropoff' | translate }}
+          } @else {
+            {{ placeLabel(current.dropoff) || ('rides.table.noPlaceLabel' | translate) }}
+          }
+        </span>
+      </dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'rides.table.customer' | translate }}</dt>
+      <dd>
+        @let customer = current.passenger;
+        @if (customer && (customer.displayName || customer.phoneNumber)) {
+          @if (customer.displayName) {
+            <span class="recap-line">{{ customer.displayName }}</span>
+          }
+          @if (customer.phoneNumber) {
+            <span class="recap-line">{{ phone(customer.phoneNumber) }}</span>
+          }
+        } @else {
+          {{ 'rides.table.noValue' | translate }}
+        }
+      </dd>
+    </div>
+  </dl>
+
+  @if (!closedOut()) {
+    <p class="alert alert-info">{{ 'unassigned.assign.effect' | translate }}</p>
+  }
+
+  <!-- Après un refus définitif, le choix du chauffeur disparaît : récapitulatif, message et
+       « Fermer » seulement. -->
+  @if (!closedOut()) {
+    <fieldset
+      class="form-fieldset"
+      data-testid="assign-drivers-group"
+      aria-describedby="assign-drivers-help assign-driver-error"
+      [attr.aria-invalid]="missingChoice() || null"
+    >
+      <legend class="form-legend">{{ 'unassigned.assign.drivers' | translate }}</legend>
+      <p class="field-help" id="assign-drivers-help">
+        {{ 'unassigned.assign.driversHelp' | translate }}
+      </p>
+
+      @let list = drivers();
+      @if (list.kind === 'loading') {
+        <div class="drivers-state" role="status" data-drivers-state tabindex="-1">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{ 'unassigned.assign.driversLoading' | translate }}</p>
+        </div>
+      } @else if (list.kind === 'error' && list.error; as failure) {
+        <div class="drivers-state drivers-error" role="alert" data-drivers-state tabindex="-1">
+          <p>{{ errorKey(failure) | translate }}</p>
+          @if (failure.status === 401) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          } @else if (failure.status !== 403) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      } @else if (list.items.length === 0) {
+        <div class="drivers-state drivers-empty" data-drivers-state tabindex="-1">
+          <p>{{ 'unassigned.assign.driversEmpty' | translate }}</p>
+        </div>
+      } @else {
+        <ul class="drivers" data-testid="assign-drivers">
+          @for (driver of list.items; track driver.id) {
+            <li>
+              <label class="driver-option" [attr.data-driver]="driver.id">
+                <input type="radio" formControlName="driverId" [value]="driver.id" />
+                <span class="driver-text">
+                  <span class="driver-name">{{ driverName(driver) }}</span>
+                  <span class="driver-meta">
+                    {{
+                      'unassigned.assign.employeeNumber'
+                        | translate: { number: driver.employeeNumber }
+                    }}
+                    ·
+                    @if (driver.currentVehicle; as vehicle) {
+                      {{ vehicle.plateNumber }}
+                      @if (vehicle.fleetNumber) {
+                        ({{
+                          'rides.table.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                        }})
+                      }
+                    } @else {
+                      {{ 'unassigned.assign.noVehicle' | translate }}
+                    }
+                  </span>
+                </span>
+              </label>
+            </li>
+          }
+        </ul>
+        @if (list.error; as failure) {
+          <fj-error-alert [error]="withoutFieldMessages(failure)" />
+        }
+        @if (list.nextCursor) {
+          <button
+            type="button"
+            class="btn btn-secondary btn-small"
+            [disabled]="list.loadingMore"
+            (click)="loadMoreDrivers()"
+          >
+            {{
+              (list.loadingMore ? 'rides.loadingMore' : 'unassigned.assign.driversMore') | translate
+            }}
+          </button>
+        }
+      }
+
+      <p class="field-error" id="assign-driver-error">
+        @if (missingChoice()) {
+          {{ 'unassigned.assign.chooseDriver' | translate }}
+        }
+      </p>
+
+      @if (list.kind !== 'loading') {
+        <button
+          type="button"
+          class="btn btn-link drivers-refresh"
+          data-testid="assign-drivers-refresh"
+          (click)="loadDrivers()"
+        >
+          {{ 'unassigned.assign.driversRefresh' | translate }}
+        </button>
+      }
+    </fieldset>
+  }
+
+  @if (error(); as failure) {
+    <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
+    @if (failure.status === 401) {
+      <button type="button" class="btn btn-secondary" (click)="reconnect()">
+        {{ 'auth.expired.reconnect' | translate }}
+      </button>
+    }
+  }
+
+  <div class="form-actions">
+    @if (closedOut()) {
+      <button type="button" class="btn btn-secondary" (click)="dismissed.emit()">
+        {{ 'common.close' | translate }}
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="saving()"
+        (click)="dismissed.emit()"
+      >
+        {{ 'unassigned.assign.back' | translate }}
+      </button>
+      <!-- Désactivé tant qu'aucun chauffeur n'est proposé : rien à choisir. -->
+      <button
+        type="submit"
+        class="btn btn-primary"
+        [disabled]="noDriverListed()"
+        [fjBusy]="saving()"
+      >
+        {{ submitKey() | translate }}
+      </button>
+    }
+  </div>
+</form>

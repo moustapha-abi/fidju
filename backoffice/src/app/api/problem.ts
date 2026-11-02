@@ -44,7 +44,9 @@ export type FleetErrorCode =
   | 'OUTSIDE_SERVICE_AREA'
   | 'ESTIMATE_EXPIRED'
   | 'RATE_LIMITED'
-  | 'RIDE_NOT_CANCELLABLE';
+  | 'RIDE_NOT_CANCELLABLE'
+  | 'RIDE_NOT_AWAITING_OPERATOR'
+  | 'DRIVER_NOT_AVAILABLE';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
 export interface ApiError {
@@ -104,6 +106,8 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   ESTIMATE_EXPIRED: 'errors.estimateExpired',
   RATE_LIMITED: 'errors.rateLimited',
   RIDE_NOT_CANCELLABLE: 'errors.rideNotCancellable',
+  RIDE_NOT_AWAITING_OPERATOR: 'errors.rideNotAwaitingOperator',
+  DRIVER_NOT_AVAILABLE: 'errors.driverNotAvailable',
 };
 
 /**

@@ -10,6 +10,7 @@
   "nav": {
     "label": "Menu principal",
     "fleet": "Flotte en direct",
+    "unassignedRides": "Demandes sans chauffeur",
     "rides": "Courses",
     "driversShifts": "Chauffeurs et services",
     "cash": "Caisse",
@@ -107,7 +108,9 @@
     "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course.",
     "odometerInvalid": "Ce kilométrage est inférieur au dernier relevé du véhicule. Vérifiez le compteur, puis corrigez la saisie.",
     "maintenancePlanNotApplicable": "Ce plan ne s'applique plus à cet entretien : il est désactivé, déjà réalisé ou d'un autre véhicule. Choisissez un autre plan ou aucun.",
-    "rideNotCancellable": "Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. Son statut à jour est affiché ci-dessus."
+    "rideNotCancellable": "Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. Son statut à jour est affiché ci-dessus.",
+    "rideNotAwaitingOperator": "Cette course n'attend plus d'attribution : elle a déjà été attribuée, annulée ou modifiée entre-temps. Actualisez la liste.",
+    "driverNotAvailable": "Ce chauffeur n'est pas disponible pour cette action : il est hors service, occupé ou désactivé."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
@@ -637,6 +640,63 @@
         "estimate": "Tarif : {{amount}}\u00a0FCFA. Annoncez-le au client, puis créez la course.",
         "estimateUnavailable": "Tarif reçu, mais son montant ne peut pas être affiché. Ne créez pas la course ; prévenez l'administrateur."
       }
+    }
+  },
+  "unassigned": {
+    "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente : attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}} secondes, et à tout moment avec « Actualiser ».",
+    "title": "Demandes en attente",
+    "caption": "Demandes sans chauffeur, de la plus ancienne à la plus récente",
+    "loading": "Chargement des demandes…",
+    "readAtNone": "Aucune demande en attente · liste lue le {{at}}",
+    "readAtOne": "1 demande en attente · liste lue le {{at}}",
+    "readAtMany": "{{count}} demandes en attente · liste lue le {{at}}",
+    "autoPaused": "Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser ».",
+    "autoFailed": "La dernière relecture automatique a échoué : la liste affichée n'est peut-être plus à jour.",
+    "refresh": "Actualiser",
+    "empty": "Aucune demande sans chauffeur. Les nouvelles demandes apparaîtront ici.",
+    "table": {
+      "requestedAt": "Demandée le",
+      "waiting": "Attente : {{duration}}",
+      "amountDue": "Montant dû"
+    },
+    "waiting": {
+      "lessThanMinute": "moins d'1 min",
+      "minutes": "{{minutes}} min",
+      "hours": "{{hours}} h {{minutes}} min"
+    },
+    "actions": {
+      "assign": "Attribuer",
+      "assignLabel": "Attribuer la course demandée le {{at}} au départ de {{pickup}}",
+      "cancel": "Annuler",
+      "cancelLabel": "Annuler la course demandée le {{at}} au départ de {{pickup}}"
+    },
+    "announce": {
+      "changedNone": "Liste relue : plus aucune demande en attente.",
+      "changedOne": "Liste relue : 1 demande en attente.",
+      "changedMany": "Liste relue : {{count}} demandes en attente."
+    },
+    "notice": {
+      "assigned": "Course attribuée à {{driver}}. Appelez le chauffeur pour lui donner la course, puis prévenez le client. Elle apparaît dans «\u00a0Courses\u00a0» avec le statut «\u00a0Acceptée\u00a0».",
+      "cancelled": "Course annulée. Elle a quitté la liste des demandes. Si ce n'est pas déjà fait, prévenez le client."
+    },
+    "assign": {
+      "title": "Attribuer la course",
+      "subtitle": "À un chauffeur en service et sans course",
+      "effect": "La course passera au statut « Acceptée » avec le chauffeur choisi et son tricycle. Les messages automatiques ne sont pas encore en place : appelez vous-même le chauffeur pour lui donner la course, puis prévenez le client.",
+      "drivers": "Chauffeurs disponibles",
+      "driversHelp": "Chauffeurs en service et sans course, par ordre alphabétique.",
+      "driversLoading": "Chargement des chauffeurs disponibles…",
+      "driversEmpty": "Aucun chauffeur disponible pour le moment. Actualisez la liste dans un instant, ou rappelez le client.",
+      "driversRefresh": "Actualiser les chauffeurs",
+      "driversMore": "Afficher plus de chauffeurs",
+      "employeeNumber": "Matricule {{number}}",
+      "noVehicle": "Tricycle non renseigné",
+      "chooseDriver": "Choisissez un chauffeur.",
+      "back": "Revenir à la liste",
+      "confirm": "Attribuer la course",
+      "rideGone": "Cette course n'attend plus d'attribution : elle a déjà été attribuée, annulée ou modifiée entre-temps. La liste des demandes a été relue.",
+      "rideNotFound": "Cette course n'existe plus. La liste des demandes a été relue.",
+      "driverGone": "Ce chauffeur n'est plus disponible : il a pris une course ou fermé son service. La liste des chauffeurs disponibles a été relue : choisissez-en un autre."
     }
   },
   "comingSoon": {

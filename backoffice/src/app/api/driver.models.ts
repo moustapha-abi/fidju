@@ -40,3 +40,32 @@ export interface Shift {
 export interface ShiftPage extends PageInfo {
   items: Shift[];
 }
+
+/**
+ * `components.schemas.DriverAvailability` : `OFF_DUTY` hors service ; `AVAILABLE` en service, sans
+ * course ; `ON_RIDE` en service, course attribuée ou en cours.
+ */
+export type DriverAvailability = 'OFF_DUTY' | 'AVAILABLE' | 'ON_RIDE';
+
+/**
+ * `components.schemas.Driver` (`listDrivers`), sans `averageRating` : la note du chauffeur n'est
+ * jamais montrée à l'opérateur ni au support et n'entre pas dans l'attribution (ADR 0033,
+ * L1-DSP-02). Le client la retire de chaque élément reçu (`DriverApi.listDrivers`), même si le
+ * serveur l'envoyait.
+ */
+export interface Driver {
+  id: Uuid;
+  firstName: string;
+  lastName: string;
+  /** Matricule. */
+  employeeNumber: string;
+  availability: DriverAvailability;
+  currentShiftId?: Uuid | null;
+  currentVehicle?: VehicleSummary | null;
+  enabled: boolean;
+}
+
+/** `components.schemas.DriverPage`. */
+export interface DriverPage extends PageInfo {
+  items: Driver[];
+}

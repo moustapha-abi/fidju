@@ -1,0 +1,572 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import {
+  ActivatedRouteSnapshot,
+  provideRouter,
+  RouterStateSnapshot,
+  UrlTree,
+} from '@angular/router';
+
+import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { problem } from '../../../testing/fleet-fixtures';
+import { ride } from '../../../testing/ride-fixtures';
+import { Ride, RideStatus } from '../../api/ride.models';
+import { routes } from '../../app.routes';
+import { roleGuard } from '../../auth/auth.guards';
+import { BackofficeRole } from '../../auth/roles';
+import { provideI18n } from '../../i18n/i18n';
+import { NAVIGATION } from '../../layout/navigation';
+import {
+  UNASSIGNED_PAGE_SIZE,
+  UNASSIGNED_REFRESH_SECONDS,
+  UNASSIGNED_RIDE_ROLES,
+  UnassignedRides,
+} from './unassigned-rides';
+import { waitingTime } from './waiting-time';
+
+const QUEUE_URL = '/api/v1/dispatch/unassigned-rides';
+const NOW = new Date('2026-11-02T10:30:00Z');
+
+/** Demande la plus ancienne : course de l'app, client avec compte. */
+const OLDEST = ride({
+  id: 'r-1',
+  origin: 'APP',
+  status: 'DISPATCH_OPERATEUR',
+  passenger: { id: 'p-1', displayName: 'Awa (démo)', phoneNumber: '+221770000001' },
+  driver: null,
+  vehicle: null,
+  pickup: { point: { lat: 12.5681, lng: -16.2719 }, label: 'Gare routière (démo)' },
+  dropoff: { point: { lat: 12.5797, lng: -16.2654 }, label: 'Hôpital régional (démo)' },
+  announcedPriceXof: 500,
+  discountXof: 100,
+  amountDueXof: 400,
+  createdAt: '2026-11-02T09:15:00Z',
+});
+
+/** Course saisie par l'opérateur pour un client sans compte. */
+const MIDDLE = ride({
+  id: 'r-2',
+  origin: 'OPERATEUR',
+  status: 'DISPATCH_OPERATEUR',
+  passenger: { id: null, displayName: 'Client DÉMO', phoneNumber: '+221770000002' },
+  driver: null,
+  vehicle: null,
+  pickup: { point: { lat: 12.56, lng: -16.27 }, label: 'Marché Saint-Maur (démo)' },
+  dropoff: { point: { lat: 12.57, lng: -16.26 }, label: null },
+  announcedPriceXof: 1500,
+  amountDueXof: 1500,
+  createdAt: '2026-11-02T10:18:00Z',
+});
+
+/** Demande la plus récente : à l'instant. */
+const NEWEST = ride({
+  id: 'r-3',
+  origin: 'APP',
+  status: 'DISPATCH_OPERATEUR',
+  passenger: null,
+  driver: null,
+  vehicle: null,
+  createdAt: '2026-11-02T10:29:40Z',
+});
+
+function text(node: Element | null | undefined): string {
+  return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Texte vu à l'écran : sans les libellés réservés aux lecteurs d'écran ni les décors. */
+function visible(node: Element | null | undefined): string {
+  if (!node) {
+    return '';
+  }
+  const copy = node.cloneNode(true) as Element;
+  copy.querySelectorAll('.visually-hidden, [aria-hidden="true"]').forEach((item) => item.remove());
+  return text(copy);
+}
+
+describe('Demandes sans chauffeur : liste', () => {
+  let fixture: ComponentFixture<UnassignedRides>;
+  let http: HttpTestingController;
+  let root: HTMLElement;
+  let auth: FakeAuthService;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    http.verify();
+    vi.useRealTimers();
+  });
+
+  async function render(roles: readonly BackofficeRole[] = ['OPERATOR']) {
+    auth = new FakeAuthService(roles);
+    TestBed.configureTestingModule({
+      imports: [UnassignedRides],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideI18n(),
+        provideFakeAuth(auth),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(UnassignedRides);
+    root = fixture.nativeElement as HTMLElement;
+    await settle();
+  }
+
+  async function settle() {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  function expectQueue(): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === QUEUE_URL);
+  }
+
+  async function load(items: Ride[] = [OLDEST, MIDDLE, NEWEST], nextCursor: string | null = null) {
+    await render();
+    expectQueue().flush({ items, nextCursor });
+    await settle();
+  }
+
+  /** Un tour du minuteur de relecture automatique. */
+  async function tick() {
+    vi.advanceTimersByTime(UNASSIGNED_REFRESH_SECONDS * 1000);
+    await settle();
+  }
+
+  function rows(): HTMLTableRowElement[] {
+    return Array.from(root.querySelectorAll('tbody tr'));
+  }
+
+  function cells(index: number): string[] {
+    return Array.from(rows()[index].querySelectorAll('th, td')).map((cell) => visible(cell));
+  }
+
+  function button(label: string): HTMLButtonElement {
+    const found = Array.from(root.querySelectorAll('button')).find((item) => text(item) === label);
+    if (!found) {
+      throw new Error(`Bouton introuvable : ${label}`);
+    }
+    return found;
+  }
+
+  function summary(): string {
+    return visible(root.querySelector('[data-testid="unassigned-summary"]'));
+  }
+
+  function announced(): string {
+    return text(root.querySelector('[data-testid="unassigned-announce"]'));
+  }
+
+  describe('affichage', () => {
+    it('demande la première page, puis affiche les demandes dans l’ordre du serveur (plus anciennes d’abord)', async () => {
+      await render();
+      expect(summary()).toBe('Chargement des demandes…');
+      const request = expectQueue();
+      expect(request.request.params.keys()).toEqual(['limit']);
+      expect(request.request.params.get('limit')).toBe(String(UNASSIGNED_PAGE_SIZE));
+      request.flush({ items: [OLDEST, MIDDLE, NEWEST], nextCursor: null });
+      await settle();
+
+      expect(rows().map((row) => row.getAttribute('data-ride-row'))).toEqual(['r-1', 'r-2', 'r-3']);
+      expect(summary()).toBe('3 demandes en attente · liste lue le 02/11/2026 · 10:30');
+      expect(announced()).toBe('3 demandes en attente · liste lue le 02/11/2026 · 10:30');
+    });
+
+    it('montre l’heure de la demande, l’attente, l’origine, le trajet, le client et le montant dû', async () => {
+      await load();
+
+      expect(cells(0)).toEqual([
+        '02/11/2026 · 09:15 Attente : 1 h 15 min',
+        'App',
+        'Gare routière (démo) Hôpital régional (démo)',
+        'Awa (démo)+221 77 000 00 01',
+        '400 FCFA',
+        'Attribuer Annuler',
+      ]);
+      expect(cells(1)).toEqual([
+        '02/11/2026 · 10:18 Attente : 12 min',
+        'Opérateur',
+        'Marché Saint-Maur (démo) Lieu sans libellé',
+        'Client DÉMO+221 77 000 00 02',
+        '1 500 FCFA',
+        'Attribuer Annuler',
+      ]);
+      expect(cells(2)[0]).toBe("02/11/2026 · 10:29 Attente : moins d'1 min");
+      expect(cells(2)[3]).toBe('—');
+    });
+
+    it('nomme chaque action par la course qu’elle vise, pour le lecteur d’écran', async () => {
+      await load();
+
+      const actions = Array.from(rows()[1].querySelectorAll('button')).map((item) =>
+        item.getAttribute('aria-label'),
+      );
+      expect(actions).toEqual([
+        'Attribuer la course demandée le 02/11/2026 · 10:18 au départ de Marché Saint-Maur (démo)',
+        'Annuler la course demandée le 02/11/2026 · 10:18 au départ de Marché Saint-Maur (démo)',
+      ]);
+    });
+
+    it('présente un tableau accessible qui défile dans sa propre zone', async () => {
+      await load();
+
+      expect(text(root.querySelector('caption'))).toBe(
+        'Demandes sans chauffeur, de la plus ancienne à la plus récente',
+      );
+      expect(root.querySelector('tbody th')?.getAttribute('scope')).toBe('row');
+      const region = root.querySelector('.table-scroll');
+      expect(region?.getAttribute('tabindex')).toBe('0');
+      expect(region?.getAttribute('role')).toBe('region');
+      expect(region?.getAttribute('aria-label')).toBe('Demandes en attente');
+    });
+
+    it('n’affiche ni coordonnée, ni note, ni clé de traduction brute', async () => {
+      await load();
+
+      expect(root.textContent).not.toMatch(/12[.,]5\d|-?16[.,]2\d|lat|lng/);
+      expect(root.textContent).not.toMatch(/★|note/i);
+      expect(root.textContent).not.toMatch(/unassigned\.|rides\.|common\.|nav\./);
+    });
+
+    it('ne journalise aucune donnée de la course dans la console', async () => {
+      const spies = (['log', 'info', 'debug', 'warn', 'error'] as const).map((name) =>
+        vi.spyOn(console, name).mockImplementation(() => undefined),
+      );
+      await load();
+      for (const spy of spies) {
+        expect(spy).not.toHaveBeenCalled();
+        spy.mockRestore();
+      }
+    });
+
+    it('affiche l’état vide', async () => {
+      await load([]);
+
+      expect(root.querySelector('table')).toBeNull();
+      expect(text(root.querySelector('[data-testid="unassigned-empty"]'))).toBe(
+        'Aucune demande sans chauffeur. Les nouvelles demandes apparaîtront ici.',
+      );
+      expect(summary()).toBe('Aucune demande en attente · liste lue le 02/11/2026 · 10:30');
+    });
+  });
+
+  describe('erreurs', () => {
+    it('signale une erreur du serveur et relit à la demande', async () => {
+      await render();
+      expectQueue().flush(problem(500, 'INTERNAL_ERROR'), { status: 500, statusText: 'Erreur' });
+      await settle();
+
+      const alert = root.querySelector('.state-error');
+      expect(alert?.getAttribute('role')).toBe('alert');
+      expect(text(alert)).toContain('Le serveur a rencontré une erreur.');
+      button('Réessayer').click();
+      await settle();
+      expectQueue().flush({ items: [OLDEST], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('signale un refus 403 sans proposer de réessayer', async () => {
+      await render();
+      expectQueue().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Interdit' });
+      await settle();
+
+      expect(text(root.querySelector('.state-error'))).toContain("n'a pas le droit");
+      expect(root.querySelector('.state-error button')).toBeNull();
+    });
+
+    it('propose de se reconnecter sur un 401', async () => {
+      await render();
+      expectQueue().flush(problem(401, 'UNAUTHENTICATED'), { status: 401, statusText: 'Non' });
+      await settle();
+
+      button('Se reconnecter').click();
+      expect(auth.login).toHaveBeenCalled();
+    });
+  });
+
+  describe('pagination', () => {
+    it('ajoute la page suivante avec le curseur, sans répéter une demande déjà affichée', async () => {
+      await load([OLDEST, MIDDLE], 'curseur-2');
+
+      button('Afficher plus').click();
+      await settle();
+      const request = expectQueue();
+      expect(request.request.params.get('cursor')).toBe('curseur-2');
+      expect(request.request.params.get('limit')).toBe(String(UNASSIGNED_PAGE_SIZE));
+      request.flush({ items: [MIDDLE, NEWEST], nextCursor: null });
+      await settle();
+
+      expect(rows().map((row) => row.getAttribute('data-ride-row'))).toEqual(['r-1', 'r-2', 'r-3']);
+      expect(root.textContent).not.toContain('Afficher plus');
+    });
+
+    it('garde la liste après l’échec de la page suivante et réessaie la même page', async () => {
+      await load([OLDEST], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectQueue().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+
+      expect(rows()).toHaveLength(1);
+      expect(text(root.querySelector('.more-error'))).toContain('Le serveur ne répond pas.');
+      button('Réessayer').click();
+      await settle();
+      expect(expectQueue().request.params.get('cursor')).toBe('curseur-2');
+    });
+  });
+
+  describe('actualisation', () => {
+    it('relit la première page avec « Actualiser » et annonce le résumé', async () => {
+      await load([OLDEST, MIDDLE], 'curseur-2');
+
+      button('Actualiser').click();
+      await settle();
+      const request = expectQueue();
+      expect(request.request.params.has('cursor')).toBe(false);
+      request.flush({ items: [MIDDLE], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(1);
+      expect(announced()).toBe('1 demande en attente · liste lue le 02/11/2026 · 10:30');
+    });
+
+    it(`relit la première page toutes les ${UNASSIGNED_REFRESH_SECONDS} secondes sans effacer la liste`, async () => {
+      await load([OLDEST, MIDDLE]);
+
+      await tick();
+      const request = expectQueue();
+      expect(request.request.params.has('cursor')).toBe(false);
+      // Pendant la relecture, la liste reste affichée.
+      expect(rows()).toHaveLength(2);
+      request.flush({ items: [OLDEST, MIDDLE, NEWEST], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(3);
+      expect(summary()).toBe('3 demandes en attente · liste lue le 02/11/2026 · 10:30');
+      expect(announced()).toBe('Liste relue : 3 demandes en attente.');
+    });
+
+    it('n’annonce pas une relecture automatique qui ne change pas le nombre de demandes', async () => {
+      await load([OLDEST, MIDDLE]);
+      const before = announced();
+
+      await tick();
+      expectQueue().flush({ items: [OLDEST, MIDDLE], nextCursor: null });
+      await settle();
+
+      expect(announced()).toBe(before);
+    });
+
+    it('fait avancer l’attente à chaque tour du minuteur', async () => {
+      await load([MIDDLE]);
+      expect(cells(0)[0]).toBe('02/11/2026 · 10:18 Attente : 12 min');
+
+      vi.setSystemTime(new Date(NOW.getTime() + 3 * 60_000));
+      await tick();
+      // Relecture lancée ; l'attente est déjà avancée sans attendre la réponse.
+      expect(cells(0)[0]).toBe('02/11/2026 · 10:18 Attente : 15 min');
+      expectQueue().flush({ items: [MIDDLE], nextCursor: null });
+      await settle();
+    });
+
+    it('laisse aboutir une relecture automatique lente au lieu de la relancer', async () => {
+      await load([OLDEST]);
+
+      await tick();
+      const pending = expectQueue();
+      // Le tour suivant arrive avant la réponse : aucune nouvelle lecture, la première n'est pas annulée.
+      await tick();
+      http.expectNone((r) => r.url === QUEUE_URL);
+      expect(pending.cancelled).toBe(false);
+
+      pending.flush({ items: [OLDEST, MIDDLE], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(2);
+
+      await tick();
+      expectQueue().flush({ items: [OLDEST, MIDDLE], nextCursor: null });
+      await settle();
+    });
+
+    it('abandonne une relecture automatique en cours quand un volet s’ouvre', async () => {
+      await load([OLDEST, MIDDLE]);
+
+      await tick();
+      const pending = expectQueue();
+      button('Annuler').click();
+      await settle();
+
+      // Sa réponse, arrivée après le traitement de la course, ne doit pas remettre la course dans la liste.
+      expect(pending.cancelled).toBe(true);
+    });
+
+    it('garde la liste et le signale quand la relecture automatique échoue', async () => {
+      await load([OLDEST]);
+
+      await tick();
+      expectQueue().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+
+      expect(rows()).toHaveLength(1);
+      expect(summary()).toContain(
+        "La dernière relecture automatique a échoué : la liste affichée n'est peut-être plus à jour.",
+      );
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('suspend la relecture automatique quand plusieurs pages sont affichées', async () => {
+      await load([OLDEST], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectQueue().flush({ items: [MIDDLE], nextCursor: null });
+      await settle();
+
+      await tick();
+      http.expectNone((r) => r.url === QUEUE_URL);
+      expect(summary()).toContain('Relecture automatique suspendue');
+    });
+
+    it('suspend la relecture automatique pendant qu’un volet est ouvert', async () => {
+      await load([OLDEST]);
+      button('Annuler').click();
+      await settle();
+
+      await tick();
+      http.expectNone((r) => r.url === QUEUE_URL);
+    });
+  });
+});
+
+describe('Demandes sans chauffeur : annulation', () => {
+  let fixture: ComponentFixture<UnassignedRides>;
+  let http: HttpTestingController;
+  let root: HTMLElement;
+
+  async function settle() {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  async function load(items: Ride[]) {
+    TestBed.configureTestingModule({
+      imports: [UnassignedRides],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideI18n(),
+        provideFakeAuth(new FakeAuthService(['OPERATOR'])),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(UnassignedRides);
+    root = fixture.nativeElement as HTMLElement;
+    await settle();
+    http.expectOne((r) => r.url === QUEUE_URL).flush({ items, nextCursor: null });
+    await settle();
+  }
+
+  afterEach(() => http.verify());
+
+  it('réutilise le volet d’annulation avec motif, puis retire la course de la liste', async () => {
+    await load([OLDEST, MIDDLE]);
+
+    const action = root.querySelector('[data-cancel-ride="r-2"]') as HTMLButtonElement;
+    action.click();
+    await settle();
+    const dialog = root.querySelector('dialog');
+    expect(text(dialog?.querySelector('.drawer-title'))).toBe('Annuler la course');
+    expect(dialog?.querySelector('fj-cancel-ride-form')).not.toBeNull();
+
+    const reason = dialog?.querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+    reason.value = 'Client injoignable (démo)';
+    reason.dispatchEvent(new Event('input'));
+    dialog?.querySelector('form')?.dispatchEvent(new Event('submit'));
+    await settle();
+
+    const request = http.expectOne('/api/v1/rides/r-2/cancel');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ reason: 'Client injoignable (démo)' });
+    expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
+    request.flush({ ...MIDDLE, status: 'ANNULEE' as RideStatus });
+    await settle();
+
+    expect(root.querySelector('dialog')).toBeNull();
+    expect(root.querySelector('[data-ride-row="r-2"]')).toBeNull();
+    expect(root.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(text(root.querySelector('.notice-zone'))).toBe(
+      "Course annulée. Elle a quitté la liste des demandes. Si ce n'est pas déjà fait, prévenez le client.",
+    );
+  });
+});
+
+describe('Demandes sans chauffeur : attente', () => {
+  it('arrondit à la minute inférieure et passe aux heures au-delà de 59 min', () => {
+    const now = new Date('2026-11-02T12:00:00Z');
+    expect(waitingTime('2026-11-02T11:59:31Z', now)?.params).toEqual({});
+    expect(waitingTime('2026-11-02T11:59:00Z', now)?.params).toEqual({ minutes: 1 });
+    expect(waitingTime('2026-11-02T11:00:01Z', now)?.params).toEqual({ minutes: 59 });
+    expect(waitingTime('2026-11-02T10:55:00Z', now)?.params).toEqual({ hours: 1, minutes: 5 });
+  });
+
+  it('ne rend jamais une attente négative ni une date illisible', () => {
+    const now = new Date('2026-11-02T12:00:00Z');
+    expect(waitingTime('2026-11-02T12:05:00Z', now)?.key).toBe('unassigned.waiting.lessThanMinute');
+    expect(waitingTime('pas une date', now)).toBeNull();
+  });
+});
+
+describe('Demandes sans chauffeur : rôles', () => {
+  function guard(roles: readonly BackofficeRole[]): boolean | UrlTree {
+    const fake = new FakeAuthService(roles);
+    TestBed.configureTestingModule({ providers: [provideRouter([]), provideFakeAuth(fake)] });
+    const route = (routes[0].children ?? []).find(
+      (child) => child.path === 'demandes-sans-chauffeur',
+    );
+    const snapshot = { data: route?.data ?? {} } as unknown as ActivatedRouteSnapshot;
+    return TestBed.runInInjectionContext(
+      () => roleGuard(snapshot, {} as RouterStateSnapshot) as boolean | UrlTree,
+    );
+  }
+
+  it('reprend les rôles du contrat (x-roles de listUnassignedRides) : l’opérateur seul', () => {
+    expect(UNASSIGNED_RIDE_ROLES).toEqual(['OPERATOR']);
+    const item = NAVIGATION.find((entry) => entry.path === 'demandes-sans-chauffeur');
+    expect(item?.labelKey).toBe('nav.unassignedRides');
+    expect(item?.roles).toEqual(UNASSIGNED_RIDE_ROLES);
+  });
+
+  it('sert l’écran des demandes sans chauffeur, plus la page « À venir »', async () => {
+    const route = (routes[0].children ?? []).find(
+      (child) => child.path === 'demandes-sans-chauffeur',
+    );
+    const component = await (route?.loadComponent as () => Promise<unknown>)();
+    expect(component).toBe(UnassignedRides);
+  });
+
+  it('ouvre l’écran à l’opérateur', () => {
+    expect(guard(['OPERATOR'])).toBe(true);
+  });
+
+  it.each<BackofficeRole>(['FLEET_MANAGER', 'SUPPORT', 'ADMIN'])(
+    'conduit le rôle %s à « Accès refusé »',
+    (role) => {
+      const result = guard([role]);
+      expect(result instanceof UrlTree).toBe(true);
+      expect(String(result)).toBe('/acces-refuse');
+    },
+  );
+});
