@@ -7,6 +7,9 @@ import {
   MaintenancePlanCreate,
   MaintenancePlanPage,
   MaintenancePlanUpdate,
+  MaintenanceRecord,
+  MaintenanceRecordCreate,
+  MaintenanceRecordPage,
   Tablet,
   TabletCreate,
   TabletPage,
@@ -46,12 +49,19 @@ export interface MaintenancePlanListQuery {
   active?: boolean;
 }
 
+export interface MaintenanceRecordListQuery {
+  cursor?: string;
+  limit?: number;
+  vehicleId?: Uuid;
+  maintenancePlanId?: Uuid;
+}
+
 /**
  * Client du tag `fleet` de `docs/api/openapi.yaml`. Rôles (`x-roles`) :
  * - lecture des véhicules : OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN ;
  * - lecture des tablettes : FLEET_MANAGER, SUPPORT, ADMIN ;
  * - écriture (création, modification, association, dissociation) : FLEET_MANAGER, ADMIN ;
- * - plans d'entretien, lecture et écriture : FLEET_MANAGER, ADMIN.
+ * - plans d'entretien et entretiens réalisés, lecture et écriture : FLEET_MANAGER, ADMIN.
  */
 @Injectable({ providedIn: 'root' })
 export class FleetApi {
@@ -145,6 +155,15 @@ export class FleetApi {
     });
   }
 
+  /** Toutes les pages de `listMaintenancePlans`, en suivant `nextCursor`. */
+  listAllMaintenancePlans(
+    query: Omit<MaintenancePlanListQuery, 'cursor' | 'limit'> = {},
+  ): Observable<MaintenancePlan[]> {
+    return collectPages((cursor) =>
+      this.listMaintenancePlans({ ...query, cursor, limit: MAX_PAGE_SIZE }),
+    );
+  }
+
   /** `listMaintenancePlans` : une page, échéance la plus proche d'abord. */
   listMaintenancePlans(query: MaintenancePlanListQuery = {}): Observable<MaintenancePlanPage> {
     return this.http.get<MaintenancePlanPage>(`${API_BASE}/maintenance-plans`, {
@@ -173,6 +192,29 @@ export class FleetApi {
       body,
       { headers: idempotencyHeaders(idempotencyKey) },
     );
+  }
+
+  /** `listMaintenanceRecords` : une page, date de réalisation la plus récente d'abord. */
+  listMaintenanceRecords(
+    query: MaintenanceRecordListQuery = {},
+  ): Observable<MaintenanceRecordPage> {
+    return this.http.get<MaintenanceRecordPage>(`${API_BASE}/maintenance-records`, {
+      params: toParams(query),
+    });
+  }
+
+  /**
+   * `recordMaintenance`. Kilométrage inférieur au dernier relevé valide : `422 ODOMETER_INVALID` ;
+   * plan inactif, terminé ou d'un autre véhicule : `409 MAINTENANCE_PLAN_NOT_APPLICABLE`. Le statut
+   * du véhicule ne change pas : il se repasse `ACTIVE` par `updateVehicle`.
+   */
+  recordMaintenance(
+    body: MaintenanceRecordCreate,
+    idempotencyKey?: string,
+  ): Observable<MaintenanceRecord> {
+    return this.http.post<MaintenanceRecord>(`${API_BASE}/maintenance-records`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
   }
 }
 

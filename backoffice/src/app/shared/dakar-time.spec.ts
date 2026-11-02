@@ -1,4 +1,4 @@
-import { dakarDayStartUtc, durationParts } from './dakar-time';
+import { dakarDateTimeUtc, dakarDayStartUtc, durationParts } from './dakar-time';
 
 describe('Jours et durées à l’heure de Dakar', () => {
   it('donne l’instant UTC du début d’un jour de Dakar (UTC+0 toute l’année)', () => {
@@ -17,6 +17,19 @@ describe('Jours et durées à l’heure de Dakar', () => {
     expect(dakarDayStartUtc('30/10/2026')).toBeNull();
     expect(dakarDayStartUtc('2026-02-30')).toBeNull();
     expect(dakarDayStartUtc('2026-13-01')).toBeNull();
+  });
+
+  it('donne l’instant UTC d’une date et d’une heure saisies à l’heure de Dakar', () => {
+    expect(dakarDateTimeUtc('2026-10-30T09:45')).toBe('2026-10-30T09:45:00.000Z');
+    expect(dakarDateTimeUtc('2026-12-31T23:59')).toBe('2026-12-31T23:59:00.000Z');
+  });
+
+  it('refuse une date et une heure illisibles ou inexistantes', () => {
+    expect(dakarDateTimeUtc('')).toBeNull();
+    expect(dakarDateTimeUtc('2026-10-30')).toBeNull();
+    expect(dakarDateTimeUtc('2026-02-30T10:00')).toBeNull();
+    expect(dakarDateTimeUtc('2026-10-30T24:00')).toBeNull();
+    expect(dakarDateTimeUtc('2026-10-30T10:60')).toBeNull();
   });
 
   it('calcule une durée en heures et minutes entières', () => {

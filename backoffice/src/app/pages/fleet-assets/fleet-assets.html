@@ -291,6 +291,14 @@
 <!-- Plans d'entretien -->
 <fj-maintenance-plans [vehicles]="vehicleItems()" (vehiclesStale)="loadVehicles()" />
 
+<!-- Entretiens réalisés -->
+<fj-maintenance-records
+  [vehicles]="vehicleItems()"
+  (vehiclesStale)="loadVehicles()"
+  (recorded)="maintenanceRecorded()"
+  (editVehicle)="open({ kind: 'vehicle', vehicle: $event })"
+/>
+
 @if (panel(); as current) {
   @switch (current.kind) {
     @case ('vehicle') {

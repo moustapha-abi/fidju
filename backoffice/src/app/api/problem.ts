@@ -37,6 +37,8 @@ export type FleetErrorCode =
   | 'TABLET_NOT_ASSOCIATED'
   | 'VEHICLE_IN_SHIFT'
   | 'VEHICLE_NOT_AVAILABLE'
+  | 'MAINTENANCE_PLAN_NOT_APPLICABLE'
+  | 'ODOMETER_INVALID'
   | 'ZONE_GEOMETRY_INVALID'
   | 'INVALID_PHONE_NUMBER'
   | 'OUTSIDE_SERVICE_AREA'
@@ -94,6 +96,8 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   TABLET_NOT_ASSOCIATED: 'errors.tabletNotAssociated',
   VEHICLE_IN_SHIFT: 'errors.vehicleInShift',
   VEHICLE_NOT_AVAILABLE: 'errors.vehicleNotAvailable',
+  MAINTENANCE_PLAN_NOT_APPLICABLE: 'errors.maintenancePlanNotApplicable',
+  ODOMETER_INVALID: 'errors.odometerInvalid',
   ZONE_GEOMETRY_INVALID: 'errors.zoneGeometryInvalid',
   INVALID_PHONE_NUMBER: 'errors.invalidPhoneNumber',
   OUTSIDE_SERVICE_AREA: 'errors.outsideServiceArea',

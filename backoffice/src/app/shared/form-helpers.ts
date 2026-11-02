@@ -1,6 +1,6 @@
 import { AbstractControl, ValidationErrors } from '@angular/forms';
 
-import { dakarDayStartUtc } from './dakar-time';
+import { dakarDateTimeUtc, dakarDayStartUtc } from './dakar-time';
 
 /** Nombre entier (le contrat déclare `type: integer`). Une valeur vide relève de `required`. */
 export function integerValidator(control: AbstractControl): ValidationErrors | null {
@@ -42,6 +42,15 @@ export function calendarDayValidator(control: AbstractControl): ValidationErrors
   return typeof value === 'string' && dakarDayStartUtc(value) !== null ? null : { day: true };
 }
 
+/** Date et heure `AAAA-MM-JJTHH:MM` existantes (champ `type="datetime-local"`). Vide admis. */
+export function dateTimeValidator(control: AbstractControl): ValidationErrors | null {
+  const value: unknown = control.value;
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+  return typeof value === 'string' && dakarDateTimeUtc(value) !== null ? null : { dateTime: true };
+}
+
 /** Message de validation à afficher sous un champ : clé de `fr.json` et paramètres. */
 export interface ValidationMessage {
   readonly key: string;
@@ -61,6 +70,7 @@ export function validationMessage(control: AbstractControl): ValidationMessage |
   if (errors['tooLarge']) return { key: 'form.tooLarge' };
   if (errors['pattern']) return { key: 'form.imei' };
   if (errors['day']) return { key: 'form.day' };
+  if (errors['dateTime']) return { key: 'form.dateTime' };
   if (errors['phone']) return { key: 'form.phone' };
   return { key: 'form.invalid' };
 }

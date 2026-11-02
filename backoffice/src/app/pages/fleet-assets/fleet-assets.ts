@@ -5,6 +5,7 @@ import {
   inject,
   OnInit,
   signal,
+  viewChild,
   WritableSignal,
 } from '@angular/core';
 import { Router } from '@angular/router';
@@ -19,6 +20,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
 import { MaintenancePlans } from './maintenance-plans';
+import { MaintenanceRecords } from './maintenance-records';
 import { TabletAssociation } from './tablet-association';
 import { TabletForm } from './tablet-form';
 import { VehicleForm } from './vehicle-form';
@@ -41,7 +43,8 @@ type Panel =
 /**
  * « Véhicules et tablettes » (L1-FLT-01) : liste des tricycles et de leurs tablettes,
  * enregistrement, modification, association et dissociation ; puis les plans d'entretien des
- * véhicules (L1-FLT-02, section `fj-maintenance-plans`). L'écriture n'est proposée qu'au
+ * véhicules et les entretiens réalisés (L1-FLT-02, sections `fj-maintenance-plans` et
+ * `fj-maintenance-records`). L'écriture n'est proposée qu'au
  * gestionnaire de flotte et à l'administrateur ; l'API refuse de toute façon les autres rôles.
  */
 @Component({
@@ -55,6 +58,7 @@ type Panel =
     TabletForm,
     TabletAssociation,
     MaintenancePlans,
+    MaintenanceRecords,
   ],
   templateUrl: './fleet-assets.html',
   styleUrl: './fleet-assets.css',
@@ -64,6 +68,7 @@ export class FleetAssets implements OnInit {
   private readonly api = inject(FleetApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly maintenancePlans = viewChild(MaintenancePlans);
 
   protected readonly canWrite = computed(() => this.auth.hasAnyRole(FLEET_WRITE_ROLES));
   protected readonly canReadTablets = computed(() => this.auth.hasAnyRole(TABLET_READ_ROLES));
@@ -180,6 +185,15 @@ export class FleetAssets implements OnInit {
     );
     // L'association change la tablette et le véhicule.
     this.refreshAll();
+  }
+
+  /**
+   * Entretien enregistré : il devient le dernier relevé du véhicule et peut recalculer
+   * l'échéance de son plan. Véhicules et plans sont relus.
+   */
+  protected maintenanceRecorded(): void {
+    this.loadVehicles();
+    this.maintenancePlans()?.refresh();
   }
 
   /** Premier chargement : état « chargement ». Rechargement : la liste reste affichée. */

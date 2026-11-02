@@ -86,6 +86,8 @@ describe('Erreurs de l’API', () => {
     [422, 'INVALID_PHONE_NUMBER', 'errors.invalidPhoneNumber'],
     [422, 'OUTSIDE_SERVICE_AREA', 'errors.outsideServiceArea'],
     [422, 'ESTIMATE_EXPIRED', 'errors.estimateExpired'],
+    [422, 'ODOMETER_INVALID', 'errors.odometerInvalid'],
+    [409, 'MAINTENANCE_PLAN_NOT_APPLICABLE', 'errors.maintenancePlanNotApplicable'],
     [0, null, 'errors.network'],
     [400, 'VALIDATION_ERROR', 'errors.validation'],
     [401, 'UNAUTHENTICATED', 'errors.unauthenticated'],

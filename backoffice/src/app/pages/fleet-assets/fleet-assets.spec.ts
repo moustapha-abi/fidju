@@ -144,8 +144,10 @@ describe('Véhicules et tablettes', () => {
   }
 
   afterEach(() => {
-    // Section « Plans d'entretien » : ses requêtes sont vérifiées dans maintenance-plans.spec.ts.
+    // Sections « Plans d'entretien » et « Entretiens réalisés » : leurs requêtes sont vérifiées
+    // dans maintenance-plans.spec.ts et maintenance-records.spec.ts.
     http.match((r) => r.url === '/api/v1/maintenance-plans');
+    http.match((r) => r.url === '/api/v1/maintenance-records');
     http.verify();
   });
 
@@ -793,6 +795,67 @@ describe('Véhicules et tablettes', () => {
       drawer().dispatchEvent(new Event('cancel', { cancelable: true }));
       await settle();
       expect(root.querySelector('dialog')).toBeNull();
+    });
+  });
+
+  describe('Entretiens réalisés', () => {
+    it('relit véhicules et plans après un entretien, puis ouvre la modification du véhicule', async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists();
+      http
+        .expectOne((r) => r.url === '/api/v1/maintenance-records')
+        .flush({ items: [], nextCursor: null });
+      for (const request of http.match((r) => r.url === '/api/v1/maintenance-plans')) {
+        request.flush({ items: [], nextCursor: null });
+      }
+      await settle();
+
+      const section = sections().find((item) =>
+        item.textContent?.includes('Entretiens réalisés'),
+      ) as HTMLElement;
+      button('Enregistrer un entretien', section).click();
+      await settle();
+      type('#record-vehicle', 'v2');
+      await settle();
+      http
+        .expectOne((r) => r.url === '/api/v1/maintenance-plans' && r.params.has('vehicleId'))
+        .flush({ items: [], nextCursor: null });
+      type('#record-performed-at', '2026-10-31T11:00');
+      type('#record-odometer', '9900');
+      (drawer().querySelector('#record-description') as HTMLTextAreaElement).value =
+        'Freins (démo)';
+      drawer().querySelector('#record-description')?.dispatchEvent(new Event('input'));
+      await submit();
+      http.expectOne({ method: 'POST', url: '/api/v1/maintenance-records' }).flush(
+        {
+          id: 'r1',
+          vehicleId: 'v2',
+          maintenancePlanId: null,
+          performedAt: '2026-10-31T11:00:00Z',
+          odometerKm: 9900,
+          description: 'Freins (démo)',
+          recordedBy: { userId: 'u1', role: 'FLEET_MANAGER', displayName: 'Gestionnaire Démo' },
+          createdAt: '2026-10-31T11:05:00Z',
+        },
+        { status: 201, statusText: 'Created' },
+      );
+      await settle();
+
+      // Kilométrage du véhicule et échéances des plans relus.
+      expectVehicles().flush({
+        items: [V1, { ...V2, odometerKm: 9900 }],
+        nextCursor: null,
+      });
+      const plans = http.match((r) => r.url === '/api/v1/maintenance-plans');
+      expect(plans.length).toBeGreaterThanOrEqual(2);
+      await settle();
+
+      button('Modifier le véhicule', section).click();
+      await settle();
+      expect(drawer().querySelector('.drawer-title')?.textContent).toContain(
+        'Modifier le véhicule',
+      );
+      expect(drawer().querySelector('.drawer-subtitle')?.textContent).toContain('DEMO-ZG-02');
     });
   });
 });

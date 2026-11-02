@@ -1,4 +1,4 @@
-import { MaintenancePlan, Tablet, Vehicle } from '../app/api/fleet.models';
+import { MaintenancePlan, MaintenanceRecord, Tablet, Vehicle } from '../app/api/fleet.models';
 
 /** Véhicule fictif conforme au schéma `Vehicle` du contrat. */
 export function vehicle(overrides: Partial<Vehicle> = {}): Vehicle {
@@ -51,6 +51,28 @@ export function maintenancePlan(overrides: Partial<MaintenancePlan> = {}): Maint
     active: true,
     lastMaintenanceRecordId: null,
     createdAt: '2026-10-28T09:00:00Z',
+    ...overrides,
+  };
+}
+
+/**
+ * Entretien réalisé fictif conforme au schéma `MaintenanceRecord` du contrat. Description et
+ * auteur sont des valeurs de démonstration.
+ */
+export function maintenanceRecord(overrides: Partial<MaintenanceRecord> = {}): MaintenanceRecord {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000e1',
+    vehicleId: '0193f0c2-0000-7000-8000-000000000001',
+    maintenancePlanId: null,
+    performedAt: '2026-10-30T09:45:00Z',
+    odometerKm: 12450,
+    description: 'Entretien de démonstration',
+    recordedBy: {
+      userId: '0193f0c2-0000-7000-8000-0000000000f1',
+      role: 'FLEET_MANAGER',
+      displayName: 'Gestionnaire Démo',
+    },
+    createdAt: '2026-10-30T10:02:00Z',
     ...overrides,
   };
 }
