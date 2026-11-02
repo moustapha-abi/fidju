@@ -1,11 +1,32 @@
 <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
   @if (current(); as shift) {
     <!--
-      Créneau modifié : son statut ; après un refus « plus modifiable », le créneau relu (horaire et
-      statut à jour) remplace les champs, devenus inutiles.
+      Créneau modifié : son statut ; après un refus « plus modifiable », le créneau relu remplace
+      les champs, devenus inutiles (même ordre que le volet d'annulation).
     -->
     <dl class="recap" data-testid="edit-planned-shift-status">
       @if (closedOut()) {
+        <div class="recap-item">
+          <dt>{{ 'plannedShifts.field.driver' | translate }}</dt>
+          <dd>
+            @if (currentDriverName(); as name) {
+              {{ name }}
+            } @else {
+              <span class="recap-id">{{ shift.driverId }}</span>
+            }
+          </dd>
+        </div>
+        <div class="recap-item">
+          <dt>{{ 'plannedShifts.field.vehicle' | translate }}</dt>
+          <dd>
+            {{
+              (shift.vehicle.fleetNumber
+                ? 'plannedShifts.form.vehicleOption'
+                : 'plannedShifts.form.vehicleOptionNoFleet'
+              ) | translate: { plate: shift.vehicle.plateNumber, fleet: shift.vehicle.fleetNumber }
+            }}
+          </dd>
+        </div>
         <div class="recap-item">
           <dt>{{ 'plannedShifts.field.startsAt' | translate }}</dt>
           <dd>{{ shift.startsAt | fjDateTime }}</dd>
@@ -41,7 +62,12 @@
       >
         <option value="">{{ 'plannedShifts.form.chooseDriver' | translate }}</option>
         @if (keptDriver(); as kept) {
-          <option [value]="kept.id">{{ kept.name }}</option>
+          <option [value]="kept.id">
+            {{ kept.name }}
+            @if (kept.disabled) {
+              {{ 'plannedShifts.edit.driverDisabled' | translate }}
+            }
+          </option>
         }
         @for (driver of driverOptions(); track driver.id) {
           <option [value]="driver.id">
@@ -84,13 +110,16 @@
       >
         <option value="">{{ 'plannedShifts.form.chooseVehicle' | translate }}</option>
         @if (keptVehicle(); as kept) {
-          <option [value]="kept.id">
+          <option [value]="kept.vehicle.id">
             {{
-              (kept.fleetNumber
+              (kept.vehicle.fleetNumber
                 ? 'plannedShifts.form.vehicleOption'
                 : 'plannedShifts.form.vehicleOptionNoFleet'
-              ) | translate: { plate: kept.plateNumber, fleet: kept.fleetNumber }
+              ) | translate: { plate: kept.vehicle.plateNumber, fleet: kept.vehicle.fleetNumber }
             }}
+            @if (kept.retired) {
+              {{ 'plannedShifts.edit.vehicleRetired' | translate }}
+            }
           </option>
         }
         @for (vehicle of vehicleOptions(); track vehicle.id) {
@@ -221,7 +250,7 @@
         [disabled]="saving()"
         (click)="cancelled.emit()"
       >
-        {{ 'common.cancel' | translate }}
+        {{ (plannedShift() ? 'plannedShifts.edit.dismiss' : 'common.cancel') | translate }}
       </button>
       <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
         {{ submitKey() | translate }}

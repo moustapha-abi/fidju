@@ -202,6 +202,9 @@ describe('Planning des services : modification d’un créneau', () => {
     expect(text(drawer().querySelector('button[type="submit"]'))).toBe(
       'Enregistrer les modifications',
     );
+    expect(
+      button('Fermer sans enregistrer', drawer().querySelector('form') as HTMLElement),
+    ).toBeTruthy();
   });
 
   it('garde au choix le chauffeur désactivé et le véhicule sorti de la flotte du créneau', async () => {
@@ -218,10 +221,10 @@ describe('Planning des services : modification d’un créneau', () => {
 
     const driverSelect = field<HTMLSelectElement>('planned-shift-driverId');
     expect(driverSelect.value).toBe('d-3');
-    expect(text(driverSelect.selectedOptions[0])).toBe('Ibou Inactif');
+    expect(text(driverSelect.selectedOptions[0])).toBe('Ibou Inactif (compte désactivé)');
     const vehicleSelect = field<HTMLSelectElement>('planned-shift-vehicleId');
     expect(vehicleSelect.value).toBe('v-3');
-    expect(text(vehicleSelect.selectedOptions[0])).toBe('DEMO-ZG-03 · n° 03');
+    expect(text(vehicleSelect.selectedOptions[0])).toBe('DEMO-ZG-03 · n° 03 (sorti de la flotte)');
   });
 
   it('n’envoie que le début changé, avec une clé d’idempotence, puis relit le planning', async () => {
@@ -240,7 +243,7 @@ describe('Planning des services : modification d’un créneau', () => {
 
     expect(root.querySelector('dialog')).toBeNull();
     expect(text(root.querySelector('.notice-zone'))).toBe(
-      'Créneau modifié. Le planning est relu avec les mêmes filtres. Pensez à prévenir le chauffeur.',
+      'Créneau modifié. Le planning est à jour. Pensez à prévenir le chauffeur.',
     );
     const reload = expectList();
     expect(reload.request.params.get('from')).toBe(TODAY_START);
@@ -373,6 +376,13 @@ describe('Planning des services : modification d’un créneau', () => {
       'Annulé',
     );
     const recap = text(drawer().querySelector('[data-testid="edit-planned-shift-status"]'));
+    expect(
+      Array.from(drawer().querySelectorAll('[data-testid="edit-planned-shift-status"] dt')).map(
+        (term) => text(term),
+      ),
+    ).toEqual(['Chauffeur', 'Véhicule', 'Début', 'Fin', 'Statut']);
+    expect(recap).toContain('Modou Démo');
+    expect(recap).toContain('DEMO-ZG-01 · n° 01');
     expect(recap).toContain('02/11/2026 · 14:00');
     expect(recap).toContain('02/11/2026 · 20:00');
     expect(text(rows()[0].querySelector('.badge'))).toBe('Annulé');
@@ -460,7 +470,7 @@ describe('Planning des services : modification d’un créneau', () => {
     second.flush(problem(503, 'UNAVAILABLE'), { status: 503, statusText: 'Unavailable' });
     await settle();
 
-    button('Annuler', drawer()).click();
+    button('Fermer sans enregistrer', drawer()).click();
     await settle();
     expect(root.querySelector('dialog')).toBeNull();
     expectList().flush({ items: [UPCOMING], nextCursor: null });
@@ -468,11 +478,11 @@ describe('Planning des services : modification d’un créneau', () => {
     expect(document.activeElement).toBe(editAction('p-1'));
   });
 
-  it('« Annuler » ferme le volet sans rien envoyer et rend le focus à « Modifier »', async () => {
+  it('« Fermer sans enregistrer » ferme le volet sans rien envoyer et rend le focus à « Modifier »', async () => {
     await render();
     await openEdit();
     await type('planned-shift-endsAt', '2026-11-02T22:00');
-    button('Annuler', drawer()).click();
+    button('Fermer sans enregistrer', drawer()).click();
     await settle();
 
     http.expectNone((r) => r.method === 'PATCH');

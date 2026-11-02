@@ -593,8 +593,11 @@
       "actionLabel": "Modifier le créneau du {{at}} ({{driver}})",
       "title": "Modifier le créneau",
       "subtitle": "Possible tant que le créneau n'a pas commencé",
-      "intro": "Seuls les champs que vous changez sont enregistrés. Un chauffeur ou un tricycle ne peut pas avoir deux créneaux qui se chevauchent. Le chauffeur voit le créneau modifié dans son planning sur la tablette, mais il n'est pas prévenu automatiquement : prévenez-le vous-même.",
+      "intro": "Un chauffeur ou un tricycle ne peut pas avoir deux créneaux qui se chevauchent. Le chauffeur verra le créneau modifié sur sa tablette, mais il n'est pas prévenu automatiquement : prévenez-le vous-même.",
       "submit": "Enregistrer les modifications",
+      "dismiss": "Fermer sans enregistrer",
+      "driverDisabled": "(compte désactivé)",
+      "vehicleRetired": "(sorti de la flotte)",
       "unchanged": "Aucune modification à enregistrer. Changez au moins un champ, ou fermez le volet.",
       "notEditableUnread": "Ce créneau ne peut plus être modifié : il a commencé, un service y est rattaché ou il est annulé. Actualisez la liste pour voir son statut."
     },
@@ -611,7 +614,7 @@
     "notice": {
       "created": "Créneau planifié. Le planning est mis à jour à partir d'aujourd'hui.",
       "cancelled": "Créneau annulé. Il reste dans le planning avec le statut « Annulé ». Pensez à prévenir le chauffeur.",
-      "updated": "Créneau modifié. Le planning est relu avec les mêmes filtres. Pensez à prévenir le chauffeur."
+      "updated": "Créneau modifié. Le planning est à jour. Pensez à prévenir le chauffeur."
     }
   },
   "rides": {

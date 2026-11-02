@@ -171,9 +171,12 @@ export class PlannedShiftForm implements OnInit {
     if (!shift || this.driverOptions().some((driver) => driver.id === shift.driverId)) {
       return null;
     }
+    const known = this.drivers().find((driver) => driver.id === shift.driverId);
     return {
       id: shift.driverId,
       name: plannedShiftDriverName(shift, this.drivers()) ?? shift.driverId,
+      /** Compte connu et désactivé ; un chauffeur absent de la liste n'est pas qualifié. */
+      disabled: known?.enabled === false,
     };
   });
 
@@ -183,7 +186,14 @@ export class PlannedShiftForm implements OnInit {
     if (!shift || this.vehicleOptions().some((vehicle) => vehicle.id === shift.vehicle.id)) {
       return null;
     }
-    return shift.vehicle;
+    const known = this.vehicles().find((vehicle) => vehicle.id === shift.vehicle.id);
+    return { vehicle: shift.vehicle, retired: known?.status === 'RETIRED' };
+  });
+
+  /** Nom du chauffeur du créneau affiché, pour le récapitulatif ; `null` : l'identifiant. */
+  protected readonly currentDriverName = computed(() => {
+    const shift = this.current();
+    return shift ? plannedShiftDriverName(shift, this.drivers()) : null;
   });
 
   /** Un seul libellé par état : celui du bouton occupé est celui qu'annonce le volet (#128). */
