@@ -344,13 +344,15 @@ export class UnassignedRides implements OnInit {
 
   /**
    * Tour du minuteur : l'attente avance, puis la première page est relue sans effacer la liste si
-   * rien ne s'y oppose (volet ouvert, lecture en cours, plusieurs pages, onglet masqué).
+   * rien ne s'y oppose (volet ouvert, lecture en cours, y compris une relecture automatique
+   * précédente encore sans réponse, plusieurs pages, onglet masqué).
    */
   private tick(): void {
     this.now.set(new Date());
     const current = this.state();
     const busy =
       current.kind === 'loading' ||
+      this.silentRequest ||
       current.loadingMore ||
       current.extraPages ||
       this.assigning() !== null ||

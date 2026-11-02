@@ -381,6 +381,25 @@ describe('Demandes sans chauffeur : liste', () => {
       await settle();
     });
 
+    it('laisse aboutir une relecture automatique lente au lieu de la relancer', async () => {
+      await load([OLDEST]);
+
+      await tick();
+      const pending = expectQueue();
+      // Le tour suivant arrive avant la réponse : aucune nouvelle lecture, la première n'est pas annulée.
+      await tick();
+      http.expectNone((r) => r.url === QUEUE_URL);
+      expect(pending.cancelled).toBe(false);
+
+      pending.flush({ items: [OLDEST, MIDDLE], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(2);
+
+      await tick();
+      expectQueue().flush({ items: [OLDEST, MIDDLE], nextCursor: null });
+      await settle();
+    });
+
     it('garde la liste et le signale quand la relecture automatique échoue', async () => {
       await load([OLDEST]);
 
