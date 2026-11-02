@@ -22,6 +22,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
+import { LiveMessage } from '../../shared/live-message';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { CancelRideForm } from '../rides/cancel-ride/cancel-ride-form';
 import {
@@ -93,7 +94,8 @@ interface Notice {
  * `UNASSIGNED_REFRESH_SECONDS` secondes, suspendue pendant qu'un volet est ouvert, qu'une lecture
  * est en cours, que plusieurs pages sont affichées ou que l'onglet est masqué. Une relecture
  * automatique n'efface pas la liste pendant la lecture ; elle n'est annoncée au lecteur d'écran
- * que si le nombre de demandes change.
+ * que si le nombre de demandes change. Le premier échec après une relecture réussie est annoncé
+ * une fois, sans alerte.
  *
  * Aucune coordonnée, aucune note de chauffeur (ADR 0033) ; le numéro du client n'est affiché que
  * si le serveur le sert, et n'est jamais journalisé.
@@ -135,7 +137,7 @@ export class UnassignedRides implements OnInit {
   /** La dernière relecture automatique a échoué : la liste affichée peut être dépassée. */
   protected readonly autoFailed = signal(false);
   /** Texte annoncé par la zone `aria-live` du bloc (résumé de lecture ou changement). */
-  protected readonly announcement = signal<Notice | null>(null);
+  protected readonly announcement = new LiveMessage<Notice>();
 
   /** Course dont le volet « Attribuer la course » est ouvert. */
   protected readonly assigning = signal<Ride | null>(null);
@@ -172,6 +174,7 @@ export class UnassignedRides implements OnInit {
     const timer = setInterval(() => this.tick(), UNASSIGNED_REFRESH_SECONDS * 1000);
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
+      this.announcement.cancel();
       this.request?.unsubscribe();
     });
   }
@@ -200,17 +203,17 @@ export class UnassignedRides implements OnInit {
   protected loadRides(): void {
     this.silentRequest = false;
     this.autoFailed.set(false);
-    this.announcement.set({ key: 'unassigned.loading' });
+    this.announce({ key: 'unassigned.loading' });
     this.state.set({ ...INITIAL_STATE });
     this.request?.unsubscribe();
     this.request = this.dispatchApi.listUnassignedRides({ limit: UNASSIGNED_PAGE_SIZE }).subscribe({
       next: (page) => {
         this.firstPageRead(page.items, page.nextCursor);
-        this.announcement.set(this.summary(page.items.length));
+        this.announce(this.summary(page.items.length));
       },
       error: (failure: unknown) => {
         this.state.set({ ...INITIAL_STATE, kind: 'error', error: toApiError(failure) });
-        this.announcement.set(null);
+        this.announce(null);
       },
     });
   }
@@ -392,17 +395,27 @@ export class UnassignedRides implements OnInit {
         this.autoFailed.set(false);
         this.firstPageRead(page.items, page.nextCursor);
         if (before !== page.items.length) {
-          this.announcement.set(this.changed(page.items.length));
+          this.announce(this.changed(page.items.length));
         }
       },
       error: () => {
-        // La liste affichée reste ; un échec répété ne réannonce rien.
+        // La liste affichée reste. Le premier échec après une relecture réussie est annoncé une
+        // fois, sans alerte ; un échec répété ne réannonce rien.
         this.silentRequest = false;
-        if (this.state().kind === 'loaded') {
+        if (this.state().kind === 'loaded' && !this.autoFailed()) {
           this.autoFailed.set(true);
+          this.announce({ key: 'unassigned.autoFailed' });
         }
       },
     });
+  }
+
+  /**
+   * Zone d'annonce du bloc : vidée, puis remplie après un court délai, pour qu'un message
+   * identique au précédent soit annoncé de nouveau (`LiveMessage`).
+   */
+  private announce(notice: Notice | null): void {
+    this.announcement.set(notice);
   }
 
   private firstPageRead(items: readonly Ride[], nextCursor: string | null): void {

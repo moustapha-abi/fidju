@@ -7,7 +7,7 @@
       </button>
     }
   </div>
-  <p class="page-intro">{{ 'rides.intro' | translate }}</p>
+  <p class="page-intro">{{ 'rides.intro' | translate: { seconds: refreshSeconds } }}</p>
 </header>
 
 <div class="notice-zone" role="status" aria-live="polite">
@@ -20,16 +20,23 @@
   <div class="block-head">
     <h2 id="rides-title" class="block-title">{{ 'rides.title' | translate }}</h2>
     <div class="refresh">
-      <p class="read-at" aria-live="polite" data-testid="rides-summary">
+      <div class="read-at" data-testid="rides-summary">
         @if (rides().kind === 'loading') {
-          {{ 'rides.loading' | translate }}
+          <p>{{ 'rides.loading' | translate }}</p>
         } @else if (rides().kind === 'loaded' && readAt(); as at) {
-          {{
-            readAtKey(rides().items.length)
-              | translate: { count: rides().items.length, at: (at | fjDateTime) }
-          }}
+          <p>
+            {{
+              readAtKey(rides().items.length)
+                | translate: { count: rides().items.length, at: (at | fjDateTime) }
+            }}
+          </p>
+          @if (rides().extraPages) {
+            <p class="read-at-note">{{ 'rides.autoPaused' | translate }}</p>
+          } @else if (autoFailed()) {
+            <p class="read-at-note read-at-warning">{{ 'rides.autoFailed' | translate }}</p>
+          }
         }
-      </p>
+      </div>
       <!-- Jamais désactivé : le focus reste sur le bouton ; un nouveau clic relance la lecture. -->
       <button
         type="button"
@@ -41,6 +48,15 @@
       </button>
     </div>
   </div>
+
+  <!-- Seule zone annoncée du bloc : résumé après « Actualiser » ou un filtre, changement après une
+       relecture automatique. Le résumé visible ci-dessus n'est pas annoncé à chaque tour du
+       minuteur. -->
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="rides-announce">
+    @if (announcement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
 
   <form
     class="filters"
@@ -68,7 +84,7 @@
   </form>
 
   @if (rides().kind === 'loading') {
-    <!-- Annoncé par le résumé persistant (aria-live) de l'en-tête du bloc. -->
+    <!-- Annoncé par la zone d'annonce du bloc. -->
     <div class="state state-loading">
       <span class="spinner" aria-hidden="true"></span>
       <p>{{ 'rides.loading' | translate }}</p>

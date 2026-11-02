@@ -136,7 +136,7 @@
   font-weight: 600;
 }
 
-/* Résumé de la dernière lecture et bouton « Actualiser » : pas de mise à jour en direct. */
+/* Résumé de la dernière lecture et bouton « Actualiser » (relecture toutes les 30 s). */
 .refresh {
   display: flex;
   align-items: center;
@@ -148,6 +148,24 @@
   color: var(--fj-text-secondary);
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.read-at p {
+  margin: 0;
+}
+
+/* Relecture automatique suspendue, ou échouée. */
+.read-at-note {
+  max-width: 420px;
+  margin-top: 2px;
+  font-size: 0.8125rem;
+}
+
+/* Avertissement : liste peut-être dépassée (texte #6E5200 sur fond clair, AA). */
+.read-at-warning {
+  color: var(--fj-on-yellow-light);
+  font-weight: 600;
 }
 
 .filters {

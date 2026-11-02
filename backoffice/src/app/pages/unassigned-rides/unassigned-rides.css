@@ -1,27 +1,7 @@
-/* Complète rides.css (tableau, badges, états), repris tel quel. */
+/* Complète rides.css (tableau, badges, états, résumé de lecture), repris tel quel. */
 
 .page-header .page-title {
   margin: 0;
-}
-
-.read-at {
-  text-align: right;
-}
-
-.read-at p {
-  margin: 0;
-}
-
-.read-at-note {
-  max-width: 420px;
-  margin-top: 2px;
-  font-size: 0.8125rem;
-}
-
-/* Avertissement : liste peut-être dépassée (texte #6E5200 sur fond clair, AA). */
-.read-at-warning {
-  color: var(--fj-on-yellow-light);
-  font-weight: 600;
 }
 
 .table tbody th {
