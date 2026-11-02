@@ -35,6 +35,24 @@ export const RIDE_STATUSES: readonly RideStatus[] = [
   'ANNULEE',
 ];
 
+/**
+ * Statuts depuis lesquels `cancelRide` passe la course à `ANNULEE` (contrat ; L1-RID-04 :
+ * annulation possible jusqu'à la prise en charge). Ailleurs, le serveur répond
+ * `409 RIDE_NOT_CANCELLABLE`.
+ */
+export const CANCELLABLE_RIDE_STATUSES: readonly RideStatus[] = [
+  'DEMANDEE',
+  'RECHERCHE',
+  'DISPATCH_OPERATEUR',
+  'ACCEPTEE',
+  'SUR_PLACE',
+];
+
+/** Course encore annulable d'après son statut connu du client (le serveur reste seul juge). */
+export function isCancellable(status: string): boolean {
+  return (CANCELLABLE_RIDE_STATUSES as readonly string[]).includes(status);
+}
+
 /** `components.schemas.RideOrigin`. */
 export type RideOrigin = 'APP' | 'OPERATEUR' | 'HELEE';
 
@@ -123,6 +141,21 @@ export interface OperatorRideCreate {
 export const OPERATOR_RIDE_LIMITS = {
   customerNameMax: 100,
   placeLabelMax: 200,
+} as const;
+
+/**
+ * `components.schemas.RideCancellation` (`cancelRide`) : motif obligatoire. `position` et
+ * `occurredAt` servent aux appareils qui rejouent une action hors ligne ; le back-office ne les
+ * envoie pas (le serveur horodate l'annulation à sa réception).
+ */
+export interface RideCancellation {
+  /** De 1 à 500 caractères. Texte libre : jamais journalisé ni affiché autrement qu'en texte. */
+  reason: string;
+}
+
+/** Bornes de `RideCancellation.reason` dans le contrat. */
+export const RIDE_CANCELLATION_LIMITS = {
+  reasonMax: 500,
 } as const;
 
 /** `components.schemas.RidePage`. */

@@ -291,3 +291,18 @@
   justify-content: center;
   margin-top: 14px;
 }
+
+/* « Annuler la course » sous le statut (charte §5, lien) : zone de 48 px, alignée à gauche. */
+.cancel-link {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  white-space: nowrap;
+}
+
+/* En-tête de ligne qui reçoit le focus après une annulation : contour visible. */
+.table th[tabindex='-1']:focus {
+  outline: 3px solid var(--fj-black);
+  outline-offset: -3px;
+}
