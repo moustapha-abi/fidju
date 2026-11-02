@@ -16,6 +16,10 @@ enum RideErrorCode {
     RIDE_IN_PROGRESS(409, "Course en cours"),
     /** 409 : course déjà prise en charge ou close, qui ne peut plus être annulée. */
     RIDE_NOT_CANCELLABLE(409, "Course non annulable"),
+    /** 409 : course qui n'est pas au statut {@code DISPATCH_OPERATEUR} ({@code assignRideManually}). */
+    RIDE_NOT_AWAITING_OPERATOR(409, "Course hors attente d'attribution"),
+    /** 409 : chauffeur hors service, occupé, ou dont le véhicule n'est pas {@code ACTIVE}. */
+    DRIVER_NOT_AVAILABLE(409, "Chauffeur non disponible"),
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
     /** 422 : départ ou arrivée hors zone de service. */

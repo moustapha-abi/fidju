@@ -36,6 +36,21 @@ spring:
     # Le schéma est créé par infra/recette/postgres/roles-coeur.sh, propriété de fidju_migration.
     create-schemas: false
     locations: classpath:db/migration
+  # Registre de publications des événements (docs/conception/evenements-modules.md, règles 5 et 11). Détail :
+  # backend/README.md, « Registre de publications des événements ».
+  modulith:
+    events:
+      # Livraison terminée : ligne supprimée, aucun historique des événements livrés (règle 11).
+      completion-mode: DELETE
+      # Reprise au démarrage de Spring Modulith désactivée : elle rejouerait toute livraison incomplète, même de plus
+      # d'une heure. La reprise au démarrage est faite par sn.fidju.shared.EventPublicationResubmission, limitée aux
+      # livraisons de moins de fidju.events.retry-for (décision du product owner du 1er novembre 2026).
+      republish-outstanding-events-on-restart: false
+      jdbc:
+        # Table fidju.event_publication, créée par la migration V16 : jamais par Spring Modulith.
+        schema: fidju
+        schema-initialization:
+          enabled: false
 
 server:
   port: ${PORT:8080}
@@ -57,6 +72,24 @@ fidju:
   # Fuseau métier (ADR 0015, point 5) : date du jour d'une échéance d'entretien, journée de service. Les instants
   # restent en UTC ; seul le raisonnement en jour local passe par ce fuseau (sn.fidju.shared.BusinessZone).
   business-zone: Africa/Dakar
+  # Livraisons d'événements en échec (sn.fidju.shared.EventPublicationResubmission). Détail : backend/README.md,
+  # « Registre de publications des événements ».
+  # - alert-after, retry-for, delete-after : fixés par la décision du product owner du 1er novembre 2026 (option A).
+  #   Une livraison incomplète depuis plus de 5 minutes produit une alerte (journal ERROR, marqueur
+  #   EVENT_PUBLICATION_FAILED, une fois par livraison) ; elle est reprise pendant 1 heure, puis plus jamais
+  #   automatiquement ; elle est supprimée du registre à 30 jours. Contrôle au démarrage :
+  #   alert-after < retry-for < delete-after. Valeurs par défaut dans EventPublicationRetentionProperties.
+  # - resubmission : valeurs techniques, pas des règles métier. Toutes les `interval`, chaque livraison incomplète
+  #   depuis plus de `older-than` (et moins de retry-for) est rejouée ; older-than < retry-for. Les écouteurs sont
+  #   idempotents (règle 7) : une livraison encore en cours rejouée ne fait rien de plus. Valeurs par défaut dans
+  #   EventPublicationResubmissionProperties : 1m et 1m.
+  # events:
+  #   alert-after: 5m
+  #   retry-for: 1h
+  #   delete-after: 30d
+  #   resubmission:
+  #     interval: 1m
+  #     older-than: 1m
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:

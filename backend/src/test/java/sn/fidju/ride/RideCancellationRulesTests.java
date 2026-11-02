@@ -274,7 +274,7 @@ class RideCancellationRulesTests {
         return new StoredRide(
                 ride.id(), RideOrigin.OPERATEUR, RideStatus.RECHERCHE, 2L, 2L, null, null, null, ride.pickup(),
                 ride.dropoff(), ride.fareId(), ride.announcedPriceXof(), ride.discountXof(), ride.amountDueXof(),
-                ride.paymentMethod(), null, null, null, ride.createdAt(), null, null);
+                ride.paymentMethod(), null, null, null, ride.createdAt(), null, null, null);
     }
 
     private static StoredRide withStatus(StoredRide ride, RideStatus status, StoredRide.Cancellation cancellation) {
@@ -282,7 +282,7 @@ class RideCancellationRulesTests {
                 ride.id(), ride.origin(), status, 3L, 4L, ride.driverId(), ride.vehicleId(), ride.shiftId(),
                 ride.pickup(), ride.dropoff(), ride.fareId(), ride.announcedPriceXof(), ride.discountXof(),
                 ride.amountDueXof(), ride.paymentMethod(), ride.customer(), ride.priceEstimateId(), ride.driverNote(),
-                ride.createdAt(), ride.startedAt(), cancellation);
+                ride.createdAt(), ride.acceptedAt(), ride.startedAt(), cancellation);
     }
 
     private static void assertRefusedOn(RideCancellationRequest request, String field) {

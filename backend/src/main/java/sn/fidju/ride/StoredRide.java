@@ -4,13 +4,14 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 import sn.fidju.account.Role;
+import sn.fidju.driver.AvailableDriver;
 import sn.fidju.driver.OpenShift;
 import sn.fidju.pricing.CurrentFare;
 import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.shared.GeoPoint;
 
 /**
- * Ligne de la table {@code rides} (migrations V10, V11 et V13).
+ * Ligne de la table {@code rides} (migrations V10, V11, V13 et V15).
  *
  * <p>Porte des positions et, pour une course saisie par l'opérateur, des données personnelles : {@link #toString()} ne
  * montre que l'identifiant, l'origine, le statut et les compteurs.
@@ -22,6 +23,8 @@ import sn.fidju.shared.GeoPoint;
  * @param priceEstimateId estimation reprise à la création ; {@code null} pour une course hélée
  * @param driverNote indication pour le chauffeur saisie par l'opérateur ({@code OperatorRideCreate.note}), ou
  *     {@code null}
+ * @param acceptedAt heure de réception de l'attribution ({@code ACCEPTEE}), {@code null} avant ; toujours {@code null}
+ *     pour une course hélée, qui n'est jamais attribuée
  * @param startedAt heure de réception du passage à {@code EN_COURSE}, {@code null} avant
  * @param cancellation annulation, renseignée si et seulement si la course est {@code ANNULEE}
  */
@@ -45,6 +48,7 @@ record StoredRide(
         UUID priceEstimateId,
         String driverNote,
         Instant createdAt,
+        Instant acceptedAt,
         Instant startedAt,
         Cancellation cancellation) {
 
@@ -120,6 +124,7 @@ record StoredRide(
                 null,
                 null,
                 now,
+                null,
                 now,
                 null);
     }
@@ -157,6 +162,7 @@ record StoredRide(
                 order.note(),
                 now,
                 null,
+                null,
                 null);
     }
 
@@ -188,6 +194,44 @@ record StoredRide(
         return moved(RideStatus.ANNULEE, new Cancellation(byUserId, byRole, reason, this.status, now));
     }
 
+    /**
+     * La même course attribuée à la main par l'opérateur ({@code assignRideManually}, L1-DSP-02) : statut
+     * {@code ACCEPTEE}, chauffeur, véhicule et service du chauffeur disponible, heure d'attribution ; {@code version} et
+     * {@code revision} avancent de 1.
+     *
+     * @param driver chauffeur disponible, avec le véhicule et le service de son service ouvert
+     * @param now heure de réception par le serveur
+     * @throws IllegalStateException si la course n'attend pas l'opérateur ({@link RideRules#isAwaitingOperator})
+     */
+    StoredRide assigned(AvailableDriver driver, Instant now) {
+        if (!RideRules.isAwaitingOperator(this.status)) {
+            throw new IllegalStateException("Course " + id + " non attribuable au statut " + this.status + ".");
+        }
+        return new StoredRide(
+                id,
+                origin,
+                RideStatus.ACCEPTEE,
+                version + 1,
+                revision + 1,
+                driver.driverId(),
+                driver.vehicleId(),
+                driver.shiftId(),
+                pickup,
+                dropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                now,
+                startedAt,
+                null);
+    }
+
     private StoredRide moved(RideStatus status, Cancellation cancellation) {
         return new StoredRide(
                 id,
@@ -209,6 +253,7 @@ record StoredRide(
                 priceEstimateId,
                 driverNote,
                 createdAt,
+                acceptedAt,
                 startedAt,
                 cancellation);
     }
