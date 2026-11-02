@@ -1,0 +1,87 @@
+# L0-H2 · Réception du D-U-N-S et ouverture des comptes des stores
+
+Issue : [#11](https://github.com/moustapha-abi/fidju/issues/11). Préparé le 2 novembre 2026 par l'agent `product-owner`. Aucun agent ne remplit de formulaire Apple ou Google, ne crée de compte, ne paie ni n'accepte de conditions (consigne du 24 octobre, ADR 0036).
+
+## 1. Où en est l'action
+
+| Élément | État au 2 novembre |
+| --- | --- |
+| Demande de D-U-N-S (outil d'Apple) | faite le 30 octobre par le product owner titulaire |
+| Numéro D-U-N-S | attendu au plus tard le vendredi 6 novembre (5 jours ouvrés), puis jusqu'à 2 jours ouvrés avant qu'Apple le reconnaisse |
+| Relance de Dun & Bradstreet si rien n'arrive | vendredi 13 novembre (2 semaines après la demande) |
+| Compte Google `contact@fidju.sn`, `fidju.sn` vérifié dans Search Console | faits le 31 octobre ; contrôle à remettre à M. THIAM avant la Play Console (ADR 0036) |
+| Nouveau mandat Kanuuren SUARL → ABI | rédigé le 31 octobre ; non signé par M. THIAM ni par ABI |
+| Message au juriste | texte validé le 29 octobre ; non envoyé ; pièce jointe à remplacer par le nouveau mandat |
+
+## 2. À la réception du numéro (geste de Moustapha, 10 minutes)
+
+1. Noter la date de réception dans l'issue #11 (le numéro lui-même n'est pas secret ; il peut y être noté).
+2. Dans l'outil d'Apple ([developer.apple.com/enroll/duns-lookup](https://developer.apple.com/enroll/duns-lookup/)), rechercher « KANUUREN SUARL », Sénégal. Vérifier que le nom et l'adresse affichés sont **exactement** ceux du RCCM : « KANUUREN SUARL », « Quartier Santhiaba, Lot N°51, Ziguinchor ».
+3. Si le nom ou l'adresse diffère, ou si le statut n'est pas celui d'une société : demander la correction à Dun & Bradstreet **avant** toute inscription (Apple et Google refusent ou restreignent un compte dont le nom ne correspond pas), puis attendre 2 jours ouvrés.
+4. Si l'outil d'Apple ne trouve pas encore le numéro : attendre 2 jours ouvrés, sans refaire de demande.
+
+Source : [Apple, D-U-N-S](https://developer.apple.com/support/d-u-n-s/) : nom de l'entité juridique seulement, pas de nom commercial ; jusqu'à 2 jours ouvrés de transmission à Apple ; contacter D&B après 2 semaines sans numéro.
+
+## 3. Séance avec M. THIAM (une heure, sur son téléphone et son ordinateur)
+
+À caler dès que le numéro est reconnu par Apple. Ordre conseillé, chaque étape faite par M. THIAM lui-même, depuis sa connexion habituelle, sans VPN :
+
+| # | Geste | Prérequis | Coût |
+| --- | --- | --- | --- |
+| 0 | Signer le nouveau mandat (M. THIAM et ABI), daté du jour | mandat imprimé en deux exemplaires | — |
+| 1 | Reprendre le compte Google `contact@fidju.sn` : nouveau mot de passe, son téléphone en validation en deux étapes, nouveaux codes de secours | présence de Moustapha | — |
+| 2 | Créer la Play Console, type « Organisation », avec ce compte : nom, adresse et téléphone identiques au profil D-U-N-S ; site `https://fidju.sn` (déjà vérifié) ; e-mail public `contact@fidju.sn` ; téléphone public +221 77 205 61 35 | D-U-N-S reconnu ; pièce d'identité de M. THIAM | 25 USD, une fois |
+| 3 | Créer son identifiant Apple personnel, double authentification sur son téléphone | — | — |
+| 4 | S'inscrire au programme Apple Developer comme organisation « KANUUREN SUARL », avec le D-U-N-S ; répondre à l'appel de vérification d'Apple | D-U-N-S reconnu par Apple ; site `fidju.sn` en ligne ; e-mail sur le domaine | 99 USD par an |
+| 5 | Inviter ABI : utilisateur nominatif dans la Play Console, membre de l'équipe Apple (rôle Admin ou App Manager) | comptes validés | — |
+
+Précautions (consigne du 24 octobre) : un seul essai par store ; en cas de refus, passer par le support, jamais par un second compte. Le paiement est pris en charge par ABI pour le compte de M. THIAM (précision du 24 octobre) : prévoir la carte au moment des étapes 2 et 4.
+
+Délais annoncés après dépôt : examen Google de 24 à 48 heures en général, parfois plusieurs jours ; validation Apple non chiffrée par Apple. Un compte organisation Google n'est pas soumis au test fermé de 12 testeurs pendant 14 jours imposé aux comptes personnels récents.
+
+## 4. Message à M. THIAM, prêt à envoyer (tutoiement)
+
+> Bonjour Christian,
+>
+> Le numéro D-U-N-S de Kanuuren SUARL doit arriver d'ici vendredi 6 novembre. Dès qu'Apple le reconnaît, il nous faut une séance d'une heure ensemble pour ouvrir les comptes Google Play et Apple au nom de Kanuuren. C'est toi qui fais les gestes : les plateformes l'exigent du gérant.
+>
+> Ce qu'il faut avoir ce jour-là :
+> - ta pièce d'identité (CNI ou passeport) ;
+> - ton téléphone (codes de vérification et appel d'Apple) ;
+> - le nouveau mandat, que nous signerons tous les deux en début de séance.
+>
+> Quel jour te convient entre le lundi 9 et le vendredi 13 novembre ?
+>
+> Moustapha
+
+## 5. Relance à Dun & Bradstreet, prête pour le 13 novembre (seulement si aucun numéro n'est arrivé)
+
+À envoyer par Moustapha, en réponse à l'e-mail de confirmation de Dun & Bradstreet (même fil), depuis l'adresse ABI déclarée comme contact :
+
+> Subject: D-U-N-S request for KANUUREN SUARL (Senegal), submitted on 30 October 2026 via Apple
+>
+> Hello,
+>
+> On 30 October 2026 we requested a D-U-N-S Number for KANUUREN SUARL through Apple's D-U-N-S lookup tool, for enrolment in the Apple Developer Program. Two weeks later we have not received the number.
+>
+> Legal name: KANUUREN SUARL
+> Address: Quartier Santhiaba, Lot N°51, Ziguinchor, Senegal
+> Company phone: +221 77 205 61 35
+> Registration: RCCM SN.ZGR.2026.B.2253 (16 September 2026), NINEA 013380093
+>
+> Could you tell us the status of this request and whether any document is needed? We can provide the trade register extract on request.
+>
+> Kind regards,
+> Moustapha Mbodj, Africa Blue Interaction, on behalf of KANUUREN SUARL
+
+Le RCCM n'est joint que si D&B le demande, par son canal officiel ; il n'est jamais versé au dépôt.
+
+## 6. Cases de l'issue #11 concernées
+
+- [ ] Nouveau mandat signé par M. THIAM et par ABI
+- [ ] Message envoyé au juriste (avec le nouveau mandat)
+- [ ] Numéro D-U-N-S reçu, nom et adresse vérifiés dans l'outil d'Apple
+- [ ] Compte `contact@fidju.sn` remis sous le contrôle de M. THIAM
+- [ ] Play Console (organisation) créée par M. THIAM
+- [ ] Inscription Apple (organisation) faite par M. THIAM
+- [ ] ABI invitée dans les deux consoles
