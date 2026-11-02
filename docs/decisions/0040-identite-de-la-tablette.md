@@ -1,13 +1,13 @@
 # 0040 — Identité de la tablette et rattachement des jetons
 
-- Statut : proposée (en attente de la décision du product owner titulaire)
+- Statut : acceptée
 - Date : 2 novembre 2026
-- Décideur : à valider par Moustapha, product owner titulaire (issue #123, questions 2 et 4 ; issues #27 et #52)
+- Décideur : Moustapha, product owner (réponses du 2 novembre 2026 : « 1-a, 2-a, 3-b, 4-b, 5-a, 6-a ») ; issue #123, questions 2 et 4 ; issues #27 et #52
 - Complète : ADR 0011 (« le mécanisme exact d'authentification de l'appareil reste à acter »), ADR 0038 (point 4, portée de la règle « Tablette appelante »)
-- Remplacerait en partie, si elle est acceptée :
-  - ADR 0010, conséquence « La tablette s'authentifie directement auprès de Keycloak (flux OIDC standard, client public de l'app chauffeur) » : le client public unique deviendrait un client confidentiel propre à chaque tablette. Le reste de l'ADR 0010 est inchangé (matricule et mot de passe, pas de code SMS, déconnexion en fin de service) ;
+- Remplace en partie :
+  - ADR 0010, conséquence « La tablette s'authentifie directement auprès de Keycloak (flux OIDC standard, client public de l'app chauffeur) » : le client public unique devient un client confidentiel propre à chaque tablette. Le reste de l'ADR 0010 est inchangé (matricule et mot de passe, pas de code SMS, déconnexion en fin de service) ;
   - ADR 0010 et ADR 0021, pour le seul endroit où se règlent les durées de session de la tablette : sur le client de chaque tablette, et non plus sur un client unique de l'app chauffeur. Les valeurs de l'ADR 0021 sont inchangées ;
-  - ADR 0015, section « Identifiants », point 3, exception « **Identité `TABLET`** (ADR 0011) : l'identifiant du compte de service Keycloak de la tablette est conservé tel quel, à côté de l'identifiant FIDJU de la tablette (UUID v7, point 1) » : l'identifiant Keycloak qui rattache la tablette à sa fiche deviendrait l'identifiant de son client (`azp`), et non plus celui de son compte de service, qui n'est pas conservé (point 3 de la décision proposée). La phrase qui suit dans l'ADR 0015 (« Le mécanisme d'authentification de l'appareil reste à fixer ») est levée par la présente ADR ; le reste de l'ADR 0015 est inchangé.
+  - ADR 0015, section « Identifiants », point 3, exception « **Identité `TABLET`** (ADR 0011) : l'identifiant du compte de service Keycloak de la tablette est conservé tel quel, à côté de l'identifiant FIDJU de la tablette (UUID v7, point 1) » : l'identifiant Keycloak qui rattache la tablette à sa fiche devient l'identifiant de son client (`azp`), et non plus celui de son compte de service, qui n'est pas conservé (point 3 de la décision). La phrase qui suit dans l'ADR 0015 (« Le mécanisme d'authentification de l'appareil reste à fixer ») est levée par la présente ADR ; le reste de l'ADR 0015 est inchangé.
 
 ## Contexte
 
@@ -104,24 +104,34 @@ Le cœur lit `azp` dans les deux cas, et la tablette est identifiée sans aucune
 | Coût pour 3 tricycles | Enrôlement unique par tablette | Rotations manuelles | Le plus élevé |
 | Répond à C11 | Oui | Non (écart accepté en développement seulement) | Selon l'authentification de la tablette |
 
-## Décision proposée
+## Décision
 
-L'architecte recommande l'**option 1**. Elle seule répond à C11 sans réserve. Elle lève C2 sur toutes les routes `DRIVER` par un seul mécanisme, et ne demande ni extension Keycloak ni nouvel en-tête dans le contrat. Surtout, aucun secret réel ne doit être créé, transmis ou renouvelé à la main. Son surcoût est concentré dans l'app chauffeur (canal Kotlin) et dans un enrôlement unique par tablette, supportable à l'échelle du pilote.
+L'architecte recommandait l'**option 1**. Elle seule répond à C11 sans réserve. Elle lève C2 sur toutes les routes `DRIVER` par un seul mécanisme, et ne demande ni extension Keycloak ni nouvel en-tête dans le contrat. Surtout, aucun secret réel ne doit être créé, transmis ou renouvelé à la main. Son surcoût est concentré dans l'app chauffeur (canal Kotlin) et dans un enrôlement unique par tablette, supportable à l'échelle du pilote.
 
-Si l'option 1 est retenue :
+Le product owner titulaire a retenu l'option 1 (question 1, réponse A). En conséquence :
 
 1. **Un client par tablette.** Chaque tablette de la flotte a un client Keycloak confidentiel, nommé `fidju-tablette-<tabletId>`, où `<tabletId>` est l'identifiant FIDJU (UUID) de sa fiche `Tablet`. Flux permis : client credentials (compte de service, rôle `TABLET`) et code d'autorisation avec PKCE (connexion du chauffeur). Connexion directe par mot de passe refusée. Portée limitée aux rôles `DRIVER` et `TABLET`, pour que Keycloak lui-même ne délivre aucun autre rôle par ce client. Le compte de service de la tablette ne porte que le rôle `TABLET` ; aucun compte de chauffeur ne porte `TABLET`. Aucun jeton hors ligne, rotation des jetons de renouvellement, comme aujourd'hui.
 2. **Authentification de l'appareil.** Méthode « Signed JWT », ES256, clé EC P-256 générée dans l'Android Keystore de la tablette, non exportable, matérielle quand le modèle le permet. Assertion de courte durée, `jti` unique. En recette et en production, aucun secret de client pour les tablettes. En développement, les secrets publics actuels restent admis (revue de la PR #48).
-3. **Rattachement à la fiche `Tablet`.** Le cœur lit le client émetteur (`azp`) du jeton, en déduit l'identifiant de la fiche et vérifie qu'elle existe dans la flotte. Sinon : `403 TABLET_IDENTITY_REQUIRED`. Aucune nouvelle colonne n'est nécessaire, et le cœur n'a pas besoin de droits d'administration supplémentaires dans Keycloak (C22). La fiche est créée d'abord au back-office (L1-FLT-01), le client ensuite. Cette règle remplace l'ADR 0015 (section « Identifiants », point 3, exception « Identité `TABLET` ») : l'identifiant Keycloak conservé pour la tablette est l'identifiant de son client, seul commun aux jetons `TABLET` et `DRIVER`, et non l'identifiant du compte de service.
+3. **Rattachement à la fiche `Tablet`.** Le cœur lit le client émetteur (`azp`) du jeton, en déduit l'identifiant de la fiche et vérifie qu'elle existe dans la flotte et qu'elle n'est pas révoquée (point 9). Sinon : `403 TABLET_IDENTITY_REQUIRED` pour une tablette inconnue ; le code de refus d'une tablette révoquée est fixé par le contrat. Aucune nouvelle colonne n'est nécessaire, et le cœur n'a pas besoin de droits d'administration supplémentaires dans Keycloak (C22). La fiche est créée d'abord au back-office (L1-FLT-01), le client ensuite. Cette règle remplace l'ADR 0015 (section « Identifiants », point 3, exception « Identité `TABLET` ») : l'identifiant Keycloak conservé pour la tablette est l'identifiant de son client, seul commun aux jetons `TABLET` et `DRIVER`, et non l'identifiant du compte de service.
    **Rôles selon le flux.** Le client émetteur identifie la tablette ; le flux qui a produit le jeton fixe le rôle admis. `TABLET` n'est admis que d'un jeton du compte de service de la tablette (flux client credentials) ; `DRIVER` n'est admis que d'un jeton d'utilisateur (flux code d'autorisation, sujet du jeton différent du compte de service). Le cœur refuse tout jeton qui porte à la fois `DRIVER` et `TABLET`, quel que soit son client.
 4. **Connexion du chauffeur.** Elle ne passe plus que par le client de la tablette. Le client public `fidju-driver-app` n'est créé ni en recette ni en production ; il disparaît du royaume de développement quand l'app chauffeur passe au nouveau mécanisme. Le cœur n'accepte le rôle `DRIVER` que d'un jeton d'utilisateur émis par un client de tablette (point 3, « Rôles selon le flux »).
 5. **Portée** (ADR 0038, point 4). Toutes les routes `DRIVER` et la connexion STOMP d'un chauffeur résolvent la tablette appelante par `azp`, sur un jeton d'utilisateur seulement. Le rôle `TABLET`, admis seulement d'un jeton du compte de service, n'a accès qu'à `submitPositions` et à `getTabletReportingConfig`. Toute autre route lui est refusée par défaut, et des tests le vérifient (C11).
 6. **Durées de session.** Les valeurs de l'ADR 0021 (12 heures au plus ; inactivité au moins égale au verrouillage de 30 minutes) se règlent sur chaque client de tablette. Keycloak bornant un client par son royaume, le royaume doit permettre ces 12 heures, et le client du back-office garder ses 10 heures (ADR 0034, point 2 ; déjà relevé dans `infra/recette/README.md`).
 7. **Heure de la tablette.** L'assertion porte une date d'expiration : une tablette dont l'horloge dérive serait refusée par Keycloak. La MDM impose l'heure automatique du réseau. L'app traite un refus de Keycloak comme une erreur réseau, avec nouvel essai, sans fermer le service. Cela ne change pas la règle de l'ADR 0015 : l'heure du serveur fait foi.
 
-Les points 1 à 7 suivent la recommandation. Les choix d'exploitation sont soumis au product owner titulaire ci-dessous.
+Les choix d'exploitation, tranchés par le product owner titulaire (questions ci-dessous), complètent ces points :
 
-## Questions au product owner titulaire
+8. **Enrôlement** (question 2, réponse A). Le client Keycloak d'une tablette est créé, et sa clé publique inscrite, par le technicien d'ABI (geste fait par une personne habilitée sur Keycloak, avec le script tenu par l'agent `devops`), sur demande du gestionnaire, après la création de la fiche au back-office. Le cœur ne reçoit aucun droit d'administration supplémentaire dans Keycloak (C22) ; aucune route d'enrôlement n'est ajoutée au contrat.
+9. **Révocation d'une tablette volée** (question 3, réponse B). Trois gestes complémentaires :
+   - blocage immédiat dans le cœur, déclenché par le gestionnaire de flotte depuis le back-office : la tablette est marquée révoquée sur sa fiche `Tablet`, et le cœur refuse aussitôt tous ses jetons, `TABLET` comme `DRIVER`, y compris les jetons d'accès déjà émis et pas encore expirés ;
+   - désactivation de son client dans Keycloak par le technicien d'ABI : plus aucun jeton ni renouvellement ;
+   - effacement à distance par la MDM, qui détruit la clé.
+   Le contrat ajoute une route de révocation et un champ sur la fiche `Tablet`. Les règles qui ne sont pas encore décidées, en particulier qui peut lever une révocation et à quelles conditions, seront proposées plus tard au product owner titulaire ; tant qu'elles ne le sont pas, le contrat ne prévoit aucune levée de révocation.
+10. **Tablette de rechange** (question 4, réponse B, écart à la recommandation). La tablette de rechange est enrôlée au moment du besoin, et non à l'avance : fiche, client Keycloak et clé sont créés quand une tablette doit être remplacée. En cas de panne ou de vol, le tricycle attend le passage du technicien d'ABI pour l'enrôlement avant de reprendre le service.
+11. **Points mesurés avant l'association en cours** (question 5, réponse A). La règle actuelle du contrat est gardée : ces points sont rejetés (`BEFORE_TABLET_ASSOCIATION`) et non conservés, jamais rattachés au véhicule actuel. Pas d'historique des associations tablette-véhicule.
+12. **Recette** (question 6, réponse A). Clé de l'Android Keystore dès la première tablette de test en recette ; aucune connexion de tablette en recette avant que l'app chauffeur sache signer. Aucun secret provisoire de tablette n'est créé en recette.
+
+## Questions au product owner titulaire et réponses
 
 1. **Mécanisme d'identité de la tablette** (issue #123, question 2).
    - A : un client Keycloak par tablette, authentifié par une clé générée dans la tablette et qui ne la quitte jamais ; le chauffeur se connecte par ce même client (option 1, recommandée).
@@ -130,11 +140,15 @@ Les points 1 à 7 suivent la recommandation. Les choix d'exploitation sont soumi
 
    Recommandation : **A**. Aucun secret à créer ni à renouveler à la main ; un chauffeur ne peut pas se connecter ailleurs que sur une tablette de la flotte ; c'est ce que demande la conformité (C11).
 
+   **Réponse : A.**
+
 2. **Enrôlement d'une tablette** (création de son client Keycloak et inscription de sa clé publique).
    - A : par le technicien d'ABI (agent `devops` pour le script, geste fait par une personne habilitée sur Keycloak), sur demande du gestionnaire, après la création de la fiche au back-office.
    - B : par le gestionnaire, depuis le back-office ; le cœur crée alors lui-même le client dans Keycloak, ce qui demande d'étendre ses droits d'administration (constat C22) et d'ajouter des routes au contrat.
 
    Recommandation : **A** pour le pilote : quatre ou cinq enrôlements en tout, aucun droit de plus pour le cœur. B pourra être reconsidérée quand la flotte grandira (lot 3).
+
+   **Réponse : A.**
 
 3. **Révocation d'une tablette volée.**
    - A : désactivation du client dans Keycloak par le technicien d'ABI, et effacement par la MDM. Les jetons déjà émis restent valables jusqu'à leur expiration (durée de vie du jeton d'accès, 300 secondes aujourd'hui).
@@ -142,11 +156,15 @@ Les points 1 à 7 suivent la recommandation. Les choix d'exploitation sont soumi
 
    Recommandation : **B**, si le gestionnaire est le premier informé d'un vol, à toute heure. Le cœur consultera la fiche de la tablette à chaque appel, une fois la règle « Tablette appelante » réalisée (aujourd'hui, la résolution par `azp` n'est pas réalisée et `submitPositions` n'accepte que `DRIVER`) ; le contrôle de révocation ne coûtera alors presque rien de plus. Le technicien désactive ensuite le client et réenrôle la tablette si elle est retrouvée.
 
+   **Réponse : B.**
+
 4. **Tablette de rechange** (issue #123, question 4).
    - A : la rechange est enrôlée à l'avance (fiche, client Keycloak, clé), sans véhicule ; en cas de panne ou de vol, le gestionnaire l'associe au tricycle depuis le back-office, hors service.
    - B : la rechange est enrôlée seulement au moment du besoin.
 
    Recommandation : **A**. Le tricycle repart sans attendre le technicien. Une rechange sans véhicule ne peut ni ouvrir de service ni faire rattacher ses positions (`409 TABLET_NOT_ASSOCIATED`).
+
+   **Réponse : B**, écart à la recommandation. La rechange est enrôlée au moment du besoin ; le tricycle attend le passage du technicien (point 10).
 
 5. **Points mesurés avant l'association en cours de la tablette** (issue #123, question 4 ; règle `BEFORE_TABLET_ASSOCIATION` du contrat 3.0.0).
    - A : garder la règle actuelle : ces points sont rejetés et non conservés, jamais rattachés au véhicule actuel.
@@ -154,52 +172,62 @@ Les points 1 à 7 suivent la recommandation. Les choix d'exploitation sont soumi
 
    Recommandation : **A**. Le changement de tablette n'est possible qu'hors service (`409 VEHICLE_IN_SHIFT`). Les seuls points perdus sont ceux encore en attente d'envoi sur la tablette au moment du changement. Avec 3 tricycles, ce cas est rare et ne justifie pas un historique.
 
+   **Réponse : A.**
+
 6. **Recette, avant que l'app chauffeur sache signer avec la clé.**
    - A : clé dès la première tablette de test en recette ; pas de connexion de tablette en recette avant que l'app sache signer.
    - B : secret provisoire par tablette de test en recette, saisi par le product owner titulaire, jusqu'à la livraison de la clé dans l'app.
 
    Recommandation : **A**. Le cœur ne dépend pas de la méthode d'authentification (il lit `azp`) : la partie 2 de L1-TRK-01 se développe et se teste avec le royaume de développement. B ajouterait un secret réel à créer puis à supprimer.
 
-## Conséquences (si la décision est acceptée)
+   **Réponse : A.**
+
+## Conséquences
 
 ### Architecte
 
-- Pull request du contrat (`docs/api/openapi.yaml`, version mineure) : la section « Sécurité et rôles » nomme le mécanisme (client émetteur du jeton). La règle « Tablette appelante » s'étend à toutes les routes `DRIVER` et à la connexion STOMP (ADR 0038, point 4). Le refus par défaut du rôle `TABLET` hors `submitPositions` et `getTabletReportingConfig` est écrit dans le contrat. Si la question 3 reçoit la réponse B : route de révocation, rôles autorisés et champ de la fiche `Tablet`.
-- `docs/api/websocket.md` : la connexion STOMP d'un chauffeur exige un jeton émis par le client d'une tablette.
+- Pull request du contrat (`docs/api/openapi.yaml`, version mineure) : la section « Sécurité et rôles » nomme le mécanisme (client émetteur du jeton). La règle « Tablette appelante » s'étend à toutes les routes `DRIVER` et à la connexion STOMP (ADR 0038, point 4). Le refus par défaut du rôle `TABLET` hors `submitPositions` et `getTabletReportingConfig` est écrit dans le contrat. Révocation (point 9) : route de révocation réservée au gestionnaire de flotte depuis le back-office (rôles autorisés précisés dans le contrat), champ de révocation sur le schéma `Tablet`, code de refus d'un jeton de tablette révoquée. Aucune route de levée de révocation tant que ses règles ne sont pas décidées ; l'architecte les proposera au product owner titulaire.
+- `docs/api/websocket.md` : la connexion STOMP d'un chauffeur exige un jeton émis par le client d'une tablette non révoquée ; une session ouverte par une tablette révoquée est fermée.
 - `docs/api/README.md` : question 22 levée par renvoi à cette ADR.
-- `docs/conception/evenements-modules.md`, section 3.2 : `VehicleDirectory` donne la tablette correspondant à un client émetteur.
-- Dossier de conception, section 8 (accès et identité) et, si la question 3 reçoit la réponse B, section 5 (champ de la fiche Tablette), mis à jour par la pull request du contrat.
-- À traiter dans la même pull request : un lot de positions envoyé après un changement de tablette, avec un `shiftId` de l'ancien véhicule, est aujourd'hui refusé en entier (`404`). Il faudra plutôt un rejet point par point, cohérent avec la réponse à la question 5.
+- `docs/conception/evenements-modules.md`, section 3.2 : `VehicleDirectory` donne la tablette correspondant à un client émetteur, et indique si elle est révoquée.
+- Dossier de conception, section 8 (accès et identité) et section 5 (champ de révocation de la fiche Tablette), mis à jour par la pull request du contrat.
+- À traiter dans la même pull request : un lot de positions envoyé après un changement de tablette, avec un `shiftId` de l'ancien véhicule, est aujourd'hui refusé en entier (`404`). Il faudra plutôt un rejet point par point, cohérent avec la règle `BEFORE_TABLET_ASSOCIATION` gardée (point 11).
 
 ### Back-end
 
-- Module `fleet` : résolution de la tablette d'après le client émetteur, dans `VehicleDirectory` (identifiant de la fiche lu dans `azp`, fiche existante). Si la question 3 reçoit la réponse B : marque de révocation, migration Flyway et refus immédiat.
+- Module `fleet` : résolution de la tablette d'après le client émetteur, dans `VehicleDirectory` (identifiant de la fiche lu dans `azp`, fiche existante et non révoquée). Marque de révocation sur la fiche `Tablet` (migration Flyway), route de révocation selon le contrat, révocation journalisée. Contrôle à chaque appel, pour que le refus soit immédiat, y compris pour les jetons déjà émis.
 - Module `account` : `ClientRolePolicy` admet `DRIVER` et `TABLET` pour les seuls clients de tablette, selon le flux : `TABLET` d'un jeton du compte de service, `DRIVER` d'un jeton d'utilisateur ; jeton portant les deux rôles refusé ; `DRIVER` refusé par tout autre client en recette et en production.
 - Modules `driver`, `tracking`, `ride` et `payment` : la tablette et le véhicule appelants viennent de cette résolution sur toutes les routes `DRIVER` et à la connexion STOMP. `submitPositions` est réalisé pour `TABLET`.
-- Tests : jeton sans client de tablette, client de tablette inconnu de la flotte, tablette sans véhicule, refus par défaut du rôle `TABLET` sur toutes les autres routes, jeton `DRIVER` émis par un autre client, jeton `TABLET` issu d'un flux utilisateur, jeton `DRIVER` issu du compte de service, jeton portant à la fois `DRIVER` et `TABLET` (tous refusés).
+- Tests : jeton sans client de tablette, client de tablette inconnu de la flotte, tablette sans véhicule, tablette révoquée (jetons `TABLET` et `DRIVER` encore valides, routes REST et connexion STOMP), refus par défaut du rôle `TABLET` sur toutes les autres routes, jeton `DRIVER` émis par un autre client, jeton `TABLET` issu d'un flux utilisateur, jeton `DRIVER` issu du compte de service, jeton portant à la fois `DRIVER` et `TABLET` (tous refusés) ; route de révocation refusée aux rôles non autorisés.
 - Avant tout usage par de vrais chauffeurs (ADR 0034, point 4 ; ADR 0038, point 4).
 
 ### Mobile
 
 - App chauffeur : canal Kotlin pour la clé de l'Android Keystore (génération, signature ES256), construction de l'assertion en Dart, échange du code et renouvellement avec l'assertion, flux client credentials pour le service hors service.
-- Écran d'enrôlement (empreinte et clé publique de la tablette), réservé à la mise en service et absent de l'usage courant ; forme exacte selon la MDM retenue.
-- Jetons stockés par `flutter_secure_storage` (ADR 0014). Refus pour cause d'heure traité comme une erreur réseau, avec nouvel essai.
+- Écran d'enrôlement (empreinte et clé publique de la tablette), réservé à la mise en service et absent de l'usage courant ; forme exacte selon la MDM retenue. Il sert aussi pour une tablette de rechange, enrôlée au moment du besoin (point 10).
+- Jetons stockés par `flutter_secure_storage` (ADR 0014). Refus pour cause d'heure traité comme une erreur réseau, avec nouvel essai. Refus pour tablette révoquée affiché selon le contrat, sans nouvel essai en boucle.
 - Mode kiosque : la page de connexion de Keycloak s'ouvre dans un onglet de navigateur ; la MDM doit autoriser ce navigateur, et lui seul, en plus de l'app.
+- Pas de connexion de tablette en recette avant que l'app sache signer avec la clé (point 12) ; développement et tests contre le royaume de développement d'ici là.
+
+### Back-office
+
+- Fiche d'une tablette : action « Révoquer » réservée aux rôles autorisés par le contrat, avec confirmation, et affichage de l'état révoqué. Rien sur la levée de la révocation tant qu'elle n'est pas décidée. Écran à faire relire par l'agent `design`.
 
 ### DevOps
 
-- Script d'enrôlement (`kcadm.sh`) : création du client `fidju-tablette-<tabletId>`, méthode « Signed JWT » ES256, import de la clé publique, portée limitée à `DRIVER` et `TABLET`, durées de session de l'ADR 0021, désactivation pour la révocation. Script versionné, sans aucune valeur secrète.
-- Royaume de recette : durée de session du royaume compatible avec les 12 heures de la tablette, client du back-office gardé à 10 heures. Royaume de développement : clients de tablette nommés selon la règle du point 1, avec des fiches de test aux mêmes identifiants, et client `fidju-driver-app` retiré quand l'app chauffeur bascule.
-- MDM : configuration gérée (identifiant du client, adresses), heure automatique imposée, effacement à distance, procédure écrite de révocation en cas de vol. Le choix de la MDM n'est pas encore fait : il conditionne la façon de remonter la clé publique.
+- Script d'enrôlement (`kcadm.sh`) : création du client `fidju-tablette-<tabletId>`, méthode « Signed JWT » ES256, import de la clé publique, portée limitée à `DRIVER` et `TABLET`, durées de session de l'ADR 0021, désactivation pour la révocation. Script versionné, sans aucune valeur secrète, exécuté par une personne habilitée sur Keycloak (point 8).
+- Royaume de recette : durée de session du royaume compatible avec les 12 heures de la tablette, client du back-office gardé à 10 heures ; aucun client de tablette à secret, et aucun client de tablette avant que l'app chauffeur sache signer (point 12). Royaume de développement : clients de tablette nommés selon la règle du point 1, avec des fiches de test aux mêmes identifiants, et client `fidju-driver-app` retiré quand l'app chauffeur bascule.
+- MDM : configuration gérée (identifiant du client, adresses), heure automatique imposée, effacement à distance, procédure écrite de révocation en cas de vol (blocage au back-office, désactivation du client, effacement). Le choix de la MDM n'est pas encore fait : il conditionne la façon de remonter la clé publique.
 - Supervision : échecs d'authentification par client de tablette dans les journaux Keycloak (durée de conservation déjà fixée, C35).
 
 ### Conformité
 
-- Revue de la pull request du contrat et de celles du back-end et de l'app chauffeur (`validation-humaine` : authentification et positions GPS).
-- Issue #27 (C11) : close quand le client par tablette, la clé du Keystore, la révocation et le refus par défaut sont en place et testés.
+- Revue de la pull request du contrat et de celles du back-end, de l'app chauffeur et du back-office pour la révocation (`validation-humaine` : authentification et positions GPS).
+- Issue #27 (C11) : close quand le client par tablette, la clé du Keystore, la révocation (dans le cœur, dans Keycloak et par la MDM) et le refus par défaut sont en place et testés.
 - Registre des traitements : identifiant technique de la tablette dans les jetons et les journaux Keycloak (connexions des chauffeurs par tablette). Procédure en cas de vol.
 - C35 (c) reste à vérifier pour le secret du cœur (`fidju-backend`, C22). Les clients de tablette n'ont pas de secret.
 
 ### Product owner
 
-- Procédure d'exploitation (vol, panne, rechange) à verser dans `docs/backlog/actions/` après la décision. La MDM reste à choisir. Suivi dans l'issue #123 jusqu'à la levée de C2.
+- Procédure d'exploitation (vol, panne, rechange) à verser dans `docs/backlog/actions/`. Elle tient compte de la rechange enrôlée au moment du besoin : en cas de panne ou de vol, le gestionnaire prévient le technicien d'ABI, et le tricycle reste hors service jusqu'à son passage (point 10). La MDM reste à choisir. Suivi dans l'issue #123 jusqu'à la levée de C2.
+- Stories à prévoir pour la révocation (contrat, cœur, back-office) et, plus tard, proposition sur la levée d'une révocation.
