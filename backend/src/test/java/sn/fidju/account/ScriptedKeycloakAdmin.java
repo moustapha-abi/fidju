@@ -1,0 +1,101 @@
+package sn.fidju.account;
+
+import java.time.Clock;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Faux Keycloak des tests : celui du cœur ({@link FakeKeycloakAdmin}), avec des échecs à la demande pour éprouver la
+ * compensation et la réconciliation d'une création à l'issue inconnue.
+ */
+class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
+
+    /** Réponse de création perdue. */
+    enum LostCreation {
+        /** Aucune perte. */
+        NONE,
+        /** Requête perdue avant Keycloak : rien n'est créé. */
+        BEFORE_KEYCLOAK,
+        /** Réponse perdue après le traitement par Keycloak : le compte est créé (ou le refus 409 est perdu). */
+        AFTER_KEYCLOAK
+    }
+
+    private volatile boolean failRoleAssignment;
+    private volatile boolean failDeletion;
+    private volatile boolean failSearch;
+    private volatile LostCreation lostCreation = LostCreation.NONE;
+
+    ScriptedKeycloakAdmin(Clock clock) {
+        super(clock);
+    }
+
+    void failRoleAssignment(boolean fail) {
+        failRoleAssignment = fail;
+    }
+
+    void failDeletion(boolean fail) {
+        failDeletion = fail;
+    }
+
+    void failSearch(boolean fail) {
+        failSearch = fail;
+    }
+
+    void loseCreation(LostCreation lost) {
+        lostCreation = lost;
+    }
+
+    /** Aucun compte, aucun échec programmé. */
+    void reset() {
+        failRoleAssignment = false;
+        failDeletion = false;
+        failSearch = false;
+        lostCreation = LostCreation.NONE;
+        clear();
+    }
+
+    @Override
+    public UUID createUser(NewKeycloakUser user) {
+        switch (lostCreation) {
+            case NONE -> {
+                return super.createUser(user);
+            }
+            case BEFORE_KEYCLOAK -> {
+                // Rien n'est envoyé : aucun compte.
+            }
+            case AFTER_KEYCLOAK -> {
+                try {
+                    super.createUser(user);
+                } catch (KeycloakAdminException refused) {
+                    // Le refus (409) est perdu, comme l'aurait été l'identifiant.
+                }
+            }
+        }
+        throw KeycloakAdminException.creationOutcomeUnknown("Échec simulé : réponse de création perdue.", null, null);
+    }
+
+    @Override
+    public Optional<ExistingKeycloakUser> findUserByUsername(String username) {
+        if (failSearch) {
+            throw new KeycloakAdminException("Échec simulé : recherche du compte.", 503);
+        }
+        return super.findUserByUsername(username);
+    }
+
+    @Override
+    public void assignRealmRoles(UUID userId, Set<Role> roles) {
+        if (failRoleAssignment) {
+            throw new KeycloakAdminException("Échec simulé : attribution des rôles.", 500);
+        }
+        super.assignRealmRoles(userId, roles);
+    }
+
+    @Override
+    public void deleteUser(UUID userId) {
+        if (failDeletion) {
+            throw new KeycloakAdminException("Échec simulé : suppression du compte.", 503);
+        }
+        super.deleteUser(userId);
+    }
+}

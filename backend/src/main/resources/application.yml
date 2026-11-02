@@ -112,9 +112,20 @@ fidju:
   # code-length 6, validity 5m, max-failed-attempts 5, lock-duration 15m, max-requests-per-window 3,
   # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun
   # délai minimal entre deux demandes, seule la limite par fenêtre s'applique. Détail : backend/README.md.
-  # account:
-  #   otp:
-  #     resend-delay: 60s
+  account:
+    # otp:
+    #   resend-delay: 60s
+    # Administration des comptes Keycloak (L1-ACC-02, createUser ; C22, issue #52). Détail : backend/README.md,
+    # « Annuaire des comptes ». Fournisseur sans valeur par défaut : vide ou absent, le cœur ne démarre pas. « fake »
+    # (faux fournisseur en mémoire, aucun compte réel, avertissement au démarrage) n'est fixé que par les profils dev et
+    # recette ; « keycloak » exige l'adresse et le secret ; toute autre valeur empêche le démarrage. Le secret ne vient
+    # que de l'environnement, n'a aucune valeur par défaut et n'est jamais journalisé.
+    keycloak-admin:
+      provider: ${FIDJU_KC_ADMIN_PROVIDER:}
+      server-url: ${FIDJU_KC_ADMIN_SERVER_URL:}
+      realm: ${FIDJU_KC_ADMIN_REALM:fidju}
+      client-id: ${FIDJU_KC_BACKEND_CLIENT_ID:fidju-backend}
+      client-secret: ${FIDJU_KC_BACKEND_CLIENT_SECRET:}
   pricing:
     # Durée de validité d'une estimation du prix (createPriceEstimate, L1-RID-02). Pas de valeur par défaut : la valeur
     # reste à fixer par le product owner (issue #117). Vide, le cœur démarre (avertissement) mais toute estimation

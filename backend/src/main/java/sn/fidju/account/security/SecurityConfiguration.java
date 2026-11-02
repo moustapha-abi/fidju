@@ -50,7 +50,8 @@ import sn.fidju.account.Role;
  *       (C57) ;
  *   <li>{@code /api/v1/maintenance-plans/**} et {@code /api/v1/maintenance-records/**} : en plus, l'un des rôles
  *       {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
- *   <li>{@code /api/v1/admin/pricing/**} : en plus, le rôle {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/admin/pricing/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
+ *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
  *       {@code DRIVER}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
@@ -114,6 +115,12 @@ class SecurityConfiguration {
 
     /** Routes d'administration du tag {@code pricing} : {@code x-roles: [ADMIN]} pour chacune. */
     static final String[] PRICING_ADMIN_PATHS = {"/api/v1/admin/pricing", "/api/v1/admin/pricing/**"};
+
+    /**
+     * Comptes chauffeurs et back-office (tag {@code account}, L1-ACC-02) : {@code listUsers}, {@code createUser},
+     * {@code getUser} et les opérations à venir sous ce chemin, {@code x-roles: [ADMIN]} pour chacune.
+     */
+    static final String[] USER_ADMIN_PATHS = {"/api/v1/admin/users", "/api/v1/admin/users/**"};
 
     /** Estimation du prix (tag {@code pricing}) : {@code createPriceEstimate}. */
     static final String[] PRICE_ESTIMATE_PATHS = {"/api/v1/pricing/estimates", "/api/v1/pricing/estimates/**"};
@@ -189,6 +196,9 @@ class SecurityConfiguration {
                         .requestMatchers(MAINTENANCE_PLAN_PATHS).hasAnyRole(MAINTENANCE_PLAN_ROLES)
                         .requestMatchers(MAINTENANCE_RECORD_PATHS).hasAnyRole(MAINTENANCE_PLAN_ROLES)
                         .requestMatchers(PRICING_ADMIN_PATHS).hasRole(Role.ADMIN.name())
+                        // Comptes : refus au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps
+                        // (même principe que C57).
+                        .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
                         .requestMatchers(PRICE_ESTIMATE_PATHS).hasAnyRole(PRICE_ESTIMATE_ROLES)
