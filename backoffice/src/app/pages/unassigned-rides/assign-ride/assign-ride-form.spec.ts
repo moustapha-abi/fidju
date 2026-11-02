@@ -363,7 +363,7 @@ describe('Demandes sans chauffeur : attribution manuelle', () => {
       expect(root.querySelector('[data-ride-row="r-1"]')).toBeNull();
       expect(root.querySelectorAll('tbody tr')).toHaveLength(1);
       expect(text(root.querySelector('.notice-zone'))).toBe(
-        'Course attribuée à Binta Démo. Appelez-le pour lui donner la course, puis prévenez le client. Elle apparaît dans « Courses » avec le statut « Acceptée ».',
+        'Course attribuée à Binta Démo. Appelez le chauffeur pour lui donner la course, puis prévenez le client. Elle apparaît dans « Courses » avec le statut « Acceptée ».',
       );
     });
 
