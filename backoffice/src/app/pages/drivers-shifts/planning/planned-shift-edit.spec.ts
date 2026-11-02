@@ -504,7 +504,7 @@ describe('Planning des services : modification d’un créneau', () => {
   });
 
   const PENDING =
-    "L'envoi précédent est toujours sans réponse définitive : vos nouveaux changements n'ont pas été envoyés. Vérifiez la connexion, puis réessayez dans un instant.";
+    "Votre enregistrement précédent n'a pas encore été confirmé par le serveur : vos nouvelles modifications n'ont pas été envoyées et restent dans le formulaire. Vérifiez la connexion, puis cliquez de nouveau sur « Enregistrer les modifications » dans un instant.";
   const REASSIGNED = { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' };
   const NEW_NOTE = 'Relève au marché Saint-Maur (démo)';
 

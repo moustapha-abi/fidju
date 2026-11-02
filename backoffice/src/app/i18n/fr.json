@@ -600,7 +600,7 @@
       "vehicleRetired": "(sorti de la flotte)",
       "unchanged": "Aucune modification à enregistrer. Changez au moins un champ, ou fermez le volet.",
       "notEditableUnread": "Ce créneau ne peut plus être modifié : il a commencé, un service y est rattaché ou il est annulé. Actualisez la liste pour voir son statut.",
-      "uncertainPending": "L'envoi précédent est toujours sans réponse définitive : vos nouveaux changements n'ont pas été envoyés. Vérifiez la connexion, puis réessayez dans un instant."
+      "uncertainPending": "Votre enregistrement précédent n'a pas encore été confirmé par le serveur : vos nouvelles modifications n'ont pas été envoyées et restent dans le formulaire. Vérifiez la connexion, puis cliquez de nouveau sur « Enregistrer les modifications » dans un instant."
     },
     "cancel": {
       "action": "Annuler le créneau",
