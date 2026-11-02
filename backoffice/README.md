@@ -60,7 +60,7 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 | `src/app/pages/drivers-shifts/` | « Chauffeurs et services » : liste des services filtrée par statut, véhicule et période ; chauffeurs et planning à venir |
 | `src/app/pages/pricing-zones/` | « Tarifs et zones » : tarif en vigueur, modification avec confirmation, historique ; zones à venir |
 | `src/app/pages/unassigned-rides/` | « Demandes sans chauffeur » : file des courses en `DISPATCH_OPERATEUR`, attribution manuelle (`assign-ride/`), annulation par le volet des courses |
-| `src/app/pages/rides/` | « Courses » : liste filtrée par statut, création d'une course pour un client qui appelle (`new-ride/`), annulation par l'opérateur avec motif obligatoire jusqu'à la prise en charge (`cancel-ride/`) |
+| `src/app/pages/rides/` | « Courses » : liste filtrée par statut et relue toutes les 30 secondes, création d'une course pour un client qui appelle (`new-ride/`), annulation par l'opérateur avec motif obligatoire jusqu'à la prise en charge (`cancel-ride/`) |
 | `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet`, `pricing` (tarif) et `driver` (services), erreurs Problem Details, clé d'idempotence |
 | `src/app/shared/` | Volet latéral (dialogue modal), message d'erreur d'une requête, message sous un champ, validateurs de formulaire, affichage des dates en `Africa/Dakar` et des nombres |
 | `src/testing/` | Doublures pour les tests unitaires (session simulée, données fictives du contrat) |
@@ -167,6 +167,14 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - **Attribution** : volet « Attribuer la course » avec les chauffeurs disponibles (nom, matricule, tricycle), dans l'ordre du serveur. Aucune note ni aucun classement par note (ADR 0033) : `DriverApi.listDrivers` retire `averageRating` de chaque chauffeur reçu, quel que soit le rôle, et un test le vérifie. Clé `Idempotency-Key` gardée pour un renvoi du même choix après une coupure, renouvelée après un refus ou un changement de chauffeur. Sans chauffeur proposé, « Attribuer la course » est désactivé. Les messages automatiques n'étant pas en place, le volet et l'annonce de succès demandent à l'opérateur d'appeler le chauffeur, puis de prévenir le client. Le nom accessible des actions cite l'heure et le départ (jamais le client).
 - **Refus** : `409 RIDE_NOT_AWAITING_OPERATOR` (course attribuée ou annulée entre-temps) : message, liste relue, choix du chauffeur retiré, seul « Fermer » reste ; `409 DRIVER_NOT_AVAILABLE` : message, chauffeurs disponibles relus, choix effacé, nouvel envoi possible. Aucun texte du serveur recopié. Après un échec d'issue inconnue, la liste est relue à la fermeture du volet.
 - **Après succès** : la course attribuée ou annulée quitte la liste et la page l'annonce ; le focus revient au premier « Attribuer » restant, ou à « Actualiser ».
+
+## Courses : relecture automatique (L1-RID-04)
+
+- **Décision** : product owner titulaire, 2 novembre 2026 (critère ajouté à L1-RID-04). La liste « Courses » est relue toutes les 30 secondes (`RIDES_REFRESH_SECONDS`), comme « Demandes sans chauffeur », et à tout moment avec « Actualiser ». L'introduction de la page le dit, avec les cas de suspension.
+- **Suspension** : pendant qu'un volet est ouvert (« Nouvelle course » ou annulation), qu'une lecture est en cours (première page, « Afficher plus » ou relecture automatique précédente encore sans réponse), que plusieurs pages sont affichées (message sous le résumé, comme sur la page sœur) ou que l'onglet est masqué. Une relecture automatique en cours à l'ouverture d'un volet est abandonnée. Le minuteur est arrêté à la destruction de la page.
+- **Relecture** : première page avec le filtre appliqué ; le filtre en cours de saisie n'est pas touché, la liste n'est pas effacée pendant la lecture. Le focus ne bouge pas ; si l'élément qui l'avait disparaît (action d'annulation d'une course qui n'est plus annulable, ligne sortie de la page), il va à la ligne de la course, ou à défaut à « Actualiser ».
+- **Annonces** : une seule zone `aria-live` (visuellement masquée) pour le bloc. Elle annonce le chargement et le résumé après « Actualiser » ou un filtre ; après une relecture automatique, seulement si les courses de la page ne sont plus les mêmes (une course apparaît ou sort), sans annoncer les seuls changements de statut. Un échec est signalé sous le résumé, sans alerte ni nouvelle annonce.
+- **Suite** : quand le cœur publiera `/topic/fleet/rides` (`docs/api/websocket.md`, section 3.2), la liste passera aux mises à jour poussées ; la relecture toutes les 30 secondes restera le repli pendant une coupure.
 
 ## Hors du squelette
 

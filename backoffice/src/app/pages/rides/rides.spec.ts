@@ -22,7 +22,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { formatPhoneNumber } from './ride-format';
-import { RIDE_PAGE_SIZE, RIDE_READ_ROLES, Rides } from './rides';
+import { RIDE_PAGE_SIZE, RIDE_READ_ROLES, Rides, RIDES_REFRESH_SECONDS } from './rides';
 
 const RIDES_URL = '/api/v1/rides';
 
@@ -165,14 +165,28 @@ describe('Courses : liste', () => {
     await settle();
   }
 
+  function summaryText(): string {
+    return text(root.querySelector('[data-testid="rides-summary"]'));
+  }
+
+  /** Zone `aria-live` du bloc, seule annoncée au lecteur d'écran. */
+  function announced(): string {
+    const zone = root.querySelector('[data-testid="rides-announce"]');
+    expect(zone?.getAttribute('role')).toBe('status');
+    expect(zone?.getAttribute('aria-live')).toBe('polite');
+    return text(zone);
+  }
+
   afterEach(() => http.verify());
 
   describe('affichage', () => {
     it('annonce le chargement, puis demande la première page avec la taille prévue', async () => {
       await render();
       const summary = root.querySelector('[data-testid="rides-summary"]');
-      expect(summary?.getAttribute('aria-live')).toBe('polite');
+      // Le résumé visible n'est pas annoncé : la zone d'annonce du bloc s'en charge.
+      expect(summary?.getAttribute('aria-live')).toBeNull();
       expect(text(summary)).toBe('Chargement des courses…');
+      expect(announced()).toBe('Chargement des courses…');
       // Le bouton reste actif (le focus clavier n'est pas perdu pendant la lecture).
       expect(button('Actualiser').disabled).toBe(false);
 
@@ -186,6 +200,7 @@ describe('Courses : liste', () => {
       expect(text(summary)).toMatch(
         /^2 courses affichées · liste lue le \d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}$/,
       );
+      expect(announced()).toBe(text(summary));
       expect(button('Actualiser').disabled).toBe(false);
     });
 
@@ -399,6 +414,341 @@ describe('Courses : liste', () => {
 
       expect(rows()).toHaveLength(1);
       expect(cell(0, 'ride-origin')).toBe('Opérateur');
+    });
+  });
+
+  describe('relecture automatique', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Un tour du minuteur de relecture automatique. */
+    async function tick() {
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+    }
+
+    function cancelAction(rideId: string): HTMLButtonElement | null {
+      return root.querySelector<HTMLButtonElement>(`[data-cancel-ride="${rideId}"]`);
+    }
+
+    function drawer(): HTMLDialogElement {
+      const dialog = root.querySelector('dialog');
+      if (!dialog) {
+        throw new Error('Volet fermé');
+      }
+      return dialog;
+    }
+
+    function drawerButton(label: string): HTMLButtonElement {
+      const found = Array.from(drawer().querySelectorAll('button')).find(
+        (item) => text(item) === label,
+      );
+      if (!found) {
+        throw new Error(`Bouton du volet introuvable : ${label}`);
+      }
+      return found;
+    }
+
+    async function openCancel(rideId = OPERATOR.id) {
+      const opener = cancelAction(rideId);
+      if (!opener) {
+        throw new Error(`Pas d’action d’annulation : ${rideId}`);
+      }
+      opener.focus();
+      opener.click();
+      await settle();
+    }
+
+    const NEW_RIDE = ride({
+      id: 'r-4',
+      origin: 'APP',
+      status: 'RECHERCHE',
+      createdAt: '2026-10-31T10:20:00Z',
+    });
+
+    it(`l’introduction annonce la relecture toutes les ${RIDES_REFRESH_SECONDS} secondes et ses suspensions`, async () => {
+      await load();
+
+      const intro = text(root.querySelector('.page-intro'));
+      expect(intro).toContain(
+        `La liste est relue toutes les ${RIDES_REFRESH_SECONDS} secondes, sauf pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et à tout moment avec « Actualiser ».`,
+      );
+      expect(intro).not.toContain('ne se met pas à jour toute seule');
+    });
+
+    it(`relit la première page toutes les ${RIDES_REFRESH_SECONDS} secondes sans effacer la liste, et annonce le changement`, async () => {
+      await load([HAILED, OPERATOR]);
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 - 1);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      vi.advanceTimersByTime(1);
+      await settle();
+      const request = expectRides();
+      expect(request.request.params.keys()).toEqual(['limit']);
+      expect(request.request.params.get('limit')).toBe(String(RIDE_PAGE_SIZE));
+      // Pendant la relecture, la liste reste affichée.
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector('.state-loading')).toBeNull();
+      request.flush({ items: [NEW_RIDE, HAILED, OPERATOR], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(3);
+      expect(cell(0, 'ride-status')).toBe("Recherche d'un chauffeur");
+      expect(summaryText()).toMatch(/^3 courses affichées · liste lue le /);
+      expect(announced()).toBe('Liste relue : la page a changé, 3 courses affichées.');
+
+      // Tour suivant : la relecture continue.
+      await tick();
+      expectRides().flush({ items: [NEW_RIDE, HAILED, OPERATOR], nextCursor: null });
+      await settle();
+    });
+
+    it('met à jour les statuts sans rien annoncer quand les courses affichées sont les mêmes', async () => {
+      await load([HAILED, OPERATOR]);
+      const before = announced();
+
+      await tick();
+      expectRides().flush({
+        items: [
+          { ...HAILED, status: 'TERMINEE' },
+          { ...OPERATOR, status: 'ACCEPTEE' },
+        ],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(cell(0, 'ride-status')).toBe('Terminée');
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+      expect(announced()).toBe(before);
+    });
+
+    it('garde le filtre appliqué, sans toucher au filtre en cours de saisie', async () => {
+      await load();
+      await chooseStatus('EN_COURSE');
+      await submitFilters();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+      // L'opérateur choisit un autre statut sans valider encore.
+      await chooseStatus('ANNULEE');
+
+      await tick();
+      const request = expectRides();
+      expect(request.request.params.getAll('status')).toEqual(['EN_COURSE']);
+      expect(request.request.params.has('cursor')).toBe(false);
+      request.flush({ items: [HAILED], nextCursor: null });
+      await settle();
+
+      expect((root.querySelector('#ride-status') as HTMLSelectElement).value).toBe('ANNULEE');
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('ne déplace pas le focus', async () => {
+      await load([HAILED, OPERATOR]);
+      const select = root.querySelector<HTMLSelectElement>('#ride-status');
+      select?.focus();
+
+      await tick();
+      expectRides().flush({ items: [NEW_RIDE, HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(document.activeElement).toBe(select);
+
+      // Focus sur l'action d'une course toujours annulable : il y reste.
+      const action = cancelAction(OPERATOR.id);
+      action?.focus();
+      await tick();
+      expectRides().flush({ items: [NEW_RIDE, HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(document.activeElement).toBe(action);
+      expect(cancelAction(OPERATOR.id)).toBe(action);
+    });
+
+    it('met le focus sur la ligne quand l’action qui l’avait disparaît', async () => {
+      await load([HAILED, OPERATOR]);
+      cancelAction(OPERATOR.id)?.focus();
+
+      await tick();
+      expectRides().flush({
+        items: [HAILED, { ...OPERATOR, status: 'EN_COURSE' }],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(cancelAction(OPERATOR.id)).toBeNull();
+      expect(document.activeElement).toBe(root.querySelector(`[data-ride-row="${OPERATOR.id}"]`));
+    });
+
+    it('laisse aboutir une relecture automatique lente au lieu de la relancer', async () => {
+      await load([HAILED]);
+
+      await tick();
+      const pending = expectRides();
+      // Le tour suivant arrive avant la réponse : aucune nouvelle lecture, la première n'est pas annulée.
+      await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+      expect(pending.cancelled).toBe(false);
+
+      pending.flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(2);
+
+      await tick();
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+    });
+
+    it('est suspendue pendant une lecture lancée par l’opérateur, puis reprend', async () => {
+      await load([HAILED]);
+
+      button('Actualiser').click();
+      await settle();
+      const manual = expectRides();
+      await tick();
+      // Seule la lecture de l'opérateur est en cours.
+      http.expectNone((r) => r.url === RIDES_URL);
+      expect(manual.cancelled).toBe(false);
+      manual.flush({ items: [HAILED], nextCursor: null });
+      await settle();
+
+      await tick();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+    });
+
+    it('est suspendue pendant « Afficher plus », puis tant que plusieurs pages sont affichées', async () => {
+      await load([HAILED], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      const more = expectRides();
+
+      await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+      expect(more.cancelled).toBe(false);
+      more.flush({ items: [OPERATOR], nextCursor: null });
+      await settle();
+
+      await tick();
+      await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+      expect(rows()).toHaveLength(2);
+      expect(summaryText()).toContain(
+        'Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser ».',
+      );
+
+      // « Actualiser » revient à la première page : la relecture reprend.
+      button('Actualiser').click();
+      await settle();
+      expectRides().flush({ items: [HAILED], nextCursor: 'curseur-2' });
+      await settle();
+      expect(summaryText()).not.toContain('Relecture automatique suspendue');
+      await tick();
+      expectRides().flush({ items: [HAILED], nextCursor: 'curseur-2' });
+      await settle();
+    });
+
+    it('est suspendue pendant que le volet d’annulation est ouvert, puis reprend à sa fermeture', async () => {
+      await load([HAILED, OPERATOR]);
+      await openCancel();
+
+      await tick();
+      await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      drawerButton('Garder la course').click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(document.activeElement).toBe(cancelAction(OPERATOR.id));
+
+      await tick();
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(document.activeElement).toBe(cancelAction(OPERATOR.id));
+    });
+
+    it('est suspendue pendant que le volet « Nouvelle course » est ouvert', async () => {
+      await load([HAILED]);
+      button('Créer une course pour un client').click();
+      await settle();
+      expect(root.querySelector('dialog')).not.toBeNull();
+
+      await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      drawerButton('Fermer').click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+      await tick();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+    });
+
+    it('abandonne une relecture automatique en cours quand un volet s’ouvre', async () => {
+      await load([HAILED, OPERATOR]);
+
+      await tick();
+      const pending = expectRides();
+      await openCancel();
+
+      // Sa réponse, arrivée après l'annulation, remettrait l'ancien statut dans la liste.
+      expect(pending.cancelled).toBe(true);
+      expect(drawer()).not.toBeNull();
+    });
+
+    it('garde la liste et le signale quand la relecture automatique échoue, puis efface l’avertissement', async () => {
+      await load([HAILED]);
+
+      await tick();
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+
+      expect(rows()).toHaveLength(1);
+      expect(summaryText()).toContain(
+        "La dernière relecture automatique a échoué : la liste affichée n'est peut-être plus à jour.",
+      );
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+
+      await tick();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+      expect(summaryText()).not.toContain('a échoué');
+    });
+
+    it('est suspendue quand l’onglet est masqué', async () => {
+      await load([HAILED]);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+      try {
+        await tick();
+        http.expectNone((r) => r.url === RIDES_URL);
+      } finally {
+        visibility.mockRestore();
+      }
+
+      await tick();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+    });
+
+    it('arrête le minuteur et la lecture en cours à la destruction de la page', async () => {
+      await load([HAILED]);
+      await tick();
+      const pending = expectRides();
+      const clear = vi.spyOn(globalThis, 'clearInterval');
+
+      fixture.destroy();
+
+      expect(pending.cancelled).toBe(true);
+      expect(clear).toHaveBeenCalledOnce();
+      clear.mockRestore();
+      // Plus aucun tour : aucune lecture après la destruction.
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 3);
+      http.expectNone((r) => r.url === RIDES_URL);
     });
   });
 

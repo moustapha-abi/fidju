@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
@@ -22,7 +23,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
-import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { CancelRideForm } from './cancel-ride/cancel-ride-form';
 import { NewRideForm } from './new-ride/new-ride-form';
 import {
@@ -46,6 +47,13 @@ export const RIDE_CANCEL_ROLES: readonly BackofficeRole[] = ['OPERATOR'];
 /** Taille d'une page de courses (`limit`, de 1 à 100 dans le contrat). */
 export const RIDE_PAGE_SIZE = 20;
 
+/**
+ * Relecture automatique de la première page, en secondes (décision du product owner titulaire du
+ * 2 novembre 2026, L1-RID-04) : même rythme que « Demandes sans chauffeur », en attendant la
+ * diffusion des courses par WebSocket (`/topic/fleet/rides`), dont elle restera le repli.
+ */
+export const RIDES_REFRESH_SECONDS = 30;
+
 /** Filtres appliqués : paramètres de `listRides` sans curseur ni taille de page. */
 type RideFilters = Pick<RideListQuery, 'status'>;
 
@@ -59,6 +67,8 @@ interface RidesState {
   readonly retry: 'first' | 'more';
   /** « Afficher plus » en cours. */
   readonly loadingMore: boolean;
+  /** Plus d'une page affichée : la relecture automatique est suspendue. */
+  readonly extraPages: boolean;
 }
 
 const INITIAL_RIDES: RidesState = {
@@ -68,13 +78,26 @@ const INITIAL_RIDES: RidesState = {
   error: null,
   retry: 'first',
   loadingMore: false,
+  extraPages: false,
 };
+
+/** Annonce du bloc : clé de traduction et paramètres. */
+interface Notice {
+  readonly key: string;
+  readonly params?: Record<string, string>;
+}
 
 /**
  * « Courses » (L1-RID-03, partie 3) : toutes les courses, de la plus récente à la plus ancienne,
- * avec leur origine (hélée, opérateur, app), filtrées par statut et lues page par page. Lecture
- * seule. Pas de mise à jour en direct tant que le cœur ne diffuse pas les courses par WebSocket :
- * la liste se relit avec le bouton « Actualiser », qui affiche l'heure de la dernière lecture.
+ * avec leur origine (hélée, opérateur, app), filtrées par statut et lues page par page.
+ *
+ * Mise à jour (L1-RID-04, décision du 2 novembre 2026) : bouton « Actualiser » et relecture
+ * automatique de la première page, avec les filtres appliqués, toutes les `RIDES_REFRESH_SECONDS`
+ * secondes, comme « Demandes sans chauffeur ». Elle est suspendue pendant qu'un volet est ouvert,
+ * qu'une lecture est en cours, que plusieurs pages sont affichées ou que l'onglet est masqué. Une
+ * relecture automatique n'efface pas la liste pendant la lecture, ne touche ni au filtre en cours
+ * de saisie ni au focus, et n'est annoncée au lecteur d'écran que si les courses affichées ne sont
+ * plus les mêmes (une course apparaît ou sort de la page).
  *
  * Aucune coordonnée, aucune note du chauffeur (ADR 0033) ; le numéro du client n'est affiché que
  * si le serveur le sert au rôle connecté, et n'est jamais journalisé.
@@ -110,6 +133,10 @@ export class Rides implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly document = inject(DOCUMENT);
   private ridesRequest?: Subscription;
+  /** Lecture en cours lancée par le minuteur, pas par l'opérateur. */
+  private silentRequest = false;
+
+  protected readonly refreshSeconds = RIDES_REFRESH_SECONDS;
 
   protected readonly statuses = RIDE_STATUSES;
 
@@ -124,6 +151,10 @@ export class Rides implements OnInit {
   protected readonly rides = signal<RidesState>(INITIAL_RIDES);
   /** Heure de la dernière lecture réussie de la première page. */
   protected readonly readAt = signal<Date | null>(null);
+  /** La dernière relecture automatique a échoué : la liste affichée peut être dépassée. */
+  protected readonly autoFailed = signal(false);
+  /** Texte annoncé par la zone `aria-live` du bloc (résumé de lecture ou changement). */
+  protected readonly announcement = signal<Notice | null>(null);
 
   protected readonly canCreate = computed(() => this.auth.hasAnyRole(RIDE_CREATE_ROLES));
   /** Volet « Nouvelle course » ouvert. */
@@ -173,31 +204,41 @@ export class Rides implements OnInit {
   protected readonly driverName = rideDriverName;
   protected readonly placeLabel = ridePlaceLabel;
 
+  constructor() {
+    const timer = setInterval(() => this.tick(), RIDES_REFRESH_SECONDS * 1000);
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      this.ridesRequest?.unsubscribe();
+    });
+  }
+
   ngOnInit(): void {
     this.loadRides();
   }
 
   /**
-   * Première page avec les filtres appliqués (aussi « Actualiser »). Toute requête encore en cours
-   * (« Afficher plus » compris) est abandonnée : ses lignes ne rejoignent jamais la nouvelle liste.
+   * Première page avec les filtres appliqués (aussi « Actualiser » et « Réessayer ») : liste
+   * effacée pendant la lecture, et résumé annoncé à la fin. Toute requête encore en cours
+   * (« Afficher plus » ou relecture automatique compris) est abandonnée : ses lignes ne rejoignent
+   * jamais la nouvelle liste.
    */
   protected loadRides(): void {
+    this.silentRequest = false;
+    this.autoFailed.set(false);
+    this.announcement.set({ key: 'rides.loading' });
     this.rides.set({ ...INITIAL_RIDES });
     this.ridesRequest?.unsubscribe();
     this.ridesRequest = this.rideApi
       .listRides({ ...this.applied, limit: RIDE_PAGE_SIZE })
       .subscribe({
         next: (page) => {
-          this.readAt.set(new Date());
-          this.rides.set({
-            ...INITIAL_RIDES,
-            kind: 'loaded',
-            items: page.items,
-            nextCursor: page.nextCursor,
-          });
+          this.firstPageRead(page.items, page.nextCursor);
+          this.announcement.set(this.summary(page.items.length));
         },
-        error: (failure: unknown) =>
-          this.rides.set({ ...INITIAL_RIDES, kind: 'error', error: toApiError(failure) }),
+        error: (failure: unknown) => {
+          this.rides.set({ ...INITIAL_RIDES, kind: 'error', error: toApiError(failure) });
+          this.announcement.set(null);
+        },
       });
   }
 
@@ -208,6 +249,7 @@ export class Rides implements OnInit {
       return;
     }
     const cursor = state.nextCursor;
+    this.silentRequest = false;
     this.rides.set({ ...state, error: null, loadingMore: true });
     this.ridesRequest?.unsubscribe();
     this.ridesRequest = this.rideApi
@@ -220,6 +262,7 @@ export class Rides implements OnInit {
             items: [...latest.items, ...page.items],
             nextCursor: page.nextCursor,
             loadingMore: false,
+            extraPages: true,
           });
         },
         error: (failure: unknown) =>
@@ -255,6 +298,7 @@ export class Rides implements OnInit {
   }
 
   protected openCreate(): void {
+    this.dropSilentRefresh();
     this.notice.set(null);
     this.savingRide.set(false);
     this.outcomeUnknown = false;
@@ -294,6 +338,7 @@ export class Rides implements OnInit {
   }
 
   protected openCancel(item: Ride): void {
+    this.dropSilentRefresh();
     this.notice.set(null);
     this.savingCancel.set(false);
     this.cancelOutcomeUnknown = false;
@@ -365,7 +410,7 @@ export class Rides implements OnInit {
     this.auth.login(this.router.url);
   }
 
-  /** Résumé annoncé après une lecture : aucune, une ou plusieurs courses affichées. */
+  /** Résumé de lecture : aucune, une ou plusieurs courses affichées. */
   protected readAtKey(count: number): string {
     if (count === 0) {
       return 'rides.readAtNone';
@@ -377,4 +422,121 @@ export class Rides implements OnInit {
   protected withoutFieldMessages(error: ApiError): ApiError {
     return { ...error, fieldErrors: [] };
   }
+
+  /**
+   * Tour du minuteur : la première page est relue sans effacer la liste si rien ne s'y oppose
+   * (volet ouvert, lecture en cours, y compris une relecture automatique précédente encore sans
+   * réponse, plusieurs pages, onglet masqué).
+   */
+  private tick(): void {
+    const current = this.rides();
+    const busy =
+      current.kind === 'loading' ||
+      this.silentRequest ||
+      current.loadingMore ||
+      current.extraPages ||
+      this.creating() ||
+      this.cancelling() !== null ||
+      this.document.visibilityState === 'hidden';
+    if (busy) {
+      return;
+    }
+    this.silentRefresh();
+  }
+
+  /**
+   * Une relecture automatique lancée avant l'ouverture d'un volet est abandonnée : sa réponse,
+   * arrivée après une annulation, remettrait l'ancien statut de la course dans la liste.
+   */
+  private dropSilentRefresh(): void {
+    if (!this.silentRequest) {
+      return;
+    }
+    this.silentRequest = false;
+    this.ridesRequest?.unsubscribe();
+    this.ridesRequest = undefined;
+  }
+
+  /**
+   * Relecture automatique de la première page, avec les filtres appliqués. Le filtre en cours de
+   * saisie n'est pas touché. Si l'élément qui avait le focus disparaît (action d'annulation d'une
+   * course qui n'est plus annulable, ligne sortie de la page), le focus va à la ligne de la course,
+   * ou à défaut à « Actualiser », au lieu de retomber en haut de la page.
+   */
+  private silentRefresh(): void {
+    const before =
+      this.rides().kind === 'loaded' ? this.rides().items.map((item) => item.id) : null;
+    this.silentRequest = true;
+    this.ridesRequest?.unsubscribe();
+    this.ridesRequest = this.rideApi
+      .listRides({ ...this.applied, limit: RIDE_PAGE_SIZE })
+      .subscribe({
+        next: (page) => {
+          if (!this.silentRequest) {
+            return;
+          }
+          this.silentRequest = false;
+          this.autoFailed.set(false);
+          const focused = this.focusedRideId();
+          this.firstPageRead(page.items, page.nextCursor);
+          if (!sameRides(before, page.items)) {
+            this.announcement.set(this.changed(page.items.length));
+          }
+          if (focused !== null) {
+            this.restoreFocus(focused);
+          }
+        },
+        error: () => {
+          // La liste affichée reste ; un échec répété ne réannonce rien.
+          this.silentRequest = false;
+          if (this.rides().kind === 'loaded') {
+            this.autoFailed.set(true);
+          }
+        },
+      });
+  }
+
+  private firstPageRead(items: readonly Ride[], nextCursor: string | null): void {
+    this.readAt.set(new Date());
+    this.rides.set({ ...INITIAL_RIDES, kind: 'loaded', items, nextCursor });
+  }
+
+  /**
+   * Course de la ligne qui a le focus dans le tableau, ou chaîne vide si le focus est ailleurs dans
+   * la page ; `null` si le focus est hors de la page.
+   */
+  private focusedRideId(): string | null {
+    const active = this.document.activeElement;
+    if (!active || active === this.document.body || !this.host.nativeElement.contains(active)) {
+      return null;
+    }
+    const row = active.closest('tr')?.querySelector<HTMLElement>('[data-ride-row]');
+    return row?.dataset['rideRow'] ?? '';
+  }
+
+  private summary(count: number): Notice {
+    return {
+      key: this.readAtKey(count),
+      params: { count: String(count), at: formatDakarDateTime(this.readAt()) },
+    };
+  }
+
+  private changed(count: number): Notice {
+    const key =
+      count === 0
+        ? 'rides.announce.changedNone'
+        : count === 1
+          ? 'rides.announce.changedOne'
+          : 'rides.announce.changedMany';
+    return { key, params: { count: String(count) } };
+  }
+}
+
+/** Mêmes courses, dans le même ordre, avant et après une relecture (statuts non comparés). */
+function sameRides(before: readonly string[] | null, items: readonly Ride[]): boolean {
+  return (
+    before !== null &&
+    before.length === items.length &&
+    before.every((id, index) => items[index].id === id)
+  );
 }
