@@ -724,6 +724,44 @@ describe('Planning des services : modification d’un créneau', () => {
     await settle();
   });
 
+  it('garde le corps et la clé si le renvoi identique est refusé faute de session', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-startsAt', '2026-11-02T15:00');
+    await submit();
+    const first = expectUpdate();
+    const firstKey = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'));
+    await settle();
+
+    // Renvoi du même corps, refusé avant la lecture de la clé : rien n'est tranché.
+    await submit();
+    const same = expectUpdate();
+    expect(same.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    same.flush(problem(401, 'UNAUTHENTICATED'), { status: 401, statusText: 'Unauthorized' });
+    await settle();
+
+    // Le début revient à 14 h et une note est ajoutée : le corps incertain est d'abord rejoué.
+    await type('planned-shift-startsAt', '2026-11-02T14:00');
+    await type('planned-shift-note', NEW_NOTE);
+    await submit();
+    const replay = expectUpdate();
+    expect(replay.request.body).toEqual({ startsAt: '2026-11-02T15:00:00.000Z' });
+    expect(replay.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    replay.flush({ ...UPCOMING, startsAt: '2026-11-02T15:00:00Z' });
+    await settle();
+    const request = expectUpdate();
+    expect(request.request.body).toEqual({
+      startsAt: '2026-11-02T14:00:00.000Z',
+      note: NEW_NOTE,
+    });
+    expect(request.request.headers.get('Idempotency-Key')).not.toBe(firstKey);
+    request.flush(UPCOMING);
+    await settle();
+    expectList().flush({ items: [UPCOMING], nextCursor: null });
+    await settle();
+  });
+
   it('n’envoie rien si la relecture échoue après un rejeu refusé, puis calcule contre la référence précédente', async () => {
     await render();
     await openEdit();

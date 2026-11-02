@@ -491,10 +491,19 @@ export class PlannedShiftForm implements OnInit {
   }
 
   private failed(error: ApiError): void {
-    this.key.afterFailure(error);
     const shift = this.plannedShift();
+    // Rejeu identique d'un envoi incertain refusé sans réponse mémorisée (401, 403) : l'issue du
+    // premier envoi reste inconnue, le corps et sa clé sont gardés (contrat, « Idempotence »).
+    const replayUnresolved =
+      this.uncertainSent !== null &&
+      this.lastSent === this.uncertainSent &&
+      isReplayUnresolved(error);
+    if (!replayUnresolved) {
+      this.key.afterFailure(error);
+    }
     // Issue inconnue : ce corps a pu être appliqué. Refus du serveur : il ne l'a pas été.
-    this.uncertainSent = shift && isOutcomeUnknown(error) ? this.lastSent : null;
+    this.uncertainSent =
+      shift && (isOutcomeUnknown(error) || replayUnresolved) ? this.lastSent : null;
     if (shift && error.code === 'PLANNED_SHIFT_NOT_EDITABLE') {
       // Relecture pendant l'envoi : une seule annonce de l'échec, avec un message juste selon
       // l'issue de la relecture.
