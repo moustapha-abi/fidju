@@ -14,6 +14,8 @@ Décisions du product owner titulaire du 1er novembre 2026 intégrées : ADR 003
 
 Story ajoutée par décision du product owner titulaire du 1er novembre 2026 : L1-TRK-04, zone de service à l'échelle du département et import d'un contour, en priorité P2 ; elle ne change pas les critères de sortie G2 du lot 1. Seuils de simplification fixés le 2 novembre 2026 : 300 sommets, 25 m.
 
+Décision du product owner titulaire du 2 novembre 2026 intégrée : la liste « Courses » du back-office se relit toute seule toutes les 30 secondes, puis passera au temps réel (critère ajouté à L1-RID-04).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -435,6 +437,7 @@ Critères d'acceptation
 - Libellé accessible : le lecteur d'écran annonce « Note moyenne 4,8 sur 5 » (l'étoile seule n'est pas lue), ou « Nouveau chauffeur » ; textes dans les fichiers de traduction `fr` et `wo`, le wolof relu par un locuteur natif avant publication.
 - Étant donné une course qui passe à `TERMINEE`, alors le passager et le chauffeur voient le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; la course passe à `PAYEE` à l'encaissement en espèces (L1-PAY-01) ou à la confirmation du paiement mobile (L1-PAY-02).
 - Une course terminée et non payée reste au statut `TERMINEE` (ADR 0009).
+- Back-office, liste « Courses » (décision du product owner titulaire du 2 novembre 2026) : étant donné la liste ouverte, alors elle est relue automatiquement toutes les 30 secondes, comme « Demandes sans chauffeur », et à tout moment avec « Actualiser » ; la relecture est suspendue tant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et l'introduction de la page le dit. Quand le cœur publiera `/topic/fleet/rides` (`docs/api/websocket.md`, section 3.2), la liste passera aux mises à jour poussées, la relecture toutes les 30 secondes restant le repli pendant une coupure.
 
 ## Paiement
 
