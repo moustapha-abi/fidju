@@ -20,6 +20,7 @@ import { routes } from '../../app.routes';
 import { roleGuard } from '../../auth/auth.guards';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
+import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { NAVIGATION } from '../../layout/navigation';
 import {
   UNASSIGNED_PAGE_SIZE,
@@ -76,6 +77,16 @@ const NEWEST = ride({
 
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Espace insécable U+00A0 des textes français (devant « : », dans les guillemets). */
+const NBSP = '\u00a0';
+
+const AUTO_FAILED = `La dernière relecture automatique a échoué${NBSP}: les demandes affichées peuvent ne plus être à jour.`;
+
+/** Texte tel qu'écrit : espaces ordinaires réduites, espaces insécables gardées. */
+function typed(node: Element | null | undefined): string {
+  return (node?.textContent ?? '').replace(/[ \t\n\r]+/g, ' ').trim();
 }
 
 /** Texte vu à l'écran : sans les libellés réservés aux lecteurs d'écran ni les décors. */
@@ -164,7 +175,10 @@ describe('Demandes sans chauffeur : liste', () => {
     return visible(root.querySelector('[data-testid="unassigned-summary"]'));
   }
 
-  function announced(): string {
+  /** Zone d'annonce, lue après le délai d'écriture du message (`ANNOUNCE_DELAY_MS`). */
+  async function announced(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+    await settle();
     return text(root.querySelector('[data-testid="unassigned-announce"]'));
   }
 
@@ -180,7 +194,7 @@ describe('Demandes sans chauffeur : liste', () => {
 
       expect(rows().map((row) => row.getAttribute('data-ride-row'))).toEqual(['r-1', 'r-2', 'r-3']);
       expect(summary()).toBe('3 demandes en attente · liste lue le 02/11/2026 · 10:30');
-      expect(announced()).toBe('3 demandes en attente · liste lue le 02/11/2026 · 10:30');
+      expect(await announced()).toBe('3 demandes en attente · liste lue le 02/11/2026 · 10:30');
     });
 
     it('montre l’heure de la demande, l’attente, l’origine, le trajet, le client et le montant dû', async () => {
@@ -339,7 +353,7 @@ describe('Demandes sans chauffeur : liste', () => {
       await settle();
 
       expect(rows()).toHaveLength(1);
-      expect(announced()).toBe('1 demande en attente · liste lue le 02/11/2026 · 10:30');
+      expect(await announced()).toBe('1 demande en attente · liste lue le 02/11/2026 · 10:30');
     });
 
     it(`relit la première page toutes les ${UNASSIGNED_REFRESH_SECONDS} secondes sans effacer la liste`, async () => {
@@ -355,18 +369,18 @@ describe('Demandes sans chauffeur : liste', () => {
 
       expect(rows()).toHaveLength(3);
       expect(summary()).toBe('3 demandes en attente · liste lue le 02/11/2026 · 10:30');
-      expect(announced()).toBe('Liste relue : 3 demandes en attente.');
+      expect(await announced()).toBe('Liste relue : 3 demandes en attente.');
     });
 
     it('n’annonce pas une relecture automatique qui ne change pas le nombre de demandes', async () => {
       await load([OLDEST, MIDDLE]);
-      const before = announced();
+      const before = await announced();
 
       await tick();
       expectQueue().flush({ items: [OLDEST, MIDDLE], nextCursor: null });
       await settle();
 
-      expect(announced()).toBe(before);
+      expect(await announced()).toBe(before);
     });
 
     it('fait avancer l’attente à chaque tour du minuteur', async () => {
@@ -420,10 +434,51 @@ describe('Demandes sans chauffeur : liste', () => {
       await settle();
 
       expect(rows()).toHaveLength(1);
-      expect(summary()).toContain(
-        "La dernière relecture automatique a échoué : la liste affichée n'est peut-être plus à jour.",
+      expect(typed(root.querySelector('[data-testid="unassigned-summary"] .read-at-warning'))).toBe(
+        AUTO_FAILED,
       );
       expect(root.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('annonce une fois le premier échec de la relecture automatique, pas les suivants', async () => {
+      await load([OLDEST]);
+
+      await tick();
+      expectQueue().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+      // Zone d'état existante (role="status", polie) : aucune alerte.
+      expect(await announced()).toBe(text({ textContent: AUTO_FAILED } as Element));
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+
+      // Deuxième échec de suite : la zone n'est pas touchée, rien n'est réannoncé.
+      const zone = root.querySelector('[data-testid="unassigned-announce"]') as Element;
+      const records: MutationRecord[] = [];
+      const observer = new MutationObserver((batch) => records.push(...batch));
+      observer.observe(zone, { childList: true, subtree: true, characterData: true });
+      await tick();
+      expectQueue().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+      await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+      await settle();
+      records.push(...observer.takeRecords());
+      expect(records).toHaveLength(0);
+      observer.disconnect();
+      expect(await announced()).toBe(text({ textContent: AUTO_FAILED } as Element));
+    });
+
+    it('écrit la suspension avec des espaces insécables', async () => {
+      await load([OLDEST], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectQueue().flush({ items: [MIDDLE], nextCursor: null });
+      await settle();
+
+      expect(typed(root.querySelector('[data-testid="unassigned-summary"] .read-at-note'))).toBe(
+        `Relecture automatique suspendue tant que plusieurs pages sont affichées${NBSP}: utilisez «${NBSP}Actualiser${NBSP}».`,
+      );
+      expect(typed(root.querySelector('.page-intro'))).toBe(
+        `Courses qui attendent un chauffeur, de la plus ancienne à la plus récente${NBSP}: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}».`,
+      );
     });
 
     it('suspend la relecture automatique quand plusieurs pages sont affichées', async () => {

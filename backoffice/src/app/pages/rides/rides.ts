@@ -23,6 +23,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
+import { LiveMessage } from '../../shared/live-message';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { CancelRideForm } from './cancel-ride/cancel-ride-form';
 import { NewRideForm } from './new-ride/new-ride-form';
@@ -97,7 +98,8 @@ interface Notice {
  * qu'une lecture est en cours, que plusieurs pages sont affichées ou que l'onglet est masqué. Une
  * relecture automatique n'efface pas la liste pendant la lecture, ne touche ni au filtre en cours
  * de saisie ni au focus, et n'est annoncée au lecteur d'écran que si les courses affichées ne sont
- * plus les mêmes (une course apparaît ou sort de la page).
+ * plus les mêmes (une course apparaît ou sort de la page), même à nombre de courses constant. Le
+ * premier échec après une relecture réussie est annoncé une fois, sans alerte.
  *
  * Aucune coordonnée, aucune note du chauffeur (ADR 0033) ; le numéro du client n'est affiché que
  * si le serveur le sert au rôle connecté, et n'est jamais journalisé.
@@ -154,7 +156,7 @@ export class Rides implements OnInit {
   /** La dernière relecture automatique a échoué : la liste affichée peut être dépassée. */
   protected readonly autoFailed = signal(false);
   /** Texte annoncé par la zone `aria-live` du bloc (résumé de lecture ou changement). */
-  protected readonly announcement = signal<Notice | null>(null);
+  protected readonly announcement = new LiveMessage<Notice>();
 
   protected readonly canCreate = computed(() => this.auth.hasAnyRole(RIDE_CREATE_ROLES));
   /** Volet « Nouvelle course » ouvert. */
@@ -208,6 +210,7 @@ export class Rides implements OnInit {
     const timer = setInterval(() => this.tick(), RIDES_REFRESH_SECONDS * 1000);
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
+      this.announcement.cancel();
       this.ridesRequest?.unsubscribe();
     });
   }
@@ -225,7 +228,7 @@ export class Rides implements OnInit {
   protected loadRides(): void {
     this.silentRequest = false;
     this.autoFailed.set(false);
-    this.announcement.set({ key: 'rides.loading' });
+    this.announce({ key: 'rides.loading' });
     this.rides.set({ ...INITIAL_RIDES });
     this.ridesRequest?.unsubscribe();
     this.ridesRequest = this.rideApi
@@ -233,11 +236,11 @@ export class Rides implements OnInit {
       .subscribe({
         next: (page) => {
           this.firstPageRead(page.items, page.nextCursor);
-          this.announcement.set(this.summary(page.items.length));
+          this.announce(this.summary(page.items.length));
         },
         error: (failure: unknown) => {
           this.rides.set({ ...INITIAL_RIDES, kind: 'error', error: toApiError(failure) });
-          this.announcement.set(null);
+          this.announce(null);
         },
       });
   }
@@ -480,20 +483,30 @@ export class Rides implements OnInit {
           const focused = this.focusedRideId();
           this.firstPageRead(page.items, page.nextCursor);
           if (!sameRides(before, page.items)) {
-            this.announcement.set(this.changed(page.items.length));
+            this.announce(this.changed(page.items.length));
           }
           if (focused !== null) {
             this.restoreFocus(focused);
           }
         },
         error: () => {
-          // La liste affichée reste ; un échec répété ne réannonce rien.
+          // La liste affichée reste. Le premier échec après une relecture réussie est annoncé une
+          // fois, sans alerte ; un échec répété ne réannonce rien.
           this.silentRequest = false;
-          if (this.rides().kind === 'loaded') {
+          if (this.rides().kind === 'loaded' && !this.autoFailed()) {
             this.autoFailed.set(true);
+            this.announce({ key: 'rides.autoFailed' });
           }
         },
       });
+  }
+
+  /**
+   * Zone d'annonce du bloc : vidée, puis remplie après un court délai, pour qu'un message
+   * identique au précédent soit annoncé de nouveau (`LiveMessage`).
+   */
+  private announce(notice: Notice | null): void {
+    this.announcement.set(notice);
   }
 
   private firstPageRead(items: readonly Ride[], nextCursor: string | null): void {

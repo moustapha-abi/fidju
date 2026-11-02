@@ -53,7 +53,7 @@
        relecture automatique. Le résumé visible ci-dessus n'est pas annoncé à chaque tour du
        minuteur. -->
   <p class="visually-hidden" role="status" aria-live="polite" data-testid="rides-announce">
-    @if (announcement(); as current) {
+    @if (announcement.current(); as current) {
       {{ current.key | translate: current.params }}
     }
   </p>

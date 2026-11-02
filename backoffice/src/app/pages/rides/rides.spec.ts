@@ -21,6 +21,7 @@ import { roleGuard } from '../../auth/auth.guards';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
+import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { formatPhoneNumber } from './ride-format';
 import { RIDE_PAGE_SIZE, RIDE_READ_ROLES, Rides, RIDES_REFRESH_SECONDS } from './rides';
 
@@ -69,6 +70,14 @@ const PAID = ride({
 
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Espace insécable U+00A0 des textes français (devant « : », dans les guillemets). */
+const NBSP = '\u00a0';
+
+/** Texte tel qu'écrit : espaces ordinaires réduites, espaces insécables gardées. */
+function typed(node: Element | null | undefined): string {
+  return (node?.textContent ?? '').replace(/[ \t\n\r]+/g, ' ').trim();
 }
 
 /** Texte vu à l'écran : sans les libellés réservés aux lecteurs d'écran ni les décors. */
@@ -169,8 +178,13 @@ describe('Courses : liste', () => {
     return text(root.querySelector('[data-testid="rides-summary"]'));
   }
 
-  /** Zone `aria-live` du bloc, seule annoncée au lecteur d'écran. */
-  function announced(): string {
+  /**
+   * Zone `aria-live` du bloc, seule annoncée au lecteur d'écran, lue après le délai d'écriture
+   * du message (`ANNOUNCE_DELAY_MS`).
+   */
+  async function announced(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+    await settle();
     const zone = root.querySelector('[data-testid="rides-announce"]');
     expect(zone?.getAttribute('role')).toBe('status');
     expect(zone?.getAttribute('aria-live')).toBe('polite');
@@ -186,7 +200,7 @@ describe('Courses : liste', () => {
       // Le résumé visible n'est pas annoncé : la zone d'annonce du bloc s'en charge.
       expect(summary?.getAttribute('aria-live')).toBeNull();
       expect(text(summary)).toBe('Chargement des courses…');
-      expect(announced()).toBe('Chargement des courses…');
+      expect(await announced()).toBe('Chargement des courses…');
       // Le bouton reste actif (le focus clavier n'est pas perdu pendant la lecture).
       expect(button('Actualiser').disabled).toBe(false);
 
@@ -200,7 +214,7 @@ describe('Courses : liste', () => {
       expect(text(summary)).toMatch(
         /^2 courses affichées · liste lue le \d{2}\/\d{2}\/\d{4} · \d{2}:\d{2}$/,
       );
-      expect(announced()).toBe(text(summary));
+      expect(await announced()).toBe(text(summary));
       expect(button('Actualiser').disabled).toBe(false);
     });
 
@@ -432,6 +446,40 @@ describe('Courses : liste', () => {
       await settle();
     }
 
+    const AUTO_FAILED = `La dernière relecture automatique a échoué${NBSP}: les courses affichées peuvent ne plus être à jour.`;
+
+    /**
+     * Relève les changements de la zone d'annonce à partir de maintenant. Le lecteur d'écran ne
+     * réannonce un message que si la zone change ; aucun changement veut dire aucune annonce.
+     */
+    function watchAnnounce(): () => Promise<MutationRecord[]> {
+      const zone = root.querySelector('[data-testid="rides-announce"]');
+      if (!zone) {
+        throw new Error('Zone d’annonce introuvable');
+      }
+      // Les relevés livrés au rappel entre deux rendus sont gardés, puis complétés à la fin.
+      const records: MutationRecord[] = [];
+      const observer = new MutationObserver((batch) => records.push(...batch));
+      observer.observe(zone, { childList: true, subtree: true, characterData: true });
+      return async () => {
+        await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+        await settle();
+        records.push(...observer.takeRecords());
+        observer.disconnect();
+        return records;
+      };
+    }
+
+    /** Texte des nœuds ajoutés dans la zone d'annonce. */
+    function addedText(records: MutationRecord[]): string {
+      return records
+        .flatMap((record) => Array.from(record.addedNodes))
+        .map((node) => node.textContent ?? '')
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
     function cancelAction(rideId: string): HTMLButtonElement | null {
       return root.querySelector<HTMLButtonElement>(`[data-cancel-ride="${rideId}"]`);
     }
@@ -474,11 +522,10 @@ describe('Courses : liste', () => {
     it(`l’introduction annonce la relecture toutes les ${RIDES_REFRESH_SECONDS} secondes et ses suspensions`, async () => {
       await load();
 
-      const intro = text(root.querySelector('.page-intro'));
-      expect(intro).toContain(
-        `La liste est relue toutes les ${RIDES_REFRESH_SECONDS} secondes, sauf pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et à tout moment avec « Actualiser ».`,
+      const intro = typed(root.querySelector('.page-intro'));
+      expect(intro).toBe(
+        `Toutes les courses, de la plus récente à la plus ancienne${NBSP}: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Les heures sont celles de Dakar. La liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
       );
-      expect(intro).not.toContain('ne se met pas à jour toute seule');
     });
 
     it(`relit la première page toutes les ${RIDES_REFRESH_SECONDS} secondes sans effacer la liste, et annonce le changement`, async () => {
@@ -502,7 +549,7 @@ describe('Courses : liste', () => {
       expect(rows()).toHaveLength(3);
       expect(cell(0, 'ride-status')).toBe("Recherche d'un chauffeur");
       expect(summaryText()).toMatch(/^3 courses affichées · liste lue le /);
-      expect(announced()).toBe('Liste relue : la page a changé, 3 courses affichées.');
+      expect(await announced()).toBe('Liste relue : la page a changé, 3 courses affichées.');
 
       // Tour suivant : la relecture continue.
       await tick();
@@ -512,7 +559,7 @@ describe('Courses : liste', () => {
 
     it('met à jour les statuts sans rien annoncer quand les courses affichées sont les mêmes', async () => {
       await load([HAILED, OPERATOR]);
-      const before = announced();
+      const before = await announced();
 
       await tick();
       expectRides().flush({
@@ -526,7 +573,7 @@ describe('Courses : liste', () => {
 
       expect(cell(0, 'ride-status')).toBe('Terminée');
       expect(cell(1, 'ride-status')).toBe('Acceptée');
-      expect(announced()).toBe(before);
+      expect(await announced()).toBe(before);
     });
 
     it('garde le filtre appliqué, sans toucher au filtre en cours de saisie', async () => {
@@ -637,8 +684,8 @@ describe('Courses : liste', () => {
       await tick();
       http.expectNone((r) => r.url === RIDES_URL);
       expect(rows()).toHaveLength(2);
-      expect(summaryText()).toContain(
-        'Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser ».',
+      expect(typed(root.querySelector('[data-testid="rides-summary"] .read-at-note'))).toBe(
+        `Relecture automatique suspendue tant que plusieurs pages sont affichées${NBSP}: utilisez «${NBSP}Actualiser${NBSP}».`,
       );
 
       // « Actualiser » revient à la première page : la relecture reprend.
@@ -708,8 +755,8 @@ describe('Courses : liste', () => {
       await settle();
 
       expect(rows()).toHaveLength(1);
-      expect(summaryText()).toContain(
-        "La dernière relecture automatique a échoué : la liste affichée n'est peut-être plus à jour.",
+      expect(typed(root.querySelector('[data-testid="rides-summary"] .read-at-warning'))).toBe(
+        AUTO_FAILED,
       );
       expect(root.querySelector('[role="alert"]')).toBeNull();
 
@@ -717,6 +764,84 @@ describe('Courses : liste', () => {
       expectRides().flush({ items: [HAILED], nextCursor: null });
       await settle();
       expect(summaryText()).not.toContain('a échoué');
+    });
+
+    it('annonce une fois le premier échec de la relecture automatique, pas les suivants', async () => {
+      await load([HAILED]);
+
+      await tick();
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      // Zone d'état existante (role="status", polie) : aucune alerte.
+      expect(await announced()).toBe(text({ textContent: AUTO_FAILED } as Element));
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+
+      // Deuxième échec de suite : la zone n'est pas touchée, rien n'est réannoncé.
+      const changes = watchAnnounce();
+      await tick();
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      expect(await changes()).toHaveLength(0);
+
+      // Relecture réussie, puis nouvel échec : il est annoncé de nouveau.
+      await tick();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+      const again = watchAnnounce();
+      await tick();
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      expect(addedText(await again())).toContain('La dernière relecture automatique a échoué');
+      expect(await announced()).toBe(text({ textContent: AUTO_FAILED } as Element));
+    });
+
+    it('annonce de nouveau deux changements successifs de la page à effectif constant', async () => {
+      await load([HAILED, OPERATOR]);
+
+      await tick();
+      expectRides().flush({ items: [NEW_RIDE, HAILED], nextCursor: null });
+      await settle();
+      expect(await announced()).toBe('Liste relue : la page a changé, 2 courses affichées.');
+
+      // Même nombre de courses, mais d'autres courses : même texte, qui doit être réannoncé.
+      const changes = watchAnnounce();
+      await tick();
+      expectRides().flush({ items: [PAID, NEW_RIDE], nextCursor: null });
+      await settle();
+      const records = await changes();
+      // La zone a été vidée, puis le message rétabli lors d'un rendu distinct.
+      expect(records.some((record) => record.removedNodes.length > 0)).toBe(true);
+      expect(addedText(records)).toContain('Liste relue : la page a changé, 2 courses affichées.');
+      expect(await announced()).toBe('Liste relue : la page a changé, 2 courses affichées.');
+    });
+
+    it('n’annonce ni le nom ni le numéro d’un client après une relecture automatique', async () => {
+      const customer = ride({
+        id: 'r-5',
+        origin: 'OPERATEUR',
+        status: 'DISPATCH_OPERATEUR',
+        passenger: { id: null, displayName: 'Cliente DÉMO', phoneNumber: '+221770000009' },
+        createdAt: '2026-10-31T10:25:00Z',
+      });
+      await load([HAILED]);
+
+      const changes = watchAnnounce();
+      await tick();
+      expectRides().flush({ items: [customer, HAILED], nextCursor: null });
+      await settle();
+
+      expect(cell(0, 'ride-customer')).toContain('Cliente DÉMO');
+      const said = [await announced(), addedText(await changes())].join(' ');
+      expect(said).toContain('Liste relue');
+      for (const forbidden of [
+        'Cliente',
+        'DÉMO',
+        '770000009',
+        formatPhoneNumber('+221770000009'),
+        '00 09',
+      ]) {
+        expect(said).not.toContain(forbidden);
+      }
     });
 
     it('est suspendue quand l’onglet est masqué', async () => {

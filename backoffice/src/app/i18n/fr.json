@@ -604,15 +604,15 @@
     }
   },
   "rides": {
-    "intro": "Toutes les courses, de la plus récente à la plus ancienne : commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}} secondes, sauf pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et à tout moment avec « Actualiser ».",
+    "intro": "Toutes les courses, de la plus récente à la plus ancienne : commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}} secondes, et à tout moment avec « Actualiser ». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
     "title": "Liste des courses",
     "caption": "Courses, de la plus récemment créée à la plus ancienne",
     "loading": "Chargement des courses…",
     "readAtNone": "Aucune course affichée · liste lue le {{at}}",
     "readAtOne": "1 course affichée · liste lue le {{at}}",
     "readAtMany": "{{count}} courses affichées · liste lue le {{at}}",
-    "autoPaused": "Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser ».",
-    "autoFailed": "La dernière relecture automatique a échoué : la liste affichée n'est peut-être plus à jour.",
+    "autoPaused": "Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser ».",
+    "autoFailed": "La dernière relecture automatique a échoué : les courses affichées peuvent ne plus être à jour.",
     "announce": {
       "changedNone": "Liste relue : plus aucune course affichée.",
       "changedOne": "Liste relue : la page a changé, 1 course affichée.",
@@ -735,15 +735,15 @@
     }
   },
   "unassigned": {
-    "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente : attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}} secondes, et à tout moment avec « Actualiser ».",
+    "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente : attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}} secondes, et à tout moment avec « Actualiser ».",
     "title": "Demandes en attente",
     "caption": "Demandes sans chauffeur, de la plus ancienne à la plus récente",
     "loading": "Chargement des demandes…",
     "readAtNone": "Aucune demande en attente · liste lue le {{at}}",
     "readAtOne": "1 demande en attente · liste lue le {{at}}",
     "readAtMany": "{{count}} demandes en attente · liste lue le {{at}}",
-    "autoPaused": "Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser ».",
-    "autoFailed": "La dernière relecture automatique a échoué : la liste affichée n'est peut-être plus à jour.",
+    "autoPaused": "Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser ».",
+    "autoFailed": "La dernière relecture automatique a échoué : les demandes affichées peuvent ne plus être à jour.",
     "refresh": "Actualiser",
     "empty": "Aucune demande sans chauffeur. Les nouvelles demandes apparaîtront ici.",
     "table": {
