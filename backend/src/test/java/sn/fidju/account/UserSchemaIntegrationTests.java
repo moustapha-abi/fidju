@@ -103,6 +103,14 @@ class UserSchemaIntegrationTests {
                                 + " '{DRIVER}', 'SUCCEEDED')",
                         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class);
+        // Une recherche peut ne viser aucun compte (aucun trouvé, ou échec) ; une suppression, jamais.
+        jdbc.update("INSERT INTO fidju.keycloak_admin_calls (id, occurred_at, actor_id, action, outcome)"
+                        + " VALUES (?, now(), ?, 'FIND_USER', 'SUCCEEDED')",
+                UUID.randomUUID(), UUID.randomUUID());
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO fidju.keycloak_admin_calls (id, occurred_at, actor_id,"
+                                + " action, outcome) VALUES (?, now(), ?, 'DELETE_USER', 'FAILED')",
+                        UUID.randomUUID(), UUID.randomUUID()))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     private UUID insertUser(String phone, String roles) {

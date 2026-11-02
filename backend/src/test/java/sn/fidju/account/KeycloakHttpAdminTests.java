@@ -14,6 +14,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
@@ -115,12 +116,128 @@ class KeycloakHttpAdminTests {
     }
 
     @Test
-    void refusesACreationWithoutTheIdentifierOfTheAccount() {
+    void reportsACreationWithoutTheIdentifierOfTheAccountAsAnUnknownOutcome() {
         expectToken(TOKEN);
         server.expect(requestTo(USERS_URL)).andRespond(withStatus(HttpStatus.CREATED));
 
-        assertThatThrownBy(() -> admin.createUser(new KeycloakAdmin.NewKeycloakUser("u", "A", "B", null)))
-                .isInstanceOf(KeycloakAdminException.class);
+        KeycloakAdminException failure =
+                failure(() -> admin.createUser(new KeycloakAdmin.NewKeycloakUser("u", "A", "B", null)));
+        assertThat(failure.outcomeUnknown()).isTrue();
+        assertThat(failure.httpStatus()).isEqualTo(201);
+        server.verify();
+    }
+
+    /** Réponse perdue (délai de lecture, connexion coupée) ou 5xx : Keycloak a pu créer le compte. */
+    @Test
+    void reportsALostResponseOrAServerErrorAsAnUnknownOutcome() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL)).andRespond(request -> {
+            throw new SocketTimeoutException("Read timed out");
+        });
+        server.expect(requestTo(USERS_URL)).andRespond(withStatus(HttpStatus.BAD_GATEWAY).body("trace " + TOKEN));
+        KeycloakAdmin.NewKeycloakUser user = new KeycloakAdmin.NewKeycloakUser("FDJ-0101", "Moussa", "Sané", null);
+
+        KeycloakAdminException timeout = failure(() -> admin.createUser(user));
+        KeycloakAdminException serverError = failure(() -> admin.createUser(user));
+
+        assertThat(timeout.outcomeUnknown()).isTrue();
+        assertThat(timeout.httpStatus()).isNull();
+        assertThat(timeout.conflict()).isNull();
+        assertThat(serverError.outcomeUnknown()).isTrue();
+        assertThat(serverError.httpStatus()).isEqualTo(502);
+        assertThat(serverError.getMessage()).doesNotContain(TOKEN);
+        assertThat(serverError.getCause()).isNull();
+        server.verify();
+    }
+
+    /** Refus 4xx (409 compris) ou jeton refusé : rien n'a été créé, pas de réconciliation. */
+    @Test
+    void keepsARefusalAsADeterminedOutcome() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL))
+                .andRespond(withStatus(HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"errorMessage\":\"User exists with same username\"}"));
+        server.expect(requestTo(USERS_URL)).andRespond(withStatus(HttpStatus.BAD_REQUEST));
+        KeycloakAdmin.NewKeycloakUser user = new KeycloakAdmin.NewKeycloakUser("FDJ-0101", "Moussa", "Sané", null);
+
+        KeycloakAdminException conflict = failure(() -> admin.createUser(user));
+        KeycloakAdminException badRequest = failure(() -> admin.createUser(user));
+
+        assertThat(conflict.conflict()).isEqualTo(KeycloakAdminException.Conflict.USERNAME);
+        assertThat(conflict.outcomeUnknown()).isFalse();
+        assertThat(badRequest.outcomeUnknown()).isFalse();
+        assertThat(badRequest.httpStatus()).isEqualTo(400);
+        server.verify();
+
+        // Jeton refusé : la création n'est pas envoyée.
+        server.reset();
+        clock.advance(Duration.ofHours(1));
+        server.expect(requestTo(TOKEN_URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        assertThat(failure(() -> admin.createUser(user)).outcomeUnknown()).isFalse();
+        server.verify();
+    }
+
+    @Test
+    void findsAUserByExactUsernameWithItsContractRoles() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "?exact=true&username=%2B221770000202"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andRespond(withSuccess(
+                        "[{\"id\":\"" + USER + "\",\"username\":\"+221770000202\",\"createdTimestamp\":1794290400000,"
+                                + "\"firstName\":\"Awa\",\"lastName\":\"Diatta\",\"email\":\"awa@fidju.test\","
+                                + "\"enabled\":true,\"access\":{}}]",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER + "/role-mappings/realm/composite"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andRespond(withSuccess(
+                        "[{\"id\":\"r-default\",\"name\":\"default-roles-fidju\"},"
+                                + "{\"id\":\"r-offline\",\"name\":\"offline_access\"},"
+                                + "{\"id\":\"r-operator\",\"name\":\"OPERATOR\"}]",
+                        MediaType.APPLICATION_JSON));
+
+        KeycloakAdmin.ExistingKeycloakUser found = admin.findUserByUsername("+221770000202").orElseThrow();
+
+        assertThat(found.id()).isEqualTo(USER);
+        assertThat(found.createdAt()).isEqualTo(Instant.ofEpochMilli(1794290400000L));
+        assertThat(found.firstName()).isEqualTo("Awa");
+        assertThat(found.lastName()).isEqualTo("Diatta");
+        assertThat(found.email()).isEqualTo("awa@fidju.test");
+        assertThat(found.realmRoles()).containsExactly(Role.OPERATOR);
+        assertThat(found.toString()).doesNotContain("Awa", "Diatta", "awa@fidju.test");
+        server.verify();
+    }
+
+    @Test
+    void findsNoUserWhenKeycloakHasNoneWithThatExactUsername() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "?exact=true&username=FDJ-0101"))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        // Un compte renvoyé sous un autre nom n'est pas retenu.
+        server.expect(requestTo(USERS_URL + "?exact=true&username=FDJ-0101"))
+                .andRespond(withSuccess(
+                        "[{\"id\":\"" + USER + "\",\"username\":\"fdj-01010\"}]", MediaType.APPLICATION_JSON));
+
+        assertThat(admin.findUserByUsername("FDJ-0101")).isEmpty();
+        assertThat(admin.findUserByUsername("FDJ-0101")).isEmpty();
+        server.verify();
+    }
+
+    @Test
+    void reportsAFailedSearchWithoutTheResponseBody() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "?exact=true&username=FDJ-0101"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).body("trace " + TOKEN));
+
+        KeycloakAdminException failure = failure(() -> admin.findUserByUsername("FDJ-0101"));
+
+        assertThat(failure.httpStatus()).isEqualTo(503);
+        assertThat(failure.outcomeUnknown()).isFalse();
+        assertThat(failure.getMessage()).contains("recherche du compte").doesNotContain(TOKEN, "FDJ-0101");
+        assertThat(failure.getCause()).isNull();
+        server.verify();
     }
 
     @Test

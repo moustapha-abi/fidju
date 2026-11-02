@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import sn.fidju.account.KeycloakAdmin.ExistingKeycloakUser;
 import sn.fidju.account.KeycloakAdmin.NewKeycloakUser;
 import sn.fidju.shared.IdGenerator;
 
@@ -40,6 +42,7 @@ class KeycloakAdminJournal {
     /** Action journalisée ({@code keycloak_admin_calls_action_ck}). */
     enum Action {
         CREATE_USER,
+        FIND_USER,
         ASSIGN_REALM_ROLES,
         DELETE_USER
     }
@@ -80,6 +83,22 @@ class KeycloakAdminJournal {
         }
         record(actorId, Action.CREATE_USER, userId, null, null);
         return userId;
+    }
+
+    /**
+     * {@link KeycloakAdmin#findUserByUsername}, journalisé : le compte visé est le compte trouvé (aucun s'il n'existe
+     * pas) ; le nom d'utilisateur cherché (matricule ou numéro) n'est ni écrit ni journalisé.
+     */
+    Optional<ExistingKeycloakUser> findUserByUsername(UUID actorId, String username) {
+        Optional<ExistingKeycloakUser> found;
+        try {
+            found = keycloak.findUserByUsername(username);
+        } catch (RuntimeException e) {
+            record(actorId, Action.FIND_USER, null, null, e);
+            throw e;
+        }
+        record(actorId, Action.FIND_USER, found.map(ExistingKeycloakUser::id).orElse(null), null, null);
+        return found;
     }
 
     /** {@link KeycloakAdmin#assignRealmRoles}, journalisé. */

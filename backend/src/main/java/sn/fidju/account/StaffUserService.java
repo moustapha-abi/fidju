@@ -1,15 +1,19 @@
 package sn.fidju.account;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import sn.fidju.account.KeycloakAdmin.ExistingKeycloakUser;
 import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.StaffUserViews.User;
 import sn.fidju.account.StaffUserViews.UserPage;
@@ -25,9 +29,18 @@ import sn.fidju.account.StaffUserViews.UserPage;
  *   <li>unicité vérifiée dans la table locale, avant tout appel à Keycloak : matricule
  *       ({@code 409 EMPLOYEE_NUMBER_ALREADY_EXISTS}), puis numéro et courriel ({@code 409 USER_ALREADY_EXISTS}) ;
  *   <li>création du compte dans Keycloak ; un nom d'utilisateur ou un courriel déjà pris dans Keycloak donne les mêmes
- *       refus ;
+ *       refus ; une issue inconnue (réponse perdue) est réconciliée, voir plus bas ;
  *   <li>attribution des rôles de royaume, puis écriture locale du compte et du profil chauffeur.
  * </ol>
+ *
+ * <p><b>Création à l'issue inconnue</b> (réserve R7 de la conformité) : si Keycloak a pu créer le compte sans que sa
+ * réponse soit lue ({@link KeycloakAdminException#outcomeUnknown()}), le compte est cherché par son nom d'utilisateur
+ * exact. Retrouvé et reconnu comme créé par cette requête ({@link StaffUserRules#isLostCreation}), il est repris : la
+ * création se poursuit avec lui, compensation comprise. On reprend plutôt que de supprimer, parce que la reprise ne
+ * touche qu'à un compte qui remplit toutes les conditions de la règle et laisse intact, au pire, un compte non reconnu,
+ * alors qu'une suppression sur une identification erronée détruirait un compte réel. Sinon (aucun compte, compte non
+ * reconnu, recherche en échec) l'échec d'origine est remonté, sans compte local : un renvoi, même avec la même clé
+ * d'idempotence, est traité de nouveau. Un {@code 409} de Keycloak n'est jamais réconcilié : c'est un vrai conflit.
  *
  * <p><b>Compensation</b> : dès que Keycloak a créé le compte, une synchronisation de transaction le supprime si la
  * transaction n'est pas validée, quelle qu'en soit la cause (échec de l'attribution des rôles, de l'écriture locale ou
@@ -41,6 +54,8 @@ import sn.fidju.account.StaffUserViews.UserPage;
  */
 @Service
 class StaffUserService implements UserDirectory {
+
+    private static final Logger log = LoggerFactory.getLogger(StaffUserService.class);
 
     private final StaffUserRepository users;
     private final KeycloakAdminJournal keycloak;
@@ -69,6 +84,7 @@ class StaffUserService implements UserDirectory {
             throw userTaken();
         }
 
+        Instant requestedAt = clock.instant();
         UUID id;
         try {
             id = keycloak.createUser(authorId, user.keycloakUser());
@@ -79,7 +95,10 @@ class StaffUserService implements UserDirectory {
             if (e.conflict() == KeycloakAdminException.Conflict.EMAIL) {
                 throw userTaken();
             }
-            throw e;
+            if (!e.outcomeUnknown()) {
+                throw e;
+            }
+            id = recoverLostCreation(authorId, user, requestedAt, e);
         }
         deleteFromKeycloakUnlessCommitted(authorId, id);
 
@@ -127,6 +146,39 @@ class StaffUserService implements UserDirectory {
                         user.roles(),
                         user.enabled(),
                         user.employeeNumber()));
+    }
+
+    /**
+     * Réconciliation d'une création à l'issue inconnue : identifiant du compte retrouvé et reconnu comme créé par cette
+     * requête, sinon {@code lost} est levée (avec l'éventuel échec de la recherche en exception supprimée). Les journaux
+     * ne portent que des identifiants, jamais le nom d'utilisateur (matricule ou numéro).
+     */
+    private UUID recoverLostCreation(
+            UUID authorId, NewStaffUser user, Instant requestedAt, KeycloakAdminException lost) {
+        Optional<ExistingKeycloakUser> found;
+        try {
+            found = keycloak.findUserByUsername(authorId, user.keycloakUser().username());
+        } catch (KeycloakAdminException searchFailure) {
+            lost.addSuppressed(searchFailure);
+            log.error("Création Keycloak à l'issue inconnue et recherche impossible (auteur {}) : un compte peut rester"
+                    + " dans Keycloak sans compte local ; à vérifier à la main (backend/README.md, « Annuaire des"
+                    + " comptes »).", authorId);
+            throw lost;
+        }
+        if (found.isEmpty()) {
+            log.warn("Création Keycloak à l'issue inconnue (auteur {}) : aucun compte créé.", authorId);
+            throw lost;
+        }
+        ExistingKeycloakUser account = found.get();
+        boolean inDirectory = users.findById(account.id()).isPresent();
+        if (!StaffUserRules.isLostCreation(account, user.keycloakUser(), requestedAt, inDirectory)) {
+            log.warn("Création Keycloak à l'issue inconnue (auteur {}) : le compte Keycloak {} du même nom"
+                    + " d'utilisateur n'a pas été créé par cette requête ; il n'est pas repris.", authorId, account.id());
+            throw lost;
+        }
+        log.warn("Création Keycloak à l'issue inconnue (auteur {}) : compte Keycloak {} retrouvé et repris.",
+                authorId, account.id());
+        return account.id();
     }
 
     /**

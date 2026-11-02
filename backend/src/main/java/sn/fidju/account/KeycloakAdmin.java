@@ -1,6 +1,8 @@
 package sn.fidju.account;
 
+import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,13 +44,46 @@ interface KeycloakAdmin {
     }
 
     /**
+     * Compte trouvé par son nom d'utilisateur.
+     *
+     * @param createdAt heure de création selon Keycloak, ou {@code null} si elle n'est pas donnée
+     * @param email courriel, ou {@code null}
+     * @param realmRoles rôles de royaume du contrat portés par le compte (rôles effectifs) ; les autres rôles du royaume
+     *     ({@code default-roles-fidju}…) sont ignorés
+     */
+    record ExistingKeycloakUser(
+            UUID id, Instant createdAt, String firstName, String lastName, String email, Set<Role> realmRoles) {
+
+        public ExistingKeycloakUser {
+            Objects.requireNonNull(id, "id");
+            realmRoles = Set.copyOf(realmRoles);
+        }
+
+        /** Sans le nom ni le courriel. */
+        @Override
+        public String toString() {
+            return "ExistingKeycloakUser[id=" + id + ", createdAt=" + createdAt + ", realmRoles=" + realmRoles + "]";
+        }
+    }
+
+    /**
      * Crée le compte, actif, sans rôle du contrat ni mot de passe.
      *
      * @return identifiant attribué par Keycloak
      * @throws KeycloakAdminException nom d'utilisateur ou courriel déjà pris ({@link KeycloakAdminException#conflict()}),
-     *     ou échec de Keycloak
+     *     ou échec de Keycloak ; {@link KeycloakAdminException#outcomeUnknown()} quand le compte a pu être créé malgré
+     *     l'échec (réponse perdue)
      */
     UUID createUser(NewKeycloakUser user);
+
+    /**
+     * Cherche le compte de ce nom d'utilisateur exact (sans tenir compte de la casse, comme Keycloak) : sert à
+     * réconcilier une création à l'issue inconnue.
+     *
+     * @return le compte et ses rôles du contrat, ou vide s'il n'existe pas
+     * @throws KeycloakAdminException échec de Keycloak
+     */
+    Optional<ExistingKeycloakUser> findUserByUsername(String username);
 
     /**
      * Attribue au compte ces rôles de royaume.

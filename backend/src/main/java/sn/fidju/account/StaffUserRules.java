@@ -1,7 +1,11 @@
 package sn.fidju.account;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -28,7 +32,43 @@ final class StaffUserRules {
     /** Contrôle de forme seulement ({@code format: email}) : une arobase, sans espace, parties non vides. */
     private static final Pattern EMAIL = Pattern.compile("[^\\s@]+@[^\\s@]+");
 
+    /**
+     * Écart toléré entre l'horloge du cœur et celle de Keycloak pour reconnaître un compte créé par la requête en cours
+     * ({@link #isLostCreation}).
+     */
+    static final Duration KEYCLOAK_CLOCK_TOLERANCE = Duration.ofMinutes(1);
+
     private StaffUserRules() {}
+
+    /**
+     * Le compte {@code found}, retrouvé par son nom d'utilisateur après une création à l'issue inconnue, est-il celui
+     * que la requête en cours vient de créer ? Il faut tout à la fois : aucune ligne locale ({@code inDirectory}
+     * faux) ; aucun rôle du contrat attribuable par l'administrateur ({@link #STAFF_ROLES}) ; une création connue,
+     * postérieure au début de la requête (à {@link #KEYCLOAK_CLOCK_TOLERANCE} près) ; le prénom, le nom et le courriel
+     * envoyés (courriel sans tenir compte de la casse, Keycloak le met en minuscules).
+     *
+     * <p>Un compte créé plus de {@link #KEYCLOAK_CLOCK_TOLERANCE} avant la requête (hors du cœur, ou laissé par une
+     * requête antérieure) n'est jamais repris, ni un compte qui porte déjà un rôle du contrat ou une ligne locale : le
+     * conflit de nom d'utilisateur reste un refus. Les créations du cœur étant sérialisées par le verrou de l'annuaire,
+     * aucune autre requête du cœur ne peut créer ce nom pendant celle-ci.
+     */
+    static boolean isLostCreation(
+            KeycloakAdmin.ExistingKeycloakUser found,
+            KeycloakAdmin.NewKeycloakUser sent,
+            Instant requestedAt,
+            boolean inDirectory) {
+        if (inDirectory || found.realmRoles().stream().anyMatch(STAFF_ROLES::contains)) {
+            return false;
+        }
+        if (found.createdAt() == null || found.createdAt().isBefore(requestedAt.minus(KEYCLOAK_CLOCK_TOLERANCE))) {
+            return false;
+        }
+        String sentEmail = sent.email() == null ? null : sent.email().toLowerCase(Locale.ROOT);
+        String foundEmail = found.email() == null ? null : found.email().toLowerCase(Locale.ROOT);
+        return Objects.equals(found.firstName(), sent.firstName())
+                && Objects.equals(found.lastName(), sent.lastName())
+                && Objects.equals(foundEmail, sentEmail);
+    }
 
     /** Matricule et numéro de permis reçus ({@code DriverProfile}). */
     record DriverProfileInput(String employeeNumber, String licenseNumber) {}

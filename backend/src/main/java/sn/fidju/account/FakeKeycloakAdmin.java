@@ -1,9 +1,12 @@
 package sn.fidju.account;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -19,9 +22,16 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
 
     private static final Logger log = LoggerFactory.getLogger(FakeKeycloakAdmin.class);
 
-    private record Account(String username, String email, Set<Role> roles) {}
+    private record Account(
+            String username, String firstName, String lastName, String email, Instant createdAt, Set<Role> roles) {}
 
     private final Map<UUID, Account> accounts = new HashMap<>();
+    private final Clock clock;
+
+    /** @param clock heure de création des comptes, comme le {@code createdTimestamp} de Keycloak */
+    FakeKeycloakAdmin(Clock clock) {
+        this.clock = clock;
+    }
 
     @Override
     public synchronized UUID createUser(NewKeycloakUser user) {
@@ -36,7 +46,8 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
             }
         }
         UUID id = UUID.randomUUID();
-        accounts.put(id, new Account(username, email, EnumSet.noneOf(Role.class)));
+        accounts.put(id, new Account(
+                username, user.firstName(), user.lastName(), email, clock.instant(), EnumSet.noneOf(Role.class)));
         log.info("Faux Keycloak : compte {} créé (aucun compte réel).", id);
         return id;
     }
@@ -48,6 +59,21 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
             throw new KeycloakAdminException("Faux Keycloak : compte inconnu.", 404);
         }
         account.roles().addAll(roles);
+    }
+
+    @Override
+    public synchronized Optional<ExistingKeycloakUser> findUserByUsername(String username) {
+        String wanted = username.toLowerCase(Locale.ROOT);
+        return accounts.entrySet().stream()
+                .filter(entry -> entry.getValue().username().equals(wanted))
+                .findFirst()
+                .map(entry -> new ExistingKeycloakUser(
+                        entry.getKey(),
+                        entry.getValue().createdAt(),
+                        entry.getValue().firstName(),
+                        entry.getValue().lastName(),
+                        entry.getValue().email(),
+                        entry.getValue().roles()));
     }
 
     @Override

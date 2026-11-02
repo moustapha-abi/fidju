@@ -2,6 +2,7 @@ package sn.fidju.account;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
@@ -20,6 +21,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -82,16 +84,19 @@ class StaffUserApiIntegrationTests {
     @TestConfiguration(proxyBeanMethods = false)
     static class KeycloakAndClock {
 
+        private final MutableClock clock = new MutableClock(START);
+
         @Bean
         @Primary
         ScriptedKeycloakAdmin scriptedKeycloakAdmin() {
-            return new ScriptedKeycloakAdmin();
+            // Même horloge que le cœur : l'heure de création des comptes du faux Keycloak suit celle des tests.
+            return new ScriptedKeycloakAdmin(clock);
         }
 
         @Bean
         @Primary
         MutableClock staffUserTestClock() {
-            return new MutableClock(START);
+            return clock;
         }
     }
 
@@ -378,6 +383,152 @@ class StaffUserApiIntegrationTests {
         List<String> trail = auditTrail();
         assertThat(trail.get(trail.size() - 1)).startsWith("DELETE_USER|FAILED|");
         assertThat(output.getAll()).contains("reste à supprimer à la main");
+    }
+
+    // ---------------------------------------------------------------- création à l'issue inconnue (réserve R7)
+
+    /** Keycloak crée le compte mais la réponse est perdue : le compte est retrouvé et la création se termine. */
+    @Test
+    void recoversACreationWhoseResponseWasLost(CapturedOutput output) throws Exception {
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.AFTER_KEYCLOAK);
+
+        UUID id = UUID.fromString(JsonPath.read(
+                createAsAdmin(DRIVER_BODY)
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.driverProfile.employeeNumber").value("FDJ-0101"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString(),
+                "$.id"));
+
+        assertThat(keycloak.size()).isEqualTo(1);
+        assertThat(keycloak.rolesOf(id)).containsExactly(Role.DRIVER);
+        assertThat(directory.findById(id)).isPresent();
+        assertThat(auditTrail()).containsExactly(
+                "CREATE_USER|FAILED|null|null|" + admin,
+                "FIND_USER|SUCCEEDED|" + id + "|null|" + admin,
+                "ASSIGN_REALM_ROLES|SUCCEEDED|" + id + "|DRIVER|" + admin);
+        assertThat(output.getAll())
+                .contains("retrouvé et repris", id.toString())
+                .doesNotContain(DRIVER_PHONE, DRIVER_LICENSE, "FDJ-0101", "Moussa", "Sané");
+    }
+
+    /** Un compte repris garde la compensation : un échec ensuite le supprime de Keycloak. */
+    @Test
+    void deletesARecoveredAccountWhenTheCreationFailsAfterwards() throws Exception {
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.AFTER_KEYCLOAK);
+        keycloak.failRoleAssignment(true);
+
+        assertThatThrownBy(() -> createAsAdmin(DRIVER_BODY)).hasRootCauseInstanceOf(KeycloakAdminException.class);
+
+        assertNothingCreated();
+        assertThat(auditTrail().get(auditTrail().size() - 1)).startsWith("DELETE_USER|SUCCEEDED|");
+    }
+
+    /** Renvoi avec la même clé après une réponse perdue reprise : la réponse mémorisée, un seul compte. */
+    @Test
+    void replaysARecoveredCreationWithTheSameKey() throws Exception {
+        UUID key = UUID.randomUUID();
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.AFTER_KEYCLOAK);
+        String first = createAsAdmin(DRIVER_BODY, key)
+                .andExpect(status().isCreated())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.NONE);
+        String second = createAsAdmin(DRIVER_BODY, key)
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat((String) JsonPath.read(second, "$.id")).isEqualTo(JsonPath.read(first, "$.id"));
+        assertThat(keycloak.size()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.users", Integer.class)).isEqualTo(1);
+    }
+
+    /**
+     * Requête perdue avant Keycloak : la recherche ne trouve rien, l'échec remonte sans être mémorisé, et le renvoi
+     * avec la même clé crée le compte.
+     */
+    @Test
+    void retriesWithTheSameKeyACreationThatNeverReachedKeycloak() throws Exception {
+        UUID key = UUID.randomUUID();
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.BEFORE_KEYCLOAK);
+        assertThatThrownBy(() -> createAsAdmin(DRIVER_BODY, key))
+                .hasRootCauseInstanceOf(KeycloakAdminException.class);
+        assertNothingCreated();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.account_idempotent_requests", Integer.class))
+                .isZero();
+        assertThat(auditTrail()).containsExactly(
+                "CREATE_USER|FAILED|null|null|" + admin, "FIND_USER|SUCCEEDED|null|null|" + admin);
+
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.NONE);
+        createAsAdmin(DRIVER_BODY, key)
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+        assertThat(keycloak.size()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.users", Integer.class)).isEqualTo(1);
+    }
+
+    /**
+     * Vrai conflit de nom d'utilisateur dont le refus 409 est perdu : le compte préexistant (déjà doté d'un rôle, ou
+     * créé avant la requête) n'est jamais repris ; sans perte, le refus reste 409.
+     */
+    @Test
+    void neverTakesOverAnExistingAccountAndKeepsTheConflict() throws Exception {
+        UUID withRole = keycloak.createUser(new KeycloakAdmin.NewKeycloakUser("fdj-0101", "Moussa", "Sané", null));
+        keycloak.assignRealmRoles(withRole, Set.of(Role.OPERATOR));
+        clock.advance(Duration.ofSeconds(5));
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.AFTER_KEYCLOAK);
+
+        assertThatThrownBy(() -> createAsAdmin(DRIVER_BODY)).hasRootCauseInstanceOf(KeycloakAdminException.class);
+        assertThat(keycloak.rolesOf(withRole)).containsExactly(Role.OPERATOR);
+        assertThat(keycloak.size()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.users", Integer.class)).isZero();
+        assertThat(auditTrail()).containsExactly(
+                "CREATE_USER|FAILED|null|null|" + admin, "FIND_USER|SUCCEEDED|" + withRole + "|null|" + admin);
+
+        // Sans rôle, mais créé plus d'une minute avant la requête : pas davantage repris.
+        keycloak.reset();
+        UUID older = keycloak.createUser(new KeycloakAdmin.NewKeycloakUser("FDJ-0101", "Moussa", "Sané", null));
+        clock.advance(Duration.ofMinutes(2));
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.AFTER_KEYCLOAK);
+        assertThatThrownBy(() -> createAsAdmin(DRIVER_BODY)).hasRootCauseInstanceOf(KeycloakAdminException.class);
+        assertThat(keycloak.rolesOf(older)).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.users", Integer.class)).isZero();
+
+        // Réponse lue : le conflit reste 409, sans recherche.
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.NONE);
+        createAsAdmin(DRIVER_BODY)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EMPLOYEE_NUMBER_ALREADY_EXISTS"));
+        assertThat(keycloak.rolesOf(older)).isEmpty();
+        assertThat(auditTrail().get(auditTrail().size() - 1)).isEqualTo("CREATE_USER|FAILED|null|null|" + admin);
+    }
+
+    /** Réponse perdue et recherche en échec : erreur serveur, aucun compte local, signalement pour vérification. */
+    @Test
+    void failsWithoutLocalAccountWhenTheSearchFailsToo(CapturedOutput output) throws Exception {
+        UUID key = UUID.randomUUID();
+        keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.AFTER_KEYCLOAK);
+        keycloak.failSearch(true);
+
+        Throwable thrown = catchThrowable(() -> createAsAdmin(DRIVER_BODY, key));
+
+        assertThat(thrown).hasRootCauseInstanceOf(KeycloakAdminException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.users", Integer.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.account_idempotent_requests", Integer.class))
+                .isZero();
+        // Le compte reste dans Keycloak, sans rôle : procédure de la réserve R7 (README).
+        assertThat(keycloak.size()).isEqualTo(1);
+        assertThat(auditTrail()).containsExactly(
+                "CREATE_USER|FAILED|null|null|" + admin, "FIND_USER|FAILED|null|null|" + admin);
+        assertThat(output.getAll())
+                .contains("recherche impossible")
+                .doesNotContain(DRIVER_PHONE, "FDJ-0101", "Moussa", "Sané");
     }
 
     // ---------------------------------------------------------------- idempotence

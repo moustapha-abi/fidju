@@ -88,11 +88,14 @@ CREATE TABLE keycloak_admin_calls (
     outcome        varchar(10)   NOT NULL,
     http_status    integer,
     CONSTRAINT keycloak_admin_calls_pk PRIMARY KEY (id),
-    CONSTRAINT keycloak_admin_calls_action_ck CHECK (action IN ('CREATE_USER', 'ASSIGN_REALM_ROLES', 'DELETE_USER')),
+    -- FIND_USER : recherche par nom d'utilisateur exact, après une création à l'issue inconnue (réconciliation).
+    CONSTRAINT keycloak_admin_calls_action_ck CHECK (
+        action IN ('CREATE_USER', 'FIND_USER', 'ASSIGN_REALM_ROLES', 'DELETE_USER')),
     CONSTRAINT keycloak_admin_calls_outcome_ck CHECK (outcome IN ('SUCCEEDED', 'FAILED')),
-    -- Seule une création en échec n'a pas de compte visé (Keycloak n'en a pas attribué).
+    -- Sans compte visé : une création en échec (Keycloak n'a pas donné d'identifiant) et une recherche qui n'a pas
+    -- trouvé de compte ou qui a échoué.
     CONSTRAINT keycloak_admin_calls_target_ck CHECK (
-        target_user_id IS NOT NULL OR (action = 'CREATE_USER' AND outcome = 'FAILED')),
+        target_user_id IS NOT NULL OR (action = 'CREATE_USER' AND outcome = 'FAILED') OR action = 'FIND_USER'),
     -- Les rôles ne figurent que sur une attribution de rôles.
     CONSTRAINT keycloak_admin_calls_roles_ck CHECK ((action = 'ASSIGN_REALM_ROLES') = (roles IS NOT NULL)),
     CONSTRAINT keycloak_admin_calls_http_status_ck CHECK (http_status BETWEEN 100 AND 599)

@@ -8,10 +8,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -32,8 +34,9 @@ import org.springframework.web.util.UriUtils;
  * confidentiel {@code fidju-backend} (jeton obtenu par {@code client_credentials}).
  *
  * <p>Droits nécessaires au compte de service (rôles du client {@code realm-management}) : {@code manage-users} (création,
- * attribution des rôles, suppression) et {@code view-users} (lecture des rôles de royaume attribuables à un compte,
- * {@code role-mappings/realm/available}, qui évite le droit {@code view-realm}).
+ * attribution des rôles, suppression) et {@code view-users} (recherche d'un compte par nom d'utilisateur, lecture de ses
+ * rôles et des rôles de royaume qui lui sont attribuables, {@code role-mappings/realm/available}, qui évite le droit
+ * {@code view-realm}).
  *
  * <p><b>Secrets</b> (C22) : le secret du client n'est envoyé qu'au point de jeton, dans le corps du formulaire ; ni lui,
  * ni le jeton d'accès, ni le corps d'une réponse de Keycloak ne sont journalisés ni recopiés dans un message d'erreur.
@@ -45,6 +48,8 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
     private static final Duration TOKEN_RENEWAL_MARGIN = Duration.ofSeconds(30);
 
     private static final ParameterizedTypeReference<List<RealmRole>> ROLE_LIST = new ParameterizedTypeReference<>() {};
+    private static final ParameterizedTypeReference<List<UserRepresentation>> USER_LIST =
+            new ParameterizedTypeReference<>() {};
 
     private final RestClient rest;
     private final Clock clock;
@@ -106,15 +111,73 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
             throw KeycloakAdminException.conflict(
                     email ? KeycloakAdminException.Conflict.EMAIL : KeycloakAdminException.Conflict.USERNAME);
         } catch (RestClientException e) {
-            throw failure("création du compte", e);
+            KeycloakAdminException failure = failure("création du compte", e);
+            // Un refus 4xx (hors 409, traité plus haut) est sûr : rien n'a été créé. Sans réponse lue (délai, connexion
+            // coupée) ou sur une erreur 5xx, Keycloak a pu créer le compte : l'appelant réconcilie
+            // (StaffUserService).
+            if (e instanceof RestClientResponseException answered && answered.getStatusCode().is4xxClientError()) {
+                throw failure;
+            }
+            throw KeycloakAdminException.creationOutcomeUnknown(
+                    failure.getMessage(), failure.httpStatus(), failure.getCause());
         }
         URI location = response.getHeaders().getLocation();
         String path = location == null ? null : location.getPath();
         try {
             return UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
         } catch (RuntimeException e) {
-            throw new KeycloakAdminException(
-                    "Keycloak n'a pas renvoyé l'identifiant du compte créé.", response.getStatusCode().value());
+            // Compte créé (2xx) mais identifiant illisible : issue inconnue, l'appelant réconcilie.
+            throw KeycloakAdminException.creationOutcomeUnknown(
+                    "Keycloak n'a pas renvoyé l'identifiant du compte créé.", response.getStatusCode().value(), null);
+        }
+    }
+
+    @Override
+    public Optional<ExistingKeycloakUser> findUserByUsername(String username) {
+        // UriUtils.encode encode tout sauf les caractères non réservés : le « + » d'un numéro devient %2B.
+        URI search = URI.create(adminRealmUrl + "/users?exact=true&username="
+                + UriUtils.encode(username, StandardCharsets.UTF_8));
+        try {
+            List<UserRepresentation> found = rest.get()
+                    .uri(search)
+                    .headers(bearer())
+                    .retrieve()
+                    .body(USER_LIST);
+            UserRepresentation match = found == null
+                    ? null
+                    : found.stream()
+                            .filter(candidate -> candidate.username() != null
+                                    && candidate.username().equalsIgnoreCase(username))
+                            .findFirst()
+                            .orElse(null);
+            if (match == null) {
+                return Optional.empty();
+            }
+            UUID id;
+            try {
+                id = UUID.fromString(match.id());
+            } catch (RuntimeException e) {
+                throw new KeycloakAdminException("Keycloak a renvoyé un compte sans identifiant lisible.", (Integer) null);
+            }
+            // Rôles effectifs (composites compris) : un rôle du contrat porté par le compte, même indirectement, se voit.
+            List<RealmRole> mapped = rest.get()
+                    .uri(URI.create(adminRealmUrl + "/users/" + id + "/role-mappings/realm/composite"))
+                    .headers(bearer())
+                    .retrieve()
+                    .body(ROLE_LIST);
+            Set<Role> roles = EnumSet.noneOf(Role.class);
+            if (mapped != null) {
+                mapped.forEach(role -> Role.fromName(role.name()).ifPresent(roles::add));
+            }
+            return Optional.of(new ExistingKeycloakUser(
+                    id,
+                    match.createdTimestamp() == null ? null : Instant.ofEpochMilli(match.createdTimestamp()),
+                    match.firstName(),
+                    match.lastName(),
+                    match.email(),
+                    roles));
+        } catch (RestClientException e) {
+            throw failure("recherche du compte", e);
         }
     }
 
@@ -230,6 +293,20 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
         @Override
         public String toString() {
             return "TokenResponse[expiresIn=" + expiresIn + "]";
+        }
+    }
+
+    /**
+     * Compte ({@code UserRepresentation} de Keycloak) ; seuls ces champs sont lus. Sans {@code toString} détaillé : il
+     * porte le nom et le courriel.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record UserRepresentation(
+            String id, String username, Long createdTimestamp, String firstName, String lastName, String email) {
+
+        @Override
+        public String toString() {
+            return "UserRepresentation[id=" + id + "]";
         }
     }
 

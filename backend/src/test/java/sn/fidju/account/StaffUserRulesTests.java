@@ -3,8 +3,10 @@ package sn.fidju.account;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import sn.fidju.account.StaffUserRules.DriverProfileInput;
@@ -81,6 +83,59 @@ class StaffUserRulesTests {
         assertThatThrownBy(() -> UserCursor.read("cDE6eHg"))
                 .isInstanceOfSatisfying(AccountException.class, e -> assertThat(e.field()).isEqualTo("cursor"));
         assertThatThrownBy(() -> UserCursor.read("x".repeat(513))).isInstanceOf(AccountException.class);
+    }
+
+    @Test
+    void recognizesOnlyAnAccountCreatedByTheLostRequest() {
+        Instant requestedAt = Instant.parse("2026-11-10T06:00:00Z");
+        KeycloakAdmin.NewKeycloakUser sent =
+                new KeycloakAdmin.NewKeycloakUser("+221770000202", "Awa", "Diatta", "Awa@Fidju.test");
+        UUID id = UUID.randomUUID();
+        KeycloakAdmin.ExistingKeycloakUser created = new KeycloakAdmin.ExistingKeycloakUser(
+                id, requestedAt.plusMillis(40), "Awa", "Diatta", "awa@fidju.test", Set.of());
+
+        assertThat(StaffUserRules.isLostCreation(created, sent, requestedAt, false)).isTrue();
+        // Horloge de Keycloak un peu en retard : toléré jusqu'à une minute.
+        assertThat(StaffUserRules.isLostCreation(
+                        withCreatedAt(created, requestedAt.minus(Duration.ofSeconds(59))), sent, requestedAt, false))
+                .isTrue();
+        // Rôles hors contrat du personnel (passager) : sans effet.
+        assertThat(StaffUserRules.isLostCreation(
+                        withRoles(created, Set.of(Role.PASSENGER)), sent, requestedAt, false))
+                .isTrue();
+
+        // Jamais repris : ligne locale, rôle du personnel, création antérieure ou inconnue, autre identité.
+        assertThat(StaffUserRules.isLostCreation(created, sent, requestedAt, true)).isFalse();
+        assertThat(StaffUserRules.isLostCreation(withRoles(created, Set.of(Role.ADMIN)), sent, requestedAt, false))
+                .isFalse();
+        assertThat(StaffUserRules.isLostCreation(
+                        withCreatedAt(created, requestedAt.minus(Duration.ofSeconds(61))), sent, requestedAt, false))
+                .isFalse();
+        assertThat(StaffUserRules.isLostCreation(withCreatedAt(created, null), sent, requestedAt, false)).isFalse();
+        assertThat(StaffUserRules.isLostCreation(
+                        new KeycloakAdmin.ExistingKeycloakUser(
+                                id, requestedAt, "Awa", "Sagna", "awa@fidju.test", Set.of()),
+                        sent,
+                        requestedAt,
+                        false))
+                .isFalse();
+        assertThat(StaffUserRules.isLostCreation(
+                        new KeycloakAdmin.ExistingKeycloakUser(id, requestedAt, "Awa", "Diatta", null, Set.of()),
+                        sent,
+                        requestedAt,
+                        false))
+                .isFalse();
+    }
+
+    private static KeycloakAdmin.ExistingKeycloakUser withCreatedAt(
+            KeycloakAdmin.ExistingKeycloakUser user, Instant createdAt) {
+        return new KeycloakAdmin.ExistingKeycloakUser(
+                user.id(), createdAt, user.firstName(), user.lastName(), user.email(), user.realmRoles());
+    }
+
+    private static KeycloakAdmin.ExistingKeycloakUser withRoles(KeycloakAdmin.ExistingKeycloakUser user, Set<Role> roles) {
+        return new KeycloakAdmin.ExistingKeycloakUser(
+                user.id(), user.createdAt(), user.firstName(), user.lastName(), user.email(), roles);
     }
 
     @Test

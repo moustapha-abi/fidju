@@ -33,7 +33,7 @@ class KeycloakAdminConfiguration {
                 log.warn("Administration des comptes : faux fournisseur Keycloak actif (fidju.account.keycloak-admin"
                         + ".provider=fake). Aucun compte n'est créé dans Keycloak ; les comptes créés ne peuvent pas se"
                         + " connecter.");
-                yield new FakeKeycloakAdmin();
+                yield new FakeKeycloakAdmin(clock);
             }
             case KeycloakAdminProperties.KEYCLOAK -> new KeycloakHttpAdmin(restClient(properties), properties, clock);
             default -> throw new IllegalStateException("fidju.account.keycloak-admin.provider doit valoir « fake » ou"
