@@ -10,6 +10,10 @@ Story ajoutée par décision du product owner titulaire du 30 octobre 2026 : L1-
 
 Décision du product owner titulaire du 31 octobre 2026 intégrée : ADR 0033, note du chauffeur montrée au passager à partir de 5 notes (critères ajoutés à L1-RID-04 et L1-SAF-02). Arbitrages du même jour (issue #58) intégrés, avec l'autorisation du product owner titulaire : note vue au back-office par le gestionnaire de flotte et l'administrateur seulement, sans usage pour l'attribution (L1-SAF-02, L1-DSP-02) ; note vue par le chauffeur, recalculée une fois par nuit ; conservation des notes et des signalements ; L1-SAF-02 passe en validation humaine.
 
+Décisions du product owner titulaire du 1er novembre 2026 intégrées : ADR 0039. L1-DSP-02 passe en validation humaine ; tant que L1-DSP-01 n'est pas livrée, toute course qui entre en `RECHERCHE` bascule aussitôt chez l'opérateur (critère ajouté à L1-DSP-02) ; livraisons d'événements en échec : alerte à 5 minutes, réessais pendant 1 heure, conservation de 30 jours.
+
+Story ajoutée par décision du product owner titulaire du 1er novembre 2026 : L1-TRK-04, zone de service à l'échelle du département et import d'un contour, en priorité P2 ; elle ne change pas les critères de sortie G2 du lot 1. Seuils de simplification fixés le 2 novembre 2026 : 300 sommets, 25 m.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -263,6 +267,35 @@ Questions ouvertes
 - Nature et valeur du seuil de déplacement (distance seule, ou distance sur une durée) : à fixer par le product owner.
 - Déplacements successifs d'un même véhicule : une alerte par déplacement, ou une seule alerte ouverte complétée jusqu'à son traitement.
 
+### L1-TRK-04 — Zone de service à l'échelle du département et import d'un contour
+
+- Module : tracking
+- Agents : backoffice, devops, design
+- Priorité : P2
+- Validation humaine : non
+
+En tant que gestionnaire, je veux tracer ou importer une zone jusqu'aux limites du département de Ziguinchor afin de préparer une extension du service au-delà de la commune sans retracer à la main une limite officielle.
+
+Contexte : la zone de service « Commune de Ziguinchor » (37 sommets) a été enregistrée en recette le 1er novembre 2026 d'après la limite OpenStreetMap de la commune (relation 13009661). Le département (relation 5568936 : 12,36 à 12,65 N, −16,54 à −15,89 E, environ 70 km d'ouest en est) ne tient pas dans la carte actuelle, limitée à 12,50 à 12,64 N et −16,35 à −16,19 E (`MAP_VIEW`, fond de carte `ziguinchor.pmtiles`). Le tracé au clic montre aussi ses limites pour une frontière officielle : les poignées de 48 px se chevauchent dès que deux sommets sont proches, et un clic sur une poignée la sélectionne au lieu de poser un sommet.
+
+Critères d'acceptation
+- Étant donné le fond de carte de la recette, quand il est produit, alors son emprise couvre le département de Ziguinchor avec la même marge de 0,02° que l'emprise actuelle ; les contrôles de `carte/extraire.py`, `source.json` et le README de la recette sont mis à jour, et la taille réelle du fichier est inscrite dans le résumé du job.
+- Étant donné la carte « Tarifs et zones » (et toute carte du back-office qui partage `MAP_VIEW`), quand le gestionnaire dézoome, alors le département entier tient dans la carte à partir de 1280 px de large et il peut la déplacer sur toute cette emprise ; à l'ouverture, la vue reste centrée sur Ziguinchor ville au zoom actuel.
+- Étant donné le volet « Nouvelle zone » ou « Modifier », quand le gestionnaire choisit « Importer un contour » et un fichier GeoJSON (`.geojson` ou `.json`) qui contient un `Polygon`, ou une `Feature` ou une `FeatureCollection` avec exactement un `Polygon`, alors ses sommets remplacent le tracé en cours, la carte se cadre sur le contour et la liste des sommets se met à jour ; « Annuler la dernière action » rétablit le tracé précédent ; rien n'est enregistré avant « Enregistrer la zone ».
+- Étant donné un contour importé de plus de 300 sommets, quand l'import s'achève, alors le volet propose de le simplifier avec un écart de 25 m au plus avec le contour d'origine, et affiche le nombre de sommets obtenu et l'écart maximal réel, en mètres ; le gestionnaire accepte ou renonce à l'import. Un contour de 300 sommets ou moins est importé tel quel. Le seuil de 300 sommets et l'écart de 25 m sont des constantes nommées du back-office, chacune avec son test.
+- Étant donné un fichier illisible, qui n'est pas du GeoJSON, qui contient un `MultiPolygon` ou plusieurs polygones, dont un sommet sort de l'emprise de la carte, ou dont l'anneau est refusé par les contrôles du tracé à la main (moins de 3 sommets distincts, aire nulle, anneau dégénéré), quand l'import est tenté, alors un message en français dit pourquoi et le tracé en cours reste inchangé.
+- Le fichier est lu dans le navigateur ; il n'est ni envoyé au serveur ni conservé. Seul le polygone enregistré passe par l'API existante (`GeoJsonPolygon`), sans changement du contrat.
+- Les sommets importés se déplacent, s'ajoutent et se retirent comme ceux d'un tracé à la main.
+- Le bouton d'import et ses messages sont utilisables au clavier et annoncés aux lecteurs d'écran ; textes dans le fichier de traduction `fr`.
+- Captures jointes à la pull request (import réussi, simplification, refus) et relecture de l'agent `design`.
+
+Hors périmètre
+- Étendre la zone de service réellement utilisée au-delà de la commune : décision du product owner titulaire (pilote « Ziguinchor ville », tarif unique de l'ADR 0007). Cette story ne fournit que l'outil.
+
+Décisions du product owner titulaire du 2 novembre 2026
+- Simplification proposée au-delà de 300 sommets, avec un écart de 25 m au plus : de l'ordre de la précision du GPS d'une tablette (5 à 15 m), sans effet sur les alertes de sortie de zone. Repères mesurés sur les contours OpenStreetMap : le département (1 850 points) passe à 341 sommets à 25 m (221 à 50 m) ; la commune (58 points) est importée telle quelle.
+- La zone « Commune de Ziguinchor » tracée en recette le 1er novembre 2026 (37 sommets) s'écarte de 47 m au plus de la limite OpenStreetMap, pour une surface identique à 0,2 % près. Une fois l'import livré, elle pourra être remplacée par l'import exact du contour de la commune.
+
 ## Commande et tarification
 
 ### L1-PRC-01 — Tarif unique de la course
@@ -371,12 +404,13 @@ Critères d'acceptation
 - Module : dispatch
 - Agents : backend, backoffice
 - Priorité : P0
-- Validation humaine : non
+- Validation humaine : oui (décision du 1er novembre 2026, ADR 0039 : nom et lieux du client transmis au chauffeur, contrôle d'accès)
 
 En tant qu'opérateur, je veux recevoir les courses sans chauffeur afin de les attribuer à la main ou de rappeler le client.
 
 Critères d'acceptation
 - Faute de candidat, la course passe au statut `DISPATCH_OPERATEUR` et apparaît dans « Demandes sans chauffeur ».
+- Tant que L1-DSP-01 n'est pas livrée (ADR 0039) : étant donné un chauffeur disponible, quand une course entre en `RECHERCHE`, alors elle passe aussitôt en `DISPATCH_OPERATEUR` et apparaît dans « Demandes sans chauffeur ». La transition est journalisée avec l'auteur `SYSTEM`. La règle « faute de candidat » s'applique de nouveau avec L1-DSP-01.
 - L'opérateur attribue la course à un chauffeur, ou l'annule en informant le passager.
 - Le passager voit un message clair pendant l'attente.
 - La note moyenne des chauffeurs n'est pas montrée à l'opérateur ni au support (ADR 0033, arbitrage du 31 octobre 2026) : la liste des chauffeurs proposée pour l'attribution n'affiche ni note ni classement par note, et la réponse de `listDrivers` ne contient pas `averageRating` pour les rôles `OPERATOR` et `SUPPORT` (test d'API pour chacun des deux rôles). La note n'entre pas dans l'attribution.

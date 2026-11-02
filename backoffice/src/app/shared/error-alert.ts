@@ -42,8 +42,10 @@ export class ErrorAlert {
   readonly error = input.required<ApiError>();
   /** Clés de traduction des libellés de champ, par chemin du contrat (`plateNumber`…). */
   readonly fieldLabels = input<Record<string, string>>({});
+  /** Clé de traduction qui remplace le message déduit du code ou du statut, si l'écran en sait plus. */
+  readonly messageOverride = input<string | null>(null);
 
   protected messageKey(): string {
-    return errorMessageKey(this.error());
+    return this.messageOverride() ?? errorMessageKey(this.error());
   }
 }

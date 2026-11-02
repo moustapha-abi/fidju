@@ -31,7 +31,12 @@
         }
       </p>
       <!-- Jamais désactivé : le focus reste sur le bouton ; un nouveau clic relance la lecture. -->
-      <button type="button" class="btn btn-secondary" (click)="loadRides()">
+      <button
+        type="button"
+        class="btn btn-secondary"
+        data-testid="rides-refresh"
+        (click)="loadRides()"
+      >
         {{ 'rides.refresh' | translate }}
       </button>
     </div>
@@ -112,11 +117,29 @@
         <tbody>
           @for (item of rides().items; track item.id) {
             <tr>
-              <th scope="row" class="strong">{{ item.createdAt | fjDateTime }}</th>
+              <!-- tabindex="-1" : le focus y revient quand l'action d'annulation a disparu. -->
+              <th scope="row" class="strong" tabindex="-1" [attr.data-ride-row]="item.id">
+                {{ item.createdAt | fjDateTime }}
+              </th>
               <td class="status-cell">
                 <span class="badge" [class]="'status-' + item.status" data-testid="ride-status">
                   {{ statusKey(item.status) | translate }}
                 </span>
+                <!-- Sous le statut : l'action n'existe que tant que la course est annulable, et le
+                     tableau garde sa largeur à 1280 px, sans colonne de plus. -->
+                @if (canCancelRide(item)) {
+                  <button
+                    type="button"
+                    class="btn btn-link cancel-link"
+                    [attr.data-cancel-ride]="item.id"
+                    [attr.aria-label]="
+                      'rides.cancel.actionLabel' | translate: { at: (item.createdAt | fjDateTime) }
+                    "
+                    (click)="openCancel(item)"
+                  >
+                    {{ 'rides.cancel.action' | translate }}
+                  </button>
+                }
               </td>
               <td>
                 <span class="badge" [class]="'origin-' + item.origin" data-testid="ride-origin">
@@ -241,6 +264,25 @@
       (cancelled)="closeCreate()"
       (busy)="savingRide.set($event)"
       (uncertain)="outcomeUnknown = true"
+    />
+  </fj-drawer>
+}
+
+@if (cancelView(); as target) {
+  <fj-drawer
+    [title]="'rides.cancel.title' | translate"
+    [subtitle]="'rides.cancel.subtitle' | translate"
+    [busy]="savingCancel()"
+    (closed)="closeCancel()"
+  >
+    <fj-cancel-ride-form
+      [ride]="target"
+      (saved)="rideCancelled($event)"
+      (dismissed)="closeCancel()"
+      (busy)="savingCancel.set($event)"
+      (uncertain)="cancelOutcomeUnknown = true"
+      (stale)="loadRides()"
+      (refreshed)="cancelRefreshed.set($event)"
     />
   </fj-drawer>
 }

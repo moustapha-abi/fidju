@@ -53,6 +53,16 @@
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-starter-core</artifactId>
         </dependency>
+        <!--
+            Registre de publications des événements en base (docs/conception/evenements-modules.md, règles 5 et 11) :
+            chaque livraison à un écouteur transactionnel est enregistrée dans fidju.event_publication (migration V16),
+            supprimée une fois traitée, reprise au redémarrage et périodiquement si elle a échoué. Version donnée par la
+            nomenclature spring-modulith-bom.
+        -->
+        <dependency>
+            <groupId>org.springframework.modulith</groupId>
+            <artifactId>spring-modulith-starter-jdbc</artifactId>
+        </dependency>
 
         <!-- Persistance : PostgreSQL (schéma fidju), JPA en validation seule, migrations Flyway. -->
         <dependency>

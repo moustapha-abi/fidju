@@ -331,6 +331,47 @@ final class RideRules {
     }
 
     /**
+     * Vrai si une course au statut donné peut basculer chez l'opérateur : depuis {@code RECHERCHE} seulement (section 6
+     * du dossier : « {@code RECHERCHE --> DISPATCH_OPERATEUR} »). Une course déjà attribuée, annulée ou déjà chez
+     * l'opérateur ne bascule pas.
+     */
+    static boolean mayHandOverToOperator(RideStatus status) {
+        return status == RideStatus.RECHERCHE;
+    }
+
+    /**
+     * Vrai si une course au statut donné attend une attribution par l'opérateur ({@code assignRideManually}) :
+     * {@code DISPATCH_OPERATEUR} seulement ; tout autre statut reçoit {@code 409 RIDE_NOT_AWAITING_OPERATOR}.
+     */
+    static boolean isAwaitingOperator(RideStatus status) {
+        return status == RideStatus.DISPATCH_OPERATEUR;
+    }
+
+    /**
+     * Corps {@code ManualAssignment} : {@code driverId} obligatoire (UUID, contrôlé à la lecture du corps).
+     *
+     * @return le chauffeur choisi
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le corps ou sur {@code driverId}
+     */
+    static UUID manualAssignment(ManualAssignmentRequest body) {
+        if (body == null) {
+            throw RideException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        if (body.driverId() == null) {
+            throw RideException.invalid("driverId", "Le champ driverId est obligatoire.");
+        }
+        return body.driverId();
+    }
+
+    /**
+     * Forme canonique d'une attribution manuelle pour l'idempotence : la course visée et le chauffeur choisi. Seule son
+     * empreinte SHA-256 est conservée.
+     */
+    static String assignmentFingerprint(UUID rideId, UUID driverId) {
+        return "rideId=" + rideId + "|driverId=" + driverId;
+    }
+
+    /**
      * Vrai si le numéro du passager ou du client est livré au chauffeur au statut donné : {@code ACCEPTEE} et
      * {@code SUR_PLACE} seulement (ADR 0019, conséquences : « le numéro du passager n'est livré à la tablette que de
      * {@code ACCEPTEE} à {@code SUR_PLACE} »). Écart connu avec le contrat : le schéma {@code PassengerSummary} et

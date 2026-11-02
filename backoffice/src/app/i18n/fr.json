@@ -106,7 +106,8 @@
     "outsideServiceArea": "Le départ ou la destination est hors de la zone de service. Placez les deux lieux dans la zone, puis réessayez.",
     "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course.",
     "odometerInvalid": "Ce kilométrage est inférieur au dernier relevé du véhicule. Vérifiez le compteur, puis corrigez la saisie.",
-    "maintenancePlanNotApplicable": "Ce plan ne s'applique plus à cet entretien : il est désactivé, déjà réalisé ou d'un autre véhicule. Choisissez un autre plan ou aucun."
+    "maintenancePlanNotApplicable": "Ce plan ne s'applique plus à cet entretien : il est désactivé, déjà réalisé ou d'un autre véhicule. Choisissez un autre plan ou aucun.",
+    "rideNotCancellable": "Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. Son statut à jour est affiché ci-dessus."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
@@ -573,7 +574,21 @@
     },
     "create": "Créer une course pour un client",
     "notice": {
-      "created": "Course créée. Elle apparaît en tête de la liste, sans filtre."
+      "created": "Course créée. Elle apparaît en tête de la liste, sans filtre.",
+      "cancelled": "Course annulée. Elle reste dans la liste avec le statut « Annulée ». Pensez à prévenir le client, et le chauffeur s'il y en avait un."
+    },
+    "cancel": {
+      "action": "Annuler la course",
+      "actionLabel": "Annuler la course créée le {{at}}",
+      "title": "Annuler la course",
+      "subtitle": "Possible jusqu'à la prise en charge du client",
+      "effect": "La course passera au statut « Annulée ». Rien à rembourser : le paiement se fait après la course. Les messages automatiques ne sont pas encore en place : prévenez vous-même le client, et le chauffeur s'il y en a un.",
+      "reason": "Motif de l'annulation",
+      "reasonHelp": "Obligatoire, {{max}} caractères au plus (exemple : client injoignable, demande en double). Le motif est enregistré avec la course : n'y mettez ni numéro de téléphone ni autre donnée personnelle.",
+      "reasonRefused": "Le serveur a refusé ce motif. Vérifiez-le, puis réessayez.",
+      "notCancellableUnread": "Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. Actualisez la liste pour voir son statut.",
+      "keep": "Garder la course",
+      "confirm": "Annuler la course"
     },
     "new": {
       "title": "Nouvelle course",

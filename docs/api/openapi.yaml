@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.0.0
+  version: 3.1.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -1925,10 +1925,18 @@ paths:
       operationId: createPlannedShift
       summary: Planifier un service
       description: |
-        Planifie un créneau pour un chauffeur sur un véhicule. Un chauffeur ou un véhicule ne peut
+        Planifie un créneau pour un chauffeur sur un véhicule. Un créneau ne se crée que dans le
+        futur (ADR 0038, point 1) : `startsAt` doit être postérieur à l'heure du cœur au moment du
+        traitement, sinon `422 PLANNED_SHIFT_START_IN_PAST`. Un chauffeur ou un véhicule ne peut
         pas avoir deux créneaux qui se chevauchent (`409 PLANNED_SHIFT_CONFLICT`). Chauffeur
         désactivé ou véhicule `RETIRED` : `409 DRIVER_NOT_AVAILABLE` ou `409 VEHICLE_NOT_AVAILABLE`.
-        Le chauffeur voit le créneau dans son planning (`listMyPlannedShifts`). Action journalisée.
+        Le chauffeur voit le créneau dans son planning (`listMyPlannedShifts`).
+
+        Action journalisée (journal des créneaux, ADR 0038, point 3) : une ligne par création,
+        modification ou annulation, avec qui (compte et rôle), quand (heure du cœur), l'état du
+        créneau avant et après. Le journal n'enregistre jamais le texte de la note : une
+        modification qui change la note y est marquée par l'indicateur « note modifiée ». Chaque
+        ligne est conservée 12 mois après l'action. Le journal n'est exposé par aucune route.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1955,6 +1963,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/planned-shifts/{plannedShiftId}:
     parameters:
       - $ref: '#/components/parameters/PlannedShiftId'
@@ -1981,9 +1991,16 @@ paths:
       operationId: updatePlannedShift
       summary: Modifier un créneau planifié
       description: |
-        Seuls les champs présents sont modifiés. Créneau annulé ou déjà rattaché à un service
-        ouvert : `409 PLANNED_SHIFT_NOT_EDITABLE` ; chevauchement : `409 PLANNED_SHIFT_CONFLICT`.
-        Action journalisée.
+        Seuls les champs présents sont modifiés. Seul un créneau à venir se modifie (ADR 0038,
+        point 1) : statut `PLANNED` et `startsAt` encore postérieur à l'heure du cœur au moment du
+        traitement. Créneau dont le début est atteint (commencé, ou passé et exposé `MISSED`),
+        rattaché à un service (`STARTED`) ou annulé (`CANCELLED`) : `409 PLANNED_SHIFT_NOT_EDITABLE`,
+        contrôlé avant le corps de la requête. Nouveau `startsAt` qui n'est pas postérieur à l'heure
+        du cœur : `422 PLANNED_SHIFT_START_IN_PAST`. Chevauchement : `409 PLANNED_SHIFT_CONFLICT`.
+
+        Action journalisée, selon les règles du journal des créneaux décrites dans
+        `createPlannedShift` : le texte de la note n'est jamais enregistré, seulement l'indicateur
+        « note modifiée » quand la modification change la note ; conservation de 12 mois.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -2010,6 +2027,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/planned-shifts/{plannedShiftId}/cancel:
     parameters:
       - $ref: '#/components/parameters/PlannedShiftId'
@@ -2018,8 +2037,15 @@ paths:
       operationId: cancelPlannedShift
       summary: Annuler un créneau planifié
       description: |
-        Le créneau passe `CANCELLED`. Créneau déjà rattaché à un service :
-        `409 PLANNED_SHIFT_NOT_EDITABLE`. Action journalisée.
+        Le créneau passe `CANCELLED`. Seul un créneau à venir s'annule (ADR 0038, point 1) : statut
+        `PLANNED` et `startsAt` encore postérieur à l'heure du cœur au moment du traitement.
+        Créneau dont le début est atteint (commencé, ou passé et exposé `MISSED`) ou rattaché à un
+        service (`STARTED`) : `409 PLANNED_SHIFT_NOT_EDITABLE`. Créneau déjà annulé : une deuxième
+        annulation est refusée par `409 PLANNED_SHIFT_NOT_EDITABLE`, jamais acceptée sans effet
+        (ADR 0038, point 2).
+
+        Action journalisée, selon les règles du journal des créneaux décrites dans
+        `createPlannedShift` (conservation de 12 mois, jamais le texte de la note).
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -4767,7 +4793,8 @@ components:
         | `DOCUMENT_FILE_INVALID` | 422 | Fichier de pièce d'un format non accepté ou trop volumineux |
         | `DOCUMENT_EXPIRY_REQUIRED` | 422 | Permis sans date d'expiration |
         | `PLANNED_SHIFT_CONFLICT` | 409 | Créneau qui chevauche un autre créneau du chauffeur ou du véhicule |
-        | `PLANNED_SHIFT_NOT_EDITABLE` | 409 | Créneau annulé ou déjà rattaché à un service |
+        | `PLANNED_SHIFT_NOT_EDITABLE` | 409 | Créneau qui n'est plus à venir : début atteint (commencé ou passé), rattaché à un service ou annulé, y compris pour une deuxième annulation |
+        | `PLANNED_SHIFT_START_IN_PAST` | 422 | Début de créneau, à la création ou à la modification, qui n'est pas postérieur à l'heure du cœur |
         | `POSITION_BATCH_TOO_LARGE` | 422 | Lot de positions au-delà de la taille paramétrée |
         | `ALERT_ALREADY_ACKNOWLEDGED` | 409 | Alerte déjà accusée |
         | `ZONE_GEOMETRY_INVALID` | 422 | Polygone invalide |
@@ -4843,6 +4870,7 @@ components:
         - DOCUMENT_EXPIRY_REQUIRED
         - PLANNED_SHIFT_CONFLICT
         - PLANNED_SHIFT_NOT_EDITABLE
+        - PLANNED_SHIFT_START_IN_PAST
         - POSITION_BATCH_TOO_LARGE
         - ALERT_ALREADY_ACKNOWLEDGED
         - ZONE_GEOMETRY_INVALID
@@ -6098,7 +6126,7 @@ components:
                 $ref: '#/components/schemas/DriverDocument'
     PlannedShiftStatus:
       type: string
-      description: '`PLANNED` : à venir ou en cours sans service ouvert ; `STARTED` : un service y est rattaché ; `CANCELLED` : annulé ; `MISSED` : créneau passé sans service rattaché.'
+      description: '`PLANNED` : à venir ou en cours sans service ouvert ; `STARTED` : un service y est rattaché ; `CANCELLED` : annulé ; `MISSED` : créneau passé sans service rattaché. Seul un créneau `PLANNED` dont le début n''est pas atteint se modifie ou s''annule (ADR 0038).'
       enum: [PLANNED, STARTED, CANCELLED, MISSED]
     PlannedShift:
       type: object
@@ -6150,6 +6178,7 @@ components:
         startsAt:
           type: string
           format: date-time
+          description: Postérieur à l'heure du cœur au moment du traitement (`422 PLANNED_SHIFT_START_IN_PAST` sinon).
         endsAt:
           type: string
           format: date-time
@@ -6170,6 +6199,7 @@ components:
         startsAt:
           type: string
           format: date-time
+          description: Nouveau début, postérieur à l'heure du cœur au moment du traitement (`422 PLANNED_SHIFT_START_IN_PAST` sinon).
         endsAt:
           type: string
           format: date-time

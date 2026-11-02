@@ -18,8 +18,8 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Dépôt interne des courses et de leur journal (tables {@code rides} et {@code ride_events}, migrations V10, V11 et
- * V13), en SQL direct dans la transaction en cours (même connexion que JPA) : les points sont écrits et lus par les
+ * Dépôt interne des courses et de leur journal (tables {@code rides} et {@code ride_events}, migrations V10, V11, V13
+ * et V15), en SQL direct dans la transaction en cours (même connexion que JPA) : les points sont écrits et lus par les
  * fonctions de PostGIS ({@code ST_MakePoint}, {@code ST_X}, {@code ST_Y}), sans type spatial côté Java.
  *
  * <p>Toutes les valeurs passent en paramètres liés, jamais concaténées au SQL ; seuls des fragments fixes de ce fichier
@@ -44,12 +44,14 @@ class RideRepository {
             + " :createdAt, :startedAt)";
 
     /**
-     * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision} et annulation (renseignée
-     * seulement vers {@code ANNULEE}), à condition que la course soit encore dans l'état lu (statut et révision), pour
-     * qu'aucune autre modification ne soit écrasée.
+     * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision}, attribution (chauffeur,
+     * véhicule, service et heure d'attribution, renseignés vers {@code ACCEPTEE} et repris tels quels sinon) et
+     * annulation (renseignée seulement vers {@code ANNULEE}), à condition que la course soit encore dans l'état lu
+     * (statut et révision), pour qu'aucune autre modification ne soit écrasée.
      */
     private static final String UPDATE_STATUS = "UPDATE fidju.rides SET status = :status, version = :version,"
-            + " revision = :revision, cancelled_at = :cancelledAt, cancelled_by_user_id = :cancelledByUserId,"
+            + " revision = :revision, driver_id = :driverId, vehicle_id = :vehicleId, shift_id = :shiftId,"
+            + " accepted_at = :acceptedAt, cancelled_at = :cancelledAt, cancelled_by_user_id = :cancelledByUserId,"
             + " cancelled_by_role = :cancelledByRole, cancellation_reason = :cancellationReason,"
             + " cancelled_from_status = :cancelledFromStatus"
             + " WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
@@ -65,8 +67,8 @@ class RideRepository {
             + " ST_Y(dropoff_point::geometry) AS dropoff_lat, ST_X(dropoff_point::geometry) AS dropoff_lng,"
             + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
             + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id, driver_note,"
-            + " created_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role, cancellation_reason,"
-            + " cancelled_from_status"
+            + " created_at, accepted_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role,"
+            + " cancellation_reason, cancelled_from_status"
             + " FROM fidju.rides";
 
     private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
@@ -76,6 +78,9 @@ class RideRepository {
      * attend, puis relit l'état validé.
      */
     private static final String SELECT_RIDE_FOR_UPDATE = SELECT_RIDE + " FOR UPDATE";
+
+    /** Courses de la file des demandes sans chauffeur (index partiel rides_awaiting_operator_idx, V15). */
+    private static final String SELECT_AWAITING_OPERATOR = RIDE_COLUMNS + " WHERE status = 'DISPATCH_OPERATEUR'";
 
     private static final String ACTIVE_RIDE_OF_DRIVER = "SELECT EXISTS (SELECT 1 FROM fidju.rides"
             + " WHERE driver_id = :driverId AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE'))";
@@ -157,6 +162,10 @@ class RideRepository {
                 .addValue("status", to.status().name())
                 .addValue("version", to.version())
                 .addValue("revision", to.revision())
+                .addValue("driverId", to.driverId(), Types.OTHER)
+                .addValue("vehicleId", to.vehicleId(), Types.OTHER)
+                .addValue("shiftId", to.shiftId(), Types.OTHER)
+                .addValue("acceptedAt", utc(to.acceptedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue(
                         "cancelledAt",
                         cancellation == null ? null : utc(cancellation.at()),
@@ -261,6 +270,25 @@ class RideRepository {
         return jdbc.query(sql.toString(), parameters, RideRepository::ride);
     }
 
+    /**
+     * Page de {@code listUnassignedRides} : courses {@code DISPATCH_OPERATEUR}, triées par heure de création croissante
+     * puis par identifiant croissant, strictement après {@code after} s'il est donné.
+     *
+     * @param size nombre maximal de courses lues
+     */
+    List<StoredRide> findAwaitingOperatorPage(RideCursor.Key after, int size) {
+        StringBuilder sql = new StringBuilder(SELECT_AWAITING_OPERATOR);
+        MapSqlParameterSource parameters = new MapSqlParameterSource();
+        if (after != null) {
+            sql.append(" AND (created_at, id) > (:afterCreatedAt, :afterId)");
+            parameters.addValue("afterCreatedAt", utc(after.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+            parameters.addValue("afterId", after.id());
+        }
+        sql.append(" ORDER BY created_at, id LIMIT :size");
+        parameters.addValue("size", size);
+        return jdbc.query(sql.toString(), parameters, RideRepository::ride);
+    }
+
     private static StoredRide ride(ResultSet rs, int row) throws SQLException {
         Double dropoffLat = rs.getObject("dropoff_lat", Double.class);
         Double dropoffLng = rs.getObject("dropoff_lng", Double.class);
@@ -302,6 +330,7 @@ class RideRepository {
                 rs.getObject("price_estimate_id", UUID.class),
                 rs.getString("driver_note"),
                 instant(rs, "created_at"),
+                instant(rs, "accepted_at"),
                 instant(rs, "started_at"),
                 cancellation(rs));
     }

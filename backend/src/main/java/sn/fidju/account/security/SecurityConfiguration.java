@@ -63,6 +63,8 @@ import sn.fidju.account.Role;
  *       l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
  *       {@code OPERATOR} ; vérifiés par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
+ *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -159,6 +161,12 @@ class SecurityConfiguration {
     /** {@code x-roles} de {@code cancelRide}. */
     static final String[] RIDE_CANCEL_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
 
+    /** File des demandes sans chauffeur ({@code listUnassignedRides}, tag {@code dispatch}, L1-DSP-02). */
+    static final String UNASSIGNED_RIDES_PATH = "/api/v1/dispatch/unassigned-rides";
+
+    /** Attribution manuelle d'une course ({@code assignRideManually}, tag {@code dispatch}, L1-DSP-02). */
+    static final String RIDE_ASSIGNMENT_PATH = "/api/v1/dispatch/rides/*/assignment";
+
     /** {@code x-roles} de {@code getRide} et de {@code listRides} : ni {@code ADMIN} ni {@code TABLET}. */
     static final String[] RIDE_READ_ROLES = {
         Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
@@ -198,6 +206,9 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, RIDE_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDES_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
+                        // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
+                        .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
+                        .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())
                         .requestMatchers("/api/**").hasAnyRole(contractRoles)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

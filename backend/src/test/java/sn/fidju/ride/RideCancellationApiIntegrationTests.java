@@ -1,6 +1,7 @@
 package sn.fidju.ride;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
@@ -15,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -62,7 +64,10 @@ import sn.fidju.account.security.TestTokens;
  * signés localement et contrôles réels de la sécurité, contrôleur, idempotence, service, et vraie base PostgreSQL avec
  * PostGIS (Testcontainers). La course saisie par l'opérateur du cas nominal est créée par la vraie route
  * ({@code createOperatorRide}, après {@code createPriceEstimate}) ; les autres courses sont écrites directement en
- * base, pour fixer leur statut et leur chauffeur.
+ * base, pour fixer leur statut et leur chauffeur. Après la validation de la création, le module {@code dispatch} fait
+ * basculer la course en {@code DISPATCH_OPERATEUR}, dans un autre fil (L1-DSP-02 : aussitôt, tant que l'attribution
+ * automatique n'existe pas) : le cas nominal attend la fin de cette livraison avant d'annuler, et chaque test attend la
+ * fin des livraisons avant de vider les tables.
  *
  * <p>Chaque test part de tables de courses vides, avec une zone de service de test, deux véhicules actifs et un service
  * ouvert par chauffeur, et laisse les tables de courses vides.
@@ -86,6 +91,9 @@ class RideCancellationApiIntegrationTests {
     private static final String ESTIMATES = "/api/v1/pricing/estimates";
     private static final String KEY = "Idempotency-Key";
     private static final String UTC_INSTANT = "\\d{4}-\\d{2}-\\d{2}T[0-9:.]+Z";
+
+    /** Attente maximale de la fin d'une livraison asynchrone (écouteur de la bascule). */
+    private static final Duration DELIVERY_WAIT = Duration.ofSeconds(20);
 
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000004e1");
     private static final UUID V2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000004e2");
@@ -152,6 +160,12 @@ class RideCancellationApiIntegrationTests {
 
     @AfterEach
     void leaveNoRide() {
+        // L'écouteur de la bascule tourne dans un autre fil : ses livraisons sont terminées avant de vider les tables.
+        await().atMost(DELIVERY_WAIT).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.event_publication p WHERE EXISTS (SELECT 1 FROM fidju.rides r"
+                                + " WHERE p.serialized_event LIKE '%' || r.id::text || '%')",
+                        Integer.class))
+                .isZero());
         emptyRideTables();
     }
 
@@ -215,11 +229,16 @@ class RideCancellationApiIntegrationTests {
 
     // ---------------------------------------------------------------- annulation nominale
 
+    /**
+     * Course saisie par la vraie route : elle bascule chez l'opérateur après sa création (L1-DSP-02), puis l'opérateur
+     * l'annule depuis {@code DISPATCH_OPERATEUR}.
+     */
     @Test
     void theOperatorCancelsARideHeEnteredWithAReasonAJournalLineAndAnEvent() throws Exception {
         String created = createOperatorRide();
         String rideId = JsonPath.read(created, "$.id");
         assertThat((String) JsonPath.read(created, "$.status")).isEqualTo("RECHERCHE");
+        awaitDelivered(rideId);
         long published = events.stream(RideStatusChanged.class).count();
         String occurredAt = "2026-10-31T08:59:59.123Z";
 
@@ -231,13 +250,13 @@ class RideCancellationApiIntegrationTests {
                 .andExpect(header().doesNotExist(RideIdempotency.REPLAYED_HEADER))
                 .andExpect(jsonPath("$.id").value(rideId))
                 .andExpect(jsonPath("$.status").value("ANNULEE"))
-                .andExpect(jsonPath("$.version").value(3))
-                .andExpect(jsonPath("$.revision").value(3))
+                .andExpect(jsonPath("$.version").value(4))
+                .andExpect(jsonPath("$.revision").value(4))
                 .andExpect(jsonPath("$.cancellation.cancelledBy.userId").value(operator.toString()))
                 .andExpect(jsonPath("$.cancellation.cancelledBy.role").value("OPERATOR"))
                 .andExpect(jsonPath("$.cancellation.cancelledBy.displayName").value(nullValue()))
                 .andExpect(jsonPath("$.cancellation.reason").value(REASON))
-                .andExpect(jsonPath("$.cancellation.fromStatus").value("RECHERCHE"))
+                .andExpect(jsonPath("$.cancellation.fromStatus").value("DISPATCH_OPERATEUR"))
                 .andExpect(jsonPath("$.cancellation.cancelledAt").value(matchesPattern(UTC_INSTANT)))
                 .andExpect(jsonPath("$.cancelledAt").value(matchesPattern(UTC_INSTANT)))
                 // Comportement actuel, provisoire : le numéro du client reste servi au back-office après ANNULEE ; sa
@@ -254,38 +273,39 @@ class RideCancellationApiIntegrationTests {
                         + " cancellation_reason, cancelled_from_status, cancelled_at FROM fidju.rides WHERE id = ?::uuid",
                 rideId);
         assertThat(row).containsEntry("status", "ANNULEE")
-                .containsEntry("version", 3L)
-                .containsEntry("revision", 3L)
+                .containsEntry("version", 4L)
+                .containsEntry("revision", 4L)
                 .containsEntry("author", operator.toString())
                 .containsEntry("cancelled_by_role", "OPERATOR")
                 .containsEntry("cancellation_reason", REASON)
-                .containsEntry("cancelled_from_status", "RECHERCHE");
+                .containsEntry("cancelled_from_status", "DISPATCH_OPERATEUR");
         assertThat(row.get("cancelled_at")).isNotNull();
 
-        // Journal : création, passage à RECHERCHE, puis l'annulation par l'opérateur, avec l'heure du geste.
+        // Journal : création, passage à RECHERCHE, bascule en DISPATCH_OPERATEUR, puis l'annulation par l'opérateur,
+        // avec l'heure du geste.
         List<Map<String, Object>> journal = jdbc.queryForList(
                 "SELECT sequence, from_status, to_status, actor_user_id::text AS actor, actor_role,"
                         + " to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') AS occurred,"
                         + " recorded_at FROM fidju.ride_events WHERE ride_id = ?::uuid ORDER BY sequence",
                 rideId);
-        assertThat(journal).hasSize(3);
-        assertThat(journal.get(2)).containsEntry("sequence", 3L)
-                .containsEntry("from_status", "RECHERCHE")
+        assertThat(journal).hasSize(4);
+        assertThat(journal.get(3)).containsEntry("sequence", 4L)
+                .containsEntry("from_status", "DISPATCH_OPERATEUR")
                 .containsEntry("to_status", "ANNULEE")
                 .containsEntry("actor", operator.toString())
                 .containsEntry("actor_role", "OPERATOR")
                 .containsEntry("occurred", occurredAt);
-        assertThat(journal.get(2).get("recorded_at")).isNotNull();
+        assertThat(journal.get(3).get("recorded_at")).isNotNull();
 
         // Un événement publié pour l'annulation, sans motif ni position.
         List<RideStatusChanged> statusChanges = events.stream(RideStatusChanged.class).toList();
         assertThat(statusChanges).hasSize((int) published + 1);
         RideStatusChanged change = statusChanges.get(statusChanges.size() - 1);
         assertThat(change.rideId()).hasToString(rideId);
-        assertThat(change.version()).isEqualTo(3L);
-        assertThat(change.revision()).isEqualTo(3L);
+        assertThat(change.version()).isEqualTo(4L);
+        assertThat(change.revision()).isEqualTo(4L);
         assertThat(change.origin()).isEqualTo(RideOrigin.OPERATEUR);
-        assertThat(change.fromStatus()).isEqualTo(RideStatus.RECHERCHE);
+        assertThat(change.fromStatus()).isEqualTo(RideStatus.DISPATCH_OPERATEUR);
         assertThat(change.toStatus()).isEqualTo(RideStatus.ANNULEE);
         assertThat(change.actor()).isEqualTo(new RideStatusChanged.Actor(operator, Role.OPERATOR));
         assertThat(change.passengerId()).isNull();
@@ -296,10 +316,10 @@ class RideCancellationApiIntegrationTests {
         as(UUID.randomUUID(), "SUPPORT", get(RIDES + "/" + rideId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ANNULEE"))
-                .andExpect(jsonPath("$.version").value(3))
-                .andExpect(jsonPath("$.revision").value(3))
+                .andExpect(jsonPath("$.version").value(4))
+                .andExpect(jsonPath("$.revision").value(4))
                 .andExpect(jsonPath("$.cancellation.reason").value(REASON))
-                .andExpect(jsonPath("$.cancellation.fromStatus").value("RECHERCHE"))
+                .andExpect(jsonPath("$.cancellation.fromStatus").value("DISPATCH_OPERATEUR"))
                 .andExpect(jsonPath("$.cancellation.cancelledBy.role").value("OPERATOR"))
                 .andExpect(jsonPath("$.cancelledAt").value(notNullValue()));
         as(UUID.randomUUID(), "OPERATOR", get(RIDES).param("status", "ANNULEE"))
@@ -672,6 +692,18 @@ class RideCancellationApiIntegrationTests {
                 .header(KEY, key.toString())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
+    }
+
+    /**
+     * Attend que toutes les livraisons des événements de la course soient terminées : plus aucune ligne du registre de
+     * publications ne la porte (mode de complétion par suppression), comme {@code OperatorDispatchApiIntegrationTests}.
+     */
+    private void awaitDelivered(String rideId) {
+        await().atMost(DELIVERY_WAIT).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.event_publication WHERE serialized_event LIKE ?",
+                        Integer.class,
+                        "%" + rideId + "%"))
+                .isZero());
     }
 
     /** Course saisie par l'opérateur {@link #operator} par les vraies routes : estimation puis création. */
