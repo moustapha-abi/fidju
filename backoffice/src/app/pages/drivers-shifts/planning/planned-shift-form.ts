@@ -77,6 +77,22 @@ function formValueOf(shift: PlannedShift): FormValue {
 }
 
 /**
+ * Valeur saisie différente de la valeur de référence : début et fin comparés à la minute, à l'heure
+ * de Dakar ; note comparée sans les espaces autour.
+ */
+function differs(field: PlannedShiftField, value: FormValue, reference: FormValue): boolean {
+  return field === 'note'
+    ? value.note.trim() !== reference.note.trim()
+    : value[field] !== reference[field];
+}
+
+/** Champs présents dans un corps de modification sérialisé (`serializedUpdate`). */
+function sentFields(serialized: string): Set<PlannedShiftField> {
+  const { changes } = JSON.parse(serialized) as { changes: PlannedShiftUpdate | null };
+  return new Set(FIELDS.filter((field) => changes !== null && field in changes));
+}
+
+/**
  * « Planifier un créneau » (`createPlannedShift`) et « Modifier le créneau »
  * (`updatePlannedShift`), L1-DRV-04 : chauffeur, véhicule, début et fin à l'heure de Dakar, note
  * facultative. Le serveur juge seul du début dans le passé (`422 PLANNED_SHIFT_START_IN_PAST`, à
@@ -95,9 +111,12 @@ function formValueOf(shift: PlannedShift): FormValue {
  *
  * Modification dont l'issue est inconnue (coupure, 5xx, `429`, requête encore en cours) : le
  * serveur a pu appliquer les changements. Le même corps peut être renvoyé tel quel, avec la même
- * clé. Avant tout autre corps, le créneau est relu et les changements sont recalculés contre la
- * version relue : sinon un champ remis à sa valeur d'ouverture ne serait pas envoyé, alors que le
- * serveur a pu le changer. Relecture en échec : rien n'est envoyé.
+ * clé. Avant tout autre corps, le créneau est relu. Sont alors envoyés les champs que l'opérateur a
+ * changés et ceux du corps resté sans réponse (le serveur a pu les appliquer : un champ remis à sa
+ * valeur d'ouverture doit être renvoyé), avec la valeur saisie, sauf ceux dont la version relue a
+ * déjà cette valeur. Les autres champs ne sont jamais envoyés, même s'ils diffèrent de la version
+ * relue (un autre opérateur a pu les changer) : le formulaire prend leur valeur relue, pour montrer
+ * l'état réel sans écraser la saisie. Relecture en échec : rien n'est envoyé.
  */
 @Component({
   selector: 'fj-planned-shift-form',
@@ -144,7 +163,9 @@ export class PlannedShiftForm implements OnInit {
   private readonly key = new IdempotencyKey();
   /**
    * Valeurs du créneau contre lesquelles les changements sont calculés : celles de l'ouverture du
-   * volet, puis celles du créneau relu après un envoi dont l'issue est inconnue.
+   * volet, puis celles du créneau relu après un envoi dont l'issue est inconnue. Après la relecture,
+   * les champs ni changés par l'opérateur ni présents dans le corps resté sans réponse prennent
+   * dans le formulaire la valeur relue : ils restent égaux à cette référence et ne sont pas envoyés.
    */
   private base: FormValue | null = null;
   /** Corps de la dernière modification envoyée (sérialisé), pour reconnaître un renvoi. */
@@ -191,7 +212,7 @@ export class PlannedShiftForm implements OnInit {
    * encore lue) : gardé dans la liste pour que le champ montre la valeur actuelle.
    */
   protected readonly keptDriver = computed(() => {
-    const shift = this.plannedShift();
+    const shift = this.current();
     if (!shift || this.driverOptions().some((driver) => driver.id === shift.driverId)) {
       return null;
     }
@@ -206,7 +227,7 @@ export class PlannedShiftForm implements OnInit {
 
   /** Véhicule du créneau modifié absent des véhicules proposés : gardé, comme le chauffeur. */
   protected readonly keptVehicle = computed(() => {
-    const shift = this.plannedShift();
+    const shift = this.current();
     if (!shift || this.vehicleOptions().some((vehicle) => vehicle.id === shift.vehicle.id)) {
       return null;
     }
@@ -263,12 +284,13 @@ export class PlannedShiftForm implements OnInit {
       return;
     }
     const shift = this.plannedShift();
+    const uncertainSent = this.uncertainSent;
     if (
       shift &&
-      this.uncertainSent !== null &&
-      this.serializedUpdate(shift.id, this.changes()) !== this.uncertainSent
+      uncertainSent !== null &&
+      this.serializedUpdate(shift.id, this.changes()) !== uncertainSent
     ) {
-      this.rereadBeforeSending(shift);
+      this.rereadBeforeSending(shift, uncertainSent);
       return;
     }
     this.send();
@@ -301,10 +323,10 @@ export class PlannedShiftForm implements OnInit {
 
   /**
    * Issue d'un envoi inconnue et corps différent : relecture du créneau, puis changements calculés
-   * contre la version relue. Créneau devenu non modifiable : même chemin qu'un refus
+   * contre la version relue (`adoptReread`). Créneau devenu non modifiable : même chemin qu'un refus
    * `PLANNED_SHIFT_NOT_EDITABLE`. Relecture en échec : rien n'est envoyé.
    */
-  private rereadBeforeSending(shift: PlannedShift): void {
+  private rereadBeforeSending(shift: PlannedShift, uncertainSent: string): void {
     this.saving.set(true);
     this.busy.emit(true);
     this.api.getPlannedShift(shift.id).subscribe({
@@ -320,7 +342,15 @@ export class PlannedShiftForm implements OnInit {
           );
           return;
         }
-        this.base = formValueOf(latest);
+        this.adoptReread(latest, sentFields(uncertainSent));
+        if (this.form.invalid) {
+          // Valeurs relues incompatibles avec la saisie (fin avant le début) : rien n'est envoyé.
+          this.saving.set(false);
+          this.busy.emit(false);
+          this.form.markAllAsTouched();
+          this.focusFirstInvalid();
+          return;
+        }
         this.send();
       },
       error: (failure: unknown) => {
@@ -330,6 +360,28 @@ export class PlannedShiftForm implements OnInit {
         this.busy.emit(false);
       },
     });
+  }
+
+  /**
+   * Créneau relu après un envoi dont l'issue est inconnue : il devient la référence des changements.
+   * Les champs changés par l'opérateur (par rapport à l'ancienne référence) et ceux du corps resté
+   * sans réponse gardent la valeur saisie ; les autres prennent la valeur relue, et ne seront donc
+   * pas envoyés.
+   */
+  private adoptReread(latest: PlannedShift, uncertainFields: ReadonlySet<PlannedShiftField>): void {
+    const previous = this.base;
+    const reread = formValueOf(latest);
+    const value = this.form.getRawValue();
+    const untouched = FIELDS.filter(
+      (field) =>
+        !uncertainFields.has(field) && (previous === null || !differs(field, value, previous)),
+    );
+    this.base = reread;
+    if (untouched.length > 0) {
+      this.form.patchValue(
+        Object.fromEntries(untouched.map((field) => [field, reread[field]])) as Partial<FormValue>,
+      );
+    }
   }
 
   protected reconnect(): void {
@@ -477,9 +529,8 @@ export class PlannedShiftForm implements OnInit {
 
   /**
    * Champs changés depuis l'ouverture du volet, ou depuis la dernière relecture après un envoi dont
-   * l'issue est inconnue (« Seuls les champs présents sont modifiés ») :
-   * début et fin comparés à la minute, à l'heure de Dakar ; note comparée sans les espaces autour,
-   * et envoyée `null` quand elle est vidée. `null` si rien n'a changé.
+   * l'issue est inconnue (« Seuls les champs présents sont modifiés ») : comparaison de `differs`,
+   * note envoyée `null` quand elle est vidée. `null` si rien n'a changé.
    */
   private changes(): PlannedShiftUpdate | null {
     const base = this.base;
@@ -488,21 +539,20 @@ export class PlannedShiftForm implements OnInit {
     }
     const value = this.form.getRawValue();
     const changes: PlannedShiftUpdate = {};
-    if (value.driverId !== base.driverId) {
+    if (differs('driverId', value, base)) {
       changes.driverId = value.driverId;
     }
-    if (value.vehicleId !== base.vehicleId) {
+    if (differs('vehicleId', value, base)) {
       changes.vehicleId = value.vehicleId;
     }
-    if (value.startsAt !== base.startsAt) {
+    if (differs('startsAt', value, base)) {
       changes.startsAt = dakarDateTimeUtc(value.startsAt) ?? value.startsAt;
     }
-    if (value.endsAt !== base.endsAt) {
+    if (differs('endsAt', value, base)) {
       changes.endsAt = dakarDateTimeUtc(value.endsAt) ?? value.endsAt;
     }
-    const note = value.note.trim();
-    if (note !== base.note.trim()) {
-      changes.note = note || null;
+    if (differs('note', value, base)) {
+      changes.note = value.note.trim() || null;
     }
     return Object.keys(changes).length > 0 ? changes : null;
   }

@@ -543,6 +543,82 @@ describe('Planning des services : modification d’un créneau', () => {
     await settle();
   });
 
+  const REASSIGNED = { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' };
+  const NEW_NOTE = 'Relève au marché Saint-Maur (démo)';
+
+  it('ne renvoie pas un champ non touché après la relecture : la réaffectation faite ailleurs est gardée', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-endsAt', '2026-11-02T22:00');
+    await submit();
+    // Coupure : la fin à 22 h n'a pas été appliquée.
+    expectUpdate().error(new ProgressEvent('error'));
+    await settle();
+
+    // Entre-temps, un autre opérateur réaffecte le véhicule V1 → V2. L'opérateur ajoute une note.
+    await type('planned-shift-note', NEW_NOTE);
+    await submit();
+    expectReread().flush({ ...UPCOMING, vehicle: REASSIGNED });
+    await settle();
+
+    const second = expectUpdate();
+    expect(second.request.body).toEqual({ endsAt: '2026-11-02T22:00:00.000Z', note: NEW_NOTE });
+    expect(second.request.body).not.toHaveProperty('vehicleId');
+    // Le champ non touché montre la valeur relue, la saisie est gardée.
+    expect(field<HTMLSelectElement>('planned-shift-vehicleId').value).toBe('v-2');
+    expect(field<HTMLInputElement>('planned-shift-endsAt').value).toBe('2026-11-02T22:00');
+    expect(field<HTMLTextAreaElement>('planned-shift-note').value).toBe(NEW_NOTE);
+    second.flush(problem(409, 'PLANNED_SHIFT_CONFLICT'), { status: 409, statusText: 'Conflict' });
+    await settle();
+
+    // Refus mémorisé, puis nouvel essai : toujours sans le véhicule.
+    await submit();
+    http.expectNone((r) => r.method === 'GET' && r.url === `${URL}/${UPCOMING.id}`);
+    const third = expectUpdate();
+    expect(third.request.body).toEqual({ endsAt: '2026-11-02T22:00:00.000Z', note: NEW_NOTE });
+    third.flush({
+      ...UPCOMING,
+      vehicle: REASSIGNED,
+      endsAt: '2026-11-02T22:00:00Z',
+      note: NEW_NOTE,
+    });
+    await settle();
+    expectList().flush({ items: [UPCOMING], nextCursor: null });
+    await settle();
+  });
+
+  it('n’envoie que la note si la relecture montre la fin déjà appliquée et le véhicule réaffecté ailleurs', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-endsAt', '2026-11-02T22:00');
+    await submit();
+    // Coupure : la fin à 22 h a pourtant été appliquée.
+    expectUpdate().flush(problem(503, 'UNAVAILABLE'), { status: 503, statusText: 'Unavailable' });
+    await settle();
+
+    await type('planned-shift-note', NEW_NOTE);
+    await submit();
+    expectReread().flush({
+      ...UPCOMING,
+      vehicle: REASSIGNED,
+      endsAt: '2026-11-02T22:00:00Z',
+    });
+    await settle();
+
+    const request = expectUpdate();
+    expect(request.request.body).toEqual({ note: NEW_NOTE });
+    expect(field<HTMLSelectElement>('planned-shift-vehicleId').value).toBe('v-2');
+    request.flush({
+      ...UPCOMING,
+      vehicle: REASSIGNED,
+      endsAt: '2026-11-02T22:00:00Z',
+      note: NEW_NOTE,
+    });
+    await settle();
+    expectList().flush({ items: [UPCOMING], nextCursor: null });
+    await settle();
+  });
+
   it('n’envoie pas un autre corps après une coupure si la relecture échoue, et permet de réessayer', async () => {
     await render();
     await openEdit();
