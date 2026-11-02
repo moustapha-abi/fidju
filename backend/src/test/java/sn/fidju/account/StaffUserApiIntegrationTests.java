@@ -491,6 +491,19 @@ class StaffUserApiIntegrationTests {
         assertThat(auditTrail()).containsExactly(
                 "CREATE_USER|FAILED|null|null|" + admin, "FIND_USER|SUCCEEDED|" + withRole + "|null|" + admin);
 
+        // Compte de passager ou de tablette, récent : jamais repris, aucun rôle du personnel ajouté.
+        for (Role role : List.of(Role.PASSENGER, Role.TABLET)) {
+            keycloak.reset();
+            UUID other = keycloak.createUser(new KeycloakAdmin.NewKeycloakUser("FDJ-0101", "Moussa", "Sané", null));
+            keycloak.assignRealmRoles(other, Set.of(role));
+            clock.advance(Duration.ofSeconds(5));
+            keycloak.loseCreation(ScriptedKeycloakAdmin.LostCreation.AFTER_KEYCLOAK);
+            assertThatThrownBy(() -> createAsAdmin(DRIVER_BODY)).hasRootCauseInstanceOf(KeycloakAdminException.class);
+            assertThat(keycloak.rolesOf(other)).containsExactly(role);
+            assertThat(keycloak.size()).isEqualTo(1);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.users", Integer.class)).isZero();
+        }
+
         // Sans rôle, mais créé plus d'une minute avant la requête : pas davantage repris.
         keycloak.reset();
         UUID older = keycloak.createUser(new KeycloakAdmin.NewKeycloakUser("FDJ-0101", "Moussa", "Sané", null));

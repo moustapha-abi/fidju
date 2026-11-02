@@ -99,14 +99,16 @@ class StaffUserRulesTests {
         assertThat(StaffUserRules.isLostCreation(
                         withCreatedAt(created, requestedAt.minus(Duration.ofSeconds(59))), sent, requestedAt, false))
                 .isTrue();
-        // Rôles hors contrat du personnel (passager) : sans effet.
-        assertThat(StaffUserRules.isLostCreation(
-                        withRoles(created, Set.of(Role.PASSENGER)), sent, requestedAt, false))
-                .isTrue();
 
-        // Jamais repris : ligne locale, rôle du personnel, création antérieure ou inconnue, autre identité.
+        // Jamais repris : ligne locale, rôle du contrat (personnel, passager ou tablette), création antérieure ou
+        // inconnue, autre identité.
         assertThat(StaffUserRules.isLostCreation(created, sent, requestedAt, true)).isFalse();
         assertThat(StaffUserRules.isLostCreation(withRoles(created, Set.of(Role.ADMIN)), sent, requestedAt, false))
+                .isFalse();
+        assertThat(StaffUserRules.isLostCreation(
+                        withRoles(created, Set.of(Role.PASSENGER)), sent, requestedAt, false))
+                .isFalse();
+        assertThat(StaffUserRules.isLostCreation(withRoles(created, Set.of(Role.TABLET)), sent, requestedAt, false))
                 .isFalse();
         assertThat(StaffUserRules.isLostCreation(
                         withCreatedAt(created, requestedAt.minus(Duration.ofSeconds(61))), sent, requestedAt, false))

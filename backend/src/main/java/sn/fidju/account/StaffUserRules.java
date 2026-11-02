@@ -43,9 +43,10 @@ final class StaffUserRules {
     /**
      * Le compte {@code found}, retrouvé par son nom d'utilisateur après une création à l'issue inconnue, est-il celui
      * que la requête en cours vient de créer ? Il faut tout à la fois : aucune ligne locale ({@code inDirectory}
-     * faux) ; aucun rôle du contrat attribuable par l'administrateur ({@link #STAFF_ROLES}) ; une création connue,
-     * postérieure au début de la requête (à {@link #KEYCLOAK_CLOCK_TOLERANCE} près) ; le prénom, le nom et le courriel
-     * envoyés (courriel sans tenir compte de la casse, Keycloak le met en minuscules).
+     * faux) ; aucun rôle du contrat ({@link Role} entier : rôles du personnel, mais aussi {@code PASSENGER} et
+     * {@code TABLET}), un compte de passager ou de tablette ne devant jamais recevoir de rôle du personnel ; une
+     * création connue, postérieure au début de la requête (à {@link #KEYCLOAK_CLOCK_TOLERANCE} près) ; le prénom, le
+     * nom et le courriel envoyés (courriel sans tenir compte de la casse, Keycloak le met en minuscules).
      *
      * <p>Un compte créé plus de {@link #KEYCLOAK_CLOCK_TOLERANCE} avant la requête (hors du cœur, ou laissé par une
      * requête antérieure) n'est jamais repris, ni un compte qui porte déjà un rôle du contrat ou une ligne locale : le
@@ -57,7 +58,7 @@ final class StaffUserRules {
             KeycloakAdmin.NewKeycloakUser sent,
             Instant requestedAt,
             boolean inDirectory) {
-        if (inDirectory || found.realmRoles().stream().anyMatch(STAFF_ROLES::contains)) {
+        if (inDirectory || !found.realmRoles().isEmpty()) {
             return false;
         }
         if (found.createdAt() == null || found.createdAt().isBefore(requestedAt.minus(KEYCLOAK_CLOCK_TOLERANCE))) {
