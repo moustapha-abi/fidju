@@ -41,11 +41,12 @@ describe('App', () => {
     );
   }
 
-  it('affiche les sept entrées du menu de la maquette 5 à un compte qui a tous les rôles', async () => {
+  it('affiche les sept entrées du menu de la maquette 5, plus « Demandes sans chauffeur », à un compte qui a tous les rôles', async () => {
     const root = await render('/');
 
     expect(navLabels(root)).toEqual([
       'Flotte en direct',
+      'Demandes sans chauffeur',
       'Courses',
       'Chauffeurs et services',
       'Caisse',
@@ -61,6 +62,7 @@ describe('App', () => {
       'OPERATOR',
       [
         'Flotte en direct',
+        'Demandes sans chauffeur',
         'Courses',
         'Chauffeurs et services',
         'Véhicules et tablettes',

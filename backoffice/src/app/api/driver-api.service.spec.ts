@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
-import { shift } from '../../testing/driver-fixtures';
+import { driver, shift } from '../../testing/driver-fixtures';
 import { DriverApi } from './driver-api.service';
 
 describe('DriverApi', () => {
@@ -64,6 +64,37 @@ describe('DriverApi', () => {
     const request = http.expectOne((r) => r.url === '/api/v1/shifts');
     expect(request.request.params.keys()).toEqual(['limit']);
     request.flush({ items: [], nextCursor: null });
+  });
+
+  it('lit les chauffeurs disponibles (listDrivers) avec le filtre et la taille de page', async () => {
+    const result = firstValueFrom(api.listDrivers({ availability: 'AVAILABLE', limit: 100 }));
+
+    const request = http.expectOne((r) => r.url === '/api/v1/drivers');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('availability')).toBe('AVAILABLE');
+    expect(request.request.params.get('limit')).toBe('100');
+    expect(request.request.params.has('cursor')).toBe(false);
+    request.flush({ items: [driver()], nextCursor: 'curseur-2' });
+
+    const page = await result;
+    expect(page.items).toEqual([driver()]);
+    expect(page.nextCursor).toBe('curseur-2');
+  });
+
+  it('retire la note moyenne et le numéro de chaque chauffeur reçu (ADR 0033)', async () => {
+    const result = firstValueFrom(api.listDrivers({ availability: 'AVAILABLE' }));
+
+    http
+      .expectOne((r) => r.url === '/api/v1/drivers')
+      .flush({
+        items: [{ ...driver(), averageRating: 4.8, phoneNumber: '+221770000009', extra: 'x' }],
+        nextCursor: null,
+      });
+
+    const [item] = (await result).items;
+    expect(item).toEqual(driver());
+    expect('averageRating' in item).toBe(false);
+    expect('phoneNumber' in item).toBe(false);
   });
 
   it('rend le curseur de la page suivante', async () => {
