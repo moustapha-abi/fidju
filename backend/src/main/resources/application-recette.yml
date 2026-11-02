@@ -9,3 +9,9 @@ fidju:
       # Pas de valeur par défaut : sans FIDJU_OIDC_ISSUER_URI, le cœur démarre mais refuse tous les jetons.
       # Valeur attendue : https://<domaine>/auth/realms/fidju (KC_HOSTNAME de Keycloak en recette).
       issuer-uri: ${FIDJU_OIDC_ISSUER_URI:}
+  account:
+    keycloak-admin:
+      # Faux fournisseur en mémoire, écrit explicitement en attendant le client fidju-backend et son secret en recette
+      # (C22, issue #52) : aucun compte n'est créé dans Keycloak, un avertissement est journalisé au démarrage. Passer à
+      # « keycloak » (FIDJU_KC_ADMIN_PROVIDER) avec FIDJU_KC_ADMIN_SERVER_URL et le secret une fois le client créé.
+      provider: ${FIDJU_KC_ADMIN_PROVIDER:fake}

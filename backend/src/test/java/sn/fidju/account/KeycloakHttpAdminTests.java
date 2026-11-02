@@ -237,6 +237,12 @@ class KeycloakHttpAdminTests {
                 .isInstanceOf(FakeKeycloakAdmin.class);
         assertThat(configuration.keycloakAdmin(properties("keycloak", BASE, SECRET), clock))
                 .isInstanceOf(KeycloakHttpAdmin.class);
+        assertThatThrownBy(() -> configuration.keycloakAdmin(properties(null, BASE, SECRET), clock))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("FIDJU_KC_ADMIN_PROVIDER");
+        assertThatThrownBy(() -> configuration.keycloakAdmin(properties(" ", BASE, SECRET), clock))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("fidju.account.keycloak-admin.provider");
         assertThatThrownBy(() -> configuration.keycloakAdmin(properties("autre", BASE, SECRET), clock))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.account.keycloak-admin.provider");

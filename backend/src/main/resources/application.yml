@@ -116,11 +116,12 @@ fidju:
     # otp:
     #   resend-delay: 60s
     # Administration des comptes Keycloak (L1-ACC-02, createUser ; C22, issue #52). Détail : backend/README.md,
-    # « Annuaire des comptes ». Par défaut, faux fournisseur en mémoire (fake), en développement comme en recette :
-    # aucun compte n'est créé dans Keycloak. « keycloak » exige l'adresse et le secret ; toute autre valeur empêche le
-    # démarrage. Le secret ne vient que de l'environnement, n'a aucune valeur par défaut et n'est jamais journalisé.
+    # « Annuaire des comptes ». Fournisseur sans valeur par défaut : vide ou absent, le cœur ne démarre pas. « fake »
+    # (faux fournisseur en mémoire, aucun compte réel, avertissement au démarrage) n'est fixé que par les profils dev et
+    # recette ; « keycloak » exige l'adresse et le secret ; toute autre valeur empêche le démarrage. Le secret ne vient
+    # que de l'environnement, n'a aucune valeur par défaut et n'est jamais journalisé.
     keycloak-admin:
-      provider: ${FIDJU_KC_ADMIN_PROVIDER:fake}
+      provider: ${FIDJU_KC_ADMIN_PROVIDER:}
       server-url: ${FIDJU_KC_ADMIN_SERVER_URL:}
       realm: ${FIDJU_KC_ADMIN_REALM:fidju}
       client-id: ${FIDJU_KC_BACKEND_CLIENT_ID:fidju-backend}

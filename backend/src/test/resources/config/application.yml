@@ -1,0 +1,8 @@
+# Réglages communs à tous les tests du cœur, chargés en plus de src/main/resources/application.yml (emplacement
+# classpath:/config/, prioritaire sur classpath:/ ; un fichier de même nom à la racine masquerait celui du cœur).
+fidju:
+  account:
+    keycloak-admin:
+      # Le fournisseur n'a pas de valeur par défaut (backend/README.md, « Annuaire des comptes ») : les tests prennent
+      # le faux fournisseur en mémoire. KeycloakAdminProviderStartupTests vérifie le refus de démarrer sans valeur.
+      provider: fake
