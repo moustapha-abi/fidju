@@ -41,7 +41,8 @@ const OTHER = ride({
 
 /**
  * Chauffeurs dans l'ordre du serveur (par nom). Leurs notes, qui ne devraient jamais arriver chez
- * l'opérateur, sont rangées à l'inverse : un tri par note changerait l'ordre affiché.
+ * l'opérateur, sont mélangées (4,9 ; 3,1 ; 4,2) : l'ordre du serveur ne coïncide avec aucun ordre
+ * par note, croissant ou décroissant.
  */
 const ALIOU = {
   ...driver({
@@ -51,7 +52,7 @@ const ALIOU = {
     employeeNumber: 'CH-DEMO-01',
     currentVehicle: { id: 'v-1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01' },
   }),
-  averageRating: 3.1,
+  averageRating: 4.9,
 } as Driver;
 const BINTA = {
   ...driver({
@@ -61,7 +62,7 @@ const BINTA = {
     employeeNumber: 'CH-DEMO-02',
     currentVehicle: { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: null },
   }),
-  averageRating: 4.2,
+  averageRating: 3.1,
 } as Driver;
 const COUMBA = {
   ...driver({
@@ -71,7 +72,7 @@ const COUMBA = {
     employeeNumber: 'CH-DEMO-03',
     currentVehicle: { id: 'v-3', plateNumber: 'DEMO-ZG-03', fleetNumber: '03' },
   }),
-  averageRating: 4.9,
+  averageRating: 4.2,
 } as Driver;
 
 function text(node: Element | null | undefined): string {
@@ -224,7 +225,7 @@ describe('Demandes sans chauffeur : attribution manuelle', () => {
       expect(content).not.toMatch(/3[,.]1|4[,.]2|4[,.]9/);
       expect(content).not.toMatch(/★|note|étoile|classement/i);
       expect(drawer().querySelectorAll('[aria-label*="ote"]')).toHaveLength(0);
-      // Ordre du serveur (par nom), pas l'ordre des notes (4,9 puis 4,2 puis 3,1).
+      // Ordre du serveur (par nom) : ni Aliou, Coumba, Binta (notes décroissantes), ni l'inverse.
       expect(options().map((option) => option.split(' ')[0])).toEqual(['Aliou', 'Binta', 'Coumba']);
     });
 
@@ -247,6 +248,49 @@ describe('Demandes sans chauffeur : attribution manuelle', () => {
       await settle();
       expectDrivers().flush({ items: [BINTA], nextCursor: null });
       await settle();
+      expect(options()).toHaveLength(1);
+    });
+
+    it('désactive « Attribuer la course » tant qu’aucun chauffeur n’est proposé', async () => {
+      await load();
+      await open([]);
+
+      const confirm = button('Attribuer la course', drawer());
+      expect(confirm.disabled).toBe(true);
+      expect(confirm.classList).toContain('btn-primary');
+      await submit();
+      http.expectNone((r) => r.method === 'PUT');
+      expect(text(drawer().querySelector('#assign-driver-error'))).toBe('');
+
+      button('Actualiser les chauffeurs', drawer()).click();
+      await settle();
+      expectDrivers().flush({ items: [BINTA], nextCursor: null });
+      await settle();
+      expect(button('Attribuer la course', drawer()).disabled).toBe(false);
+    });
+
+    it('ne recopie pas les messages de champ du serveur quand la page suivante des chauffeurs est refusée', async () => {
+      await load();
+      (root.querySelector('[data-assign-ride="r-1"]') as HTMLButtonElement).click();
+      await settle();
+      expectDrivers().flush({ items: [ALIOU], nextCursor: 'curseur-2' });
+      await settle();
+
+      button('Afficher plus de chauffeurs', drawer()).click();
+      await settle();
+      expectDrivers().flush(
+        problem(400, 'VALIDATION_ERROR', {
+          errors: [{ field: 'cursor', message: 'message du serveur <b>brut</b>' }],
+        }),
+        { status: 400, statusText: 'Requête invalide' },
+      );
+      await settle();
+
+      const alert = drawer().querySelector('[data-fj-error-alert]');
+      expect(text(alert)).toContain('Le serveur a refusé un ou plusieurs champs.');
+      expect(alert?.querySelector('.alert-list')).toBeNull();
+      expect(drawer().textContent).not.toContain('message du serveur');
+      expect(drawer().textContent).not.toContain('cursor');
       expect(options()).toHaveLength(1);
     });
 
@@ -319,7 +363,7 @@ describe('Demandes sans chauffeur : attribution manuelle', () => {
       expect(root.querySelector('[data-ride-row="r-1"]')).toBeNull();
       expect(root.querySelectorAll('tbody tr')).toHaveLength(1);
       expect(text(root.querySelector('.notice-zone'))).toBe(
-        'Course attribuée à Binta Démo. Elle a quitté la liste des demandes et apparaît dans « Courses » avec le statut « Acceptée ».',
+        'Course attribuée à Binta Démo. Appelez-le pour lui donner la course, puis prévenez le client. Elle apparaît dans « Courses » avec le statut « Acceptée ».',
       );
     });
 
@@ -384,7 +428,15 @@ describe('Demandes sans chauffeur : attribution manuelle', () => {
         "Cette course n'attend plus d'attribution : elle a déjà été attribuée, annulée ou modifiée entre-temps. La liste des demandes a été relue.",
       );
       expect(hasButton('Attribuer la course', drawer())).toBe(false);
-      expect(drawer().querySelector('fieldset')?.disabled).toBe(true);
+      // Le choix du chauffeur disparaît : récapitulatif, message et « Fermer » seulement.
+      expect(drawer().querySelector('[data-testid="assign-drivers-group"]')).toBeNull();
+      expect(drawer().querySelector('input[type="radio"]')).toBeNull();
+      expect(drawer().querySelector('[data-testid="assign-ride-recap"]')).not.toBeNull();
+      expect(drawer().textContent).not.toContain('Chauffeurs disponibles');
+      expect(drawer().textContent).not.toContain('Actualiser les chauffeurs');
+      expect(
+        Array.from(drawer().querySelectorAll('.form-actions button')).map((item) => text(item)),
+      ).toEqual(['Fermer']);
       button('Fermer', drawer().querySelector('.form-actions') as HTMLElement).click();
       await settle();
       expect(root.querySelector('dialog')).toBeNull();

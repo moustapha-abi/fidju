@@ -165,7 +165,7 @@
                   [attr.data-assign-ride]="item.id"
                   [attr.aria-label]="
                     'unassigned.actions.assignLabel'
-                      | translate: { at: (item.createdAt | fjDateTime) }
+                      | translate: { at: (item.createdAt | fjDateTime), pickup: pickupName(item) }
                   "
                   (click)="openAssign(item)"
                 >
@@ -177,7 +177,7 @@
                   [attr.data-cancel-ride]="item.id"
                   [attr.aria-label]="
                     'unassigned.actions.cancelLabel'
-                      | translate: { at: (item.createdAt | fjDateTime) }
+                      | translate: { at: (item.createdAt | fjDateTime), pickup: pickupName(item) }
                   "
                   (click)="openCancel(item)"
                 >

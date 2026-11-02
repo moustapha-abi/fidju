@@ -144,6 +144,9 @@ export class AssignRideForm implements OnInit {
     this.saving() ? 'common.saving' : 'unassigned.assign.confirm',
   );
 
+  /** Aucun chauffeur proposé (lecture en cours, échec ou liste vide) : rien à attribuer. */
+  protected readonly noDriverListed = computed(() => this.drivers().items.length === 0);
+
   constructor() {
     const choice = this.form.controls.driverId.valueChanges.subscribe(() =>
       this.missingChoice.set(false),
@@ -215,7 +218,7 @@ export class AssignRideForm implements OnInit {
   }
 
   protected submit(): void {
-    if (this.saving() || this.closedOut()) {
+    if (this.saving() || this.closedOut() || this.noDriverListed()) {
       return;
     }
     this.error.set(null);
@@ -240,6 +243,11 @@ export class AssignRideForm implements OnInit {
       },
       error: (failure: unknown) => this.failed(toApiError(failure)),
     });
+  }
+
+  /** Erreur sans les messages de champ reçus du serveur, jamais recopiés à l'écran. */
+  protected withoutFieldMessages(error: ApiError): ApiError {
+    return { ...error, fieldErrors: [] };
   }
 
   protected reconnect(): void {

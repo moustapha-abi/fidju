@@ -213,8 +213,8 @@ describe('Demandes sans chauffeur : liste', () => {
         item.getAttribute('aria-label'),
       );
       expect(actions).toEqual([
-        'Attribuer la course demandée le 02/11/2026 · 10:18',
-        'Annuler la course demandée le 02/11/2026 · 10:18',
+        'Attribuer la course demandée le 02/11/2026 · 10:18 au départ de Marché Saint-Maur (démo)',
+        'Annuler la course demandée le 02/11/2026 · 10:18 au départ de Marché Saint-Maur (démo)',
       ]);
     });
 
@@ -477,7 +477,7 @@ describe('Demandes sans chauffeur : annulation', () => {
     expect(root.querySelector('[data-ride-row="r-2"]')).toBeNull();
     expect(root.querySelectorAll('tbody tr')).toHaveLength(1);
     expect(text(root.querySelector('.notice-zone'))).toBe(
-      'Course annulée. Elle a quitté la liste des demandes. Pensez à prévenir le client.',
+      "Course annulée. Elle a quitté la liste des demandes. Si ce n'est pas déjà fait, prévenez le client.",
     );
   });
 });

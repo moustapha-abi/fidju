@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
 import { DispatchApi } from '../../api/dispatch-api.service';
@@ -120,6 +120,7 @@ export class UnassignedRides implements OnInit {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly document = inject(DOCUMENT);
+  private readonly translate = inject(TranslateService);
   private request?: Subscription;
   /** Lecture en cours lancée par le minuteur, pas par l'opérateur. */
   private silentRequest = false;
@@ -177,6 +178,14 @@ export class UnassignedRides implements OnInit {
 
   ngOnInit(): void {
     this.loadRides();
+  }
+
+  /**
+   * Départ cité dans le nom accessible des actions : il distingue deux demandes de la même minute
+   * sans nommer le client (minimisation).
+   */
+  protected pickupName(item: Ride): string {
+    return ridePlaceLabel(item.pickup) || this.translate.instant('rides.table.noPlaceLabel');
   }
 
   /** Attente affichée pour une course, d'après l'heure de référence. */

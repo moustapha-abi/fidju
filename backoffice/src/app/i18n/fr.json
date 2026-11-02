@@ -666,9 +666,9 @@
     },
     "actions": {
       "assign": "Attribuer",
-      "assignLabel": "Attribuer la course demandée le {{at}}",
+      "assignLabel": "Attribuer la course demandée le {{at}} au départ de {{pickup}}",
       "cancel": "Annuler",
-      "cancelLabel": "Annuler la course demandée le {{at}}"
+      "cancelLabel": "Annuler la course demandée le {{at}} au départ de {{pickup}}"
     },
     "announce": {
       "changedNone": "Liste relue : plus aucune demande en attente.",
@@ -676,13 +676,13 @@
       "changedMany": "Liste relue : {{count}} demandes en attente."
     },
     "notice": {
-      "assigned": "Course attribuée à {{driver}}. Elle a quitté la liste des demandes et apparaît dans « Courses » avec le statut « Acceptée ».",
-      "cancelled": "Course annulée. Elle a quitté la liste des demandes. Pensez à prévenir le client."
+      "assigned": "Course attribuée à {{driver}}. Appelez-le pour lui donner la course, puis prévenez le client. Elle apparaît dans « Courses » avec le statut « Acceptée ».",
+      "cancelled": "Course annulée. Elle a quitté la liste des demandes. Si ce n'est pas déjà fait, prévenez le client."
     },
     "assign": {
       "title": "Attribuer la course",
       "subtitle": "À un chauffeur en service et sans course",
-      "effect": "La course passera au statut « Acceptée » avec le chauffeur choisi et son tricycle.",
+      "effect": "La course passera au statut « Acceptée » avec le chauffeur choisi et son tricycle. Les messages automatiques ne sont pas encore en place : appelez vous-même le chauffeur pour lui donner la course, puis prévenez le client.",
       "drivers": "Chauffeurs disponibles",
       "driversHelp": "Chauffeurs en service et sans course, par ordre alphabétique.",
       "driversLoading": "Chargement des chauffeurs disponibles…",
