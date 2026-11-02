@@ -370,7 +370,9 @@ describe('Courses : annulation par l’opérateur', () => {
       expect(text(alert)).toBe('Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.');
       expect(document.activeElement).toBe(alert);
       expect(drawerStatus()).toBe('');
-      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(1);
+      // Aucune zone d'alerte : le message qui prend le focus est la seule annonce (#128).
+      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(0);
+      expect(drawer().querySelectorAll('[data-fj-error-alert]')).toHaveLength(1);
       expect(hasButton('Annuler la course', drawer())).toBe(true);
 
       await confirm();
@@ -486,7 +488,9 @@ describe('Courses : annulation par l’opérateur', () => {
       );
       expect(document.activeElement).toBe(alert);
       expect(drawerStatus()).toBe('');
-      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(1);
+      // Aucune zone d'alerte : le message qui prend le focus est la seule annonce (#128).
+      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(0);
+      expect(drawer().querySelectorAll('[data-fj-error-alert]')).toHaveLength(1);
       expect(root.textContent).not.toContain('RIDE_NOT_CANCELLABLE');
       // Le volet montre la course relue, sans la note du chauffeur (ADR 0033).
       const recap = text(drawer().querySelector('[data-testid="cancel-ride-recap"]'));
@@ -581,7 +585,9 @@ describe('Courses : annulation par l’opérateur', () => {
       );
       expect(text(alert)).not.toContain('à jour');
       expect(document.activeElement).toBe(alert);
-      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(1);
+      // Aucune zone d'alerte : le message qui prend le focus est la seule annonce (#128).
+      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(0);
+      expect(drawer().querySelectorAll('[data-fj-error-alert]')).toHaveLength(1);
       expect(drawer().querySelector('button[type="submit"]')).toBeNull();
       expect(reason().readOnly).toBe(true);
       expect(button('Fermer', drawer()).disabled).toBe(false);
@@ -609,7 +615,9 @@ describe('Courses : annulation par l’opérateur', () => {
         'Le serveur a refusé un ou plusieurs champs. Corrigez-les, puis réessayez.',
       );
       expect(document.activeElement).toBe(alert);
-      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(1);
+      // Aucune zone d'alerte : le message qui prend le focus est la seule annonce (#128).
+      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(0);
+      expect(drawer().querySelectorAll('[data-fj-error-alert]')).toHaveLength(1);
       expect(drawer().querySelector('.alert')?.textContent).not.toContain('refusé »');
 
       await type('Demande en double (démo)');

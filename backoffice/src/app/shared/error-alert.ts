@@ -1,22 +1,38 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { ApiError, errorMessageKey } from '../api/problem';
+import { Drawer } from './drawer';
+
+let nextId = 0;
 
 /**
  * Refus ou échec d'une requête, en clair : message selon le code du contrat ou le statut HTTP,
  * erreurs de champ renvoyées par le serveur, référence de trace pour le support. Jamais de code
  * technique seul.
- * `tabindex="-1"` : un volet y place le focus après un enregistrement refusé (`Drawer`).
+ *
+ * Une seule annonce par échec (anomalie #128) :
+ * - hors d'un volet, le message s'annonce de lui-même (`role="alert"`) ;
+ * - dans un volet (`fj-drawer`), ou quand `focusTarget` le demande, l'écran place le focus sur le
+ *   message (`tabindex="-1"`) : c'est ce focus qui l'annonce. Le message n'est alors pas une zone
+ *   d'alerte, sinon il serait lu deux fois (à son apparition, puis au focus) ; c'est un groupe
+ *   nommé par le message, décrit par les erreurs de champ et la référence de trace.
  */
 @Component({
   selector: 'fj-error-alert',
   imports: [TranslatePipe],
   template: `
-    <div class="alert alert-error" role="alert" tabindex="-1" data-fj-error-alert>
-      <p class="alert-text">{{ messageKey() | translate }}</p>
+    <div
+      class="alert alert-error"
+      tabindex="-1"
+      data-fj-error-alert
+      [attr.role]="announcedByFocus() ? 'group' : 'alert'"
+      [attr.aria-labelledby]="announcedByFocus() ? messageId : null"
+      [attr.aria-describedby]="announcedByFocus() ? describedBy() : null"
+    >
+      <p class="alert-text" [id]="messageId">{{ messageKey() | translate }}</p>
       @if (error().fieldErrors.length > 0) {
-        <ul class="alert-list">
+        <ul class="alert-list" [id]="listId">
           @for (fieldError of error().fieldErrors; track $index) {
             <li>
               {{
@@ -32,7 +48,9 @@ import { ApiError, errorMessageKey } from '../api/problem';
         </ul>
       }
       @if (error().traceId) {
-        <p class="alert-trace">{{ 'errors.trace' | translate: { traceId: error().traceId } }}</p>
+        <p class="alert-trace" [id]="traceId">
+          {{ 'errors.trace' | translate: { traceId: error().traceId } }}
+        </p>
       }
     </div>
   `,
@@ -44,6 +62,27 @@ export class ErrorAlert {
   readonly fieldLabels = input<Record<string, string>>({});
   /** Clé de traduction qui remplace le message déduit du code ou du statut, si l'écran en sait plus. */
   readonly messageOverride = input<string | null>(null);
+  /**
+   * L'écran place le focus sur le message après l'échec. Par défaut : vrai dans un volet
+   * (`fj-drawer` le fait à la fin de l'enregistrement), faux ailleurs.
+   */
+  readonly focusTarget = input<boolean | undefined>(undefined);
+
+  protected readonly messageId = `fj-error-alert-${++nextId}`;
+  protected readonly listId = `${this.messageId}-fields`;
+  protected readonly traceId = `${this.messageId}-trace`;
+
+  private readonly inDrawer = inject(Drawer, { optional: true }) !== null;
+
+  protected readonly announcedByFocus = computed(() => this.focusTarget() ?? this.inDrawer);
+
+  protected readonly describedBy = computed(() => {
+    const ids = [
+      ...(this.error().fieldErrors.length > 0 ? [this.listId] : []),
+      ...(this.error().traceId ? [this.traceId] : []),
+    ];
+    return ids.length > 0 ? ids.join(' ') : null;
+  });
 
   protected messageKey(): string {
     return this.messageOverride() ?? errorMessageKey(this.error());

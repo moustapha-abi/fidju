@@ -532,7 +532,7 @@ describe('Tarifs et zones', () => {
       const first = expectUpdate();
       first.error(new ProgressEvent('error'), { status: 0, statusText: '' });
       await settle();
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         'Le serveur ne répond pas',
       );
 
@@ -590,7 +590,7 @@ describe('Tarifs et zones', () => {
       expectUpdate().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
       await settle();
 
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         "Votre compte n'a pas le droit",
       );
       expect(text(drawer().querySelector('.compare-new'))).toBe('600 FCFA');
@@ -607,7 +607,7 @@ describe('Tarifs et zones', () => {
       });
       await settle();
 
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         "Cette action est en conflit avec l'état actuel",
       );
       expect(drawer().textContent).not.toContain('texte du serveur');
@@ -644,11 +644,11 @@ describe('Tarifs et zones', () => {
       });
       await settle();
 
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         'Le serveur a refusé',
       );
       // Focus sur le message (anomalie #125), seule annonce de l'échec (anomalie #128).
-      expect(document.activeElement).toBe(drawer().querySelector('[role="alert"]'));
+      expect(document.activeElement).toBe(drawer().querySelector('[data-fj-error-alert]'));
       expect(drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim()).toBe('');
     });
 

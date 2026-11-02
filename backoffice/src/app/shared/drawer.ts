@@ -35,8 +35,9 @@ let nextId = 0;
  * - le bouton qui lance l'enregistrement garde le focus (directive `fjBusy`, sans `disabled`) ;
  * - après un échec, le focus va au message d'erreur (`fj-error-alert`), ou au premier champ
  *   refusé s'il n'y a pas de message général, sauf si le formulaire l'a déjà placé sur un champ
- *   refusé ; le refus est annoncé par ce message (`role="alert"`) ou par le champ qui reçoit le
- *   focus, et la zone d'annonce est vidée : une seule annonce de l'échec (anomalie #128) ;
+ *   refusé ; le refus est annoncé par ce focus seul : le message d'un volet n'est pas une zone
+ *   d'alerte (`role="group"`, voir `ErrorAlert`), et la zone d'annonce est vidée. Une seule
+ *   annonce de l'échec (anomalie #128) ;
  * - à la fermeture, le focus revient à l'élément qui a ouvert le volet.
  */
 @Component({

@@ -115,10 +115,18 @@ describe('Volet : annonce et focus pendant l’enregistrement', () => {
 
     const alert = el('[data-fj-error-alert]');
     expect(alert.getAttribute('tabindex')).toBe('-1');
-    expect(alert.getAttribute('role')).toBe('alert');
     expect(document.activeElement).toBe(alert);
-    // Une seule annonce de l'échec : le message, pas la zone d'annonce (anomalie #128).
+    // Une seule annonce de l'échec, le focus sur le message (anomalie #128) : ni zone
+    // d'alerte qui s'annonce d'elle-même, ni texte dans la zone d'annonce du volet.
+    expect(alert.getAttribute('role')).toBe('group');
+    expect(root.querySelectorAll('[role="alert"]')).toHaveLength(0);
+    expect(alert.closest('[aria-live]')).toBeNull();
     expect(status().textContent?.trim()).toBe('');
+    // Le focus lit le message : le groupe porte son nom.
+    const name = root.querySelector(`#${alert.getAttribute('aria-labelledby')}`);
+    expect(name?.textContent?.trim()).toBe(
+      'Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.',
+    );
     expect(el('.drawer-body').hasAttribute('aria-busy')).toBe(false);
 
     // Nouvel essai : l'annonce repart.
@@ -146,7 +154,8 @@ describe('Volet : annonce et focus pendant l’enregistrement', () => {
       el<HTMLInputElement>('#name').focus();
     });
     expect(document.activeElement).toBe(el('#name'));
-    // Le message (`role="alert"`) s'annonce seul : zone d'annonce vide.
+    // Le champ qui reçoit le focus porte seul l'annonce : ni zone d'alerte, ni zone d'annonce.
+    expect(root.querySelectorAll('[role="alert"]')).toHaveLength(0);
     expect(status().textContent?.trim()).toBe('');
   });
 
