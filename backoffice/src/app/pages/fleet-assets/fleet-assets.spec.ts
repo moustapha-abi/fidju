@@ -376,7 +376,7 @@ describe('Véhicules et tablettes', () => {
       const first = http.expectOne({ method: 'POST', url: '/api/v1/vehicles' });
       first.error(new ProgressEvent('error'), { status: 0, statusText: '' });
       await settle();
-      expect(drawer().querySelector('[role="alert"]')?.textContent).toContain(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
         'Le serveur ne répond pas',
       );
 
@@ -406,7 +406,7 @@ describe('Véhicules et tablettes', () => {
       });
       await settle();
 
-      const alert = drawer().querySelector('[role="alert"]')?.textContent ?? '';
+      const alert = drawer().querySelector('[data-fj-error-alert]')?.textContent ?? '';
       expect(alert).toContain('Ce véhicule est en service');
       expect(alert).toContain('Référence pour le support : trace-42');
     });
@@ -499,7 +499,7 @@ describe('Véhicules et tablettes', () => {
         .flush(problem(409, 'TABLET_ALREADY_ASSOCIATED'), { status: 409, statusText: 'Conflict' });
       await settle();
 
-      expect(drawer().querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      expect(drawer().querySelector('[data-fj-error-alert]')?.textContent?.trim()).toBe(
         "Cette tablette est déjà associée à un autre véhicule : dissociez-la d'abord.",
       );
       expectVehicles().flush({ items: [V1, V2], nextCursor: null });
@@ -572,7 +572,7 @@ describe('Véhicules et tablettes', () => {
         request.error(new ProgressEvent('error'), { status: 0, statusText: '' });
         await settle();
 
-        const alert = drawer().querySelector('[role="alert"]');
+        const alert = drawer().querySelector('[data-fj-error-alert]');
         expect(alert?.getAttribute('tabindex')).toBe('-1');
         expect(document.activeElement).toBe(alert);
         // Une seule annonce de l'échec : le message qui prend le focus (anomalie #128).
@@ -631,7 +631,7 @@ describe('Véhicules et tablettes', () => {
           .expectOne({ method: 'DELETE', url: '/api/v1/tablets/t1/vehicle' })
           .error(new ProgressEvent('error'), { status: 0, statusText: '' });
         await settle();
-        expect(document.activeElement).toBe(drawer().querySelector('[role="alert"]'));
+        expect(document.activeElement).toBe(drawer().querySelector('[data-fj-error-alert]'));
         expect(announced()).toBe('');
       });
 

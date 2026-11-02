@@ -258,8 +258,9 @@ export class ZoneEditor implements OnInit {
     this.nameRefused.set(onName);
     this.geometryRefused.set(onGeometry);
     this.error.set({ ...error, fieldErrors: [] });
-    // Le message d'erreur reçoit le focus (`tabindex="-1"` de `fj-error-alert`) et porte seul
-    // l'annonce du refus : la zone d'annonce est vidée (anomalie #128).
+    // Le message d'erreur reçoit le focus (`tabindex="-1"` de `fj-error-alert`, sans
+    // `role="alert"` grâce à `focusTarget`) et porte seul l'annonce du refus : la zone
+    // d'annonce est vidée (anomalie #128).
     this.announcement.set(null);
     afterNextRender(
       () =>

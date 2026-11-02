@@ -497,7 +497,7 @@ describe('Plans d’entretien', () => {
       );
       await settle();
 
-      const alert = text(drawer().querySelector('[role="alert"].alert-error'));
+      const alert = text(drawer().querySelector('[data-fj-error-alert]'));
       expect(alert).toContain('Le serveur a refusé un ou plusieurs champs.');
       expect(alert).toContain("Nature de l'entretien : Texte refusé.");
     });

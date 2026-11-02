@@ -174,7 +174,7 @@
   </section>
 
   @if (error(); as failure) {
-    <fj-error-alert [error]="failure" />
+    <fj-error-alert [error]="failure" [focusTarget]="true" />
   }
 
   @if (confirmingCancel()) {
