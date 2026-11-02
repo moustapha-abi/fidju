@@ -91,3 +91,12 @@ REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".planned_shift_changes
 -- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V14 ; une migration qui supprimerait ou
 -- renommerait maintenance_records adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".maintenance_records FROM fidju_app;
+
+-- Journal d'audit des appels d'administration Keycloak (L1-ACC-02, partie 2a, V17 ; constat C22, issue #52 ; même
+-- règle que ride_events et planned_shift_changes). Un appel est écrit une fois et jamais modifié : fidju_app garde
+-- SELECT, INSERT et DELETE (purge future, durée de conservation à fixer), perd UPDATE et TRUNCATE. Même avec les
+-- identifiants de fidju_app, l'auteur, l'action, le compte visé, le résultat ou l'heure d'un appel ne se réécrivent pas.
+--
+-- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V17 ; une migration qui supprimerait ou
+-- renommerait keycloak_admin_calls adapte ces lignes dans la même pull request.
+REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".keycloak_admin_calls FROM fidju_app;

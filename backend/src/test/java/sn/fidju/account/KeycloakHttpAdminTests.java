@@ -1,0 +1,279 @@
+package sn.fidju.account;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withCreatedEntity;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withNoContent;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+
+/**
+ * Client d'administration Keycloak face à un Keycloak simulé ({@link MockRestServiceServer}) : requêtes envoyées
+ * (adresses, jeton du compte de service, corps), lecture des réponses, traduction des refus, et absence du secret, du
+ * jeton et de tout mot de passe dans les requêtes d'administration, les messages d'erreur et les journaux (C22).
+ */
+@ExtendWith(OutputCaptureExtension.class)
+class KeycloakHttpAdminTests {
+
+    private static final String SECRET = "secret-de-test-a-ne-jamais-journaliser";
+    private static final String TOKEN = "jeton-de-test-du-compte-de-service";
+    private static final String BASE = "http://keycloak.test/auth";
+    private static final String TOKEN_URL = BASE + "/realms/fidju/protocol/openid-connect/token";
+    private static final String USERS_URL = BASE + "/admin/realms/fidju/users";
+    private static final UUID USER = UUID.fromString("5f0c2a7e-3b1d-4c2a-9e8f-0a1b2c3d4e5f");
+
+    private MockRestServiceServer server;
+    private MutableClock clock;
+    private KeycloakHttpAdmin admin;
+
+    @BeforeEach
+    void setUp() {
+        RestClient.Builder builder = RestClient.builder();
+        server = MockRestServiceServer.bindTo(builder).build();
+        clock = new MutableClock(Instant.parse("2026-11-10T06:00:00Z"));
+        admin = new KeycloakHttpAdmin(builder.build(), properties("keycloak", BASE + "/", SECRET), clock);
+    }
+
+    @Test
+    void createsAUserWithoutPasswordUnderTheServiceAccountToken() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andExpect(jsonPath("$.username").value("FDJ-0101"))
+                .andExpect(jsonPath("$.firstName").value("Moussa"))
+                .andExpect(jsonPath("$.lastName").value("Sané"))
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andExpect(jsonPath("$.credentials").doesNotExist())
+                .andExpect(jsonPath("$.password").doesNotExist())
+                .andExpect(jsonPath("$.requiredActions").doesNotExist())
+                .andRespond(withCreatedEntity(URI.create(USERS_URL + "/" + USER)));
+
+        UUID id = admin.createUser(new KeycloakAdmin.NewKeycloakUser("FDJ-0101", "Moussa", "Sané", null));
+
+        assertThat(id).isEqualTo(USER);
+        server.verify();
+    }
+
+    @Test
+    void sendsTheEmailUnverified() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL))
+                .andExpect(jsonPath("$.email").value("awa@fidju.test"))
+                .andExpect(jsonPath("$.emailVerified").value(false))
+                .andRespond(withCreatedEntity(URI.create(USERS_URL + "/" + USER)));
+
+        admin.createUser(new KeycloakAdmin.NewKeycloakUser("+221770000202", "Awa", "Diatta", "awa@fidju.test"));
+        server.verify();
+    }
+
+    @Test
+    void translatesAConflictOnTheUsernameOrTheEmail() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL))
+                .andRespond(withStatus(HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"errorMessage\":\"User exists with same username\"}"));
+        server.expect(requestTo(USERS_URL))
+                .andRespond(withStatus(HttpStatus.CONFLICT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"errorMessage\":\"User exists with same email\"}"));
+
+        KeycloakAdmin.NewKeycloakUser user = new KeycloakAdmin.NewKeycloakUser("FDJ-0101", "Moussa", "Sané", "m@x.sn");
+        assertThat(failure(() -> admin.createUser(user)).conflict())
+                .isEqualTo(KeycloakAdminException.Conflict.USERNAME);
+        assertThat(failure(() -> admin.createUser(user)).conflict())
+                .isEqualTo(KeycloakAdminException.Conflict.EMAIL);
+        server.verify();
+    }
+
+    @Test
+    void refusesACreationWithoutTheIdentifierOfTheAccount() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL)).andRespond(withStatus(HttpStatus.CREATED));
+
+        assertThatThrownBy(() -> admin.createUser(new KeycloakAdmin.NewKeycloakUser("u", "A", "B", null)))
+                .isInstanceOf(KeycloakAdminException.class);
+    }
+
+    @Test
+    void assignsTheRequestedRealmRolesFromTheAssignableOnes() {
+        expectToken(TOKEN);
+        String mappings = USERS_URL + "/" + USER + "/role-mappings/realm";
+        server.expect(requestTo(mappings + "/available"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andRespond(withSuccess(
+                        "[{\"id\":\"r-driver\",\"name\":\"DRIVER\",\"composite\":false},"
+                                + "{\"id\":\"r-admin\",\"name\":\"ADMIN\",\"composite\":false},"
+                                + "{\"id\":\"r-operator\",\"name\":\"OPERATOR\"}]",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$", hasSize(2)))
+                .andExpect(jsonPath("$[0].id").value("r-driver"))
+                .andExpect(jsonPath("$[0].name").value("DRIVER"))
+                .andExpect(jsonPath("$[1].id").value("r-operator"))
+                .andRespond(withNoContent());
+
+        admin.assignRealmRoles(USER, EnumSet.of(Role.DRIVER, Role.OPERATOR));
+        server.verify();
+    }
+
+    @Test
+    void refusesARoleThatKeycloakDoesNotOffer() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER + "/role-mappings/realm/available"))
+                .andRespond(withSuccess("[{\"id\":\"r-driver\",\"name\":\"DRIVER\"}]", MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> admin.assignRealmRoles(USER, Set.of(Role.ADMIN)))
+                .isInstanceOf(KeycloakAdminException.class)
+                .hasMessageContaining("ADMIN");
+        server.verify();
+    }
+
+    @Test
+    void deletesAUserAndToleratesAnAccountAlreadyGone() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER)).andExpect(method(HttpMethod.DELETE)).andRespond(withNoContent());
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.DELETE))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.DELETE))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        admin.deleteUser(USER);
+        admin.deleteUser(USER);
+        KeycloakAdminException failure = failure(() -> admin.deleteUser(USER));
+        assertThat(failure.httpStatus()).isEqualTo(503);
+        server.verify();
+    }
+
+    @Test
+    void keepsTheTokenUntilShortlyBeforeItExpiresAndForgetsItOnA401() {
+        expectToken(TOKEN);
+        expectDelete();
+        expectDelete();
+        // 300 s de validité, renouvelé 30 s avant.
+        expectToken("jeton-2");
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(header("Authorization", "Bearer jeton-2"))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED));
+        expectToken("jeton-3");
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(header("Authorization", "Bearer jeton-3"))
+                .andRespond(withNoContent());
+
+        admin.deleteUser(USER);
+        clock.advance(Duration.ofSeconds(269));
+        admin.deleteUser(USER);
+        clock.advance(Duration.ofSeconds(1));
+        assertThatThrownBy(() -> admin.deleteUser(USER)).isInstanceOf(KeycloakAdminException.class);
+        admin.deleteUser(USER);
+        server.verify();
+    }
+
+    @Test
+    void neverRevealsTheSecretOrTheToken(CapturedOutput output) {
+        server.expect(requestTo(TOKEN_URL))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":\"unauthorized_client\",\"error_description\":\"Invalid client credentials\"}"));
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL))
+                .andRespond(withStatus(HttpStatus.INTERNAL_SERVER_ERROR).body("trace " + TOKEN));
+
+        KeycloakAdminException tokenFailure =
+                failure(() -> admin.createUser(new KeycloakAdmin.NewKeycloakUser("u", "A", "B", null)));
+        KeycloakAdminException callFailure =
+                failure(() -> admin.createUser(new KeycloakAdmin.NewKeycloakUser("u", "A", "B", null)));
+
+        assertThat(tokenFailure.httpStatus()).isEqualTo(401);
+        assertThat(callFailure.httpStatus()).isEqualTo(500);
+        for (KeycloakAdminException failure : new KeycloakAdminException[] {tokenFailure, callFailure}) {
+            assertThat(failure.getMessage()).doesNotContain(SECRET, TOKEN, "unauthorized_client");
+            assertThat(failure.getCause()).isNull();
+        }
+        KeycloakAdminProperties properties = properties("keycloak", BASE, SECRET);
+        assertThat(properties.toString()).doesNotContain(SECRET).contains("clientSecret=***");
+        assertThat(new KeycloakHttpAdmin.TokenResponse(TOKEN, 300).toString()).doesNotContain(TOKEN);
+        assertThat(output.getAll()).doesNotContain(SECRET, TOKEN);
+        server.verify();
+    }
+
+    @Test
+    void choosesTheProviderAndRefusesAnIncompleteConfiguration() {
+        KeycloakAdminConfiguration configuration = new KeycloakAdminConfiguration();
+
+        assertThat(configuration.keycloakAdmin(properties("fake", null, null), clock))
+                .isInstanceOf(FakeKeycloakAdmin.class);
+        assertThat(configuration.keycloakAdmin(properties("keycloak", BASE, SECRET), clock))
+                .isInstanceOf(KeycloakHttpAdmin.class);
+        assertThatThrownBy(() -> configuration.keycloakAdmin(properties("autre", BASE, SECRET), clock))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("fidju.account.keycloak-admin.provider");
+        assertThatThrownBy(() -> configuration.keycloakAdmin(properties("keycloak", BASE, " "), clock))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("FIDJU_KC_BACKEND_CLIENT_SECRET");
+        assertThatThrownBy(() -> configuration.keycloakAdmin(properties("keycloak", null, SECRET), clock))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("FIDJU_KC_ADMIN_SERVER_URL");
+    }
+
+    private static KeycloakAdminException failure(ThrowingCallable call) {
+        Throwable thrown = catchThrowable(call);
+        assertThat(thrown).isInstanceOf(KeycloakAdminException.class);
+        return (KeycloakAdminException) thrown;
+    }
+
+    private void expectToken(String token) {
+        server.expect(requestTo(TOKEN_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_FORM_URLENCODED))
+                .andExpect(content().formDataContains(Map.of(
+                        "grant_type", "client_credentials", "client_id", "fidju-backend", "client_secret", SECRET)))
+                .andRespond(withSuccess(
+                        "{\"access_token\":\"" + token + "\",\"expires_in\":300,\"token_type\":\"Bearer\"}",
+                        MediaType.APPLICATION_JSON));
+    }
+
+    private void expectDelete() {
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andRespond(withNoContent());
+    }
+
+    private static KeycloakAdminProperties properties(String provider, String serverUrl, String secret) {
+        return new KeycloakAdminProperties(
+                provider, serverUrl, "fidju", "fidju-backend", secret, Duration.ofSeconds(2), Duration.ofSeconds(10));
+    }
+}

@@ -1,0 +1,239 @@
+package sn.fidju.account;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriUtils;
+
+/**
+ * Administration des comptes par l'API d'administration REST de Keycloak, sous le compte de service du client
+ * confidentiel {@code fidju-backend} (jeton obtenu par {@code client_credentials}).
+ *
+ * <p>Droits nécessaires au compte de service (rôles du client {@code realm-management}) : {@code manage-users} (création,
+ * attribution des rôles, suppression) et {@code view-users} (lecture des rôles de royaume attribuables à un compte,
+ * {@code role-mappings/realm/available}, qui évite le droit {@code view-realm}).
+ *
+ * <p><b>Secrets</b> (C22) : le secret du client n'est envoyé qu'au point de jeton, dans le corps du formulaire ; ni lui,
+ * ni le jeton d'accès, ni le corps d'une réponse de Keycloak ne sont journalisés ni recopiés dans un message d'erreur.
+ * Aucun mot de passe n'est jamais envoyé (ADR 0010).
+ */
+final class KeycloakHttpAdmin implements KeycloakAdmin {
+
+    /** Marge technique : le jeton est renouvelé un peu avant son expiration annoncée. */
+    private static final Duration TOKEN_RENEWAL_MARGIN = Duration.ofSeconds(30);
+
+    private static final ParameterizedTypeReference<List<RealmRole>> ROLE_LIST = new ParameterizedTypeReference<>() {};
+
+    private final RestClient rest;
+    private final Clock clock;
+    private final String clientId;
+    private final String clientSecret;
+    private final URI tokenUri;
+    private final String adminRealmUrl;
+
+    private String accessToken;
+    private Instant accessTokenRenewAt = Instant.MIN;
+
+    /**
+     * @throws IllegalStateException sans adresse de Keycloak ou sans secret (le message nomme la propriété)
+     */
+    KeycloakHttpAdmin(RestClient rest, KeycloakAdminProperties properties, Clock clock) {
+        if (KeycloakAdminProperties.isBlank(properties.serverUrl())) {
+            throw new IllegalStateException("fidju.account.keycloak-admin.server-url (FIDJU_KC_ADMIN_SERVER_URL) est"
+                    + " obligatoire avec le fournisseur « keycloak ».");
+        }
+        if (KeycloakAdminProperties.isBlank(properties.clientSecret())) {
+            throw new IllegalStateException("fidju.account.keycloak-admin.client-secret (FIDJU_KC_BACKEND_CLIENT_SECRET)"
+                    + " est obligatoire avec le fournisseur « keycloak ».");
+        }
+        this.rest = rest;
+        this.clock = clock;
+        this.clientId = properties.clientId();
+        this.clientSecret = properties.clientSecret();
+        String server = properties.serverUrl().endsWith("/")
+                ? properties.serverUrl().substring(0, properties.serverUrl().length() - 1)
+                : properties.serverUrl();
+        String realm = UriUtils.encodePathSegment(properties.realm(), StandardCharsets.UTF_8);
+        this.tokenUri = URI.create(server + "/realms/" + realm + "/protocol/openid-connect/token");
+        this.adminRealmUrl = server + "/admin/realms/" + realm;
+    }
+
+    @Override
+    public UUID createUser(NewKeycloakUser user) {
+        Map<String, Object> representation = new LinkedHashMap<>();
+        representation.put("username", user.username());
+        representation.put("firstName", user.firstName());
+        representation.put("lastName", user.lastName());
+        if (user.email() != null) {
+            representation.put("email", user.email());
+            representation.put("emailVerified", false);
+        }
+        representation.put("enabled", true);
+        ResponseEntity<Void> response;
+        try {
+            response = rest.post()
+                    .uri(URI.create(adminRealmUrl + "/users"))
+                    .headers(bearer())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(representation)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.Conflict e) {
+            // Keycloak : « User exists with same username » ou « User exists with same email ».
+            boolean email = e.getResponseBodyAsString().toLowerCase(Locale.ROOT).contains("email");
+            throw KeycloakAdminException.conflict(
+                    email ? KeycloakAdminException.Conflict.EMAIL : KeycloakAdminException.Conflict.USERNAME);
+        } catch (RestClientException e) {
+            throw failure("création du compte", e);
+        }
+        URI location = response.getHeaders().getLocation();
+        String path = location == null ? null : location.getPath();
+        try {
+            return UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
+        } catch (RuntimeException e) {
+            throw new KeycloakAdminException(
+                    "Keycloak n'a pas renvoyé l'identifiant du compte créé.", response.getStatusCode().value());
+        }
+    }
+
+    @Override
+    public void assignRealmRoles(UUID userId, Set<Role> roles) {
+        String mappings = adminRealmUrl + "/users/" + userId + "/role-mappings/realm";
+        try {
+            List<RealmRole> available = rest.get()
+                    .uri(URI.create(mappings + "/available"))
+                    .headers(bearer())
+                    .retrieve()
+                    .body(ROLE_LIST);
+            List<RealmRole> selected = new ArrayList<>();
+            for (Role role : roles) {
+                RealmRole match = available == null
+                        ? null
+                        : available.stream()
+                                .filter(candidate -> role.name().equals(candidate.name()))
+                                .findFirst()
+                                .orElse(null);
+                if (match == null) {
+                    throw new KeycloakAdminException(
+                            "Rôle de royaume " + role.name() + " introuvable ou non attribuable dans Keycloak.", (Integer) null);
+                }
+                selected.add(match);
+            }
+            rest.post()
+                    .uri(URI.create(mappings))
+                    .headers(bearer())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(selected)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientException e) {
+            throw failure("attribution des rôles", e);
+        }
+    }
+
+    @Override
+    public void deleteUser(UUID userId) {
+        try {
+            rest.delete()
+                    .uri(URI.create(adminRealmUrl + "/users/" + userId))
+                    .headers(bearer())
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.NotFound e) {
+            // Déjà absent : rien à faire.
+        } catch (RestClientException e) {
+            throw failure("suppression du compte", e);
+        }
+    }
+
+    private Consumer<HttpHeaders> bearer() {
+        String token = accessToken();
+        return headers -> headers.setBearerAuth(token);
+    }
+
+    /** Jeton du compte de service, gardé jusqu'à peu avant son expiration. */
+    private synchronized String accessToken() {
+        Instant now = clock.instant();
+        if (accessToken != null && now.isBefore(accessTokenRenewAt)) {
+            return accessToken;
+        }
+        MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        form.add("client_id", clientId);
+        form.add("client_secret", clientSecret);
+        TokenResponse token;
+        try {
+            token = rest.post()
+                    .uri(tokenUri)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form)
+                    .retrieve()
+                    .body(TokenResponse.class);
+        } catch (RestClientException e) {
+            throw failure("obtention du jeton du compte de service", e);
+        }
+        if (token == null || token.accessToken() == null || token.accessToken().isBlank()) {
+            throw new KeycloakAdminException("Keycloak n'a pas délivré de jeton au compte de service.", (Integer) null);
+        }
+        accessToken = token.accessToken();
+        accessTokenRenewAt = now.plusSeconds(Math.max(0, token.expiresIn())).minus(TOKEN_RENEWAL_MARGIN);
+        return accessToken;
+    }
+
+    /**
+     * Échec d'un appel, sans le corps de la réponse ni l'exception d'origine quand Keycloak a répondu (son message
+     * reprend le corps). Un {@code 401} oublie le jeton gardé : l'appel suivant en demande un nouveau.
+     */
+    private KeycloakAdminException failure(String action, RestClientException e) {
+        if (e instanceof RestClientResponseException response) {
+            int status = response.getStatusCode().value();
+            if (status == 401) {
+                forgetAccessToken();
+            }
+            return new KeycloakAdminException("Échec de Keycloak : " + action + " (statut " + status + ").", status);
+        }
+        return new KeycloakAdminException("Keycloak injoignable : " + action + ".", e);
+    }
+
+    private synchronized void forgetAccessToken() {
+        accessToken = null;
+        accessTokenRenewAt = Instant.MIN;
+    }
+
+    /** Réponse du point de jeton ; seuls ces deux champs sont lus. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record TokenResponse(
+            @JsonProperty("access_token") String accessToken, @JsonProperty("expires_in") long expiresIn) {
+
+        @Override
+        public String toString() {
+            return "TokenResponse[expiresIn=" + expiresIn + "]";
+        }
+    }
+
+    /** Rôle de royaume ({@code RoleRepresentation} de Keycloak), renvoyé tel que lu. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record RealmRole(String id, String name) {}
+}
