@@ -65,6 +65,15 @@ function isOutcomeUnknown(error: ApiError): boolean {
   );
 }
 
+/**
+ * Échec du rejeu d'un envoi incertain qui ne dit rien de son issue : issue toujours inconnue, ou
+ * refus d'accès vérifié avant la lecture de la clé et jamais mémorisé (session expirée, droit
+ * retiré). Tout autre refus 4xx est la réponse mémorisée avec la clé : le corps n'a pas été appliqué.
+ */
+function isReplayUnresolved(error: ApiError): boolean {
+  return isOutcomeUnknown(error) || error.status === 401 || error.status === 403;
+}
+
 /** Valeurs du formulaire pour un créneau, début et fin à l'heure de Dakar. */
 function formValueOf(shift: PlannedShift): FormValue {
   return {
@@ -110,13 +119,21 @@ function sentFields(serialized: string): Set<PlannedShiftField> {
  * les messages reçus du serveur ne sont jamais recopiés à l'écran.
  *
  * Modification dont l'issue est inconnue (coupure, 5xx, `429`, requête encore en cours) : le
- * serveur a pu appliquer les changements. Le même corps peut être renvoyé tel quel, avec la même
- * clé. Avant tout autre corps, le créneau est relu. Sont alors envoyés les champs que l'opérateur a
- * changés et ceux du corps resté sans réponse (le serveur a pu les appliquer : un champ remis à sa
- * valeur d'ouverture doit être renvoyé), avec la valeur saisie, sauf ceux dont la version relue a
- * déjà cette valeur. Les autres champs ne sont jamais envoyés, même s'ils diffèrent de la version
- * relue (un autre opérateur a pu les changer) : le formulaire prend leur valeur relue, pour montrer
- * l'état réel sans écraser la saisie. Relecture en échec : rien n'est envoyé.
+ * serveur a pu appliquer les changements, ou les appliquer encore. Le même corps peut être renvoyé
+ * tel quel, avec la même clé. Avant tout autre corps, l'issue définitive du corps incertain est
+ * obtenue en le rejouant avec sa clé (contrat, « Idempotence », points 2 et 3) ; une simple
+ * relecture du créneau ne suffit pas, car une requête encore en cours peut s'appliquer après elle.
+ * - Rejeu réussi : le créneau renvoyé devient la référence des changements.
+ * - Rejeu refusé (refus mémorisé) : le corps n'a pas été appliqué ; le créneau est relu
+ *   (`getPlannedShift`) et devient la référence.
+ * - Issue toujours inconnue : rien d'autre n'est envoyé ; corps et clé sont gardés, l'opérateur
+ *   réessaie plus tard.
+ *
+ * Contre la nouvelle référence sont envoyés les champs que l'opérateur a changés et ceux du corps
+ * appliqué (un champ remis à sa valeur d'ouverture doit être renvoyé), avec la valeur saisie, sauf
+ * ceux dont la référence a déjà cette valeur. Les autres champs ne sont jamais envoyés, même s'ils
+ * diffèrent de la référence (un autre opérateur a pu les changer) : le formulaire prend leur valeur
+ * à jour, pour montrer l'état réel sans écraser la saisie.
  */
 @Component({
   selector: 'fj-planned-shift-form',
@@ -163,21 +180,26 @@ export class PlannedShiftForm implements OnInit {
   private readonly key = new IdempotencyKey();
   /**
    * Valeurs du créneau contre lesquelles les changements sont calculés : celles de l'ouverture du
-   * volet, puis celles du créneau relu après un envoi dont l'issue est inconnue. Après la relecture,
-   * les champs ni changés par l'opérateur ni présents dans le corps resté sans réponse prennent
-   * dans le formulaire la valeur relue : ils restent égaux à cette référence et ne sont pas envoyés.
+   * volet, puis celles du créneau obtenu une fois connue l'issue d'un envoi incertain (réponse du
+   * rejeu, ou relecture après son refus). Les champs ni changés par l'opérateur ni présents dans le
+   * corps appliqué prennent alors dans le formulaire la valeur à jour : ils restent égaux à cette
+   * référence et ne sont pas envoyés.
    */
   private base: FormValue | null = null;
   /** Corps de la dernière modification envoyée (sérialisé), pour reconnaître un renvoi. */
   private lastSent: string | null = null;
-  /** Corps envoyé dont l'issue est inconnue : le serveur a pu l'appliquer. */
+  /**
+   * Corps envoyé dont l'issue est inconnue : le serveur a pu l'appliquer, ou l'appliquer encore.
+   * Oublié seulement quand le serveur répond à ce corps (succès ou refus mémorisé), jamais sur la
+   * foi d'une relecture.
+   */
   private uncertainSent: string | null = null;
 
   protected readonly limits = PLANNED_SHIFT_LIMITS;
   protected readonly statusKey = plannedShiftStatusKey;
   protected readonly saving = signal(false);
   protected readonly error = signal<ApiError | null>(null);
-  /** Message à la place de celui du code d'erreur (relecture du créneau en échec). */
+  /** Message à la place de celui du code d'erreur (issue toujours inconnue, relecture en échec). */
   protected readonly errorMessage = signal<string | null>(null);
   protected readonly refusals = signal<FieldRefusals>({});
   /** Envoi demandé sans aucun champ changé (modification). */
@@ -290,7 +312,7 @@ export class PlannedShiftForm implements OnInit {
       uncertainSent !== null &&
       this.serializedUpdate(shift.id, this.changes()) !== uncertainSent
     ) {
-      this.rereadBeforeSending(shift, uncertainSent);
+      this.resolveBeforeSending(shift, uncertainSent);
       return;
     }
     this.send();
@@ -322,59 +344,106 @@ export class PlannedShiftForm implements OnInit {
   }
 
   /**
-   * Issue d'un envoi inconnue et corps différent : relecture du créneau, puis changements calculés
-   * contre la version relue (`adoptReread`). Créneau devenu non modifiable : même chemin qu'un refus
-   * `PLANNED_SHIFT_NOT_EDITABLE`. Relecture en échec : rien n'est envoyé.
+   * Issue d'un envoi inconnue et corps différent : le corps incertain est d'abord rejoué, tel quel
+   * et avec sa clé, pour obtenir son issue définitive. Rien d'autre n'est envoyé avant.
    */
-  private rereadBeforeSending(shift: PlannedShift, uncertainSent: string): void {
+  private resolveBeforeSending(shift: PlannedShift, uncertainSent: string): void {
+    const { changes } = JSON.parse(uncertainSent) as { changes: PlannedShiftUpdate };
     this.saving.set(true);
     this.busy.emit(true);
+    this.api
+      .updatePlannedShift(shift.id, changes, this.key.for({ plannedShiftId: shift.id, changes }))
+      .subscribe({
+        next: (applied) => {
+          // Corps appliqué : le créneau renvoyé devient la référence.
+          this.uncertainSent = null;
+          this.key.reset();
+          this.reread.set(applied);
+          this.refreshed.emit(applied);
+          this.continueFrom(applied, sentFields(uncertainSent));
+        },
+        error: (failure: unknown) => {
+          const error = toApiError(failure);
+          if (isReplayUnresolved(error)) {
+            // Issue toujours inconnue : corps et clé gardés, rien d'autre n'est envoyé.
+            this.uncertain.emit();
+            this.saving.set(false);
+            this.error.set({ ...error, fieldErrors: [] });
+            this.errorMessage.set(
+              isOutcomeUnknown(error) ? 'plannedShifts.edit.uncertainPending' : null,
+            );
+            this.busy.emit(false);
+            return;
+          }
+          // Refus mémorisé : le corps n'a pas été appliqué.
+          this.uncertainSent = null;
+          this.key.reset();
+          if (error.code === 'PLANNED_SHIFT_NOT_EDITABLE') {
+            this.failed(error);
+            return;
+          }
+          this.rereadBeforeSending(shift);
+        },
+      });
+  }
+
+  /**
+   * Corps incertain refusé : relecture du créneau, qui devient la référence des changements.
+   * Relecture en échec : rien n'est envoyé ; un nouvel essai calcule les changements contre la
+   * référence précédente, que le corps refusé n'a pas modifiée.
+   */
+  private rereadBeforeSending(shift: PlannedShift): void {
     this.api.getPlannedShift(shift.id).subscribe({
       next: (latest) => {
-        this.uncertainSent = null;
-        this.key.reset();
         this.reread.set(latest);
         this.refreshed.emit(latest);
-        if (latest.status !== 'PLANNED') {
-          this.showFailure(
-            { status: 409, code: 'PLANNED_SHIFT_NOT_EDITABLE', fieldErrors: [], traceId: null },
-            null,
-          );
-          return;
-        }
-        this.adoptReread(latest, sentFields(uncertainSent));
-        if (this.form.invalid) {
-          // Valeurs relues incompatibles avec la saisie (fin avant le début) : rien n'est envoyé.
-          this.saving.set(false);
-          this.busy.emit(false);
-          this.form.markAllAsTouched();
-          this.focusFirstInvalid();
-          return;
-        }
-        this.send();
+        this.continueFrom(latest, new Set());
       },
       error: (failure: unknown) => {
         this.saving.set(false);
         this.error.set({ ...toApiError(failure), fieldErrors: [] });
-        this.errorMessage.set('plannedShifts.edit.uncertainUnread');
         this.busy.emit(false);
       },
     });
   }
 
   /**
-   * Créneau relu après un envoi dont l'issue est inconnue : il devient la référence des changements.
-   * Les champs changés par l'opérateur (par rapport à l'ancienne référence) et ceux du corps resté
-   * sans réponse gardent la valeur saisie ; les autres prennent la valeur relue, et ne seront donc
-   * pas envoyés.
+   * Issue connue : changements calculés contre le créneau à jour (`adoptReread`), puis envoyés.
+   * Créneau devenu non modifiable : même chemin qu'un refus `PLANNED_SHIFT_NOT_EDITABLE`.
    */
-  private adoptReread(latest: PlannedShift, uncertainFields: ReadonlySet<PlannedShiftField>): void {
+  private continueFrom(latest: PlannedShift, appliedFields: ReadonlySet<PlannedShiftField>): void {
+    if (latest.status !== 'PLANNED') {
+      this.showFailure(
+        { status: 409, code: 'PLANNED_SHIFT_NOT_EDITABLE', fieldErrors: [], traceId: null },
+        null,
+      );
+      return;
+    }
+    this.adoptReread(latest, appliedFields);
+    if (this.form.invalid) {
+      // Valeurs à jour incompatibles avec la saisie (fin avant le début) : rien n'est envoyé.
+      this.saving.set(false);
+      this.busy.emit(false);
+      this.form.markAllAsTouched();
+      this.focusFirstInvalid();
+      return;
+    }
+    this.send();
+  }
+
+  /**
+   * Créneau à jour, une fois connue l'issue d'un envoi incertain : il devient la référence des
+   * changements. Les champs changés par l'opérateur (par rapport à l'ancienne référence) et ceux du
+   * corps appliqué gardent la valeur saisie ; les autres prennent la valeur à jour, et ne seront
+   * donc pas envoyés.
+   */
+  private adoptReread(latest: PlannedShift, appliedFields: ReadonlySet<PlannedShiftField>): void {
     const previous = this.base;
     const reread = formValueOf(latest);
     const value = this.form.getRawValue();
     const untouched = FIELDS.filter(
       (field) =>
-        !uncertainFields.has(field) && (previous === null || !differs(field, value, previous)),
+        !appliedFields.has(field) && (previous === null || !differs(field, value, previous)),
     );
     this.base = reread;
     if (untouched.length > 0) {
@@ -528,8 +597,8 @@ export class PlannedShiftForm implements OnInit {
   }
 
   /**
-   * Champs changés depuis l'ouverture du volet, ou depuis la dernière relecture après un envoi dont
-   * l'issue est inconnue (« Seuls les champs présents sont modifiés ») : comparaison de `differs`,
+   * Champs changés depuis l'ouverture du volet, ou depuis la référence obtenue une fois connue
+   * l'issue d'un envoi incertain (« Seuls les champs présents sont modifiés ») : comparaison de `differs`,
    * note envoyée `null` quand elle est vidée. `null` si rien n'a changé.
    */
   private changes(): PlannedShiftUpdate | null {

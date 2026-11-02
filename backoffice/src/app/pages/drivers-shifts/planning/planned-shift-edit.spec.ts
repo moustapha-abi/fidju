@@ -503,36 +503,60 @@ describe('Planning des services : modification d’un créneau', () => {
     await settle();
   });
 
-  it('relit le créneau après une coupure avant d’envoyer un autre corps, et calcule les changements contre la version relue', async () => {
+  const PENDING =
+    "L'envoi précédent est toujours sans réponse définitive : vos nouveaux changements n'ont pas été envoyés. Vérifiez la connexion, puis réessayez dans un instant.";
+  const REASSIGNED = { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' };
+  const NEW_NOTE = 'Relève au marché Saint-Maur (démo)';
+
+  it('rejoue d’abord le corps resté sans réponse avec sa clé, n’envoie rien d’autre tant qu’il est en cours, puis calcule les changements contre le créneau renvoyé', async () => {
     await render();
     await openEdit();
     await type('planned-shift-startsAt', '2026-11-02T15:00');
     await submit();
     const first = expectUpdate();
     const firstKey = first.request.headers.get('Idempotency-Key');
-    // Coupure : le serveur a pourtant appliqué le début à 15 h.
+    // Coupure : le serveur traite pourtant encore le début à 15 h.
     first.error(new ProgressEvent('error'));
     await settle();
 
     // L'opérateur remet 14 h (valeur d'ouverture) et change la note.
     await type('planned-shift-startsAt', '2026-11-02T14:00');
-    await type('planned-shift-note', 'Relève au marché Saint-Maur (démo)');
+    await type('planned-shift-note', NEW_NOTE);
     await submit();
 
-    // Relecture d'abord, rien n'est envoyé avant sa réponse.
-    http.expectNone((r) => r.method === 'PATCH');
+    // Rejeu du corps incertain, tel quel et avec sa clé ; aucune relecture seule.
+    http.expectNone((r) => r.method === 'GET' && r.url === `${URL}/${UPCOMING.id}`);
     expect(text(drawer().querySelector('button[type="submit"]'))).toBe('Enregistrement en cours…');
-    expectReread().flush({ ...UPCOMING, startsAt: '2026-11-02T15:00:00Z' });
+    const replay = expectUpdate();
+    expect(replay.request.body).toEqual({ startsAt: '2026-11-02T15:00:00.000Z' });
+    expect(replay.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    replay.flush(problem(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS'), {
+      status: 409,
+      statusText: 'Conflict',
+    });
     await settle();
 
-    const second = expectUpdate();
-    expect(second.request.body).toEqual({
-      startsAt: '2026-11-02T14:00:00.000Z',
-      note: 'Relève au marché Saint-Maur (démo)',
-    });
-    expect(second.request.headers.get('Idempotency-Key')).toMatch(UUID);
-    expect(second.request.headers.get('Idempotency-Key')).not.toBe(firstKey);
-    second.flush({ ...UPCOMING, note: 'Relève au marché Saint-Maur (démo)' });
+    // Toujours en cours : rien d'autre n'est envoyé, la saisie est gardée.
+    http.expectNone((r) => r.method === 'PATCH');
+    expect(text(alert())).toBe(PENDING);
+    expect(document.activeElement).toBe(alert());
+    expect(field<HTMLInputElement>('planned-shift-startsAt').value).toBe('2026-11-02T14:00');
+    expect(field<HTMLTextAreaElement>('planned-shift-note').value).toBe(NEW_NOTE);
+
+    // Plus tard : nouveau rejeu, toujours avec la clé d'origine ; le début à 15 h est appliqué.
+    await submit();
+    const again = expectUpdate();
+    expect(again.request.body).toEqual({ startsAt: '2026-11-02T15:00:00.000Z' });
+    expect(again.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    again.flush({ ...UPCOMING, startsAt: '2026-11-02T15:00:00Z' });
+    await settle();
+
+    // Contre le créneau renvoyé (15 h) : le retour à 14 h et la note, avec une nouvelle clé.
+    const next = expectUpdate();
+    expect(next.request.body).toEqual({ startsAt: '2026-11-02T14:00:00.000Z', note: NEW_NOTE });
+    expect(next.request.headers.get('Idempotency-Key')).toMatch(UUID);
+    expect(next.request.headers.get('Idempotency-Key')).not.toBe(firstKey);
+    next.flush({ ...UPCOMING, note: NEW_NOTE });
     await settle();
 
     expect(root.querySelector('dialog')).toBeNull();
@@ -543,27 +567,33 @@ describe('Planning des services : modification d’un créneau', () => {
     await settle();
   });
 
-  const REASSIGNED = { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' };
-  const NEW_NOTE = 'Relève au marché Saint-Maur (démo)';
-
-  it('ne renvoie pas un champ non touché après la relecture : la réaffectation faite ailleurs est gardée', async () => {
+  it('relit le créneau si le rejeu est refusé, et ne renvoie pas un champ non touché : la réaffectation faite ailleurs est gardée', async () => {
     await render();
     await openEdit();
     await type('planned-shift-endsAt', '2026-11-02T22:00');
     await submit();
-    // Coupure : la fin à 22 h n'a pas été appliquée.
-    expectUpdate().error(new ProgressEvent('error'));
+    const first = expectUpdate();
+    const firstKey = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'));
     await settle();
 
     // Entre-temps, un autre opérateur réaffecte le véhicule V1 → V2. L'opérateur ajoute une note.
     await type('planned-shift-note', NEW_NOTE);
     await submit();
+    // Rejeu : le serveur avait refusé la fin à 22 h (chevauchement), refus mémorisé.
+    const replay = expectUpdate();
+    expect(replay.request.body).toEqual({ endsAt: '2026-11-02T22:00:00.000Z' });
+    expect(replay.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    replay.flush(problem(409, 'PLANNED_SHIFT_CONFLICT'), { status: 409, statusText: 'Conflict' });
+    await settle();
+    http.expectNone((r) => r.method === 'PATCH');
     expectReread().flush({ ...UPCOMING, vehicle: REASSIGNED });
     await settle();
 
     const second = expectUpdate();
     expect(second.request.body).toEqual({ endsAt: '2026-11-02T22:00:00.000Z', note: NEW_NOTE });
     expect(second.request.body).not.toHaveProperty('vehicleId');
+    expect(second.request.headers.get('Idempotency-Key')).not.toBe(firstKey);
     // Le champ non touché montre la valeur relue, la saisie est gardée.
     expect(field<HTMLSelectElement>('planned-shift-vehicleId').value).toBe('v-2');
     expect(field<HTMLInputElement>('planned-shift-endsAt').value).toBe('2026-11-02T22:00');
@@ -571,7 +601,7 @@ describe('Planning des services : modification d’un créneau', () => {
     second.flush(problem(409, 'PLANNED_SHIFT_CONFLICT'), { status: 409, statusText: 'Conflict' });
     await settle();
 
-    // Refus mémorisé, puis nouvel essai : toujours sans le véhicule.
+    // Refus mémorisé, puis nouvel essai : ni rejeu ni relecture, toujours sans le véhicule.
     await submit();
     http.expectNone((r) => r.method === 'GET' && r.url === `${URL}/${UPCOMING.id}`);
     const third = expectUpdate();
@@ -587,22 +617,20 @@ describe('Planning des services : modification d’un créneau', () => {
     await settle();
   });
 
-  it('n’envoie que la note si la relecture montre la fin déjà appliquée et le véhicule réaffecté ailleurs', async () => {
+  it('n’envoie que la note si le rejeu montre la fin appliquée et le véhicule réaffecté ailleurs', async () => {
     await render();
     await openEdit();
     await type('planned-shift-endsAt', '2026-11-02T22:00');
     await submit();
-    // Coupure : la fin à 22 h a pourtant été appliquée.
+    // Erreur serveur : la fin à 22 h a pourtant été appliquée.
     expectUpdate().flush(problem(503, 'UNAVAILABLE'), { status: 503, statusText: 'Unavailable' });
     await settle();
 
     await type('planned-shift-note', NEW_NOTE);
     await submit();
-    expectReread().flush({
-      ...UPCOMING,
-      vehicle: REASSIGNED,
-      endsAt: '2026-11-02T22:00:00Z',
-    });
+    const replay = expectUpdate();
+    expect(replay.request.body).toEqual({ endsAt: '2026-11-02T22:00:00.000Z' });
+    replay.flush({ ...UPCOMING, vehicle: REASSIGNED, endsAt: '2026-11-02T22:00:00Z' });
     await settle();
 
     const request = expectUpdate();
@@ -619,34 +647,76 @@ describe('Planning des services : modification d’un créneau', () => {
     await settle();
   });
 
-  it('n’envoie pas un autre corps après une coupure si la relecture échoue, et permet de réessayer', async () => {
+  it('garde le corps et la clé si le rejeu reste sans réponse, et permet de réessayer', async () => {
     await render();
     await openEdit();
     await type('planned-shift-startsAt', '2026-11-02T15:00');
     await submit();
-    expectUpdate().flush(problem(503, 'UNAVAILABLE'), { status: 503, statusText: 'Unavailable' });
+    const first = expectUpdate();
+    const firstKey = first.request.headers.get('Idempotency-Key');
+    first.flush(problem(503, 'UNAVAILABLE'), { status: 503, statusText: 'Unavailable' });
     await settle();
 
-    await type('planned-shift-note', 'Relève au marché Saint-Maur (démo)');
+    await type('planned-shift-note', NEW_NOTE);
     await submit();
-    expectReread().error(new ProgressEvent('error'));
+    const replay = expectUpdate();
+    expect(replay.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    replay.error(new ProgressEvent('error'));
     await settle();
 
     http.expectNone((r) => r.method === 'PATCH');
-    expect(text(alert())).toBe(
-      "L'envoi précédent est resté sans réponse et le créneau n'a pas pu être relu : rien n'a été envoyé. Vérifiez la connexion, puis réessayez.",
-    );
+    expect(text(alert())).toBe(PENDING);
     expect(document.activeElement).toBe(alert());
     expect(drawer().querySelector('button[type="submit"]')).not.toBeNull();
 
-    // Nouvel essai : nouvelle relecture, puis l'envoi calculé contre la version relue.
+    // Nouvel essai : nouveau rejeu avec la même clé ; le début à 15 h n'avait pas été appliqué.
     await submit();
+    const again = expectUpdate();
+    expect(again.request.body).toEqual({ startsAt: '2026-11-02T15:00:00.000Z' });
+    expect(again.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    again.flush({ ...UPCOMING, startsAt: '2026-11-02T15:00:00Z' });
+    await settle();
+    const request = expectUpdate();
+    expect(request.request.body).toEqual({ note: NEW_NOTE });
+    request.flush(UPCOMING);
+    await settle();
+    expectList().flush({ items: [UPCOMING], nextCursor: null });
+    await settle();
+  });
+
+  it('garde le corps et la clé si le rejeu est refusé faute de session, sans relire le créneau', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-startsAt', '2026-11-02T15:00');
+    await submit();
+    const first = expectUpdate();
+    const firstKey = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'));
+    await settle();
+
+    await type('planned-shift-note', NEW_NOTE);
+    await submit();
+    expectUpdate().flush(problem(401, 'UNAUTHENTICATED'), {
+      status: 401,
+      statusText: 'Unauthorized',
+    });
+    await settle();
+
+    // Refus d'accès jamais mémorisé : l'issue du premier envoi reste inconnue.
+    http.expectNone((r) => r.method === 'PATCH' || r.url === `${URL}/${UPCOMING.id}`);
+    expect(text(alert())).toContain("Votre session n'est plus valide.");
+    await submit();
+    const again = expectUpdate();
+    expect(again.request.body).toEqual({ startsAt: '2026-11-02T15:00:00.000Z' });
+    expect(again.request.headers.get('Idempotency-Key')).toBe(firstKey);
+    again.flush(problem(409, 'PLANNED_SHIFT_CONFLICT'), { status: 409, statusText: 'Conflict' });
+    await settle();
     expectReread().flush(UPCOMING);
     await settle();
     const request = expectUpdate();
     expect(request.request.body).toEqual({
       startsAt: '2026-11-02T15:00:00.000Z',
-      note: 'Relève au marché Saint-Maur (démo)',
+      note: NEW_NOTE,
     });
     request.flush(UPCOMING);
     await settle();
@@ -654,7 +724,46 @@ describe('Planning des services : modification d’un créneau', () => {
     await settle();
   });
 
-  it('suit le chemin « non modifiable » si le créneau relu après une coupure ne l’est plus', async () => {
+  it('n’envoie rien si la relecture échoue après un rejeu refusé, puis calcule contre la référence précédente', async () => {
+    await render();
+    await openEdit();
+    await type('planned-shift-startsAt', '2026-11-02T15:00');
+    await submit();
+    const first = expectUpdate();
+    const firstKey = first.request.headers.get('Idempotency-Key');
+    first.error(new ProgressEvent('error'));
+    await settle();
+
+    await type('planned-shift-note', NEW_NOTE);
+    await submit();
+    expectUpdate().flush(problem(409, 'PLANNED_SHIFT_CONFLICT'), {
+      status: 409,
+      statusText: 'Conflict',
+    });
+    await settle();
+    expectReread().error(new ProgressEvent('error'));
+    await settle();
+
+    http.expectNone((r) => r.method === 'PATCH');
+    expect(text(alert())).toContain('Le serveur ne répond pas');
+    expect(document.activeElement).toBe(alert());
+
+    // Le premier envoi est refusé, donc non appliqué : envoi direct, avec une nouvelle clé.
+    await submit();
+    http.expectNone((r) => r.method === 'GET' && r.url === `${URL}/${UPCOMING.id}`);
+    const request = expectUpdate();
+    expect(request.request.body).toEqual({
+      startsAt: '2026-11-02T15:00:00.000Z',
+      note: NEW_NOTE,
+    });
+    expect(request.request.headers.get('Idempotency-Key')).not.toBe(firstKey);
+    request.flush(UPCOMING);
+    await settle();
+    expectList().flush({ items: [UPCOMING], nextCursor: null });
+    await settle();
+  });
+
+  it('suit le chemin « non modifiable » si le rejeu après une coupure est refusé ainsi', async () => {
     await render();
     await openEdit();
     await type('planned-shift-startsAt', '2026-11-02T15:00');
@@ -662,8 +771,13 @@ describe('Planning des services : modification d’un créneau', () => {
     expectUpdate().error(new ProgressEvent('error'));
     await settle();
 
-    await type('planned-shift-note', 'Relève au marché Saint-Maur (démo)');
+    await type('planned-shift-note', NEW_NOTE);
     await submit();
+    expectUpdate().flush(problem(409, 'PLANNED_SHIFT_NOT_EDITABLE'), {
+      status: 409,
+      statusText: 'Conflict',
+    });
+    await settle();
     expectReread().flush({ ...UPCOMING, status: 'CANCELLED' });
     await settle();
 
@@ -678,7 +792,7 @@ describe('Planning des services : modification d’un créneau', () => {
     expect(text(rows()[0].querySelector('.badge'))).toBe('Annulé');
   });
 
-  it('dit « Aucune modification » si la saisie correspond déjà au créneau relu après une coupure', async () => {
+  it('dit « Aucune modification » si la saisie correspond déjà au créneau renvoyé par le rejeu', async () => {
     await render();
     await openEdit();
     await type('planned-shift-startsAt', '2026-11-02T15:00');
@@ -686,12 +800,12 @@ describe('Planning des services : modification d’un créneau', () => {
     expectUpdate().error(new ProgressEvent('error'));
     await settle();
 
-    await type('planned-shift-note', 'Relève au marché Saint-Maur (démo)');
+    await type('planned-shift-note', NEW_NOTE);
     await submit();
-    expectReread().flush({
+    expectUpdate().flush({
       ...UPCOMING,
       startsAt: '2026-11-02T15:00:00Z',
-      note: 'Relève au marché Saint-Maur (démo)',
+      note: NEW_NOTE,
     });
     await settle();
 

@@ -600,7 +600,7 @@
       "vehicleRetired": "(sorti de la flotte)",
       "unchanged": "Aucune modification à enregistrer. Changez au moins un champ, ou fermez le volet.",
       "notEditableUnread": "Ce créneau ne peut plus être modifié : il a commencé, un service y est rattaché ou il est annulé. Actualisez la liste pour voir son statut.",
-      "uncertainUnread": "L'envoi précédent est resté sans réponse et le créneau n'a pas pu être relu : rien n'a été envoyé. Vérifiez la connexion, puis réessayez."
+      "uncertainPending": "L'envoi précédent est toujours sans réponse définitive : vos nouveaux changements n'ont pas été envoyés. Vérifiez la connexion, puis réessayez dans un instant."
     },
     "cancel": {
       "action": "Annuler le créneau",
