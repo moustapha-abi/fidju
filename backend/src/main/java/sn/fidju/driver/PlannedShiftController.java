@@ -2,6 +2,8 @@ package sn.fidju.driver;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonMappingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
@@ -36,7 +38,8 @@ import sn.fidju.driver.PlannedShiftViews.PlannedShiftPage;
  * <p>{@code Idempotency-Key} est facultatif sur les trois écritures (rôles du back-office) : présent, la réponse (succès
  * ou refus métier) est mémorisée par {@link ShiftIdempotency} et un renvoi de la même requête n'écrit rien de plus ; pas
  * un UUID, {@code 400 VALIDATION_ERROR}. Les corps sont contrôlés avant la clé : un corps invalide reçoit
- * {@code 400 VALIDATION_ERROR} sans rien mémoriser.
+ * {@code 400 VALIDATION_ERROR} sans rien mémoriser. Pour {@code updatePlannedShift}, un créneau qui n'est plus à venir
+ * reçoit {@code 409 PLANNED_SHIFT_NOT_EDITABLE} avant tout refus du corps (contrat 3.1.0, ADR 0038).
  */
 @RestController
 class PlannedShiftController {
@@ -46,6 +49,9 @@ class PlannedShiftController {
 
     private static final String PLANNED_SHIFTS = "/api/v1/planned-shifts";
     private static final String PLANNED_SHIFT = PLANNED_SHIFTS + "/{plannedShiftId}";
+
+    /** Même texte que {@link DriverProblemHandler} pour un corps absent ou illisible. */
+    private static final String UNREADABLE_BODY = "Corps de requête absent ou illisible : un objet JSON est attendu.";
 
     private final PlannedShiftService plannedShifts;
     private final ShiftIdempotency idempotency;
@@ -111,10 +117,10 @@ class PlannedShiftController {
     public ResponseEntity<?> updatePlannedShift(
             @PathVariable("plannedShiftId") UUID plannedShiftId,
             @RequestHeader(name = ShiftController.IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
-            @RequestBody UpdateRequest request,
+            @RequestBody(required = false) JsonNode body,
             HttpServletRequest http) {
         Author author = author();
-        PlannedShiftChanges changes = request.toChanges();
+        PlannedShiftChanges changes = changes(plannedShiftId, body);
         Map<String, Object> fingerprint = new LinkedHashMap<>();
         fingerprint.put("plannedShiftId", plannedShiftId);
         if (changes.driverId() != null) {
@@ -173,6 +179,37 @@ class PlannedShiftController {
         UUID driverId = DriverActor.requiredUserId();
         return plannedShifts.listForDriver(
                 driverId, ShiftRules.truncated(from), ShiftRules.truncated(to), cursor, limit);
+    }
+
+    /**
+     * Corps {@code PlannedShiftUpdate} lu et contrôlé. Le contrat fait passer {@code 409 PLANNED_SHIFT_NOT_EDITABLE}
+     * avant le corps : un corps absent, d'un type invalide ou refusé n'est rendu en {@code 400 VALIDATION_ERROR}
+     * qu'après ce contrôle ({@link PlannedShiftService#requireUpcoming(UUID)}). Un corps valide est contrôlé par le
+     * service, sous verrou, si bien que le renvoi d'une requête déjà traitée reçoit toujours sa réponse mémorisée.
+     */
+    private PlannedShiftChanges changes(UUID plannedShiftId, JsonNode body) {
+        try {
+            return read(body).toChanges();
+        } catch (DriverException e) {
+            plannedShifts.requireUpcoming(plannedShiftId);
+            throw e;
+        }
+    }
+
+    private UpdateRequest read(JsonNode body) {
+        if (body == null || !body.isObject()) {
+            throw DriverException.invalid(null, UNREADABLE_BODY);
+        }
+        try {
+            return mapper.treeToValue(body, UpdateRequest.class);
+        } catch (JsonMappingException e) {
+            String field = DriverProblemHandler.path(e);
+            throw field == null
+                    ? DriverException.invalid(null, UNREADABLE_BODY)
+                    : DriverException.invalid(field, "Le champ " + field + " n'a pas le type attendu.");
+        } catch (JsonProcessingException e) {
+            throw DriverException.invalid(null, UNREADABLE_BODY);
+        }
     }
 
     /**

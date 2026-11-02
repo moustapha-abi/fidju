@@ -20,7 +20,9 @@ import sn.fidju.shared.IdGenerator;
  * <p>Écrit dans la transaction de l'action, par la même connexion que JPA : l'action et sa ligne de journal sont
  * validées ou annulées ensemble. Le créneau doit déjà être écrit en base ({@code saveAndFlush}) : clé étrangère
  * {@code planned_shift_changes_planned_shift_fk}. Les états ne reprennent que les champs du créneau
- * ({@link Snapshot}) ; aucun nom ni numéro de téléphone.
+ * ({@link JournalState}) ; aucun nom ni numéro de téléphone, et jamais le texte de la note (ADR 0038, point 3) : une
+ * modification qui change la note est marquée par l'indicateur « note modifiée » ({@code note_changed}, V18). Les lignes
+ * sont conservées 12 mois ({@link PlannedShiftJournalPurge}).
  */
 @Component
 class PlannedShiftJournal {
@@ -41,10 +43,34 @@ class PlannedShiftJournal {
         }
     }
 
+    /**
+     * État du créneau écrit dans le journal ({@code before_state}, {@code after_state}) : les champs de {@link Snapshot}
+     * sans la note, dont le texte n'est jamais enregistré (ADR 0038, point 3).
+     */
+    record JournalState(
+            UUID driverId,
+            UUID vehicleId,
+            Instant startsAt,
+            Instant endsAt,
+            PlannedShiftStatus status,
+            UUID shiftId) {
+
+        static JournalState of(Snapshot snapshot) {
+            return new JournalState(
+                    snapshot.driverId(),
+                    snapshot.vehicleId(),
+                    snapshot.startsAt(),
+                    snapshot.endsAt(),
+                    snapshot.status(),
+                    snapshot.shiftId());
+        }
+    }
+
     private static final String INSERT = "INSERT INTO fidju.planned_shift_changes"
-            + " (id, planned_shift_id, action, actor_id, actor_role, occurred_at, before_state, after_state)"
+            + " (id, planned_shift_id, action, actor_id, actor_role, occurred_at, before_state, after_state,"
+            + " note_changed)"
             + " VALUES (:id, :plannedShiftId, :action, :actorId, :actorRole, :occurredAt,"
-            + " CAST(:beforeState AS jsonb), CAST(:afterState AS jsonb))";
+            + " CAST(:beforeState AS jsonb), CAST(:afterState AS jsonb), :noteChanged)";
 
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -66,6 +92,7 @@ class PlannedShiftJournal {
         if ((action == Action.CREATED) != (before == null)) {
             throw new IllegalArgumentException("Une création n'a pas d'état antérieur ; les autres actions en ont un.");
         }
+        Objects.requireNonNull(after, "after");
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("id", ids.newId())
                 .addValue("plannedShiftId", plannedShiftId)
@@ -74,13 +101,19 @@ class PlannedShiftJournal {
                 .addValue("actorRole", author.role().name())
                 .addValue("occurredAt", occurredAt.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("beforeState", before == null ? null : json(before), Types.VARCHAR)
-                .addValue("afterState", json(Objects.requireNonNull(after, "after")), Types.VARCHAR);
+                .addValue("afterState", json(after), Types.VARCHAR)
+                .addValue("noteChanged", noteChanged(action, before, after), Types.BOOLEAN);
         jdbc.update(INSERT, parameters);
+    }
+
+    /** Indicateur « note modifiée » : une modification dont la note après diffère de la note avant. */
+    static boolean noteChanged(Action action, Snapshot before, Snapshot after) {
+        return action == Action.UPDATED && !Objects.equals(before.note(), after.note());
     }
 
     private String json(Snapshot snapshot) {
         try {
-            return mapper.writeValueAsString(snapshot);
+            return mapper.writeValueAsString(JournalState.of(snapshot));
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("État du créneau non sérialisable.", e);
         }

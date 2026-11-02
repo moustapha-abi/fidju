@@ -35,25 +35,32 @@ import sn.fidju.shared.IdGenerator;
  * {@code Idempotency-Key}, et en ouvrent une sinon. Elles font tous leurs contrôles avant d'écrire ; un refus
  * ({@link DriverException}) ne marque pas la transaction comme à annuler, pour être mémorisé avec la clé.
  *
- * <p>Création ({@code createPlannedShift}), dans cet ordre : véhicule verrouillé par le module Flotte (inconnu :
+ * <p>Seul un créneau à venir se crée, se modifie ou s'annule (ADR 0038, points 1 et 2), par rapport à l'heure du cœur
+ * ({@link Clock}) au moment du traitement.
+ *
+ * <p>Création ({@code createPlannedShift}), dans cet ordre : début qui n'est pas postérieur à l'heure du cœur
+ * ({@code 422 PLANNED_SHIFT_START_IN_PAST}) ; véhicule verrouillé par le module Flotte (inconnu :
  * {@code 404 RESOURCE_NOT_FOUND}) ; véhicule {@code RETIRED} ({@code 409 VEHICLE_NOT_AVAILABLE}) ; verrous du chauffeur
  * et du véhicule ({@link PlannedShiftLocks}) ; chevauchement avec un créneau actif du chauffeur, puis du véhicule
  * ({@code 409 PLANNED_SHIFT_CONFLICT}).
  *
- * <p>Modification ({@code updatePlannedShift}) : créneau verrouillé (inconnu : {@code 404}) ; annulé ou rattaché à un
- * service ({@code 409 PLANNED_SHIFT_NOT_EDITABLE}) ; période résultante ({@code 400 VALIDATION_ERROR}) ; véhicule
- * résultant verrouillé (inconnu : {@code 404}), refusé s'il change pour un véhicule {@code RETIRED} ; puis verrous et
+ * <p>Modification ({@code updatePlannedShift}) : créneau verrouillé (inconnu : {@code 404}) ; annulé, rattaché à un
+ * service ou dont le début est atteint ({@code 409 PLANNED_SHIFT_NOT_EDITABLE}, contrôlé aussi avant le corps de la
+ * requête, voir {@link #requireUpcoming(UUID)}) ; nouveau début qui n'est pas postérieur à l'heure du cœur
+ * ({@code 422 PLANNED_SHIFT_START_IN_PAST}) ; période résultante ({@code 400 VALIDATION_ERROR}) ; véhicule résultant
+ * verrouillé (inconnu : {@code 404}), refusé s'il change pour un véhicule {@code RETIRED} ; puis verrous et
  * chevauchements comme à la création, le créneau lui-même exclu. Une modification qui ne change rien n'écrit rien.
  *
- * <p>Annulation ({@code cancelPlannedShift}) : créneau verrouillé (inconnu : {@code 404}) ; déjà annulé ou rattaché à
- * un service ({@code 409 PLANNED_SHIFT_NOT_EDITABLE}).
+ * <p>Annulation ({@code cancelPlannedShift}) : créneau verrouillé (inconnu : {@code 404}) ; déjà annulé (deuxième
+ * annulation), rattaché à un service ou dont le début est atteint ({@code 409 PLANNED_SHIFT_NOT_EDITABLE}).
  *
- * <p>Créneau actif : {@code PLANNED} (y compris passé, exposé {@code MISSED}) ou {@code STARTED}. Les périodes sont des
- * intervalles {@code [début, fin[} : deux créneaux qui se suivent ne se chevauchent pas.
+ * <p>Créneau actif (pour les chevauchements) : {@code PLANNED} (y compris passé, exposé {@code MISSED}) ou
+ * {@code STARTED}. Les périodes sont des intervalles {@code [début, fin[} : deux créneaux qui se suivent ne se
+ * chevauchent pas.
  *
  * <p>Journal : chaque écriture ajoute une ligne à {@link PlannedShiftJournal} (qui, quand, avant, après) dans la même
- * transaction. Journal applicatif : identifiants du créneau, de l'auteur, du chauffeur et du véhicule ; jamais la note,
- * un nom ni un numéro.
+ * transaction, sans le texte de la note (ADR 0038, point 3). Journal applicatif : identifiants du créneau, de l'auteur,
+ * du chauffeur et du véhicule ; jamais la note, un nom ni un numéro.
  */
 @Service
 class PlannedShiftService {
@@ -112,6 +119,8 @@ class PlannedShiftService {
     /** {@code createPlannedShift}. */
     @Transactional(noRollbackFor = DriverException.class)
     public PlannedShift create(NewPlannedShift request, Author author) {
+        Instant now = now();
+        PlannedShiftRules.requireStartInFuture(request.startsAt(), now);
         Vehicle vehicle = fleet.lockVehicle(request.vehicleId()).orElseThrow(PlannedShiftService::vehicleNotFound);
         PlannedShiftRules.requireNotRetired(vehicle);
         locks.lock(request.driverId(), request.vehicleId());
@@ -119,7 +128,6 @@ class PlannedShiftService {
         requireNoOverlap(
                 plannedShiftId, request.driverId(), request.vehicleId(), request.startsAt(), request.endsAt());
 
-        Instant now = now();
         PlannedShiftEntity plannedShift = PlannedShiftEntity.create(
                 plannedShiftId,
                 request.driverId(),
@@ -146,7 +154,11 @@ class PlannedShiftService {
     public PlannedShift update(UUID plannedShiftId, PlannedShiftChanges changes, Author author) {
         PlannedShiftEntity plannedShift =
                 plannedShifts.findByIdForUpdate(plannedShiftId).orElseThrow(PlannedShiftService::notFound);
-        PlannedShiftRules.requireEditable(plannedShift.storedStatus());
+        Instant now = now();
+        PlannedShiftRules.requireUpcoming(plannedShift.storedStatus(), plannedShift.startsAt(), now);
+        if (changes.startsAt() != null) {
+            PlannedShiftRules.requireStartInFuture(changes.startsAt(), now);
+        }
 
         UUID driverId = changes.driverId() != null ? changes.driverId() : plannedShift.driverId();
         UUID vehicleId = changes.vehicleId() != null ? changes.vehicleId() : plannedShift.vehicleId();
@@ -161,7 +173,6 @@ class PlannedShiftService {
             PlannedShiftRules.requireNotRetired(vehicle);
         }
 
-        Instant now = now();
         Snapshot before = plannedShift.snapshot();
         boolean unchanged = driverId.equals(before.driverId())
                 && !vehicleChanged
@@ -186,14 +197,26 @@ class PlannedShiftService {
         return PlannedShift.of(plannedShift, VehicleSummary.of(vehicle), now);
     }
 
+    /**
+     * Contrôle de {@code updatePlannedShift} fait avant le corps de la requête : appelé quand le corps est refusé, il
+     * fait passer {@code 409 PLANNED_SHIFT_NOT_EDITABLE} avant {@code 400 VALIDATION_ERROR}. Un créneau inconnu ne
+     * change rien : le refus du corps reste rendu. Lecture sans verrou ni écriture.
+     */
+    @Transactional(readOnly = true)
+    public void requireUpcoming(UUID plannedShiftId) {
+        Instant now = now();
+        plannedShifts.findById(plannedShiftId).ifPresent(plannedShift -> PlannedShiftRules.requireUpcoming(
+                plannedShift.storedStatus(), plannedShift.startsAt(), now));
+    }
+
     /** {@code cancelPlannedShift} : le créneau passe {@code CANCELLED}. */
     @Transactional(noRollbackFor = DriverException.class)
     public PlannedShift cancel(UUID plannedShiftId, Author author) {
         PlannedShiftEntity plannedShift =
                 plannedShifts.findByIdForUpdate(plannedShiftId).orElseThrow(PlannedShiftService::notFound);
-        PlannedShiftRules.requireEditable(plannedShift.storedStatus());
-
         Instant now = now();
+        PlannedShiftRules.requireUpcoming(plannedShift.storedStatus(), plannedShift.startsAt(), now);
+
         Snapshot before = plannedShift.snapshot();
         plannedShift.cancel();
         plannedShifts.saveAndFlush(plannedShift);
