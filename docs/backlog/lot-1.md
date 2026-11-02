@@ -12,7 +12,7 @@ Décision du product owner titulaire du 31 octobre 2026 intégrée : ADR 0033, n
 
 Décisions du product owner titulaire du 1er novembre 2026 intégrées : ADR 0039. L1-DSP-02 passe en validation humaine ; tant que L1-DSP-01 n'est pas livrée, toute course qui entre en `RECHERCHE` bascule aussitôt chez l'opérateur (critère ajouté à L1-DSP-02) ; livraisons d'événements en échec : alerte à 5 minutes, réessais pendant 1 heure, conservation de 30 jours.
 
-Story ajoutée par décision du product owner titulaire du 1er novembre 2026 : L1-TRK-04, zone de service à l'échelle du département et import d'un contour, en priorité P2 ; elle ne change pas les critères de sortie G2 du lot 1.
+Story ajoutée par décision du product owner titulaire du 1er novembre 2026 : L1-TRK-04, zone de service à l'échelle du département et import d'un contour, en priorité P2 ; elle ne change pas les critères de sortie G2 du lot 1. Seuils de simplification fixés le 2 novembre 2026 : 300 sommets, 25 m.
 
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
@@ -282,7 +282,7 @@ Critères d'acceptation
 - Étant donné le fond de carte de la recette, quand il est produit, alors son emprise couvre le département de Ziguinchor avec la même marge de 0,02° que l'emprise actuelle ; les contrôles de `carte/extraire.py`, `source.json` et le README de la recette sont mis à jour, et la taille réelle du fichier est inscrite dans le résumé du job.
 - Étant donné la carte « Tarifs et zones » (et toute carte du back-office qui partage `MAP_VIEW`), quand le gestionnaire dézoome, alors le département entier tient dans la carte à partir de 1280 px de large et il peut la déplacer sur toute cette emprise ; à l'ouverture, la vue reste centrée sur Ziguinchor ville au zoom actuel.
 - Étant donné le volet « Nouvelle zone » ou « Modifier », quand le gestionnaire choisit « Importer un contour » et un fichier GeoJSON (`.geojson` ou `.json`) qui contient un `Polygon`, ou une `Feature` ou une `FeatureCollection` avec exactement un `Polygon`, alors ses sommets remplacent le tracé en cours, la carte se cadre sur le contour et la liste des sommets se met à jour ; « Annuler la dernière action » rétablit le tracé précédent ; rien n'est enregistré avant « Enregistrer la zone ».
-- Étant donné un contour importé qui dépasse le nombre de sommets fixé (question ouverte), quand l'import s'achève, alors le volet propose de le simplifier et affiche le nombre de sommets obtenu et l'écart maximal avec le contour d'origine, en mètres ; le gestionnaire accepte ou renonce à l'import.
+- Étant donné un contour importé de plus de 300 sommets, quand l'import s'achève, alors le volet propose de le simplifier avec un écart de 25 m au plus avec le contour d'origine, et affiche le nombre de sommets obtenu et l'écart maximal réel, en mètres ; le gestionnaire accepte ou renonce à l'import. Un contour de 300 sommets ou moins est importé tel quel. Le seuil de 300 sommets et l'écart de 25 m sont des constantes nommées du back-office, chacune avec son test.
 - Étant donné un fichier illisible, qui n'est pas du GeoJSON, qui contient un `MultiPolygon` ou plusieurs polygones, dont un sommet sort de l'emprise de la carte, ou dont l'anneau est refusé par les contrôles du tracé à la main (moins de 3 sommets distincts, aire nulle, anneau dégénéré), quand l'import est tenté, alors un message en français dit pourquoi et le tracé en cours reste inchangé.
 - Le fichier est lu dans le navigateur ; il n'est ni envoyé au serveur ni conservé. Seul le polygone enregistré passe par l'API existante (`GeoJsonPolygon`), sans changement du contrat.
 - Les sommets importés se déplacent, s'ajoutent et se retirent comme ceux d'un tracé à la main.
@@ -292,8 +292,9 @@ Critères d'acceptation
 Hors périmètre
 - Étendre la zone de service réellement utilisée au-delà de la commune : décision du product owner titulaire (pilote « Ziguinchor ville », tarif unique de l'ADR 0007). Cette story ne fournit que l'outil.
 
-Questions ouvertes
-- Nombre de sommets au-delà duquel l'import propose une simplification, et écart maximal accepté. Repère : le contour OpenStreetMap du département compte 1 850 points ; celui de la commune, 58 points, a été réduit à 37 sommets avec un écart de 14 m au plus.
+Décisions du product owner titulaire du 2 novembre 2026
+- Simplification proposée au-delà de 300 sommets, avec un écart de 25 m au plus : de l'ordre de la précision du GPS d'une tablette (5 à 15 m), sans effet sur les alertes de sortie de zone. Repères mesurés sur les contours OpenStreetMap : le département (1 850 points) passe à 341 sommets à 25 m (221 à 50 m) ; la commune (58 points) est importée telle quelle.
+- La zone « Commune de Ziguinchor » tracée en recette le 1er novembre 2026 (37 sommets) s'écarte de 47 m au plus de la limite OpenStreetMap, pour une surface identique à 0,2 % près. Une fois l'import livré, elle pourra être remplacée par l'import exact du contour de la commune.
 
 ## Commande et tarification
 
