@@ -1,0 +1,70 @@
+<form class="form" (submit)="submit($event)" novalidate>
+  @let current = plannedShift();
+  <dl class="recap" data-testid="cancel-planned-shift-recap">
+    <div class="recap-item">
+      <dt>{{ 'plannedShifts.field.driver' | translate }}</dt>
+      <dd>
+        @if (driverName(); as name) {
+          {{ name }}
+        } @else {
+          <span class="recap-id">{{ current.driverId }}</span>
+        }
+      </dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'plannedShifts.field.vehicle' | translate }}</dt>
+      <dd>{{ current.vehicle.plateNumber }}</dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'plannedShifts.field.startsAt' | translate }}</dt>
+      <dd>{{ current.startsAt | fjDateTime }}</dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'plannedShifts.field.endsAt' | translate }}</dt>
+      <dd>{{ current.endsAt | fjDateTime }}</dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'plannedShifts.field.status' | translate }}</dt>
+      <dd>{{ statusKey(current.status) | translate }}</dd>
+    </div>
+    @if (current.note) {
+      <div class="recap-item recap-note">
+        <dt>{{ 'plannedShifts.field.note' | translate }}</dt>
+        <dd>{{ current.note }}</dd>
+      </div>
+    }
+  </dl>
+
+  @if (!closedOut()) {
+    <p class="alert alert-info">{{ 'plannedShifts.cancel.effect' | translate }}</p>
+  }
+
+  @if (error(); as failure) {
+    <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
+    @if (failure.status === 401) {
+      <button type="button" class="btn btn-secondary" (click)="reconnect()">
+        {{ 'auth.expired.reconnect' | translate }}
+      </button>
+    }
+  }
+
+  <div class="form-actions">
+    @if (closedOut()) {
+      <button type="button" class="btn btn-secondary" (click)="dismissed.emit()">
+        {{ 'common.close' | translate }}
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="saving()"
+        (click)="dismissed.emit()"
+      >
+        {{ 'plannedShifts.cancel.keep' | translate }}
+      </button>
+      <button type="submit" class="btn btn-dark" [fjBusy]="saving()">
+        {{ submitKey() | translate }}
+      </button>
+    }
+  </div>
+</form>

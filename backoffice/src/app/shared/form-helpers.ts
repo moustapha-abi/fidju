@@ -51,6 +51,26 @@ export function dateTimeValidator(control: AbstractControl): ValidationErrors | 
   return typeof value === 'string' && dakarDateTimeUtc(value) !== null ? null : { dateTime: true };
 }
 
+/**
+ * Fin postérieure au début, deux champs `datetime-local` saisis à l'heure de Dakar : posé sur le
+ * champ de fin, qui doit être revalidé quand le début change. Une saisie vide ou illisible relève
+ * des autres validateurs.
+ */
+export function endAfterStart(
+  startControlName: string,
+): (control: AbstractControl) => ValidationErrors | null {
+  return (control) => {
+    const start: unknown = control.parent?.get(startControlName)?.value;
+    const end: unknown = control.value;
+    const startUtc = typeof start === 'string' ? dakarDateTimeUtc(start) : null;
+    const endUtc = typeof end === 'string' ? dakarDateTimeUtc(end) : null;
+    if (!startUtc || !endUtc) {
+      return null;
+    }
+    return Date.parse(endUtc) > Date.parse(startUtc) ? null : { endBeforeStart: true };
+  };
+}
+
 /** Message de validation à afficher sous un champ : clé de `fr.json` et paramètres. */
 export interface ValidationMessage {
   readonly key: string;
@@ -71,6 +91,7 @@ export function validationMessage(control: AbstractControl): ValidationMessage |
   if (errors['pattern']) return { key: 'form.imei' };
   if (errors['day']) return { key: 'form.day' };
   if (errors['dateTime']) return { key: 'form.dateTime' };
+  if (errors['endBeforeStart']) return { key: 'form.endBeforeStart' };
   if (errors['phone']) return { key: 'form.phone' };
   return { key: 'form.invalid' };
 }

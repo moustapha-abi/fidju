@@ -1,4 +1,29 @@
-import { Driver, Shift } from '../app/api/driver.models';
+import { Driver, PlannedShift, Shift } from '../app/api/driver.models';
+
+/**
+ * Créneau planifié fictif conforme au schéma `PlannedShift` du contrat (identifiants, nom et
+ * immatriculation fictifs), à venir par défaut.
+ */
+export function plannedShift(overrides: Partial<PlannedShift> = {}): PlannedShift {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000e1',
+    driverId: '0193f0c2-0000-7000-8000-0000000000c1',
+    driverName: 'Modou Démo',
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000001',
+      plateNumber: 'DEMO-ZG-01',
+      fleetNumber: '01',
+    },
+    startsAt: '2026-11-03T07:00:00Z',
+    endsAt: '2026-11-03T15:00:00Z',
+    status: 'PLANNED',
+    shiftId: null,
+    note: null,
+    createdBy: { userId: null, role: 'FLEET_MANAGER', displayName: 'Gestionnaire démo' },
+    createdAt: '2026-11-02T09:00:00Z',
+    ...overrides,
+  };
+}
 
 /**
  * Chauffeur fictif conforme au schéma `Driver` du contrat (identifiant, nom, matricule et

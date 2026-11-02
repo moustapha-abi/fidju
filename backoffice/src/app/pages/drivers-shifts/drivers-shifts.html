@@ -3,6 +3,15 @@
   <p class="page-intro">{{ 'shifts.intro' | translate }}</p>
 </header>
 
+<!-- Planning des services : gestionnaire de flotte et administrateur (L1-DRV-04) -->
+@if (canPlan()) {
+  <fj-planned-shifts
+    [vehicles]="vehicleItems()"
+    [vehiclesFailed]="vehicles().kind === 'error'"
+    (reloadVehicles)="loadVehicles()"
+  />
+}
+
 <!-- Services -->
 <section class="block" aria-labelledby="shifts-title">
   <div class="block-head">
@@ -232,7 +241,7 @@
   }
 </section>
 
-<!-- Chauffeurs et planning : stories à venir -->
+<!-- Liste des chauffeurs : story à venir -->
 <section class="block block-soon" aria-labelledby="drivers-title">
   <div class="block-head">
     <h2 id="drivers-title" class="block-title">{{ 'shifts.drivers.title' | translate }}</h2>
