@@ -1,5 +1,5 @@
-import { isExactAmount } from '../../api/pricing.models';
-import { Place, Ride, RIDE_ORIGINS, RIDE_STATUSES } from '../../api/ride.models';
+import { ACTOR_ROLES, isExactAmount } from '../../api/pricing.models';
+import { PAYMENT_METHODS, Place, Ride, RIDE_ORIGINS, RIDE_STATUSES } from '../../api/ride.models';
 
 /** Numéro sénégalais E.164 du contrat (`PhoneNumber`). */
 const SENEGAL_PHONE = /^\+221(\d{2})(\d{3})(\d{2})(\d{2})$/;
@@ -50,4 +50,21 @@ export function rideDriverName(item: Ride): string {
 /** Libellé d'un lieu ; jamais ses coordonnées. */
 export function ridePlaceLabel(place: Place | null | undefined): string {
   return place?.label?.trim() ?? '';
+}
+
+/** Clé de traduction du mode de paiement ; un mode inconnu du client a un libellé fixe. */
+export function ridePaymentMethodKey(method: string): string {
+  return (PAYMENT_METHODS as readonly string[]).includes(method)
+    ? `rides.paymentMethod.${method}`
+    : 'rides.paymentMethod.unknown';
+}
+
+/**
+ * Clé de traduction du rôle de l'auteur d'une annulation (`Actor.role`) ; jamais son identifiant.
+ * Un rôle inconnu du client a un libellé fixe.
+ */
+export function rideCancelledByKey(role: string | null | undefined): string {
+  return role && (ACTOR_ROLES as readonly string[]).includes(role)
+    ? `rides.detail.cancelledByRole.${role}`
+    : 'rides.detail.cancelledByRole.unknown';
 }

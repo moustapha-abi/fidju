@@ -9,7 +9,7 @@
  * est typé comme dans le contrat, mais aucune coordonnée brute n'est affichée.
  */
 import { VehicleSummary } from './driver.models';
-import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+import { Actor, DateTimeUtc, PageInfo, Uuid } from './fleet.models';
 
 /** `components.schemas.RideStatus` : cycle de la section 6 du dossier de conception. */
 export type RideStatus =
@@ -61,6 +61,8 @@ export const RIDE_ORIGINS: readonly RideOrigin[] = ['HELEE', 'OPERATEUR', 'APP']
 /** `components.schemas.PaymentMethod`. */
 export type PaymentMethod = 'CASH' | 'WAVE' | 'ORANGE_MONEY';
 
+export const PAYMENT_METHODS: readonly PaymentMethod[] = ['CASH', 'WAVE', 'ORANGE_MONEY'];
+
 /** `components.schemas.Point` (WGS 84). */
 export interface Point {
   lat: number;
@@ -92,7 +94,21 @@ export interface DriverSummary {
   lastName?: string | null;
 }
 
-/** `components.schemas.Ride` (champs lus par la liste des courses). */
+/**
+ * `components.schemas.RideCancellationInfo` : annulation d'une course `ANNULEE`. Le motif est un
+ * texte libre saisi par l'auteur : il n'est rendu que par l'interpolation d'Angular (jamais
+ * `innerHTML`) et n'est jamais journalisé.
+ */
+export interface RideCancellationInfo {
+  /** Auteur ; le back-office n'en affiche que le rôle. */
+  cancelledBy: Actor;
+  reason: string;
+  /** Statut de la course au moment de l'annulation (facultatif dans le contrat). */
+  fromStatus?: RideStatus | null;
+  cancelledAt: DateTimeUtc;
+}
+
+/** `components.schemas.Ride` (champs lus par la liste et par le détail d'une course). */
 export interface Ride {
   id: Uuid;
   origin: RideOrigin;
@@ -112,7 +128,16 @@ export interface Ride {
   /** `announcedPriceXof - discountXof`. */
   amountDueXof: number;
   paymentMethod: PaymentMethod;
+  /** Renseignée pour une course `ANNULEE`. */
+  cancellation?: RideCancellationInfo | null;
   createdAt: DateTimeUtc;
+  /** Horodatages des étapes, `null` tant que l'étape n'est pas atteinte. */
+  acceptedAt?: DateTimeUtc | null;
+  arrivedAt?: DateTimeUtc | null;
+  startedAt?: DateTimeUtc | null;
+  completedAt?: DateTimeUtc | null;
+  paidAt?: DateTimeUtc | null;
+  cancelledAt?: DateTimeUtc | null;
 }
 
 /** `components.schemas.Language` : langue des SMS envoyés au client. */
