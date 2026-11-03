@@ -692,7 +692,7 @@
       "label": "Détail de la course",
       "loading": "Chargement de la course…",
       "loaded": "Détail de la course affiché.",
-      "notFound": "Cette course est introuvable : elle n'existe pas ou plus. Fermez le volet, puis actualisez la liste.",
+      "notFound": "Cette course est introuvable. Fermez le volet, puis actualisez la liste.",
       "cancellation": "Annulation",
       "reason": "Motif",
       "cancelledBy": "Annulée par",
@@ -721,7 +721,7 @@
       "discount": "Réduction",
       "noDiscount": "Aucune",
       "amountDue": "Montant dû",
-      "paymentMethod": "Paiement prévu",
+      "paymentMethod": "Mode de paiement prévu",
       "stepsTitle": "Étapes",
       "steps": {
         "createdAt": "Créée le",

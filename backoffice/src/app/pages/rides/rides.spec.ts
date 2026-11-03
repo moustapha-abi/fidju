@@ -49,8 +49,8 @@ const OPERATOR = ride({
   passenger: { id: null, displayName: 'Client DÉMO', phoneNumber: '+221770000001' },
   vehicle: null,
   driver: null,
-  announcedPriceXof: 1500,
-  amountDueXof: 1500,
+  announcedPriceXof: 500,
+  amountDueXof: 500,
   createdAt: '2026-10-31T09:40:00Z',
 });
 
@@ -296,11 +296,11 @@ describe('Courses : liste', () => {
         ride({ id: 'r-big', announcedPriceXof: 1_234_567, amountDueXof: 1_234_567 }),
       ]);
 
-      expect(cell(0, 'ride-price')).toBe('1 500 FCFA');
+      // Tarif unique (ADR 0007) : 500 FCFA ; la troisième course vérifie les milliers.
+      expect(cell(0, 'ride-price')).toBe('500 FCFA');
       // Espace insécable fine des milliers et espace insécable avant l'unité (charte).
-      expect(root.querySelector('[data-testid="ride-price"] .strong')?.textContent?.trim()).toBe(
-        '1 500 FCFA',
-      );
+      const big = root.querySelectorAll('[data-testid="ride-price"] .strong')[2];
+      expect(big?.textContent?.trim()).toBe('1\u202f234\u202f567\u00a0FCFA');
       expect(lines(1, 'ride-price')).toEqual(['500 FCFA', 'Dû : 400 FCFA']);
       expect(cell(2, 'ride-price')).toBe('1 234 567 FCFA');
     });

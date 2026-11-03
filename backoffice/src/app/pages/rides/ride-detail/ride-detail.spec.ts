@@ -25,9 +25,9 @@ const ONGOING = ride({
   status: 'EN_COURSE',
   driver: { id: 'd-1', firstName: 'Aliou', lastName: 'Démo', averageRating: 4.8 } as DriverSummary,
   vehicle: { id: 'v-1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01' },
-  announcedPriceXof: 1500,
-  discountXof: 200,
-  amountDueXof: 1300,
+  announcedPriceXof: 500,
+  discountXof: 100,
+  amountDueXof: 400,
   paymentMethod: 'WAVE',
   createdAt: '2026-10-31T09:10:00Z',
   acceptedAt: '2026-10-31T09:11:00Z',
@@ -301,10 +301,10 @@ describe('Courses : détail d’une course', () => {
       await openWith(ONGOING.id, ONGOING);
 
       expect(pairs('ride-detail-amounts')).toEqual([
-        'Prix annoncé : 1 500 FCFA',
-        'Réduction : 200 FCFA',
-        'Montant dû : 1 300 FCFA',
-        'Paiement prévu : Wave',
+        'Prix annoncé : 500 FCFA',
+        'Réduction : 100 FCFA',
+        'Montant dû : 400 FCFA',
+        'Mode de paiement prévu : Wave',
       ]);
     });
 
@@ -316,12 +316,12 @@ describe('Courses : détail d’une course', () => {
         'Prix annoncé : 500 FCFA',
         'Réduction : Aucune',
         'Montant dû : 500 FCFA',
-        'Paiement prévu : Orange Money',
+        'Mode de paiement prévu : Orange Money',
       ]);
       await close();
 
       await openWith(TO_ASSIGN.id, { ...TO_ASSIGN, paymentMethod: 'CASH' });
-      expect(pairs('ride-detail-amounts')).toContain('Paiement prévu : Espèces');
+      expect(pairs('ride-detail-amounts')).toContain('Mode de paiement prévu : Espèces');
     });
 
     it('n’affiche jamais un montant arrondi ou invalide', async () => {
@@ -362,7 +362,7 @@ describe('Courses : détail d’une course', () => {
       expect(field('ride-detail-dropoff')).toBe('Destination non saisie');
     });
 
-    it('n’affiche ni la note du chauffeur, ni coordonnée, ni identifiant brut', async () => {
+    it('n’affiche ni la note du chauffeur, ni coordonnée, ni identifiant brut, ni le client', async () => {
       await render();
       await openWith(ONGOING.id, ONGOING);
 
@@ -370,6 +370,16 @@ describe('Courses : détail d’une course', () => {
       expect(shown).not.toMatch(/4[,.]8|★|note/i);
       expect(shown).not.toMatch(/12[.,]5\d|-?16[.,]2\d/);
       expect(shown).not.toMatch(/0193f0c2|r-1|d-1|v-1/);
+      await close();
+
+      // Course opérateur dont le serveur sert le nom et le numéro du client : ni l'un ni l'autre
+      // n'apparaît dans le volet (constat 1 de la revue de conformité).
+      await openWith(TO_ASSIGN.id, CANCELLED);
+      const withCustomer = (detail().textContent ?? '').replace(/\s+/g, ' ');
+      expect(withCustomer).not.toContain('Client DÉMO');
+      expect(withCustomer).not.toContain('77 000 00 01');
+      expect(withCustomer).not.toContain('+221770000001');
+      expect(withCustomer).not.toContain('770000001');
     });
 
     it('n’affiche aucune clé de traduction brute', async () => {
@@ -383,7 +393,7 @@ describe('Courses : détail d’une course', () => {
       await render();
       await openWith(ONGOING.id, { ...ONGOING, paymentMethod: 'CARTE' as Ride['paymentMethod'] });
 
-      expect(pairs('ride-detail-amounts')).toContain('Paiement prévu : Mode inconnu');
+      expect(pairs('ride-detail-amounts')).toContain('Mode de paiement prévu : Mode inconnu');
     });
   });
 
@@ -500,7 +510,7 @@ describe('Courses : détail d’une course', () => {
       await settle();
 
       expect(text(errorAlert())).toBe(
-        "Cette course est introuvable : elle n'existe pas ou plus. Fermez le volet, puis actualisez la liste.",
+        'Cette course est introuvable. Fermez le volet, puis actualisez la liste.',
       );
       expect(document.activeElement).toBe(errorAlert());
       expect(hasButton('Réessayer', drawer())).toBe(false);
