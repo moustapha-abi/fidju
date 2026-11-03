@@ -133,9 +133,21 @@
         <tbody>
           @for (item of rides().items; track item.id) {
             <tr>
-              <!-- tabindex="-1" : le focus y revient quand l'action d'annulation a disparu. -->
+              <!-- tabindex="-1" : le focus y revient quand l'action d'annulation a disparu. La date
+                   ouvre le détail de la course : pas de colonne de plus, le tableau tient dans
+                   1280 px. -->
               <th scope="row" class="strong" tabindex="-1" [attr.data-ride-row]="item.id">
-                {{ item.createdAt | fjDateTime }}
+                <button
+                  type="button"
+                  class="btn btn-link detail-link"
+                  [attr.data-ride-detail]="item.id"
+                  [attr.aria-label]="
+                    'rides.detail.actionLabel' | translate: { at: (item.createdAt | fjDateTime) }
+                  "
+                  (click)="openDetail(item)"
+                >
+                  {{ item.createdAt | fjDateTime }}
+                </button>
               </th>
               <td class="status-cell">
                 <span class="badge" [class]="'status-' + item.status" data-testid="ride-status">
@@ -300,5 +312,15 @@
       (stale)="loadRides()"
       (refreshed)="cancelRefreshed.set($event)"
     />
+  </fj-drawer>
+}
+
+@if (detailing(); as target) {
+  <fj-drawer
+    [title]="'rides.detail.title' | translate"
+    [subtitle]="'rides.detail.subtitle' | translate: { at: (target.createdAt | fjDateTime) }"
+    (closed)="closeDetail()"
+  >
+    <fj-ride-detail [rideId]="target.id" />
   </fj-drawer>
 }

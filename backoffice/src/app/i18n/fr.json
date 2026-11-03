@@ -604,7 +604,7 @@
     }
   },
   "rides": {
-    "intro": "Toutes les courses, de la plus récente à la plus ancienne : commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}} secondes, et à tout moment avec « Actualiser ». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+    "intro": "Toutes les courses, de la plus récente à la plus ancienne : commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}} secondes, et à tout moment avec « Actualiser ». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
     "title": "Liste des courses",
     "caption": "Courses, de la plus récemment créée à la plus ancienne",
     "loading": "Chargement des courses…",
@@ -684,6 +684,60 @@
       "notCancellableUnread": "Cette course ne peut plus être annulée : elle a déjà été prise en charge, terminée ou annulée. Actualisez la liste pour voir son statut.",
       "keep": "Garder la course",
       "confirm": "Annuler la course"
+    },
+    "detail": {
+      "actionLabel": "Voir le détail de la course créée le {{at}}",
+      "title": "Détail de la course",
+      "subtitle": "Course créée le {{at}}",
+      "label": "Détail de la course",
+      "loading": "Chargement de la course…",
+      "loaded": "Détail de la course affiché.",
+      "notFound": "Cette course est introuvable. Fermez le volet, puis actualisez la liste.",
+      "cancellation": "Annulation",
+      "reason": "Motif",
+      "cancelledBy": "Annulée par",
+      "fromStatus": "Statut au moment de l'annulation",
+      "cancelledAt": "Annulée le",
+      "cancellationMissing": "Le motif et l'auteur de l'annulation ne sont pas disponibles pour cette course.",
+      "cancelledByRole": {
+        "PASSENGER": "Passager",
+        "DRIVER": "Chauffeur",
+        "OPERATOR": "Opérateur d'exploitation",
+        "FLEET_MANAGER": "Gestionnaire de flotte",
+        "SUPPORT": "Support client",
+        "ADMIN": "Administrateur",
+        "SYSTEM": "Système (automatique)",
+        "unknown": "Auteur inconnu"
+      },
+      "ride": "Course",
+      "pickup": "Départ",
+      "dropoff": "Destination",
+      "assignment": "Attribution",
+      "driver": "Chauffeur",
+      "noDriver": "Non attribué",
+      "vehicle": "Véhicule",
+      "noVehicle": "Non attribué",
+      "payment": "Paiement",
+      "discount": "Réduction",
+      "noDiscount": "Aucune",
+      "amountDue": "Montant dû",
+      "paymentMethod": "Mode de paiement prévu",
+      "stepsTitle": "Étapes",
+      "steps": {
+        "createdAt": "Créée le",
+        "acceptedAt": "Acceptée le",
+        "arrivedAt": "Chauffeur sur place le",
+        "startedAt": "Client pris en charge le",
+        "completedAt": "Terminée le",
+        "paidAt": "Payée le",
+        "cancelledAt": "Annulée le"
+      }
+    },
+    "paymentMethod": {
+      "CASH": "Espèces",
+      "WAVE": "Wave",
+      "ORANGE_MONEY": "Orange Money",
+      "unknown": "Mode inconnu"
     },
     "new": {
       "title": "Nouvelle course",

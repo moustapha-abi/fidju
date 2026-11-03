@@ -27,6 +27,7 @@ import { LiveMessage } from '../../shared/live-message';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { CancelRideForm } from './cancel-ride/cancel-ride-form';
 import { NewRideForm } from './new-ride/new-ride-form';
+import { RideDetail } from './ride-detail/ride-detail';
 import {
   exactXof,
   formatPhoneNumber,
@@ -110,6 +111,9 @@ interface Notice {
  * Il annule une course jusqu'à la prise en charge (L1-RID-04, partie 2) : action « Annuler la
  * course » sur les seules lignes annulables, volet de confirmation avec motif obligatoire, puis
  * ligne mise à jour avec la course renvoyée par le serveur, sans relire la liste.
+ *
+ * Chaque course s'ouvre par sa date dans un volet de détail (L1-RID-04, partie 3 ; décision du
+ * 2 novembre 2026), relu par son identifiant (`getRide`), avec le motif d'une course annulée.
  */
 @Component({
   selector: 'fj-rides',
@@ -122,6 +126,7 @@ interface Notice {
     Drawer,
     NewRideForm,
     CancelRideForm,
+    RideDetail,
   ],
   templateUrl: './rides.html',
   styleUrl: './rides.css',
@@ -194,6 +199,9 @@ export class Rides implements OnInit {
   protected readonly savingCancel = signal(false);
   /** Un envoi d'annulation a échoué sans issue connue : liste relue à la fermeture du volet. */
   protected cancelOutcomeUnknown = false;
+
+  /** Course dont le volet de détail est ouvert (lu par OPERATOR, FLEET_MANAGER et SUPPORT). */
+  protected readonly detailing = signal<Ride | null>(null);
 
   /** Dernière création ou annulation réussie, annoncée par la zone d'état de la page. */
   protected readonly notice = signal<string | null>(null);
@@ -383,11 +391,31 @@ export class Rides implements OnInit {
     this.restoreFocus(target?.id ?? updated.id);
   }
 
+  /** Volet de détail : la course est relue par son identifiant à l'ouverture. */
+  protected openDetail(item: Ride): void {
+    this.dropSilentRefresh();
+    this.notice.set(null);
+    this.detailing.set(item);
+  }
+
+  protected closeDetail(): void {
+    const target = this.detailing();
+    if (!target) {
+      return;
+    }
+    this.detailing.set(null);
+    this.restoreFocus(target.id, 'rideDetail');
+  }
+
   /**
    * Volet fermé : le volet rend le focus au bouton qui l'a ouvert. Si ce bouton a disparu (course
-   * annulée, liste relue), le focus va à la ligne de la course, ou à défaut à « Actualiser ».
+   * annulée, liste relue), le focus va à l'action préférée de la ligne (annulation, ou date qui
+   * ouvre le détail), à la ligne de la course, ou à défaut à « Actualiser ».
    */
-  private restoreFocus(rideId: string): void {
+  private restoreFocus(
+    rideId: string,
+    preferred: 'cancelRide' | 'rideDetail' = 'cancelRide',
+  ): void {
     afterNextRender(
       () => {
         const active = this.document.activeElement;
@@ -395,9 +423,10 @@ export class Rides implements OnInit {
           return;
         }
         const root = this.host.nativeElement;
+        const attribute = preferred === 'cancelRide' ? 'data-cancel-ride' : 'data-ride-detail';
         const target =
-          Array.from(root.querySelectorAll<HTMLElement>('[data-cancel-ride]')).find(
-            (item) => item.dataset['cancelRide'] === rideId,
+          Array.from(root.querySelectorAll<HTMLElement>(`[${attribute}]`)).find(
+            (item) => item.dataset[preferred] === rideId,
           ) ??
           Array.from(root.querySelectorAll<HTMLElement>('[data-ride-row]')).find(
             (item) => item.dataset['rideRow'] === rideId,
@@ -440,6 +469,7 @@ export class Rides implements OnInit {
       current.extraPages ||
       this.creating() ||
       this.cancelling() !== null ||
+      this.detailing() !== null ||
       this.document.visibilityState === 'hidden';
     if (busy) {
       return;

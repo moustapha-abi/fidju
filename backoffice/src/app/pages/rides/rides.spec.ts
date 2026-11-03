@@ -49,8 +49,8 @@ const OPERATOR = ride({
   passenger: { id: null, displayName: 'Client DÉMO', phoneNumber: '+221770000001' },
   vehicle: null,
   driver: null,
-  announcedPriceXof: 1500,
-  amountDueXof: 1500,
+  announcedPriceXof: 500,
+  amountDueXof: 500,
   createdAt: '2026-10-31T09:40:00Z',
 });
 
@@ -296,11 +296,11 @@ describe('Courses : liste', () => {
         ride({ id: 'r-big', announcedPriceXof: 1_234_567, amountDueXof: 1_234_567 }),
       ]);
 
-      expect(cell(0, 'ride-price')).toBe('1 500 FCFA');
+      // Tarif unique (ADR 0007) : 500 FCFA ; la troisième course vérifie les milliers.
+      expect(cell(0, 'ride-price')).toBe('500 FCFA');
       // Espace insécable fine des milliers et espace insécable avant l'unité (charte).
-      expect(root.querySelector('[data-testid="ride-price"] .strong')?.textContent?.trim()).toBe(
-        '1 500 FCFA',
-      );
+      const big = root.querySelectorAll('[data-testid="ride-price"] .strong')[2];
+      expect(big?.textContent?.trim()).toBe('1\u202f234\u202f567\u00a0FCFA');
       expect(lines(1, 'ride-price')).toEqual(['500 FCFA', 'Dû : 400 FCFA']);
       expect(cell(2, 'ride-price')).toBe('1 234 567 FCFA');
     });
@@ -524,7 +524,7 @@ describe('Courses : liste', () => {
 
       const intro = typed(root.querySelector('.page-intro'));
       expect(intro).toBe(
-        `Toutes les courses, de la plus récente à la plus ancienne${NBSP}: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Les heures sont celles de Dakar. La liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
+        `Toutes les courses, de la plus récente à la plus ancienne${NBSP}: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar. La liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
       );
     });
 
@@ -716,6 +716,31 @@ describe('Courses : liste', () => {
       expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
       await settle();
       expect(document.activeElement).toBe(cancelAction(OPERATOR.id));
+    });
+
+    it('est suspendue pendant que le volet de détail est ouvert, puis reprend à sa fermeture', async () => {
+      await load([HAILED, OPERATOR]);
+      const opener = root.querySelector<HTMLButtonElement>(`[data-ride-detail="${OPERATOR.id}"]`);
+      opener?.focus();
+      opener?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(OPERATOR);
+      await settle();
+
+      await tick();
+      await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      drawerButton('Fermer').click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(document.activeElement).toBe(opener);
+
+      await tick();
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
     });
 
     it('est suspendue pendant que le volet « Nouvelle course » est ouvert', async () => {

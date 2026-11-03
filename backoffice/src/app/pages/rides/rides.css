@@ -324,3 +324,11 @@
   outline: 3px solid var(--fj-black);
   outline-offset: -3px;
 }
+
+/* Date de la course, qui ouvre son détail (charte §5, lien) : zone de 48 px, alignée à gauche. */
+.detail-link {
+  justify-content: flex-start;
+  padding: 0;
+  font-weight: 700;
+  white-space: nowrap;
+}
