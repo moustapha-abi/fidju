@@ -56,7 +56,11 @@ info:
 
     1. **Rôle selon le flux** : un jeton qui porte à la fois `DRIVER` et `TABLET`, quel que soit son
        client, un rôle `TABLET` porté par un jeton d'utilisateur ou un rôle `DRIVER` porté par le
-       jeton d'un compte de service sont refusés (`403 FORBIDDEN`).
+       jeton d'un compte de service sont refusés (`403 FORBIDDEN`). Un jeton est celui du compte de
+       service de son client quand son sujet (`sub`) est égal à l'identifiant du compte de service
+       de ce client dans Keycloak, ou d'après une revendication équivalente posée par Keycloak
+       lui-même ; tout autre jeton est un jeton d'utilisateur. Le critère n'est jamais un nom
+       d'utilisateur (`preferred_username`), ni le préfixe `service-account-`.
     2. **Tablette identifiée** : un jeton émis par un client qui n'est pas un client de tablette, ou
        par le client d'une tablette sans fiche dans la flotte, est refusé
        (`403 TABLET_IDENTITY_REQUIRED`). Un compte chauffeur connecté depuis un autre appareil ou un
@@ -1075,7 +1079,7 @@ paths:
           Keycloak de la tablette par le technicien d'ABI, effacement à distance par la gestion des
           tablettes (MDM).
         - **Aucune levée** : le contrat ne prévoit aucune route pour lever une révocation, tant que
-          ses règles ne sont pas décidées (question 22 de `docs/api/README.md`) ; une tablette
+          ses règles ne sont pas décidées (question 33 de `docs/api/README.md`) ; une tablette
           révoquée le reste.
       x-roles: [FLEET_MANAGER]
       parameters:
@@ -1509,8 +1513,8 @@ paths:
            invalidé par `correctOdometerReading` ; un relevé erroné se corrige au back-office par le
            gestionnaire, pas depuis la tablette).
 
-        Les refus des points 2 et 3 sont des erreurs métier, mémorisées avec la clé d'idempotence ; le
-        refus du point 1 ne le sont jamais. L'empreinte mémorisée comprend l'identifiant de la tablette
+        Les refus des points 2 et 3 sont des erreurs métier, mémorisées avec la clé d'idempotence ;
+        les refus du point 1 ne le sont jamais. L'empreinte mémorisée comprend l'identifiant de la tablette
         appelante : la même clé rejouée depuis une autre tablette reçoit `422 IDEMPOTENCY_KEY_REUSED`
         (section « Idempotence »). L'app n'envoie pas le véhicule : elle lit celui du service ouvert dans la réponse
         (`Shift.vehicle`).
