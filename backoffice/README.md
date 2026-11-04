@@ -2,7 +2,7 @@
 
 Application Angular d'exploitation : flotte en direct, courses, dispatch manuel, alertes, chauffeurs et caisse, tarifs et zones, comptes.
 
-Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2) et la section « Plans d'entretien » de l'écran « Véhicules et tablettes » (L1-FLT-02, partie 2).
+Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2) la section « Plans d'entretien » de l'écran « Véhicules et tablettes » (L1-FLT-02, partie 2) et l'annuaire des comptes, en consultation (L1-ACC-02, partie 2b).
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/backoffice.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
@@ -61,7 +61,8 @@ La CI (`.github/workflows/backoffice.yml`) lance ces trois commandes sur chaque 
 | `src/app/pages/pricing-zones/` | « Tarifs et zones » : tarif en vigueur, modification avec confirmation, historique ; zones à venir |
 | `src/app/pages/unassigned-rides/` | « Demandes sans chauffeur » : file des courses en `DISPATCH_OPERATEUR`, attribution manuelle (`assign-ride/`), annulation par le volet des courses |
 | `src/app/pages/rides/` | « Courses » : liste filtrée par statut et relue toutes les 30 secondes, création d'une course pour un client qui appelle (`new-ride/`), annulation par l'opérateur avec motif obligatoire jusqu'à la prise en charge (`cancel-ride/`), détail d'une course avec le motif d'une annulation (`ride-detail/`) |
-| `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet`, `pricing` (tarif) et `driver` (services), erreurs Problem Details, clé d'idempotence |
+| `src/app/pages/accounts/` | « Comptes » (administrateur seul) : annuaire des comptes chauffeurs et back-office filtré par rôle et par état, détail d'un compte relu à chaque ouverture (`account-detail/`) ; consultation seule |
+| `src/app/api/` | Client de l'API d'après `docs/api/openapi.yaml` : types du contrat, services des tags `fleet`, `pricing` (tarif), `driver` (services) et `account` (annuaire des comptes), erreurs Problem Details, clé d'idempotence |
 | `src/app/shared/` | Volet latéral (dialogue modal), message d'erreur d'une requête, message sous un champ, validateurs de formulaire, affichage des dates en `Africa/Dakar` et des nombres |
 | `src/testing/` | Doublures pour les tests unitaires (session simulée, données fictives du contrat) |
 | `src/app/i18n/` | Fichier de traduction `fr.json`, chargeur, titre des onglets |

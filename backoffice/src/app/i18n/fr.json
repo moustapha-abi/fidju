@@ -16,7 +16,8 @@
     "cash": "Caisse",
     "vehiclesTablets": "Véhicules et tablettes",
     "pricingZones": "Tarifs et zones",
-    "support": "Support"
+    "support": "Support",
+    "accounts": "Comptes"
   },
   "roles": {
     "OPERATOR": "Opérateur d'exploitation",
@@ -843,6 +844,79 @@
       "rideGone": "Cette course n'attend plus d'attribution : elle a déjà été attribuée, annulée ou modifiée entre-temps. La liste des demandes a été relue.",
       "rideNotFound": "Cette course n'existe plus. La liste des demandes a été relue.",
       "driverGone": "Ce chauffeur n'est plus disponible : il a pris une course ou fermé son service. La liste des chauffeurs disponibles a été relue : choisissez-en un autre."
+    }
+  },
+  "accounts": {
+    "intro": "Les comptes des chauffeurs et des utilisateurs du back-office, du plus récemment créé au plus ancien. Filtrez par rôle ou par état, puis ouvrez un compte par son nom pour voir son détail. Cet écran est en consultation seule.",
+    "title": "Liste des comptes",
+    "caption": "Comptes chauffeurs et back-office, du plus récemment créé au plus ancien",
+    "loading": "Chargement des comptes…",
+    "countNone": "Aucun compte affiché",
+    "countOne": "1 compte affiché",
+    "countMany": "{{count}} comptes affichés",
+    "refresh": "Actualiser",
+    "empty": "Aucun compte chauffeur ou back-office enregistré pour le moment.",
+    "emptyFiltered": "Aucun compte ne correspond à ces filtres.",
+    "more": "Afficher plus",
+    "loadingMore": "Chargement…",
+    "noRole": "Aucun rôle",
+    "filters": {
+      "label": "Filtrer les comptes",
+      "role": "Rôle",
+      "allRoles": "Tous les rôles",
+      "enabled": "État",
+      "allStates": "Tous les états",
+      "enabledOnly": "Actifs",
+      "disabledOnly": "Désactivés",
+      "apply": "Filtrer",
+      "reset": "Effacer les filtres"
+    },
+    "table": {
+      "name": "Nom",
+      "roles": "Rôles",
+      "employeeNumber": "Matricule",
+      "noEmployeeNumber": "—",
+      "state": "État"
+    },
+    "state": {
+      "enabled": "Actif",
+      "disabled": "Désactivé"
+    },
+    "role": {
+      "DRIVER": "Chauffeur",
+      "OPERATOR": "Opérateur d'exploitation",
+      "FLEET_MANAGER": "Gestionnaire de flotte",
+      "SUPPORT": "Support client",
+      "ADMIN": "Administrateur",
+      "unknown": "Rôle inconnu"
+    },
+    "language": {
+      "fr": "Français",
+      "wo": "Wolof",
+      "unknown": "Non renseignée"
+    },
+    "detail": {
+      "actionLabel": "Voir le détail du compte de {{name}}",
+      "title": "Détail du compte",
+      "label": "Détail du compte",
+      "loading": "Chargement du compte…",
+      "loaded": "Détail du compte affiché.",
+      "notFound": "Ce compte est introuvable. Fermez le volet, puis actualisez la liste.",
+      "identity": "Compte",
+      "firstName": "Prénom",
+      "lastName": "Nom",
+      "roles": "Rôles",
+      "state": "État",
+      "createdAt": "Créé le",
+      "driverProfile": "Profil chauffeur",
+      "employeeNumber": "Matricule",
+      "licenseNumber": "Numéro de permis",
+      "employeeNumberHelp": "Le matricule est aussi l'identifiant de connexion du chauffeur à la tablette.",
+      "contact": "Coordonnées",
+      "phoneNumber": "Téléphone",
+      "email": "Courriel",
+      "language": "Langue",
+      "notProvided": "Non renseigné"
     }
   },
   "comingSoon": {
