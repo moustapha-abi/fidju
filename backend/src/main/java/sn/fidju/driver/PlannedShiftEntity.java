@@ -123,7 +123,10 @@ class PlannedShiftEntity implements Persistable<UUID> {
         return new Snapshot(driverId, vehicleId, startsAt, endsAt, status, shiftId, note);
     }
 
-    /** Champs d'un créneau écrits dans le journal ({@code before_state}, {@code after_state}). */
+    /**
+     * Champs d'un créneau avant et après une action. Le journal en écrit tout sauf la note
+     * ({@link PlannedShiftJournal.JournalState}).
+     */
     record Snapshot(
             UUID driverId,
             UUID vehicleId,

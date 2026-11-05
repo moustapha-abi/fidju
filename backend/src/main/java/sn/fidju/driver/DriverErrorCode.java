@@ -20,10 +20,12 @@ enum DriverErrorCode {
     NO_OPEN_SHIFT(409, "Aucun service ouvert"),
     /** 409 : créneau qui chevauche un autre créneau du chauffeur ou du véhicule. */
     PLANNED_SHIFT_CONFLICT(409, "Créneau en conflit avec le planning"),
-    /** 409 : créneau annulé ou déjà rattaché à un service. */
+    /** 409 : créneau qui n'est plus à venir (début atteint), rattaché à un service ou annulé. */
     PLANNED_SHIFT_NOT_EDITABLE(409, "Créneau non modifiable"),
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
+    /** 422 : début de créneau, à la création ou à la modification, qui n'est pas postérieur à l'heure du cœur. */
+    PLANNED_SHIFT_START_IN_PAST(422, "Début de créneau dans le passé"),
     /** 422 : kilométrage inférieur au dernier kilométrage connu. */
     ODOMETER_INVALID(422, "Kilométrage invalide");
 

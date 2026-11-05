@@ -126,6 +126,11 @@ fidju:
       realm: ${FIDJU_KC_ADMIN_REALM:fidju}
       client-id: ${FIDJU_KC_BACKEND_CLIENT_ID:fidju-backend}
       client-secret: ${FIDJU_KC_BACKEND_CLIENT_SECRET:}
+  # Conservation du journal des créneaux planifiés (sn.fidju.driver.PlannedShiftJournalPurge) : 12 mois après l'action,
+  # fixé par l'ADR 0038 (point 3), valeur par défaut dans PlannedShiftJournalProperties. Purge une fois par heure.
+  # driver:
+  #   planned-shift-journal:
+  #     retention: P12M
   pricing:
     # Durée de validité d'une estimation du prix (createPriceEstimate, L1-RID-02). Pas de valeur par défaut : la valeur
     # reste à fixer par le product owner (issue #117). Vide, le cœur démarre (avertissement) mais toute estimation

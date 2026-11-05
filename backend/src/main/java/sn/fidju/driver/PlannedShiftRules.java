@@ -58,10 +58,12 @@ final class PlannedShiftRules {
     }
 
     /**
-     * Créneau modifiable ou annulable : seul un créneau {@code PLANNED} (à venir, en cours ou passé sans service) l'est ;
-     * annulé ou rattaché à un service, {@code 409 PLANNED_SHIFT_NOT_EDITABLE}.
+     * Créneau modifiable ou annulable (ADR 0038, points 1 et 2) : seul un créneau à venir l'est, c'est-à-dire
+     * {@code PLANNED} et dont le début est encore postérieur à l'heure du cœur. Annulé (y compris pour une deuxième
+     * annulation), rattaché à un service, ou dont le début est atteint (commencé, ou passé et exposé {@code MISSED}) :
+     * {@code 409 PLANNED_SHIFT_NOT_EDITABLE}.
      */
-    static void requireEditable(PlannedShiftStatus storedStatus) {
+    static void requireUpcoming(PlannedShiftStatus storedStatus, Instant startsAt, Instant now) {
         if (storedStatus == PlannedShiftStatus.CANCELLED) {
             throw new DriverException(
                     DriverErrorCode.PLANNED_SHIFT_NOT_EDITABLE, "Ce créneau est annulé : il ne peut plus être modifié.");
@@ -70,6 +72,24 @@ final class PlannedShiftRules {
             throw new DriverException(
                     DriverErrorCode.PLANNED_SHIFT_NOT_EDITABLE,
                     "Un service est rattaché à ce créneau : il ne peut plus être modifié.");
+        }
+        if (!startsAt.isAfter(now)) {
+            throw new DriverException(
+                    DriverErrorCode.PLANNED_SHIFT_NOT_EDITABLE,
+                    "Le début de ce créneau est atteint : seul un créneau à venir peut être modifié ou annulé.");
+        }
+    }
+
+    /**
+     * Début de créneau postérieur à l'heure du cœur, à la création comme à la modification (ADR 0038, point 1) ; sinon
+     * {@code 422 PLANNED_SHIFT_START_IN_PAST}. Un début égal à l'heure du cœur est refusé.
+     */
+    static void requireStartInFuture(Instant startsAt, Instant now) {
+        if (!startsAt.isAfter(now)) {
+            throw new DriverException(
+                    DriverErrorCode.PLANNED_SHIFT_START_IN_PAST,
+                    "Le début du créneau doit être postérieur à l'heure actuelle : un créneau ne se planifie que dans le"
+                            + " futur.");
         }
     }
 
