@@ -1,5 +1,6 @@
 package sn.fidju.account.security;
 
+import java.util.Set;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
@@ -18,19 +19,37 @@ import org.springframework.security.oauth2.jwt.Jwt;
  *
  * <p>Le critère n'est jamais un nom d'utilisateur ({@code preferred_username}) ni le préfixe
  * {@code service-account-} : un nom d'utilisateur se choisit à la création d'un compte, une revendication de Keycloak
- * non. En cas d'erreur de réglage dans un sens ou dans l'autre, le refus l'emporte : un jeton d'utilisateur pris pour
- * celui du compte de service perd {@code DRIVER} ; un jeton de compte de service pris pour un jeton d'utilisateur perd
- * {@code TABLET}.
+ * non.
+ *
+ * <p>Le nom de la revendication est réglable ({@code fidju.security.service-account-client-claim}), mais seulement dans
+ * la liste fermée {@link #ALLOWED_CLIENT_CLAIMS} : toute autre valeur empêche le démarrage. Une revendication présente
+ * dans tout jeton et toujours égale au client émetteur ({@code azp} lui-même) ferait passer chaque jeton d'utilisateur
+ * pour celui du compte de service, et des revendications comme {@code sub}, {@code iss}, {@code aud}, {@code typ} ou
+ * {@code preferred_username} n'ont pas ce sens : aucune n'est admise.
  */
 final class ServiceAccountTokens {
 
     /** Revendication posée par la portée {@code service_account} de Keycloak 26. */
     static final String DEFAULT_CLIENT_CLAIM = "client_id";
 
+    /**
+     * Revendications admises : seulement {@code client_id}, nom posé par Keycloak 26 (version déployée en développement
+     * et en recette). L'ancien nom {@code clientId} des versions antérieures n'est pas admis : aucune ne le demande.
+     */
+    static final Set<String> ALLOWED_CLIENT_CLAIMS = Set.of(DEFAULT_CLIENT_CLAIM);
+
     private final String clientClaim;
 
+    /**
+     * @throws IllegalStateException si {@code clientClaim} n'est pas dans {@link #ALLOWED_CLIENT_CLAIMS} (vide compris) :
+     *     le cœur ne démarre pas
+     */
     ServiceAccountTokens(String clientClaim) {
-        this.clientClaim = clientClaim == null || clientClaim.isBlank() ? DEFAULT_CLIENT_CLAIM : clientClaim;
+        if (clientClaim == null || !ALLOWED_CLIENT_CLAIMS.contains(clientClaim)) {
+            throw new IllegalStateException("Réglage refusé : fidju.security.service-account-client-claim doit valoir"
+                    + " l'une de " + ALLOWED_CLIENT_CLAIMS + " ; valeur reçue : « " + clientClaim + " ».");
+        }
+        this.clientClaim = clientClaim;
     }
 
     /** Vrai si le jeton est celui du compte de service de son client émetteur. */

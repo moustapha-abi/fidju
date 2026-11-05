@@ -15,7 +15,8 @@ import sn.fidju.account.Role;
  *     rôles {@code DRIVER} et {@code TABLET} (ADR 0040, point 1) ; vide pour n'accepter aucune tablette
  * @param serviceAccountClientClaim revendication posée par Keycloak sur le seul jeton du compte de service d'un client,
  *     dont la valeur est l'identifiant de ce client ; elle distingue ce jeton d'un jeton d'utilisateur (contrat 3.2.0,
- *     « Rôles selon le flux ») ; {@code client_id} par défaut (portée {@code service_account} de Keycloak 26)
+ *     « Rôles selon le flux ») ; {@code client_id} par défaut (portée {@code service_account} de Keycloak 26), seule
+ *     valeur admise ({@link ServiceAccountTokens#ALLOWED_CLIENT_CLAIMS}) : toute autre empêche le démarrage
  */
 @ConfigurationProperties("fidju.security")
 record FidjuSecurityProperties(

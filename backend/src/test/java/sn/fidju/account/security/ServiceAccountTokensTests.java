@@ -1,10 +1,14 @@
 package sn.fidju.account.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 /**
@@ -15,7 +19,7 @@ class ServiceAccountTokensTests {
 
     private static final String CLIENT = "fidju-tablette-0190d0a0-0000-7000-8000-0000000000a1";
 
-    private final ServiceAccountTokens tokens = new ServiceAccountTokens(null);
+    private final ServiceAccountTokens tokens = new ServiceAccountTokens(ServiceAccountTokens.DEFAULT_CLIENT_CLAIM);
 
     @Test
     void theServiceAccountTokenCarriesItsClientInTheKeycloakClaim() {
@@ -35,13 +39,24 @@ class ServiceAccountTokensTests {
                 .isFalse();
     }
 
+    /**
+     * Liste fermée : seule {@code client_id} est admise. Une revendication toujours égale au client émetteur
+     * ({@code azp}) ferait passer tout jeton d'utilisateur pour un compte de service.
+     */
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {
+        "azp", "sub", "iss", "aud", "typ", "preferred_username", "clientId", "client_id ", "CLIENT_ID", " "
+    })
+    void anyOtherClaimNameIsRefused(String claim) {
+        assertThatThrownBy(() -> new ServiceAccountTokens(claim))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("fidju.security.service-account-client-claim");
+    }
+
     @Test
-    void theClaimCanBeConfigured() {
-        ServiceAccountTokens configured = new ServiceAccountTokens("clientId");
-        assertThat(configured.isServiceAccountToken(jwt(Map.of("azp", CLIENT, "clientId", CLIENT)))).isTrue();
-        assertThat(configured.isServiceAccountToken(jwt(Map.of("azp", CLIENT, "client_id", CLIENT)))).isFalse();
-        assertThat(new ServiceAccountTokens(" ").isServiceAccountToken(jwt(Map.of("azp", CLIENT, "client_id", CLIENT))))
-                .isTrue();
+    void onlyTheKeycloakClaimIsAllowed() {
+        assertThat(ServiceAccountTokens.ALLOWED_CLIENT_CLAIMS).containsExactly("client_id");
     }
 
     private static Jwt jwt(Map<String, Object> claims) {

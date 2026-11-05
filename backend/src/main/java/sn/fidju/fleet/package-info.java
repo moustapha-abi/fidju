@@ -3,7 +3,9 @@
  * (L1-FLT-02, parties 1 et 3).
  *
  * <p>API publique : {@link sn.fidju.fleet.FleetService} et ses types de lecture ({@link sn.fidju.fleet.Vehicle},
- * {@link sn.fidju.fleet.Tablet}, {@link sn.fidju.fleet.FleetPage}) et d'écriture ;
+ * {@link sn.fidju.fleet.Tablet}, {@link sn.fidju.fleet.FleetPage}) et d'écriture ; tablette d'un client émetteur de jeton
+ * {@link sn.fidju.fleet.TabletDirectory} et son type {@link sn.fidju.fleet.TabletIdentity} (ADR 0040, point 3 ; lus par
+ * la sécurité du module Comptes à chaque requête {@code DRIVER} ou {@code TABLET}) ;
  * {@link sn.fidju.fleet.MaintenancePlanService} et ses types ({@link sn.fidju.fleet.MaintenancePlan},
  * {@link sn.fidju.fleet.MaintenanceDueStatus}, {@link sn.fidju.fleet.NewMaintenancePlan},
  * {@link sn.fidju.fleet.MaintenancePlanChanges}) ; {@link sn.fidju.fleet.MaintenanceRecordService} et ses types
