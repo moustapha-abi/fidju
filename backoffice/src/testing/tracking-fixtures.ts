@@ -1,0 +1,70 @@
+import { VehicleLiveStatus } from '../app/api/tracking.models';
+import { Position, Zone } from '../app/api/zone.models';
+import {
+  FleetMapFactory,
+  FleetMapMarker,
+  FleetMapOptions,
+  FleetMapView,
+} from '../app/pages/live-fleet/fleet-map-adapter';
+
+/**
+ * État fictif d'un véhicule conforme au schéma `VehicleLiveStatus` du contrat : tricycle de
+ * démonstration en course, position de test dans Ziguinchor (pas une position réelle).
+ */
+export function liveStatus(overrides: Partial<VehicleLiveStatus> = {}): VehicleLiveStatus {
+  return {
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000001',
+      plateNumber: 'DEMO-ZG-01',
+      fleetNumber: '01',
+    },
+    driver: { id: '0193f0c2-0000-7000-8000-0000000000c1', firstName: 'Aliou', lastName: 'Démo' },
+    shiftId: '0193f0c2-0000-7000-8000-0000000000b1',
+    availability: 'ON_RIDE',
+    currentRideId: '0193f0c2-0000-7000-8000-0000000000f1',
+    lastPosition: { recordedAt: '2026-11-05T10:41:57Z', point: { lat: 12.5681, lng: -16.2733 } },
+    receivedAt: '2026-11-05T10:41:58Z',
+    silent: false,
+    ...overrides,
+  };
+}
+
+/** Carte simulée : garde ce que l'écran lui demande d'afficher, sans WebGL. */
+export class FakeFleetMap implements FleetMapView {
+  options!: FleetMapOptions;
+  zones: readonly Zone[] = [];
+  markers: readonly FleetMapMarker[] = [];
+  selectedId: string | null = null;
+  readonly centered: Position[] = [];
+  destroyed = false;
+
+  showZones(zones: readonly Zone[]): void {
+    this.zones = zones;
+  }
+
+  showVehicles(markers: readonly FleetMapMarker[], selectedId: string | null): void {
+    this.markers = markers;
+    this.selectedId = selectedId;
+  }
+
+  readonly fitted: (readonly [Position, Position])[] = [];
+
+  fitBounds(bounds: readonly [Position, Position]): void {
+    this.fitted.push(bounds);
+  }
+
+  centerOn(position: Position): void {
+    this.centered.push(position);
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+  }
+
+  factory(): FleetMapFactory {
+    return async (options) => {
+      this.options = options;
+      return this;
+    };
+  }
+}

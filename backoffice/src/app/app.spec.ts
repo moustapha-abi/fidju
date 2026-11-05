@@ -1,15 +1,19 @@
 import { Location } from '@angular/common';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, Router, TitleStrategy, withComponentInputBinding } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../testing/fake-auth';
+import { FakeFleetMap } from '../testing/tracking-fixtures';
 import { App } from './app';
 import { routes } from './app.routes';
 import { BackofficeRole } from './auth/roles';
 import { provideI18n } from './i18n/i18n';
 import { TranslatedTitleStrategy } from './i18n/translated-title-strategy';
 import { NAVIGATION } from './layout/navigation';
+import { FLEET_MAP_FACTORY } from './pages/live-fleet/fleet-map-adapter';
 
 describe('App', () => {
   let auth: FakeAuthService;
@@ -23,6 +27,10 @@ describe('App', () => {
         { provide: TitleStrategy, useExisting: TranslatedTitleStrategy },
         provideI18n(),
         provideFakeAuth(auth),
+        // « Flotte en direct », page d'accueil, lit l'API et ouvre une carte : ni réseau ni WebGL.
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: FLEET_MAP_FACTORY, useValue: new FakeFleetMap().factory() },
       ],
     }).compileComponents();
   });

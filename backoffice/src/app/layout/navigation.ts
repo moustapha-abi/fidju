@@ -18,7 +18,8 @@ export const NAVIGATION: readonly NavigationItem[] = [
   // listLatestVehiclePositions, listAlerts.
   { path: 'flotte', labelKey: 'nav.fleet', roles: BACKOFFICE_ROLES },
   // listUnassignedRides, assignRideManually : l'opérateur seul (L1-DSP-02). La maquette 5 place
-  // ces demandes dans « Flotte en direct » ; tant que cet écran n'existe pas, elles ont leur entrée.
+  // ces demandes dans « Flotte en direct » ; tant que cet écran ne les montre pas, elles ont leur
+  // entrée.
   { path: 'demandes-sans-chauffeur', labelKey: 'nav.unassignedRides', roles: ['OPERATOR'] },
   // listRides : sans ADMIN.
   { path: 'courses', labelKey: 'nav.rides', roles: ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'] },

@@ -5,6 +5,7 @@ import { HOME_PATH, NAVIGATION } from './layout/navigation';
 
 /** Écrans livrés ; les autres entrées du menu ouvrent la page « À venir ». */
 const SCREENS: Record<string, Routes[number]['loadComponent']> = {
+  flotte: () => import('./pages/live-fleet/live-fleet').then((m) => m.LiveFleet),
   'demandes-sans-chauffeur': () =>
     import('./pages/unassigned-rides/unassigned-rides').then((m) => m.UnassignedRides),
   courses: () => import('./pages/rides/rides').then((m) => m.Rides),

@@ -393,33 +393,34 @@ body {
 }
 
 /*
- * Cartes MapLibre (zones, L1-TRK-03 ; lieux d'une nouvelle course, L1-RID-02) : ces éléments sont
+ * Cartes MapLibre (zones, L1-TRK-03 ; lieux d'une nouvelle course, L1-RID-02 ; flotte en direct,
+ * L1-TRK-01) : ces éléments sont
  * créés par MapLibre hors des composants Angular, d'où leur place ici. Préfixe de l'élément de la
  * carte : la feuille de MapLibre, chargée après celle-ci avec la carte, ne doit pas l'emporter.
  * Boutons de zoom de 48 px (zones tactiles).
  */
 
-:is(fj-zone-map, fj-place-map) .maplibregl-ctrl-group button {
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-ctrl-group button {
   width: 48px;
   height: 48px;
 }
 
-:is(fj-zone-map, fj-place-map) .maplibregl-ctrl-group button:focus-visible,
-:is(fj-zone-map, fj-place-map) .maplibregl-canvas:focus-visible {
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-ctrl-group button:focus-visible,
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-canvas:focus-visible {
   outline: 3px solid var(--fj-black);
   outline-offset: -3px;
   box-shadow: none;
 }
 
 /* Attribution OpenStreetMap toujours lisible : texte noir sur fond blanc (18,4:1). */
-:is(fj-zone-map, fj-place-map) .maplibregl-ctrl.maplibregl-ctrl-attrib {
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-ctrl.maplibregl-ctrl-attrib {
   background: rgb(255 255 255 / 92%);
   color: var(--fj-black);
   font-family: var(--fj-font);
   font-size: 0.75rem;
 }
 
-:is(fj-zone-map, fj-place-map) .maplibregl-ctrl-attrib a {
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-ctrl-attrib a {
   color: var(--fj-black);
   text-decoration: underline;
 }
@@ -486,4 +487,120 @@ body {
 .fj-place-marker-dropoff {
   background: var(--fj-green);
   color: var(--fj-on-green);
+}
+
+/*
+ * Tricycles de « Flotte en direct » (L1-TRK-01, charte § 7) : disque jaune cerclé de noir avec le
+ * numéro (noir sur jaune, 11,1:1), pastille d'état en haut à droite (noir en course, vert
+ * disponible, gris hors service), et l'état écrit en clair dans une étiquette blanche à côté
+ * (texte noir, 18,4:1) : la couleur ne porte jamais seule l'état. Marqueur grisé quand la position
+ * n'est plus suivie en direct (hors service, tablette silencieuse).
+ *
+ * Disque de largeur fixe (36 px) : le décalage du `Marker` suppose cette largeur. Il ne porte
+ * que le numéro du tricycle ; sans numéro, il reste vide et l'immatriculation passe dans
+ * l'étiquette, au-dessus de l'état (`fleet-marker-element.ts`).
+ *
+ * Zone cliquable d'au moins 48 × 48 px (zone tactile minimale) autour du disque de 36 px : marge
+ * transparente de 6 px à gauche du disque et hauteur minimale de 48 px, le disque restant centré
+ * verticalement. Le décalage du `Marker` (`fleet-marker-geometry.ts`) garde le centre du disque
+ * sur la position du tricycle.
+ */
+.fj-fleet-marker {
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 4px;
+  min-width: 48px;
+  min-height: 48px;
+  padding-left: 6px;
+  cursor: pointer;
+  font-family: var(--fj-font);
+}
+
+.fj-fleet-disc {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 36px;
+  min-width: 36px;
+  max-width: 36px;
+  height: 36px;
+  padding: 0;
+  overflow: visible;
+  border-radius: 50%;
+  background: var(--fj-yellow);
+  box-shadow:
+    inset 0 0 0 3px var(--fj-black),
+    0 0 0 2px #ffffff;
+  color: var(--fj-black);
+  font-size: 0.875rem;
+  font-weight: 800;
+}
+
+.fj-fleet-dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+.fj-fleet-marker-ON_RIDE .fj-fleet-dot {
+  background: var(--fj-black);
+}
+
+.fj-fleet-marker-AVAILABLE .fj-fleet-dot {
+  background: var(--fj-green);
+}
+
+.fj-fleet-marker-OFF_DUTY .fj-fleet-dot,
+.fj-fleet-marker-UNKNOWN .fj-fleet-dot {
+  background: var(--fj-text-secondary);
+}
+
+.fj-fleet-chip {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px var(--fj-border-strong);
+  color: var(--fj-black);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* Texte #6E5200 sur blanc (7,3:1) : la tablette silencieuse se lit sans la couleur. */
+.fj-fleet-silent {
+  color: var(--fj-on-yellow-light);
+}
+
+.fj-fleet-marker-dimmed .fj-fleet-disc {
+  background: #c9cbc2;
+  box-shadow:
+    inset 0 0 0 3px var(--fj-text-secondary),
+    0 0 0 2px #ffffff;
+}
+
+/* Grisé : pastille grise aussi (charte § 7, tablette silencieuse), comme dans la légende. */
+.fj-fleet-marker-dimmed .fj-fleet-dot {
+  background: var(--fj-text-secondary);
+}
+
+.fj-fleet-marker-selected .fj-fleet-disc {
+  box-shadow:
+    inset 0 0 0 3px var(--fj-black),
+    0 0 0 3px #ffffff,
+    0 0 0 6px var(--fj-black);
+}
+
+.fj-fleet-marker-selected .fj-fleet-chip {
+  box-shadow: 0 0 0 2px var(--fj-black);
 }

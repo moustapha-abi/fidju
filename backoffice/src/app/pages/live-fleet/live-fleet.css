@@ -1,0 +1,308 @@
+:host {
+  display: block;
+}
+
+.page-header {
+  margin-bottom: 16px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.page-intro {
+  margin: 8px 0 0;
+  max-width: 760px;
+  color: var(--fj-text-muted);
+  line-height: 1.5;
+}
+
+/*
+ * Carte et liste côte à côte dès 1280 px (zone de contenu de 936 px) : la liste garde 336 px, la
+ * carte prend le reste. La hauteur de la carte suit la fenêtre, entre 440 et 720 px : à 1280 × 800,
+ * légende et carte tiennent sans défiler.
+ */
+.live-layout {
+  --fj-fleet-map-height: clamp(440px, calc(100vh - 320px), 720px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 336px;
+  gap: 20px;
+  align-items: start;
+}
+
+.map-block {
+  min-width: 0;
+}
+
+.map-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Disque du tricycle en réduction, avec la pastille d'état de la carte (charte § 7). */
+.legend-disc {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--fj-yellow);
+  box-shadow: inset 0 0 0 2px var(--fj-black);
+}
+
+.legend-disc::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #ffffff;
+}
+
+.legend-ON_RIDE::after {
+  background: var(--fj-black);
+}
+
+.legend-AVAILABLE::after {
+  background: var(--fj-green);
+}
+
+.legend-OFF_DUTY {
+  background: #c9cbc2;
+  box-shadow: inset 0 0 0 2px var(--fj-text-secondary);
+}
+
+.legend-OFF_DUTY::after {
+  background: var(--fj-text-secondary);
+}
+
+/* Zone de service : contour vert en pointillé, remplissage vert pâle (charte § 7). */
+.legend-zone {
+  flex: none;
+  width: 18px;
+  height: 12px;
+  border: 2px dashed var(--fj-green);
+  border-radius: 3px;
+  background: rgba(27, 122, 46, 0.08);
+}
+
+.map-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  line-height: 1.45;
+}
+
+.list-block {
+  min-width: 0;
+  padding: 16px 16px 18px;
+  border-radius: 18px;
+  background: var(--fj-surface);
+  box-shadow: 0 0 0 1px var(--fj-border);
+}
+
+.list-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.read-at {
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.read-at p {
+  margin: 0;
+}
+
+/* Avertissement : liste peut-être dépassée (texte #6E5200 sur fond clair, AA). */
+.read-at .read-at-warning {
+  margin-top: 4px;
+  color: var(--fj-on-yellow-light);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+}
+
+.state p {
+  margin: 0;
+}
+
+.state-loading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.state-error {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+/* La liste défile dans sa propre zone si la flotte grandit, à la hauteur de la carte. */
+.vehicle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: var(--fj-fleet-map-height);
+  margin: 0;
+  padding: 2px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.vehicle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  box-shadow: inset 0 0 0 1px var(--fj-border);
+  color: var(--fj-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vehicle:hover:not([aria-disabled='true']) {
+  box-shadow: inset 0 0 0 2px var(--fj-black);
+}
+
+.vehicle[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Véhicule choisi : contour noir épais et fond jaune clair (le texte reste noir, 16,59:1). */
+.vehicle-selected {
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 3px var(--fj-black);
+}
+
+.vehicle-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vehicle-id {
+  display: flex;
+  flex-direction: column;
+}
+
+.plate {
+  font-weight: 800;
+}
+
+.fleet-number {
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* États : pastilles de statut de la charte (§ 5), contrastes AA vérifiés (§ 2). */
+.state-ON_RIDE {
+  background: var(--fj-yellow);
+  color: var(--fj-black);
+}
+
+.state-AVAILABLE {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.state-OFF_DUTY,
+.state-UNKNOWN {
+  background: var(--fj-surface);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+/* Tablette silencieuse : avertissement (jaune clair, texte #6E5200, 6,59:1). */
+.badge-silent {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.vehicle-line {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.vehicle-position {
+  color: var(--fj-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.muted {
+  color: var(--fj-text-secondary);
+}
+
+.list-note {
+  margin: 12px 0 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
