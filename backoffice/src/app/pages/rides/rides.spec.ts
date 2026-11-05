@@ -918,6 +918,103 @@ describe('Courses : liste', () => {
       expect(hasButton('Afficher plus')).toBe(false);
     });
 
+    /** Textes successifs (non vides) de la zone d'annonce pendant `run`, délai d'écriture compris. */
+    async function announcedDuring(run: () => Promise<void>): Promise<string[]> {
+      const zone = root.querySelector('[data-testid="rides-announce"]') as Element;
+      const said: string[] = [];
+      const observer = new MutationObserver(() => {
+        const current = text(zone);
+        if (current) {
+          said.push(current);
+        }
+      });
+      observer.observe(zone, { childList: true, subtree: true, characterData: true });
+      await run();
+      await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+      await settle();
+      observer.disconnect();
+      return said;
+    }
+
+    const MORE_PAUSED = `Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées${NBSP}: utilisez «${NBSP}Actualiser${NBSP}».`;
+
+    it('annonce la suspension une seule fois avec la page suivante, et pas aux pages d’après', async () => {
+      await load([HAILED], 'curseur-2');
+      await announced();
+
+      const second = await announcedDuring(async () => {
+        button('Afficher plus').click();
+        await settle();
+        expectRides().flush({ items: [OPERATOR], nextCursor: 'curseur-3' });
+        await settle();
+      });
+      expect(second).toEqual([text({ textContent: MORE_PAUSED } as Element)]);
+      expect(typed(root.querySelector('[data-testid="rides-announce"]'))).toBe(MORE_PAUSED);
+
+      // Troisième page : la suspension, déjà annoncée, n'est pas répétée.
+      const third = await announcedDuring(async () => {
+        button('Afficher plus').click();
+        await settle();
+        expectRides().flush({ items: [PAID], nextCursor: null });
+        await settle();
+      });
+      expect(third).toEqual([]);
+      expect(rows()).toHaveLength(3);
+    });
+
+    it('annonce la suspension quand la page suivante arrive après « Réessayer »', async () => {
+      await load([HAILED], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectRides().error(new ProgressEvent('error'));
+      await settle();
+
+      const said = await announcedDuring(async () => {
+        button('Réessayer').click();
+        await settle();
+        expectRides().flush({ items: [OPERATOR], nextCursor: null });
+        await settle();
+      });
+      expect(said).toEqual([text({ textContent: MORE_PAUSED } as Element)]);
+    });
+
+    it('réserve la place de la note dans tous les états : le bloc ne change pas de hauteur', async () => {
+      await render();
+      const slot = () => root.querySelector('[data-testid="rides-summary"] .read-at-note-slot');
+      // Chargement : place réservée, vide.
+      const reserved = slot();
+      expect(reserved).not.toBeNull();
+      expect(text(reserved)).toBe('');
+
+      expectRides().flush({ items: [HAILED], nextCursor: 'curseur-2' });
+      await settle();
+      // Sans note : la même place, toujours vide.
+      expect(slot()).toBe(reserved);
+      expect(reserved?.querySelector('.read-at-note')).toBeNull();
+
+      button('Afficher plus').click();
+      await settle();
+      expectRides().flush({ items: [OPERATOR], nextCursor: null });
+      await settle();
+      // Avec la note : elle prend la place réservée, sans nouvel élément autour.
+      expect(slot()).toBe(reserved);
+      expect(typed(reserved?.querySelector('.read-at-note'))).toContain(
+        'Relecture automatique suspendue',
+      );
+
+      button('Actualiser').click();
+      await settle();
+      expect(slot()).toBe(reserved);
+      expectRides().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+      // Échec de la lecture : la place reste réservée.
+      expect(slot()).toBe(reserved);
+      expect(text(reserved)).toBe('');
+    });
+
     it('garde le filtre sur la page suivante', async () => {
       await load();
       await chooseStatus('PAYEE');

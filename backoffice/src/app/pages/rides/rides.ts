@@ -275,6 +275,12 @@ export class Rides implements OnInit {
             loadingMore: false,
             extraPages: true,
           });
+          // La note visible « relecture suspendue » n'est pas une zone annoncée : la suspension est
+          // annoncée ici, en une seule annonce avec le chargement de la page suivante, la première
+          // fois seulement (les pages suivantes ne la répètent pas).
+          if (!latest.extraPages) {
+            this.announce({ key: 'rides.announce.morePaused' });
+          }
         },
         error: (failure: unknown) =>
           this.rides.set({

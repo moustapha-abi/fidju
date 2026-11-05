@@ -155,11 +155,20 @@
   margin: 0;
 }
 
-/* Relecture automatique suspendue, ou échouée. */
-.read-at-note {
-  max-width: 420px;
+/* Relecture automatique suspendue, ou échouée. La place de la note (deux lignes, la longueur
+   des deux textes à 1280 px) est réservée même sans note : l'en-tête du bloc garde la même
+   hauteur, et les filtres et le tableau ne bougent pas quand elle apparaît ou disparaît. Une
+   note plus longue (police agrandie) agrandit la zone au lieu d'être coupée. */
+.read-at-note-slot {
+  min-height: 2lh;
   margin-top: 2px;
   font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.read-at-note {
+  max-width: 420px;
+  margin-left: auto;
 }
 
 /* Avertissement : liste peut-être dépassée (texte #6E5200 sur fond clair, AA). */
@@ -204,10 +213,11 @@
 }
 
 /* Trajet sur deux lignes (départ, puis destination), pour garder le tableau dans 1280 px :
-   176 px laissent la place à une course « Opérateur » avec nom et numéro du client, sans
-   couper le prix (« 500 FCFA »). */
+   148 px laissent la place au statut sur une ligne (« Recherche d'un chauffeur ») et à une
+   course « Opérateur » avec nom et numéro du client, sans couper le prix (« 500 FCFA »). Un
+   lieu plus long passe à la ligne. */
 .table .place {
-  min-width: 176px;
+  min-width: 148px;
   max-width: 200px;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -230,18 +240,10 @@
   color: var(--fj-text-secondary);
 }
 
-/* Statut : un libellé long (« Recherche d'un chauffeur ») passe sur deux lignes, pour laisser
-   la largeur au trajet à 1280 px. */
+/* Statut : le badge tient sur une ligne, même le plus long (« Recherche d'un chauffeur ») à
+   1280 px ; la colonne prend la largeur du badge (cellule sans retour à la ligne). */
 .table .status-cell {
-  min-width: 124px;
-  max-width: 140px;
-  white-space: normal;
-}
-
-.status-cell .badge {
-  border-radius: 12px;
-  line-height: 1.3;
-  white-space: normal;
+  white-space: nowrap;
 }
 
 /* Statuts de course : couleurs de la charte (pastilles de statut), contrastes AA vérifiés. */

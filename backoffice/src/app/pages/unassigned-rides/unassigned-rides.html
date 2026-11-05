@@ -23,12 +23,18 @@
                 | translate: { count: state().items.length, at: (at | fjDateTime) }
             }}
           </p>
-          @if (state().extraPages) {
-            <p class="read-at-note">{{ 'unassigned.autoPaused' | translate }}</p>
-          } @else if (autoFailed()) {
-            <p class="read-at-note read-at-warning">{{ 'unassigned.autoFailed' | translate }}</p>
-          }
         }
+        <!-- Place de la note réservée dans tous les états : quand la note apparaît ou disparaît,
+             l'en-tête du bloc garde sa hauteur, et le tableau ne bouge pas. -->
+        <div class="read-at-note-slot" data-testid="unassigned-note-slot">
+          @if (state().kind === 'loaded' && readAt()) {
+            @if (state().extraPages) {
+              <p class="read-at-note">{{ 'unassigned.autoPaused' | translate }}</p>
+            } @else if (autoFailed()) {
+              <p class="read-at-note read-at-warning">{{ 'unassigned.autoFailed' | translate }}</p>
+            }
+          }
+        </div>
       </div>
       <!-- Jamais désactivé : le focus reste sur le bouton ; un nouveau clic relance la lecture. -->
       <button
