@@ -160,6 +160,12 @@ class StaffUserService implements UserDirectory {
         return users.listDriversByName(selection, after, limit);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isDriverAccount(UUID userId) {
+        return users.isDriverAccount(userId);
+    }
+
     /**
      * Réconciliation d'une création à l'issue inconnue : identifiant du compte retrouvé et reconnu comme créé par cette
      * requête, sinon {@code lost} est levée (avec l'éventuel échec de la recherche en exception supprimée). Les journaux

@@ -194,12 +194,24 @@ class StaffUserRepository {
             parameters.addValue("ids", List.copyOf(selection.ids()));
         }
         if (after != null) {
+            // Clé de tri relue pour un compte chauffeur seulement : un autre compte donne une page vide, sans que son
+            // nom serve de borne.
             sql.append(" AND ").append(DRIVER_ORDER_KEY).append(" > (SELECT lower(a.last_name), lower(a.first_name),"
-                    + " a.id FROM fidju.users a WHERE a.id = :after)");
+                    + " a.id FROM fidju.users a JOIN fidju.user_driver_profiles ap ON ap.user_id = a.id"
+                    + " WHERE a.id = :after AND CAST('DRIVER' AS varchar(20)) = ANY (a.roles))");
             parameters.addValue("after", after);
         }
         sql.append(" ORDER BY lower(u.last_name), lower(u.first_name), u.id LIMIT :limit");
         return jdbc.query(sql.toString(), parameters, StaffUserRepository::mapDriver);
+    }
+
+    /** Vrai si le compte a le rôle {@code DRIVER} et un profil chauffeur (comptes de {@link #listDriversByName}). */
+    boolean isDriverAccount(UUID id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM fidju.users u JOIN fidju.user_driver_profiles p ON p.user_id = u.id"
+                        + " WHERE u.id = :id AND CAST('DRIVER' AS varchar(20)) = ANY (u.roles))",
+                new MapSqlParameterSource("id", id),
+                Boolean.class));
     }
 
     private static DirectoryUser mapDriver(ResultSet rs, int row) throws SQLException {

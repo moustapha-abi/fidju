@@ -251,6 +251,28 @@ class DriverListApiIntegrationTests {
         }
     }
 
+    /**
+     * Un curseur forgé avec l'identifiant d'un compte qui n'est pas un compte chauffeur est refusé : la liste ne révèle
+     * ni l'existence de ce compte, ni le rang de son nom (revue de conformité, constat 1).
+     */
+    @Test
+    void aCursorForgedWithANonDriverAccountIsRefused() throws Exception {
+        insertDriver("Prenom", "Aaa", "+221700001141", "MAT-T141", true);
+        insertDriver("Prenom", "Zzz", "+221700001142", "MAT-T142", true);
+        UUID passenger = insertUser("Fictif", "Mmm", "+221700001143", "PASSENGER");
+        UUID operator = insertUser("Fictif", "Nnn", "+221700001144", "OPERATOR");
+        // Rôle DRIVER sans profil chauffeur : absent de la liste, donc pas une position valide non plus.
+        UUID driverWithoutProfile = insertUser("Fictif", "Ooo", "+221700001145", "DRIVER");
+
+        for (UUID forged : List.of(passenger, operator, driverWithoutProfile)) {
+            String cursor = Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(("d1:" + forged).getBytes(StandardCharsets.UTF_8));
+            for (String role : List.of("OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN")) {
+                expectValidationError(asRole(role, get(DRIVERS).param("cursor", cursor)), "cursor");
+            }
+        }
+    }
+
     @Test
     void anUnknownAvailabilityIsRefused() throws Exception {
         expectValidationError(asRole("OPERATOR", get(DRIVERS).param("availability", "BUSY")), "availability");

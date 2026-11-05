@@ -70,7 +70,9 @@ class DriverListService {
     public DriverPage list(DriverAvailabilityStatus filter, String cursor, Integer limit, boolean withRating) {
         int size = ShiftRules.pageLimit(limit);
         UUID after = DriverListCursor.read(cursor);
-        if (after != null && directory.findById(after).isEmpty()) {
+        // Le curseur ne désigne qu'un compte chauffeur : l'identifiant d'un passager ou d'un compte back-office est
+        // refusé comme un curseur illisible, sans révéler l'existence du compte ni le rang de son nom.
+        if (after != null && !directory.isDriverAccount(after)) {
             throw DriverListCursor.invalid();
         }
 
