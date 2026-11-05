@@ -103,7 +103,7 @@
     "imeiAlreadyExists": "Cet IMEI est déjà enregistré.",
     "tabletAlreadyAssociated": "Cette tablette est déjà associée à un autre véhicule\u00a0: dissociez-la d'abord.",
     "tabletNotAssociated": "Cette tablette n'est associée à aucun véhicule.",
-    "tabletRevokedNotAssignable": "Cette tablette a été révoquée\u00a0: elle ne peut plus être associée à aucun véhicule. Choisissez une autre tablette.",
+    "tabletRevokedNotAssignable": "Cette tablette a été révoquée\u00a0: elle ne peut plus être associée à aucun véhicule. Fermez ce volet et associez une autre tablette.",
     "vehicleInShift": "Ce véhicule est en service\u00a0: la modification est refusée jusqu'à la fermeture du service.",
     "trace": "Référence pour le support\u00a0: {{traceId}}",
     "fieldError": "{{field}}\u00a0: {{message}}",
@@ -193,13 +193,15 @@
     },
     "revocation": {
       "title": "Révoquer la tablette",
-      "effect": "La révocation est définitive\u00a0: la tablette est bloquée aussitôt, ses connexions sont refusées et elle ne pourra plus être associée à un véhicule. Elle ne peut pas être levée.",
-      "after": "Demandez ensuite au technicien d'ABI de désactiver son accès et de l'effacer à distance.",
-      "afterAssociated": "La tablette reste associée à son véhicule\u00a0: dissociez-la ensuite pour poser la tablette de rechange. Demandez aussi au technicien d'ABI de désactiver son accès et de l'effacer à distance.",
+      "effect": "La révocation est définitive\u00a0: le serveur FIDJU refuse aussitôt toutes les connexions de cette tablette, et elle ne pourra plus être associée à un véhicule.",
+      "after": "L'appareil et ses données restent accessibles à qui le détient jusqu'à son effacement\u00a0: prévenez dès maintenant le technicien d'ABI pour qu'il désactive son accès et l'efface à distance.",
+      "afterAssociated": "La tablette reste associée au véhicule {{plate}}\u00a0: dissociez-la ensuite. L'appareil et ses données restent accessibles à qui le détient jusqu'à son effacement\u00a0: prévenez dès maintenant le technicien d'ABI pour qu'il désactive son accès, l'efface à distance et enrôle la tablette de rechange.",
+      "afterAssociatedUnknown": "La tablette reste associée à son véhicule\u00a0: dissociez-la ensuite. L'appareil et ses données restent accessibles à qui le détient jusqu'à son effacement\u00a0: prévenez dès maintenant le technicien d'ABI pour qu'il désactive son accès, l'efface à distance et enrôle la tablette de rechange.",
       "keep": "Ne pas révoquer",
       "confirm": "Révoquer définitivement",
       "forbidden": "Votre compte n'a pas le droit de révoquer une tablette\u00a0: seuls le gestionnaire de flotte et l'administrateur le peuvent.",
       "notFound": "Cette tablette n'existe plus dans la flotte\u00a0: la liste des tablettes est relue.",
+      "uncertain": "La révocation n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne révoque pas la tablette deux fois.",
       "network": "Le serveur ne répond pas\u00a0: la révocation n'est peut-être pas enregistrée. Vérifiez la connexion, puis réessayez\u00a0; un nouvel essai ne révoque pas la tablette deux fois."
     },
     "association": {
@@ -225,7 +227,7 @@
       "tabletUpdated": "Tablette {{imei}} modifiée.",
       "tabletAssigned": "Tablette {{imei}} associée au véhicule {{plate}}.",
       "tabletUnassigned": "Tablette {{imei}} dissociée de son véhicule.",
-      "tabletRevoked": "Tablette {{imei}} révoquée\u00a0: elle est bloquée dès maintenant."
+      "tabletRevoked": "Tablette {{imei}} révoquée\u00a0: le serveur refuse ses connexions dès maintenant. Demandez son effacement à distance au technicien d'ABI."
     }
   },
   "maintenance": {

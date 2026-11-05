@@ -106,10 +106,12 @@
                 @if (!vehicle.tabletId) {
                   <span class="muted">{{ 'fleet.vehicle.noTablet' | translate }}</span>
                 } @else if (tabletOf(vehicle); as tablet) {
-                  <span class="mono">{{ tablet.imei }}</span>
+                  <span class="mono line">{{ tablet.imei }}</span>
                   @if (isRevoked(tablet)) {
-                    <span class="badge revoked-badge revoked-inline">
-                      {{ 'fleet.tablet.revoked' | translate }}
+                    <span class="revocation">
+                      <span class="badge revoked-badge">
+                        {{ 'fleet.tablet.revoked' | translate }}
+                      </span>
                     </span>
                   }
                 } @else {

@@ -32,10 +32,13 @@
       {{ 'fleet.revocation.effect' | translate }}
     </p>
     <p class="form-text">
-      {{
-        (current.vehicleId ? 'fleet.revocation.afterAssociated' : 'fleet.revocation.after')
-          | translate
-      }}
+      @if (!current.vehicleId) {
+        {{ 'fleet.revocation.after' | translate }}
+      } @else if (vehicle(); as associated) {
+        {{ 'fleet.revocation.afterAssociated' | translate: { plate: associated.plateNumber } }}
+      } @else {
+        {{ 'fleet.revocation.afterAssociatedUnknown' | translate }}
+      }
     </p>
   }
 

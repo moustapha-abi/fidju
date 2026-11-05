@@ -112,6 +112,10 @@ export class TabletRevocation {
     if (error.status === 0) {
       return 'fleet.revocation.network';
     }
+    if (isOutcomeUnknown(error)) {
+      // 5xx, 429, requête encore en cours : la révocation a pu être enregistrée.
+      return 'fleet.revocation.uncertain';
+    }
     return null;
   }
 
