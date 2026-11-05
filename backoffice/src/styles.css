@@ -393,26 +393,27 @@ body {
 }
 
 /*
- * Cartes MapLibre (zones, L1-TRK-03 ; lieux d'une nouvelle course, L1-RID-02) : ces éléments sont
+ * Cartes MapLibre (zones, L1-TRK-03 ; lieux d'une nouvelle course, L1-RID-02 ; flotte en direct,
+ * L1-TRK-01) : ces éléments sont
  * créés par MapLibre hors des composants Angular, d'où leur place ici. Préfixe de l'élément de la
  * carte : la feuille de MapLibre, chargée après celle-ci avec la carte, ne doit pas l'emporter.
  * Boutons de zoom de 48 px (zones tactiles).
  */
 
-:is(fj-zone-map, fj-place-map) .maplibregl-ctrl-group button {
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-ctrl-group button {
   width: 48px;
   height: 48px;
 }
 
-:is(fj-zone-map, fj-place-map) .maplibregl-ctrl-group button:focus-visible,
-:is(fj-zone-map, fj-place-map) .maplibregl-canvas:focus-visible {
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-ctrl-group button:focus-visible,
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-canvas:focus-visible {
   outline: 3px solid var(--fj-black);
   outline-offset: -3px;
   box-shadow: none;
 }
 
 /* Attribution OpenStreetMap toujours lisible : texte noir sur fond blanc (18,4:1). */
-:is(fj-zone-map, fj-place-map) .maplibregl-ctrl.maplibregl-ctrl-attrib {
+:is(fj-zone-map, fj-place-map, fj-fleet-map) .maplibregl-ctrl.maplibregl-ctrl-attrib {
   background: rgb(255 255 255 / 92%);
   color: var(--fj-black);
   font-family: var(--fj-font);
@@ -569,6 +570,11 @@ body {
   box-shadow:
     inset 0 0 0 3px var(--fj-text-secondary),
     0 0 0 2px #ffffff;
+}
+
+/* Grisé : pastille grise aussi (charte § 7, tablette silencieuse), comme dans la légende. */
+.fj-fleet-marker-dimmed .fj-fleet-dot {
+  background: var(--fj-text-secondary);
 }
 
 .fj-fleet-marker-selected .fj-fleet-disc {

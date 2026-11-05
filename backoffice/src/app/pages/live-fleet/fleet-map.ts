@@ -42,10 +42,11 @@ type MapState = 'loading' | 'ready' | 'failed';
           <p>{{ 'liveFleet.map.failed' | translate }}</p>
         </div>
       }
+      <!-- Bandeau en haut du cadre : visible sans défiler, à gauche des boutons de zoom. -->
+      @if (basemapMissing()) {
+        <p class="map-warning" role="status">{{ 'liveFleet.map.basemapFailed' | translate }}</p>
+      }
     </div>
-    @if (basemapMissing()) {
-      <p class="map-warning" role="status">{{ 'liveFleet.map.basemapFailed' | translate }}</p>
-    }
   `,
   styles: `
     :host {
@@ -88,7 +89,13 @@ type MapState = 'loading' | 'ready' | 'failed';
       color: var(--fj-red);
     }
     .map-warning {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 68px;
+      z-index: 2;
       margin: 0;
+      font-size: 0.875rem;
       padding: 10px 14px;
       border-radius: 12px;
       background: var(--fj-yellow-light);

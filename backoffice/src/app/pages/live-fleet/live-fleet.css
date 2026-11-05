@@ -21,10 +21,11 @@
 
 /*
  * Carte et liste côte à côte dès 1280 px (zone de contenu de 936 px) : la liste garde 336 px, la
- * carte prend le reste. La hauteur de la carte suit la fenêtre, entre 480 et 720 px.
+ * carte prend le reste. La hauteur de la carte suit la fenêtre, entre 440 et 720 px : à 1280 × 800,
+ * légende et carte tiennent sans défiler.
  */
 .live-layout {
-  --fj-fleet-map-height: clamp(480px, calc(100vh - 300px), 720px);
+  --fj-fleet-map-height: clamp(440px, calc(100vh - 320px), 720px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) 336px;
   gap: 20px;
@@ -39,7 +40,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 10px;
+  margin-bottom: 10px;
 }
 
 .legend {
@@ -60,6 +61,7 @@
 /* Disque du tricycle en réduction, avec la pastille d'état de la carte (charte § 7). */
 .legend-disc {
   position: relative;
+  flex: none;
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -97,6 +99,7 @@
 
 /* Zone de service : contour vert en pointillé, remplissage vert pâle (charte § 7). */
 .legend-zone {
+  flex: none;
   width: 18px;
   height: 12px;
   border: 2px dashed var(--fj-green);

@@ -16,12 +16,7 @@
     <h2 id="live-fleet-map-title" class="visually-hidden">
       {{ 'liveFleet.map.title' | translate }}
     </h2>
-    <fj-fleet-map
-      [zones]="zones()"
-      [markers]="markers()"
-      [selectedId]="selectedId()"
-      (vehicleClicked)="vehicleClicked($event)"
-    />
+    <!-- Légende au-dessus de la carte : visible dès 1280 × 800 sans défiler. -->
     <div class="map-notes">
       <p class="legend" data-testid="live-fleet-legend">
         <span class="legend-item">
@@ -47,6 +42,12 @@
         </p>
       }
     </div>
+    <fj-fleet-map
+      [zones]="zones()"
+      [markers]="markers()"
+      [selectedId]="selectedId()"
+      (vehicleClicked)="vehicleClicked($event)"
+    />
   </section>
 
   <section class="list-block" aria-labelledby="live-fleet-list-title">

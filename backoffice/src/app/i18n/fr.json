@@ -527,7 +527,7 @@
       "startedAt": "Ouverture",
       "driver": "Chauffeur (identifiant)",
       "vehicle": "Véhicule",
-      "fleetNumber": "N° {{fleet}}",
+      "fleetNumber": "N°\u00a0{{fleet}}",
       "status": "Statut",
       "endedAt": "Fin",
       "notEnded": "En cours",
@@ -683,7 +683,7 @@
       "noPlaceLabel": "Lieu sans libellé",
       "customer": "Client",
       "driverVehicle": "Chauffeur et véhicule",
-      "fleetNumber": "N° {{fleet}}",
+      "fleetNumber": "N°\u00a0{{fleet}}",
       "unassigned": "Non attribuée",
       "price": "Prix annoncé",
       "amountDue": "Dû\u00a0: {{amount}}\u00a0FCFA",
@@ -1032,18 +1032,18 @@
     }
   },
   "liveFleet": {
-    "intro": "Position et état de chaque tricycle, relus toutes les {{seconds}} secondes tant que l'onglet est affiché. Choisissez un véhicule dans la liste pour centrer la carte sur lui. Les heures sont celles de Dakar. Un tricycle hors service garde sa dernière position de service, grisée\u00a0: les positions hors service ne sont jamais affichées.",
+    "intro": "Position et état de chaque tricycle, mis à jour toutes les {{seconds}} secondes. Choisissez un véhicule pour centrer la carte sur lui.",
     "title": "Véhicules",
     "loading": "Chargement de la flotte…",
     "readAtNone": "Aucun véhicule · liste lue à {{at}}",
-    "readAtOne": "1 véhicule · positions lues à {{at}}",
-    "readAtMany": "{{count}} véhicules · positions lues à {{at}}",
+    "readAtOne": "1\u00a0véhicule · positions lues à {{at}}",
+    "readAtMany": "{{count}}\u00a0véhicules · positions lues à {{at}}",
     "autoFailed": "La dernière relecture a échoué\u00a0: les positions affichées peuvent ne plus être à jour.",
     "empty": "Aucun véhicule dans la flotte pour le moment.",
     "noneLocated": "Aucun véhicule n'a encore envoyé de position\u00a0: la carte n'en montre aucun.",
     "zonesFailed": "La zone de service n'a pas pu être chargée\u00a0: la carte montre les tricycles sans elle. Rechargez la page pour réessayer.",
     "centerHint": "Centre la carte sur ce véhicule.",
-    "fleetNumber": "N° {{fleet}}",
+    "fleetNumber": "N°\u00a0{{fleet}}",
     "driverLabel": "Chauffeur\u00a0:",
     "noDriver": "Aucun chauffeur en service",
     "positionAt": "Dernière position\u00a0: {{at}}",
@@ -1063,7 +1063,7 @@
       "days": "il y a {{days}}\u00a0j"
     },
     "legend": {
-      "dimmed": "Hors service ou tablette silencieuse (grisé)",
+      "dimmed": "Grisé\u00a0: tablette silencieuse, ou hors service à sa dernière position de service (les positions hors service ne sont jamais affichées)",
       "zone": "Zone de service"
     },
     "map": {
@@ -1091,8 +1091,8 @@
       "silent": "tablette silencieuse",
       "notSilent": "la tablette émet de nouveau",
       "countNone": "plus aucun véhicule suivi",
-      "countOne": "1 véhicule suivi",
-      "countMany": "{{count}} véhicules suivis",
+      "countOne": "1\u00a0véhicule suivi",
+      "countMany": "{{count}}\u00a0véhicules suivis",
       "recovered": "Relecture rétablie\u00a0: positions de nouveau à jour."
     }
   },

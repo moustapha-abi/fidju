@@ -480,7 +480,7 @@ describe('Flotte en direct', () => {
       await load();
 
       expect(text(root.querySelector('.page-intro'))).toContain(
-        `relus toutes les ${LIVE_FLEET_REFRESH_SECONDS} secondes`,
+        `mis à jour toutes les ${LIVE_FLEET_REFRESH_SECONDS} secondes`,
       );
     });
 
