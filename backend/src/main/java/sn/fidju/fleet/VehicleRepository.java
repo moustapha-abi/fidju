@@ -1,6 +1,7 @@
 package sn.fidju.fleet;
 
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -44,4 +45,15 @@ interface VehicleRepository extends JpaRepository<VehicleEntity, UUID> {
             + " order by v.plateNumber, v.id")
     List<VehicleEntity> findPageByStatusAfter(
             @Param("status") VehicleStatus status, @Param("plate") String plate, @Param("id") UUID id, Pageable page);
+
+    /** Comme {@link #findPageAfter}, pour les seuls véhicules dont le statut est dans {@code statuses}. */
+    @Query("select v from VehicleEntity v"
+            + " where v.status in :statuses"
+            + " and (v.plateNumber > :plate or (v.plateNumber = :plate and v.id > :id))"
+            + " order by v.plateNumber, v.id")
+    List<VehicleEntity> findPageByStatusInAfter(
+            @Param("statuses") Collection<VehicleStatus> statuses,
+            @Param("plate") String plate,
+            @Param("id") UUID id,
+            Pageable page);
 }

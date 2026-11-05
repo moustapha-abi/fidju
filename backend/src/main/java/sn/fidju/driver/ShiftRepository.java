@@ -1,6 +1,7 @@
 package sn.fidju.driver;
 
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,6 +26,9 @@ interface ShiftRepository extends JpaRepository<ShiftEntity, UUID> {
 
     /** Services au statut donné (les services ouverts : au plus un par chauffeur et un par véhicule). */
     List<ShiftEntity> findByStatus(ShiftStatus status);
+
+    /** Services des véhicules donnés au statut donné (index unique partiel {@code shifts_open_vehicle_uk} pour OPEN). */
+    List<ShiftEntity> findByVehicleIdInAndStatus(Collection<UUID> vehicleIds, ShiftStatus status);
 
     /** Service du chauffeur au statut donné, verrouillé jusqu'à la fin de la transaction (même verrou que la fermeture). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

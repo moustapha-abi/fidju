@@ -1,5 +1,7 @@
 package sn.fidju.ride;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import sn.fidju.driver.DriverRideActivity;
@@ -21,5 +23,10 @@ class RideDriverActivity implements DriverRideActivity {
     @Override
     public boolean hasActiveRide(UUID driverId) {
         return rides.hasActiveRide(driverId);
+    }
+
+    @Override
+    public Map<UUID, UUID> activeRides(Collection<UUID> driverIds) {
+        return driverIds.isEmpty() ? Map.of() : rides.activeRidesOfDrivers(driverIds);
     }
 }

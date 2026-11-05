@@ -1,6 +1,9 @@
 package sn.fidju.driver;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -72,6 +75,29 @@ class DriverAvailabilityQueries implements DriverAvailability {
             return Optional.empty();
         }
         return Optional.of(available(shift));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, VehicleDuty> dutyOfVehicles(Collection<UUID> vehicleIds) {
+        if (vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        List<ShiftEntity> open = shifts.findByVehicleIdInAndStatus(Set.copyOf(vehicleIds), ShiftStatus.OPEN);
+        if (open.isEmpty()) {
+            return Map.of();
+        }
+        Set<UUID> drivers = open.stream().map(ShiftEntity::driverId).collect(Collectors.toUnmodifiableSet());
+        Map<UUID, UUID> rideByDriver = new HashMap<>();
+        rideActivities
+                .orderedStream()
+                .forEach(activity -> activity.activeRides(drivers).forEach(rideByDriver::putIfAbsent));
+        Map<UUID, VehicleDuty> duties = new HashMap<>();
+        for (ShiftEntity shift : open) {
+            UUID ride = rideByDriver.get(shift.driverId());
+            duties.put(shift.vehicleId(), new VehicleDuty(shift.vehicleId(), shift.getId(), shift.driverId(), ride));
+        }
+        return Map.copyOf(duties);
     }
 
     private boolean hasActiveRide(UUID driverId) {

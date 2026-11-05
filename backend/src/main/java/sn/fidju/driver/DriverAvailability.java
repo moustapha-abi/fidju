@@ -1,6 +1,8 @@
 package sn.fidju.driver;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,4 +36,15 @@ public interface DriverAvailability {
      *     {@code ACTIVE} ou s'il a une course active
      */
     Optional<AvailableDriver> lockIfAvailable(UUID driverId);
+
+    /**
+     * Service ouvert de chacun des véhicules donnés, avec la course active de son chauffeur (lue par la SPI
+     * {@link DriverRideActivity}), pour la vue « Flotte en direct » ({@code listLatestVehiclePositions} et
+     * {@code getLatestVehiclePosition}, module {@code tracking}). Lecture sans verrou, dans la transaction de l'appelant
+     * s'il y en a une.
+     *
+     * @return les services ouverts, par véhicule ; un véhicule absent de la table n'a pas de service ouvert (hors
+     *     service, {@code OFF_DUTY})
+     */
+    Map<UUID, VehicleDuty> dutyOfVehicles(Collection<UUID> vehicleIds);
 }
