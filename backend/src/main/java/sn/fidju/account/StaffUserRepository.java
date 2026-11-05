@@ -167,6 +167,66 @@ class StaffUserRepository {
         return jdbc.query(sql.toString(), parameters, ROW_MAPPER);
     }
 
+    /**
+     * Comptes chauffeurs de {@link UserDirectory#findDriversByName} : rôle {@code DRIVER} et profil chauffeur (jointure
+     * interne : le matricule est obligatoire dans le schéma {@code Driver} du contrat). Le numéro de permis n'est pas lu.
+     */
+    private static final String SELECT_DRIVERS = "SELECT u.id, u.phone_number, u.first_name, u.last_name, u.language,"
+            + " u.roles, u.enabled, p.employee_number"
+            + " FROM fidju.users u JOIN fidju.user_driver_profiles p ON p.user_id = u.id"
+            + " WHERE CAST('DRIVER' AS varchar(20)) = ANY (u.roles)";
+
+    /** Clé de tri des chauffeurs : nom, prénom (sans tenir compte de la casse), identifiant. */
+    private static final String DRIVER_ORDER_KEY = "(lower(u.last_name), lower(u.first_name), u.id)";
+
+    /**
+     * Comptes chauffeurs triés par nom, prénom puis identifiant, après le compte {@code after} s'il est donné (sa clé de
+     * tri est relue dans la table : aucun nom ne voyage dans le curseur).
+     */
+    List<DirectoryUser> listDriversByName(DriverSelection selection, UUID after, int limit) {
+        StringBuilder sql = new StringBuilder(SELECT_DRIVERS);
+        MapSqlParameterSource parameters = new MapSqlParameterSource("limit", limit);
+        if (selection.mode() == DriverSelection.Mode.ONLY) {
+            sql.append(" AND u.id IN (:ids)");
+            parameters.addValue("ids", List.copyOf(selection.ids()));
+        } else if (selection.mode() == DriverSelection.Mode.EXCEPT && !selection.ids().isEmpty()) {
+            sql.append(" AND u.id NOT IN (:ids)");
+            parameters.addValue("ids", List.copyOf(selection.ids()));
+        }
+        if (after != null) {
+            // Clé de tri relue pour un compte chauffeur seulement : un autre compte donne une page vide, sans que son
+            // nom serve de borne.
+            sql.append(" AND ").append(DRIVER_ORDER_KEY).append(" > (SELECT lower(a.last_name), lower(a.first_name),"
+                    + " a.id FROM fidju.users a JOIN fidju.user_driver_profiles ap ON ap.user_id = a.id"
+                    + " WHERE a.id = :after AND CAST('DRIVER' AS varchar(20)) = ANY (a.roles))");
+            parameters.addValue("after", after);
+        }
+        sql.append(" ORDER BY lower(u.last_name), lower(u.first_name), u.id LIMIT :limit");
+        return jdbc.query(sql.toString(), parameters, StaffUserRepository::mapDriver);
+    }
+
+    /** Vrai si le compte a le rôle {@code DRIVER} et un profil chauffeur (comptes de {@link #listDriversByName}). */
+    boolean isDriverAccount(UUID id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM fidju.users u JOIN fidju.user_driver_profiles p ON p.user_id = u.id"
+                        + " WHERE u.id = :id AND CAST('DRIVER' AS varchar(20)) = ANY (u.roles))",
+                new MapSqlParameterSource("id", id),
+                Boolean.class));
+    }
+
+    private static DirectoryUser mapDriver(ResultSet rs, int row) throws SQLException {
+        String language = rs.getString("language");
+        return new DirectoryUser(
+                rs.getObject("id", UUID.class),
+                PhoneNumber.of(rs.getString("phone_number")),
+                rs.getString("first_name"),
+                rs.getString("last_name"),
+                language == null ? null : Language.fromCode(language),
+                roles(rs.getArray("roles")),
+                rs.getBoolean("enabled"),
+                rs.getString("employee_number"));
+    }
+
     private boolean exists(String sql, String value) {
         return Boolean.TRUE.equals(jdbc.queryForObject(sql, new MapSqlParameterSource("value", value), Boolean.class));
     }

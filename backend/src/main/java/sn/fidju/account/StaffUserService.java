@@ -148,6 +148,24 @@ class StaffUserService implements UserDirectory {
                         user.employeeNumber()));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<DirectoryUser> findDriversByName(DriverSelection selection, UUID after, int limit) {
+        if (limit < 1) {
+            throw new IllegalArgumentException("limit doit être au moins 1");
+        }
+        if (selection.selectsNothing()) {
+            return List.of();
+        }
+        return users.listDriversByName(selection, after, limit);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isDriverAccount(UUID userId) {
+        return users.isDriverAccount(userId);
+    }
+
     /**
      * Réconciliation d'une création à l'issue inconnue : identifiant du compte retrouvé et reconnu comme créé par cette
      * requête, sinon {@code lost} est levée (avec l'éventuel échec de la recherche en exception supprimée). Les journaux
