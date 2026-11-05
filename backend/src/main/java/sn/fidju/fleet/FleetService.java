@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -117,14 +118,43 @@ public class FleetService {
      */
     @Transactional(readOnly = true)
     public FleetPage<Vehicle> listVehicles(VehicleStatus status, String cursor, Integer limit) {
+        return vehiclePage(cursor, limit, (plate, id, onePlus) -> status == null
+                ? vehicles.findPageAfter(plate, id, onePlus)
+                : vehicles.findPageByStatusAfter(status, plate, id, onePlus));
+    }
+
+    /**
+     * Page de véhicules triés par immatriculation, pour les seuls statuts donnés : même ordre, même curseur et mêmes
+     * contrôles que {@link #listVehicles(VehicleStatus, String, Integer)}. Sert à la vue « Flotte en direct » du module
+     * {@code tracking} ({@code listLatestVehiclePositions}), qui écarte les véhicules retirés.
+     *
+     * @param statuses statuts retenus, au moins un
+     * @param cursor {@code nextCursor} de la page précédente ; {@code null} ou vide pour la première page
+     * @param limit taille de la page, de 1 à 100 ; {@code null} : 20
+     * @throws FleetException {@code VALIDATION_ERROR} sur {@code cursor} ou {@code limit} invalide
+     */
+    @Transactional(readOnly = true)
+    public FleetPage<Vehicle> listVehiclesWithStatusIn(Set<VehicleStatus> statuses, String cursor, Integer limit) {
+        if (statuses == null || statuses.isEmpty()) {
+            throw new IllegalArgumentException("Au moins un statut de véhicule est attendu.");
+        }
+        Set<VehicleStatus> retained = Set.copyOf(statuses);
+        return vehiclePage(
+                cursor, limit, (plate, id, onePlus) -> vehicles.findPageByStatusInAfter(retained, plate, id, onePlus));
+    }
+
+    /** Lecture d'une page de véhicules après la clé (immatriculation, identifiant). */
+    @FunctionalInterface
+    private interface VehiclePageQuery {
+        List<VehicleEntity> after(String plate, UUID id, Pageable onePlus);
+    }
+
+    private FleetPage<Vehicle> vehiclePage(String cursor, Integer limit, VehiclePageQuery query) {
         int size = FleetRules.pageLimit(limit);
         FleetCursor.VehicleKey after = FleetCursor.readVehicle(cursor);
         String plate = after == null ? FleetCursor.FIRST_PLATE : after.plateNumber();
         UUID id = after == null ? FleetCursor.MIN_ID : after.id();
-        Pageable onePlus = PageRequest.of(0, size + 1);
-        List<VehicleEntity> found = status == null
-                ? vehicles.findPageAfter(plate, id, onePlus)
-                : vehicles.findPageByStatusAfter(status, plate, id, onePlus);
+        List<VehicleEntity> found = query.after(plate, id, PageRequest.of(0, size + 1));
         if (found.size() <= size) {
             return new FleetPage<>(withTablets(found), null);
         }

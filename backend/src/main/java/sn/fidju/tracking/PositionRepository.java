@@ -1,17 +1,24 @@
 package sn.fidju.tracking;
 
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Repository;
+import sn.fidju.shared.GeoPoint;
 
 /**
  * Dépôt interne des positions (hypertable TimescaleDB {@code vehicle_positions}, migration V9), en SQL direct : le point
@@ -30,10 +37,86 @@ class PositionRepository {
             + " VALUES (?, ?, ?, ?, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?, ?, ?, ?, ?)"
             + " ON CONFLICT (vehicle_id, source, recorded_at) DO NOTHING";
 
+    /**
+     * Dernière position <strong>en service</strong> de chacun des véhicules donnés (ADR 0011 : une position hors service
+     * n'en sort jamais). Une sous-requête {@code LATERAL} par véhicule, limitée à une ligne, parcourt l'index partiel
+     * {@code vehicle_positions_on_duty_vehicle_recorded_at_idx} (V9) de chaque morceau de l'hypertable, du plus récent
+     * au plus ancien, sans lire tout l'historique (contrairement à un {@code DISTINCT ON} sur toute la table). L'ordre
+     * est exactement celui de l'index, sans clé de départage : deux positions en service d'un même véhicule à la même
+     * heure de mesure ne peuvent venir que de deux sources, et le pilote n'en a qu'une ({@code TABLET}, ADR 0003).
+     */
+    static final String LATEST_ON_DUTY = "SELECT v.vehicle_id, p.source, p.recorded_at, p.received_at,"
+            + " ST_Y(p.point::geometry) AS lat, ST_X(p.point::geometry) AS lng, p.speed_mps, p.heading_degrees,"
+            + " p.accuracy_meters"
+            + " FROM unnest(?) AS v(vehicle_id)"
+            + " CROSS JOIN LATERAL (SELECT source, recorded_at, received_at, point, speed_mps, heading_degrees,"
+            + " accuracy_meters FROM vehicle_positions"
+            + " WHERE vehicle_positions.vehicle_id = v.vehicle_id AND on_duty"
+            + " ORDER BY recorded_at DESC LIMIT 1) p";
+
     private final JdbcTemplate jdbc;
 
     PositionRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
+    }
+
+    /**
+     * Dernière position en service lue en base.
+     *
+     * @param receivedAt heure de réception du lot qui l'a apportée
+     */
+    record LatestPosition(
+            UUID vehicleId,
+            PositionSource source,
+            Instant recordedAt,
+            Instant receivedAt,
+            GeoPoint point,
+            Double speedMetersPerSecond,
+            Double headingDegrees,
+            Double accuracyMeters) {
+
+        /** Ni coordonnée, ni vitesse, ni cap dans un journal. */
+        @Override
+        public String toString() {
+            return "LatestPosition[vehicleId=" + vehicleId + ", source=" + source + ", recordedAt=" + recordedAt
+                    + ", coordonnées masquées]";
+        }
+    }
+
+    /**
+     * Dernière position en service de chacun des véhicules donnés ; un véhicule sans position en service est absent de
+     * la table.
+     */
+    Map<UUID, LatestPosition> findLatestOnDuty(Collection<UUID> vehicleIds) {
+        if (vehicleIds.isEmpty()) {
+            return Map.of();
+        }
+        UUID[] ids = Set.copyOf(vehicleIds).toArray(UUID[]::new);
+        Map<UUID, LatestPosition> latest = new HashMap<>();
+        jdbc.query(
+                connection -> {
+                    PreparedStatement ps = connection.prepareStatement(LATEST_ON_DUTY);
+                    ps.setArray(1, connection.createArrayOf("uuid", ids));
+                    return ps;
+                },
+                (RowCallbackHandler) rs -> {
+                    LatestPosition position = new LatestPosition(
+                            rs.getObject("vehicle_id", UUID.class),
+                            PositionSource.valueOf(rs.getString("source")),
+                            rs.getObject("recorded_at", OffsetDateTime.class).toInstant(),
+                            rs.getObject("received_at", OffsetDateTime.class).toInstant(),
+                            new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
+                            nullableDouble(rs, "speed_mps"),
+                            nullableDouble(rs, "heading_degrees"),
+                            nullableDouble(rs, "accuracy_meters"));
+                    latest.put(position.vehicleId(), position);
+                });
+        return Map.copyOf(latest);
+    }
+
+    private static Double nullableDouble(ResultSet rs, String column) throws SQLException {
+        double value = rs.getDouble(column);
+        return rs.wasNull() ? null : value;
     }
 
     /**

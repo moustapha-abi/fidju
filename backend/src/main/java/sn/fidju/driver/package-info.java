@@ -17,7 +17,9 @@
  * d'une course hélée par le module Courses (L1-RID-03) ; la disponibilité des chauffeurs
  * ({@link sn.fidju.driver.DriverAvailability}, {@link sn.fidju.driver.AvailableDriver} : service ouvert, véhicule
  * {@code ACTIVE}, aucune course active), pour l'attribution manuelle (L1-DSP-02) et, plus tard, l'attribution
- * automatique (L1-DSP-01).
+ * automatique (L1-DSP-01) ; le service ouvert de véhicules et la course active de leur chauffeur
+ * ({@link sn.fidju.driver.DriverAvailability#dutyOfVehicles}, {@link sn.fidju.driver.VehicleDuty}), pour la vue « Flotte
+ * en direct » du module Suivi (L1-TRK-01, partie 2a).
  * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur), implémentée par le module
  * Courses. Implémente les SPI
  * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.VehicleShiftOdometer} du module Flotte. Entités,

@@ -6,9 +6,13 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -85,6 +89,9 @@ class RideRepository {
     private static final String ACTIVE_RIDE_OF_DRIVER = "SELECT EXISTS (SELECT 1 FROM fidju.rides"
             + " WHERE driver_id = :driverId AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE'))";
 
+    private static final String ACTIVE_RIDES_OF_DRIVERS = "SELECT driver_id, id FROM fidju.rides"
+            + " WHERE driver_id IN (:driverIds) AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE')";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     RideRepository(NamedParameterJdbcTemplate jdbc) {
@@ -108,6 +115,20 @@ class RideRepository {
         Boolean exists = jdbc.queryForObject(
                 ACTIVE_RIDE_OF_DRIVER, new MapSqlParameterSource("driverId", driverId), Boolean.class);
         return Boolean.TRUE.equals(exists);
+    }
+
+    /**
+     * Course {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} de chacun des chauffeurs donnés (au plus une par
+     * chauffeur, index unique {@code rides_active_driver_uk}).
+     */
+    Map<UUID, UUID> activeRidesOfDrivers(Collection<UUID> driverIds) {
+        Map<UUID, UUID> rideByDriver = new HashMap<>();
+        jdbc.query(
+                ACTIVE_RIDES_OF_DRIVERS,
+                new MapSqlParameterSource("driverIds", List.copyOf(driverIds)),
+                (RowCallbackHandler) rs ->
+                        rideByDriver.put(rs.getObject("driver_id", UUID.class), rs.getObject("id", UUID.class)));
+        return Map.copyOf(rideByDriver);
     }
 
     void insert(StoredRide ride) {

@@ -62,6 +62,8 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/tracking/positions/**} : en plus, le rôle {@code DRIVER}, vérifié par le filtre de la même façon
  *       ({@code TABLET}, prévu par le contrat, n'est pas encore réalisé : l'envoi hors service viendra avec la suite de
  *       L1-TRK-01) ;
+ *   <li>{@code /api/v1/tracking/vehicles/**} (vue « Flotte en direct ») : en plus, l'un des rôles {@code OPERATOR},
+ *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code /api/v1/operator/rides/**} :
  *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides} et {@code GET /api/v1/rides/{rideId}} : en plus,
  *       l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
@@ -166,6 +168,18 @@ class SecurityConfiguration {
      */
     static final String[] POSITION_SUBMIT_ROLES = {Role.DRIVER.name()};
 
+    /**
+     * Vue « Flotte en direct » (tag {@code tracking}, L1-TRK-01, partie 2a) : {@code listLatestVehiclePositions}
+     * ({@code /api/v1/tracking/vehicles/positions/latest}) et {@code getLatestVehiclePosition}
+     * ({@code /api/v1/tracking/vehicles/{vehicleId}/positions/latest}), seules routes sous ce chemin.
+     */
+    static final String[] VEHICLE_LIVE_STATUS_PATHS = {"/api/v1/tracking/vehicles", "/api/v1/tracking/vehicles/**"};
+
+    /** {@code x-roles} des deux opérations de la vue « Flotte en direct » : rôles du back-office. */
+    static final String[] VEHICLE_LIVE_STATUS_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
     /** Course hélée ({@code createHailedRide}, tag {@code ride}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
     static final String[] HAILED_RIDE_PATHS = {"/api/v1/driver/hailed-rides", "/api/v1/driver/hailed-rides/**"};
 
@@ -243,6 +257,9 @@ class SecurityConfiguration {
                         // Positions : refus au filtre, avant toute lecture du corps, pour tout rôle sauf DRIVER (même
                         // principe que C57) ; TABLET n'est pas encore réalisé.
                         .requestMatchers(POSITION_SUBMIT_PATHS).hasAnyRole(POSITION_SUBMIT_ROLES)
+                        // Flotte en direct : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant
+                        // toute lecture des paramètres (même principe que C57).
+                        .requestMatchers(VEHICLE_LIVE_STATUS_PATHS).hasAnyRole(VEHICLE_LIVE_STATUS_ROLES)
                         // Courses : refus au filtre, avant toute lecture du corps, pour les rôles qui n'ont pas accès
                         // à la route (même principe que C57) ; TABLET n'a accès à aucune course (ADR 0011).
                         .requestMatchers(HAILED_RIDE_PATHS).hasRole(Role.DRIVER.name())

@@ -1,5 +1,7 @@
 package sn.fidju.driver;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -19,4 +21,13 @@ public interface DriverRideActivity {
      * de l'appelant.
      */
     boolean hasActiveRide(UUID driverId);
+
+    /**
+     * Course {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} de chacun des chauffeurs donnés (au plus une par
+     * chauffeur), pour la course en cours de la vue « Flotte en direct » ({@link DriverAvailability#dutyOfVehicles}). Lu
+     * dans la transaction de l'appelant.
+     *
+     * @return identifiant de la course active, par chauffeur ; un chauffeur absent de la table n'a pas de course active
+     */
+    Map<UUID, UUID> activeRides(Collection<UUID> driverIds);
 }
