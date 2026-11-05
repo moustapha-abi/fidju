@@ -6,7 +6,9 @@
  * ({@code POST /api/v1/rides/{rideId}/cancel}, L1-RID-04, partie 1), consultation d'une course
  * ({@code GET /api/v1/rides/{rideId}}) et liste des courses ({@code GET /api/v1/rides}) ; bascule en dispatch
  * opérateur, file des demandes sans chauffeur ({@code GET /api/v1/dispatch/unassigned-rides}) et attribution manuelle
- * ({@code PUT /api/v1/dispatch/rides/{rideId}/assignment}) (L1-DSP-02, partie 1). Chaque transition de statut,
+ * ({@code PUT /api/v1/dispatch/rides/{rideId}/assignment}) (L1-DSP-02, partie 1) ; liste des repères locaux
+ * ({@code GET /api/v1/places/landmarks}, L1-RID-02, partie 4a : table {@code landmarks} en lecture seule, remplie par
+ * la migration V20). Chaque transition de statut,
  * création comprise, écrit une ligne du journal des événements de course (table {@code ride_events}, en ajout seul) et
  * publie {@link sn.fidju.ride.RideStatusChanged}.
  *
@@ -21,7 +23,8 @@
  * (L1-DSP-01 : en attendant, toute course qui entre en {@code RECHERCHE} bascule aussitôt chez l'opérateur), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), messages WebSocket, information du passager et du chauffeur
  * à l'annulation, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), API publique
- * {@code RideQueries}.
+ * {@code RideQueries}, recherche de lieux ({@code searchPlaces}, qui attend le géocodeur auto-hébergé), contrôle du
+ * {@code landmarkId} d'un lieu de course.
  *
  * <p>Dépend, par leur API publique, des modules Comptes (rôles du contrat), Chauffeurs ({@code ShiftQueries} : service
  * ouvert, verrouillé ; {@code DriverAvailability} : chauffeur disponible, verrouillé), Flotte (résumé du véhicule),

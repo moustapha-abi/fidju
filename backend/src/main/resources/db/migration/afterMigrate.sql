@@ -100,3 +100,18 @@ REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".maintenance_records F
 -- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V17 ; une migration qui supprimerait ou
 -- renommerait keycloak_admin_calls adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".keycloak_admin_calls FROM fidju_app;
+
+-- Repères locaux (L1-RID-02, partie 4a, V20). Leur contenu ne change que par migration : fidju_app garde SELECT seul,
+-- perd INSERT, UPDATE, DELETE et TRUNCATE. Même avec les identifiants de fidju_app, aucun repère ne s'ajoute, ne se
+-- réécrit (nom, quartier, point) ni ne s'efface.
+--
+-- Contrairement aux tables ci-dessus, le retrait dépend de l'existence de la table : une base migrée jusqu'à une
+-- version antérieure à V20 (test de migration arrêté à une version cible, comme celui de V18) n'a pas encore la table,
+-- et rien n'y est alors à protéger. Une migration qui renommerait landmarks adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".landmarks') IS NOT NULL THEN
+        REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".landmarks FROM fidju_app;
+    END IF;
+END
+$$;
