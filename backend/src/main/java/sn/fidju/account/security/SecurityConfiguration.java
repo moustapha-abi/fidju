@@ -71,6 +71,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
  *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/drivers} ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : en plus, quelle que soit la
+ *       méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par
+ *       le filtre de la même façon ; les sous-chemins ({@code /api/v1/drivers/{driverId}/...}) n'en relèvent pas ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -205,6 +208,21 @@ class SecurityConfiguration {
         Role.SUPPORT.name()
     };
 
+    /**
+     * Liste des chauffeurs ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : chemin exact, seule opération sur ce
+     * chemin. Les sous-chemins du dossier chauffeur ({@code /api/v1/drivers/{driverId}/documents}) ont leurs propres
+     * rôles et ne sont pas couverts ici.
+     */
+    static final String DRIVER_LIST_PATH = "/api/v1/drivers";
+
+    /**
+     * {@code x-roles} de {@code listDrivers} : rôles du back-office ; ni {@code DRIVER}, ni {@code TABLET}, ni
+     * {@code PASSENGER}.
+     */
+    static final String[] DRIVER_LIST_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -257,6 +275,10 @@ class SecurityConfiguration {
                         // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
                         // méthode (même principe que C57).
                         .requestMatchers(LANDMARK_PATHS).hasAnyRole(LANDMARK_READ_ROLES)
+                        // Liste des chauffeurs (listDrivers, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus
+                        // au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle que
+                        // soit la méthode (même principe que C57).
+                        .requestMatchers(DRIVER_LIST_PATH).hasAnyRole(DRIVER_LIST_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

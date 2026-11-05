@@ -1,5 +1,6 @@
 package sn.fidju.account;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,4 +15,16 @@ public interface UserDirectory {
 
     /** Utilisateur de cet identifiant, ou vide s'il est inconnu du cœur. */
     Optional<DirectoryUser> findById(UUID userId);
+
+    /**
+     * Comptes chauffeurs (rôle {@code DRIVER}, avec leur profil chauffeur), actifs ou désactivés, triés par nom, puis
+     * prénom (sans tenir compte de la casse), puis identifiant, pour un ordre stable. Pagination par clé : la page
+     * commence après le compte {@code after}, qui doit être connu de l'annuaire ({@link #findById}) ; un compte
+     * {@code after} inconnu donne une page vide. Lu dans la table locale, sans appel à Keycloak.
+     *
+     * @param selection comptes retenus (tous, seulement ou sauf certains identifiants)
+     * @param after identifiant du dernier compte de la page précédente, {@code null} pour la première page
+     * @param limit nombre maximal de comptes, au moins 1
+     */
+    List<DirectoryUser> findDriversByName(DriverSelection selection, UUID after, int limit);
 }

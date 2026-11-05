@@ -23,11 +23,16 @@
  * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.VehicleShiftOdometer} du module Flotte. Entités,
  * dépôts, services, contrôleur et corps de requête et de réponse restent en visibilité package.
  *
+ * <p>L1-DSP-02, partie 2a : liste des chauffeurs avec leur disponibilité et leur véhicule (route
+ * {@code /api/v1/drivers}, {@code listDrivers}), lue dans l'annuaire du module Comptes.
+ *
  * <p>Dépend du module Flotte par son API publique ({@link sn.fidju.fleet.FleetService}, {@link sn.fidju.fleet.Vehicle},
- * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard}) et du paquet technique partagé. La
- * dépendance au module Comptes prévue par {@code evenements-modules.md} (section 2) viendra avec le profil chauffeur.
+ * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard}), du module Comptes par son API
+ * publique ({@link sn.fidju.account.UserDirectory}, {@link sn.fidju.account.DirectoryUser},
+ * {@link sn.fidju.account.DriverSelection} ; dépendance prévue par {@code evenements-modules.md}, section 2) et du
+ * paquet technique partagé.
  */
-@ApplicationModule(displayName = "Chauffeurs", allowedDependencies = {"shared", "fleet"})
+@ApplicationModule(displayName = "Chauffeurs", allowedDependencies = {"shared", "fleet", "account"})
 package sn.fidju.driver;
 
 import org.springframework.modulith.ApplicationModule;
