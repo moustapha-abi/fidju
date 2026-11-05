@@ -249,6 +249,36 @@ class FleetEntitiesTests {
             assertThat(entity.toView().vehicleId()).isNull();
             assertThat(entity.toView().associatedAt()).isNull();
         }
+
+        @Test
+        void revocationKeepsTheFirstDateAndTheAssociation() {
+            TabletEntity entity = TabletEntity.create(VEHICLE_ID, tablet(), NOW);
+            entity.assignTo(OTHER_VEHICLE_ID, NOW);
+
+            assertThat(entity.revoke(NOW.plusSeconds(60))).isTrue();
+            assertThat(entity.revoke(NOW.plusSeconds(120))).isFalse();
+
+            Tablet view = entity.toView();
+            assertThat(view.revokedAt()).isEqualTo(NOW.plusSeconds(60));
+            assertThat(view.vehicleId()).isEqualTo(OTHER_VEHICLE_ID);
+            assertThat(view.associatedAt()).isEqualTo(NOW);
+        }
+
+        @Test
+        void aRevokedTabletRefusesAnyAssociationButCanBeUnassigned() {
+            TabletEntity entity = TabletEntity.create(VEHICLE_ID, tablet(), NOW);
+            entity.assignTo(OTHER_VEHICLE_ID, NOW);
+            entity.revoke(NOW);
+
+            for (UUID vehicle : new UUID[] {OTHER_VEHICLE_ID, VEHICLE_ID}) {
+                assertThatThrownBy(() -> entity.assignTo(vehicle, NOW))
+                        .isInstanceOf(FleetException.class)
+                        .extracting(e -> ((FleetException) e).code())
+                        .isEqualTo(FleetErrorCode.TABLET_REVOKED_NOT_ASSIGNABLE);
+            }
+            assertThat(entity.unassign()).isTrue();
+            assertThat(entity.toView().revokedAt()).isEqualTo(NOW);
+        }
     }
 
     /** Caractères de contrôle Unicode (catégorie Cc) refusés dans tous les textes, même en début ou en fin (C58). */

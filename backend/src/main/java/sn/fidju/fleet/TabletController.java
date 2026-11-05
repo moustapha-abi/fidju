@@ -22,7 +22,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Routes des tablettes (tag {@code fleet} du contrat) : {@code listTablets}, {@code createTablet}, {@code getTablet},
- * {@code updateTablet}, {@code assignTabletToVehicle} et {@code unassignTabletFromVehicle}. Les rôles reprennent
+ * {@code updateTablet}, {@code assignTabletToVehicle}, {@code unassignTabletFromVehicle} et {@code revokeTablet}. Les
+ * rôles reprennent
  * l'extension {@code x-roles} de chaque opération. Les erreurs sont rendues par {@link FleetProblemHandler}.
  *
  * <p>IMEI et numéro de SIM ne sont jamais journalisés : aucun corps n'est écrit dans les journaux, et les corps de
@@ -35,7 +36,10 @@ class TabletController {
     /** {@code x-roles} de {@code listTablets} et {@code getTablet}. */
     static final String READ_ROLES = "hasAnyRole('FLEET_MANAGER', 'SUPPORT', 'ADMIN')";
 
-    /** {@code x-roles} de {@code createTablet}, {@code updateTablet}, de l'association et de la dissociation. */
+    /**
+     * {@code x-roles} de {@code createTablet}, {@code updateTablet}, de l'association, de la dissociation et de
+     * {@code revokeTablet} (ADR 0041, point 1).
+     */
     static final String WRITE_ROLES = "hasAnyRole('FLEET_MANAGER', 'ADMIN')";
 
     private final FleetService fleet;
@@ -97,6 +101,18 @@ class TabletController {
             @PathVariable("tabletId") UUID tabletId,
             @RequestHeader(name = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey) {
         return fleet.unassignTablet(tabletId);
+    }
+
+    /**
+     * {@code revokeTablet} : sans corps ; 200 et la fiche révoquée, ou telle quelle si elle l'était déjà. Aucune route ne
+     * lève une révocation (ADR 0041, point 2).
+     */
+    @PostMapping("/{tabletId}/revoke")
+    @PreAuthorize(WRITE_ROLES)
+    public Tablet revokeTablet(
+            @PathVariable("tabletId") UUID tabletId,
+            @RequestHeader(name = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey) {
+        return fleet.revokeTablet(tabletId);
     }
 
     /** Corps {@code TabletCreate}. Format de l'IMEI et bornes des textes contrôlés par {@link FleetRules}. */
