@@ -533,6 +533,161 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
     });
   });
 
+  describe('pas de soumission depuis le sélecteur', () => {
+    /** Compte les soumissions du formulaire « Nouvelle course ». */
+    function watchSubmit(): () => number {
+      let count = 0;
+      drawer()
+        .querySelector('form')
+        ?.addEventListener('submit', () => count++);
+      return () => count;
+    }
+
+    /** Volet ouvert, deux lieux placés sur la carte et tarif affiché. */
+    async function withPrice() {
+      await openDrawer();
+      const phone = field('new-ride-phone');
+      phone.value = '77 000 00 00';
+      phone.dispatchEvent(new Event('input'));
+      map.click([-16.27, 12.57]);
+      map.click([-16.26, 12.58]);
+      await settle();
+      drawer().querySelector('form')?.dispatchEvent(new Event('submit'));
+      await settle();
+      http
+        .expectOne((r) => r.method === 'POST' && r.url === ESTIMATES_URL)
+        .flush(priceEstimate(), { status: 201, statusText: 'Created' });
+      await settle();
+      expect(drawer().querySelector('[data-testid="new-ride-price"]')).not.toBeNull();
+    }
+
+    function price(): Element | null {
+      return drawer().querySelector('[data-testid="new-ride-price"]');
+    }
+
+    it('Entrée dans la recherche, avec des résultats et un tarif affiché, ne crée pas la course', async () => {
+      await render();
+      await withPrice();
+      await openList('dropoff');
+      expectLandmarks().flush({ items: LANDMARKS, nextCursor: null });
+      await settle();
+      const submits = watchSubmit();
+
+      await typeSearch('dropoff', 'marche');
+      const enter = await key(search('dropoff'), 'Enter');
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(submits()).toBe(0);
+      // Aucun repère choisi implicitement : la liste reste ouverte, le lieu et le tarif restent.
+      expect(panel('dropoff')).not.toBeNull();
+      expect(options('dropoff')).toHaveLength(1);
+      expect(map.points.dropoff).toEqual([-16.26, 12.58]);
+      expect(price()).not.toBeNull();
+      expect(document.activeElement).toBe(search('dropoff'));
+      // Aucune création de course : vérifié par `http.verify`.
+    });
+
+    it('Entrée dans la recherche sans résultat ne soumet pas non plus', async () => {
+      await render();
+      await withPrice();
+      await openList('pickup');
+      expectLandmarks().flush({ items: LANDMARKS, nextCursor: null });
+      await settle();
+      const submits = watchSubmit();
+
+      await typeSearch('pickup', 'stade');
+      expect(options('pickup')).toHaveLength(0);
+      const enter = await key(search('pickup'), 'Enter');
+
+      expect(enter.defaultPrevented).toBe(true);
+      expect(submits()).toBe(0);
+      expect(price()).not.toBeNull();
+
+      // Recherche vide (avant chargement compris) : même chose.
+      await typeSearch('pickup', '');
+      expect((await key(search('pickup'), 'Enter')).defaultPrevented).toBe(true);
+      expect(submits()).toBe(0);
+    });
+
+    it('choisir un repère au clic ne soumet pas le formulaire', async () => {
+      await render();
+      await withPrice();
+      await openList('dropoff');
+      expectLandmarks().flush({ items: LANDMARKS, nextCursor: null });
+      await settle();
+      const submits = watchSubmit();
+
+      options('dropoff')[2].click();
+      await settle();
+
+      expect(submits()).toBe(0);
+      expect(map.points.dropoff).toEqual([-16.275688, 12.574136]);
+      // Le lieu a changé : le tarif est effacé, aucune course créée.
+      expect(price()).toBeNull();
+    });
+
+    it('choisir un repère à Entrée ne soumet pas le formulaire', async () => {
+      await render();
+      await withPrice();
+      await openList('dropoff');
+      expectLandmarks().flush({ items: LANDMARKS, nextCursor: null });
+      await settle();
+      const submits = watchSubmit();
+      await key(search('dropoff'), 'ArrowDown');
+      await key(options('dropoff')[0], 'ArrowDown');
+      const option = options('dropoff')[1];
+      expect(document.activeElement).toBe(option);
+
+      // Entrée sur un bouton : le navigateur le déclenche (clic), ce que jsdom ne simule pas.
+      const enter = await key(option, 'Enter');
+      expect(enter.defaultPrevented).toBe(false);
+      option.click();
+      await settle();
+
+      expect(submits()).toBe(0);
+      expect(map.points.dropoff).toEqual([-16.26192, 12.583667]);
+      expect(price()).toBeNull();
+      expect(document.activeElement).toBe(toggle('dropoff'));
+    });
+
+    it('n’a que des boutons de type « button » dans le sélecteur', async () => {
+      await render();
+      await openDrawer();
+      await openList('pickup');
+      expectLandmarks().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+      await openList('dropoff');
+      // La liste est relue en échec ; un 401 fait apparaître « Se reconnecter ».
+      expectLandmarks().flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+      expect(button('Se reconnecter', panel('dropoff') as HTMLElement)).toBeTruthy();
+      const pickers = Array.from(drawer().querySelectorAll('fj-landmark-picker'));
+      expect(pickers).toHaveLength(2);
+      for (const picker of pickers) {
+        for (const item of Array.from(picker.querySelectorAll('button'))) {
+          expect(item.getAttribute('type')).toBe('button');
+        }
+      }
+
+      toggle('dropoff').click();
+      await settle();
+      await openList('pickup');
+      expectLandmarks().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+      const retry = button('Réessayer', panel('pickup') as HTMLElement);
+      expect(retry.getAttribute('type')).toBe('button');
+    });
+  });
+
   describe('clavier', () => {
     it('ne laisse qu’un arrêt de tabulation dans la liste et s’y déplace aux flèches', async () => {
       await render();

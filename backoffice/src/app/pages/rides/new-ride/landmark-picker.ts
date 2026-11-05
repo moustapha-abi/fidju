@@ -30,8 +30,8 @@ import { PlaceRole } from './place-map-adapter';
  *
  * Clavier : la liste ne compte qu'un arrêt de tabulation (le repère actif) ; flèches haut et bas,
  * Début et Fin s'y déplacent ; flèche bas depuis la recherche va au premier repère, flèche haut
- * depuis le premier revient à la recherche ; Entrée ou Espace choisit ; Échap ferme la liste
- * sans fermer le volet.
+ * depuis le premier revient à la recherche ; Entrée ou Espace choisit ; Entrée dans la recherche
+ * ne soumet pas le formulaire ; Échap ferme la liste sans fermer le volet.
  *
  * Attribution ODbL (constat 3 de la conformité de #189) : « © les contributeurs
  * d'OpenStreetMap », avec le lien vers la page de droits d'auteur, sous la liste, dans tous ses
@@ -119,8 +119,15 @@ export class LandmarkPicker {
     this.active.set(0);
   }
 
-  /** Flèche bas depuis la recherche : premier repère proposé. */
+  /**
+   * Flèche bas depuis la recherche : premier repère proposé. Entrée ne fait rien : sans cela, elle
+   * soumettrait le formulaire englobant (estimation ou création de la course avec l'ancien lieu).
+   */
   protected onSearchKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      return;
+    }
     if (event.key === 'ArrowDown' && this.filtered().length > 0) {
       event.preventDefault();
       this.focusOption(0);
