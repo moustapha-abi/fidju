@@ -4,9 +4,9 @@ Story L1-RID-02, partie 4b (issue #117), branche `lot1/backoffice-reperes-nouvel
 
 | Fichier | État |
 | --- | --- |
-| `01-liste-des-reperes-ouverte-*.png` | Liste du départ ouverte, focus sur « Rechercher un repère » : « 60 repères proposés », repères triés par nom avec leur quartier, liste qui défile dans sa propre zone, attribution « Repères : © les contributeurs d'OpenStreetMap » sous la liste |
-| `02-recherche-filtree-*.png` | Recherche « marche » (sans accent) : « 8 repères correspondent à « marche » », seuls les marchés restent |
-| `03-reperes-choisis-places-sur-la-carte-*.png` | « Marché Saint-Maur » choisi pour le départ, « Gare routière de Ziguinchor » pour la destination (recherche « gare routiere ») : libellés remplis, « Placé sur la carte au repère « … » » sous chaque lieu, repères D et A sur la carte (A ramené au centre de la vue), focus revenu au bouton de la destination |
+| `01-liste-des-reperes-ouverte-*.png` | Liste du départ ouverte, focus sur « Rechercher un repère », bouton devenu « Fermer la liste des repères » : « 60 repères proposés », repères triés par nom avec leur quartier, liste qui défile dans sa propre zone, attribution « Repères : © les contributeurs d'OpenStreetMap » sous la liste |
+| `02-recherche-filtree-*.png` | Recherche « marche » (sans accent) : « 8 repères correspondent à « marche » », seuls les marchés restent ; pas de croix d'effacement native dans le champ |
+| `03-reperes-choisis-places-sur-la-carte-*.png` | « Marché Saint-Maur » choisi pour le départ, « Gare routière de Ziguinchor » pour la destination (recherche « gare routiere ») : libellés remplis, « Placé sur la carte au repère « … » » sous chaque lieu, repères D et A cadrés ensemble sur la carte (marge de 64 px, sans zoom supplémentaire), focus revenu au bouton de la destination |
 | `04-erreur-de-chargement-*.png` | Réponse 500 simulée : message de l'écran (aucun texte du serveur), référence pour le support, « Réessayer », attribution toujours présente ; la saisie sur la carte reste possible |
 
 ## Méthode

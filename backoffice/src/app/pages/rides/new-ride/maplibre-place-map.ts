@@ -1,5 +1,6 @@
 import {
   AttributionControl,
+  LngLatBounds,
   Map as MapLibreMap,
   MapMouseEvent,
   Marker,
@@ -94,8 +95,16 @@ export async function createMapLibrePlaceMap(options: PlaceMapOptions): Promise<
       const { lng, lat } = map.getCenter();
       return [lng, lat];
     },
-    reveal(position: Position): void {
-      if (!map.getBounds().contains([...position])) {
+    reveal(points: PlacedPoints): void {
+      const { pickup, dropoff } = points;
+      if (pickup && dropoff) {
+        // Les deux lieux cadrés, sans zoomer au-delà de la vue actuelle.
+        const bounds = new LngLatBounds([...pickup], [...pickup]).extend([...dropoff]);
+        map.fitBounds(bounds, { padding: 64, maxZoom: map.getZoom(), duration: 300 });
+        return;
+      }
+      const position = pickup ?? dropoff;
+      if (position && !map.getBounds().contains([...position])) {
         map.easeTo({ center: [...position] });
       }
     },

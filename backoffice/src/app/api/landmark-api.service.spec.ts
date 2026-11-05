@@ -62,6 +62,7 @@ describe('LandmarkApi', () => {
     const list: LandmarkList = await result;
     expect(list.items.map((item) => item.id)).toEqual(['l1', 'l2']);
     expect(list.complete).toBe(true);
+    expect(list.stoppedBy).toBeNull();
   });
 
   it('s’arrête après 10 pages (1 000 repères au plus) et dit la liste incomplète', async () => {
@@ -78,6 +79,7 @@ describe('LandmarkApi', () => {
     const list = await result;
     expect(list.items).toHaveLength(LANDMARK_MAX_PAGES);
     expect(list.complete).toBe(false);
+    expect(list.stoppedBy).toBe('limit');
   });
 
   it('s’arrête si le serveur renvoie un curseur déjà lu', async () => {
@@ -89,6 +91,7 @@ describe('LandmarkApi', () => {
     const list = await result;
     expect(list.items).toHaveLength(1);
     expect(list.complete).toBe(false);
+    expect(list.stoppedBy).toBe('cursor');
   });
 
   it('repart de la première page à chaque abonnement', async () => {

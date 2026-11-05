@@ -784,6 +784,7 @@
           "pickup": "Choisir le départ parmi les repères",
           "dropoff": "Choisir la destination parmi les repères"
         },
+        "close": "Fermer la liste des repères",
         "panel": {
           "pickup": "Repères pour le départ",
           "dropoff": "Repères pour la destination"
@@ -803,6 +804,7 @@
         "matchOne": "1 repère correspond à «\u00a0{{query}}\u00a0»",
         "matchMany": "{{count}} repères correspondent à «\u00a0{{query}}\u00a0»",
         "incomplete": "Liste limitée aux 1\u00a0000 premiers repères\u00a0: si le lieu n'y est pas, placez-le sur la carte.",
+        "incompleteCursor": "La liste des repères est incomplète\u00a0: si le lieu n'y est pas, placez-le sur la carte.",
         "source": "Repères\u00a0:"
       },
       "mapLegend": "Placer sur la carte",

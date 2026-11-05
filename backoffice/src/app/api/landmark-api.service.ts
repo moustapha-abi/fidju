@@ -23,10 +23,17 @@ export const LANDMARK_PAGE_SIZE = 100;
  */
 export const LANDMARK_MAX_PAGES = 10;
 
-/** Repères lus, et si la liste est complète (dernière page atteinte). */
+/**
+ * Raison d'une lecture arrêtée avant la dernière page : limite de pages atteinte (`limit`) ou
+ * curseur déjà reçu (`cursor`) ; `null` quand la dernière page a été lue.
+ */
+export type LandmarkStop = 'limit' | 'cursor' | null;
+
+/** Repères lus, si la liste est complète (dernière page atteinte), et sinon pourquoi. */
 export interface LandmarkList {
   readonly items: readonly Landmark[];
   readonly complete: boolean;
+  readonly stoppedBy: LandmarkStop;
 }
 
 /**
@@ -55,15 +62,19 @@ export class LandmarkApi {
     return defer(() => {
       const seen = new Set<string>();
       let pages = 1;
-      let complete = false;
+      let stoppedBy: LandmarkStop = null;
       return this.listLandmarks({ limit: LANDMARK_PAGE_SIZE }).pipe(
         expand((page) => {
           const cursor = page.nextCursor;
           if (!cursor) {
-            complete = true;
             return EMPTY;
           }
-          if (seen.has(cursor) || pages >= maxPages) {
+          if (seen.has(cursor)) {
+            stoppedBy = 'cursor';
+            return EMPTY;
+          }
+          if (pages >= maxPages) {
+            stoppedBy = 'limit';
             return EMPTY;
           }
           seen.add(cursor);
@@ -71,7 +82,7 @@ export class LandmarkApi {
           return this.listLandmarks({ cursor, limit: LANDMARK_PAGE_SIZE });
         }),
         reduce((items, page) => [...items, ...page.items], [] as Landmark[]),
-        map((items): LandmarkList => ({ items, complete })),
+        map((items): LandmarkList => ({ items, complete: stoppedBy === null, stoppedBy })),
       );
     });
   }

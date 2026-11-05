@@ -230,7 +230,7 @@ export class NewRideForm {
     label.setValue(landmark.name.slice(0, OPERATOR_RIDE_LIMITS.placeLabelMax));
     label.markAsTouched();
     this.setPoint(role, position, landmark);
-    this.map()?.reveal(position);
+    this.map()?.reveal(this.points());
   }
 
   /** Placement au clavier : le lieu choisi va au centre de la carte (repère en croix). */

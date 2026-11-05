@@ -100,11 +100,11 @@ export class FakePlaceMap implements PlaceMapView {
     return this.mapCenter;
   }
 
-  /** Points ramenés dans la vue. */
-  revealed: Position[] = [];
+  /** Lieux cadrés à chaque appel de `reveal`. */
+  revealed: PlacedPoints[] = [];
 
-  reveal(position: Position): void {
-    this.revealed.push(position);
+  reveal(points: PlacedPoints): void {
+    this.revealed.push(points);
   }
 
   destroy(): void {

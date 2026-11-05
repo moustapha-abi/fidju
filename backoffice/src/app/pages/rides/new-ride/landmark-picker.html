@@ -8,7 +8,9 @@
   [attr.data-testid]="role() + '-landmarks-toggle'"
   (click)="toggle()"
 >
-  {{ 'rides.new.landmarks.open.' + role() | translate }}
+  {{
+    (expanded() ? 'rides.new.landmarks.close' : 'rides.new.landmarks.open.' + role()) | translate
+  }}
 </button>
 
 @if (expanded()) {
@@ -72,7 +74,14 @@
           </ul>
         }
         @if (!catalog.complete()) {
-          <p class="field-help">{{ 'rides.new.landmarks.incomplete' | translate }}</p>
+          <p class="field-help" data-testid="landmarks-incomplete">
+            {{
+              (catalog.stoppedBy() === 'cursor'
+                ? 'rides.new.landmarks.incompleteCursor'
+                : 'rides.new.landmarks.incomplete'
+              ) | translate
+            }}
+          </p>
         }
       }
       @case ('failed') {
@@ -80,13 +89,17 @@
           <fj-error-alert
             [error]="failure"
             [focusTarget]="false"
-            [messageOverride]="failure.status === 401 ? null : 'rides.new.landmarks.loadFailed'"
+            [messageOverride]="
+              failure.status === 401 || failure.status === 403
+                ? null
+                : 'rides.new.landmarks.loadFailed'
+            "
           />
           @if (failure.status === 401) {
             <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
               {{ 'auth.expired.reconnect' | translate }}
             </button>
-          } @else {
+          } @else if (failure.status !== 403) {
             <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
               {{ 'common.retry' | translate }}
             </button>

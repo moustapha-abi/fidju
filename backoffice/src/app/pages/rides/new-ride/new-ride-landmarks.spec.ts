@@ -180,6 +180,8 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
       const request = expectLandmarks();
       expect(request.request.params.get('limit')).toBe('100');
       expect(toggle('pickup').getAttribute('aria-expanded')).toBe('true');
+      // Même bouton, libellé de fermeture tant que la liste est ouverte.
+      expect(text(toggle('pickup'))).toBe('Fermer la liste des repères');
       expect(toggle('pickup').getAttribute('aria-controls')).toBe('new-ride-pickup-landmarks');
       expect(panel('pickup')?.getAttribute('aria-label')).toBe('Repères pour le départ');
       expect(text(panel('pickup')?.querySelector('[role="status"]'))).toBe(
@@ -232,9 +234,25 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
       await settle();
 
       expect(options('pickup')).toHaveLength(LANDMARK_MAX_PAGES);
-      expect(text(panel('pickup'))).toContain(
+      expect(text(panel('pickup')?.querySelector('[data-testid="landmarks-incomplete"]'))).toBe(
         "Liste limitée aux 1 000 premiers repères : si le lieu n'y est pas, placez-le sur la carte.",
       );
+    });
+
+    it('signale une liste arrêtée sur un curseur déjà reçu, sans parler de limite', async () => {
+      await render();
+      await openDrawer();
+      await openList('pickup');
+
+      expectLandmarks().flush({ items: [AIRPORT], nextCursor: 'boucle' });
+      expectLandmarks().flush({ items: [MARKET], nextCursor: 'boucle' });
+      await settle();
+
+      expect(options('pickup')).toHaveLength(2);
+      expect(text(panel('pickup')?.querySelector('[data-testid="landmarks-incomplete"]'))).toBe(
+        "La liste des repères est incomplète : si le lieu n'y est pas, placez-le sur la carte.",
+      );
+      expect(text(panel('pickup'))).not.toContain('Liste limitée');
     });
 
     it('ne relit pas la liste en ouvrant celle de la destination', async () => {
@@ -307,7 +325,8 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
       await settle();
 
       expect(map.points.pickup).toEqual([-16.275688, 12.574136]);
-      expect(map.revealed).toEqual([[-16.275688, 12.574136]]);
+      // Seul le départ est placé : il est ramené dans la vue, sans cadrage des deux lieux.
+      expect(map.revealed).toEqual([{ pickup: [-16.275688, 12.574136], dropoff: null }]);
       expect(field('new-ride-pickup-label').value).toBe('Marché Saint-Maur');
       expect(text(drawer().querySelector('[data-testid="pickup-point-state"]'))).toContain(
         'Placé sur la carte au repère « Marché Saint-Maur »',
@@ -332,6 +351,11 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
       expect(status()).toBe(
         'Destination placée sur la carte au repère « Gare routière de Ziguinchor ».',
       );
+      // Les deux lieux placés : la carte les cadre ensemble.
+      expect(map.revealed.at(-1)).toEqual({
+        pickup: [-16.275688, 12.574136],
+        dropoff: [-16.26192, 12.583667],
+      });
 
       const phone = field('new-ride-phone');
       phone.value = '77 000 00 00';
@@ -478,6 +502,23 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
       expect(auth.login).toHaveBeenCalledTimes(1);
     });
 
+    it('garde le message de droits sur un refus (403), sans « Réessayer »', async () => {
+      await render();
+      await openDrawer();
+      await openList('pickup');
+      expectLandmarks().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      const alert = panel('pickup')?.querySelector('[data-fj-error-alert]');
+      expect(text(alert)).toContain(
+        "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+      );
+      expect(text(alert)).not.toContain("La liste des repères n'a pas pu être chargée.");
+      expect(() => button('Réessayer', panel('pickup') as HTMLElement)).toThrow();
+      expect(() => button('Se reconnecter', panel('pickup') as HTMLElement)).toThrow();
+      expectAttribution('pickup');
+    });
+
     it('dit que le serveur ne répond pas sans bloquer la saisie', async () => {
       await render();
       await openDrawer();
@@ -551,6 +592,8 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
 
       expect(panel('pickup')).toBeNull();
       expect(document.activeElement).toBe(toggle('pickup'));
+      expect(toggle('pickup').getAttribute('aria-expanded')).toBe('false');
+      expect(text(toggle('pickup'))).toBe('Choisir le départ parmi les repères');
     });
 
     it('propose des repères qui sont de vrais boutons, nommés par le nom et le quartier', async () => {

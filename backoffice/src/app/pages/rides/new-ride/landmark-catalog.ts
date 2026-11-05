@@ -1,7 +1,7 @@
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
 
-import { LandmarkApi } from '../../../api/landmark-api.service';
+import { LandmarkApi, LandmarkStop } from '../../../api/landmark-api.service';
 import { ApiError, toApiError } from '../../../api/problem';
 import { Landmark } from '../../../api/ride.models';
 
@@ -20,8 +20,10 @@ export class LandmarkCatalog {
 
   readonly state = signal<LandmarkLoadState>('idle');
   readonly items = signal<readonly Landmark[]>([]);
-  /** Fausse si la lecture s'est arrêtée avant la dernière page (`LANDMARK_MAX_PAGES`). */
+  /** Fausse si la lecture s'est arrêtée avant la dernière page. */
   readonly complete = signal(true);
+  /** Raison de l'arrêt : limite de pages (`LANDMARK_MAX_PAGES`) ou curseur déjà reçu. */
+  readonly stoppedBy = signal<LandmarkStop>(null);
   readonly error = signal<ApiError | null>(null);
 
   constructor() {
@@ -40,6 +42,7 @@ export class LandmarkCatalog {
       next: (list) => {
         this.items.set(list.items);
         this.complete.set(list.complete);
+        this.stoppedBy.set(list.stoppedBy);
         this.state.set('ready');
       },
       error: (failure: unknown) => {

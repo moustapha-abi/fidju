@@ -137,9 +137,12 @@ export class PlaceMap {
     });
   }
 
-  /** Ramène un point dans la vue ; sans effet tant que la carte n'est pas prête. */
-  reveal(position: Position): void {
-    this.view()?.reveal(position);
+  /**
+   * Cadre les lieux placés : les deux s'ils le sont, sinon ramène le seul placé dans la vue.
+   * Sans effet tant que la carte n'est pas prête.
+   */
+  reveal(points: PlacedPoints): void {
+    this.view()?.reveal(points);
   }
 
   /** Centre de la carte, `null` tant qu'elle n'est pas prête. */

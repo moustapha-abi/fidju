@@ -17,6 +17,12 @@
   box-shadow: inset 0 0 0 1.5px var(--fj-border-strong);
 }
 
+/* Croix d'effacement native du champ de recherche : hors charte et zone de moins de 48 px. */
+input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 /* « Réessayer » et « Se reconnecter » gardent leur largeur. */
 .landmark-panel > .btn {
   align-self: flex-start;
