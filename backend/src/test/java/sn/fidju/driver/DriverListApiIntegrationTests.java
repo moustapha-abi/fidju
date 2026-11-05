@@ -31,6 +31,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -52,7 +54,9 @@ import sn.fidju.account.security.TestTokens;
  * de la sécurité (filtre puis {@code @PreAuthorize}), contrôleur, service, annuaire du module Comptes, services ouverts,
  * courses actives lues par la SPI {@link DriverRideActivity} (module {@code ride}), module Flotte, et vraie base
  * PostgreSQL avec PostGIS (Testcontainers). Journaux en {@code DEBUG} pour le cœur et Spring MVC, qui écrit alors le
- * corps de réponse par son {@code toString()}.
+ * corps de réponse par son {@code toString()}. Ces niveaux sont posés par {@link LoggingSystem} avant chaque test et
+ * remis à leur valeur héritée après, et non par les propriétés du contexte : le système de journalisation est global, et
+ * un niveau posé par propriété survivrait au contexte et fuirait vers les tests d'autres modules.
  *
  * <p>Chaque test part d'un annuaire vide et y écrit ses comptes ; ses véhicules, services et courses portent des
  * identifiants propres au test et sont supprimés à la fin. Les services d'autres chauffeurs laissés par d'autres tests
@@ -62,9 +66,7 @@ import sn.fidju.account.security.TestTokens;
  * désignent personne.
  */
 @SpringBootTest(properties = {
-    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
-    "logging.level.sn.fidju=DEBUG",
-    "logging.level.org.springframework.web=DEBUG"
+    "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
@@ -72,6 +74,8 @@ import sn.fidju.account.security.TestTokens;
 class DriverListApiIntegrationTests {
 
     private static final String DRIVERS = "/api/v1/drivers";
+
+    private static final List<String> DEBUG_LOGGERS = List.of("sn.fidju", "org.springframework.web");
 
     private static final List<String> ALL_ROLES =
             List.of("ADMIN", "DRIVER", "FLEET_MANAGER", "OPERATOR", "PASSENGER", "SUPPORT", "TABLET");
@@ -93,9 +97,22 @@ class DriverListApiIntegrationTests {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private LoggingSystem loggingSystem;
+
     private final List<UUID> rides = new ArrayList<>();
     private final List<UUID> shifts = new ArrayList<>();
     private final List<UUID> vehicles = new ArrayList<>();
+
+    @BeforeEach
+    void debugLogs() {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, LogLevel.DEBUG));
+    }
+
+    @AfterEach
+    void restoreLogLevels() {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
+    }
 
     @BeforeEach
     void emptyDirectory() {
