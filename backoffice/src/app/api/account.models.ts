@@ -2,7 +2,7 @@ import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
 
 /**
  * Types du tag `account` de `docs/api/openapi.yaml` utilisés par l'annuaire des comptes
- * (L1-ACC-02, partie 2b), recopiés champ pour champ : mêmes noms, mêmes champs obligatoires,
+ * (L1-ACC-02, parties 2b et 2c), recopiés champ pour champ : mêmes noms, mêmes champs obligatoires,
  * `null` là où le contrat déclare `[type, 'null']`. Le contrat fait foi.
  */
 
@@ -52,3 +52,29 @@ export interface User {
 export interface UserPage extends PageInfo {
   items: User[];
 }
+
+/** `components.schemas.UserCreate` : corps de `createUser`. */
+export interface UserCreate {
+  /** Numéro E.164 (`PhoneNumber`, `^\+221[0-9]{9}$`). */
+  phoneNumber: string;
+  email?: string;
+  firstName: string;
+  lastName: string;
+  language?: Language;
+  /** Au moins un rôle, sans doublon. */
+  roles: StaffRole[];
+  /** Obligatoire avec le rôle `DRIVER`, refusé sans lui (`StaffUserRules` du cœur). */
+  driverProfile?: DriverProfile;
+}
+
+/**
+ * Limites de `UserCreate` et `DriverProfile` (`maxLength` du contrat), et longueur maximale du
+ * courriel contrôlée par le cœur (`StaffUserRules.EMAIL_MAX_LENGTH`, RFC 5321).
+ */
+export const ACCOUNT_LIMITS = {
+  nameMax: 100,
+  driverFieldMax: 50,
+  emailMax: 254,
+  /** Contrôle de forme du courriel du cœur (`format: email`) : une arobase, sans espace. */
+  emailPattern: /^[^\s@]+@[^\s@]+$/,
+} as const;

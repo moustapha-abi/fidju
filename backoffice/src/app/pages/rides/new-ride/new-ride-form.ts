@@ -12,11 +12,9 @@ import {
   viewChild,
 } from '@angular/core';
 import {
-  AbstractControl,
   FormControl,
   NonNullableFormBuilder,
   ReactiveFormsModule,
-  ValidationErrors,
   Validators,
 } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -40,28 +38,14 @@ import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { FieldMessage } from '../../../shared/field-message';
+import { phoneDigits, phoneValidator, SENEGAL_PREFIX } from '../../../shared/phone';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import { exactXof } from '../ride-format';
 import { PlaceRole } from './place-map-adapter';
 import { PlaceMap } from './place-map';
 
-/** Indicatif du Sénégal : le contrat n'admet que `^\+221[0-9]{9}$` (`PhoneNumber`). */
-export const SENEGAL_PREFIX = '+221';
-
-/** Chiffres saisis après l'indicatif : espaces ignorés, `+221` collé en tête accepté. */
-export function phoneDigits(value: string): string {
-  const compact = value.replace(/\s+/g, '');
-  return compact.startsWith(SENEGAL_PREFIX) ? compact.slice(SENEGAL_PREFIX.length) : compact;
-}
-
-/** Forme du contrat seulement ; la validité fine reste au serveur (`INVALID_PHONE_NUMBER`). */
-function phoneValidator(control: AbstractControl): ValidationErrors | null {
-  const value: unknown = control.value;
-  if (typeof value !== 'string' || value.trim() === '') {
-    return null;
-  }
-  return /^[0-9]{9}$/.test(phoneDigits(value)) ? null : { phone: true };
-}
+/** Repris par les tests et par les écrans qui saisissent un numéro (`shared/phone`). */
+export { phoneDigits, SENEGAL_PREFIX };
 
 /** Coordonnées arrondies au millionième de degré (une dizaine de centimètres). */
 function toPoint([lng, lat]: Position): Point {
