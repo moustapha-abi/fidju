@@ -62,7 +62,8 @@
     "saving": "Enregistrement en cours…",
     "retry": "Réessayer",
     "edit": "Modifier",
-    "actions": "Actions"
+    "actions": "Actions",
+    "newTab": " (nouvel onglet)"
   },
   "drawer": {
     "announce": {
@@ -761,7 +762,7 @@
     "new": {
       "title": "Nouvelle course",
       "subtitle": "Pour un client qui appelle",
-      "intro": "Saisissez le numéro du client, placez le départ et la destination sur la carte, puis affichez le tarif et annoncez-le au client avant de créer la course. Prévenez le client\u00a0: son numéro sert à lui envoyer par SMS les étapes de la course et son reçu.",
+      "intro": "Saisissez le numéro du client, choisissez le départ et la destination parmi les repères ou placez-les sur la carte, puis affichez le tarif et annoncez-le au client avant de créer la course. Prévenez le client\u00a0: son numéro sert à lui envoyer par SMS les étapes de la course et son reçu.",
       "customer": "Client",
       "phone": "Téléphone du client",
       "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif\u00a0{{prefix}} (exemple\u00a0: 77\u00a0000\u00a000\u00a000).",
@@ -775,8 +776,35 @@
       "labelHelp": "Repère ou quartier donné par le client, affiché avec la course. Pas de nom ni de numéro dans le repère.",
       "pointPlaced": "Placé sur la carte",
       "pointMissing": "À placer sur la carte",
+      "pointLandmark": "Placé sur la carte au repère «\u00a0{{name}}\u00a0»",
       "pickupPointRequired": "Placez le départ sur la carte.",
       "dropoffPointRequired": "Placez la destination sur la carte.",
+      "landmarks": {
+        "open": {
+          "pickup": "Choisir le départ parmi les repères",
+          "dropoff": "Choisir la destination parmi les repères"
+        },
+        "panel": {
+          "pickup": "Repères pour le départ",
+          "dropoff": "Repères pour la destination"
+        },
+        "list": {
+          "pickup": "Repères proposés pour le départ",
+          "dropoff": "Repères proposés pour la destination"
+        },
+        "search": "Rechercher un repère",
+        "searchHelp": "Nom du repère ou quartier. Flèche bas pour parcourir la liste, Entrée pour choisir, Échap pour la fermer.",
+        "loading": "Chargement des repères…",
+        "loadFailed": "La liste des repères n'a pas pu être chargée. Réessayez, ou placez le lieu sur la carte.",
+        "empty": "Aucun repère n'est disponible pour l'instant. Placez le lieu sur la carte.",
+        "noMatch": "Aucun repère ne correspond à «\u00a0{{query}}\u00a0». Essayez un autre nom ou un quartier, ou placez le lieu sur la carte.",
+        "countOne": "1 repère proposé",
+        "countMany": "{{count}} repères proposés",
+        "matchOne": "1 repère correspond à «\u00a0{{query}}\u00a0»",
+        "matchMany": "{{count}} repères correspondent à «\u00a0{{query}}\u00a0»",
+        "incomplete": "Liste limitée aux 1\u00a0000 premiers repères\u00a0: si le lieu n'y est pas, placez-le sur la carte.",
+        "source": "Repères\u00a0:"
+      },
       "mapLegend": "Placer sur la carte",
       "mapHelp": "Choisissez le lieu à placer, puis cliquez sur la carte. Au clavier\u00a0: déplacez la carte avec les flèches pour amener le lieu sous la croix, puis utilisez le bouton «\u00a0Placer … au centre\u00a0».",
       "targetPickup": "Départ",
@@ -801,6 +829,10 @@
         "dropoffPlaced": "Destination placée sur la carte.",
         "pickupPlacedCleared": "Départ déplacé\u00a0: le tarif est effacé, affichez-le à nouveau.",
         "dropoffPlacedCleared": "Destination déplacée\u00a0: le tarif est effacé, affichez-le à nouveau.",
+        "pickupLandmark": "Départ placé sur la carte au repère «\u00a0{{name}}\u00a0».",
+        "dropoffLandmark": "Destination placée sur la carte au repère «\u00a0{{name}}\u00a0».",
+        "pickupLandmarkCleared": "Départ déplacé au repère «\u00a0{{name}}\u00a0»\u00a0: le tarif est effacé, affichez-le à nouveau.",
+        "dropoffLandmarkCleared": "Destination déplacée au repère «\u00a0{{name}}\u00a0»\u00a0: le tarif est effacé, affichez-le à nouveau.",
         "estimating": "Calcul du tarif en cours…",
         "estimate": "Tarif\u00a0: {{amount}}\u00a0FCFA. Annoncez-le au client, puis créez la course.",
         "estimateUnavailable": "Tarif reçu, mais son montant ne peut pas être affiché. Ne créez pas la course\u00a0; prévenez l'administrateur."

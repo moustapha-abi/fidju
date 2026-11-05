@@ -94,6 +94,11 @@ export async function createMapLibrePlaceMap(options: PlaceMapOptions): Promise<
       const { lng, lat } = map.getCenter();
       return [lng, lat];
     },
+    reveal(position: Position): void {
+      if (!map.getBounds().contains([...position])) {
+        map.easeTo({ center: [...position] });
+      }
+    },
     destroy(): void {
       markers.forEach((marker) => marker.remove());
       markers.clear();

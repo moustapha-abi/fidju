@@ -137,6 +137,11 @@ export class PlaceMap {
     });
   }
 
+  /** Ramène un point dans la vue ; sans effet tant que la carte n'est pas prête. */
+  reveal(position: Position): void {
+    this.view()?.reveal(position);
+  }
+
   /** Centre de la carte, `null` tant qu'elle n'est pas prête. */
   center(): Position | null {
     return this.view()?.center() ?? null;

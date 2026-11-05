@@ -21,6 +21,8 @@ export interface PlaceMapView {
   showPoints(points: PlacedPoints): void;
   /** Centre actuel de la carte (repère en croix, pour placer un point au clavier). */
   center(): Position;
+  /** Ramène un point dans la vue s'il en est sorti (lieu choisi dans la liste des repères). */
+  reveal(position: Position): void;
   destroy(): void;
 }
 
