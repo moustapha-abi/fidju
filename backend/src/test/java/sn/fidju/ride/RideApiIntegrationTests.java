@@ -52,6 +52,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -82,6 +83,10 @@ class RideApiIntegrationTests {
 
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000001e1");
     private static final UUID V2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000001e2");
+
+    /** Tablettes des véhicules V1 et V2 (ADR 0040). */
+    private static final UUID T1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000001f1");
+    private static final UUID T2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000001f2");
 
     /** Données de test fictives : carré arbitraire de 1 degré de côté autour de (0,5 ; 0,5). */
     private static final String TEST_SERVICE_SQUARE =
@@ -127,8 +132,11 @@ class RideApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.zones");
         insertVehicle(V1, "ZG-201", "T1");
         insertVehicle(V2, "ZG-202", null);
+        TestTablets.insert(jdbc, T1, V1);
+        TestTablets.insert(jdbc, T2, V2);
         driverA = UUID.randomUUID();
         driverB = UUID.randomUUID();
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     @AfterEach
@@ -200,12 +208,47 @@ class RideApiIntegrationTests {
 
     @Test
     void aDriverWhoseSubjectIsNotAnAccountIdentifierIsRefused() throws Exception {
-        String bearer = TestTokens.token("fidju-driver-app", "DRIVER").subject("chauffeur-42").bearer();
+        String bearer = TestTokens.driverOn(T1).subject("chauffeur-42").bearer();
         insertOpenShift(driverA, V1, "2026-01-01T00:00:00Z", null);
         mvc.perform(hailedRequest(UUID.randomUUID(), pickupBody()).header(HttpHeaders.AUTHORIZATION, bearer))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"))
                 .andExpect(content().string(not(org.hamcrest.Matchers.containsString("chauffeur-42"))));
+        assertRideCount(0);
+        assertStoredResponseCount(0);
+    }
+
+    // ---------------------------------------------------------------- tablette appelante (ADR 0040, contrat 3.2.0)
+
+    @Test
+    void aHailedRideNeedsAnOpenShiftOnTheVehicleOfTheCallingTablet() throws Exception {
+        insertOpenShift(driverA, V1, "2026-01-01T00:00:00Z", null);
+
+        // Depuis la tablette de V2 : le service ouvert sur V1 n'est pas un service de cette tablette.
+        expectProblem(asFrom(T2, driverA, hailedRequest(UUID.randomUUID(), pickupBody())), 409, "NO_OPEN_SHIFT");
+        assertRideCount(0);
+
+        String created = asFrom(T1, driverA, hailedRequest(UUID.randomUUID(), pickupBody()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vehicle.id").value(V1.toString()))
+                .andReturn().getResponse().getContentAsString();
+        String rideId = JsonPath.read(created, "$.id");
+
+        // La course n'est lisible que depuis la tablette du véhicule de son service.
+        asFrom(T1, driverA, get(RIDES + rideId)).andExpect(status().isOk());
+        expectProblem(asFrom(T2, driverA, get(RIDES + rideId)), 404, "RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void aDriverTokenFromAnotherClientOrARevokedTabletIsRefused() throws Exception {
+        insertOpenShift(driverA, V1, "2026-01-01T00:00:00Z", null);
+        String otherClient = TestTokens.token("fidju-driver-app", "DRIVER").subject(driverA.toString()).bearer();
+        expectProblem(mvc.perform(hailedRequest(UUID.randomUUID(), pickupBody())
+                        .header(HttpHeaders.AUTHORIZATION, otherClient)), 403, "TABLET_IDENTITY_REQUIRED");
+
+        TestTablets.revoke(jdbc, T1);
+        expectProblem(asFrom(T1, driverA, hailedRequest(UUID.randomUUID(), pickupBody())), 403, "TABLET_REVOKED");
+        expectProblem(asFrom(T1, driverA, get(RIDES + UUID.randomUUID())), 403, "TABLET_REVOKED");
         assertRideCount(0);
         assertStoredResponseCount(0);
     }
@@ -682,17 +725,16 @@ class RideApiIntegrationTests {
     }
 
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).bearer();
+        return TestTokens.tokenFor(role).bearer();
     }
 
     private ResultActions as(UUID driver, MockHttpServletRequestBuilder request) throws Exception {
-        String bearer = TestTokens.token("fidju-driver-app", "DRIVER").subject(driver.toString()).bearer();
+        return asFrom(tabletOfDriver(driver), driver, request);
+    }
+
+    /** Appel du chauffeur depuis la tablette désignée. */
+    private ResultActions asFrom(UUID tablet, UUID driver, MockHttpServletRequestBuilder request) throws Exception {
+        String bearer = TestTokens.driverOn(tablet).subject(driver.toString()).bearer();
         return mvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer));
     }
 
@@ -768,5 +810,17 @@ class RideApiIntegrationTests {
     private void assertStoredResponseCount(int expected) {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.ride_idempotent_requests", Integer.class))
                 .isEqualTo(expected);
+    }
+
+    /**
+     * Tablette du véhicule du service le plus récent du chauffeur, celle de V1 s'il n'en a pas : le chauffeur appelle
+     * depuis la tablette de son véhicule (règle « Tablette appelante », ADR 0040).
+     */
+    private UUID tabletOfDriver(UUID driver) {
+        List<UUID> vehicles = jdbc.query(
+                "SELECT vehicle_id FROM fidju.shifts WHERE driver_id = ? ORDER BY started_at DESC",
+                (row, index) -> row.getObject(1, UUID.class),
+                driver);
+        return !vehicles.isEmpty() && V2.equals(vehicles.get(0)) ? T2 : T1;
     }
 }

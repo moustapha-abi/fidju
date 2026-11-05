@@ -268,7 +268,8 @@ final class RideRules {
 
     /**
      * Rôle sous lequel l'appelant peut annuler la course, selon {@code cancelRide} : l'opérateur annule toutes les
-     * courses, le chauffeur celles qui lui sont attribuées, le passager les siennes. Aucune course n'a encore de compte
+     * courses, le chauffeur celles qui lui sont attribuées sur le véhicule de la tablette appelante (règle « Tablette
+     * appelante »), le passager les siennes. Aucune course n'a encore de compte
      * passager (L1-RID-01 non réalisée) : un passager n'en annule aucune. Si l'appelant porte plusieurs rôles,
      * {@code OPERATOR} l'emporte.
      *
@@ -279,7 +280,9 @@ final class RideRules {
         if (reader.roles().contains(Role.OPERATOR)) {
             return Optional.of(Role.OPERATOR);
         }
-        if (reader.roles().contains(Role.DRIVER) && reader.userId().equals(ride.driverId())) {
+        if (reader.roles().contains(Role.DRIVER)
+                && reader.userId().equals(ride.driverId())
+                && reader.isOnCallingVehicle(ride)) {
             return Optional.of(Role.DRIVER);
         }
         return Optional.empty();

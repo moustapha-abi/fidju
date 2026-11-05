@@ -54,6 +54,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -78,6 +79,11 @@ class ShiftApiIntegrationTests {
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000000e1");
     private static final UUID V2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000000e2");
     private static final UUID V3 = UUID.fromString("0190d0a0-0000-7000-8000-0000000000e3");
+
+    /** Tablettes des véhicules V1, V2 et V3 (ADR 0040 : le véhicule du service est celui de la tablette appelante). */
+    private static final UUID T1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000000f1");
+    private static final UUID T2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000000f2");
+    private static final UUID T3 = UUID.fromString("0190d0a0-0000-7000-8000-0000000000f3");
 
     private static final Set<String> ALL_ROLES =
             Set.of("PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET");
@@ -109,6 +115,8 @@ class ShiftApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.vehicles");
         insertVehicle(V1, "ZG-101", "T1", 1_000, "ACTIVE");
         insertVehicle(V2, "ZG-102", null, 2_000, "ACTIVE");
+        TestTablets.insert(jdbc, T1, V1);
+        TestTablets.insert(jdbc, T2, V2);
         driverA = UUID.randomUUID().toString();
         driverB = UUID.randomUUID().toString();
     }
@@ -131,7 +139,7 @@ class ShiftApiIntegrationTests {
 
     static List<Route> routes() {
         return List.of(
-                new Route("openShift", HttpMethod.POST, SHIFTS, openBody(UUID.randomUUID(), 0), DRIVER_ONLY),
+                new Route("openShift", HttpMethod.POST, SHIFTS, openBody(0), DRIVER_ONLY),
                 new Route("getCurrentShift", HttpMethod.GET, CURRENT, null, DRIVER_ONLY),
                 new Route("closeShift", HttpMethod.POST, SHIFTS + "/" + UUID.randomUUID() + "/close", closeBody(0),
                         DRIVER_ONLY),
@@ -160,8 +168,9 @@ class ShiftApiIntegrationTests {
                 .getResponse();
 
         if (route.allowed().contains(role)) {
-            // Véhicule et service inconnus pour les écritures : 404 ; aucun service ouvert : 204 ; liste : 200.
-            assertThat(response.getStatus()).as("%s en %s", route, role).isIn(200, 204, 404);
+            // Kilométrage sous celui du véhicule de la tablette (V1) : 422 ; service inconnu : 404 ; aucun service
+            // ouvert : 204 ; liste : 200.
+            assertThat(response.getStatus()).as("%s en %s", route, role).isIn(200, 204, 404, 422);
         } else {
             assertThat(response.getStatus()).as("%s en %s", route, role).isEqualTo(403);
             assertThat((String) JsonPath.read(response.getContentAsString(), "$.code")).isEqualTo("FORBIDDEN");
@@ -171,9 +180,9 @@ class ShiftApiIntegrationTests {
 
     @Test
     void aDriverWhoseSubjectIsNotAnAccountIdentifierIsRefused() throws Exception {
-        String bearer = TestTokens.token("fidju-driver-app", "DRIVER").subject("chauffeur-42").bearer();
+        String bearer = TestTokens.driverOn(T1).subject("chauffeur-42").bearer();
         mvc.perform(post(SHIFTS).header(HttpHeaders.AUTHORIZATION, bearer).header(KEY, UUID.randomUUID().toString())
-                        .contentType(MediaType.APPLICATION_JSON).content(openBody(V1, 1_000)))
+                        .contentType(MediaType.APPLICATION_JSON).content(openBody(1_000)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(
@@ -187,9 +196,8 @@ class ShiftApiIntegrationTests {
 
     @Test
     void aDriverOpensAShiftOnAnActiveVehicle() throws Exception {
-        String body = "{\"vehicleId\":\"" + V1 + "\",\"startOdometerKm\":1042,"
-                + "\"occurredAt\":\"2026-10-30T06:58:12.345678Z\"}";
-        String shift = open(driverA, UUID.randomUUID(), body)
+        String body = "{\"startOdometerKm\":1042,\"occurredAt\":\"2026-10-30T06:58:12.345678Z\"}";
+        String shift = open(driverA, V1, UUID.randomUUID(), body)
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().doesNotExist(ShiftIdempotency.REPLAYED_HEADER))
@@ -227,26 +235,26 @@ class ShiftApiIntegrationTests {
         assertThat(opened.get(0).occurredAt()).isNotNull();
 
         // La tablette retrouve le service ; un autre chauffeur n'en a pas.
-        as(driverA, get(CURRENT))
+        as(driverA, V1, get(CURRENT))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(shiftId))
                 .andExpect(jsonPath("$.status").value("OPEN"));
-        as(driverB, get(CURRENT)).andExpect(status().isNoContent()).andExpect(content().string(""));
+        as(driverB, V1, get(CURRENT)).andExpect(status().isNoContent()).andExpect(content().string(""));
     }
 
     @Test
     void aDriverHasOnlyOneOpenShift() throws Exception {
-        open(driverA, UUID.randomUUID(), openBody(V1, 1_000)).andExpect(status().isCreated());
-        expectProblem(open(driverA, UUID.randomUUID(), openBody(V2, 2_000)), 409, "SHIFT_ALREADY_OPEN");
+        open(driverA, V1, UUID.randomUUID(), openBody(1_000)).andExpect(status().isCreated());
+        expectProblem(open(driverA, V2, UUID.randomUUID(), openBody(2_000)), 409, "SHIFT_ALREADY_OPEN");
         // Même véhicule, nouvelle clé (réponse perdue puis nouvelle action) : toujours SHIFT_ALREADY_OPEN.
-        expectProblem(open(driverA, UUID.randomUUID(), openBody(V1, 1_000)), 409, "SHIFT_ALREADY_OPEN");
+        expectProblem(open(driverA, V1, UUID.randomUUID(), openBody(1_000)), 409, "SHIFT_ALREADY_OPEN");
         assertShiftCount(1);
     }
 
     @Test
     void aVehicleHasOnlyOneOpenShift() throws Exception {
-        open(driverA, UUID.randomUUID(), openBody(V1, 1_000)).andExpect(status().isCreated());
-        expectProblem(open(driverB, UUID.randomUUID(), openBody(V1, 1_000)), 409, "VEHICLE_IN_SHIFT");
+        open(driverA, V1, UUID.randomUUID(), openBody(1_000)).andExpect(status().isCreated());
+        expectProblem(open(driverB, V1, UUID.randomUUID(), openBody(1_000)), 409, "VEHICLE_IN_SHIFT");
         assertShiftCount(1);
     }
 
@@ -254,20 +262,37 @@ class ShiftApiIntegrationTests {
     @ValueSource(strings = {"MAINTENANCE", "RETIRED"})
     void aVehicleThatIsNotActiveCannotReceiveAShift(String status) throws Exception {
         insertVehicle(V3, "ZG-103", null, 0, status);
-        expectProblem(open(driverA, UUID.randomUUID(), openBody(V3, 0)), 409, "VEHICLE_NOT_AVAILABLE");
+        TestTablets.insert(jdbc, T3, V3);
+        expectProblem(open(driverA, V3, UUID.randomUUID(), openBody(0)), 409, "VEHICLE_NOT_AVAILABLE");
         assertShiftCount(0);
     }
 
     @Test
-    void anUnknownVehicleIsNotFound() throws Exception {
-        expectProblem(open(driverA, UUID.randomUUID(), openBody(UUID.randomUUID(), 0)), 404, "RESOURCE_NOT_FOUND");
+    void theVehicleSentInTheBodyIsIgnored() throws Exception {
+        // Ancienne version de l'app : vehicleId encore envoyé (V2), mais l'appel vient de la tablette de V1.
+        String body = "{\"vehicleId\":\"" + V2 + "\",\"startOdometerKm\":1000}";
+        open(driverA, V1, UUID.randomUUID(), body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vehicle.id").value(V1.toString()));
+        assertThat(jdbc.queryForObject("SELECT vehicle_id FROM fidju.shifts", UUID.class)).isEqualTo(V1);
+    }
+
+    @Test
+    void aTabletWithoutVehicleCannotOpenAShiftAndTheRefusalIsStored() throws Exception {
+        UUID free = TestTablets.insertFree(jdbc);
+        UUID key = UUID.randomUUID();
+        expectProblem(openFrom(free, driverA, key, openBody(0)), 409, "TABLET_NOT_ASSOCIATED");
+        // Erreur métier : mémorisée avec la clé, rejouée telle quelle.
+        expectProblem(openFrom(free, driverA, key, openBody(0)), 409, "TABLET_NOT_ASSOCIATED")
+                .andExpect(header().string(ShiftIdempotency.REPLAYED_HEADER, "true"));
         assertShiftCount(0);
+        assertStoredResponseCount(1);
     }
 
     @Test
     void theStartOdometerCannotFallBelowTheVehicleOdometer() throws Exception {
-        expectProblem(open(driverA, UUID.randomUUID(), openBody(V1, 999)), 422, "ODOMETER_INVALID");
-        open(driverA, UUID.randomUUID(), openBody(V1, 1_000)).andExpect(status().isCreated());
+        expectProblem(open(driverA, V1, UUID.randomUUID(), openBody(999)), 422, "ODOMETER_INVALID");
+        open(driverA, V1, UUID.randomUUID(), openBody(1_000)).andExpect(status().isCreated());
     }
 
     @Test
@@ -275,23 +300,20 @@ class ShiftApiIntegrationTests {
         String shiftId = openAndGetId(driverA, V1, 1_000);
         close(driverA, shiftId, UUID.randomUUID(), closeBody(1_080)).andExpect(status().isOk());
 
-        expectProblem(open(driverB, UUID.randomUUID(), openBody(V1, 1_079)), 422, "ODOMETER_INVALID");
-        open(driverB, UUID.randomUUID(), openBody(V1, 1_080)).andExpect(status().isCreated());
+        expectProblem(open(driverB, V1, UUID.randomUUID(), openBody(1_079)), 422, "ODOMETER_INVALID");
+        open(driverB, V1, UUID.randomUUID(), openBody(1_080)).andExpect(status().isCreated());
     }
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-        "{\"startOdometerKm\":10}|vehicleId",
-        "{\"vehicleId\":null,\"startOdometerKm\":10}|vehicleId",
-        "{\"vehicleId\":\"pas-un-uuid\",\"startOdometerKm\":10}|vehicleId",
-        "{\"vehicleId\":\"0190d0a0-0000-7000-8000-0000000000e1\"}|startOdometerKm",
-        "{\"vehicleId\":\"0190d0a0-0000-7000-8000-0000000000e1\",\"startOdometerKm\":-1}|startOdometerKm",
-        "{\"vehicleId\":\"0190d0a0-0000-7000-8000-0000000000e1\",\"startOdometerKm\":10.5}|startOdometerKm",
-        "{\"vehicleId\":\"0190d0a0-0000-7000-8000-0000000000e1\",\"startOdometerKm\":1000,"
-                + "\"occurredAt\":\"2026-10-30T07:00:00\"}|occurredAt"
+        "{}|startOdometerKm",
+        "{\"startOdometerKm\":null}|startOdometerKm",
+        "{\"startOdometerKm\":-1}|startOdometerKm",
+        "{\"startOdometerKm\":10.5}|startOdometerKm",
+        "{\"startOdometerKm\":1000,\"occurredAt\":\"2026-10-30T07:00:00\"}|occurredAt"
     })
     void invalidOpeningIsRefusedWithTheFieldInError(String body, String field) throws Exception {
-        expectProblem(open(driverA, UUID.randomUUID(), body), 400, "VALIDATION_ERROR")
+        expectProblem(open(driverA, V1, UUID.randomUUID(), body), 400, "VALIDATION_ERROR")
                 .andExpect(jsonPath("$.errors[0].field").value(field));
         assertShiftCount(0);
         assertStoredResponseCount(0);
@@ -299,12 +321,12 @@ class ShiftApiIntegrationTests {
 
     @Test
     void unreadableBodyOrOtherContentTypeIsAValidationError() throws Exception {
-        expectProblem(as(driverA, post(SHIFTS).header(KEY, UUID.randomUUID().toString())
+        expectProblem(as(driverA, V1, post(SHIFTS).header(KEY, UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content("{")), 400, "VALIDATION_ERROR")
                 .andExpect(jsonPath("$.errors").doesNotExist());
-        expectProblem(as(driverA, post(SHIFTS).header(KEY, UUID.randomUUID().toString())
+        expectProblem(as(driverA, V1, post(SHIFTS).header(KEY, UUID.randomUUID().toString())
                         .contentType(MediaType.TEXT_PLAIN).content("x")), 400, "VALIDATION_ERROR");
-        expectProblem(as(driverA, post(SHIFTS).header(KEY, UUID.randomUUID().toString())
+        expectProblem(as(driverA, V1, post(SHIFTS).header(KEY, UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)), 400, "VALIDATION_ERROR");
         assertShiftCount(0);
     }
@@ -339,9 +361,9 @@ class ShiftApiIntegrationTests {
                         "SELECT end_occurred_at FROM fidju.shifts WHERE id = ?::uuid", Timestamp.class, shiftId)
                 .toInstant())
                 .isEqualTo(Instant.parse("2026-10-30T18:02:00Z"));
-        as(driverA, get(CURRENT)).andExpect(status().isNoContent());
+        as(driverA, V1, get(CURRENT)).andExpect(status().isNoContent());
         // Le chauffeur peut rouvrir un service, sur le même véhicule ou un autre.
-        open(driverA, UUID.randomUUID(), openBody(V2, 2_000)).andExpect(status().isCreated());
+        open(driverA, V2, UUID.randomUUID(), openBody(2_000)).andExpect(status().isCreated());
     }
 
     @Test
@@ -352,7 +374,7 @@ class ShiftApiIntegrationTests {
                 "RESOURCE_NOT_FOUND");
         expectProblem(close(driverA, "pas-un-uuid", UUID.randomUUID(), closeBody(1_010)), 404,
                 "RESOURCE_NOT_FOUND");
-        as(driverA, get(CURRENT)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OPEN"));
+        as(driverA, V1, get(CURRENT)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OPEN"));
     }
 
     @Test
@@ -383,7 +405,7 @@ class ShiftApiIntegrationTests {
         String shiftId = openAndGetId(driverA, V1, 1_000);
         expectProblem(close(driverA, shiftId, UUID.randomUUID(), body), 400, "VALIDATION_ERROR")
                 .andExpect(jsonPath("$.errors[0].field").value(field));
-        as(driverA, get(CURRENT)).andExpect(jsonPath("$.status").value("OPEN"));
+        as(driverA, V1, get(CURRENT)).andExpect(jsonPath("$.status").value("OPEN"));
     }
 
     @Test
@@ -406,13 +428,13 @@ class ShiftApiIntegrationTests {
 
     @Test
     void theIdempotencyKeyIsRequiredAndMustBeAUuid() throws Exception {
-        expectProblem(as(driverA, post(SHIFTS).contentType(MediaType.APPLICATION_JSON).content(openBody(V1, 1_000))),
+        expectProblem(as(driverA, V1, post(SHIFTS).contentType(MediaType.APPLICATION_JSON).content(openBody(1_000))),
                 400, "IDEMPOTENCY_KEY_MISSING");
-        expectProblem(as(driverA, post(SHIFTS).header(KEY, "pas-un-uuid")
-                        .contentType(MediaType.APPLICATION_JSON).content(openBody(V1, 1_000))), 400,
+        expectProblem(as(driverA, V1, post(SHIFTS).header(KEY, "pas-un-uuid")
+                        .contentType(MediaType.APPLICATION_JSON).content(openBody(1_000))), 400,
                 "VALIDATION_ERROR")
                 .andExpect(jsonPath("$.errors[0].field").value(KEY));
-        expectProblem(as(driverA, post(SHIFTS + "/" + UUID.randomUUID() + "/close")
+        expectProblem(as(driverA, V1, post(SHIFTS + "/" + UUID.randomUUID() + "/close")
                         .contentType(MediaType.APPLICATION_JSON).content(closeBody(1))), 400,
                 "IDEMPOTENCY_KEY_MISSING");
         assertShiftCount(0);
@@ -421,11 +443,11 @@ class ShiftApiIntegrationTests {
     @Test
     void replayingAnOpeningReturnsTheSameResponseWithoutADuplicate() throws Exception {
         UUID key = UUID.randomUUID();
-        String first = open(driverA, key, openBody(V1, 1_000))
+        String first = open(driverA, V1, key, openBody(1_000))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
 
-        String replayed = open(driverA, key, openBody(V1, 1_000))
+        String replayed = open(driverA, V1, key, openBody(1_000))
                 .andExpect(status().isCreated())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(header().string(ShiftIdempotency.REPLAYED_HEADER, "true"))
@@ -439,31 +461,32 @@ class ShiftApiIntegrationTests {
     @Test
     void theSameKeyWithAnotherBodyIsRefusedWithoutProcessing() throws Exception {
         UUID key = UUID.randomUUID();
-        open(driverA, key, openBody(V1, 1_000)).andExpect(status().isCreated());
-        expectProblem(open(driverA, key, openBody(V1, 1_001)), 422, "IDEMPOTENCY_KEY_REUSED");
+        open(driverA, V1, key, openBody(1_000)).andExpect(status().isCreated());
+        expectProblem(open(driverA, V1, key, openBody(1_001)), 422, "IDEMPOTENCY_KEY_REUSED");
         // Même clé sur une autre opération.
         String shiftId = jdbc.queryForObject("SELECT id::text FROM fidju.shifts", String.class);
         expectProblem(close(driverA, shiftId, key, closeBody(1_010)), 422, "IDEMPOTENCY_KEY_REUSED");
-        as(driverA, get(CURRENT)).andExpect(jsonPath("$.status").value("OPEN"));
+        as(driverA, V1, get(CURRENT)).andExpect(jsonPath("$.status").value("OPEN"));
     }
 
     @Test
     void aBusinessErrorIsStoredAndReplayed() throws Exception {
         insertVehicle(V3, "ZG-103", null, 0, "MAINTENANCE");
+        TestTablets.insert(jdbc, T3, V3);
         UUID key = UUID.randomUUID();
-        String refused = expectProblem(open(driverA, key, openBody(V3, 0)), 409, "VEHICLE_NOT_AVAILABLE")
+        String refused = expectProblem(open(driverA, V3, key, openBody(0)), 409, "VEHICLE_NOT_AVAILABLE")
                 .andReturn().getResponse().getContentAsString();
 
         // Le véhicule revient en service : le rejeu de la même requête reçoit pourtant la réponse mémorisée.
         jdbc.update("UPDATE fidju.vehicles SET status = 'ACTIVE' WHERE id = ?", V3);
-        String replayed = expectProblem(open(driverA, key, openBody(V3, 0)), 409, "VEHICLE_NOT_AVAILABLE")
+        String replayed = expectProblem(open(driverA, V3, key, openBody(0)), 409, "VEHICLE_NOT_AVAILABLE")
                 .andExpect(header().string(ShiftIdempotency.REPLAYED_HEADER, "true"))
                 .andReturn().getResponse().getContentAsString();
         assertThat(replayed).isEqualTo(refused);
         assertShiftCount(0);
 
         // Une nouvelle action (nouvelle clé) est traitée.
-        open(driverA, UUID.randomUUID(), openBody(V3, 0)).andExpect(status().isCreated());
+        open(driverA, V3, UUID.randomUUID(), openBody(0)).andExpect(status().isCreated());
     }
 
     @Test
@@ -483,9 +506,9 @@ class ShiftApiIntegrationTests {
     @Test
     void aKeyBelongsToItsCaller() throws Exception {
         UUID key = UUID.randomUUID();
-        open(driverA, key, openBody(V1, 1_000)).andExpect(status().isCreated());
+        open(driverA, V1, key, openBody(1_000)).andExpect(status().isCreated());
         // Même clé, autre chauffeur : une autre action, traitée.
-        open(driverB, key, openBody(V2, 2_000))
+        open(driverB, V2, key, openBody(2_000))
                 .andExpect(status().isCreated())
                 .andExpect(header().doesNotExist(ShiftIdempotency.REPLAYED_HEADER))
                 .andExpect(jsonPath("$.driverId").value(driverB));
@@ -503,12 +526,12 @@ class ShiftApiIntegrationTests {
                 lock.setLong(1, lockKey);
                 lock.execute();
             }
-            expectProblem(open(driverA, key, openBody(V1, 1_000)), 409, "IDEMPOTENCY_REQUEST_IN_PROGRESS");
+            expectProblem(open(driverA, V1, key, openBody(1_000)), 409, "IDEMPOTENCY_REQUEST_IN_PROGRESS");
             assertShiftCount(0);
             assertStoredResponseCount(0);
         }
         // Le traitement « en cours » s'est terminé sans réponse : le renvoi est traité.
-        open(driverA, key, openBody(V1, 1_000)).andExpect(status().isCreated());
+        open(driverA, V1, key, openBody(1_000)).andExpect(status().isCreated());
     }
 
     @Test
@@ -519,11 +542,11 @@ class ShiftApiIntegrationTests {
             List<Callable<MvcResult>> calls = List.of(
                     () -> {
                         start.await();
-                        return open(driverA, UUID.randomUUID(), openBody(V1, 1_000)).andReturn();
+                        return open(driverA, V1, UUID.randomUUID(), openBody(1_000)).andReturn();
                     },
                     () -> {
                         start.await();
-                        return open(driverA, UUID.randomUUID(), openBody(V2, 2_000)).andReturn();
+                        return open(driverA, V2, UUID.randomUUID(), openBody(2_000)).andReturn();
                     });
             List<Future<MvcResult>> futures = new ArrayList<>();
             for (Callable<MvcResult> call : calls) {
@@ -539,6 +562,84 @@ class ShiftApiIntegrationTests {
             pool.shutdownNow();
         }
         assertShiftCount(1);
+    }
+
+    // ---------------------------------------------------------------- tablette appelante (ADR 0040, contrat 3.2.0)
+
+    @Test
+    void aShiftIsSeenAndClosedOnlyFromTheTabletOfItsVehicle() throws Exception {
+        String shiftId = openAndGetId(driverA, V1, 1_000);
+
+        // Depuis la tablette d'un autre véhicule : le service est inconnu, et aucun service n'est ouvert pour elle.
+        expectProblem(closeFrom(T2, driverA, shiftId, UUID.randomUUID(), closeBody(1_010)), 404,
+                "RESOURCE_NOT_FOUND");
+        asFrom(T2, driverA, get(CURRENT)).andExpect(status().isNoContent());
+        // Un service ouvert sur un autre véhicule bloque quand même une ouverture (arbitrage 34-A, 36-A).
+        expectProblem(openFrom(T2, driverA, UUID.randomUUID(), openBody(2_000)), 409, "SHIFT_ALREADY_OPEN");
+
+        asFrom(T1, driverA, get(CURRENT)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(shiftId));
+        closeFrom(T1, driverA, shiftId, UUID.randomUUID(), closeBody(1_010)).andExpect(status().isOk());
+    }
+
+    @Test
+    void theSameKeyReplayedFromAnotherTabletIsAReusedKey() throws Exception {
+        UUID key = UUID.randomUUID();
+        String shiftId = JsonPath.read(open(driverA, V1, key, openBody(1_000))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        close(driverA, shiftId, UUID.randomUUID(), closeBody(1_010)).andExpect(status().isOk());
+
+        // Même chauffeur, même clé, même corps, autre tablette : la réponse de la première n'est pas réémise.
+        expectProblem(openFrom(T2, driverA, key, openBody(1_000)), 422, "IDEMPOTENCY_KEY_REUSED")
+                .andExpect(header().doesNotExist(ShiftIdempotency.REPLAYED_HEADER))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString(shiftId))));
+        assertShiftCount(1);
+    }
+
+    @Test
+    void aRevokedTabletIsRefusedBeforeTheIdempotencyKeyIsRead() throws Exception {
+        UUID key = UUID.randomUUID();
+        String shiftId = JsonPath.read(open(driverA, V1, key, openBody(1_000))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.id");
+        int stored = jdbc.queryForObject("SELECT count(*) FROM fidju.driver_idempotent_requests", Integer.class);
+
+        TestTablets.revoke(jdbc, T1);
+
+        // Le même jeton et la même clé : refus, sans la réponse mémorisée ; le refus n'est pas mémorisé.
+        expectProblem(open(driverA, V1, key, openBody(1_000)), 403, "TABLET_REVOKED")
+                .andExpect(header().doesNotExist(ShiftIdempotency.REPLAYED_HEADER))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString(shiftId))));
+        expectProblem(as(driverA, V1, get(CURRENT)), 403, "TABLET_REVOKED");
+        expectProblem(close(driverA, shiftId, UUID.randomUUID(), closeBody(1_010)), 403, "TABLET_REVOKED");
+        assertStoredResponseCount(stored);
+        // Le service ouvert n'est pas fermé par la révocation (arbitrage 34-A).
+        assertThat(jdbc.queryForObject("SELECT status FROM fidju.shifts", String.class)).isEqualTo("OPEN");
+    }
+
+    @Test
+    void aDriverTokenThatIdentifiesNoTabletOfTheFleetIsRefusedOnEveryDriverRoute() throws Exception {
+        List<String> bearers = List.of(
+                // Ancien client public de l'app chauffeur, client de tablette de développement, tablette sans fiche.
+                TestTokens.token("fidju-driver-app", "DRIVER").subject(driverA).bearer(),
+                TestTokens.token("fidju-tablette-zg-001", "DRIVER").subject(driverA).bearer(),
+                TestTokens.driverOn(UUID.randomUUID()).subject(driverA).bearer());
+        for (String bearer : bearers) {
+            expectProblem(mvc.perform(post(SHIFTS).header(HttpHeaders.AUTHORIZATION, bearer)
+                            .header(KEY, UUID.randomUUID().toString())
+                            .contentType(MediaType.APPLICATION_JSON).content(openBody(1_000))),
+                    403, "TABLET_IDENTITY_REQUIRED");
+            expectProblem(mvc.perform(get(CURRENT).header(HttpHeaders.AUTHORIZATION, bearer)), 403,
+                    "TABLET_IDENTITY_REQUIRED");
+            expectProblem(mvc.perform(post(SHIFTS + "/" + UUID.randomUUID() + "/close")
+                            .header(HttpHeaders.AUTHORIZATION, bearer).header(KEY, UUID.randomUUID().toString())
+                            .contentType(MediaType.APPLICATION_JSON).content(closeBody(1_010))),
+                    403, "TABLET_IDENTITY_REQUIRED");
+        }
+        assertShiftCount(0);
+        assertStoredResponseCount(0);
     }
 
     // ---------------------------------------------------------------- liste
@@ -597,51 +698,87 @@ class ShiftApiIntegrationTests {
 
     // ---------------------------------------------------------------- outils
 
-    private static String openBody(UUID vehicleId, long km) {
-        return "{\"vehicleId\":\"" + vehicleId + "\",\"startOdometerKm\":" + km + "}";
+    private static String openBody(long km) {
+        return "{\"startOdometerKm\":" + km + "}";
     }
 
     private static String closeBody(long km) {
         return "{\"endOdometerKm\":" + km + "}";
     }
 
+    /**
+     * Jeton du rôle : {@code DRIVER} d'un chauffeur connecté sur la tablette de V1, {@code TABLET} du compte de service de
+     * cette tablette (tous deux passent les contrôles d'entrée), les autres rôles de leur client habituel.
+     */
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
+        return switch (role) {
+            case "PASSENGER" -> TestTokens.token("fidju-passenger-app", role).bearer();
+            case "DRIVER" -> TestTokens.driverOn(T1).bearer();
+            case "TABLET" -> TestTokens.tabletAccount(T1).bearer();
+            default -> TestTokens.token("fidju-backoffice", role).bearer();
         };
-        return TestTokens.token(client, role).bearer();
     }
 
-    private static String driverBearer(String sub) {
-        return TestTokens.token("fidju-driver-app", "DRIVER").subject(sub).bearer();
+    /** Tablette du véhicule (V1, V2 ou V3) ; la tablette de V1 pour tout autre véhicule. */
+    private static UUID tabletOf(UUID vehicle) {
+        if (V2.equals(vehicle)) {
+            return T2;
+        }
+        return V3.equals(vehicle) ? T3 : T1;
     }
 
-    private ResultActions as(String driverSub, MockHttpServletRequestBuilder request) throws Exception {
-        return mvc.perform(request.header(HttpHeaders.AUTHORIZATION, driverBearer(driverSub)));
+    /** Appel du chauffeur depuis la tablette du véhicule. */
+    private ResultActions as(String driverSub, UUID vehicle, MockHttpServletRequestBuilder request) throws Exception {
+        return asFrom(tabletOf(vehicle), driverSub, request);
+    }
+
+    /** Appel du chauffeur depuis la tablette désignée. */
+    private ResultActions asFrom(UUID tablet, String driverSub, MockHttpServletRequestBuilder request)
+            throws Exception {
+        String bearer = TestTokens.driverOn(tablet).subject(driverSub).bearer();
+        return mvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer));
     }
 
     private ResultActions asRole(String role, MockHttpServletRequestBuilder request) throws Exception {
         return mvc.perform(request.header(HttpHeaders.AUTHORIZATION, bearer(role)));
     }
 
-    private ResultActions open(String driverSub, UUID key, String body) throws Exception {
-        return as(driverSub, post(SHIFTS).header(KEY, key.toString())
+    /** Ouverture depuis la tablette du véhicule. */
+    private ResultActions open(String driverSub, UUID vehicle, UUID key, String body) throws Exception {
+        return openFrom(tabletOf(vehicle), driverSub, key, body);
+    }
+
+    private ResultActions openFrom(UUID tablet, String driverSub, UUID key, String body) throws Exception {
+        return asFrom(tablet, driverSub, post(SHIFTS).header(KEY, key.toString())
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private String openAndGetId(String driverSub, UUID vehicleId, long km) throws Exception {
-        String body = open(driverSub, UUID.randomUUID(), openBody(vehicleId, km))
+        String body = open(driverSub, vehicleId, UUID.randomUUID(), openBody(km))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         return JsonPath.read(body, "$.id");
     }
 
+    /** Fermeture depuis la tablette du véhicule du service (celle de V1 pour un service inconnu). */
     private ResultActions close(String driverSub, String shiftId, UUID key, String body) throws Exception {
-        return as(driverSub, post(SHIFTS + "/" + shiftId + "/close").header(KEY, key.toString())
+        return closeFrom(tabletOf(vehicleOfShift(shiftId)), driverSub, shiftId, key, body);
+    }
+
+    private ResultActions closeFrom(UUID tablet, String driverSub, String shiftId, UUID key, String body)
+            throws Exception {
+        return asFrom(tablet, driverSub, post(SHIFTS + "/" + shiftId + "/close").header(KEY, key.toString())
                 .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private UUID vehicleOfShift(String shiftId) {
+        return jdbc.query(
+                        "SELECT vehicle_id FROM fidju.shifts WHERE id::text = ?",
+                        (row, index) -> row.getObject(1, UUID.class),
+                        shiftId)
+                .stream()
+                .findFirst()
+                .orElse(null);
     }
 
     private static ResultActions expectProblem(ResultActions actions, int status, String code) throws Exception {

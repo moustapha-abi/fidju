@@ -54,6 +54,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -103,6 +104,10 @@ class OperatorDispatchApiIntegrationTests {
 
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000006e1");
     private static final UUID V2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000006e2");
+
+    /** Tablettes des véhicules V1 et V2 (ADR 0040). */
+    private static final UUID T1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000006f1");
+    private static final UUID T2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000006f2");
     private static final UUID V3 = UUID.fromString("0190d0a0-0000-7000-8000-0000000006e3");
 
     /** Données de test fictives : carré arbitraire de 1 degré de côté autour de (0,5 ; 0,5). */
@@ -176,12 +181,15 @@ class OperatorDispatchApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.vehicles");
         insertVehicle(V1, "ZG-801", "ACTIVE");
         insertVehicle(V2, "ZG-802", "ACTIVE");
+        TestTablets.insert(jdbc, T1, V1);
+        TestTablets.insert(jdbc, T2, V2);
         insertVehicle(V3, "ZG-803", "MAINTENANCE");
         operator = UUID.randomUUID();
         driverA = UUID.randomUUID();
         driverB = UUID.randomUUID();
         shiftA = insertOpenShift(driverA, V1);
         shiftB = insertOpenShift(driverB, V2);
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     @AfterEach
@@ -829,14 +837,12 @@ class OperatorDispatchApiIntegrationTests {
         return JsonPath.read(page, "$.items[*].id");
     }
 
-    private static String bearer(UUID subject, String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).subject(subject.toString()).bearer();
+    /** Jeton du rôle ; un chauffeur appelle depuis la tablette du véhicule de son service ({@link #tabletOfDriver}). */
+    private String bearer(UUID subject, String role) {
+        TestTokens.Builder token = role.equals("DRIVER")
+                ? TestTokens.driverOn(tabletOfDriver(subject))
+                : TestTokens.tokenFor(role);
+        return token.subject(subject.toString()).bearer();
     }
 
     private ResultActions as(UUID subject, String role, MockHttpServletRequestBuilder request) throws Exception {
@@ -937,5 +943,17 @@ class OperatorDispatchApiIntegrationTests {
                 createdAt,
                 started);
         return id;
+    }
+
+    /**
+     * Tablette du véhicule du service le plus récent du chauffeur, celle de V1 s'il n'en a pas : le chauffeur appelle
+     * depuis la tablette de son véhicule (règle « Tablette appelante », ADR 0040).
+     */
+    private UUID tabletOfDriver(UUID driver) {
+        List<UUID> vehicles = jdbc.query(
+                "SELECT vehicle_id FROM fidju.shifts WHERE driver_id = ? ORDER BY started_at DESC",
+                (row, index) -> row.getObject(1, UUID.class),
+                driver);
+        return !vehicles.isEmpty() && V2.equals(vehicles.get(0)) ? T2 : T1;
     }
 }

@@ -51,6 +51,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -167,6 +168,8 @@ class FleetApiIntegrationTests {
     @ParameterizedTest(name = "{0} en {1}")
     @MethodSource("routesAndRoles")
     void everyRouteAcceptsExactlyTheRolesOfTheContract(Route route, String role) throws Exception {
+        // Tablette des jetons DRIVER et TABLET posée ici seulement : les autres tests comptent les tablettes.
+        TestTablets.ensureRoleTablet(jdbc);
         var response = mvc.perform(route.toRequest().header(HttpHeaders.AUTHORIZATION, bearer(role)))
                 .andReturn()
                 .getResponse();
@@ -498,6 +501,33 @@ class FleetApiIntegrationTests {
                 409, "TABLET_IMEI_ALREADY_EXISTS");
     }
 
+    /** {@code revokedAt} (contrat 3.2.0, ADR 0040, point 9) : lu sur la fiche, jamais modifié par {@code TabletUpdate}. */
+    @Test
+    void theRevocationIsReadOnTheTabletAndNeverChangedByAnUpdate() throws Exception {
+        String tablet = createTablet(IMEI);
+        as("OPERATOR", get(TABLETS + "/" + tablet))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"revokedAt\":null")));
+
+        as("FLEET_MANAGER", patch(TABLETS + "/" + tablet).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"model\":\"Galaxy Tab A9+\",\"revokedAt\":\"2026-11-01T10:00:00Z\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revokedAt").value(nullValue()));
+        assertThat(jdbc.queryForObject(
+                        "SELECT revoked_at IS NULL FROM fidju.tablets WHERE id = ?::uuid", Boolean.class, tablet))
+                .isTrue();
+
+        // Révocation posée en base (la route revokeTablet n'est pas encore réalisée) : lue telle quelle.
+        jdbc.update("UPDATE fidju.tablets SET revoked_at = '2026-11-02T08:30:00Z' WHERE id = ?::uuid", tablet);
+        as("FLEET_MANAGER", get(TABLETS + "/" + tablet))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revokedAt").value("2026-11-02T08:30:00Z"));
+        as("FLEET_MANAGER", patch(TABLETS + "/" + tablet).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"appVersion\":\"1.2.0\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.revokedAt").value("2026-11-02T08:30:00Z"));
+    }
+
     @Test
     void tabletUpdateChangesOnlyThePresentFieldsAndNeverTheImei() throws Exception {
         String tablet = createTablet(IMEI);
@@ -691,6 +721,7 @@ class FleetApiIntegrationTests {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"PASSENGER", "DRIVER", "TABLET"})
     void rolesWithoutAnyFleetRouteAreRefusedBeforeTheRequestIsRead(String role) throws Exception {
+        TestTablets.ensureRoleTablet(jdbc);
         expectForbidden(as(role, post(VEHICLES).contentType(MediaType.APPLICATION_JSON).content("{")));
         expectForbidden(as(role, post(TABLETS).contentType(MediaType.TEXT_PLAIN).content("imei")));
         expectForbidden(as(role, get(VEHICLES + "/pas-un-uuid")));
@@ -749,13 +780,7 @@ class FleetApiIntegrationTests {
     // ---------------------------------------------------------------- outils
 
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).bearer();
+        return TestTokens.tokenFor(role).bearer();
     }
 
     private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {

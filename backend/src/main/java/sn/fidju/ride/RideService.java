@@ -30,6 +30,7 @@ import sn.fidju.ride.RideRepository.NewRideEvent;
 import sn.fidju.ride.RideViews.RidePage;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
+import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.shared.IdGenerator;
 import sn.fidju.tracking.ServiceZones;
@@ -134,8 +135,12 @@ class RideService implements RideAssignment {
      * @param occurredAt heure du geste sur la tablette, tronquée, conservée comme information ; ou {@code null}
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
-    public RideView createHailedRide(UUID driverId, GeoPoint pickup, Place dropoff, Instant occurredAt) {
+    public RideView createHailedRide(
+            UUID driverId, CallingTablet tablet, GeoPoint pickup, Place dropoff, Instant occurredAt) {
+        // Règle « Tablette appelante » : un service ouvert sur un autre véhicule que celui de la tablette appelante
+        // n'est pas un service ouvert pour cette tablette (409 NO_OPEN_SHIFT).
         OpenShift shift = shifts.lockOpenShiftOfDriver(driverId)
+                .filter(open -> tablet.isOn(open.vehicleId()))
                 .orElseThrow(() -> new RideException(
                         RideErrorCode.NO_OPEN_SHIFT, "Ouvrez votre service avant de démarrer une course."));
         if (rides.hasActiveRide(driverId)) {
@@ -160,7 +165,7 @@ class RideService implements RideAssignment {
                 shift.vehicleId(),
                 ride.version(),
                 ride.revision());
-        return view(ride, new RideReader(driverId, Set.of(Role.DRIVER)), new HashMap<>());
+        return view(ride, new RideReader(driverId, Set.of(Role.DRIVER), shift.vehicleId()), new HashMap<>());
     }
 
     /**
@@ -394,7 +399,8 @@ class RideService implements RideAssignment {
 
     /**
      * Page de {@code listRides}, triée par création décroissante. Périmètre : toutes les courses pour le back-office,
-     * celles du chauffeur pour {@code DRIVER} ; pour {@code PASSENGER}, aucune course n'a encore de compte passager
+     * celles du chauffeur sur le véhicule de la tablette appelante pour {@code DRIVER} ; pour {@code PASSENGER}, aucune
+     * course n'a encore de compte passager
      * (L1-RID-01 non réalisée) : page vide. Le filtre {@code customerPhone} est réservé au back-office. L'accès du
      * support est journalisé (compte, nombre de courses servies, identifiants des courses, présence d'un filtre par
      * numéro, jamais le numéro).
@@ -414,7 +420,16 @@ class RideService implements RideAssignment {
         }
 
         UUID onlyDriver = reader.isDriverOnly() ? reader.userId() : null;
-        List<StoredRide> found = rides.findPage(filter, onlyDriver, after, size + 1);
+        RideFilter scoped = filter;
+        if (reader.isDriverOnly()) {
+            // Règle « Tablette appelante » : seulement les courses du véhicule de la tablette d'où le chauffeur appelle.
+            UUID vehicle = reader.callingVehicleId();
+            if (vehicle == null || (filter.vehicleId() != null && !filter.vehicleId().equals(vehicle))) {
+                return RidePage.empty();
+            }
+            scoped = filter.withVehicle(vehicle);
+        }
+        List<StoredRide> found = rides.findPage(scoped, onlyDriver, after, size + 1);
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();

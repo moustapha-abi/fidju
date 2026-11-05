@@ -11,9 +11,15 @@ import sn.fidju.account.Role;
  * toutes les courses. Une course hors du périmètre de l'appelant est rendue comme une course inconnue
  * ({@code 404 RESOURCE_NOT_FOUND}) et n'entre dans aucune page de la liste.
  *
+ * <p><strong>Tablette appelante</strong> (contrat 3.2.0, ADR 0038 point 4, ADR 0040 point 5) : le chauffeur ne voit et
+ * n'annule que les courses rattachées au véhicule de la tablette d'où il appelle ; une course d'un autre véhicule est
+ * traitée comme inconnue. Sans véhicule appelant (tablette libre, ou lecteur construit sans tablette), il n'en voit
+ * aucune.
+ *
  * @param roles rôles du contrat portés par le jeton
+ * @param callingVehicleId véhicule de la tablette appelante, pour le rôle {@code DRIVER} ; {@code null} sinon
  */
-record RideReader(UUID userId, Set<Role> roles) {
+record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
 
     /** Rôles du back-office autorisés par {@code getRide} et {@code listRides}, qui voient toutes les courses. */
     static final Set<Role> BACK_OFFICE = Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT);
@@ -21,6 +27,16 @@ record RideReader(UUID userId, Set<Role> roles) {
     RideReader {
         Objects.requireNonNull(userId, "userId");
         roles = Set.copyOf(roles);
+    }
+
+    /** Lecteur sans tablette appelante (back-office, passager) : un chauffeur ainsi construit ne voit aucune course. */
+    RideReader(UUID userId, Set<Role> roles) {
+        this(userId, roles, null);
+    }
+
+    /** Vrai si la course est rattachée au véhicule de la tablette appelante. */
+    boolean isOnCallingVehicle(StoredRide ride) {
+        return callingVehicleId != null && callingVehicleId.equals(ride.vehicleId());
     }
 
     /** Vrai si l'appelant a un rôle du back-office : il voit toutes les courses. */
@@ -49,6 +65,6 @@ record RideReader(UUID userId, Set<Role> roles) {
         if (isBackOffice()) {
             return true;
         }
-        return roles.contains(Role.DRIVER) && userId.equals(ride.driverId());
+        return roles.contains(Role.DRIVER) && userId.equals(ride.driverId()) && isOnCallingVehicle(ride);
     }
 }

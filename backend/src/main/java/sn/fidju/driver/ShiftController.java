@@ -17,12 +17,18 @@ import org.springframework.web.bind.annotation.RestController;
 import sn.fidju.driver.ShiftService.ShiftFilter;
 import sn.fidju.driver.ShiftViews.Shift;
 import sn.fidju.driver.ShiftViews.ShiftPage;
+import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes des services (tag {@code driver} du contrat) : {@code openShift}, {@code getCurrentShift},
  * {@code closeShift} et {@code listShifts}. Les rôles reprennent l'extension {@code x-roles} de chaque opération. Les
  * erreurs sont rendues par {@link DriverProblemHandler} ; celles d'{@code openShift} et de {@code closeShift} sont
  * mémorisées avec la clé d'idempotence par {@link ShiftIdempotency}.
+ *
+ * <p><strong>Tablette appelante</strong> (contrat 3.2.0, ADR 0040, point 5) : les routes du chauffeur s'appuient sur la
+ * tablette résolue d'après le jeton ({@link CallingTablet}, posée par la sécurité du cœur après ses contrôles
+ * d'entrée), jamais sur un véhicule envoyé par l'app. {@code openShift} ouvre le service sur le véhicule de la tablette ;
+ * {@code closeShift} et {@code getCurrentShift} ne voient que le service sur ce véhicule.
  *
  * <p>{@code Idempotency-Key} est obligatoire sur {@code openShift} et {@code closeShift} (rôle {@code DRIVER}) :
  * absent, {@code 400 IDEMPOTENCY_KEY_MISSING} ; pas un UUID, {@code 400 VALIDATION_ERROR}. Les corps sont contrôlés
@@ -55,10 +61,13 @@ class ShiftController {
             @RequestBody OpenRequest request,
             HttpServletRequest http) {
         UUID driverId = DriverActor.requiredUserId();
-        UUID vehicleId = request.requiredVehicleId();
+        // Véhicule de la tablette appelante (règle « Tablette appelante ») : jamais un champ du corps.
+        CallingTablet tablet = CallingTablet.required();
         long startKm = request.startKm();
         Instant occurredAt = ShiftRules.truncated(request.occurredAt());
-        String fingerprint = vehicleId + "|" + startKm + "|" + occurredAt;
+        // L'identifiant de la tablette appelante entre dans l'empreinte (contrat, « Tablette appelante et
+        // idempotence ») : la même clé rejouée depuis une autre tablette reçoit 422 IDEMPOTENCY_KEY_REUSED.
+        String fingerprint = "tablet=" + tablet.tabletId() + "|" + startKm + "|" + occurredAt;
         return idempotency.execute(
                 new ShiftIdempotency.Call(
                         driverId,
@@ -67,7 +76,7 @@ class ShiftController {
                         fingerprint,
                         HttpStatus.CREATED.value(),
                         http.getRequestURI()),
-                () -> shifts.open(driverId, vehicleId, startKm, occurredAt));
+                () -> shifts.open(driverId, tablet, startKm, occurredAt));
     }
 
     /** {@code getCurrentShift} : 200 et le service ouvert, 204 sans service ouvert. */
@@ -75,7 +84,7 @@ class ShiftController {
     @PreAuthorize(DRIVER_ROLE)
     public ResponseEntity<Shift> getCurrentShift() {
         UUID driverId = DriverActor.requiredUserId();
-        return shifts.current(driverId)
+        return shifts.current(driverId, CallingTablet.required())
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.noContent().build());
     }
@@ -89,6 +98,7 @@ class ShiftController {
             @RequestBody CloseRequest request,
             HttpServletRequest http) {
         UUID driverId = DriverActor.requiredUserId();
+        CallingTablet tablet = CallingTablet.required();
         long endKm = request.endKm();
         Instant occurredAt = ShiftRules.truncated(request.occurredAt());
         String fingerprint = shiftId + "|" + endKm + "|" + occurredAt;
@@ -100,7 +110,7 @@ class ShiftController {
                         fingerprint,
                         HttpStatus.OK.value(),
                         http.getRequestURI()),
-                () -> shifts.close(driverId, shiftId, endKm, occurredAt));
+                () -> shifts.close(driverId, tablet, shiftId, endKm, occurredAt));
     }
 
     /** {@code listShifts} : heure d'ouverture décroissante (schéma {@code ShiftPage}). */
@@ -119,15 +129,11 @@ class ShiftController {
         return shifts.list(filter, cursor, limit);
     }
 
-    /** Corps {@code ShiftOpen}. */
-    record OpenRequest(UUID vehicleId, Long startOdometerKm, Instant occurredAt) {
-
-        UUID requiredVehicleId() {
-            if (vehicleId == null) {
-                throw DriverException.invalid("vehicleId", "Le champ vehicleId est obligatoire.");
-            }
-            return vehicleId;
-        }
+    /**
+     * Corps {@code ShiftOpen}. Pas de véhicule : un champ {@code vehicleId} encore envoyé par une ancienne version de
+     * l'app est ignoré (non lu), et ne sert jamais à choisir le véhicule (contrat 3.2.0, {@code openShift}).
+     */
+    record OpenRequest(Long startOdometerKm, Instant occurredAt) {
 
         long startKm() {
             return ShiftRules.odometerKm("startOdometerKm", startOdometerKm);

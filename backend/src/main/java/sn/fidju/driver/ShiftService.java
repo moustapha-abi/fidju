@@ -23,6 +23,7 @@ import sn.fidju.driver.ShiftViews.ShiftSummary;
 import sn.fidju.driver.ShiftViews.VehicleSummary;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.fleet.Vehicle;
+import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.IdGenerator;
 
 /**
@@ -33,12 +34,15 @@ import sn.fidju.shared.IdGenerator;
  * ({@link DriverException}) ne marque pas la transaction comme à annuler : le refus est mémorisé dans la même
  * transaction.
  *
- * <p>Ouverture ({@code openShift}), dans cet ordre : véhicule verrouillé par le module Flotte (inconnu :
- * {@code 404 RESOURCE_NOT_FOUND}) ; service déjà ouvert du chauffeur ({@code SHIFT_ALREADY_OPEN}) ; service ouvert sur
+ * <p>Ouverture ({@code openShift}), sur le véhicule de la tablette appelante, dans cet ordre : tablette associée à
+ * aucun véhicule ({@code 409 TABLET_NOT_ASSOCIATED}) ; véhicule verrouillé par le module Flotte (inconnu :
+ * {@code 404 RESOURCE_NOT_FOUND}), puis association relue sous ce verrou (tablette dissociée entre-temps :
+ * {@code 409 TABLET_NOT_ASSOCIATED}) ; service déjà ouvert du chauffeur ({@code SHIFT_ALREADY_OPEN}) ; service ouvert sur
  * le véhicule ({@code VEHICLE_IN_SHIFT}) ; véhicule non {@code ACTIVE} ({@code VEHICLE_NOT_AVAILABLE}) ; kilométrage
  * inférieur au dernier kilométrage connu ({@code ODOMETER_INVALID}, voir {@link ShiftRules#lastKnownOdometerKm}).
  *
- * <p>Fermeture ({@code closeShift}) : service inconnu ou d'un autre chauffeur ({@code 404 RESOURCE_NOT_FOUND}) ;
+ * <p>Fermeture ({@code closeShift}) : service inconnu, d'un autre chauffeur ou d'un autre véhicule que celui de la
+ * tablette appelante ({@code 404 RESOURCE_NOT_FOUND}, règle « Tablette appelante ») ;
  * service déjà fermé ({@code NO_OPEN_SHIFT}) ; kilométrage de fin inférieur au début ({@code ODOMETER_INVALID}).
  *
  * <p>Journaux : identifiants du service, du chauffeur ({@code sub} du compte) et du véhicule ; jamais un nom, un
@@ -76,9 +80,18 @@ class ShiftService {
 
     /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
-    public Shift open(UUID driverId, UUID vehicleId, long startOdometerKm, Instant occurredAt) {
+    public Shift open(UUID driverId, CallingTablet tablet, long startOdometerKm, Instant occurredAt) {
+        if (!tablet.isAssociated()) {
+            throw tabletNotAssociated();
+        }
+        UUID vehicleId = tablet.vehicleId();
         Vehicle vehicle = fleet.lockVehicle(vehicleId)
                 .orElseThrow(() -> new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Véhicule inconnu."));
+        // L'association se change sous le même verrou du véhicule (FleetService.assignTablet) : relue ici, elle ne
+        // bouge plus jusqu'à la fin de la transaction.
+        if (!tablet.tabletId().equals(vehicle.tabletId())) {
+            throw tabletNotAssociated();
+        }
         if (shifts.existsByDriverIdAndStatus(driverId, ShiftStatus.OPEN)) {
             throw alreadyOpen();
         }
@@ -107,9 +120,11 @@ class ShiftService {
 
     /** Fermeture du service du chauffeur ; récapitulatif sans courses tant que les modules ride et payment manquent. */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
-    public ShiftSummary close(UUID driverId, UUID shiftId, long endOdometerKm, Instant occurredAt) {
+    public ShiftSummary close(
+            UUID driverId, CallingTablet tablet, UUID shiftId, long endOdometerKm, Instant occurredAt) {
         ShiftEntity shift = shifts.findByIdForUpdate(shiftId)
                 .filter(found -> found.belongsTo(driverId))
+                .filter(found -> tablet.isOn(found.vehicleId()))
                 .orElseThrow(ShiftService::shiftNotFound);
         if (!shift.isOpen()) {
             throw new DriverException(DriverErrorCode.NO_OPEN_SHIFT, "Ce service est déjà fermé.");
@@ -122,10 +137,14 @@ class ShiftService {
         return ShiftSummary.withoutRides(Shift.of(shift, vehicleSummary(shift.vehicleId())));
     }
 
-    /** Service ouvert du chauffeur ({@code getCurrentShift}). */
+    /**
+     * Service ouvert du chauffeur sur le véhicule de la tablette appelante ({@code getCurrentShift}, règle « Tablette
+     * appelante ») : un service ouvert sur un autre véhicule n'est pas rendu (même réponse que sans service).
+     */
     @Transactional(readOnly = true)
-    public Optional<Shift> current(UUID driverId) {
+    public Optional<Shift> current(UUID driverId, CallingTablet tablet) {
         return shifts.findByDriverIdAndStatus(driverId, ShiftStatus.OPEN)
+                .filter(shift -> tablet.isOn(shift.vehicleId()))
                 .map(shift -> Shift.of(shift, vehicleSummary(shift.vehicleId())));
     }
 
@@ -212,6 +231,11 @@ class ShiftService {
 
     private static DriverException vehicleInShift() {
         return new DriverException(DriverErrorCode.VEHICLE_IN_SHIFT, "Un service est déjà ouvert sur ce véhicule.");
+    }
+
+    private static DriverException tabletNotAssociated() {
+        return new DriverException(
+                DriverErrorCode.TABLET_NOT_ASSOCIATED, "Cette tablette n'est associée à aucun véhicule.");
     }
 
     private static DriverException shiftNotFound() {

@@ -165,8 +165,17 @@ class RideRulesTests {
     @Test
     void theDriverReadsOnlyHisRides() {
         StoredRide ride = hailed();
-        assertThat(new RideReader(DRIVER, Set.of(Role.DRIVER)).canRead(ride)).isTrue();
-        assertThat(new RideReader(UUID.randomUUID(), Set.of(Role.DRIVER)).canRead(ride)).isFalse();
+        assertThat(new RideReader(DRIVER, Set.of(Role.DRIVER), VEHICLE).canRead(ride)).isTrue();
+        assertThat(new RideReader(UUID.randomUUID(), Set.of(Role.DRIVER), VEHICLE).canRead(ride)).isFalse();
+    }
+
+    /** Règle « Tablette appelante » : seulement depuis la tablette du véhicule de la course. */
+    @Test
+    void theDriverReadsHisRidesOnlyFromTheTabletOfTheirVehicle() {
+        StoredRide ride = hailed();
+        assertThat(new RideReader(DRIVER, Set.of(Role.DRIVER), UUID.randomUUID()).canRead(ride)).isFalse();
+        assertThat(new RideReader(DRIVER, Set.of(Role.DRIVER), null).canRead(ride)).isFalse();
+        assertThat(new RideReader(DRIVER, Set.of(Role.DRIVER)).canRead(ride)).isFalse();
     }
 
     @ParameterizedTest

@@ -27,12 +27,14 @@ class ClientRolePolicyTests {
                 .containsExactlyInAnyOrder(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN);
     }
 
+    /** ADR 0040, point 1 : le client d'une tablette délivre DRIVER (chauffeur) et TABLET (compte de service), rien d'autre. */
     @Test
-    void tabletClientsGetTabletRoleOnly() {
+    void tabletClientsGetDriverAndTabletRolesOnly() {
         ClientRolePolicy policy = new ClientRolePolicy(CLIENTS, TABLETS, false);
 
-        assertThat(policy.allowedRoles("fidju-tablette-dev-1")).containsExactly(Role.TABLET);
-        assertThat(policy.allowedRoles("fidju-tablette-zig-03")).containsExactly(Role.TABLET);
+        assertThat(policy.allowedRoles("fidju-tablette-dev-1")).containsExactlyInAnyOrder(Role.DRIVER, Role.TABLET);
+        assertThat(policy.allowedRoles("fidju-tablette-0190d0a0-0000-7000-8000-0000000000a1"))
+                .containsExactlyInAnyOrder(Role.DRIVER, Role.TABLET);
         assertThat(policy.isKnownClient("fidju-tablette-")).isFalse();
         assertThat(policy.isKnownClient("x-fidju-tablette-1")).isFalse();
     }
