@@ -106,8 +106,14 @@ fidju:
       fidju-passenger-app: [PASSENGER]
       fidju-driver-app: [DRIVER]
       fidju-backoffice: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
-    # Clients des tablettes embarquées : rôle TABLET seulement.
+    # Clients des tablettes embarquées (fidju-tablette-<tabletId>, ADR 0040) : rôles DRIVER et TABLET seulement. Le rôle
+    # admis dépend du flux du jeton (TABLET du compte de service, DRIVER d'un jeton d'utilisateur), et la tablette doit
+    # avoir une fiche non révoquée (sn.fidju.account.security.CallingTabletFilter). Détail : backend/README.md, « Sécurité ».
     tablet-client-pattern: '^fidju-tablette-[a-z0-9-]+$'
+    # Revendication posée par Keycloak sur le seul jeton du compte de service d'un client, égale à son identifiant
+    # (portée service_account de Keycloak 26). Seule valeur admise : client_id (valeur par défaut) ; toute autre valeur
+    # empêche le démarrage (ServiceAccountTokens.ALLOWED_CLIENT_CLAIMS).
+    # service-account-client-claim: client_id
   # Code SMS de connexion du passager (L1-ACC-01, ADR 0031). Valeurs par défaut dans sn.fidju.account.OtpProperties :
   # code-length 6, validity 5m, max-failed-attempts 5, lock-duration 15m, max-requests-per-window 3,
   # request-window 1h. resend-delay : facultatif, sans valeur par défaut (aucune valeur décidée) ; absent, aucun

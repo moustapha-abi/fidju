@@ -62,4 +62,37 @@ describe('AccountApi', () => {
 
     expect(await result).toEqual(user());
   });
+
+  it('crée un compte avec le corps et l’Idempotency-Key fournis (createUser)', async () => {
+    const body = {
+      phoneNumber: '+221770000013',
+      firstName: 'Awa',
+      lastName: 'Démo',
+      roles: ['OPERATOR' as const],
+    };
+    const result = firstValueFrom(api.createUser(body, 'cle-1'));
+
+    const request = http.expectOne(URL);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+    request.flush(user(), { status: 201, statusText: 'Created' });
+
+    expect(await result).toEqual(user());
+  });
+
+  it('n’envoie pas d’Idempotency-Key vide', () => {
+    api
+      .createUser({
+        phoneNumber: '+221770000013',
+        firstName: 'A',
+        lastName: 'B',
+        roles: ['SUPPORT'],
+      })
+      .subscribe();
+
+    const request = http.expectOne(URL);
+    expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+    request.flush(user(), { status: 201, statusText: 'Created' });
+  });
 });

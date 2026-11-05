@@ -6,8 +6,10 @@ enum PositionErrorCode {
     VALIDATION_ERROR(400, "Requête invalide"),
     /** 400 : en-tête {@code Idempotency-Key} absent alors qu'il est obligatoire. */
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
-    /** 404 : service inconnu ou d'un autre chauffeur. */
+    /** 404 : service inconnu, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette appelante. */
     RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
+    /** 409 : la tablette appelante n'est associée à aucun véhicule. */
+    TABLET_NOT_ASSOCIATED(409, "Tablette non associée"),
     /** 409 : requête de même clé en cours de traitement. */
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
     /** 422 : même clé d'idempotence, requête différente. */

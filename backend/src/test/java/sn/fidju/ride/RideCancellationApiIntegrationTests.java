@@ -55,6 +55,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -97,6 +98,10 @@ class RideCancellationApiIntegrationTests {
 
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000004e1");
     private static final UUID V2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000004e2");
+
+    /** Tablettes des véhicules V1 et V2 (ADR 0040). */
+    private static final UUID T1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000004f1");
+    private static final UUID T2 = UUID.fromString("0190d0a0-0000-7000-8000-0000000004f2");
 
     /** Données de test fictives : carré arbitraire de 1 degré de côté autour de (0,5 ; 0,5). */
     private static final String TEST_SERVICE_SQUARE =
@@ -151,11 +156,14 @@ class RideCancellationApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.vehicles");
         insertVehicle(V1, "ZG-601");
         insertVehicle(V2, "ZG-602");
+        TestTablets.insert(jdbc, T1, V1);
+        TestTablets.insert(jdbc, T2, V2);
         operator = UUID.randomUUID();
         driverA = UUID.randomUUID();
         driverB = UUID.randomUUID();
         shiftA = insertOpenShift(driverA, V1);
         shiftB = insertOpenShift(driverB, V2);
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     @AfterEach
@@ -404,6 +412,23 @@ class RideCancellationApiIntegrationTests {
         assertStatus(ride, "ACCEPTEE");
         assertEventCount(ride, 0);
         assertThat(events.stream(RideStatusChanged.class)).isEmpty();
+    }
+
+    /** Règle « Tablette appelante » : depuis la tablette d'un autre véhicule, la course du chauffeur est inconnue. */
+    @Test
+    void aDriverCancelsHisRideOnlyFromTheTabletOfItsVehicle() throws Exception {
+        UUID ride = insertOperatorRide(driverA, V1, shiftA, "ACCEPTEE");
+
+        String fromOtherTablet = TestTokens.driverOn(T2).subject(driverA.toString()).bearer();
+        expectProblem(mvc.perform(post(cancelPath(ride)).header(HttpHeaders.AUTHORIZATION, fromOtherTablet)
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body(REASON))),
+                404, "RESOURCE_NOT_FOUND");
+        assertStatus(ride, "ACCEPTEE");
+        assertEventCount(ride, 0);
+
+        cancel(driverA, "DRIVER", ride, UUID.randomUUID(), body(REASON)).andExpect(status().isOk());
+        assertStatus(ride, "ANNULEE");
     }
 
     @Test
@@ -728,14 +753,12 @@ class RideCancellationApiIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
     }
 
-    private static String bearer(UUID subject, String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).subject(subject.toString()).bearer();
+    /** Jeton du rôle ; un chauffeur appelle depuis la tablette du véhicule de son service ({@link #tabletOfDriver}). */
+    private String bearer(UUID subject, String role) {
+        TestTokens.Builder token = role.equals("DRIVER")
+                ? TestTokens.driverOn(tabletOfDriver(subject))
+                : TestTokens.tokenFor(role);
+        return token.subject(subject.toString()).bearer();
     }
 
     private ResultActions as(UUID subject, String role, MockHttpServletRequestBuilder request) throws Exception {
@@ -836,5 +859,17 @@ class RideCancellationApiIntegrationTests {
                 phone == null ? null : UUID.randomUUID(),
                 started);
         return id;
+    }
+
+    /**
+     * Tablette du véhicule du service le plus récent du chauffeur, celle de V1 s'il n'en a pas : le chauffeur appelle
+     * depuis la tablette de son véhicule (règle « Tablette appelante », ADR 0040).
+     */
+    private UUID tabletOfDriver(UUID driver) {
+        List<UUID> vehicles = jdbc.query(
+                "SELECT vehicle_id FROM fidju.shifts WHERE driver_id = ? ORDER BY started_at DESC",
+                (row, index) -> row.getObject(1, UUID.class),
+                driver);
+        return !vehicles.isEmpty() && V2.equals(vehicles.get(0)) ? T2 : T1;
     }
 }

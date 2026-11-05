@@ -53,6 +53,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -92,6 +93,7 @@ class MaintenanceRecordApiIntegrationTests {
     @BeforeEach
     void emptyTablesBefore() {
         deleteAll();
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     /** Les autres classes de test vident les plans et les véhicules : aucun entretien ne doit rester derrière. */
@@ -595,13 +597,7 @@ class MaintenanceRecordApiIntegrationTests {
     // ---------------------------------------------------------------- outils
 
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).bearer();
+        return TestTokens.tokenFor(role).bearer();
     }
 
     private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {

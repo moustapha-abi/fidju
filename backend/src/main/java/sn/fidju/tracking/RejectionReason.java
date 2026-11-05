@@ -14,5 +14,7 @@ enum RejectionReason {
     /** Heure de mesure postérieure à l'heure du serveur. */
     TIMESTAMP_IN_FUTURE,
     /** Source autre que {@code TABLET}. */
-    SOURCE_NOT_ALLOWED
+    SOURCE_NOT_ALLOWED,
+    /** Point mesuré avant l'association en cours de la tablette appelante à son véhicule (ADR 0040, point 11). */
+    BEFORE_TABLET_ASSOCIATION
 }

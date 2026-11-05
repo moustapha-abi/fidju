@@ -14,7 +14,7 @@ class TabletToStringTests {
 
     @Test
     void tabletHidesImeiAndSimNumber() {
-        Tablet tablet = new Tablet(UUID.randomUUID(), IMEI, "Galaxy Tab A9", SIM, "1.0.0", null, null, Instant.EPOCH);
+        Tablet tablet = new Tablet(UUID.randomUUID(), IMEI, "Galaxy Tab A9", SIM, "1.0.0", null, null, null, Instant.EPOCH);
 
         assertThat(tablet.toString()).doesNotContain(IMEI, SIM).contains("Galaxy Tab A9", "imei=***");
     }

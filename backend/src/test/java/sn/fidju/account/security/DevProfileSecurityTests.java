@@ -32,9 +32,24 @@ class DevProfileSecurityTests {
 
     @Test
     void tokenFromLocalHttpRealmIsAcceptedInDevProfile() throws Exception {
-        mvc.perform(get("/api/test/driver").header(HttpHeaders.AUTHORIZATION, devToken("fidju-driver-app", "DRIVER")))
+        mvc.perform(get("/api/test/back-office")
+                        .header(HttpHeaders.AUTHORIZATION, devToken("fidju-backoffice", "OPERATOR")))
                 .andExpect(status().isOk())
-                .andExpect(content().json("[\"ROLE_DRIVER\"]", true));
+                .andExpect(content().json("[\"ROLE_OPERATOR\"]", true));
+    }
+
+    /**
+     * Même en développement, un jeton DRIVER n'est admis que d'un client de tablette dont la fiche existe (ADR 0040) :
+     * ni l'app chauffeur publique, ni le client de ligne de commande, ni les clients de tablette nommés autrement que
+     * {@code fidju-tablette-<tabletId>}.
+     */
+    @Test
+    void driverTokensOfClientsThatIdentifyNoTabletAreRefusedInDevProfile() throws Exception {
+        for (String client : new String[] {"fidju-driver-app", "fidju-dev-cli", "fidju-tablette-dev-1"}) {
+            mvc.perform(get("/api/test/driver").header(HttpHeaders.AUTHORIZATION, devToken(client, "DRIVER")))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("TABLET_IDENTITY_REQUIRED"));
+        }
     }
 
     @Test

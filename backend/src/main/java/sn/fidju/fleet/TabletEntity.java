@@ -45,6 +45,13 @@ class TabletEntity implements Persistable<UUID> {
     @Column(name = "associated_at")
     private Instant associatedAt;
 
+    /**
+     * Heure de la révocation (V19), lue seulement : aucune route ne révoque encore une tablette ({@code revokeTablet}
+     * attend l'ajustement du contrat). La base refuse de l'effacer ou de la réécrire une fois renseignée.
+     */
+    @Column(name = "revoked_at", insertable = false, updatable = false)
+    private Instant revokedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -123,7 +130,7 @@ class TabletEntity implements Persistable<UUID> {
     }
 
     Tablet toView() {
-        return new Tablet(id, imei, model, simNumber, appVersion, vehicleId, associatedAt, createdAt);
+        return new Tablet(id, imei, model, simNumber, appVersion, vehicleId, associatedAt, revokedAt, createdAt);
     }
 
     @Override
@@ -148,6 +155,14 @@ class TabletEntity implements Persistable<UUID> {
 
     UUID vehicleId() {
         return vehicleId;
+    }
+
+    Instant associatedAt() {
+        return associatedAt;
+    }
+
+    Instant revokedAt() {
+        return revokedAt;
     }
 
     Instant createdAt() {

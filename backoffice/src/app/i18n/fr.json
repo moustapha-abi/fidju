@@ -84,7 +84,9 @@
     "day": "Saisissez une date valide.",
     "dateTime": "Saisissez une date et une heure valides.",
     "phone": "Saisissez les 9 chiffres du numéro, sans l'indicatif +221.",
-    "endBeforeStart": "La fin doit être après le début."
+    "endBeforeStart": "La fin doit être après le début.",
+    "email": "Saisissez une adresse de courriel valide, avec une arobase et sans espace.",
+    "edgeSpaces": "Retirez les espaces au début et à la fin."
   },
   "errors": {
     "network": "Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.",
@@ -864,7 +866,7 @@
     }
   },
   "accounts": {
-    "intro": "Les comptes des chauffeurs et des utilisateurs du back-office, du plus récemment créé au plus ancien. Filtrez par rôle ou par état, puis ouvrez un compte par son nom pour voir son détail. Cet écran est en consultation seule.",
+    "intro": "Les comptes des chauffeurs et des utilisateurs du back-office, du plus récemment créé au plus ancien. Filtrez par rôle ou par état, ouvrez un compte par son nom pour voir son détail, ou créez un compte.",
     "title": "Liste des comptes",
     "caption": "Comptes chauffeurs et back-office, du plus récemment créé au plus ancien",
     "loading": "Chargement des comptes…",
@@ -934,6 +936,45 @@
       "email": "Courriel",
       "language": "Langue",
       "notProvided": "Non renseigné"
+    },
+    "notice": {
+      "created": "Compte créé. Il apparaît en tête de la liste, sans filtre."
+    },
+    "create": {
+      "open": "Créer un compte",
+      "title": "Nouveau compte",
+      "subtitle": "Chauffeur ou utilisateur du back-office",
+      "intro": "Saisissez l'identité, les coordonnées et les rôles de la personne. Pour un chauffeur, ajoutez son matricule et son numéro de permis.",
+      "identity": "Identité",
+      "firstName": "Prénom",
+      "lastName": "Nom",
+      "contact": "Coordonnées",
+      "phoneNumber": "Téléphone",
+      "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif {{prefix}} (exemple\u00a0: 77\u00a0000\u00a000\u00a000).",
+      "email": "Courriel",
+      "emailHelp": "Utile surtout pour un compte du back-office, pour lui remettre ses identifiants.",
+      "language": "Langue",
+      "languageNone": "Non précisée",
+      "languageHelp": "Langue de l'interface, des notifications et des SMS du compte.",
+      "roles": "Rôles",
+      "rolesHelp": "Cochez au moins un rôle. Le rôle Administrateur ne s'attribue pas depuis cet écran.",
+      "rolesRequired": "Cochez au moins un rôle.",
+      "driverProfile": "Profil chauffeur",
+      "employeeNumber": "Matricule",
+      "employeeNumberHelp": "Le matricule devient l'identifiant de connexion du chauffeur à la tablette. Il est enregistré tel que saisi.",
+      "licenseNumber": "Numéro de permis",
+      "passwordHelp": "Aucun mot de passe n'est saisi ici\u00a0: le mot de passe initial se définit dans Keycloak, en dehors du back-office.",
+      "submit": "Créer le compte",
+      "fieldRefused": "Le serveur a refusé ce champ. Vérifiez-le, puis réessayez.",
+      "phoneRefused": "Le serveur a refusé ce numéro\u00a0: ce n'est pas un numéro sénégalais valide.",
+      "alreadyUsed": "Ce numéro ou ce courriel est déjà utilisé par un autre compte.",
+      "employeeNumberTaken": "Ce matricule est déjà l'identifiant d'un autre chauffeur. Saisissez-en un autre.",
+      "errors": {
+        "userAlreadyExists": "Un autre compte utilise déjà ce numéro de téléphone ou ce courriel. Vérifiez-les dans la liste des comptes, ou saisissez-en d'autres.",
+        "invalidPhoneNumber": "Le serveur a refusé ce numéro\u00a0: ce n'est pas un numéro sénégalais valide. Vérifiez-le, puis réessayez.",
+        "driverProfileRequired": "Le rôle Chauffeur exige un matricule et un numéro de permis. Complétez le profil chauffeur, puis réessayez.",
+        "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+      }
     }
   },
   "comingSoon": {

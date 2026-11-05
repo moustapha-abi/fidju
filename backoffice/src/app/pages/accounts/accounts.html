@@ -1,7 +1,25 @@
 <header class="page-header">
-  <h1 class="page-title">{{ 'nav.accounts' | translate }}</h1>
+  <div class="page-head-row">
+    <h1 class="page-title">{{ 'nav.accounts' | translate }}</h1>
+    @if (canCreate()) {
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="accounts-create"
+        (click)="openCreate()"
+      >
+        {{ 'accounts.create.open' | translate }}
+      </button>
+    }
+  </div>
   <p class="page-intro">{{ 'accounts.intro' | translate }}</p>
 </header>
+
+<div class="notice-zone" role="status" aria-live="polite" data-testid="accounts-notice">
+  @if (notice(); as key) {
+    <div class="alert alert-success">{{ key | translate }}</div>
+  }
+</div>
 
 <section class="block" aria-labelledby="accounts-title">
   <div class="block-head">
@@ -201,5 +219,21 @@
     (closed)="closeDetail()"
   >
     <fj-account-detail [userId]="target.id" (accessLost)="accessLost($event)" />
+  </fj-drawer>
+}
+
+@if (creating()) {
+  <fj-drawer
+    [title]="'accounts.create.title' | translate"
+    [subtitle]="'accounts.create.subtitle' | translate"
+    [busy]="savingAccount()"
+    (closed)="closeCreate()"
+  >
+    <fj-account-form
+      (saved)="accountCreated()"
+      (cancelled)="closeCreate()"
+      (busy)="savingAccount.set($event)"
+      (uncertain)="outcomeUnknown = true"
+    />
   </fj-drawer>
 }

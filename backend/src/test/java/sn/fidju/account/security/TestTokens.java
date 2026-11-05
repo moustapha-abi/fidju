@@ -48,6 +48,49 @@ public final class TestTokens {
         return new Builder(azp, List.of(realmRoles));
     }
 
+    /**
+     * Tablette libre des tests de rôles ({@link #tokenFor}) : sa fiche est posée par
+     * {@code sn.fidju.TestTablets#ensureRoleTablet}, pour que les jetons {@code DRIVER} et {@code TABLET} passent les
+     * contrôles d'entrée et que seul le rôle de la route décide.
+     */
+    public static final UUID ROLE_TABLET = UUID.fromString("0190d0a0-0000-7000-8000-00000000abcd");
+
+    /**
+     * Jeton du rôle, émis par son client habituel : {@code PASSENGER} par l'app passager, {@code DRIVER} par un
+     * chauffeur connecté sur {@link #ROLE_TABLET}, {@code TABLET} par le compte de service de cette tablette, les autres
+     * par le back-office.
+     */
+    public static Builder tokenFor(String role) {
+        return switch (role) {
+            case "PASSENGER" -> token("fidju-passenger-app", role);
+            case "DRIVER" -> driverOn(ROLE_TABLET);
+            case "TABLET" -> tabletAccount(ROLE_TABLET);
+            default -> token("fidju-backoffice", role);
+        };
+    }
+
+    /** Client Keycloak de la tablette dont la fiche porte cet identifiant ({@code fidju-tablette-<tabletId>}, ADR 0040). */
+    public static String tabletClient(UUID tabletId) {
+        return "fidju-tablette-" + tabletId;
+    }
+
+    /**
+     * Jeton d'utilisateur d'un chauffeur connecté sur la tablette (flux code d'autorisation) : client de la tablette,
+     * rôle {@code DRIVER}, sans la revendication du compte de service.
+     */
+    public static Builder driverOn(UUID tabletId) {
+        return token(tabletClient(tabletId), "DRIVER");
+    }
+
+    /**
+     * Jeton du compte de service de la tablette (flux client credentials) : client de la tablette, rôle {@code TABLET},
+     * et la revendication {@code client_id} que Keycloak pose sur ce seul jeton.
+     */
+    public static Builder tabletAccount(UUID tabletId) {
+        String client = tabletClient(tabletId);
+        return token(client, "TABLET").claim("client_id", client);
+    }
+
     public static final class Builder {
         private final JWTClaimsSet.Builder claims = new JWTClaimsSet.Builder();
         private KeyPair signingKeys = KEYS;
@@ -65,6 +108,12 @@ public final class TestTokens {
             if (azp != null) {
                 claims.claim("azp", azp);
             }
+        }
+
+        /** Revendication quelconque, ajoutée ou remplacée. */
+        public Builder claim(String name, Object value) {
+            claims.claim(name, value);
+            return this;
         }
 
         /** Identifiant du compte ({@code sub}) ; aléatoire par défaut. */

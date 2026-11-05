@@ -15,6 +15,10 @@ import sn.fidju.account.Role;
  * <p>Un rôle porté par le jeton mais non autorisé pour son client est retiré : un compte {@code ADMIN} qui se connecte
  * par l'app chauffeur n'obtient aucun rôle du back-office. Le client de développement {@code fidju-dev-cli} n'est
  * reconnu que dans le profil {@code dev}, même s'il figure dans la configuration d'un autre profil.
+ *
+ * <p>Un client de tablette (identifiant conforme à {@code fidju.security.tablet-client-pattern}) peut faire valoir
+ * {@code DRIVER} et {@code TABLET}, et eux seuls (ADR 0040, point 1). Le rôle effectivement admis dépend ensuite du flux
+ * qui a produit le jeton, contrôlé par {@link CallingTabletFilter} (contrat 3.2.0, « Rôles selon le flux »).
  */
 final class ClientRolePolicy {
 
@@ -56,6 +60,7 @@ final class ClientRolePolicy {
         Set<Role> allowed = EnumSet.noneOf(Role.class);
         allowed.addAll(rolesByClient.getOrDefault(clientId, Set.of()));
         if (tabletClientPattern != null && tabletClientPattern.matcher(clientId).matches()) {
+            allowed.add(Role.DRIVER);
             allowed.add(Role.TABLET);
         }
         return Set.copyOf(allowed);

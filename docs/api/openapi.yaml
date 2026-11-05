@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.2.0
+  version: 3.3.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -283,8 +283,10 @@ tags:
       (`createTablet`) avant le client Keycloak de la tablette, que le technicien d'ABI crée ensuite
       sous le nom `fidju-tablette-<tabletId>` ; le contrat n'a aucune route d'enrôlement. Le module
       résout la tablette appelante d'après le client émetteur du jeton (section « Sécurité et
-      rôles »). En cas de vol, le gestionnaire de flotte révoque la tablette (`revokeTablet`) : le
-      cœur refuse aussitôt tous ses jetons. Aucune route ne lève une révocation.
+      rôles »). En cas de vol, le gestionnaire de flotte ou l'administrateur révoque la tablette
+      (`revokeTablet`, ADR 0041, point 1) : le cœur refuse aussitôt tous ses jetons. Une tablette
+      révoquée ne peut plus être associée à un véhicule ; elle peut en être dissociée (ADR 0041,
+      point 4). Aucune route ne lève une révocation (ADR 0041, point 2).
   - name: driver
     description: |
       Chauffeurs salariés, services (prise et fin), récapitulatif de service, remises de caisse
@@ -592,7 +594,14 @@ paths:
       tags: [account]
       operationId: listUsers
       summary: Lister les comptes chauffeurs et back-office
-      description: Tri par date de création décroissante. Les passagers ne sont pas listés ici.
+      description: |
+        Tri par date de création décroissante. Les passagers ne sont pas listés ici.
+
+        **Liste résumée** (ADR 0041, point 8) : chaque élément (`UserSummary`) ne porte que ce que
+        l'écran « Comptes » du back-office affiche ou utilise pour ouvrir le détail : identifiant,
+        prénom, nom, rôles, état et, pour un chauffeur, son matricule. Le téléphone, le courriel, la
+        langue, le numéro de permis et la date de création ne figurent pas dans la liste ; ils se
+        lisent compte par compte avec `getUser`, dont la consultation est journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -666,6 +675,17 @@ paths:
       tags: [account]
       operationId: getUser
       summary: Consulter un compte chauffeur ou back-office
+      description: |
+        Rend le compte complet (`User`) : téléphone, courriel, langue et, pour un chauffeur, profil
+        chauffeur avec le numéro de permis.
+
+        **Consultation journalisée** (ADR 0041, point 7 ; dossier de conception, section 8) : chaque
+        réponse `200` est journalisée par le cœur avec l'auteur de la consultation, le compte
+        consulté et l'heure (UTC). L'auteur et le compte consulté y figurent par leur identifiant
+        technique seul (`sub` du jeton de l'auteur, `userId` du compte consulté), jamais par leur
+        nom, matricule, téléphone ou courriel. Le journal ne contient aucune des valeurs consultées
+        (ni téléphone, ni courriel, ni numéro de permis). Sa durée de conservation n'est pas fixée
+        (question ouverte de l'ADR 0041).
       x-roles: [ADMIN]
       responses:
         '200':
@@ -1004,6 +1024,14 @@ paths:
         autre véhicule, `409 TABLET_ALREADY_ASSOCIATED` (la dissocier d'abord). Associer au véhicule
         déjà associé est sans effet. Refusé pendant un service ouvert sur l'un des véhicules concernés
         (`409 VEHICLE_IN_SHIFT`).
+
+        **Tablette révoquée** (`Tablet.revokedAt` renseigné, ADR 0041, point 4) : l'association est
+        refusée par `409 TABLET_REVOKED_NOT_ASSIGNABLE`, quel que soit le véhicule demandé, y compris
+        le véhicule auquel elle est encore associée. Ce contrôle passe avant ceux de
+        `TABLET_ALREADY_ASSOCIATED` et de `VEHICLE_IN_SHIFT`. Aucun véhicule ne reste ainsi associé
+        à une tablette dont les jetons sont refusés. La dissociation reste admise
+        (`unassignTabletFromVehicle`), pour poser la tablette de rechange. À ne pas confondre avec
+        `403 TABLET_REVOKED`, qui refuse les jetons émis par le client de la tablette révoquée.
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1034,7 +1062,9 @@ paths:
       tags: [fleet]
       operationId: unassignTabletFromVehicle
       summary: Dissocier la tablette de son véhicule
-      description: Refusé pendant un service ouvert sur le véhicule (`409 VEHICLE_IN_SHIFT`).
+      description: |
+        Refusé pendant un service ouvert sur le véhicule (`409 VEHICLE_IN_SHIFT`). Admis pour une
+        tablette révoquée, pour poser la tablette de rechange (ADR 0041, point 4).
       x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -1061,8 +1091,10 @@ paths:
       operationId: revokeTablet
       summary: Révoquer une tablette (vol)
       description: |
-        Blocage immédiat d'une tablette volée, déclenché par le gestionnaire de flotte depuis le
-        back-office (ADR 0040, point 9). La fiche est marquée révoquée (`revokedAt`, heure du cœur)
+        Blocage immédiat d'une tablette volée, déclenché depuis le back-office par le gestionnaire
+        de flotte ou par l'administrateur, comme les autres routes de gestion des tablettes, pour
+        qu'un vol signalé en l'absence du gestionnaire soit bloqué sans attendre (ADR 0040, point 9 ;
+        ADR 0041, point 1). La fiche est marquée révoquée (`revokedAt`, heure du cœur)
         et le cœur refuse aussitôt tous les jetons émis par le client de la tablette, `TABLET` comme
         `DRIVER`, y compris les jetons d'accès déjà émis et pas encore expirés
         (`403 TABLET_REVOKED`, section « Sécurité et rôles ») ; les sessions WebSocket ouvertes
@@ -1070,7 +1102,10 @@ paths:
 
         - **Aucun corps.** La révocation est admise à tout moment, y compris pendant un service
           ouvert sur le véhicule de la tablette : elle ne modifie ni l'association au véhicule, ni
-          le service, ni les autres champs de la fiche.
+          le service, ni les autres champs de la fiche. Le service ouvert est fermé selon l'ADR 0021
+          (ADR 0041, point 3). Une fois révoquée, la tablette ne peut plus être associée à un
+          véhicule (`assignTabletToVehicle`, `409 TABLET_REVOKED_NOT_ASSIGNABLE`) ; elle peut en
+          être dissociée (ADR 0041, point 4).
         - **Idempotente** : révoquer une tablette déjà révoquée est sans effet et renvoie la fiche
           telle quelle, avec la date de la première révocation.
         - **Action journalisée** : auteur, heure, tablette. Le journal ne contient aucune donnée
@@ -1078,10 +1113,10 @@ paths:
         - **Gestes complémentaires**, hors du cœur et hors du contrat : désactivation du client
           Keycloak de la tablette par le technicien d'ABI, effacement à distance par la gestion des
           tablettes (MDM).
-        - **Aucune levée** : le contrat ne prévoit aucune route pour lever une révocation, tant que
-          ses règles ne sont pas décidées (question 33 de `docs/api/README.md`) ; une tablette
-          révoquée le reste.
-      x-roles: [FLEET_MANAGER]
+        - **Aucune levée** (ADR 0041, point 2) : le contrat ne prévoit aucune route pour lever une
+          révocation ; une tablette révoquée le reste. Les règles d'une levée, pour une tablette
+          retrouvée, seront proposées par une nouvelle ADR.
+      x-roles: [FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
       responses:
@@ -4897,6 +4932,7 @@ components:
         | `VEHICLE_PLATE_ALREADY_EXISTS` | 409 | Immatriculation déjà enregistrée |
         | `TABLET_IMEI_ALREADY_EXISTS` | 409 | IMEI déjà enregistré |
         | `TABLET_ALREADY_ASSOCIATED` | 409 | Tablette déjà associée à un autre véhicule |
+        | `TABLET_REVOKED_NOT_ASSIGNABLE` | 409 | Tablette révoquée (`revokeTablet`) : elle ne peut plus être associée à un véhicule. Renvoyé par `assignTabletToVehicle` ; la dissociation (`unassignTabletFromVehicle`) reste admise (ADR 0041, point 4) |
         | `TABLET_NOT_ASSOCIATED` | 409 | Tablette (appelante pour `openShift` et `submitPositions`) associée à aucun véhicule |
         | `VEHICLE_IN_SHIFT` | 409 | Véhicule en service |
         | `VEHICLE_NOT_AVAILABLE` | 409 | Véhicule non `ACTIVE` (en entretien ou sorti de la flotte) |
@@ -4974,6 +5010,7 @@ components:
         - VEHICLE_PLATE_ALREADY_EXISTS
         - TABLET_IMEI_ALREADY_EXISTS
         - TABLET_ALREADY_ASSOCIATED
+        - TABLET_REVOKED_NOT_ASSIGNABLE
         - TABLET_NOT_ASSOCIATED
         - VEHICLE_IN_SHIFT
         - VEHICLE_NOT_AVAILABLE
@@ -5356,6 +5393,42 @@ components:
             $ref: '#/components/schemas/StaffRole'
         driverProfile:
           $ref: '#/components/schemas/DriverProfile'
+    UserSummary:
+      type: object
+      description: |
+        Compte chauffeur ou back-office dans la liste `listUsers` (ADR 0041, point 8) : seulement
+        ce que l'écran « Comptes » du back-office affiche. Les noms et le sens des champs sont ceux
+        de `User` ; le compte complet se lit avec `getUser`.
+      required: [id, firstName, lastName, roles, enabled]
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+        lastName:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/StaffRole'
+        enabled:
+          type: boolean
+        driverProfile:
+          oneOf:
+            - $ref: '#/components/schemas/DriverProfileSummary'
+            - type: 'null'
+    DriverProfileSummary:
+      type: object
+      description: |
+        Profil chauffeur dans la liste `listUsers` : le matricule seul, sans le numéro de permis
+        (ADR 0041, point 8). `null` ou absent pour un compte sans rôle `DRIVER`.
+      required: [employeeNumber]
+      properties:
+        employeeNumber:
+          type: string
+          maxLength: 50
+          description: Matricule du salarié, identifiant de connexion du chauffeur (ADR 0010).
     UserPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -5365,7 +5438,7 @@ components:
             items:
               type: array
               items:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserSummary'
 
     # ------------------------------------------------------------ fleet
     VehicleStatus:

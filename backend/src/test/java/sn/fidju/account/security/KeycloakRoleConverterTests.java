@@ -41,10 +41,16 @@ class KeycloakRoleConverterTests {
                 .containsExactly("ROLE_DRIVER");
     }
 
+    /**
+     * Le client d'une tablette garde DRIVER et TABLET ; le rôle admis selon le flux, et le refus d'un jeton qui porte les
+     * deux, sont contrôlés ensuite par {@code CallingTabletFilter}.
+     */
     @Test
-    void tabletClientKeepsOnlyTablet() {
-        assertThat(names(converter.convert(jwt("fidju-tablette-dev-2", Map.of("roles", List.of("TABLET", "DRIVER"))))))
+    void tabletClientKeepsOnlyDriverAndTablet() {
+        assertThat(names(converter.convert(jwt("fidju-tablette-dev-2", Map.of("roles", List.of("TABLET", "ADMIN"))))))
                 .containsExactly("ROLE_TABLET");
+        assertThat(names(converter.convert(jwt("fidju-tablette-dev-2", Map.of("roles", List.of("DRIVER", "OPERATOR"))))))
+                .containsExactly("ROLE_DRIVER");
     }
 
     @Test

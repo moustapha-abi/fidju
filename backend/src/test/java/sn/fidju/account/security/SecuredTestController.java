@@ -1,12 +1,15 @@
 package sn.fidju.account.security;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes de test seulement : elles déclarent leurs rôles comme le feront les routes du contrat ({@code x-roles}).
@@ -48,6 +51,17 @@ class SecuredTestController {
     @PreAuthorize("hasRole('TABLET')")
     public List<String> tablet(Authentication authentication) {
         return authorities(authentication);
+    }
+
+    /** Tablette appelante posée par les contrôles d'entrée ({@code CallingTabletFilter}). */
+    @GetMapping("/calling-tablet")
+    @PreAuthorize("hasRole('DRIVER')")
+    public Map<String, Object> callingTablet() {
+        CallingTablet tablet = CallingTablet.required();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("tabletId", tablet.tabletId().toString());
+        body.put("vehicleId", tablet.vehicleId() == null ? null : tablet.vehicleId().toString());
+        return body;
     }
 
     private static List<String> authorities(Authentication authentication) {

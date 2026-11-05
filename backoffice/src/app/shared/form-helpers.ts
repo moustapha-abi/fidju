@@ -20,6 +20,17 @@ export function trimmed(control: AbstractControl): ValidationErrors | null {
 }
 
 /**
+ * Texte qui ne commence ni ne finit par une espace (identifiant enregistré à l'identique, comme le
+ * matricule d'un chauffeur). Une valeur vide relève de `required`.
+ */
+export function noEdgeSpaces(control: AbstractControl): ValidationErrors | null {
+  const value: unknown = control.value;
+  return typeof value === 'string' && value.length > 0 && value !== value.trim()
+    ? { edgeSpaces: true }
+    : null;
+}
+
+/**
  * Entier au plus égal à `max` (`format: int32`, ou limite des entiers exacts du navigateur pour
  * `format: int64`) : au-delà, `tooLarge`.
  */
@@ -93,5 +104,7 @@ export function validationMessage(control: AbstractControl): ValidationMessage |
   if (errors['dateTime']) return { key: 'form.dateTime' };
   if (errors['endBeforeStart']) return { key: 'form.endBeforeStart' };
   if (errors['phone']) return { key: 'form.phone' };
+  if (errors['email']) return { key: 'form.email' };
+  if (errors['edgeSpaces']) return { key: 'form.edgeSpaces' };
   return { key: 'form.invalid' };
 }

@@ -64,6 +64,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -129,6 +130,7 @@ class PlannedShiftApiIntegrationTests {
         manager = UUID.randomUUID();
         driverA = UUID.randomUUID();
         driverB = UUID.randomUUID();
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     /** Les autres classes de test vident {@code vehicles} : aucun créneau ne doit rester derrière. */
@@ -218,7 +220,7 @@ class PlannedShiftApiIntegrationTests {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString("gestionnaire-7"))));
-        String driverBearer = TestTokens.token("fidju-driver-app", "DRIVER").subject("chauffeur-42").bearer();
+        String driverBearer = TestTokens.driverOn(TestTokens.ROLE_TABLET).subject("chauffeur-42").bearer();
         mvc.perform(get(MINE).header(HttpHeaders.AUTHORIZATION, driverBearer)).andExpect(status().isForbidden());
         assertPlannedShiftCount(0);
         assertJournalCount(0);
@@ -1008,13 +1010,7 @@ class PlannedShiftApiIntegrationTests {
     }
 
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).bearer();
+        return TestTokens.tokenFor(role).bearer();
     }
 
     private ResultActions asRole(UUID sub, String role, MockHttpServletRequestBuilder request) throws Exception {
@@ -1027,7 +1023,7 @@ class PlannedShiftApiIntegrationTests {
     }
 
     private ResultActions asDriver(UUID driver, MockHttpServletRequestBuilder request) throws Exception {
-        String token = TestTokens.token("fidju-driver-app", "DRIVER").subject(driver.toString()).bearer();
+        String token = TestTokens.driverOn(TestTokens.ROLE_TABLET).subject(driver.toString()).bearer();
         return mvc.perform(request.header(HttpHeaders.AUTHORIZATION, token));
     }
 

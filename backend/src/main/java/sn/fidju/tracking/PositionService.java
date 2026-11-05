@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.driver.ShiftPeriod;
 import sn.fidju.driver.ShiftQueries;
+import sn.fidju.shared.CallingTablet;
 import sn.fidju.tracking.PositionBatchResult.Rejection;
 import sn.fidju.tracking.PositionRepository.NewPosition;
 
@@ -27,10 +29,14 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  * <p>Dans cet ordre :
  *
  * <ol>
+ *   <li>tablette appelante associée à aucun véhicule : {@code 409 TABLET_NOT_ASSOCIATED} ;
  *   <li>taille du lot au-delà de {@code fidju.tracking.max-batch-size} : {@code 422 POSITION_BATCH_TOO_LARGE} (taille non
  *       configurée : erreur serveur, rien n'est écrit ni mémorisé) ;
- *   <li>service inconnu ou d'un autre chauffeur : {@code 404 RESOURCE_NOT_FOUND} (règle du contrat sur les ressources
- *       d'autrui), lu par l'API publique du module {@code driver} ({@link ShiftQueries}) ;
+ *   <li>service inconnu, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette appelante :
+ *       {@code 404 RESOURCE_NOT_FOUND} (règles « Tablette appelante » et des ressources d'autrui), lu par l'API publique
+ *       du module {@code driver} ({@link ShiftQueries}) ; sauf si tous les points du lot sont antérieurs à l'association
+ *       en cours de la tablette : {@code 200}, chaque point rejeté ({@code BEFORE_TABLET_ASSOCIATION}), rien n'est
+ *       conservé (ADR 0040, point 11) ;
  *   <li>chaque point est contrôlé ({@link PositionRules#rejection}) : un point rejeté l'est seul, avec son rang et son
  *       motif, et n'est pas conservé ;
  *   <li>les autres sont enregistrés en service, rattachés au service et à son véhicule, avec l'heure de réception du
@@ -60,21 +66,43 @@ class PositionService {
         this.clock = clock;
     }
 
-    /** Lot envoyé par le chauffeur {@code driverId} sous son service {@code batch.shiftId()}. */
+    /**
+     * Lot envoyé par le chauffeur {@code driverId}, depuis la tablette appelante {@code tablet}, sous son service
+     * {@code batch.shiftId()}.
+     */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = PositionException.class)
-    public PositionBatchResult submitAsDriver(UUID driverId, PositionBatch batch) {
+    public PositionBatchResult submitAsDriver(UUID driverId, CallingTablet tablet, PositionBatch batch) {
+        if (!tablet.isAssociated()) {
+            throw new PositionException(
+                    PositionErrorCode.TABLET_NOT_ASSOCIATED, "Cette tablette n'est associée à aucun véhicule.");
+        }
         PositionRules.requireBatchSize(batch.points().size(), properties.requiredMaxBatchSize());
         // Heure de réception lue avant le service : une fermeture concurrente porte alors une fin au moins égale,
         // et aucun point postérieur à la fin réelle ne passe pour mesuré pendant un service encore ouvert.
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        ShiftPeriod shift = shifts.findShift(batch.shiftId())
-                .filter(found -> found.driverId().equals(driverId))
-                .orElseThrow(() -> new PositionException(PositionErrorCode.RESOURCE_NOT_FOUND, "Service inconnu."));
+        Instant associatedAt = tablet.associatedAt();
+        Optional<ShiftPeriod> found = shifts.findShift(batch.shiftId())
+                .filter(period -> period.driverId().equals(driverId))
+                .filter(period -> tablet.isOn(period.vehicleId()));
+        if (found.isEmpty()) {
+            if (PositionRules.allBeforeAssociation(batch.points(), associatedAt)) {
+                // Lot gardé sur la tablette avant son association en cours (ADR 0040, point 11) : rien n'est
+                // conservé, chaque point est rejeté, et la réponse ne dit rien du service désigné.
+                List<Rejection> rejected = batch.points().stream()
+                        .map(point -> new Rejection(point.index(), RejectionReason.BEFORE_TABLET_ASSOCIATION))
+                        .toList();
+                log.info("Lot de la tablette {} antérieur à son association : {} points rejetés.",
+                        tablet.tabletId(), rejected.size());
+                return new PositionBatchResult(0, 0, 0, rejected);
+            }
+            throw new PositionException(PositionErrorCode.RESOURCE_NOT_FOUND, "Service inconnu.");
+        }
+        ShiftPeriod shift = found.get();
 
         List<Rejection> rejected = new ArrayList<>();
         List<NewPosition> accepted = new ArrayList<>();
         for (SubmittedPoint point : batch.points()) {
-            RejectionReason reason = PositionRules.rejection(point, shift, now);
+            RejectionReason reason = PositionRules.rejection(point, associatedAt, shift, now);
             if (reason != null) {
                 rejected.add(new Rejection(point.index(), reason));
             } else {
@@ -94,8 +122,9 @@ class PositionService {
 
         int stored = positions.insertIgnoringDuplicates(accepted);
         int duplicates = accepted.size() - stored;
-        log.info("Positions du service {} (chauffeur {}, véhicule {}) : {} enregistrées, {} doublons, {} rejetées.",
-                shift.shiftId(), driverId, shift.vehicleId(), stored, duplicates, rejected.size());
+        log.info("Positions du service {} (chauffeur {}, tablette {}, véhicule {}) : {} enregistrées, {} doublons,"
+                        + " {} rejetées.",
+                shift.shiftId(), driverId, tablet.tabletId(), shift.vehicleId(), stored, duplicates, rejected.size());
         return new PositionBatchResult(stored, 0, duplicates, rejected);
     }
 }

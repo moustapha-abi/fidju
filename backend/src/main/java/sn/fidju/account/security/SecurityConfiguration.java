@@ -36,8 +36,10 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import sn.fidju.account.Role;
+import sn.fidju.fleet.TabletDirectory;
 
 /**
  * Serveur de ressources OAuth2 : vérification des jetons Keycloak et des rôles sur l'API (L1-ACC-02, issue #50).
@@ -58,7 +60,8 @@ import sn.fidju.account.Role;
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
  *   <li>{@code /api/v1/tracking/positions/**} : en plus, le rôle {@code DRIVER}, vérifié par le filtre de la même façon
- *       ({@code TABLET}, prévu par le contrat, n'est pas encore réalisé) ;
+ *       ({@code TABLET}, prévu par le contrat, n'est pas encore réalisé : l'envoi hors service viendra avec la suite de
+ *       L1-TRK-01) ;
  *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code /api/v1/operator/rides/**} :
  *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides} et {@code GET /api/v1/rides/{rideId}} : en plus,
  *       l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
@@ -71,6 +74,16 @@ import sn.fidju.account.Role;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
+ *
+ * <p><strong>Jetons {@code DRIVER} et {@code TABLET}</strong> (contrat 3.2.0, section « Sécurité et rôles » ; ADR
+ * 0040) : avant le contrôle des rôles de la route, {@link CallingTabletFilter} vérifie le rôle selon le flux, la
+ * tablette identifiée par le client émetteur et sa révocation, et pose la tablette appelante sur la requête.
+ *
+ * <p><strong>Refus par défaut de {@code TABLET}</strong> (ADR 0040, point 5 ; C11) : la règle générale de
+ * {@code /api/**} ne l'admet pas. Seules {@code submitPositions} et {@code getTabletReportingConfig} peuvent l'admettre,
+ * par une règle explicite ; aujourd'hui aucune ne l'admet ({@code submitPositions} n'est réalisée que pour
+ * {@code DRIVER}, {@code getTabletReportingConfig} n'est pas réalisée). Une route ajoutée plus tard le refuse donc
+ * d'elle-même ; l'ajouter à une autre route demande une nouvelle décision.
  *
  * <p>Sans état : aucune session HTTP, CSRF désactivé (l'API n'accepte que des jetons Bearer, jamais de cookie).
  *
@@ -147,8 +160,9 @@ class SecurityConfiguration {
 
     /**
      * Rôles réalisés de {@code submitPositions} : {@code DRIVER} seulement. Le contrat ouvre aussi la route à
-     * {@code TABLET} (positions hors service, ADR 0011), qui attend la décision sur l'authentification de la tablette :
-     * refusé en 403 tant qu'il n'est pas réalisé.
+     * {@code TABLET} (positions hors service, ADR 0011, ADR 0040) ; l'identité de la tablette est réalisée
+     * ({@link CallingTabletFilter}), mais l'envoi hors service ne l'est pas encore : {@code TABLET} reste refusé en
+     * {@code 403 FORBIDDEN} jusqu'à la suite de L1-TRK-01, après les contrôles d'entrée.
      */
     static final String[] POSITION_SUBMIT_ROLES = {Role.DRIVER.name()};
 
@@ -195,8 +209,17 @@ class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain apiSecurityFilterChain(
-            HttpSecurity http, ProblemResponses problemResponses, ClientRolePolicy policy) throws Exception {
-        String[] contractRoles = Arrays.stream(Role.values()).map(Role::name).toArray(String[]::new);
+            HttpSecurity http,
+            ProblemResponses problemResponses,
+            ClientRolePolicy policy,
+            TabletDirectory tabletDirectory,
+            FidjuSecurityProperties properties)
+            throws Exception {
+        // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
+        String[] contractRolesExceptTablet = Arrays.stream(Role.values())
+                .filter(role -> role != Role.TABLET)
+                .map(Role::name)
+                .toArray(String[]::new);
         http.authorizeHttpRequests(authorize -> authorize
                         // Une erreur déjà décidée par un filtre ou un contrôleur garde son statut.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
@@ -234,7 +257,7 @@ class SecurityConfiguration {
                         // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
                         // méthode (même principe que C57).
                         .requestMatchers(LANDMARK_PATHS).hasAnyRole(LANDMARK_READ_ROLES)
-                        .requestMatchers("/api/**").hasAnyRole(contractRoles)
+                        .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter(policy)))
@@ -243,6 +266,15 @@ class SecurityConfiguration {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(problemResponses)
                         .accessDeniedHandler(problemResponses))
+                // Contrôles d'entrée des jetons DRIVER et TABLET, après l'authentification du jeton et avant les rôles de
+                // la route. Construit ici, pas déclaré comme bean : il ne doit pas être enregistré une seconde fois
+                // comme filtre de servlet hors de la chaîne de sécurité.
+                .addFilterAfter(
+                        new CallingTabletFilter(
+                                tabletDirectory,
+                                new ServiceAccountTokens(properties.serviceAccountClientClaim()),
+                                problemResponses),
+                        BearerTokenAuthenticationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)

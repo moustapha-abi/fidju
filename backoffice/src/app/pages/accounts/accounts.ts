@@ -2,6 +2,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   ElementRef,
   inject,
@@ -25,9 +26,13 @@ import { ErrorAlert } from '../../shared/error-alert';
 import { LiveMessage } from '../../shared/live-message';
 import { accountEmployeeNumber, accountName, accountRoleKey } from './account-format';
 import { AccountDetail } from './account-detail/account-detail';
+import { AccountForm } from './account-form/account-form';
 
 /** Rôles du contrat (`x-roles`) de `listUsers` et de `getUser` : l'administrateur seul. */
 export const ACCOUNT_READ_ROLES: readonly BackofficeRole[] = ['ADMIN'];
+
+/** Rôles du contrat (`x-roles`) de `createUser` : l'administrateur seul. */
+export const ACCOUNT_CREATE_ROLES: readonly BackofficeRole[] = ['ADMIN'];
 
 /** Taille d'une page de comptes (`limit`, de 1 à 100 dans le contrat). */
 export const ACCOUNT_PAGE_SIZE = 20;
@@ -63,9 +68,9 @@ interface Notice {
 }
 
 /**
- * « Comptes » (L1-ACC-02, partie 2b) : annuaire des comptes chauffeurs et back-office, en
- * consultation seule, réservé à l'administrateur. La création et la modification des comptes
- * arriveront dans les parties suivantes de la story.
+ * « Comptes » (L1-ACC-02, parties 2b et 2c) : annuaire des comptes chauffeurs et back-office,
+ * réservé à l'administrateur, et création d'un compte dans un volet (« Créer un compte »,
+ * `createUser`). La modification des comptes arrivera dans une partie suivante de la story.
  *
  * La liste est lue page par page (`listUsers`), de la création la plus récente à la plus ancienne
  * (tri du serveur), filtrée par rôle et par état (actif, désactivé). Elle ne montre que ce qui
@@ -78,7 +83,7 @@ interface Notice {
  */
 @Component({
   selector: 'fj-accounts',
-  imports: [TranslatePipe, ReactiveFormsModule, ErrorAlert, Drawer, AccountDetail],
+  imports: [TranslatePipe, ReactiveFormsModule, ErrorAlert, Drawer, AccountDetail, AccountForm],
   templateUrl: './accounts.html',
   styleUrl: './accounts.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -109,6 +114,19 @@ export class Accounts implements OnInit {
 
   /** Compte dont le volet de détail est ouvert. */
   protected readonly detailing = signal<User | null>(null);
+
+  protected readonly canCreate = computed(() => this.auth.hasAnyRole(ACCOUNT_CREATE_ROLES));
+  /** Volet « Créer un compte » ouvert. */
+  protected readonly creating = signal(false);
+  /** Création en cours : le volet ne peut pas être fermé. */
+  protected readonly savingAccount = signal(false);
+  /**
+   * Un envoi du volet ouvert a échoué sans issue connue : le compte a pu être créé, la liste est
+   * relue à la fermeture du volet.
+   */
+  protected outcomeUnknown = false;
+  /** Message de la page après une création (zone `aria-live` polie, hors du volet). */
+  protected readonly notice = signal<string | null>(null);
 
   protected readonly errorKey = errorMessageKey;
   protected readonly roleKey = accountRoleKey;
@@ -238,7 +256,47 @@ export class Accounts implements OnInit {
 
   /** Volet de détail : le compte est relu par son identifiant à chaque ouverture. */
   protected openDetail(item: User): void {
+    this.notice.set(null);
     this.detailing.set(item);
+  }
+
+  /** « Créer un compte » : volet vide, le focus sur le premier champ. */
+  protected openCreate(): void {
+    this.notice.set(null);
+    this.savingAccount.set(false);
+    this.outcomeUnknown = false;
+    this.creating.set(true);
+  }
+
+  /**
+   * Fermeture refusée pendant l'enregistrement ; le volet rend le focus à « Créer un compte ».
+   * Après un échec d'issue inconnue, la liste est relue.
+   */
+  protected closeCreate(): void {
+    if (this.savingAccount()) {
+      return;
+    }
+    this.creating.set(false);
+    if (this.outcomeUnknown) {
+      this.outcomeUnknown = false;
+      this.loadAccounts();
+    }
+  }
+
+  /**
+   * Compte créé : volet fermé, création annoncée, filtres effacés (le compte peut ne pas y
+   * correspondre) et liste relue, le nouveau compte en tête (tri du serveur). L'annonce ne
+   * reprend ni le nom, ni le numéro, ni le courriel.
+   */
+  protected accountCreated(): void {
+    this.savingAccount.set(false);
+    this.outcomeUnknown = false;
+    this.creating.set(false);
+    this.notice.set('accounts.notice.created');
+    this.filters.reset();
+    this.applied = {};
+    this.filtered.set(false);
+    this.loadAccounts();
   }
 
   /**

@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import sn.fidju.ride.RideViews.RidePage;
 import sn.fidju.ride.RideViews.RideView;
+import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.GeoPoint;
 
 /**
@@ -71,6 +72,7 @@ class RideController {
             @RequestBody HailedRideRequest request,
             HttpServletRequest http) {
         UUID driverId = RideCaller.requiredUserId();
+        CallingTablet tablet = CallingTablet.required();
         GeoPoint pickup = RideRules.point("pickup", request.pickup());
         Place dropoff = RideRules.dropoff(request.dropoff());
         // Information seulement, jamais un motif de refus (ADR 0015, point 6) : seul son format a été contrôlé.
@@ -83,7 +85,7 @@ class RideController {
                         RideRules.fingerprint(pickup, dropoff, occurredAt),
                         HttpStatus.CREATED.value(),
                         http.getRequestURI()),
-                () -> rides.createHailedRide(driverId, pickup, dropoff, occurredAt));
+                () -> rides.createHailedRide(driverId, tablet, pickup, dropoff, occurredAt));
     }
 
     /**
