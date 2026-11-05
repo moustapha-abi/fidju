@@ -246,11 +246,12 @@ describe('Comptes : liste', () => {
       expect(region?.getAttribute('aria-label')).toBe('Liste des comptes');
     });
 
-    it('n’affiche aucun bouton de création ni de modification', async () => {
+    it('n’affiche aucun bouton de modification ; la création seule est proposée', async () => {
       await load();
 
       const labels = Array.from(root.querySelectorAll('button')).map(text);
-      expect(labels.some((label) => /Créer|Modifier|Désactiver|Réactiver/.test(label))).toBe(false);
+      expect(labels.some((label) => /Modifier|Désactiver|Réactiver/.test(label))).toBe(false);
+      expect(labels.filter((label) => /Créer/.test(label))).toEqual(['Créer un compte']);
     });
 
     it('dit qu’aucun compte n’est enregistré', async () => {

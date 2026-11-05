@@ -1,0 +1,248 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <p class="form-text">{{ 'accounts.create.intro' | translate }}</p>
+
+  <fieldset class="form-fieldset">
+    <legend class="form-legend">{{ 'accounts.create.identity' | translate }}</legend>
+
+    <div class="field-row">
+      <div class="field">
+        <label class="field-label" for="account-first-name">{{
+          'accounts.create.firstName' | translate
+        }}</label>
+        <input
+          #firstName
+          id="account-first-name"
+          class="field-input"
+          type="text"
+          autocomplete="off"
+          formControlName="firstName"
+          [attr.maxlength]="limits.nameMax"
+          [attr.aria-invalid]="invalid('firstName')"
+          aria-describedby="account-first-name-error"
+        />
+        <fj-field-message
+          messageId="account-first-name-error"
+          [control]="form.controls.firstName"
+          [serverKey]="refusalKey('firstName')"
+        />
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="account-last-name">{{
+          'accounts.create.lastName' | translate
+        }}</label>
+        <input
+          id="account-last-name"
+          class="field-input"
+          type="text"
+          autocomplete="off"
+          formControlName="lastName"
+          [attr.maxlength]="limits.nameMax"
+          [attr.aria-invalid]="invalid('lastName')"
+          aria-describedby="account-last-name-error"
+        />
+        <fj-field-message
+          messageId="account-last-name-error"
+          [control]="form.controls.lastName"
+          [serverKey]="refusalKey('lastName')"
+        />
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="form-fieldset">
+    <legend class="form-legend">{{ 'accounts.create.contact' | translate }}</legend>
+
+    <div class="field">
+      <label class="field-label" for="account-phone">{{
+        'accounts.create.phoneNumber' | translate
+      }}</label>
+      <div class="phone-field">
+        <span class="phone-prefix" aria-hidden="true">{{ prefix }}</span>
+        <input
+          id="account-phone"
+          class="field-input phone-input"
+          type="tel"
+          inputmode="tel"
+          autocomplete="off"
+          maxlength="20"
+          formControlName="phoneNumber"
+          [attr.aria-invalid]="invalid('phoneNumber')"
+          aria-describedby="account-phone-help account-phone-error"
+        />
+      </div>
+      <p class="field-help" id="account-phone-help">
+        {{ 'accounts.create.phoneHelp' | translate: { prefix } }}
+      </p>
+      <fj-field-message
+        messageId="account-phone-error"
+        [control]="form.controls.phoneNumber"
+        [serverKey]="refusalKey('phoneNumber')"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="account-email">
+        {{ 'accounts.create.email' | translate }}
+        <span class="field-optional">{{ 'form.optional' | translate }}</span>
+      </label>
+      <input
+        id="account-email"
+        class="field-input"
+        type="email"
+        inputmode="email"
+        autocomplete="off"
+        formControlName="email"
+        [attr.maxlength]="limits.emailMax"
+        [attr.aria-invalid]="invalid('email')"
+        aria-describedby="account-email-help account-email-error"
+      />
+      <p class="field-help" id="account-email-help">
+        {{ 'accounts.create.emailHelp' | translate }}
+      </p>
+      <fj-field-message
+        messageId="account-email-error"
+        [control]="form.controls.email"
+        [serverKey]="refusalKey('email')"
+      />
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="account-language">
+        {{ 'accounts.create.language' | translate }}
+        <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
+      </label>
+      <select
+        id="account-language"
+        class="field-input"
+        formControlName="language"
+        [attr.aria-invalid]="invalid('language')"
+        aria-describedby="account-language-help account-language-error"
+      >
+        <option value="">{{ 'accounts.create.languageNone' | translate }}</option>
+        @for (language of languages; track language) {
+          <option [value]="language">{{ 'accounts.language.' + language | translate }}</option>
+        }
+      </select>
+      <p class="field-help" id="account-language-help">
+        {{ 'accounts.create.languageHelp' | translate }}
+      </p>
+      @if (refusalKey('language'); as key) {
+        <p class="field-error" id="account-language-error">{{ key | translate }}</p>
+      }
+    </div>
+  </fieldset>
+
+  <fieldset
+    class="form-fieldset"
+    formGroupName="roles"
+    aria-describedby="account-roles-help account-roles-error"
+    data-testid="account-roles"
+  >
+    <legend class="form-legend">{{ 'accounts.create.roles' | translate }}</legend>
+    <p class="field-help" id="account-roles-help">
+      {{ 'accounts.create.rolesHelp' | translate }}
+    </p>
+    <div class="role-choices">
+      @for (role of roles; track role) {
+        <label class="field-check role-option" [for]="'account-role-' + role">
+          <input
+            type="checkbox"
+            [id]="'account-role-' + role"
+            [formControlName]="role"
+            [attr.aria-invalid]="rolesInvalid()"
+          />
+          {{ roleKey(role) | translate }}
+        </label>
+      }
+    </div>
+    @if (rolesInvalid()) {
+      <p class="field-error" id="account-roles-error">
+        {{ refusalKey('roles') ?? 'accounts.create.rolesRequired' | translate }}
+      </p>
+    }
+  </fieldset>
+
+  @if (driver()) {
+    <fieldset class="form-fieldset" data-testid="account-driver-profile">
+      <legend class="form-legend">{{ 'accounts.create.driverProfile' | translate }}</legend>
+
+      <div class="field">
+        <label class="field-label" for="account-employee-number">{{
+          'accounts.create.employeeNumber' | translate
+        }}</label>
+        <input
+          id="account-employee-number"
+          class="field-input mono-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          formControlName="employeeNumber"
+          [attr.maxlength]="limits.driverFieldMax"
+          [attr.aria-invalid]="invalid('employeeNumber')"
+          aria-describedby="account-employee-number-help account-employee-number-error"
+        />
+        <p class="field-help" id="account-employee-number-help">
+          {{ 'accounts.create.employeeNumberHelp' | translate }}
+        </p>
+        <fj-field-message
+          messageId="account-employee-number-error"
+          [control]="form.controls.employeeNumber"
+          [serverKey]="refusalKey('employeeNumber')"
+        />
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="account-license-number">{{
+          'accounts.create.licenseNumber' | translate
+        }}</label>
+        <input
+          id="account-license-number"
+          class="field-input mono-input"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          formControlName="licenseNumber"
+          [attr.maxlength]="limits.driverFieldMax"
+          [attr.aria-invalid]="invalid('licenseNumber')"
+          aria-describedby="account-license-number-error"
+        />
+        <fj-field-message
+          messageId="account-license-number-error"
+          [control]="form.controls.licenseNumber"
+          [serverKey]="refusalKey('licenseNumber')"
+        />
+      </div>
+    </fieldset>
+  }
+
+  <!-- Aucun champ de mot de passe : il est défini dans Keycloak, hors du cœur. -->
+  <p class="alert alert-info" data-testid="account-password-help">
+    {{ 'accounts.create.passwordHelp' | translate }}
+  </p>
+
+  @if (error(); as failure) {
+    @if (showAlert(failure)) {
+      <fj-error-alert [error]="failure" [messageOverride]="messageOverride(failure)" />
+    }
+    @if (failure.status === 401) {
+      <button type="button" class="btn btn-secondary" (click)="reconnect()">
+        {{ 'auth.expired.reconnect' | translate }}
+      </button>
+    }
+  }
+
+  <div class="form-actions">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="saving()"
+      (click)="cancelled.emit()"
+    >
+      {{ 'common.cancel' | translate }}
+    </button>
+    <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
+      {{ (saving() ? 'common.saving' : 'accounts.create.submit') | translate }}
+    </button>
+  </div>
+</form>

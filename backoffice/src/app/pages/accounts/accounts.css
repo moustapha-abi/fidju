@@ -6,6 +6,13 @@
   margin-bottom: 16px;
 }
 
+.page-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .page-title {
   margin: 0;
   font-size: 1.75rem;
@@ -17,6 +24,10 @@
   max-width: 720px;
   color: var(--fj-text-muted);
   line-height: 1.5;
+}
+
+.notice-zone:not(:empty) {
+  margin-bottom: 16px;
 }
 
 .block {

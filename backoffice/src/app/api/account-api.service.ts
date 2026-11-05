@@ -2,9 +2,9 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { StaffRole, User, UserPage } from './account.models';
+import { StaffRole, User, UserCreate, UserPage } from './account.models';
 import { Uuid } from './fleet.models';
-import { API_BASE, toParams } from './http-options';
+import { API_BASE, idempotencyHeaders, toParams } from './http-options';
 
 /** Paramètres de `listUsers` ; les valeurs absentes ou vides ne sont pas envoyées. */
 export interface UserListQuery {
@@ -21,8 +21,8 @@ export interface UserListQuery {
 /**
  * Client de l'annuaire des comptes chauffeurs et back-office (tag `account` de
  * `docs/api/openapi.yaml`, `/api/v1/admin/users`). Rôle (`x-roles`) : `ADMIN` seul, pour
- * `listUsers` comme pour `getUser`. La création et la modification des comptes ne sont pas
- * encore servies par le back-office (parties suivantes de L1-ACC-02).
+ * `listUsers`, `getUser` et `createUser`. La modification des comptes n'est pas encore servie
+ * par le back-office (partie suivante de L1-ACC-02).
  */
 @Injectable({ providedIn: 'root' })
 export class AccountApi {
@@ -36,5 +36,15 @@ export class AccountApi {
   /** `getUser` : un compte par son identifiant, quels que soient les filtres de la liste. */
   getUser(userId: Uuid): Observable<User> {
     return this.http.get<User>(`${API_BASE}/admin/users/${encodeURIComponent(userId)}`);
+  }
+
+  /**
+   * `createUser` : compte chauffeur ou back-office, avec une `Idempotency-Key` facultative au
+   * contrat. Aucun mot de passe ne transite : le mot de passe initial est défini dans Keycloak.
+   */
+  createUser(body: UserCreate, idempotencyKey?: string): Observable<User> {
+    return this.http.post<User>(`${API_BASE}/admin/users`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
   }
 }
