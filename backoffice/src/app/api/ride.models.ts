@@ -69,6 +69,24 @@ export interface Point {
   lng: number;
 }
 
+/**
+ * `components.schemas.Landmark` (`listLandmarks`) : repère local de Ziguinchor. Données :
+ * © les contributeurs d'OpenStreetMap, licence ODbL 1.0 (attribution obligatoire partout où les
+ * repères sont proposés).
+ */
+export interface Landmark {
+  id: Uuid;
+  name: string;
+  /** Quartier, `null` s'il est inconnu. */
+  neighborhood?: string | null;
+  point: Point;
+}
+
+/** `components.schemas.LandmarkPage`. */
+export interface LandmarkPage extends PageInfo {
+  items: Landmark[];
+}
+
 /** `components.schemas.Place` : le back-office n'en affiche que le libellé. */
 export interface Place {
   point: Point;

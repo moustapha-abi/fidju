@@ -81,6 +81,12 @@
           {{ 'rides.new.labelHelp' | translate }}
         </p>
         <fj-field-message [messageId]="'new-ride-' + role + '-label-error'" [control]="label" />
+        <fj-landmark-picker
+          [role]="role"
+          [expanded]="landmarkPanel() === role"
+          (expandedChange)="landmarkPanel.set($event ? role : null)"
+          (chosen)="chooseLandmark(role, $event)"
+        />
         <p
           class="point-state"
           [class.point-state-set]="points()[role] !== null"
@@ -89,10 +95,14 @@
           <span class="point-marker" [class]="'point-marker-' + role" aria-hidden="true">{{
             'rides.new.map.' + role + 'Letter' | translate
           }}</span>
-          {{
-            (points()[role] !== null ? 'rides.new.pointPlaced' : 'rides.new.pointMissing')
-              | translate
-          }}
+          @if (landmarks()[role]; as landmark) {
+            {{ 'rides.new.pointLandmark' | translate: { name: landmark.name } }}
+          } @else {
+            {{
+              (points()[role] !== null ? 'rides.new.pointPlaced' : 'rides.new.pointMissing')
+                | translate
+            }}
+          }
         </p>
         @if (pointControl.invalid && pointControl.touched) {
           <p class="field-error" [id]="'new-ride-' + role + '-point-error'">
