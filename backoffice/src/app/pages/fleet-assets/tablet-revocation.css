@@ -1,0 +1,38 @@
+/*
+ * Récapitulatif de la tablette à révoquer (charte §5), comme celui des volets d'annulation :
+ * libellé à gauche, valeur en gras à droite.
+ */
+.recap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+}
+
+.recap-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.recap dt {
+  flex: 0 0 auto;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.recap dd {
+  margin: 0;
+  font-weight: 700;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}

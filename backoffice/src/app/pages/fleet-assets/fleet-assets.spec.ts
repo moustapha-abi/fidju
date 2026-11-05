@@ -858,4 +858,378 @@ describe('Véhicules et tablettes', () => {
       expect(drawer().querySelector('.drawer-subtitle')?.textContent).toContain('DEMO-ZG-02');
     });
   });
+
+  describe('Révocation d’une tablette (L1-TRK-01, ADR 0041)', () => {
+    const REVOKED_AT = '2026-11-05T14:30:00Z';
+    /** T1 révoquée, encore associée au véhicule v1. */
+    const T1_REVOKED = { ...T1, revokedAt: REVOKED_AT };
+    /** T2 révoquée, sans véhicule. */
+    const T2_REVOKED = { ...T2, revokedAt: REVOKED_AT };
+
+    function announced(): string {
+      return drawer().querySelector('[data-fj-drawer-status]')?.textContent?.trim() ?? '';
+    }
+
+    function revokeButtons(): HTMLButtonElement[] {
+      return Array.from(root.querySelectorAll<HTMLButtonElement>('button[data-revoke-tablet]'));
+    }
+
+    function tabletRow(imei: string): HTMLElement {
+      const row = rows(sections()[1]).find((item) => item.textContent?.includes(imei));
+      if (!row) {
+        throw new Error(`Ligne introuvable : ${imei}`);
+      }
+      return row as HTMLElement;
+    }
+
+    async function openRevocation(imei = '000000000000022') {
+      const opener = button(`Révoquer la tablette ${imei}`);
+      opener.focus();
+      opener.click();
+      await settle();
+    }
+
+    /** « Révoquer définitivement » activé au clavier : le focus est sur le bouton à l'envoi. */
+    async function confirmRevocation() {
+      const confirm = button('Révoquer définitivement', drawer());
+      confirm.focus();
+      confirm.click();
+      await settle();
+    }
+
+    function expectRevoke(id = 't2'): TestRequest {
+      return http.expectOne({ method: 'POST', url: `/api/v1/tablets/${id}/revoke` });
+    }
+
+    for (const role of ['FLEET_MANAGER', 'ADMIN'] as const) {
+      it(`propose « Révoquer » sur chaque tablette non révoquée (${role})`, async () => {
+        await render([role]);
+        await loadLists();
+
+        expect(revokeButtons().map((item) => item.dataset['revokeTablet'])).toEqual(['t1', 't2']);
+        const revoke = button('Révoquer la tablette 000000000000022');
+        expect(revoke.textContent?.trim()).toBe('Révoquer');
+        expect(revoke.classList).toContain('btn-small');
+      });
+    }
+
+    for (const role of ['SUPPORT', 'OPERATOR'] as const) {
+      it(`ne propose pas « Révoquer » (${role})`, async () => {
+        await render([role]);
+        if (role === 'SUPPORT') {
+          await loadLists([V1, V2], [T1_REVOKED, T2]);
+          // Le support voit la révocation, sans aucune action.
+          expect(tabletRow('000000000000011').textContent).toContain('Révoquée');
+        } else {
+          expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+          await settle();
+        }
+
+        expect(revokeButtons()).toHaveLength(0);
+        expect(root.textContent).not.toContain('Révoquer');
+      });
+    }
+
+    it('affiche une tablette révoquée : badge sur une ligne, heure de Dakar, ni « Révoquer » ni « Associer »', async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists([V1, V2], [T1_REVOKED, T2_REVOKED]);
+
+      for (const imei of ['000000000000011', '000000000000022']) {
+        const row = tabletRow(imei);
+        const badge = row.querySelector('.revoked-badge');
+        expect(badge?.textContent?.trim()).toBe('Révoquée');
+        expect(badge?.classList).toContain('badge');
+        expect(row.textContent).toContain('le 05/11/2026 · 14:30');
+        expect(row.querySelector('button[data-revoke-tablet]')).toBeNull();
+        expect(
+          Array.from(row.querySelectorAll('button')).some((item) =>
+            item.getAttribute('aria-label')?.startsWith('Associer'),
+          ),
+        ).toBe(false);
+      }
+      // La dissociation reste possible (ADR 0041, point 4), et la modification de la fiche aussi.
+      button('Dissocier la tablette 000000000000011 de son véhicule');
+      button('Modifier la tablette 000000000000022');
+      expect(revokeButtons()).toHaveLength(0);
+      // Le véhicule qui porte encore la tablette révoquée le montre aussi.
+      expect(rows(sections()[0])[0].querySelector('.revoked-badge')?.textContent?.trim()).toBe(
+        'Révoquée',
+      );
+    });
+
+    it('affiche l’heure de révocation dans le fuseau Africa/Dakar, quel que soit le format reçu', async () => {
+      await render(['ADMIN']);
+      await loadLists([V1, V2], [T1, { ...T2, revokedAt: '2026-11-05T23:59:00-01:00' }]);
+
+      // 23:59 à UTC−1 : 00:59 le lendemain à Dakar (UTC+0).
+      expect(tabletRow('000000000000022').textContent).toContain('le 06/11/2026 · 00:59');
+      // Badge et heure sous l'IMEI, dans l'en-tête de ligne ; rien pour une tablette non révoquée.
+      expect(tabletRow('000000000000022').querySelector('th .revoked-badge')).not.toBeNull();
+      expect(tabletRow('000000000000011').querySelector('.revoked-badge')).toBeNull();
+      expect(tabletRow('000000000000011').textContent).not.toContain('Révoquée');
+    });
+
+    describe('Confirmation', () => {
+      beforeEach(async () => {
+        await render(['FLEET_MANAGER']);
+        await loadLists();
+      });
+
+      it('demande une confirmation explicite avant tout appel', async () => {
+        await openRevocation();
+
+        expect(drawer().querySelector('.drawer-title')?.textContent?.trim()).toBe(
+          'Révoquer la tablette',
+        );
+        expect(drawer().querySelector('.drawer-subtitle')?.textContent?.trim()).toBe(
+          'IMEI 000000000000022',
+        );
+        const recap = drawer().querySelector('[data-testid="tablet-revocation-recap"]');
+        expect(recap?.textContent).toContain('000000000000022');
+        expect(recap?.textContent).toContain('Tablette de démonstration');
+        expect(recap?.textContent).toContain('Aucun');
+        const effect = drawer().querySelector('#tablet-revocation-effect');
+        expect(effect?.textContent?.trim()).toBe(
+          'La révocation est définitive : la tablette est bloquée aussitôt, ses connexions sont refusées et elle ne pourra plus être associée à un véhicule. Elle ne peut pas être levée.',
+        );
+        // Le bouton de confirmation est décrit par cet effet.
+        expect(button('Révoquer définitivement', drawer()).getAttribute('aria-describedby')).toBe(
+          'tablet-revocation-effect',
+        );
+        http.expectNone((r) => r.url.endsWith('/revoke'));
+      });
+
+      it('rappelle la dissociation pour une tablette encore associée', async () => {
+        await openRevocation('000000000000011');
+
+        expect(
+          drawer().querySelector('[data-testid="tablet-revocation-recap"]')?.textContent,
+        ).toContain('DEMO-ZG-01');
+        expect(drawer().textContent).toContain(
+          'La tablette reste associée à son véhicule : dissociez-la ensuite pour poser la tablette de rechange.',
+        );
+      });
+
+      it('« Ne pas révoquer » ferme le volet sans appel et rend le focus au bouton', async () => {
+        await openRevocation();
+        button('Ne pas révoquer', drawer()).click();
+        await settle();
+
+        expect(root.querySelector('dialog')).toBeNull();
+        http.expectNone((r) => r.url.endsWith('/revoke'));
+        expect(document.activeElement).toBe(button('Révoquer la tablette 000000000000022'));
+      });
+
+      it('révoque après confirmation : clé d’idempotence, volet verrouillé, ligne mise à jour et annonce', async () => {
+        await openRevocation();
+        await confirmRevocation();
+
+        const request = expectRevoke();
+        expect(request.request.body).toBeNull();
+        expect(request.request.headers.get('Idempotency-Key')).toBeTruthy();
+        // Enregistrement annoncé une fois, bouton occupé qui garde le focus, volet verrouillé.
+        expect(announced()).toBe('Enregistrement en cours…');
+        const busyButton = button('Enregistrement en cours…', drawer());
+        expect(busyButton.getAttribute('aria-disabled')).toBe('true');
+        expect(document.activeElement).toBe(busyButton);
+        expect(button('Fermer', drawer()).disabled).toBe(true);
+        expect(button('Ne pas révoquer', drawer()).disabled).toBe(true);
+        busyButton.click();
+        await settle();
+        http.expectNone((r) => r.url.endsWith('/revoke'));
+
+        request.flush(T2_REVOKED);
+        await settle();
+
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('.notice-zone')?.textContent).toContain(
+          'Tablette 000000000000022 révoquée : elle est bloquée dès maintenant.',
+        );
+        // Ligne mise à jour aussitôt d'après la fiche renvoyée.
+        const row = tabletRow('000000000000022');
+        expect(row.querySelector('.revoked-badge')?.textContent?.trim()).toBe('Révoquée');
+        expect(row.textContent).toContain('le 05/11/2026 · 14:30');
+        expect(row.querySelector('button[data-revoke-tablet]')).toBeNull();
+        // Le bouton qui a ouvert le volet a disparu : le focus va à « Modifier » sur la ligne.
+        expect(document.activeElement).toBe(button('Modifier la tablette 000000000000022'));
+
+        expectTablets().flush({ items: [T1, T2_REVOKED], nextCursor: null });
+        await settle();
+        expect(document.activeElement).toBe(button('Modifier la tablette 000000000000022'));
+        expect(revokeButtons().map((item) => item.dataset['revokeTablet'])).toEqual(['t1']);
+      });
+
+      it('signale un refus 403 une seule fois, sans nouvel essai', async () => {
+        await openRevocation();
+        await confirmRevocation();
+        expectRevoke().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+        await settle();
+
+        const alert = drawer().querySelector<HTMLElement>('[data-fj-error-alert]');
+        expect(alert?.textContent?.trim()).toBe(
+          "Votre compte n'a pas le droit de révoquer une tablette : seuls le gestionnaire de flotte et l'administrateur le peuvent.",
+        );
+        // Une seule annonce : le message qui prend le focus ; la zone d'annonce est vidée.
+        expect(alert?.getAttribute('role')).toBe('group');
+        expect(document.activeElement).toBe(alert);
+        expect(announced()).toBe('');
+        expect(drawer().querySelectorAll('[data-fj-error-alert]')).toHaveLength(1);
+        expect(() => button('Révoquer définitivement', drawer())).toThrow();
+        expect(drawer().querySelector('#tablet-revocation-effect')).toBeNull();
+
+        button('Fermer', drawer().querySelector('form') as HTMLElement).click();
+        await settle();
+        expect(root.querySelector('dialog')).toBeNull();
+        http.expectNone((r) => r.url === '/api/v1/tablets');
+      });
+
+      it('signale une tablette disparue (404) et relit la liste', async () => {
+        await openRevocation();
+        await confirmRevocation();
+        expectRevoke().flush(problem(404, 'RESOURCE_NOT_FOUND'), {
+          status: 404,
+          statusText: 'Not Found',
+        });
+        await settle();
+
+        expect(drawer().querySelector('[data-fj-error-alert]')?.textContent?.trim()).toBe(
+          "Cette tablette n'existe plus dans la flotte : la liste des tablettes est relue.",
+        );
+        expect(() => button('Révoquer définitivement', drawer())).toThrow();
+        expectTablets().flush({ items: [T1], nextCursor: null });
+        await settle();
+        // Le volet reste ouvert sur le message, même si la tablette a quitté la liste.
+        expect(drawer().open).toBe(true);
+        expect(announced()).toBe('');
+
+        button('Fermer', drawer().querySelector('form') as HTMLElement).click();
+        await settle();
+        expect(root.querySelector('dialog')).toBeNull();
+        // Le bouton d'ouverture a disparu avec la ligne : le focus va à « Ajouter une tablette ».
+        expect(document.activeElement).toBe(button('Ajouter une tablette'));
+      });
+
+      it('après une coupure, renvoie avec la même clé, puis relit la liste à la fermeture', async () => {
+        await openRevocation();
+        await confirmRevocation();
+        const first = expectRevoke();
+        const key = first.request.headers.get('Idempotency-Key');
+        first.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+
+        const alert = drawer().querySelector<HTMLElement>('[data-fj-error-alert]');
+        expect(alert?.textContent).toContain(
+          "Le serveur ne répond pas : la révocation n'est peut-être pas enregistrée.",
+        );
+        expect(document.activeElement).toBe(alert);
+        expect(announced()).toBe('');
+
+        await confirmRevocation();
+        const second = expectRevoke();
+        expect(second.request.headers.get('Idempotency-Key')).toBe(key);
+        second.flush(problem(503, 'SERVICE_UNAVAILABLE'), {
+          status: 503,
+          statusText: 'Service Unavailable',
+        });
+        await settle();
+        expect(drawer().querySelector('[data-fj-error-alert]')?.textContent).toContain(
+          'Le serveur a rencontré une erreur.',
+        );
+
+        button('Ne pas révoquer', drawer()).click();
+        await settle();
+        expect(root.querySelector('dialog')).toBeNull();
+        // La tablette a pu être révoquée : la liste est relue.
+        expectTablets().flush({ items: [T1, T2_REVOKED], nextCursor: null });
+        await settle();
+        expect(tabletRow('000000000000022').querySelector('.revoked-badge')).not.toBeNull();
+        expect(document.activeElement).toBe(button('Modifier la tablette 000000000000022'));
+      });
+
+      it('propose de se reconnecter après un 401', async () => {
+        await openRevocation();
+        await confirmRevocation();
+        expectRevoke().flush(problem(401, 'UNAUTHENTICATED'), {
+          status: 401,
+          statusText: 'Unauthorized',
+        });
+        await settle();
+
+        button('Se reconnecter', drawer()).click();
+        expect(auth.login).toHaveBeenCalledOnce();
+      });
+    });
+
+    describe('Association refusée par le cœur', () => {
+      beforeEach(async () => {
+        await render(['FLEET_MANAGER']);
+        await loadLists();
+      });
+
+      it('explique le refus 409 TABLET_REVOKED_NOT_ASSIGNABLE et retire le choix du véhicule', async () => {
+        button('Associer la tablette 000000000000022 à un véhicule').click();
+        await settle();
+        type('#association-vehicle', 'v2');
+        const save = drawer().querySelector<HTMLButtonElement>('button[type="submit"]');
+        save?.focus();
+        await submit();
+        http
+          .expectOne({ method: 'PUT', url: '/api/v1/tablets/t2/vehicle' })
+          .flush(problem(409, 'TABLET_REVOKED_NOT_ASSIGNABLE'), {
+            status: 409,
+            statusText: 'Conflict',
+          });
+        await settle();
+
+        const alert = drawer().querySelector<HTMLElement>('[data-fj-error-alert]');
+        expect(alert?.textContent?.trim()).toBe(
+          'Cette tablette a été révoquée : elle ne peut plus être associée à aucun véhicule. Choisissez une autre tablette.',
+        );
+        expect(document.activeElement).toBe(alert);
+        expect(drawer().querySelector('#association-vehicle')).toBeNull();
+        expect(drawer().querySelectorAll('[data-fj-error-alert]')).toHaveLength(1);
+
+        // Listes relues : la tablette apparaît révoquée, le message reste en place.
+        expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+        expectTablets().flush({ items: [T1, T2_REVOKED], nextCursor: null });
+        await settle();
+        expect(drawer().querySelector('[data-fj-error-alert]')).toBe(alert);
+        expect(tabletRow('000000000000022').querySelector('.revoked-badge')).not.toBeNull();
+        http.expectNone({ method: 'PUT', url: '/api/v1/tablets/t2/vehicle' });
+      });
+
+      it('dissocie une tablette révoquée encore associée', async () => {
+        button('Révoquer la tablette 000000000000011').click();
+        await settle();
+        await confirmRevocation();
+        expectRevoke('t1').flush(T1_REVOKED);
+        await settle();
+        expectTablets().flush({ items: [T1_REVOKED, T2], nextCursor: null });
+        await settle();
+
+        button('Dissocier la tablette 000000000000011 de son véhicule').click();
+        await settle();
+        button('Dissocier', drawer()).click();
+        await settle();
+        http
+          .expectOne({ method: 'DELETE', url: '/api/v1/tablets/t1/vehicle' })
+          .flush({ ...T1_REVOKED, vehicleId: null, associatedAt: null });
+        await settle();
+
+        expect(root.querySelector('.notice-zone')?.textContent).toContain(
+          'Tablette 000000000000011 dissociée de son véhicule.',
+        );
+        expectVehicles().flush({ items: [{ ...V1, tabletId: null }, V2], nextCursor: null });
+        expectTablets().flush({
+          items: [{ ...T1_REVOKED, vehicleId: null, associatedAt: null }, T2],
+          nextCursor: null,
+        });
+        await settle();
+        // Révoquée et sans véhicule : ni « Associer » ni « Révoquer ».
+        const row = tabletRow('000000000000011');
+        expect(row.querySelectorAll('button')).toHaveLength(1);
+        expect(row.querySelector('.revoked-badge')).not.toBeNull();
+      });
+    });
+  });
 });

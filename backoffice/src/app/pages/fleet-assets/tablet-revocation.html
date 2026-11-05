@@ -1,0 +1,75 @@
+<form class="form" (submit)="submit($event)" novalidate>
+  @let current = tablet();
+  <dl class="recap" data-testid="tablet-revocation-recap">
+    <div class="recap-item">
+      <dt>{{ 'fleet.tablet.imei' | translate }}</dt>
+      <dd class="mono">{{ current.imei }}</dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'fleet.tablet.model' | translate }}</dt>
+      <dd>{{ current.model }}</dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'fleet.tablet.simNumber' | translate }}</dt>
+      <dd class="mono">{{ current.simNumber }}</dd>
+    </div>
+    <div class="recap-item">
+      <dt>{{ 'fleet.tablet.vehicle' | translate }}</dt>
+      <dd>
+        @if (!current.vehicleId) {
+          {{ 'fleet.tablet.noVehicle' | translate }}
+        } @else if (vehicle(); as associated) {
+          {{ associated.plateNumber }}
+        } @else {
+          {{ 'fleet.tablet.vehicleAssociated' | translate }}
+        }
+      </dd>
+    </div>
+  </dl>
+
+  @if (!closedOut()) {
+    <p class="alert alert-info" id="tablet-revocation-effect">
+      {{ 'fleet.revocation.effect' | translate }}
+    </p>
+    <p class="form-text">
+      {{
+        (current.vehicleId ? 'fleet.revocation.afterAssociated' : 'fleet.revocation.after')
+          | translate
+      }}
+    </p>
+  }
+
+  @if (error(); as failure) {
+    <fj-error-alert [error]="failure" [messageOverride]="messageKey(failure)" />
+    @if (failure.status === 401) {
+      <button type="button" class="btn btn-secondary" (click)="reconnect()">
+        {{ 'auth.expired.reconnect' | translate }}
+      </button>
+    }
+  }
+
+  <div class="form-actions">
+    @if (closedOut()) {
+      <button type="button" class="btn btn-secondary" (click)="dismissed.emit()">
+        {{ 'common.close' | translate }}
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="saving()"
+        (click)="dismissed.emit()"
+      >
+        {{ 'fleet.revocation.keep' | translate }}
+      </button>
+      <button
+        type="submit"
+        class="btn btn-dark"
+        aria-describedby="tablet-revocation-effect"
+        [fjBusy]="saving()"
+      >
+        {{ submitKey() | translate }}
+      </button>
+    }
+  </div>
+</form>

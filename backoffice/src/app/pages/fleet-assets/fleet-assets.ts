@@ -1,19 +1,23 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
+  Injector,
   OnInit,
   signal,
   viewChild,
   WritableSignal,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Observable } from 'rxjs';
 
 import { FleetApi } from '../../api/fleet-api.service';
-import { Tablet, Vehicle } from '../../api/fleet.models';
+import { isRevoked, Tablet, Vehicle } from '../../api/fleet.models';
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
@@ -23,11 +27,14 @@ import { MaintenancePlans } from './maintenance-plans';
 import { MaintenanceRecords } from './maintenance-records';
 import { TabletAssociation } from './tablet-association';
 import { TabletForm } from './tablet-form';
+import { TabletRevocation } from './tablet-revocation';
 import { VehicleForm } from './vehicle-form';
 
 /** Rôles du contrat (`x-roles`) pour la lecture des tablettes et pour toute écriture. */
 export const TABLET_READ_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'SUPPORT', 'ADMIN'];
 export const FLEET_WRITE_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
+/** `x-roles` de `revokeTablet` (contrat 3.3.0, ADR 0041 point 1). */
+export const TABLET_REVOKE_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
 
 type ListState<T> =
   | { readonly kind: 'loading' }
@@ -38,13 +45,15 @@ type ListState<T> =
 type Panel =
   | { readonly kind: 'vehicle'; readonly vehicle: Vehicle | null }
   | { readonly kind: 'tablet'; readonly tablet: Tablet | null }
-  | { readonly kind: 'association'; readonly tabletId: string };
+  | { readonly kind: 'association'; readonly tabletId: string }
+  | { readonly kind: 'revocation'; readonly tablet: Tablet };
 
 /**
  * « Véhicules et tablettes » (L1-FLT-01) : liste des tricycles et de leurs tablettes,
  * enregistrement, modification, association et dissociation ; puis les plans d'entretien des
  * véhicules et les entretiens réalisés (L1-FLT-02, sections `fj-maintenance-plans` et
- * `fj-maintenance-records`). L'écriture n'est proposée qu'au
+ * `fj-maintenance-records`). Révocation d'une tablette volée (L1-TRK-01, ADR 0041), définitive,
+ * sans levée. L'écriture n'est proposée qu'au
  * gestionnaire de flotte et à l'administrateur ; l'API refuse de toute façon les autres rôles.
  */
 @Component({
@@ -57,6 +66,7 @@ type Panel =
     VehicleForm,
     TabletForm,
     TabletAssociation,
+    TabletRevocation,
     MaintenancePlans,
     MaintenanceRecords,
   ],
@@ -69,9 +79,18 @@ export class FleetAssets implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly maintenancePlans = viewChild(MaintenancePlans);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
+  /** Révocation d'issue inconnue (coupure, erreur serveur) : liste relue à la fermeture. */
+  private revocationOutcomeUnknown = false;
+  /** Tablette dont la ligne reprend le focus après la prochaine lecture de la liste. */
+  private focusAfterTabletsLoad: string | null = null;
 
   protected readonly canWrite = computed(() => this.auth.hasAnyRole(FLEET_WRITE_ROLES));
   protected readonly canReadTablets = computed(() => this.auth.hasAnyRole(TABLET_READ_ROLES));
+  protected readonly canRevoke = computed(() => this.auth.hasAnyRole(TABLET_REVOKE_ROLES));
+  protected readonly isRevoked = isRevoked;
 
   protected readonly vehicles = signal<ListState<Vehicle>>({ kind: 'loading' });
   protected readonly tablets = signal<ListState<Tablet>>({ kind: 'loading' });
@@ -110,7 +129,7 @@ export class FleetAssets implements OnInit {
   }
 
   protected loadTablets(): void {
-    this.load(this.api.listAllTablets(), this.tablets);
+    this.load(this.api.listAllTablets(), this.tablets, () => this.restorePendingFocus());
   }
 
   protected reconnect(): void {
@@ -129,6 +148,7 @@ export class FleetAssets implements OnInit {
   protected open(panel: Panel): void {
     this.notice.set(null);
     this.saving.set(false);
+    this.revocationOutcomeUnknown = false;
     this.panel.set(panel);
   }
 
@@ -140,7 +160,44 @@ export class FleetAssets implements OnInit {
     if (this.saving()) {
       return;
     }
+    const current = this.panel();
     this.panel.set(null);
+    if (current?.kind !== 'revocation') {
+      return;
+    }
+    // Le bouton « Révoquer » qui a ouvert le volet a pu disparaître (tablette relue entre-temps).
+    this.restoreTabletFocus(current.tablet.id);
+    if (this.revocationOutcomeUnknown) {
+      // La tablette a pu être révoquée : liste relue, et focus rendu à sa ligne si besoin.
+      this.revocationOutcomeUnknown = false;
+      this.focusAfterTabletsLoad = current.tablet.id;
+      this.loadTablets();
+    }
+  }
+
+  protected revocationUncertain(): void {
+    this.revocationOutcomeUnknown = true;
+  }
+
+  /** Tablette disparue pendant la révocation (`404`) : liste relue, volet laissé ouvert. */
+  protected revocationStale(): void {
+    this.loadTablets();
+  }
+
+  /**
+   * Tablette révoquée : sa ligne prend aussitôt la fiche renvoyée (badge « Révoquée », plus de
+   * bouton « Révoquer » ni « Associer »), le focus va à « Modifier » sur cette ligne, puis la
+   * liste est relue.
+   */
+  protected tabletRevoked(tablet: Tablet): void {
+    this.saving.set(false);
+    this.revocationOutcomeUnknown = false;
+    this.panel.set(null);
+    this.replaceTablet(tablet);
+    this.notice.set({ key: 'fleet.notice.tabletRevoked', params: { imei: tablet.imei } });
+    this.restoreTabletFocus(tablet.id);
+    this.focusAfterTabletsLoad = tablet.id;
+    this.loadTablets();
   }
 
   protected vehicleSaved(vehicle: Vehicle, created: boolean): void {
@@ -197,14 +254,66 @@ export class FleetAssets implements OnInit {
   }
 
   /** Premier chargement : état « chargement ». Rechargement : la liste reste affichée. */
-  private load<T>(request: Observable<T[]>, state: WritableSignal<ListState<T>>): void {
+  private load<T>(
+    request: Observable<T[]>,
+    state: WritableSignal<ListState<T>>,
+    settled?: () => void,
+  ): void {
     if (state().kind !== 'loaded') {
       state.set({ kind: 'loading' });
     }
     request.subscribe({
-      next: (items) => state.set({ kind: 'loaded', items }),
-      error: (failure: unknown) => state.set({ kind: 'error', error: toApiError(failure) }),
+      next: (items) => {
+        state.set({ kind: 'loaded', items });
+        settled?.();
+      },
+      error: (failure: unknown) => {
+        state.set({ kind: 'error', error: toApiError(failure) });
+        settled?.();
+      },
     });
+  }
+
+  private replaceTablet(updated: Tablet): void {
+    const state = this.tablets();
+    if (state.kind !== 'loaded') {
+      return;
+    }
+    this.tablets.set({
+      kind: 'loaded',
+      items: state.items.map((item) => (item.id === updated.id ? updated : item)),
+    });
+  }
+
+  private restorePendingFocus(): void {
+    const pending = this.focusAfterTabletsLoad;
+    this.focusAfterTabletsLoad = null;
+    if (pending) {
+      this.restoreTabletFocus(pending);
+    }
+  }
+
+  /**
+   * Volet fermé : le volet rend le focus au bouton qui l'a ouvert. Si ce bouton a disparu
+   * (tablette révoquée, liste relue), le focus va à « Modifier » sur la ligne de la tablette, à
+   * défaut au bouton « Ajouter une tablette ». Un focus encore dans la page n'est pas déplacé.
+   */
+  private restoreTabletFocus(tabletId: string): void {
+    afterNextRender(
+      () => {
+        const active = this.document.activeElement;
+        const root = this.host.nativeElement;
+        if (active && active !== this.document.body && root.contains(active)) {
+          return;
+        }
+        const target =
+          Array.from(root.querySelectorAll<HTMLElement>('[data-edit-tablet]')).find(
+            (item) => item.dataset['editTablet'] === tabletId,
+          ) ?? root.querySelector<HTMLElement>('[data-add-tablet]');
+        target?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 }
 

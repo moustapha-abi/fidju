@@ -107,6 +107,11 @@
                   <span class="muted">{{ 'fleet.vehicle.noTablet' | translate }}</span>
                 } @else if (tabletOf(vehicle); as tablet) {
                   <span class="mono">{{ tablet.imei }}</span>
+                  @if (isRevoked(tablet)) {
+                    <span class="badge revoked-badge revoked-inline">
+                      {{ 'fleet.tablet.revoked' | translate }}
+                    </span>
+                  }
                 } @else {
                   {{ 'fleet.vehicle.tabletAssociated' | translate }}
                 }
@@ -148,6 +153,7 @@
       <button
         type="button"
         class="btn btn-primary"
+        data-add-tablet
         (click)="open({ kind: 'tablet', tablet: null })"
       >
         {{ 'fleet.tablets.add' | translate }}
@@ -215,7 +221,22 @@
         <tbody>
           @for (tablet of tabletItems(); track tablet.id) {
             <tr>
-              <th scope="row" class="strong mono">{{ tablet.imei }}</th>
+              <th scope="row" class="strong mono">
+                {{ tablet.imei }}
+                @if (tablet.revokedAt) {
+                  <span class="revocation">
+                    <span class="badge revoked-badge">{{
+                      'fleet.tablet.revoked' | translate
+                    }}</span>
+                    <span class="revoked-on">
+                      {{
+                        'fleet.tablet.revokedOn'
+                          | translate: { date: (tablet.revokedAt | fjDateTime) }
+                      }}
+                    </span>
+                  </span>
+                }
+              </th>
               <td class="wrap">{{ tablet.model }}</td>
               <td class="mono">{{ tablet.simNumber }}</td>
               <td>{{ tablet.appVersion || ('fleet.tablet.noAppVersion' | translate) }}</td>
@@ -247,6 +268,7 @@
                     <button
                       type="button"
                       class="btn btn-secondary btn-small"
+                      [attr.data-edit-tablet]="tablet.id"
                       [attr.aria-label]="
                         'fleet.tablets.editLabel' | translate: { imei: tablet.imei }
                       "
@@ -265,7 +287,7 @@
                       >
                         {{ 'fleet.tablets.unassign' | translate }}
                       </button>
-                    } @else {
+                    } @else if (!isRevoked(tablet)) {
                       <button
                         type="button"
                         class="btn btn-dark btn-small"
@@ -275,6 +297,19 @@
                         (click)="open({ kind: 'association', tabletId: tablet.id })"
                       >
                         {{ 'fleet.tablets.assign' | translate }}
+                      </button>
+                    }
+                    @if (canRevoke() && !isRevoked(tablet)) {
+                      <button
+                        type="button"
+                        class="btn btn-link btn-small"
+                        [attr.data-revoke-tablet]="tablet.id"
+                        [attr.aria-label]="
+                          'fleet.tablets.revokeLabel' | translate: { imei: tablet.imei }
+                        "
+                        (click)="open({ kind: 'revocation', tablet })"
+                      >
+                        {{ 'fleet.tablets.revoke' | translate }}
                       </button>
                     }
                   </div>
@@ -361,6 +396,26 @@
             (stale)="refreshAll()"
             (cancelled)="close()"
             (busy)="saving.set($event)"
+          />
+        </fj-drawer>
+      }
+    }
+    @case ('revocation') {
+      @if (current.kind === 'revocation') {
+        <fj-drawer
+          [title]="'fleet.revocation.title' | translate"
+          [subtitle]="'fleet.tablets.imeiSubtitle' | translate: { imei: current.tablet.imei }"
+          [busy]="saving()"
+          (closed)="close()"
+        >
+          <fj-tablet-revocation
+            [tablet]="current.tablet"
+            [vehicle]="vehicleOf(current.tablet)"
+            (revoked)="tabletRevoked($event)"
+            (dismissed)="close()"
+            (busy)="saving.set($event)"
+            (uncertain)="revocationUncertain()"
+            (stale)="revocationStale()"
           />
         </fj-drawer>
       }

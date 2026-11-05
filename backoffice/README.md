@@ -2,7 +2,7 @@
 
 Application Angular d'exploitation : flotte en direct, courses, dispatch manuel, alertes, chauffeurs et caisse, tarifs et zones, comptes.
 
-Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2) la section « Plans d'entretien » de l'écran « Véhicules et tablettes » (L1-FLT-02, partie 2) et l'annuaire des comptes, en consultation (L1-ACC-02, partie 2b).
+Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office ; révocation d'une tablette, L1-TRK-01) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2) la section « Plans d'entretien » de l'écran « Véhicules et tablettes » (L1-FLT-02, partie 2) et l'annuaire des comptes, en consultation (L1-ACC-02, partie 2b).
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/backoffice.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
@@ -106,6 +106,17 @@ Pour ajouter un texte : créer la clé dans `fr.json`, puis l'utiliser dans le g
 - **Association** : une tablette associée se dissocie d'abord (`409 TABLET_ALREADY_ASSOCIATED`, message affiché tel que le décrit le contrat) ; un véhicule qui porte déjà une tablette n'est pas proposé.
 - **États** : chargement, liste vide, erreur réseau avec « Réessayer », refus 403 sans nouvel essai, session invalide (401) avec « Se reconnecter ». Les tableaux larges défilent dans leur propre zone, la colonne d'actions reste visible.
 - **Dates** : affichées en `Africa/Dakar` par le tube `fjDateTime` (ADR 0015), quel que soit le fuseau du poste.
+
+## Véhicules et tablettes : la révocation d'une tablette (L1-TRK-01, ADR 0041)
+
+- **Contrat** : `revokeTablet` (`POST /api/v1/tablets/{tabletId}/revoke`, sans corps) et champ `Tablet.revokedAt` du contrat 3.3.0 ; code `409 TABLET_REVOKED_NOT_ASSIGNABLE` d'`assignTabletToVehicle`. La route du cœur est développée en parallèle : l'écran est construit contre le contrat et testé avec `HttpTestingController`.
+- **Rôles** (`x-roles`, ADR 0041 point 1) : gestionnaire de flotte et administrateur (`TABLET_REVOKE_ROLES`). Le support voit la révocation dans la liste, sans bouton ; l'opérateur ne voit pas la liste des tablettes. L'API reste la seule garantie.
+- **Bouton « Révoquer »** : sur la ligne de chaque tablette non révoquée, dans la colonne d'actions. Il ouvre le volet « Révoquer la tablette » : rappel de la tablette (IMEI, modèle, SIM, véhicule), effet en une phrase (définitive, blocage immédiat, plus d'association, aucune levée), rappel des gestes à demander au technicien d'ABI (ADR 0040 point 9) et, pour une tablette associée, de la dissociation pour poser la tablette de rechange. Aucun appel avant « Révoquer définitivement » ; « Ne pas révoquer » ferme sans rien envoyer.
+- **Aucune levée** (ADR 0041 point 2) : le contrat n'a pas de route pour lever une révocation, l'écran n'en propose pas.
+- **Tablette révoquée** : sous l'IMEI, badge « Révoquée » (sur une ligne) et heure de la révocation en `Africa/Dakar` ; badge aussi à côté de l'IMEI dans la liste des véhicules. Plus de bouton « Révoquer » ni « Associer » ; « Dissocier » et « Modifier » restent proposés (le contrat les admet). « Révoquer » est un lien (charte §5, action mineure, zone de 48 px) pour limiter la largeur de la colonne d'actions.
+- **Association refusée** : `409 TABLET_REVOKED_NOT_ASSIGNABLE` (révocation faite entre-temps) affiche un message en clair, retire aussitôt le choix du véhicule et relit les listes. Une tablette révoquée ouverte dans le volet d'association n'y propose que « Fermer ».
+- **Idempotence et erreurs** : `Idempotency-Key` gardée pour un renvoi après une coupure, une erreur serveur, un `429` ou une requête en cours (la route est aussi idempotente côté cœur). `403` et `404` : message propre, sans nouvel essai, seul « Fermer » reste ; après un `404`, la liste est relue. `401` : « Se reconnecter ». Coupure : message qui dit que la révocation n'est peut-être pas enregistrée ; après un échec d'issue inconnue, la liste est relue à la fermeture du volet. Une seule annonce par échec (focus sur le message, comme dans les autres volets).
+- **Après succès** : la ligne prend aussitôt la fiche renvoyée (badge et heure), la page annonce la révocation, le focus va à « Modifier » sur la ligne (le bouton « Révoquer » a disparu), puis la liste est relue.
 
 ## Véhicules et tablettes : les plans d'entretien (L1-FLT-02, partie 2)
 

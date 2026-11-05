@@ -26,6 +26,7 @@ export function tablet(overrides: Partial<Tablet> = {}): Tablet {
     appVersion: '0.3.0',
     vehicleId: null,
     associatedAt: null,
+    revokedAt: null,
     createdAt: '2026-10-21T09:12:00Z',
     ...overrides,
   };
