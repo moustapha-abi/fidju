@@ -505,7 +505,7 @@ class FleetApiIntegrationTests {
     @Test
     void theRevocationIsReadOnTheTabletAndNeverChangedByAnUpdate() throws Exception {
         String tablet = createTablet(IMEI);
-        as("OPERATOR", get(TABLETS + "/" + tablet))
+        as("SUPPORT", get(TABLETS + "/" + tablet))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("\"revokedAt\":null")));
 

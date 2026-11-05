@@ -264,8 +264,8 @@ class PositionApiIntegrationTests {
 
         // Journal : identifiants et compteurs ; jamais une coordonnée, même en DEBUG (Spring MVC et JDBC compris).
         assertThat(output.getAll())
-                .contains("Positions du service " + shift + " (chauffeur " + driverA + ", véhicule " + V1
-                        + ") : 2 enregistrées, 0 doublons, 0 rejetées.")
+                .contains("Positions du service " + shift + " (chauffeur " + driverA + ", tablette " + T1 + ", véhicule "
+                        + V1 + ") : 2 enregistrées, 0 doublons, 0 rejetées.")
                 .doesNotContain(LAT)
                 .doesNotContain(LNG)
                 .doesNotContain("271.5");
