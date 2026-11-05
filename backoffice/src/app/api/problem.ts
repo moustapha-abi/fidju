@@ -35,6 +35,7 @@ export type FleetErrorCode =
   | 'TABLET_IMEI_ALREADY_EXISTS'
   | 'TABLET_ALREADY_ASSOCIATED'
   | 'TABLET_NOT_ASSOCIATED'
+  | 'TABLET_REVOKED_NOT_ASSIGNABLE'
   | 'VEHICLE_IN_SHIFT'
   | 'VEHICLE_NOT_AVAILABLE'
   | 'MAINTENANCE_PLAN_NOT_APPLICABLE'
@@ -99,6 +100,7 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   TABLET_IMEI_ALREADY_EXISTS: 'errors.imeiAlreadyExists',
   TABLET_ALREADY_ASSOCIATED: 'errors.tabletAlreadyAssociated',
   TABLET_NOT_ASSOCIATED: 'errors.tabletNotAssociated',
+  TABLET_REVOKED_NOT_ASSIGNABLE: 'errors.tabletRevokedNotAssignable',
   VEHICLE_IN_SHIFT: 'errors.vehicleInShift',
   VEHICLE_NOT_AVAILABLE: 'errors.vehicleNotAvailable',
   MAINTENANCE_PLAN_NOT_APPLICABLE: 'errors.maintenancePlanNotApplicable',
