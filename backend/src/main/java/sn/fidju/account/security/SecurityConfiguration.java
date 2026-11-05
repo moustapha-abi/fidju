@@ -69,6 +69,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code OPERATOR} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
+ *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -188,6 +190,15 @@ class SecurityConfiguration {
     /** Attribution manuelle d'une course ({@code assignRideManually}, tag {@code dispatch}, L1-DSP-02). */
     static final String RIDE_ASSIGNMENT_PATH = "/api/v1/dispatch/rides/*/assignment";
 
+    /** Repères locaux ({@code listLandmarks}, tag {@code ride}, L1-RID-02) : seule route sous ce chemin. */
+    static final String[] LANDMARK_PATHS = {"/api/v1/places/landmarks", "/api/v1/places/landmarks/**"};
+
+    /**
+     * {@code x-roles} de {@code listLandmarks} : ni {@code FLEET_MANAGER}, ni {@code SUPPORT}, ni {@code ADMIN}, ni
+     * {@code TABLET}.
+     */
+    static final String[] LANDMARK_READ_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
+
     /** {@code x-roles} de {@code getRide} et de {@code listRides} : ni {@code ADMIN} ni {@code TABLET}. */
     static final String[] RIDE_READ_ROLES = {
         Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
@@ -242,6 +253,10 @@ class SecurityConfiguration {
                         // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
                         .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())
+                        // Repères locaux (listLandmarks, x-roles [PASSENGER, DRIVER, OPERATOR]) : refus au filtre des
+                        // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
+                        // méthode (même principe que C57).
+                        .requestMatchers(LANDMARK_PATHS).hasAnyRole(LANDMARK_READ_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
