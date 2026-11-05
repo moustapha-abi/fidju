@@ -1,6 +1,6 @@
 # FIDJU — Registre des traitements de données personnelles
 
-Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026, mis à jour le 31 octobre 2026 (T8 : note du chauffeur montrée au passager, ADR 0033, et arbitrages du même jour, #58) · story L0-07 (issue #62)
+Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026, mis à jour le 31 octobre 2026 (T8 : note du chauffeur montrée au passager, ADR 0033, et arbitrages du même jour, #58) et le 5 novembre 2026 (T3 : tricycle hors service affiché à la dernière position de son dernier service, suivi en direct par le support et l'administrateur ; arbitrage du product owner titulaire, #123, ADR 0043) · story L0-07 (issue #62)
 
 > **Statut : projet de travail.** Ce registre prépare la déclaration à la Commission de protection des Données Personnelles (CDP, voir `dossier-cdp.md`). Il ne vaut pas avis juridique : il est à valider par le product owner titulaire et par un juriste. Les mentions « à vérifier » signalent ce qui n'est établi ni par les repères juridiques cités, ni par les documents du dépôt. Les mentions « à décider » renvoient à l'issue où l'arbitrage est attendu.
 
@@ -123,7 +123,7 @@ La tablette Android fixée au tricycle sert de traceur GPS (ADR 0003). Elle est 
 - **Finalités** :
   1. attribuer la course au tricycle disponible le plus proche (dispatch) ;
   2. montrer au passager l'approche du tricycle et le temps d'arrivée, pendant sa course ;
-  3. superviser la flotte en direct pendant le service (opérateur, gestionnaire) ;
+  3. superviser la flotte en direct pendant le service (opérateur, gestionnaire de flotte, support, administrateur ; décision du 5 novembre 2026, ADR 0043). Sur la même carte, un tricycle hors service reste affiché, grisé, à la dernière position de son dernier service, avec l'heure de cette position, jusqu'à l'ouverture du service suivant (même décision) ;
   4. alerter le gestionnaire quand une tablette n'émet plus pendant un service, ou quand le tricycle sort de la zone de service ;
   5. repérer, hors service et pendant les heures d'ouverture, un déplacement du tricycle (alerte « circulation hors service », ADR 0011) : protection du véhicule et des recettes ;
   6. porter assistance lors d'une alerte de sécurité (T7).
@@ -138,13 +138,14 @@ La tablette Android fixée au tricycle sert de traceur GPS (ADR 0003). Elle est 
   - règle de détection de l'alerte « circulation hors service » (ADR 0011) : le point de référence est la dernière position du véhicule à la fermeture de son dernier service ou, à défaut, la première position hors service de la plage d'ouverture. Le dépôt n'est pas le point de mesure. Une position à plus du seuil de déplacement de ce point crée l'alerte, sauf si sa précision est moins bonne que le seuil. Une seule alerte ouverte par véhicule, fermée automatiquement à l'ouverture d'un service ;
   - en dehors des heures d'ouverture et hors service : aucun envoi ; un point reçu malgré tout est rejeté et non conservé (`OUTSIDE_OPERATING_HOURS`). Service resté ouvert après les heures d'ouverture : question ouverte de L1-TRK-01, liée à #24 ;
   - les positions hors service ne sont ni affichées en direct ni renvoyées par les routes de dernière position. Elles ne servent qu'à l'alerte « circulation hors service », visible du seul gestionnaire de flotte (dossier §8 ; correction de la PR #22, #23) ;
+  - pour un tricycle hors service, les routes de dernière position (`listLatestVehiclePositions`, `getLatestVehiclePosition`) renvoient la dernière position **en service** de son dernier service ; la carte « Flotte en direct » l'affiche grisée, avec son heure, sans chauffeur rattaché, jusqu'à l'ouverture du service suivant (décision du 5 novembre 2026, option B, ADR 0043 ; PR #193 et #194). Ce point n'est pas une position hors service et ne bouge pas tant que le tricycle est hors service ;
   - la collecte hors service n'est activée en production qu'après l'information écrite des chauffeurs (L1-TRK-01, ADR 0011).
 - **Usage de la vitesse** : enregistrée avec chaque point. Son usage pour évaluer la conduite n'est prévu par aucune story : **à confirmer par le product owner**. Recommandation : ne pas l'utiliser au pilote et l'écrire dans la note d'information.
 - **Destinataires internes** :
-  - opérateur et gestionnaire : carte en direct des tricycles en service ;
+  - opérateur, gestionnaire de flotte, support et administrateur : carte « Flotte en direct » des tricycles en service, et dernière position de service, grisée, des tricycles hors service (rôles du contrat 3.3.0) ;
   - gestionnaire : alertes de circulation hors service, de sortie de zone, de tablette silencieuse ;
   - passager : position du tricycle de `ACCEPTEE` à `EN_COURSE` de sa course ;
-  - support et administrateur : suivi en direct à retirer au lot 1 (constat C5, recommandation).
+  - support et administrateur : suivi en direct conservé, comme l'opérateur et le gestionnaire de flotte (décision du product owner titulaire du 5 novembre 2026, #123, ADR 0043). Le constat C5 de la revue du contrat v1, qui recommandait de le retirer au lot 1, est tranché dans ce sens.
 - **Sous-traitants** : ABI, OVHcloud, opérateur SIM (connectivité), fournisseur MDM (sans localisation propre, à vérifier).
 - **Transferts** : Europe (OVHcloud).
 - **Conservation** : **à décider (L0-H8, #17)**. Propositions déjà faites, à valider par un juriste et à confronter à la délibération n° 2020-00491/CDP :
@@ -154,7 +155,7 @@ La tablette Android fixée au tricycle sert de traceur GPS (ADR 0003). Elle est 
   - Mise en œuvre : compression TimescaleDB après 7 jours (dossier §9), purge automatique par politique de rétention, distincte par catégorie (dossier §5).
 - **Mesures de sécurité** : tablette en mode kiosque, verrouillage et effacement à distance (dossier §8) ; identité propre à chaque tablette, révocable en cas de vol, sans accès aux courses (ADR 0011, #27) ; positions acceptées seulement de la tablette du véhicule (constat C2) ; fermeture automatique ou forcée d'un service oublié, pour ne pas traiter un chauffeur absent comme « en service » (#24, bloquant) ; contrôle d'accès par rôle ; filtrage des diffusions à l'émission (#19) ; TLS, chiffrement au repos.
 - **Information des personnes** : note d'information remise à chaque chauffeur contre accusé de réception, avant le démarrage (`information-chauffeurs.md`) ; rappel sur l'écran de connexion de la tablette (texte de C27, #23) ; politique de confidentialité de l'app passager pour la position du tricycle pendant la course.
-- **Points ouverts** : #17 (conservation), #23 (préalables), #24 (service oublié), #27 (identité de la tablette), emplacement du dépôt, finalité de rapprochement des trajets, usage de la vitesse, heures d'ouverture et cadences.
+- **Points ouverts** : #17 (conservation), #23 (préalables), #24 (service oublié), #27 (identité de la tablette), emplacement du dépôt, finalité de rapprochement des trajets, usage de la vitesse, heures d'ouverture et cadences ; besoin du support et de l'administrateur dans le suivi en direct, à écrire dans la déclaration à partir de l'ADR 0043 ; dernière position de service d'un tricycle resté longtemps hors service, au regard de la durée de conservation des positions en service (#17, ADR 0022) ; nouvelle remise de la note d'information aux chauffeurs déjà informés (ADR 0043).
 
 ### T4 — Dossier et gestion des chauffeurs
 

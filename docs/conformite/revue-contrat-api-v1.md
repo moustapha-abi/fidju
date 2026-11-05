@@ -54,7 +54,7 @@ Agent `conformite` · 23 octobre 2026 · avis préparatoire, à valider par le p
 2. Droits d'accès et suppression du compte passager (B5) : ajouter une story au lot 1 ? Recommandation : oui, avant la soumission à l'App Store.
 3. Paramètres du code SMS (B3, question 6 du README) : recommandation de départ, à valider : 6 chiffres, 5 minutes de validité, 5 essais, blocage du numéro 15 minutes, 3 demandes par numéro et par heure, plafonds par adresse IP et global.
 4. Visibilité du numéro du passager (C3) : recommandation : de `ACCEPTEE` à la fin de `EN_COURSE`, avec au plus 30 minutes après `TERMINEE`.
-5. Suivi en direct de la flotte (C5) : recommandation : retirer `SUPPORT` et `ADMIN` au lot 1.
+5. Suivi en direct de la flotte (C5) : recommandation : retirer `SUPPORT` et `ADMIN` au lot 1. **Tranché le 5 novembre 2026** par le product owner titulaire (#123, ADR 0043) : `SUPPORT` et `ADMIN` gardent le suivi en direct (rôles du contrat 3.3.0) ; la recommandation n'est pas retenue. Registre T3 et note d'information des chauffeurs mis à jour.
 6. Authentification du chauffeur liée à la tablette (C2, question 13 du README) : recommandation : connexion seulement par le client Keycloak de l'app en mode kiosque, avec tablette enregistrée par le MDM.
 7. Durée de conservation des positions (L0-H8, R2) : recommandation à valider par un juriste : 3 mois pour les points bruts, au-delà agrégats sans identifiant ; position liée à une course conservée avec la course.
 
@@ -67,3 +67,7 @@ Le contrat est acceptable pour démarrer le lot 1, sous trois conditions :
 - les questions 1, 2, 3 et 7 sont arbitrées avant la recette du lot 1.
 
 La fusion de la PR #2 sans revue `conformite` est un écart à la définition de « terminé » de `CLAUDE.md`.
+
+## Suivi
+
+- 5 novembre 2026 : C5 tranché par le product owner titulaire (#123, ADR 0043), voir la question 5. Le même arbitrage porte sur le constat B3/F4 des avis sur les PR #193 et #194 (tricycle hors service affiché, grisé, à la dernière position de son dernier service) ; ce constat est distinct du constat B3 de la présente revue (code SMS), qui n'est pas concerné.

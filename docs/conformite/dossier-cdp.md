@@ -1,6 +1,6 @@
 # FIDJU — Projet de dossier pour la Commission de protection des Données Personnelles (CDP)
 
-Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026, mis à jour le 31 octobre 2026 (M16, note du chauffeur, ADR 0033, et arbitrages du même jour, #58) · story L0-07 (issue #62)
+Équipe FIDJU, conformité et sécurité · projet du 23 octobre 2026, mis à jour le 31 octobre 2026 (M16, note du chauffeur, ADR 0033, et arbitrages du même jour, #58) et le 5 novembre 2026 (M25, carte « Flotte en direct », ADR 0043) · story L0-07 (issue #62)
 
 > **Statut : projet préparatoire.** Ce dossier prépare les formalités auprès de la CDP. Il ne vaut pas avis juridique et doit être relu par un juriste. **Le dépôt, la signature et le paiement éventuel sont des gestes du product owner titulaire et du responsable de traitement** : le dossier s'arrête au dernier geste. Le détail des traitements est dans `registre-traitements.md` ; la note remise aux chauffeurs est dans `information-chauffeurs.md`.
 
@@ -123,6 +123,7 @@ Liste probable, **à confirmer sur le site officiel de la CDP**.
 | M22 | Service oublié : fermeture automatique ou forcée | Product owner titulaire | #24 |
 | M23 | Qualification de la collecte hors service au regard de la délibération (temps de travail ou non) | Juriste | #23 |
 | M24 | Site public sur GitHub Pages : qualification de GitHub (sous-traitant ou responsable distinct des journaux de visite), pays, durée de conservation des journaux ; hébergeur de la messagerie de `fidju.sn` | Juriste, agent `devops` | #81 (L0-08) |
+| M25 | Carte « Flotte en direct » : **tranché le 5 novembre 2026 (#123, ADR 0043)**. Constat B3/F4 des avis de conformité sur les PR #193 et #194 arbitré (option B) : un tricycle hors service reste affiché, grisé, à la dernière position de son dernier service, avec son heure ; les positions hors service ne sont toujours pas affichées. Constat C5 de la revue du contrat v1 tranché : le support et l'administrateur gardent le suivi en direct, comme l'opérateur et le gestionnaire de flotte. Registre T3 et note d'information mis à jour. **Reste à faire** : reprendre ces deux points dans la description du dossier B (§4) au moment de la finaliser ; nouvelle remise de la note aux chauffeurs déjà informés (M21) | Product owner titulaire (décidé), juriste (relecture) | #123 |
 
 ## 7. Ordre des démarches
 

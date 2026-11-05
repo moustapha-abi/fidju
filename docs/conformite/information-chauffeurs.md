@@ -1,6 +1,14 @@
 # FIDJU — Note d'information des chauffeurs sur la géolocalisation
 
-Équipe FIDJU, conformité et sécurité · brouillon du 23 octobre 2026, mis à jour le 31 octobre 2026 (note moyenne montrée aux passagers, ADR 0033 ; arbitrages du même jour, #58) · story L0-07 (issue #62)
+Équipe FIDJU, conformité et sécurité · brouillon du 23 octobre 2026, mis à jour le 31 octobre 2026 (note moyenne montrée aux passagers, ADR 0033 ; arbitrages du même jour, #58) et le 5 novembre 2026 (tricycle hors service affiché à la dernière position de son dernier service ; suivi en direct par le support et l'administrateur ; arbitrage du product owner titulaire, #123, ADR 0043) · story L0-07 (issue #62)
+
+## Historique des versions
+
+| Date | Changement |
+| --- | --- |
+| 23 octobre 2026 | Premier brouillon. |
+| 31 octobre 2026 | Note moyenne montrée aux passagers (ADR 0033) et arbitrages du même jour (#58). |
+| 5 novembre 2026 | Arbitrage du product owner titulaire du 5 novembre 2026 au soir (#123, ADR 0043) : un tricycle hors service reste sur la carte « Flotte en direct », grisé, à la dernière position de son dernier service, avec l'heure de cette position ; le support et l'administrateur voient, comme l'opérateur et le gestionnaire de flotte, la position des tricycles en service. Sections 2, 3 et 5 modifiées. |
 
 ## À l'attention de l'équipe (ne fait pas partie de la note remise)
 
@@ -8,9 +16,10 @@
 - **Quand la remettre** : à chaque chauffeur, contre accusé de réception, avant son premier service réel, et dans tous les cas **avant l'activation de la collecte hors service** (ADR 0011, L1-TRK-01). Aussi avant tout test sur le terrain avec un vrai chauffeur.
 - **Comment** : document écrit, en français et en wolof, accompagné d'une présentation orale en wolof par une personne de FIDJU, avec un temps pour les questions (revue de la PR #54, R27). Le besoin en diola ou en mandinka est à vérifier sur le terrain (ADR 0002) : prévoir au moins une explication orale dans la langue du chauffeur.
 - **Version wolof** : emplacement prévu `docs/conformite/information-chauffeurs-wo.md`. Elle n'est pas rédigée ici : elle doit être traduite à partir de la version française validée, puis relue par un locuteur natif, idéalement de Ziguinchor. La traduction suit la version française ; toute modification de la note française entraîne celle de la version wolof.
-- **Sources** : ADR 0001, 0003, 0010, 0011, 0012, 0013, 0033 ; dossier de conception, sections 2 et 8 ; L1-TRK-01, L1-TRK-03, L1-DRV-01 à L1-DRV-04, L1-RID-04, L1-SAF-01, L1-SAF-02 ; issues #17, #23 (rappel C27), #24, #25, #34, #56, #58 ; `registre-traitements.md` (T3, T4, T5, T8).
+- **Sources** : ADR 0001, 0003, 0010, 0011, 0012, 0013, 0033, 0043 ; dossier de conception, sections 2 et 8 ; L1-TRK-01, L1-TRK-03, L1-DRV-01 à L1-DRV-04, L1-RID-04, L1-SAF-01, L1-SAF-02 ; issues #17, #23 (rappel C27), #24, #25, #34, #56, #58, #123 ; `registre-traitements.md` (T3, T4, T5, T8).
 - **Accusé de réception, pas consentement** : le chauffeur signe qu'il a reçu et compris la note. On ne lui demande pas son accord, qui ne serait pas libre dans une relation de travail (à vérifier par le juriste).
 - **Note moyenne montrée aux passagers (ADR 0033)** : c'est l'évaluation d'un salarié, montrée à chaque passager. La section 6 en donne la finalité, le seuil, la période de calcul, ce qui n'est jamais montré et la durée de conservation. Elle suit aussi les arbitrages du product owner titulaire du 31 octobre 2026 (dernier commentaire de #58) : au back-office, seuls le gestionnaire de flotte et l'administrateur voient la note, qui ne sert pas à l'attribution des courses ; le chauffeur voit sa propre note, recalculée une fois par nuit. Restent entre crochets l'usage des notes par l'employeur et le traitement d'une note abusive (#58). **La note ne doit pas être affichée aux passagers avant que chaque chauffeur concerné ait reçu cette note d'information**, contre accusé de réception. Les valeurs du seuil (5 notes) et de la période (12 mois) sont celles de l'ADR 0033 et de la politique de confidentialité publiée ; si elles changent, cette note, la politique et le registre changent avec eux.
+- **Version du 5 novembre 2026 (ADR 0043)** : si cette note a déjà été remise à un chauffeur, même lors d'un test sur le terrain, **elle doit lui être remise de nouveau**, avec ses changements expliqués oralement, contre un nouvel accusé de réception, avant toute donnée réelle sur la carte « Flotte en direct ». Les chauffeurs informés après cette date reçoivent directement cette version. La version wolof suit (point « Version wolof » ci-dessus).
 - **Repère juridique** : la délibération n° 2020-00491/CDP porte sur la géolocalisation des véhicules des salariés. Son contenu exact (finalités admises, information des salariés, collecte hors temps de travail) est à vérifier avant de valider cette note.
 
 ---
@@ -48,14 +57,14 @@ Votre service commence quand vous l'ouvrez sur la tablette et se termine quand v
 
 - vous proposer les courses les plus proches de vous ;
 - montrer au passager où vous êtes, pendant sa course seulement ;
-- permettre à l'opérateur et au gestionnaire de voir où sont les tricycles en service ;
+- permettre à l'opérateur, au gestionnaire de flotte, au support et à l'administrateur de voir où sont les tricycles en service ;
 - prévenir le gestionnaire si la tablette ne donne plus de nouvelles, ou si le tricycle sort de la zone de service ;
 - vous porter secours, ou porter secours à un passager, si une alerte est déclenchée.
 - [Rapprocher les trajets du tricycle et les courses enregistrées, pour repérer des courses faites sans l'application : finalité à confirmer, #23. À retirer si elle n'est pas retenue.]
 
 **Qui voit**
 
-- l'opérateur et le gestionnaire de flotte : la position des tricycles en service, sur la carte ;
+- l'opérateur, le gestionnaire de flotte, le support et l'administrateur de FIDJU : la position des tricycles en service, en direct, sur la carte « Flotte en direct » du back-office, avec le nom du chauffeur en service ;
 - le passager : la position de votre tricycle, de l'acceptation de sa course jusqu'à son arrivée, avec votre prénom et le tricycle ;
 - le prestataire technique de FIDJU, Africa Blue Interaction, seulement pour réparer ou maintenir le système.
 
@@ -71,6 +80,7 @@ En pratique :
 - hors service, le tricycle reste au dépôt de FIDJU : [adresse du dépôt, à définir, #23] ;
 - la tablette envoie alors une position environ toutes les [cadence hors service, à fixer] ;
 - ces positions **ne sont pas affichées sur la carte**. Personne ne suit le tricycle en direct quand vous n'êtes pas en service ;
+- sur la carte « Flotte en direct », le tricycle reste quand même affiché, **grisé**, à l'endroit de sa dernière position pendant son dernier service, c'est-à-dire en général là où ce service a été fermé, avec l'heure de cette position. Votre nom n'est pas affiché à côté. Ce point grisé ne bouge pas : il reste le même jusqu'à l'ouverture du service suivant sur ce tricycle. Il est vu par les mêmes personnes que la carte des tricycles en service (section 2) ;
 - le déplacement se mesure depuis l'endroit où se trouvait le tricycle à la fermeture de son dernier service. Si cet endroit n'est pas connu, il se mesure depuis la première position envoyée hors service pendant les heures d'ouverture ;
 - si le tricycle s'éloigne de ce point de plus de [seuil de déplacement, à fixer], le gestionnaire de flotte reçoit une alerte. Une position trop imprécise ne déclenche pas d'alerte. L'opérateur, le support et les passagers ne voient pas cette alerte ;
 - il n'y a qu'une alerte à la fois par tricycle. Elle se ferme automatiquement à l'ouverture d'un service sur ce tricycle ;
@@ -89,7 +99,7 @@ Quand aucun service n'est ouvert, **la tablette n'envoie rien.** Aucune position
 
 - FIDJU ne suit pas votre téléphone personnel.
 - FIDJU ne reçoit aucune position hors service en dehors des heures d'ouverture.
-- FIDJU n'affiche pas en direct la position d'un tricycle hors service.
+- FIDJU n'affiche aucune position envoyée par un tricycle hors service. Le tricycle reste seulement affiché, grisé, à l'endroit de la fin de son dernier service, avec l'heure de cette position, jusqu'au service suivant (section 3).
 - La tablette n'enregistre ni le son ni l'image, et FIDJU n'écoute pas les appels. [À confirmer avec le réglage de la gestion des tablettes, #13.]
 - La tablette ne peut pas couper le moteur du tricycle.
 - [La vitesse enregistrée ne sert pas à noter votre conduite : à confirmer par l'employeur, #23.]
