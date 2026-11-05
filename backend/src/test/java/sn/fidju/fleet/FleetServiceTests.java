@@ -379,6 +379,82 @@ class FleetServiceTests {
         verify(tablets, never()).findPageBefore(any(), any(), any());
     }
 
+    // ---------------------------------------------------------------- révocation (ADR 0040 point 9, ADR 0041)
+
+    @Test
+    void revocationSetsTheCoreTimeAndKeepsTheAssociationAndTheShift() {
+        TabletEntity tablet = tabletOn(TABLET_ID, VEHICLE_ID);
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tablet));
+        when(guard.hasOpenShift(any())).thenReturn(true);
+
+        Tablet revoked = service.revokeTablet(TABLET_ID);
+
+        assertThat(revoked.revokedAt()).isEqualTo(NOW_MILLIS);
+        assertThat(revoked.vehicleId()).isEqualTo(VEHICLE_ID);
+        assertThat(revoked.associatedAt()).isEqualTo(NOW);
+        assertThat(revoked.model()).isEqualTo(FleetEntitiesTests.tablet().model());
+        verify(tablets).saveAndFlush(tablet);
+        // Service ouvert : la révocation n'en dépend pas et ne le touche pas (ADR 0041, point 3).
+        verify(guard, never()).hasOpenShift(any());
+    }
+
+    @Test
+    void revokingARevokedTabletKeepsTheFirstDateAndWritesNothing() {
+        TabletEntity tablet = freeTablet(TABLET_ID);
+        Instant first = Instant.parse("2026-11-01T07:00:00Z");
+        tablet.revoke(first);
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tablet));
+
+        assertThat(service.revokeTablet(TABLET_ID).revokedAt()).isEqualTo(first);
+        verify(tablets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void revokingAnUnknownTabletIsNotFound() {
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.empty());
+
+        assertRefused(() -> service.revokeTablet(TABLET_ID), FleetErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    @Test
+    void aRevokedTabletCannotBeAssociatedWhateverTheVehicle() {
+        TabletEntity free = freeTablet(TABLET_ID);
+        free.revoke(NOW);
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(free));
+        when(vehicles.findByIdForUpdate(any())).thenReturn(Optional.of(existingVehicle()));
+
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.TABLET_REVOKED_NOT_ASSIGNABLE);
+        verify(tablets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void theRevocationIsCheckedBeforeTheOtherAssignmentRules() {
+        TabletEntity associated = tabletOn(TABLET_ID, VEHICLE_ID);
+        associated.revoke(NOW);
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(associated));
+        when(vehicles.findByIdForUpdate(any())).thenReturn(Optional.of(existingVehicle()));
+        when(guard.hasOpenShift(any())).thenReturn(true);
+
+        // Même véhicule (sinon sans effet), autre véhicule (sinon TABLET_ALREADY_ASSOCIATED), service ouvert.
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.TABLET_REVOKED_NOT_ASSIGNABLE);
+        assertRefused(
+                () -> service.assignTablet(TABLET_ID, OTHER_VEHICLE_ID), FleetErrorCode.TABLET_REVOKED_NOT_ASSIGNABLE);
+        verify(tablets, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void aRevokedTabletCanStillBeUnassigned() {
+        TabletEntity tablet = tabletOn(TABLET_ID, VEHICLE_ID);
+        tablet.revoke(NOW);
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tablet));
+
+        Tablet unassigned = service.unassignTablet(TABLET_ID);
+
+        assertThat(unassigned.vehicleId()).isNull();
+        assertThat(unassigned.revokedAt()).isEqualTo(NOW);
+        verify(tablets).saveAndFlush(tablet);
+    }
+
     // ---------------------------------------------------------------- outils
 
     private static VehicleEntity vehicleWithPlate(UUID id, String plate) {

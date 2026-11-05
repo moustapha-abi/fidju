@@ -15,6 +15,11 @@ public enum FleetErrorCode {
      * de code propre à ce second cas).
      */
     TABLET_ALREADY_ASSOCIATED(409),
+    /**
+     * 409 : tablette révoquée, qui ne peut plus être associée à un véhicule ({@code assignTabletToVehicle}, ADR 0041,
+     * point 4). À ne pas confondre avec {@code 403 TABLET_REVOKED}, qui refuse les jetons de la tablette.
+     */
+    TABLET_REVOKED_NOT_ASSIGNABLE(409),
     /** 409 : véhicule en service. */
     VEHICLE_IN_SHIFT(409),
     /** 409 : véhicule non {@code ACTIVE} ; pour un plan d'entretien, véhicule {@code RETIRED}. */

@@ -49,7 +49,7 @@ public final class TestTablets {
         return insert(jdbc, UUID.randomUUID(), null, ASSOCIATED_AT);
     }
 
-    /** Marque la tablette révoquée (colonne {@code revoked_at}, V19), comme le fera {@code revokeTablet}. */
+    /** Marque la tablette révoquée (colonne {@code revoked_at}, V19), comme le fait {@code revokeTablet}. */
     public static void revoke(JdbcTemplate jdbc, UUID tabletId) {
         jdbc.update("UPDATE fidju.tablets SET revoked_at = now() WHERE id = ?", tabletId);
     }
