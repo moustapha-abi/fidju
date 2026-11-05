@@ -681,8 +681,10 @@ paths:
 
         **Consultation journalisée** (ADR 0041, point 7 ; dossier de conception, section 8) : chaque
         réponse `200` est journalisée par le cœur avec l'auteur de la consultation, le compte
-        consulté et l'heure (UTC). Le journal ne contient aucune des valeurs consultées (ni
-        téléphone, ni courriel, ni numéro de permis). Sa durée de conservation n'est pas fixée
+        consulté et l'heure (UTC). L'auteur et le compte consulté y figurent par leur identifiant
+        technique seul (`sub` du jeton de l'auteur, `userId` du compte consulté), jamais par leur
+        nom, matricule, téléphone ou courriel. Le journal ne contient aucune des valeurs consultées
+        (ni téléphone, ni courriel, ni numéro de permis). Sa durée de conservation n'est pas fixée
         (question ouverte de l'ADR 0041).
       x-roles: [ADMIN]
       responses:
@@ -4930,7 +4932,7 @@ components:
         | `VEHICLE_PLATE_ALREADY_EXISTS` | 409 | Immatriculation déjà enregistrée |
         | `TABLET_IMEI_ALREADY_EXISTS` | 409 | IMEI déjà enregistré |
         | `TABLET_ALREADY_ASSOCIATED` | 409 | Tablette déjà associée à un autre véhicule |
-        | `TABLET_REVOKED_NOT_ASSIGNABLE` | 409 | Tablette révoquée (`revokeTablet`) : elle ne peut plus être associée à un véhicule ; la dissociation reste admise (`assignTabletToVehicle`, ADR 0041, point 4) |
+        | `TABLET_REVOKED_NOT_ASSIGNABLE` | 409 | Tablette révoquée (`revokeTablet`) : elle ne peut plus être associée à un véhicule. Renvoyé par `assignTabletToVehicle` ; la dissociation (`unassignTabletFromVehicle`) reste admise (ADR 0041, point 4) |
         | `TABLET_NOT_ASSOCIATED` | 409 | Tablette (appelante pour `openShift` et `submitPositions`) associée à aucun véhicule |
         | `VEHICLE_IN_SHIFT` | 409 | Véhicule en service |
         | `VEHICLE_NOT_AVAILABLE` | 409 | Véhicule non `ACTIVE` (en entretien ou sorti de la flotte) |
