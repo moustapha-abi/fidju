@@ -446,7 +446,7 @@ describe('Zones (Tarifs et zones)', () => {
         );
       await settle();
 
-      expect(root.textContent).toContain('Le serveur a refusé ce contour : il se croise');
+      expect(root.textContent).toContain('Le serveur a refusé ce contour\u00a0: il se croise');
       expect(root.textContent).toContain('Corrigez le tracé, puis réessayez.');
       expect(root.textContent).not.toContain('server text');
       expect(root.querySelector('fj-zone-editor')).not.toBeNull();
@@ -482,7 +482,7 @@ describe('Zones (Tarifs et zones)', () => {
       await click('Nouvelle zone');
       await clickMap(P1);
       await click('Annuler');
-      expect(root.textContent).toContain('Abandonner le tracé ?');
+      expect(root.textContent).toContain('Abandonner le tracé\u00a0?');
       await click('Continuer le tracé');
       expect(map.draft?.vertices).toEqual([P1]);
 

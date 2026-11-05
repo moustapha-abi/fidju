@@ -408,7 +408,7 @@ describe('Véhicules et tablettes', () => {
 
       const alert = drawer().querySelector('[data-fj-error-alert]')?.textContent ?? '';
       expect(alert).toContain('Ce véhicule est en service');
-      expect(alert).toContain('Référence pour le support : trace-42');
+      expect(alert).toContain('Référence pour le support\u00a0: trace-42');
     });
 
     it('ne fait aucune requête sans modification', async () => {
@@ -500,7 +500,7 @@ describe('Véhicules et tablettes', () => {
       await settle();
 
       expect(drawer().querySelector('[data-fj-error-alert]')?.textContent?.trim()).toBe(
-        "Cette tablette est déjà associée à un autre véhicule : dissociez-la d'abord.",
+        "Cette tablette est déjà associée à un autre véhicule\u00a0: dissociez-la d'abord.",
       );
       expectVehicles().flush({ items: [V1, V2], nextCursor: null });
       expectTablets().flush({ items: [T1, { ...T2, vehicleId: 'v1' }], nextCursor: null });
@@ -522,7 +522,7 @@ describe('Véhicules et tablettes', () => {
       button('Dissocier la tablette 000000000000011 de son véhicule').click();
       await settle();
       expect(drawer().textContent).toContain(
-        'Dissocier la tablette 000000000000011 du véhicule DEMO-ZG-01 ?',
+        'Dissocier la tablette 000000000000011 du véhicule DEMO-ZG-01\u00a0?',
       );
 
       button('Dissocier', drawer()).click();
