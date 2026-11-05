@@ -656,7 +656,7 @@
       "trip": "Trajet",
       "pickup": "Départ :",
       "dropoff": "Destination :",
-      "noDropoff": "Destination non saisie",
+      "noDropoff": "Destination non saisie",
       "noPlaceLabel": "Lieu sans libellé",
       "customer": "Client",
       "driverVehicle": "Chauffeur et véhicule",

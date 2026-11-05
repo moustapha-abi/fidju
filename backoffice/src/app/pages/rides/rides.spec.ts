@@ -233,6 +233,10 @@ describe('Courses : liste', () => {
       ]);
       expect(cell(0, 'ride-pickup')).toBe('Lyndiane (démo)');
       expect(cell(0, 'ride-dropoff')).toBe('Destination non saisie');
+      // « non saisie » ne se coupe pas : « saisie » ne reste jamais seul sur sa ligne.
+      expect(typed(root.querySelector('tbody tr .no-dropoff'))).toBe(
+        `Destination non${NBSP}saisie`,
+      );
       // Lecteur d'écran : chaque ligne du trajet est annoncée par son libellé.
       const row = root.querySelectorAll('tbody tr')[0];
       expect(
