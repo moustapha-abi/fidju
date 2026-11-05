@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.1.0
+  version: 3.2.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -32,31 +32,75 @@ info:
     `FLEET_MANAGER`, `SUPPORT`, `ADMIN` et `TABLET`. Une liste vide signifie une route publique (sans
     jeton), protégée autrement (limitation de débit, signature du fournisseur ou jeton de partage).
 
-    `TABLET` n'est pas un utilisateur : c'est l'identité propre de chaque tablette embarquée, un compte
-    de service Keycloak provisionné par la gestion des tablettes (MDM), qui sert uniquement à envoyer
-    les positions hors service et à lire la configuration d'envoi, quand aucun chauffeur n'est
-    connecté (ADR 0011). Le mécanisme exact d'authentification de l'appareil est une question ouverte.
+    `TABLET` n'est pas un utilisateur : c'est l'identité propre de chaque tablette embarquée, le
+    compte de service de son client Keycloak, qui sert uniquement à envoyer les positions hors
+    service et à lire la configuration d'envoi, quand aucun chauffeur n'est connecté (ADR 0011,
+    ADR 0040).
 
-    **Tablette appelante** (ADR 0003, ADR 0034 point 4). La prise de service (`openShift`) et l'envoi
-    des positions (`submitPositions`) ne s'appuient jamais sur un véhicule, un service ou une source
-    déclarés par le client pour désigner ce qui leur est rattaché. Le serveur les déduit de
+    **Identité de la tablette** (ADR 0040, points 1 à 5). Chaque tablette de la flotte a son propre
+    client Keycloak confidentiel, nommé `fidju-tablette-<tabletId>`, où `<tabletId>` est
+    l'identifiant (`Tablet.id`, UUID en forme canonique) de sa fiche. La tablette s'authentifie
+    auprès de Keycloak avec une clé propre à l'appareil ; le cœur n'en voit rien. Le même client
+    sert à deux flux :
+
+    - hors service, le flux client credentials donne un jeton du **compte de service** de la
+      tablette, seul admis à faire valoir le rôle `TABLET` ;
+    - la connexion du chauffeur (flux code d'autorisation) donne un **jeton d'utilisateur**, seul
+      admis à faire valoir le rôle `DRIVER`. Les chauffeurs ne se connectent que par le client de
+      leur tablette : aucun autre client ne délivre un jeton `DRIVER` admis par le cœur.
+
+    Le cœur lit le client émetteur du jeton (revendication `azp`), en déduit l'identifiant de la
+    fiche `Tablet` et la résout dans la flotte. Aucune donnée envoyée par l'app (en-tête, corps,
+    identifiant d'appareil) n'entre dans cette résolution. Contrôles faits sur toute requête dont le
+    jeton fait valoir `DRIVER` ou `TABLET`, quelle que soit l'opération, dans cet ordre :
+
+    1. **Rôle selon le flux** : un jeton qui porte à la fois `DRIVER` et `TABLET`, quel que soit son
+       client, un rôle `TABLET` porté par un jeton d'utilisateur ou un rôle `DRIVER` porté par le
+       jeton d'un compte de service sont refusés (`403 FORBIDDEN`). Un jeton est celui du compte de
+       service de son client quand son sujet (`sub`) est égal à l'identifiant du compte de service
+       de ce client dans Keycloak, ou d'après une revendication équivalente posée par Keycloak
+       lui-même ; tout autre jeton est un jeton d'utilisateur. Le critère n'est jamais un nom
+       d'utilisateur (`preferred_username`), ni le préfixe `service-account-`.
+    2. **Tablette identifiée** : un jeton émis par un client qui n'est pas un client de tablette, ou
+       par le client d'une tablette sans fiche dans la flotte, est refusé
+       (`403 TABLET_IDENTITY_REQUIRED`). Un compte chauffeur connecté depuis un autre appareil ou un
+       autre client n'accède donc à aucune route.
+    3. **Tablette non révoquée** : un jeton émis par le client d'une tablette révoquée
+       (`Tablet.revokedAt` renseigné, `revokeTablet`) est refusé (`403 TABLET_REVOKED`), y compris
+       un jeton d'accès émis avant la révocation et pas encore expiré. Le refus est immédiat : la
+       fiche est relue à chaque requête, sans cache qui le retarderait.
+    4. **Rôle de l'opération** (`x-roles`) : `403 FORBIDDEN` si le rôle admis n'y figure pas.
+
+    Ces contrôles d'accès se font avant la lecture de la clé `Idempotency-Key` ; leurs refus ne sont
+    jamais mémorisés. Ils suivent le contrôle du compte désactivé (`403 ACCOUNT_DISABLED`).
+
+    **Refus par défaut du rôle `TABLET`** (ADR 0040, point 5 ; C11). Le rôle `TABLET` n'est autorisé
+    que par `submitPositions` et `getTabletReportingConfig`. Toute autre opération le refuse
+    (`403 FORBIDDEN`), y compris une opération ajoutée plus tard qui ne le déclare pas dans
+    `x-roles`, et il n'ouvre aucune session WebSocket (`websocket.md`). Ajouter `TABLET` aux rôles
+    d'une autre opération demande une nouvelle décision.
+
+    **Tablette appelante** (ADR 0003, ADR 0034 point 4, ADR 0038 point 4, ADR 0040 point 5). Aucune
+    opération appelée avec le rôle `DRIVER` ou `TABLET` ne s'appuie sur un véhicule, un service ou une
+    source déclarés par le client pour désigner ce qui lui est rattaché. Le serveur les déduit de
     l'identité portée par le jeton d'accès :
 
     - **chauffeur appelant** : l'utilisateur du jeton (rôle `DRIVER`) ;
-    - **tablette appelante** : la tablette enregistrée dans la flotte (`Tablet`) que le jeton
-      identifie, que ce jeton soit celui de la tablette seule (rôle `TABLET`) ou celui d'un chauffeur
-      connecté sur elle (rôle `DRIVER`) ;
+    - **tablette appelante** : la fiche `Tablet` résolue d'après le client émetteur du jeton (voir
+      ci-dessus), que ce jeton soit celui du compte de service de la tablette (rôle `TABLET`) ou celui
+      d'un chauffeur connecté sur elle (rôle `DRIVER`) ;
     - **véhicule de la tablette** : le véhicule auquel la tablette appelante est associée au moment
       de la réception (`assignTabletToVehicle`).
 
-    Un jeton qui n'identifie aucune tablette, ou une tablette inconnue de la flotte, est refusé sur
-    ces deux opérations (`403 TABLET_IDENTITY_REQUIRED`) : un compte chauffeur connecté depuis un
-    autre appareil ne peut ni ouvrir de service ni envoyer de positions. Ce contrôle d'accès se fait
-    avant la lecture de la clé `Idempotency-Key`, comme celui du rôle ; son refus n'est pas mémorisé.
-    La façon dont le jeton identifie la tablette (attribut du jeton, client Keycloak propre à chaque
-    tablette, clé de l'appareil) est fixée par ADR ; le contrat ne dépend que du résultat, une
-    tablette et, le cas échéant, un chauffeur identifiés par le jeton (questions ouvertes de
-    `docs/api/README.md`).
+    La règle vaut pour **toutes les opérations qui admettent `DRIVER`**, et pas seulement pour
+    `openShift` et `submitPositions` : fin de service (`closeShift`, avec son kilométrage), courses
+    hélées et transitions de course, propositions d'attribution, encaissements, lectures du
+    chauffeur, ainsi que la connexion STOMP (`websocket.md`). Une opération qui agit sur un service
+    du chauffeur, ou sur une course ou une proposition rattachée à un service, n'est admise que si ce
+    service est sur le véhicule de la tablette appelante ; sinon la ressource désignée est traitée
+    comme inconnue (`404 RESOURCE_NOT_FOUND`), et une opération qui exige un service ouvert sans en
+    désigner un répond `409 NO_OPEN_SHIFT`. Les opérations `openShift` et `submitPositions`
+    détaillent leurs propres contrôles.
 
     Quand un rôle n'accède qu'à ses propres données (passager, chauffeur), la description de
     l'opération le précise ; l'accès à une ressource d'autrui renvoie `404 RESOURCE_NOT_FOUND`
@@ -200,25 +244,29 @@ tags:
       **Flux de connexion du chauffeur sur la tablette** (ADR 0010)
 
       1. Le chauffeur saisit son identifiant (son matricule, `driverProfile.employeeNumber`, qui est
-         son nom d'utilisateur Keycloak) et son mot de passe dans l'app chauffeur. L'app
-         s'authentifie directement auprès de Keycloak (flux OIDC standard, client public de l'app
-         chauffeur) et obtient des jetons portant le rôle `DRIVER`. Le cœur n'expose aucune route de
-         connexion pour les chauffeurs et ne voit jamais leur mot de passe. Pas de code SMS. Pour
-         `openShift` et `submitPositions`, ce jeton doit aussi identifier la tablette sur laquelle le
-         chauffeur est connecté (règle « Tablette appelante » de la section « Sécurité et rôles » ;
-         mécanisme fixé par ADR, question ouverte).
+         son nom d'utilisateur Keycloak) et son mot de passe sur la page de connexion de Keycloak,
+         ouverte par l'app chauffeur. L'app obtient les jetons par le flux code d'autorisation avec
+         PKCE, au nom du client Keycloak de sa tablette (`fidju-tablette-<tabletId>`, ADR 0040) ;
+         ils portent le rôle `DRIVER` et identifient la tablette par leur client émetteur (section
+         « Sécurité et rôles »). Le cœur n'expose aucune route de connexion pour les chauffeurs et
+         ne voit jamais leur mot de passe. Pas de code SMS. Un jeton `DRIVER` émis par un autre
+         client est refusé sur toutes les routes (`403 TABLET_IDENTITY_REQUIRED`).
       2. Le compte et le mot de passe sont créés par l'administrateur dans Keycloak (`createUser`
          crée le compte ; la remise du mot de passe initial est une question ouverte).
       3. **Fin de service** : la déconnexion est obligatoire, la tablette étant partagée entre les
          chauffeurs d'un même tricycle. Après `closeShift`, l'app met fin à la session par le point
          de fin de session Keycloak et revient à l'écran de connexion.
       4. **Expiration de session** : une session laissée ouverte expire selon la durée maximale et
-         la durée d'inactivité réglées dans Keycloak sur le client de l'app chauffeur (valeurs à
-         fixer, question ouverte). Le renouvellement devient alors impossible ; l'API répond
-         `401 UNAUTHENTICATED` et l'app revient à l'écran de connexion. L'expiration ne ferme pas
-         le service : le chauffeur le retrouve par `getCurrentShift` après sa reconnexion.
+         la durée d'inactivité réglées dans Keycloak sur le client de chaque tablette (valeurs de
+         l'ADR 0021, réglées par client selon l'ADR 0040, point 6). Le renouvellement devient alors
+         impossible ; l'API répond `401 UNAUTHENTICATED` et l'app revient à l'écran de connexion.
+         L'expiration ne ferme pas le service : le chauffeur le retrouve par `getCurrentShift` après
+         sa reconnexion.
       5. Un chauffeur désactivé (`deactivateUser`) voit ses sessions révoquées et ses jetons refusés
          (`403 ACCOUNT_DISABLED`).
+      6. **Tablette révoquée** (`revokeTablet`, ADR 0040, point 9) : tous les jetons émis par son
+         client, `DRIVER` comme `TABLET`, sont refusés (`403 TABLET_REVOKED`). L'app affiche le refus
+         et ne réessaie pas en boucle.
 
       **Back-office** : comptes créés par l'administrateur (`/api/v1/admin/users`), authentification
       directe auprès de Keycloak (flux OIDC standard) par mot de passe et double facteur.
@@ -230,6 +278,13 @@ tags:
       un véhicule sorti de la flotte passe au statut `RETIRED`. Un véhicule en entretien passe au
       statut `MAINTENANCE` : aucun service ne peut s'ouvrir dessus et il n'est plus proposé au
       dispatch. Le module crée les alertes `MAINTENANCE_DUE` (entretien dû).
+
+      **Tablettes et identité** (ADR 0040) : la fiche `Tablet` est créée au back-office
+      (`createTablet`) avant le client Keycloak de la tablette, que le technicien d'ABI crée ensuite
+      sous le nom `fidju-tablette-<tabletId>` ; le contrat n'a aucune route d'enrôlement. Le module
+      résout la tablette appelante d'après le client émetteur du jeton (section « Sécurité et
+      rôles »). En cas de vol, le gestionnaire de flotte révoque la tablette (`revokeTablet`) : le
+      cœur refuse aussitôt tous ses jetons. Aucune route ne lève une révocation.
   - name: driver
     description: |
       Chauffeurs salariés, services (prise et fin), récapitulatif de service, remises de caisse
@@ -998,6 +1053,50 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/v1/tablets/{tabletId}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/TabletId'
+    post:
+      tags: [fleet]
+      operationId: revokeTablet
+      summary: Révoquer une tablette (vol)
+      description: |
+        Blocage immédiat d'une tablette volée, déclenché par le gestionnaire de flotte depuis le
+        back-office (ADR 0040, point 9). La fiche est marquée révoquée (`revokedAt`, heure du cœur)
+        et le cœur refuse aussitôt tous les jetons émis par le client de la tablette, `TABLET` comme
+        `DRIVER`, y compris les jetons d'accès déjà émis et pas encore expirés
+        (`403 TABLET_REVOKED`, section « Sécurité et rôles ») ; les sessions WebSocket ouvertes
+        avec ces jetons sont fermées (`websocket.md`).
+
+        - **Aucun corps.** La révocation est admise à tout moment, y compris pendant un service
+          ouvert sur le véhicule de la tablette : elle ne modifie ni l'association au véhicule, ni
+          le service, ni les autres champs de la fiche.
+        - **Idempotente** : révoquer une tablette déjà révoquée est sans effet et renvoie la fiche
+          telle quelle, avec la date de la première révocation.
+        - **Action journalisée** : auteur, heure, tablette. Le journal ne contient aucune donnée
+          personnelle du chauffeur.
+        - **Gestes complémentaires**, hors du cœur et hors du contrat : désactivation du client
+          Keycloak de la tablette par le technicien d'ABI, effacement à distance par la gestion des
+          tablettes (MDM).
+        - **Aucune levée** : le contrat ne prévoit aucune route pour lever une révocation, tant que
+          ses règles ne sont pas décidées (question 33 de `docs/api/README.md`) ; une tablette
+          révoquée le reste.
+      x-roles: [FLEET_MANAGER]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: Tablette révoquée (ou déjà révoquée).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tablet'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/vehicles/{vehicleId}/odometer-readings:
     parameters:
       - $ref: '#/components/parameters/VehicleId'
@@ -1403,8 +1502,9 @@ paths:
         Contrôles, dans cet ordre :
 
         1. `403 TABLET_IDENTITY_REQUIRED` : le jeton n'identifie aucune tablette, ou une tablette
-           inconnue de la flotte (appel depuis un autre appareil). Contrôle d'accès fait avant la
-           lecture de la clé `Idempotency-Key`, jamais mémorisé.
+           inconnue de la flotte (appel depuis un autre appareil) ; `403 TABLET_REVOKED` : tablette
+           révoquée. Contrôles d'accès communs à toutes les opérations (section « Sécurité et
+           rôles »), faits avant la lecture de la clé `Idempotency-Key`, jamais mémorisés.
         2. `409 TABLET_NOT_ASSOCIATED` : la tablette appelante n'est associée à aucun véhicule.
         3. Erreurs métier, sur le véhicule de la tablette : `SHIFT_ALREADY_OPEN` (le chauffeur a déjà
            un service ouvert), `VEHICLE_IN_SHIFT` (véhicule déjà en service), `VEHICLE_NOT_AVAILABLE`
@@ -1413,8 +1513,8 @@ paths:
            invalidé par `correctOdometerReading` ; un relevé erroné se corrige au back-office par le
            gestionnaire, pas depuis la tablette).
 
-        Les refus des points 2 et 3 sont des erreurs métier, mémorisées avec la clé d'idempotence ; le
-        refus du point 1 ne l'est jamais. L'empreinte mémorisée comprend l'identifiant de la tablette
+        Les refus des points 2 et 3 sont des erreurs métier, mémorisées avec la clé d'idempotence ;
+        les refus du point 1 ne le sont jamais. L'empreinte mémorisée comprend l'identifiant de la tablette
         appelante : la même clé rejouée depuis une autre tablette reçoit `422 IDEMPOTENCY_KEY_REUSED`
         (section « Idempotence »). L'app n'envoie pas le véhicule : elle lit celui du service ouvert dans la réponse
         (`Shift.vehicle`).
@@ -1483,7 +1583,10 @@ paths:
         Enregistre l'heure et le kilométrage de fin (relevé de kilométrage), passe le chauffeur
         `OFF_DUTY` et renvoie le récapitulatif. Refusé si une course est en cours
         (`409 RIDE_IN_PROGRESS`, statuts `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`). Le chauffeur ne
-        ferme que son propre service.
+        ferme que son propre service, et seulement depuis la tablette du véhicule de ce service
+        (règle « Tablette appelante », ADR 0038 point 4) : un service d'un autre chauffeur ou d'un
+        autre véhicule que celui de la tablette appelante est traité comme inconnu
+        (`404 RESOURCE_NOT_FOUND`).
 
         **Remise de caisse** (ADR 0012) : la fermeture crée automatiquement la remise de caisse du
         service, au statut `PENDING_VALIDATION`, même si aucune course n'a été payée en espèces. Son
@@ -2153,25 +2256,28 @@ paths:
         Contrôles du lot, dans cet ordre, pour les deux rôles :
 
         1. `403 TABLET_IDENTITY_REQUIRED` : le jeton n'identifie aucune tablette, ou une tablette
-           inconnue de la flotte (appel depuis un autre appareil). Contrôle d'accès fait avant la
-           lecture de la clé `Idempotency-Key`, jamais mémorisé.
+           inconnue de la flotte (appel depuis un autre appareil) ; `403 TABLET_REVOKED` : tablette
+           révoquée. Contrôles d'accès communs à toutes les opérations (section « Sécurité et
+           rôles »), faits avant la lecture de la clé `Idempotency-Key`, jamais mémorisés.
         2. `409 TABLET_NOT_ASSOCIATED` : la tablette appelante n'est associée à aucun véhicule.
         3. `422 POSITION_BATCH_TOO_LARGE`, puis le service `shiftId` selon le rôle (ci-dessous).
 
         Les refus des points 2 et 3 (`409 TABLET_NOT_ASSOCIATED`, `422 POSITION_BATCH_TOO_LARGE`,
         `404 RESOURCE_NOT_FOUND` sur `shiftId`) sont des erreurs métier, mémorisées avec la clé
-        d'idempotence ; le refus `403 TABLET_IDENTITY_REQUIRED` ne l'est jamais. L'empreinte
-        mémorisée comprend l'identifiant de la tablette appelante (section « Idempotence »).
+        d'idempotence ; les refus du point 1 ne le sont jamais. L'empreinte mémorisée comprend
+        l'identifiant de la tablette appelante (section « Idempotence »).
 
         - **En service**, sous l'identité du chauffeur (`DRIVER`) : `shiftId` est obligatoire. Il doit
           désigner un service du chauffeur appelant sur le véhicule de la tablette appelante ;
           sinon (service inconnu, d'un autre chauffeur ou d'un autre véhicule)
-          `404 RESOURCE_NOT_FOUND`, sans révéler lequel des cas s'applique. Le service peut être
+          `404 RESOURCE_NOT_FOUND`, sans révéler lequel des cas s'applique, sauf pour un lot
+          entièrement antérieur à l'association en cours (ci-dessous). Le service peut être
           fermé depuis, pour les points renvoyés après une coupure. Les points hors de la période de
           ce service sont rejetés individuellement (`OUTSIDE_SHIFT_PERIOD`).
         - **Hors service**, sous l'identité de la tablette (`TABLET`, ADR 0011) : `shiftId` est
           facultatif ; s'il est fourni, il doit désigner un service du véhicule de la tablette
-          appelante (`404 RESOURCE_NOT_FOUND` sinon). Le serveur classe chaque point : un
+          appelante (`404 RESOURCE_NOT_FOUND` sinon, sauf pour un lot entièrement antérieur à
+          l'association en cours, ci-dessous). Le serveur classe chaque point : un
           point mesuré pendant un service du véhicule est rattaché à ce service ; un autre point
           mesuré pendant les heures d'ouverture est enregistré comme position hors service ; un point
           hors service mesuré en dehors des heures d'ouverture est rejeté
@@ -2184,8 +2290,19 @@ paths:
         deux rôles : un point dont `recordedAt` est antérieur à `Tablet.associatedAt` de l'association
         en cours de la tablette appelante est rejeté individuellement (`BEFORE_TABLET_ASSOCIATION`) et
         n'est pas conservé. Il n'est jamais rattaché au véhicule actuel de la tablette, ni à un service
-        ou une position hors service de ce véhicule. Règle prudente en attendant l'ADR sur
-        l'identité de la tablette, qui pourra l'assouplir (question 22 de `docs/api/README.md`).
+        ou une position hors service de ce véhicule, ni à un autre véhicule : aucun historique des
+        associations n'est tenu (ADR 0040, point 11).
+
+        **Lot envoyé après un changement de véhicule** (ADR 0040, point 11). Les points gardés sur la
+        tablette avant son changement de véhicule peuvent porter le `shiftId` d'un service de
+        l'ancien véhicule. Si `shiftId` ne remplit pas les conditions du rôle (ci-dessus) et que
+        **tous** les points du lot ont un `recordedAt` antérieur à `Tablet.associatedAt` de
+        l'association en cours, le lot n'est pas refusé en entier : réponse `200`, chaque point
+        rejeté individuellement (`BEFORE_TABLET_ASSOCIATION`), rien n'est conservé, et l'app peut
+        retirer ces points de sa file. Ce cas ne dépend que de l'heure des points et de
+        `associatedAt`, jamais de l'existence ni du propriétaire du service désigné, qui restent
+        donc tus. Si au moins un point est mesuré à partir de `associatedAt`, le lot reste refusé
+        (`404 RESOURCE_NOT_FOUND`).
 
         Les positions hors service ne sont pas diffusées en direct ; elles alimentent la détection
         de la circulation hors service (règle dans la description du tag `tracking`). La taille
@@ -4656,7 +4773,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Forbidden:
-      description: Rôle non autorisé (`FORBIDDEN`) ou compte désactivé (`ACCOUNT_DISABLED`).
+      description: Rôle non autorisé (`FORBIDDEN`), compte désactivé (`ACCOUNT_DISABLED`), ou, pour un jeton `DRIVER` ou `TABLET`, tablette non identifiée (`TABLET_IDENTITY_REQUIRED`) ou révoquée (`TABLET_REVOKED`).
       content:
         application/problem+json:
           schema:
@@ -4761,9 +4878,10 @@ components:
         | `WEBHOOK_PAYLOAD_INVALID` | 400 | Corps de notification illisible |
         | `UNAUTHENTICATED` | 401 | Jeton absent, invalide ou expiré |
         | `WEBHOOK_SIGNATURE_INVALID` | 401 | Signature du fournisseur invalide |
-        | `FORBIDDEN` | 403 | Rôle non autorisé |
+        | `FORBIDDEN` | 403 | Rôle non autorisé, y compris le rôle `TABLET` hors de `submitPositions` et `getTabletReportingConfig`, ou rôle non admis selon le flux du jeton (jeton portant `DRIVER` et `TABLET`, `TABLET` d'un jeton d'utilisateur, `DRIVER` d'un compte de service) |
         | `ACCOUNT_DISABLED` | 403 | Compte désactivé |
-        | `TABLET_IDENTITY_REQUIRED` | 403 | Opération réservée à la tablette du véhicule : le jeton n'identifie aucune tablette, ou une tablette inconnue de la flotte (`openShift`, `submitPositions`, règle « Tablette appelante ») |
+        | `TABLET_IDENTITY_REQUIRED` | 403 | Jeton `DRIVER` ou `TABLET` qui n'identifie aucune tablette de la flotte : client émetteur qui n'est pas un client de tablette, ou client d'une tablette sans fiche (toutes les opérations, section « Sécurité et rôles », ADR 0040) |
+        | `TABLET_REVOKED` | 403 | Jeton émis par le client d'une tablette révoquée (`revokeTablet`), même émis avant la révocation et pas encore expiré (toutes les opérations, ADR 0040, point 9) |
         | `RESOURCE_NOT_FOUND` | 404 | Ressource inconnue ou hors périmètre |
         | `SHARE_LINK_NOT_FOUND` | 404 | Lien de partage inconnu ou expiré |
         | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | 409 | Requête de même clé en cours de traitement |
@@ -4840,6 +4958,7 @@ components:
         - FORBIDDEN
         - ACCOUNT_DISABLED
         - TABLET_IDENTITY_REQUIRED
+        - TABLET_REVOKED
         - RESOURCE_NOT_FOUND
         - SHARE_LINK_NOT_FOUND
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
@@ -5384,6 +5503,14 @@ components:
         associatedAt:
           type: [string, 'null']
           format: date-time
+        revokedAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Heure de la révocation (`revokeTablet`, ADR 0040, point 9), en UTC. `null` ou absent :
+            tablette non révoquée. Une fois renseigné, le champ ne change plus ; tous les jetons émis
+            par le client de la tablette sont refusés (`403 TABLET_REVOKED`). L'auteur de la
+            révocation figure au journal, pas sur la fiche.
         createdAt:
           type: string
           format: date-time
@@ -6285,8 +6412,10 @@ components:
             `TABLET` : service du véhicule de la tablette appelante ; sans lui, le serveur rattache
             chaque point à un service du véhicule ou le classe hors service selon son heure de
             mesure (ADR 0011). Un service qui ne remplit pas ces conditions est traité comme inconnu
-            (`404 RESOURCE_NOT_FOUND`) : `shiftId` ne désigne jamais à lui seul le véhicule ni le
-            chauffeur des points.
+            (`404 RESOURCE_NOT_FOUND`), sauf si tous les points du lot sont antérieurs à l'association
+            en cours de la tablette : chacun est alors rejeté (`BEFORE_TABLET_ASSOCIATION`, voir
+            `submitPositions`). `shiftId` ne désigne jamais à lui seul le véhicule ni le chauffeur
+            des points.
         points:
           type: array
           minItems: 1

@@ -123,7 +123,7 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Chauffeur | Salarié de FIDJU | utilisateur, matricule (identifiant de connexion), permis, statut de service, note moyenne |
 | Pièce du dossier chauffeur | Pièce enregistrée par le gestionnaire (données personnelles, accès restreint) | chauffeur, type (pièce d'identité, permis, photo), numéro, date de délivrance, date d'expiration (obligatoire pour le permis), fichier chiffré, statut (en vigueur, remplacée), auteur |
 | Véhicule | Tricycle de la flotte | immatriculation, modèle, capacité en places, kilométrage, statut (actif, en entretien, retiré) |
-| Tablette | Terminal fixé au tricycle | IMEI, modèle, numéro de SIM, véhicule associé, version de l'application |
+| Tablette | Terminal fixé au tricycle | IMEI, modèle, numéro de SIM, véhicule associé, version de l'application, date de révocation (vol, ADR 0040 ; vide si la tablette n'est pas révoquée). Son identifiant figure dans le nom de son client Keycloak (`fidju-tablette-<id>`), sans autre colonne |
 | Créneau planifié | Service prévu au planning | chauffeur, véhicule, début, fin, statut (prévu, commencé, annulé, manqué), service rattaché, auteur |
 | Service | Période de travail d'un chauffeur sur un véhicule | chauffeur, véhicule, début, fin, kilométrage au début et à la fin, créneau planifié, indicateur hors planning |
 | Relevé de kilométrage | Kilométrage d'un véhicule à un instant | véhicule, kilométrage, origine (prise de service, fin de service, entretien, saisie du gestionnaire, correction), service ou entretien d'origine, statut (valide, invalidé), relevé corrigé, motif, auteur et date de l'invalidation, relevé de remplacement, horodatage |
@@ -219,10 +219,11 @@ La plateforme géolocalise des personnes en continu : la protection des données
 **Accès et identité**
 
 - Authentification centralisée par Keycloak (OIDC) : code SMS pour les passagers ; identifiant (matricule) et mot de passe pour les chauffeurs, créés par l'administrateur dans Keycloak, sans code SMS (ADR 0010) ; mot de passe et double facteur pour le back-office.
-- Tablette partagée entre les chauffeurs d'un tricycle : déconnexion obligatoire en fin de service, expiration d'une session laissée ouverte après un délai paramétrable.
-- Identité propre de chaque tablette (compte de service Keycloak provisionné par la gestion des tablettes) pour l'envoi des positions hors service, sans accès aux données des courses ; secret hors du dépôt, révocable en cas de vol.
+- Tablette partagée entre les chauffeurs d'un tricycle : déconnexion obligatoire en fin de service, expiration d'une session laissée ouverte (12 heures au plus, ADR 0021).
+- Identité de chaque tablette (ADR 0040) : un client Keycloak confidentiel par tablette, `fidju-tablette-<id de la fiche>`, authentifié par une clé générée dans l'Android Keystore de la tablette, qui ne la quitte jamais ; aucun secret de tablette en recette ni en production. Le même client sert au compte de service de la tablette (rôle `TABLET`, positions hors service et configuration d'envoi seulement, refus par défaut partout ailleurs) et à la connexion des chauffeurs (rôle `DRIVER`), qui ne se connectent que depuis une tablette de la flotte. Le cœur déduit la tablette et son véhicule du client émetteur du jeton, jamais d'une donnée envoyée par l'app (règle « Tablette appelante » du contrat, sur toutes les routes du chauffeur et le WebSocket). Enrôlement par le technicien d'ABI après la création de la fiche au back-office.
+- Tablette volée : blocage immédiat dans le cœur par le gestionnaire de flotte depuis le back-office (fiche marquée révoquée, tous ses jetons refusés, même déjà émis), puis désactivation de son client dans Keycloak et effacement à distance par la gestion des tablettes (ADR 0040, point 9).
 - Contrôle d'accès par rôle : chaque écran et chaque API déclare les rôles autorisés.
-- Journal d'audit des actions sensibles : validation de caisse, modification de tarif, création et modification des codes promotionnels, remboursement, correction d'un relevé de kilométrage, accès aux trajets d'un passager, consultation et téléchargement du dossier chauffeur.
+- Journal d'audit des actions sensibles : validation de caisse, modification de tarif, création et modification des codes promotionnels, remboursement, correction d'un relevé de kilométrage, révocation d'une tablette, accès aux trajets d'un passager, consultation et téléchargement du dossier chauffeur.
 
 **Chiffrement**
 

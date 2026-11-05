@@ -30,7 +30,9 @@ heart-beat:<cx>,<cy>
 - Jeton absent ou invalide, ou compte désactivé : le serveur répond par une trame `ERROR` (en-tête `message:UNAUTHENTICATED` ou `message:ACCOUNT_DISABLED`) et ferme la connexion.
 - **Expiration en cours de session** : le serveur ferme la session à l'expiration du jeton, par une trame `ERROR` avec `message:TOKEN_EXPIRED`. Le client renouvelle son jeton auprès de Keycloak puis se reconnecte (section 5). Aucun renouvellement de jeton n'a lieu sur une session ouverte.
 - Les battements de cœur STOMP (`heart-beat`) sont activés dans les deux sens ; leurs valeurs sont des paramètres de configuration (voir les questions ouvertes de `docs/api/README.md`).
-- **Tablette sans chauffeur connecté** : l'identité propre de la tablette (rôle `TABLET`, ADR 0011) ne sert qu'à envoyer les positions hors service par REST. Elle n'ouvre pas de session WebSocket : `CONNECT` avec un jeton `TABLET` reçoit `ERROR` (`message:FORBIDDEN`).
+- **Tablette sans chauffeur connecté** : l'identité propre de la tablette (rôle `TABLET`, ADR 0011) ne sert qu'à envoyer les positions hors service par REST. Elle n'ouvre pas de session WebSocket : `CONNECT` avec un jeton `TABLET` reçoit `ERROR` (`message:FORBIDDEN`), comme tout jeton refusé selon le flux (jeton portant à la fois `DRIVER` et `TABLET`, `DRIVER` d'un compte de service).
+- **Chauffeur : tablette appelante** (ADR 0038 point 4, ADR 0040 point 5) : `CONNECT` avec un jeton `DRIVER` applique les contrôles de la section « Sécurité et rôles » du contrat OpenAPI. Le jeton doit être un jeton d'utilisateur émis par le client d'une tablette de la flotte (`fidju-tablette-<tabletId>`, lu dans `azp`), et cette tablette ne doit pas être révoquée. Sinon : `ERROR` avec `message:TABLET_IDENTITY_REQUIRED` (autre client, ou tablette sans fiche) ou `message:TABLET_REVOKED`, puis fermeture de la connexion. La tablette résolue reste attachée à la session ; les abonnements du chauffeur (section 4) sont contrôlés pour ce chauffeur et cette tablette.
+- **Tablette révoquée en cours de session** (ADR 0040, point 9) : à la révocation d'une tablette (`revokeTablet`), le serveur ferme aussitôt toute session ouverte avec un jeton de son client, par une trame `ERROR` avec `message:TABLET_REVOKED`, sans attendre l'expiration du jeton. Une nouvelle trame `CONNECT` reçoit le même refus. L'app affiche le refus et ne tente pas de reconnexion en boucle (section 5).
 - **Fin de session du chauffeur** (ADR 0010) : après la fermeture du service, l'app chauffeur se déconnecte du WebSocket puis de Keycloak. Quand la session Keycloak expire, le renouvellement du jeton échoue ; l'app ferme le WebSocket et revient à l'écran de connexion.
 
 ### Envois des clients
@@ -595,7 +597,7 @@ Les valeurs de l'exemple (positions, heures) sont fictives.
 | `/topic/rides/{rideId}/driver-position` | sa course, de `ACCEPTEE` à `EN_COURSE` | non | oui | oui | oui | non |
 | `/user/queue/dispatch/offers` | non | sa file | non | non | non | non |
 
-Le rôle `TABLET` (identité de la tablette hors service) n'a accès à aucune destination.
+Le rôle `TABLET` (identité de la tablette hors service) n'a accès à aucune destination. La colonne `DRIVER` suppose une session ouverte depuis une tablette de la flotte non révoquée (section 1) ; « course attribuée » s'entend d'une course rattachée à un service du chauffeur sur le véhicule de cette tablette (règle « Tablette appelante » du contrat OpenAPI).
 
 - Le contrôle est fait **à chaque `SUBSCRIBE`** par un intercepteur du canal entrant, d'après les rôles du jeton et, pour les destinations d'une course, d'après la course en base (passager, chauffeur attribué, statut).
 - Un abonnement refusé reçoit une trame `ERROR` (`message:FORBIDDEN`) et la session est fermée, conformément à STOMP. Une destination de course inconnue est traitée comme refusée, pour ne pas révéler l'existence de la course.
@@ -612,7 +614,7 @@ Une seule destination a une autorisation qui dépend du statut de la course : `/
 
 1. **Détection** : perte de la connexion ou absence de battement de cœur du serveur.
 2. **Nouvelle tentative** : délai croissant avec une part aléatoire, plafonné (valeurs de configuration des applications) ; tentative immédiate au retour du réseau signalé par le système.
-3. **Jeton** : si le jeton d'accès a expiré ou va expirer, le renouveler auprès de Keycloak avant d'envoyer `CONNECT`. Sur `ERROR` `TOKEN_EXPIRED`, renouveler puis reconnecter ; sur `UNAUTHENTICATED` après renouvellement, renvoyer l'utilisateur à l'écran de connexion.
+3. **Jeton** : si le jeton d'accès a expiré ou va expirer, le renouveler auprès de Keycloak avant d'envoyer `CONNECT`. Sur `ERROR` `TOKEN_EXPIRED`, renouveler puis reconnecter ; sur `UNAUTHENTICATED` après renouvellement, renvoyer l'utilisateur à l'écran de connexion. Sur `TABLET_REVOKED` ou `TABLET_IDENTITY_REQUIRED` (app chauffeur), ne pas reconnecter : le refus ne se lève pas par un nouvel essai.
 4. **Réabonnement, première étape** : le client se réabonne à toutes ses destinations **sauf** `/topic/rides/{rideId}/driver-position` côté passager ; le serveur ne garde aucun abonnement d'une session à l'autre. Le passager se réabonne donc d'abord à `/topic/rides/{rideId}/status`, qui reste autorisé quel que soit le statut de sa course. Le chauffeur et le back-office se réabonnent à toutes leurs destinations, aucune ne dépendant du statut d'une course pour eux.
 5. **Resynchronisation**, après ces abonnements pour ne rien manquer entre les deux :
 
