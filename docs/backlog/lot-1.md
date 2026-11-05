@@ -16,7 +16,7 @@ Story ajoutée par décision du product owner titulaire du 1er novembre 2026 : L
 
 Décision du product owner titulaire du 2 novembre 2026 intégrée : la liste « Courses » du back-office se relit toute seule toutes les 30 secondes, puis passera au temps réel (critère ajouté à L1-RID-04).
 
-Décisions du product owner titulaire du 5 novembre 2026 (soir) intégrées : ADR 0043. Sur « Flotte en direct », un tricycle hors service reste affiché, grisé, à la dernière position de son service ; `SUPPORT` et `ADMIN` gardent le suivi en direct (constat C5) (critère ajouté à L1-TRK-01).
+Décisions du product owner titulaire du 5 novembre 2026 (soir) intégrées : ADR 0043. Sur « Flotte en direct », un tricycle hors service reste affiché, grisé, à la dernière position de son service ; `SUPPORT` et `ADMIN` gardent le suivi en direct (constat C5) (critère ajouté à L1-TRK-01). Suite du même soir intégrée : ADR 0044. Le nom du nouveau chauffeur affiché au dernier point du service précédent est accepté tel quel ; la réponse C5 vaut aussi pour les sujets WebSocket `/topic/fleet/positions` et `/topic/rides/{rideId}/driver-position`.
 
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
@@ -235,7 +235,7 @@ Critères d'acceptation
 - Le suivi en direct (`listLatestVehiclePositions`, `getLatestVehiclePosition`) est ouvert à `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN` (ADR 0043, constat C5).
 
 Questions ouvertes
-- Nom du nouveau chauffeur affiché au dernier point du service précédent tant que sa première position n'est pas arrivée : à accepter tel quel ou à corriger (ADR 0043).
+- Tranchée : nom du nouveau chauffeur affiché au dernier point du service précédent tant que sa première position n'est pas arrivée : accepté tel quel, aucune correction (ADR 0044, qui complète l'ADR 0043).
 - Heures d'ouverture de FIDJU, cadences en service et cadence hors service : valeurs à fixer par le product owner.
 - Service ouvert en dehors des heures d'ouverture : la tablette envoie-t-elle les positions de service ? Proposition : oui, le service ouvert prime. À confirmer.
 - Authentification de la tablette pour l'envoi hors service, quand aucun chauffeur n'est connecté : à fixer par l'architecte.
