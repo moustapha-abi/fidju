@@ -1,5 +1,7 @@
 -- L1-RID-02, partie 4a : repères locaux de Ziguinchor (issue #117, question 2 ; opération listLandmarks du contrat).
 --
+-- Données : © les contributeurs d'OpenStreetMap, disponibles sous licence Open Database License (ODbL) 1.0.
+--
 -- Exécutée par Flyway sous le rôle fidju_migration, propriétaire du schéma fidju. Les droits de fidju_app viennent des
 -- droits par défaut posés par infra/recette/postgres/roles-coeur.sh : aucun GRANT ici (backend/README.md). Le contenu ne
 -- change que par migration : afterMigrate.sql ne laisse à fidju_app que la lecture. La version 19 est réservée par une
