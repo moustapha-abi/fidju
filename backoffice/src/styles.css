@@ -495,11 +495,20 @@ body {
  * disponible, gris hors service), et l'état écrit en clair dans une étiquette blanche à côté
  * (texte noir, 18,4:1) : la couleur ne porte jamais seule l'état. Marqueur grisé quand la position
  * n'est plus suivie en direct (hors service, tablette silencieuse).
+ *
+ * Zone cliquable d'au moins 48 × 48 px (zone tactile minimale) autour du disque de 36 px : marge
+ * transparente de 6 px à gauche du disque et hauteur minimale de 48 px, le disque restant centré
+ * verticalement. Le décalage du `Marker` (`fleet-marker-geometry.ts`) garde le centre du disque
+ * sur la position du tricycle.
  */
 .fj-fleet-marker {
   display: flex;
+  box-sizing: border-box;
   align-items: center;
   gap: 4px;
+  min-width: 48px;
+  min-height: 48px;
+  padding-left: 6px;
   cursor: pointer;
   font-family: var(--fj-font);
 }

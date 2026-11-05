@@ -16,12 +16,10 @@ import {
   ZONES_SOURCE,
 } from '../pricing-zones/zones/zone-map-style';
 import { FleetMapMarker, FleetMapOptions, FleetMapView } from './fleet-map-adapter';
+import { FLEET_MARKER_OFFSET_X } from './fleet-marker-geometry';
 
 /** Zoom minimal quand l'opérateur centre la carte sur un tricycle depuis la liste. */
 const CENTER_MIN_ZOOM = 15;
-
-/** Demi-largeur du disque du tricycle (`.fj-fleet-disc`, 36 px) : le disque est sur la position. */
-const DISC_HALF_WIDTH = 18;
 
 /**
  * Carte MapLibre GL de « Flotte en direct » (L1-TRK-01), sur le fond de carte de Ziguinchor servi
@@ -132,8 +130,9 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
         if (!marker) {
           marker = new Marker({
             element: element(item.id),
+            // Centre du disque sur la position, malgré la marge tactile à gauche du disque.
             anchor: 'left',
-            offset: [-DISC_HALF_WIDTH, 0],
+            offset: [FLEET_MARKER_OFFSET_X, 0],
           });
           marker.setLngLat([...item.position]).addTo(map);
           markers.set(item.id, marker);
