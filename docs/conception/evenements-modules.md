@@ -194,7 +194,7 @@ La transmission de la position à `ride` n'est **pas un événement** : un écou
 
 **Positions hors service** (ADR 0011) : traitées entièrement dans `tracking`, sans événement ni SPI.
 
-- **Classement** : chaque point d'un lot `TABLET` est rattaché au service du véhicule ouvert à son heure de mesure (`ShiftQueries`), ou classé hors service s'il tombe dans les heures d'ouverture, ou rejeté (`OUTSIDE_OPERATING_HOURS`) et non conservé. Les heures d'ouverture sont évaluées dans le fuseau `Africa/Dakar` (ADR 0015). La tablette est identifiée par `VehicleDirectory`.
+- **Classement** : chaque point d'un lot `TABLET` est rattaché au service du véhicule ouvert à son heure de mesure (`ShiftQueries`), ou classé hors service s'il tombe dans les heures d'ouverture, ou rejeté (`OUTSIDE_OPERATING_HOURS`) et non conservé. Les heures d'ouverture sont évaluées dans le fuseau `Africa/Dakar` (ADR 0015). La tablette et son véhicule sont lus dans la tablette appelante (`shared.CallingTablet`), posée sur la requête par `account.security` après son contrôle (section 3.1), jamais d'une donnée envoyée par l'app.
 - **Détection de la circulation hors service** : règle du tag `tracking` du contrat. Le point de référence et le chauffeur du dernier service viennent de `ShiftQueries` ; le seuil et les heures d'ouverture, de `TrackingSettings`. Une seule alerte `OFF_DUTY_MOVEMENT` ouverte par véhicule ; elle est fermée à la réception de `ShiftOpened`.
 - **Minimisation** : un point hors service n'alimente ni `VEHICLE_POSITION`, ni `PositionQueries`, ni `VehiclePositionObserver`. Il n'est visible qu'à travers l'alerte `OFF_DUTY_MOVEMENT`, publiée sur la seule destination `/topic/alerts/driver-activity` (section 4).
 
