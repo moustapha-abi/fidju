@@ -61,6 +61,18 @@ describe('Repère de tricycle (Flotte en direct)', () => {
     expect(ruleFor('.fj-fleet-marker').alignItems).toBe('center');
   });
 
+  it('fixe la largeur du disque à 36 px, quel que soit son texte', () => {
+    // Le décalage du `Marker` suppose un disque de 36 px exactement : un texte long ne doit pas
+    // l'élargir, sinon son centre visible quitte la position du tricycle.
+    const disc = ruleFor('.fj-fleet-disc');
+    expect(pixels(disc.width)).toBe(FLEET_DISC_SIZE);
+    expect(pixels(disc.minWidth)).toBe(FLEET_DISC_SIZE);
+    expect(pixels(disc.maxWidth)).toBe(FLEET_DISC_SIZE);
+    expect(disc.boxSizing).toBe('border-box');
+    expect(disc.flexShrink).toBe('0');
+    expect(disc.flexGrow).toBe('0');
+  });
+
   it('déborde du disque de 6 px à gauche, autant qu’en hauteur', () => {
     const marker = ruleFor('.fj-fleet-marker');
     expect(pixels(marker.paddingLeft)).toBe(FLEET_MARKER_HIT_PADDING);

@@ -13,8 +13,13 @@ export interface FleetMapMarker {
   /** Identifiant du véhicule. */
   readonly id: string;
   readonly position: Position;
-  /** Numéro du tricycle (`fleetNumber`), à défaut son immatriculation. */
-  readonly label: string;
+  /**
+   * Numéro du tricycle (`fleetNumber`), écrit dans le disque de 36 px. `null` quand le véhicule
+   * n'en a pas : le disque reste vide et l'immatriculation passe dans l'étiquette.
+   */
+  readonly fleetNumber: string | null;
+  /** Immatriculation, écrite dans l'étiquette au-dessus de l'état quand il n'y a pas de numéro. */
+  readonly plateNumber: string;
   readonly state: FleetMarkerState;
   /** Libellé de l'état, écrit à côté du disque. */
   readonly stateText: string;

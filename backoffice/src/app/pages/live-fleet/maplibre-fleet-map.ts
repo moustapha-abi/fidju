@@ -16,6 +16,7 @@ import {
   ZONES_SOURCE,
 } from '../pricing-zones/zones/zone-map-style';
 import { FleetMapMarker, FleetMapOptions, FleetMapView } from './fleet-map-adapter';
+import { fillFleetMarker } from './fleet-marker-element';
 import { FLEET_MARKER_OFFSET_X } from './fleet-marker-geometry';
 
 /** Zoom minimal quand l'opérateur centre la carte sur un tricycle depuis la liste. */
@@ -68,41 +69,6 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
 
   const markers = new Map<string, Marker>();
 
-  /**
-   * Tricycle : disque jaune cerclé de noir avec son numéro, pastille d'état, et l'état écrit en
-   * clair à côté (charte § 7). Décor pour les lecteurs d'écran : la liste des véhicules donne les
-   * mêmes informations en texte, et le clic sur la carte n'est qu'un raccourci de la souris.
-   */
-  function fill(element: HTMLElement, marker: FleetMapMarker, selected: boolean): void {
-    // Les classes de MapLibre (`maplibregl-marker`…) placent le repère : seules les nôtres changent.
-    Array.from(element.classList)
-      .filter((name) => name.startsWith('fj-fleet-marker-'))
-      .forEach((name) => element.classList.remove(name));
-    element.classList.add('fj-fleet-marker', `fj-fleet-marker-${marker.state}`);
-    element.classList.toggle('fj-fleet-marker-dimmed', marker.dimmed);
-    element.classList.toggle('fj-fleet-marker-selected', selected);
-    element.title = marker.title;
-    const disc = document.createElement('span');
-    disc.className = 'fj-fleet-disc';
-    disc.textContent = marker.label;
-    const dot = document.createElement('span');
-    dot.className = 'fj-fleet-dot';
-    disc.append(dot);
-    const chip = document.createElement('span');
-    chip.className = 'fj-fleet-chip';
-    const state = document.createElement('span');
-    state.className = 'fj-fleet-state';
-    state.textContent = marker.stateText;
-    chip.append(state);
-    if (marker.silentText) {
-      const silent = document.createElement('span');
-      silent.className = 'fj-fleet-silent';
-      silent.textContent = marker.silentText;
-      chip.append(silent);
-    }
-    element.replaceChildren(disc, chip);
-  }
-
   function element(id: string): HTMLElement {
     const created = document.createElement('div');
     created.setAttribute('aria-hidden', 'true');
@@ -139,7 +105,7 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
         } else {
           marker.setLngLat([...item.position]);
         }
-        fill(marker.getElement(), item, item.id === selectedId);
+        fillFleetMarker(marker.getElement(), item, item.id === selectedId);
         // Le tricycle choisi passe au-dessus des autres.
         marker.getElement().style.zIndex = item.id === selectedId ? '2' : '1';
       }

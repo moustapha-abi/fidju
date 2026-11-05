@@ -387,7 +387,8 @@ export class LiveFleet implements OnInit {
     return {
       id: item.vehicle.id,
       position: [point.lng, point.lat],
-      label: item.vehicle.fleetNumber || item.vehicle.plateNumber,
+      fleetNumber: item.vehicle.fleetNumber || null,
+      plateNumber: item.vehicle.plateNumber,
       state,
       stateText,
       silentText: item.silent ? t('liveFleet.silent') : null,

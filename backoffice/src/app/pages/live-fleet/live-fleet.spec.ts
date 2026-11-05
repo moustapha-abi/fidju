@@ -404,21 +404,25 @@ describe('Flotte en direct', () => {
       expect(first).toMatchObject({
         id: 'v-1',
         position: [-16.2733, 12.5681],
-        label: '01',
+        fleetNumber: '01',
+        plateNumber: 'DEMO-ZG-01',
         stateText: 'En course',
         dimmed: false,
         title: 'DEMO-ZG-01 · En course · position de 10:41:57',
       });
       // Hors service : dernière position de service, grisée.
-      expect(second).toMatchObject({ label: '02', stateText: 'Hors service', dimmed: true });
+      expect(second).toMatchObject({ fleetNumber: '02', stateText: 'Hors service', dimmed: true });
     });
 
-    it('prend l’immatriculation comme repère quand le tricycle n’a pas de numéro', async () => {
+    it('ne met pas l’immatriculation dans le disque quand le tricycle n’a pas de numéro', async () => {
       await load([
         { ...ON_RIDE, vehicle: { id: 'v-1', plateNumber: 'DEMO-ZG-01', fleetNumber: null } },
       ]);
 
-      expect(map.markers[0].label).toBe('DEMO-ZG-01');
+      // Disque vide, immatriculation dans l'étiquette (fleet-marker-element.ts).
+      expect(map.markers[0]).toMatchObject({ fleetNumber: null, plateNumber: 'DEMO-ZG-01' });
+      // Infobulle inchangée.
+      expect(map.markers[0].title).toBe('DEMO-ZG-01 · En course · position de 10:41:57');
     });
 
     it('centre la carte sur le véhicule choisi dans la liste et le met en avant', async () => {
