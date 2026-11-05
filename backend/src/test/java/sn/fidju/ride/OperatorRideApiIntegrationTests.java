@@ -41,6 +41,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -123,6 +124,7 @@ class OperatorRideApiIntegrationTests {
                 UUID.randomUUID(),
                 TEST_SERVICE_SQUARE);
         operator = UUID.randomUUID();
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     @AfterEach
@@ -568,13 +570,7 @@ class OperatorRideApiIntegrationTests {
     }
 
     private static String bearer(UUID subject, String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).subject(subject.toString()).bearer();
+        return TestTokens.tokenFor(role).subject(subject.toString()).bearer();
     }
 
     private ResultActions as(UUID operatorId, MockHttpServletRequestBuilder request) throws Exception {

@@ -2,6 +2,8 @@ package sn.fidju.tracking;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Objects;
 import sn.fidju.driver.ShiftPeriod;
 import sn.fidju.shared.GeoPoint;
 
@@ -18,6 +20,8 @@ import sn.fidju.shared.GeoPoint;
  *   <li>{@code SOURCE_NOT_ALLOWED} : source autre que {@code TABLET} ;
  *   <li>{@code TIMESTAMP_IN_FUTURE} : heure de mesure postérieure à l'heure du serveur, sans tolérance (aucune n'est
  *       fixée par le contrat) ;
+ *   <li>{@code BEFORE_TABLET_ASSOCIATION} : heure de mesure antérieure à l'association en cours de la tablette appelante
+ *       ({@code Tablet.associatedAt}, ADR 0040, point 11) ;
  *   <li>{@code OUTSIDE_SHIFT_PERIOD} : heure de mesure avant le début du service ou, pour un service fermé, après sa fin
  *       (bornes comprises dans la période).
  * </ol>
@@ -48,9 +52,11 @@ final class PositionRules {
     /**
      * Motif du rejet du point envoyé sous le service {@code shift}, ou {@code null} si le point est à enregistrer.
      *
+     * @param associatedAt heure de l'association en cours de la tablette appelante à son véhicule
      * @param now heure du serveur, tronquée à la milliseconde
      */
-    static RejectionReason rejection(SubmittedPoint point, ShiftPeriod shift, Instant now) {
+    static RejectionReason rejection(SubmittedPoint point, Instant associatedAt, ShiftPeriod shift, Instant now) {
+        Objects.requireNonNull(associatedAt, "associatedAt");
         if (!isWellFormed(point)) {
             return RejectionReason.INVALID_POINT;
         }
@@ -59,6 +65,9 @@ final class PositionRules {
         }
         if (point.recordedAt().isAfter(now)) {
             return RejectionReason.TIMESTAMP_IN_FUTURE;
+        }
+        if (point.recordedAt().isBefore(associatedAt)) {
+            return RejectionReason.BEFORE_TABLET_ASSOCIATION;
         }
         if (!shift.covers(point.recordedAt())) {
             return RejectionReason.OUTSIDE_SHIFT_PERIOD;
@@ -79,6 +88,18 @@ final class PositionRules {
         }
         Double heading = point.headingDegrees();
         return heading == null || (Double.isFinite(heading) && heading >= 0 && heading < FULL_TURN_DEGREES);
+    }
+
+    /**
+     * Vrai si tous les points du lot ont une heure de mesure antérieure à l'association en cours de la tablette (ADR
+     * 0040, point 11 ; contrat 3.2.0, « Lot envoyé après un changement de véhicule ») : ne dépend que de l'heure des
+     * points et de {@code associatedAt}, jamais du service désigné. Un point sans heure de mesure ne l'est pas.
+     */
+    static boolean allBeforeAssociation(List<SubmittedPoint> points, Instant associatedAt) {
+        Objects.requireNonNull(associatedAt, "associatedAt");
+        return !points.isEmpty()
+                && points.stream().allMatch(point -> point.recordedAt() != null
+                        && point.recordedAt().isBefore(associatedAt));
     }
 
     private static boolean isNullOrAtLeastZero(Double value) {

@@ -43,6 +43,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -101,6 +102,7 @@ class EstimateApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.pricing_idempotent_requests");
         jdbc.update("DELETE FROM fidju.zones");
         insertZone("SERVICE", TEST_SQUARE);
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     // ---------------------------------------------------------------- rôles (x-roles du contrat)
@@ -495,14 +497,6 @@ class EstimateApiIntegrationTests {
         return post(ESTIMATES).header(KEY, key.toString()).contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
-    private static String client(String role) {
-        return switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-    }
 
     private ResultActions asRole(String role, MockHttpServletRequestBuilder request) throws Exception {
         return as(UUID.randomUUID().toString(), role, request);
@@ -510,7 +504,7 @@ class EstimateApiIntegrationTests {
 
     private ResultActions as(String sub, String role, MockHttpServletRequestBuilder request) throws Exception {
         return mvc.perform(request.header(
-                HttpHeaders.AUTHORIZATION, TestTokens.token(client(role), role).subject(sub).bearer()));
+                HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).subject(sub).bearer()));
     }
 
     private static ResultActions expectProblem(ResultActions actions, int status, String code) throws Exception {

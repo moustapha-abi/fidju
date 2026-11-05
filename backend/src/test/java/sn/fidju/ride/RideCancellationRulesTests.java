@@ -55,10 +55,14 @@ class RideCancellationRulesTests {
     @Test
     void theDriverCancelsOnlyTheRidesAssignedToHim() {
         StoredRide ride = ride(RideStatus.ACCEPTEE);
-        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER)), ride))
+        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER), VEHICLE), ride))
                 .contains(Role.DRIVER);
-        assertThat(RideRules.cancellationRole(new RideReader(UUID.randomUUID(), Set.of(Role.DRIVER)), ride))
+        assertThat(RideRules.cancellationRole(new RideReader(UUID.randomUUID(), Set.of(Role.DRIVER), VEHICLE), ride))
                 .isEmpty();
+        // Règle « Tablette appelante » : depuis la tablette d'un autre véhicule, ou sans véhicule, rien.
+        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER), UUID.randomUUID()), ride))
+                .isEmpty();
+        assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER)), ride)).isEmpty();
         // Course sans chauffeur (RECHERCHE) : aucun chauffeur ne l'annule.
         assertThat(RideRules.cancellationRole(new RideReader(DRIVER, Set.of(Role.DRIVER)), unassigned()))
                 .isEmpty();
@@ -209,7 +213,9 @@ class RideCancellationRulesTests {
     void everyReaderOfTheRideSeesTheCancellation(Role role) {
         UUID operator = UUID.randomUUID();
         StoredRide cancelled = ride(RideStatus.SUR_PLACE).cancelled(operator, Role.OPERATOR, REASON, NOW);
-        RideReader reader = new RideReader(role == Role.DRIVER ? DRIVER : UUID.randomUUID(), Set.of(role));
+        RideReader reader = role == Role.DRIVER
+                ? new RideReader(DRIVER, Set.of(role), VEHICLE)
+                : new RideReader(UUID.randomUUID(), Set.of(role));
         assertThat(reader.canRead(cancelled)).isTrue();
 
         RideView view = RideView.of(cancelled, null, reader);

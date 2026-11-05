@@ -48,6 +48,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 import sn.fidju.shared.Language;
@@ -123,6 +124,7 @@ class StaffUserApiIntegrationTests {
         keycloak.reset();
         clock.set(START);
         admin = UUID.randomUUID();
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     @AfterEach
@@ -756,13 +758,7 @@ class StaffUserApiIntegrationTests {
     }
 
     private static String bearer(String role, UUID subject) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).subject(subject.toString()).bearer();
+        return TestTokens.tokenFor(role).subject(subject.toString()).bearer();
     }
 
     /** Un compte passager seul, écrit directement (aucune route de cette partie ne crée de passager). */

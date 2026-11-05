@@ -42,6 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -76,6 +77,7 @@ class PricingApiIntegrationTests {
     @BeforeEach
     void keepOnlyTheInitialFare() {
         PricingSchemaIntegrationTests.resetToInitialFare();
+        TestTablets.ensureRoleTablet(jdbc);
     }
 
     // ---------------------------------------------------------------- rôles (x-roles du contrat)
@@ -384,13 +386,7 @@ class PricingApiIntegrationTests {
     }
 
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).bearer();
+        return TestTokens.tokenFor(role).bearer();
     }
 
     private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {

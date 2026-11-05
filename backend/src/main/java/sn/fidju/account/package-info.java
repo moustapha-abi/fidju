@@ -10,6 +10,11 @@
  * sous-paquet interne {@code security}.
  *
  * <p>Envoie les SMS par l'API publique du module Notifications ({@link sn.fidju.notification.SmsGateway}).
+ *
+ * <p>La sécurité ({@code security}, contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET}, ADR 0040) lit la
+ * fiche de la tablette appelante par l'API publique du module Flotte ({@link sn.fidju.fleet.TabletDirectory},
+ * {@link sn.fidju.fleet.TabletIdentity}), jamais par ses classes internes ; elle pose la tablette admise sur la requête
+ * ({@link sn.fidju.shared.CallingTablet}).
  */
 @ApplicationModule(displayName = "Comptes")
 package sn.fidju.account;

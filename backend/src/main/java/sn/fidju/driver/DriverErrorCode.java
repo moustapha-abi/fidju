@@ -14,6 +14,8 @@ enum DriverErrorCode {
     VEHICLE_IN_SHIFT(409, "Véhicule en service"),
     /** 409 : véhicule non {@code ACTIVE}. */
     VEHICLE_NOT_AVAILABLE(409, "Véhicule non disponible"),
+    /** 409 : la tablette appelante n'est associée à aucun véhicule ({@code openShift}). */
+    TABLET_NOT_ASSOCIATED(409, "Tablette non associée"),
     /** 409 : le chauffeur a déjà un service ouvert. */
     SHIFT_ALREADY_OPEN(409, "Service déjà ouvert"),
     /** 409 : action qui exige un service ouvert. */
