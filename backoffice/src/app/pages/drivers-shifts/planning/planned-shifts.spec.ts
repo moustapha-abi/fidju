@@ -270,7 +270,7 @@ describe('Planning des services', () => {
         'DEMO-ZG-01N° 01',
         'Prévu',
         'Relève à la gare routière (démo)',
-        'Annuler le créneau',
+        'Modifier Annuler le créneau',
       ]);
       // Nom absent du créneau : repris de la liste des chauffeurs.
       expect(cells(1)[1]).toBe('Awa Exemple');

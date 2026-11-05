@@ -51,7 +51,7 @@ function isFinalRefusal(error: ApiError): boolean {
   selector: 'fj-cancel-planned-shift-form',
   imports: [TranslatePipe, ErrorAlert, BusyButton, DakarDateTimePipe],
   templateUrl: './cancel-planned-shift-form.html',
-  styleUrl: './cancel-planned-shift-form.css',
+  styleUrl: './planned-shift-recap.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CancelPlannedShiftForm {

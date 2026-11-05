@@ -213,6 +213,24 @@ describe('DriverApi', () => {
       request.flush(plannedShift());
     });
 
+    it('modifie un créneau avec les seuls champs donnés et la clé d’idempotence (updatePlannedShift)', async () => {
+      const result = firstValueFrom(
+        api.updatePlannedShift(
+          'creneau/1',
+          { startsAt: '2026-11-03T08:00:00.000Z', note: null },
+          'cle-3',
+        ),
+      );
+
+      const request = http.expectOne(`${URL}/creneau%2F1`);
+      expect(request.request.method).toBe('PATCH');
+      expect(request.request.body).toEqual({ startsAt: '2026-11-03T08:00:00.000Z', note: null });
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-3');
+      request.flush(plannedShift({ startsAt: '2026-11-03T08:00:00Z' }));
+
+      expect((await result).startsAt).toBe('2026-11-03T08:00:00Z');
+    });
+
     it('annule un créneau sans corps, avec la clé d’idempotence (cancelPlannedShift)', async () => {
       const result = firstValueFrom(api.cancelPlannedShift('creneau-1', 'cle-2'));
 

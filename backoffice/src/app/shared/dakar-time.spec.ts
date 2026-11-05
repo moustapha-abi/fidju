@@ -1,4 +1,10 @@
-import { dakarDateTimeUtc, dakarDay, dakarDayStartUtc, durationParts } from './dakar-time';
+import {
+  dakarDateTimeLocal,
+  dakarDateTimeUtc,
+  dakarDay,
+  dakarDayStartUtc,
+  durationParts,
+} from './dakar-time';
 
 describe('Jours et durées à l’heure de Dakar', () => {
   it('donne le jour civil de Dakar d’un instant, au format d’un champ date', () => {
@@ -37,6 +43,16 @@ describe('Jours et durées à l’heure de Dakar', () => {
     expect(dakarDateTimeUtc('2026-02-30T10:00')).toBeNull();
     expect(dakarDateTimeUtc('2026-10-30T24:00')).toBeNull();
     expect(dakarDateTimeUtc('2026-10-30T10:60')).toBeNull();
+  });
+
+  it('donne la valeur d’un champ date et heure de Dakar pour un instant du serveur', () => {
+    expect(dakarDateTimeLocal('2026-11-03T07:30:00Z')).toBe('2026-11-03T07:30');
+    expect(dakarDateTimeLocal('2026-11-03T08:30:00+01:00')).toBe('2026-11-03T07:30');
+    expect(dakarDateTimeLocal('2026-12-31T23:59:59.999Z')).toBe('2026-12-31T23:59');
+    expect(dakarDateTimeUtc(dakarDateTimeLocal('2026-11-03T07:30:00Z'))).toBe(
+      '2026-11-03T07:30:00.000Z',
+    );
+    expect(dakarDateTimeLocal('illisible')).toBe('');
   });
 
   it('calcule une durée en heures et minutes entières', () => {

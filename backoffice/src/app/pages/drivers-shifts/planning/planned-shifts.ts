@@ -74,9 +74,9 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
 /**
  * Planning des services (L1-DRV-04, partie 2), dans « Chauffeurs et services », pour le
  * gestionnaire de flotte et l'administrateur (`listPlannedShifts`, `createPlannedShift`,
- * `cancelPlannedShift`). Créneaux à partir d'aujourd'hui (heure de Dakar) par défaut, filtrés par
- * chauffeur, véhicule, statut et période, page par page. La modification d'un créneau
- * (`updatePlannedShift`) viendra dans une partie suivante.
+ * `updatePlannedShift`, `cancelPlannedShift`). Créneaux à partir d'aujourd'hui (heure de Dakar)
+ * par défaut, filtrés par chauffeur, véhicule, statut et période, page par page. Un créneau à
+ * venir se modifie ou s'annule depuis sa ligne.
  *
  * Les véhicules viennent de l'écran (déjà lus pour le filtre des services) ; les chauffeurs sont
  * lus ici (`listDrivers`, note moyenne écartée par le client).
@@ -147,6 +147,13 @@ export class PlannedShifts implements OnInit {
   protected readonly savingCreate = signal(false);
   private createOutcomeUnknown = false;
 
+  /** Créneau dont le volet « Modifier le créneau » est ouvert, tel qu'il était à l'ouverture. */
+  protected readonly editing = signal<PlannedShift | null>(null);
+  protected readonly savingEdit = signal(false);
+  private editOutcomeUnknown = false;
+  /** Créneau à qui rendre le focus quand la liste relue s'affiche (après une modification). */
+  private focusAfterLoad: string | null = null;
+
   /** Créneau dont le volet « Annuler le créneau » est ouvert. */
   protected readonly cancelling = signal<PlannedShift | null>(null);
   protected readonly savingCancel = signal(false);
@@ -193,15 +200,19 @@ export class PlannedShifts implements OnInit {
     this.planningRequest = this.api
       .listPlannedShifts({ ...this.applied, limit: PLANNED_SHIFT_PAGE_SIZE })
       .subscribe({
-        next: (page) =>
+        next: (page) => {
           this.planning.set({
             ...INITIAL_PLANNING,
             kind: 'loaded',
             items: page.items,
             nextCursor: page.nextCursor,
-          }),
-        error: (failure: unknown) =>
-          this.planning.set({ ...INITIAL_PLANNING, kind: 'error', error: toApiError(failure) }),
+          });
+          this.restorePendingFocus();
+        },
+        error: (failure: unknown) => {
+          this.planning.set({ ...INITIAL_PLANNING, kind: 'error', error: toApiError(failure) });
+          this.restorePendingFocus();
+        },
       });
   }
 
@@ -289,7 +300,8 @@ export class PlannedShifts implements OnInit {
     return plannedShiftDriverName(item, this.driverItems());
   }
 
-  protected canCancel(item: PlannedShift): boolean {
+  /** Modification et annulation proposées : créneau `PLANNED` dont le début n'est pas atteint. */
+  protected changeable(item: PlannedShift): boolean {
     return isUpcoming(item, this.clock());
   }
 
@@ -322,6 +334,61 @@ export class PlannedShifts implements OnInit {
 
   protected createUncertain(): void {
     this.createOutcomeUnknown = true;
+  }
+
+  protected openEdit(item: PlannedShift): void {
+    this.notice.set(null);
+    this.savingEdit.set(false);
+    this.editOutcomeUnknown = false;
+    this.editing.set(item);
+  }
+
+  protected closeEdit(): void {
+    const target = this.editing();
+    if (this.savingEdit() || !target) {
+      return;
+    }
+    this.editing.set(null);
+    if (this.editOutcomeUnknown) {
+      this.editOutcomeUnknown = false;
+      this.reloadAndFocus(target.id);
+      return;
+    }
+    this.restoreFocus(target.id);
+  }
+
+  protected editUncertain(): void {
+    this.editOutcomeUnknown = true;
+  }
+
+  /**
+   * Créneau modifié : volet fermé, annonce de la modification, liste relue avec les mêmes filtres
+   * (le début a pu changer, et l'ordre avec lui), puis focus rendu au créneau.
+   */
+  protected edited(updated: PlannedShift): void {
+    this.savingEdit.set(false);
+    this.editOutcomeUnknown = false;
+    this.editing.set(null);
+    this.notice.set('plannedShifts.notice.updated');
+    this.reloadAndFocus(updated.id);
+  }
+
+  /** Créneau relu après un refus de modification : sa ligne est mise à jour. */
+  protected editRefreshed(updated: PlannedShift): void {
+    this.replace(updated);
+  }
+
+  private reloadAndFocus(plannedShiftId: string): void {
+    this.focusAfterLoad = plannedShiftId;
+    this.loadPlanning();
+  }
+
+  private restorePendingFocus(): void {
+    const pending = this.focusAfterLoad;
+    this.focusAfterLoad = null;
+    if (pending) {
+      this.restoreFocus(pending);
+    }
   }
 
   protected openCancel(item: PlannedShift): void {
@@ -385,8 +452,9 @@ export class PlannedShifts implements OnInit {
   }
 
   /**
-   * Volet fermé : le volet rend le focus au bouton qui l'a ouvert. Si ce bouton a disparu
-   * (créneau annulé), le focus va à la ligne du créneau, ou à défaut au bouton de création.
+   * Volet fermé : le volet rend le focus au bouton qui l'a ouvert. Si ce bouton a disparu (créneau
+   * annulé, liste relue), le focus va à l'action « Modifier » du créneau, à défaut à sa ligne, ou
+   * enfin au bouton de création.
    */
   private restoreFocus(plannedShiftId: string): void {
     afterNextRender(
@@ -397,8 +465,8 @@ export class PlannedShifts implements OnInit {
         }
         const root = this.host.nativeElement;
         const target =
-          Array.from(root.querySelectorAll<HTMLElement>('[data-cancel-planned-shift]')).find(
-            (item) => item.dataset['cancelPlannedShift'] === plannedShiftId,
+          Array.from(root.querySelectorAll<HTMLElement>('[data-edit-planned-shift]')).find(
+            (item) => item.dataset['editPlannedShift'] === plannedShiftId,
           ) ??
           Array.from(root.querySelectorAll<HTMLElement>('[data-planned-shift-row]')).find(
             (item) => item.dataset['plannedShiftRow'] === plannedShiftId,

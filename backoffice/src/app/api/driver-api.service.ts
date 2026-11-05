@@ -10,6 +10,7 @@ import {
   PlannedShiftCreate,
   PlannedShiftPage,
   PlannedShiftStatus,
+  PlannedShiftUpdate,
   ShiftPage,
   ShiftStatus,
 } from './driver.models';
@@ -136,6 +137,22 @@ export class DriverApi {
    */
   createPlannedShift(body: PlannedShiftCreate, idempotencyKey?: string): Observable<PlannedShift> {
     return this.http.post<PlannedShift>(`${API_BASE}/planned-shifts`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /**
+   * `updatePlannedShift` : seuls les champs présents sont modifiés. Créneau qui n'est plus à venir
+   * (commencé, rattaché à un service ou annulé) : `409 PLANNED_SHIFT_NOT_EDITABLE`, contrôlé avant
+   * le corps ; nouveau début qui n'est pas dans le futur : `422 PLANNED_SHIFT_START_IN_PAST` ;
+   * chevauchement : `409 PLANNED_SHIFT_CONFLICT` (ADR 0038, point 1).
+   */
+  updatePlannedShift(
+    plannedShiftId: Uuid,
+    body: PlannedShiftUpdate,
+    idempotencyKey?: string,
+  ): Observable<PlannedShift> {
+    return this.http.patch<PlannedShift>(plannedShiftUrl(plannedShiftId), body, {
       headers: idempotencyHeaders(idempotencyKey),
     });
   }

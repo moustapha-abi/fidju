@@ -240,23 +240,41 @@
                 }
               </td>
               <td>
-                @if (canCancel(item)) {
-                  <button
-                    type="button"
-                    class="btn btn-link"
-                    [attr.data-cancel-planned-shift]="item.id"
-                    [attr.aria-label]="
-                      'plannedShifts.cancel.actionLabel'
-                        | translate
-                          : {
-                              at: (item.startsAt | fjDateTime),
-                              driver: driverName(item) ?? item.driverId,
-                            }
-                    "
-                    (click)="openCancel(item)"
-                  >
-                    {{ 'plannedShifts.cancel.action' | translate }}
-                  </button>
+                @if (changeable(item)) {
+                  <div class="row-actions">
+                    <button
+                      type="button"
+                      class="btn btn-link"
+                      [attr.data-edit-planned-shift]="item.id"
+                      [attr.aria-label]="
+                        'plannedShifts.edit.actionLabel'
+                          | translate
+                            : {
+                                at: (item.startsAt | fjDateTime),
+                                driver: driverName(item) ?? item.driverId,
+                              }
+                      "
+                      (click)="openEdit(item)"
+                    >
+                      {{ 'plannedShifts.edit.action' | translate }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-link"
+                      [attr.data-cancel-planned-shift]="item.id"
+                      [attr.aria-label]="
+                        'plannedShifts.cancel.actionLabel'
+                          | translate
+                            : {
+                                at: (item.startsAt | fjDateTime),
+                                driver: driverName(item) ?? item.driverId,
+                              }
+                      "
+                      (click)="openCancel(item)"
+                    >
+                      {{ 'plannedShifts.cancel.action' | translate }}
+                    </button>
+                  </div>
                 } @else {
                   <span class="muted">{{ 'shifts.table.noValue' | translate }}</span>
                 }
@@ -315,6 +333,30 @@
       (uncertain)="createUncertain()"
       (staleDrivers)="loadDrivers()"
       (staleVehicles)="reloadVehicles.emit()"
+    />
+  </fj-drawer>
+}
+
+@if (editing(); as target) {
+  <fj-drawer
+    [title]="'plannedShifts.edit.title' | translate"
+    [subtitle]="'plannedShifts.edit.subtitle' | translate"
+    [busy]="savingEdit()"
+    (closed)="closeEdit()"
+  >
+    <fj-planned-shift-form
+      [plannedShift]="target"
+      [drivers]="driverItems()"
+      [driversFailed]="drivers().kind === 'error'"
+      [vehicles]="vehicles()"
+      [vehiclesFailed]="vehiclesFailed()"
+      (saved)="edited($event)"
+      (cancelled)="closeEdit()"
+      (busy)="savingEdit.set($event)"
+      (uncertain)="editUncertain()"
+      (staleDrivers)="loadDrivers()"
+      (staleVehicles)="reloadVehicles.emit()"
+      (refreshed)="editRefreshed($event)"
     />
   </fj-drawer>
 }
