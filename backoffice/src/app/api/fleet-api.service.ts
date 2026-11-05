@@ -60,7 +60,7 @@ export interface MaintenanceRecordListQuery {
  * Client du tag `fleet` de `docs/api/openapi.yaml`. Rôles (`x-roles`) :
  * - lecture des véhicules : OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN ;
  * - lecture des tablettes : FLEET_MANAGER, SUPPORT, ADMIN ;
- * - écriture (création, modification, association, dissociation) : FLEET_MANAGER, ADMIN ;
+ * - écriture (création, modification, association, dissociation, révocation) : FLEET_MANAGER, ADMIN ;
  * - plans d'entretien et entretiens réalisés, lecture et écriture : FLEET_MANAGER, ADMIN.
  */
 @Injectable({ providedIn: 'root' })
@@ -138,8 +138,10 @@ export class FleetApi {
   }
 
   /**
-   * `assignTabletToVehicle`. Une tablette déjà associée à un autre véhicule est refusée
-   * (`409 TABLET_ALREADY_ASSOCIATED`) ; pendant un service ouvert, `409 VEHICLE_IN_SHIFT`.
+   * `assignTabletToVehicle`. Une tablette révoquée est refusée
+   * (`409 TABLET_REVOKED_NOT_ASSIGNABLE`, avant tout autre contrôle) ; une tablette déjà associée
+   * à un autre véhicule aussi (`409 TABLET_ALREADY_ASSOCIATED`) ; pendant un service ouvert,
+   * `409 VEHICLE_IN_SHIFT`.
    */
   assignTablet(tabletId: Uuid, vehicleId: Uuid, idempotencyKey?: string): Observable<Tablet> {
     const body: TabletVehicleAssignment = { vehicleId };
@@ -148,9 +150,23 @@ export class FleetApi {
     });
   }
 
-  /** `unassignTabletFromVehicle`. Refusé pendant un service ouvert (`409 VEHICLE_IN_SHIFT`). */
+  /**
+   * `unassignTabletFromVehicle`. Refusé pendant un service ouvert (`409 VEHICLE_IN_SHIFT`).
+   * Admis pour une tablette révoquée, pour poser la tablette de rechange (ADR 0041, point 4).
+   */
   unassignTablet(tabletId: Uuid, idempotencyKey?: string): Observable<Tablet> {
     return this.http.delete<Tablet>(`${tabletUrl(tabletId)}/vehicle`, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /**
+   * `revokeTablet` (contrat 3.3.0, ADR 0040 point 9, ADR 0041 points 1 et 2) : blocage définitif
+   * d'une tablette volée, sans corps. Idempotente : une tablette déjà révoquée est renvoyée telle
+   * quelle, avec la date de la première révocation. Aucune route ne lève une révocation.
+   */
+  revokeTablet(tabletId: Uuid, idempotencyKey?: string): Observable<Tablet> {
+    return this.http.post<Tablet>(`${tabletUrl(tabletId)}/revoke`, null, {
       headers: idempotencyHeaders(idempotencyKey),
     });
   }

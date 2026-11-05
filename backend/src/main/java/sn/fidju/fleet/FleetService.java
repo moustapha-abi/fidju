@@ -34,8 +34,16 @@ import sn.fidju.shared.IdGenerator;
  *   <li>un véhicule n'a qu'une tablette ({@code Vehicle.tabletId}) : véhicule qui a déjà une autre tablette, même
  *       code ;
  *   <li>associer au véhicule déjà associé, ou dissocier une tablette libre, est sans effet ;
- *   <li>refusé pendant un service ouvert sur l'un des véhicules concernés ({@code VEHICLE_IN_SHIFT}).
+ *   <li>refusé pendant un service ouvert sur l'un des véhicules concernés ({@code VEHICLE_IN_SHIFT}) ;
+ *   <li>une tablette révoquée ne peut plus être associée, quel que soit le véhicule demandé, y compris celui auquel
+ *       elle est encore associée ({@code TABLET_REVOKED_NOT_ASSIGNABLE}, contrôlé avant tous les autres refus ; ADR
+ *       0041, point 4) ; elle peut toujours être dissociée.
  * </ul>
+ *
+ * <p>Révocation ({@code revokeTablet}, ADR 0040, point 9 ; ADR 0041, points 1 à 3) : seule l'heure de révocation est
+ * posée, une fois pour toutes ; l'association et le service ouvert ne sont pas touchés. Les jetons de la tablette sont
+ * refusés dès la requête suivante par la sécurité du cœur, qui relit la fiche à chaque requête
+ * ({@link TabletDirectory}).
  *
  * <p>Journaux : chaque modification est journalisée avec les identifiants concernés, le {@code sub} du compte qui l'a
  * faite ({@link FleetActor}) et, pour une mise à jour, les noms des champs modifiés ; jamais une valeur saisie.
@@ -267,6 +275,10 @@ public class FleetService {
     /** Associe la tablette au véhicule (règles : voir la description de la classe). */
     public Tablet assignTablet(UUID tabletId, UUID vehicleId) {
         TabletEntity tablet = tablets.findByIdForUpdate(tabletId).orElseThrow(() -> notFound("Tablette inconnue."));
+        // Quel que soit le véhicule demandé, avant tout autre contrôle (ADR 0041, point 4).
+        if (tablet.isRevoked()) {
+            throw TabletEntity.revokedNotAssignable();
+        }
         vehicles.findByIdForUpdate(vehicleId).orElseThrow(() -> notFound("Véhicule inconnu."));
 
         if (vehicleId.equals(tablet.vehicleId())) {
@@ -306,6 +318,32 @@ public class FleetService {
         tablet.unassign();
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
         log.info("Tablette {} dissociée du véhicule {} par le compte {}.", tabletId, vehicleId, FleetActor.current());
+        return tablet.toView();
+    }
+
+    // ---------------------------------------------------------------- révocation
+
+    /**
+     * Révoque la tablette ({@code revokeTablet}) : heure du cœur, association et autres champs inchangés, service
+     * ouvert non touché (ADR 0041, point 3). Idempotente : une tablette déjà révoquée est rendue telle quelle, avec la
+     * date de la première révocation. La ligne est verrouillée ({@code SELECT ... FOR UPDATE}) : de deux demandes
+     * concurrentes, la seconde lit la révocation de la première et n'écrit rien ; le déclencheur
+     * {@code tablets_revocation_guard} (V19) refuse en plus toute réécriture de la date.
+     *
+     * <p>Journal : tablette, compte auteur ({@code sub}, {@link FleetActor}) et heure ; aucune donnée du chauffeur.
+     *
+     * @throws FleetException {@code RESOURCE_NOT_FOUND} si la tablette est inconnue
+     */
+    public Tablet revokeTablet(UUID tabletId) {
+        TabletEntity tablet = tablets.findByIdForUpdate(tabletId).orElseThrow(() -> notFound("Tablette inconnue."));
+        Instant at = now();
+        if (!tablet.revoke(at)) {
+            log.info("Tablette {} déjà révoquée le {} : demande du compte {} sans effet.", tabletId,
+                    tablet.revokedAt(), FleetActor.current());
+            return tablet.toView();
+        }
+        saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        log.info("Tablette {} révoquée le {} par le compte {}.", tabletId, at, FleetActor.current());
         return tablet.toView();
     }
 

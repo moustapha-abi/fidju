@@ -1,5 +1,5 @@
 /**
- * Types du tag `fleet` de `docs/api/openapi.yaml` (version 2.1.0), recopiés champ pour champ :
+ * Types du tag `fleet` de `docs/api/openapi.yaml` (version 3.3.0), recopiés champ pour champ :
  * mêmes noms, mêmes champs obligatoires, `null` là où le contrat déclare `[type, 'null']`.
  * Le contrat fait foi : toute évolution s'y fait d'abord, puis ici.
  */
@@ -81,7 +81,17 @@ export interface Tablet {
   /** Véhicule associé, au plus un. */
   vehicleId?: Uuid | null;
   associatedAt?: DateTimeUtc | null;
+  /**
+   * Heure de la révocation (`revokeTablet`, ADR 0040 point 9, ADR 0041). `null` ou absent :
+   * tablette non révoquée. Une fois renseigné, le champ ne change plus : aucune levée.
+   */
+  revokedAt?: DateTimeUtc | null;
   createdAt: DateTimeUtc;
+}
+
+/** Tablette révoquée : `revokedAt` renseigné (contrat 3.3.0). */
+export function isRevoked(tablet: Pick<Tablet, 'revokedAt'>): boolean {
+  return !!tablet.revokedAt;
 }
 
 /** `components.schemas.TabletCreate`. */

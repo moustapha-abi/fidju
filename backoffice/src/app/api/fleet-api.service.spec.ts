@@ -108,6 +108,18 @@ describe('FleetApi', () => {
     unassign.flush(tablet());
   });
 
+  it('révoque une tablette sans corps, avec la clé d’idempotence, et rend la fiche révoquée', async () => {
+    const revoked = firstValueFrom(api.revokeTablet('t 1', 'cle-6'));
+
+    const request = http.expectOne('/api/v1/tablets/t%201/revoke');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBeNull();
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-6');
+    request.flush(tablet({ id: 't 1', revokedAt: '2026-11-05T14:30:00Z' }));
+
+    expect((await revoked).revokedAt).toBe('2026-11-05T14:30:00Z');
+  });
+
   it('consulte un véhicule et une tablette', () => {
     api.getVehicle('v1').subscribe();
     http.expectOne({ method: 'GET', url: '/api/v1/vehicles/v1' }).flush(vehicle());

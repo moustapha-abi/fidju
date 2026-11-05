@@ -30,6 +30,19 @@
       </button>
     </div>
   </div>
+} @else if (revoked()) {
+  <div class="form">
+    @if (error(); as failure) {
+      <fj-error-alert [error]="failure" />
+    } @else {
+      <p class="alert alert-info">{{ 'fleet.association.revoked' | translate }}</p>
+    }
+    <div class="form-actions">
+      <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+        {{ 'common.close' | translate }}
+      </button>
+    </div>
+  </div>
 } @else {
   <form class="form" (ngSubmit)="assign()" novalidate>
     <div class="field">
