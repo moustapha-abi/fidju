@@ -9,7 +9,7 @@ L'appel n'a lieu que si les deux conditions sont vraies :
 - le message 1 (questions techniques, signé ABI) ou le message 2 (ouverture du compte, signé par M. THIAM) est parti depuis le 2 novembre ;
 - Wave n'a pas répondu ce matin.
 
-Au 5 novembre, 07 h 40, aucune date d'envoi n'est consignée dans #12 (cases « Message 1 envoyé », « Message 2 envoyé », « Message envoyé à Orange Money » non cochées). Si aucun message n'est parti, l'appel est reporté : envoyer d'abord les messages du kit, puis appeler trois jours ouvrés plus tard.
+Le 5 novembre, le product owner titulaire a confirmé que les messages sont partis (date exacte non consignée) et que Wave n'a pas encore répondu. Les deux conditions sont remplies ; l'appel sera passé par le product owner titulaire, à une date qu'il choisit.
 
 ## 2. Canal
 
@@ -52,7 +52,7 @@ Le service client grand public ne traite pas forcément les comptes marchands : 
 ## 6. Cases pour #12
 
 - [x] Fiche d'appel au 200 600 préparée (5 novembre)
-- [ ] Messages 1 et 2 envoyés (date à consigner)
+- [x] Messages envoyés, sans réponse de Wave (confirmé le 5 novembre ; date d'envoi à consigner)
 - [ ] Appel au 200 600 fait
 - [ ] Contact du service marchand Wave obtenu
 - [ ] Réponse sur l'environnement de test
