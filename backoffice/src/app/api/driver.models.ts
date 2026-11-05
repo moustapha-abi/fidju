@@ -72,6 +72,21 @@ export interface DriverPage extends PageInfo {
 }
 
 /**
+ * Chauffeur de la liste « Chauffeurs et services » lue par le gestionnaire de flotte ou
+ * l'administrateur : `Driver` et la note moyenne reçue (`Driver.averageRating`, ADR 0033), `null`
+ * sous 5 notes sur la période ou si la valeur reçue sort du contrat (nombre de 1 à 5). La note est
+ * affichée telle quelle : jamais recalculée, jamais utilisée pour trier ni pour attribuer.
+ */
+export interface RatedDriver extends Driver {
+  averageRating: number | null;
+}
+
+/** Page de `listDrivers` avec la note moyenne (gestionnaire de flotte et administrateur). */
+export interface RatedDriverPage extends PageInfo {
+  items: RatedDriver[];
+}
+
+/**
  * `components.schemas.PlannedShiftStatus` : `PLANNED` à venir, ou en cours sans service ouvert ;
  * `STARTED` un service y est rattaché ; `CANCELLED` annulé ; `MISSED` passé sans service rattaché.
  * Seul un créneau `PLANNED` dont le début n'est pas atteint se modifie ou s'annule (ADR 0038).

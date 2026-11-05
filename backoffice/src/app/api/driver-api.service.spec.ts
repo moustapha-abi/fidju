@@ -97,6 +97,35 @@ describe('DriverApi', () => {
     expect('phoneNumber' in item).toBe(false);
   });
 
+  it('garde la note moyenne reçue, sans le numéro, pour le gestionnaire (listDriversWithRating)', async () => {
+    const result = firstValueFrom(
+      api.listDriversWithRating({ availability: 'ON_RIDE', cursor: 'c-2', limit: 20 }),
+    );
+
+    const request = http.expectOne((r) => r.url === '/api/v1/drivers');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('availability')).toBe('ON_RIDE');
+    expect(request.request.params.get('cursor')).toBe('c-2');
+    expect(request.request.params.get('limit')).toBe('20');
+    request.flush({
+      items: [
+        { ...driver(), averageRating: 4.8, phoneNumber: '+221770000009', extra: 'x' },
+        { ...driver({ id: 'd-2' }), averageRating: null },
+        driver({ id: 'd-3' }),
+        { ...driver({ id: 'd-4' }), averageRating: 7 },
+        { ...driver({ id: 'd-5' }), averageRating: '4,5' },
+      ],
+      nextCursor: 'c-3',
+    });
+
+    const page = await result;
+    expect(page.nextCursor).toBe('c-3');
+    expect(page.items[0]).toEqual({ ...driver(), averageRating: 4.8 });
+    expect('phoneNumber' in page.items[0]).toBe(false);
+    expect('extra' in page.items[0]).toBe(false);
+    expect(page.items.slice(1).map((item) => item.averageRating)).toEqual([null, null, null, null]);
+  });
+
   it('rend le curseur de la page suivante', async () => {
     const result = firstValueFrom(api.listShifts({ limit: 1 }));
 

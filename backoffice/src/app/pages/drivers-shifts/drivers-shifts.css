@@ -125,24 +125,6 @@
   white-space: nowrap;
 }
 
-.badge-soon {
-  background: var(--fj-green);
-  color: var(--fj-on-green);
-  font-size: 0.875rem;
-}
-
-.block-soon {
-  border: 1px dashed var(--fj-border-strong);
-  box-shadow: none;
-}
-
-.soon-text {
-  margin: 0;
-  max-width: 720px;
-  color: var(--fj-text-muted);
-  line-height: 1.5;
-}
-
 .state-empty {
   background: var(--fj-green-light);
   color: var(--fj-green);

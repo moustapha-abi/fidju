@@ -21,6 +21,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { dakarDayStartUtc, durationParts } from '../../shared/dakar-time';
 import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { DriversList } from './drivers/drivers-list';
 import { PlannedShifts } from './planning/planned-shifts';
 import { PLANNED_SHIFT_ROLES } from './planning/planning-format';
 
@@ -69,6 +70,9 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
  *
  * Au-dessus, le planning des services (L1-DRV-04), montré au seul gestionnaire de flotte et à
  * l'administrateur (`x-roles` des créneaux planifiés) : l'opérateur ne voit que les services.
+ *
+ * En dessous, la liste des chauffeurs et de leur disponibilité (`DriversList`, L1-DSP-02), note
+ * moyenne comprise pour le gestionnaire de flotte et l'administrateur seulement.
  */
 @Component({
   selector: 'fj-drivers-shifts',
@@ -79,6 +83,7 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
     IntegerPipe,
     ErrorAlert,
     PlannedShifts,
+    DriversList,
   ],
   templateUrl: './drivers-shifts.html',
   styleUrl: './drivers-shifts.css',

@@ -11,6 +11,8 @@ import {
   PlannedShiftPage,
   PlannedShiftStatus,
   PlannedShiftUpdate,
+  RatedDriver,
+  RatedDriverPage,
   ShiftPage,
   ShiftStatus,
 } from './driver.models';
@@ -81,6 +83,17 @@ function keptFields(item: Driver): Driver {
 }
 
 /**
+ * Chauffeur gardé pour le gestionnaire de flotte et l'administrateur : les champs de `keptFields`
+ * et la note moyenne reçue. Une note absente, qui n'est pas un nombre ou qui sort de l'intervalle
+ * du contrat (1 à 5) est rendue `null` : elle n'est jamais recalculée ni arrondie ici.
+ */
+function keptFieldsWithRating(item: Driver & { averageRating?: unknown }): RatedDriver {
+  const rating = item.averageRating;
+  const valid = typeof rating === 'number' && Number.isFinite(rating) && rating >= 1 && rating <= 5;
+  return { ...keptFields(item), averageRating: valid ? rating : null };
+}
+
+/**
  * Client des chauffeurs et de leurs services (tag `driver` de `docs/api/openapi.yaml`). Rôles
  * (`x-roles`) : `listShifts` est lu par OPERATOR, FLEET_MANAGER et ADMIN ; `listDrivers` par
  * OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN ; les créneaux planifiés (`*PlannedShift*`) par
@@ -105,6 +118,21 @@ export class DriverApi {
       map((page) => ({
         nextCursor: page.nextCursor ?? null,
         items: (page.items ?? []).map(keptFields),
+      })),
+    );
+  }
+
+  /**
+   * `listDrivers` lu par le gestionnaire de flotte ou l'administrateur, seuls rôles à qui le
+   * serveur renvoie la note moyenne (ADR 0033) : même page que `listDrivers`, note gardée. À
+   * n'appeler que pour ces rôles ; l'écran ne montre la note qu'à eux. Le numéro de téléphone
+   * n'est jamais repris.
+   */
+  listDriversWithRating(query: DriverListQuery = {}): Observable<RatedDriverPage> {
+    return this.http.get<DriverPage>(`${API_BASE}/drivers`, { params: toParams(query) }).pipe(
+      map((page) => ({
+        nextCursor: page.nextCursor ?? null,
+        items: (page.items ?? []).map(keptFieldsWithRating),
       })),
     );
   }

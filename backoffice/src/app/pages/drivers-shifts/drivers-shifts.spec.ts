@@ -24,6 +24,8 @@ import { DriversShifts, SHIFT_PAGE_SIZE, SHIFT_READ_ROLES } from './drivers-shif
 
 const SHIFTS_URL = '/api/v1/shifts';
 const VEHICLES_URL = '/api/v1/vehicles';
+/** Liste des chauffeurs, sous les services : couverte par `drivers/drivers-list.spec.ts`. */
+const DRIVERS_URL = '/api/v1/drivers';
 
 const V1 = vehicle({ id: 'v-1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01' });
 const V2 = vehicle({ id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: null });
@@ -136,7 +138,30 @@ describe('Chauffeurs et services : services', () => {
     await settle();
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http
+      .match((r) => r.url === DRIVERS_URL)
+      .forEach((r) => r.flush({ items: [], nextCursor: null }));
+    http.verify();
+  });
+
+  it('remplace le message provisoire par la liste des chauffeurs', async () => {
+    await load();
+
+    const drivers = root.querySelector('[data-testid="drivers-list"]');
+    expect(drivers).not.toBeNull();
+    expect(text(drivers?.querySelector('h2'))).toBe('Chauffeurs');
+    expect(root.textContent).not.toContain('prochaine version');
+    expect(root.textContent).not.toContain('À venir');
+    // La liste des chauffeurs vient après les services.
+    const services = root.querySelector('#shifts-title')?.closest('section');
+    expect(
+      services &&
+        drivers &&
+        services.compareDocumentPosition(drivers) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    http.expectOne((r) => r.url === DRIVERS_URL).flush({ items: [], nextCursor: null });
+  });
 
   describe('liste', () => {
     it('annonce le chargement, puis demande la première page avec la taille prévue', async () => {
