@@ -32,7 +32,7 @@ Ce document fixe, pour les dix modules Spring Modulith du cœur (`sn.fidju.<modu
 
 | Module | Dépend de | Fournisseurs externes |
 | --- | --- | --- |
-| `account` | aucun | Keycloak (administration) |
+| `account` | `fleet` | Keycloak (administration) |
 | `fleet` | aucun | aucun |
 | `driver` | `account`, `fleet` | aucun |
 | `tracking` | `account`, `fleet`, `driver` | OSRM |
@@ -45,10 +45,11 @@ Ce document fixe, pour les dix modules Spring Modulith du cœur (`sn.fidju.<modu
 
 `notification → payment` est nouveau (reçu par SMS, L1-PAY-04). Il ne crée pas de cycle : `payment` ne dépend pas de `notification`.
 
+`account → fleet` est nouveau (PR #183, ADR 0040, point 3) : la sécurité de `account` (`account.security`) lit la tablette d'un client émetteur par l'API publique `TabletDirectory` de `fleet` (section 3.1 et section 6, point 11). Il ne crée pas de cycle : `fleet` ne dépend d'aucun module du domaine (`allowedDependencies = "shared"`).
+
 ```mermaid
 flowchart BT
-  account
-  fleet
+  account --> fleet
   driver --> account
   driver --> fleet
   tracking --> account
@@ -104,7 +105,13 @@ flowchart LR
   - `AccountDeactivationGuard` : refus de désactiver un chauffeur en course (`409 RIDE_IN_PROGRESS`), implémentée par `driver`.
   - `PassengerRatingProvider` : note moyenne du passager, implémentée par `safety`.
   - `DriverOwnRatingProvider` (ADR 0033) : note du chauffeur pour son propre profil (`UserProfile.averageRating` du rôle `DRIVER`, `getMyProfile`), implémentée par `driver` (section 3.3). `account` ne dépend pas de `driver` : il ne peut lire la note que par cette SPI.
-- **Identité `TABLET`** : ce n'est pas un utilisateur (ADR 0011). `account` ne la crée pas et ne publie rien pour elle ; le rattachement d'un jeton `TABLET` ou `DRIVER` à une tablette, d'après son client émetteur, relève de `fleet` (section 3.2, ADR 0040). `account` (`ClientRolePolicy`) admet `TABLET` du seul compte de service d'un client de tablette et `DRIVER` des seuls jetons d'utilisateur émis par un client de tablette, et refuse un jeton qui porte les deux (contrat 3.2.0, section « Sécurité et rôles »).
+- **Identité `TABLET`** : ce n'est pas un utilisateur (ADR 0011). `account` ne la crée pas et ne publie rien pour elle ; le rattachement d'un jeton `TABLET` ou `DRIVER` à une tablette, d'après son client émetteur, relève de `fleet` (section 3.2, ADR 0040). `account` (`ClientRolePolicy` autorise `DRIVER` et `TABLET`, et eux seuls, pour un client de tablette ; `CallingTabletFilter` contrôle ensuite le flux, voir ci-dessous) admet `TABLET` du seul compte de service d'un client de tablette et `DRIVER` des seuls jetons d'utilisateur émis par un client de tablette, et refuse un jeton qui porte les deux (contrat 3.2.0, section « Sécurité et rôles »).
+- **Contrôle de la tablette appelante** (ADR 0040, points 3 et 5 ; PR #183) : `account.security` (`CallingTabletFilter`), après l'authentification du jeton et avant le contrôle des rôles de la route (`x-roles`), contrôle tout jeton qui fait valoir `DRIVER` ou `TABLET`, dans cet ordre :
+  1. **rôle selon le flux** : un jeton qui porte `DRIVER` et `TABLET`, `TABLET` d'un jeton d'utilisateur ou `DRIVER` du jeton d'un compte de service est refusé (`403 FORBIDDEN`). Le jeton du compte de service d'un client est reconnu par la seule revendication `client_id`, posée par Keycloak (portée `service_account`), égale au client émetteur (`azp`) ; jamais par un nom d'utilisateur ni par le préfixe `service-account-`. Le nom de la revendication est réglable (`fidju.security.service-account-client-claim`) dans une liste fermée qui ne contient que `client_id` : toute autre valeur empêche le démarrage ;
+  2. **tablette identifiée** : la tablette est résolue par le client émetteur (`azp`, de la forme `fidju-tablette-<tabletId>`) en lisant `fleet.TabletDirectory` (section 3.2) ; client qui n'est pas un client de tablette ou tablette sans fiche : `403 TABLET_IDENTITY_REQUIRED` ;
+  3. **tablette non révoquée** : `403 TABLET_REVOKED`, y compris pour un jeton émis avant la révocation.
+
+  La fiche est relue dans `fleet` à chaque requête, sans cache. Une requête admise porte la tablette appelante (`shared.CallingTablet` : tablette, véhicule associé, heure d'association) ; les routes en déduisent le véhicule, jamais d'une donnée envoyée par l'app. `account` ne lit `fleet` que par son API publique (`TabletDirectory`, `TabletIdentity`), jamais par ses classes internes.
 - **Événements publiés** :
 
 | Événement | Champs essentiels | Déclencheur | Consommateurs | Livraison |
@@ -116,7 +123,8 @@ flowchart LR
 ### 3.2 `fleet` — véhicules, tablettes, kilométrage, entretien
 
 - **API publique** :
-  - `VehicleDirectory` : véhicule (statut `ACTIVE`, `MAINTENANCE` ou `RETIRED`, immatriculation, numéro de flotte, capacité) ; tablette associée et véhicule d'une tablette ; **tablette d'un client émetteur** (ADR 0040, point 3) : à partir de l'identifiant du client Keycloak qui a émis le jeton (`azp`, de la forme `fidju-tablette-<tabletId>`), la fiche `Tablet` correspondante, son véhicule associé et son heure d'association (`associatedAt`), et l'indication qu'elle est révoquée (`revokedAt` renseigné) ; résultat vide pour un client qui n'est pas un client de tablette ou une tablette sans fiche. La lecture se fait à chaque requête, sans cache, pour que la révocation soit immédiate. La révocation elle-même (`revokeTablet`) est interne au module et journalisée ; le rattachement par le client ne demande aucune colonne, seule `revoked_at` s'ajoute à la fiche (ADR 0040, point 3). Placement du contrôle fait à chaque requête et de la fermeture des sessions WebSocket : section 6, point 11 ;
+  - `VehicleDirectory` : véhicule (statut `ACTIVE`, `MAINTENANCE` ou `RETIRED`, immatriculation, numéro de flotte, capacité) ; tablette associée et véhicule d'une tablette ;
+  - `TabletDirectory` et son type `TabletIdentity` : **tablette d'un client émetteur** (ADR 0040, point 3). `findByClientId` prend l'identifiant du client Keycloak qui a émis le jeton (`azp`, de la forme `fidju-tablette-<tabletId>`, `<tabletId>` en forme canonique : UUID en minuscules) et rend la fiche `Tablet` correspondante : identifiant, véhicule associé et heure d'association (`associatedAt`, tous deux vides pour une tablette libre), heure de révocation (`revokedAt`, renseignée si la tablette est révoquée) ; résultat vide pour un client qui n'est pas un client de tablette, un identifiant mal formé ou une tablette sans fiche. Aucune donnée envoyée par l'app n'entre dans la résolution. La fiche est relue en base à chaque appel, sans cache, pour que la révocation soit immédiate. Lue par `account.security` à chaque requête `DRIVER` ou `TABLET` (section 3.1). La révocation elle-même (`revokeTablet`) est interne au module et journalisée ; le rattachement par le client ne demande aucune colonne, seule `revoked_at` s'ajoute à la fiche (ADR 0040, point 3). Fermeture des sessions WebSocket d'une tablette révoquée : section 6, point 11 ;
   - `OdometerReadings` (L1-FLT-02) : enregistrement d'un relevé de prise ou de fin de service, appelé par `driver` dans la transaction de `openShift` et `closeShift` (refus `ODOMETER_INVALID` sous le dernier relevé valide) ; relevé valide d'un service, qui tient compte des corrections (`correctOdometerReading`). `driver` ne recopie pas le kilométrage : il le relit ici, si bien qu'une correction n'a pas à lui être notifiée.
 - **SPI définies** : `VehicleShiftGuard` (service ouvert sur un véhicule, pour refuser le passage à `MAINTENANCE` ou `RETIRED` par `409 VEHICLE_IN_SHIFT`), implémentée par `driver`. L'ouverture d'un service et le changement de statut du véhicule verrouillent la même ligne de véhicule, pour qu'un service ne s'ouvre pas sur un véhicule qui passe en entretien.
 - **Événements publiés** :
@@ -322,4 +330,4 @@ Levées par les arbitrages du 23 octobre : le paiement Wave en attente à l'annu
 8. **Numéro de permis en deux endroits** : le profil chauffeur de `account` (`DriverProfile.licenseNumber`, obligatoire à la création) et la pièce « permis » du dossier de `driver` (`DriverDocument.documentNumber`, L1-DRV-03) portent chacun un numéro de permis, sans règle qui les relie. La source de vérité est à désigner par le product owner, avec la conformité (minimisation).
 9. **Véhicule en entretien** : L1-FLT-02 refuse le passage en `MAINTENANCE` « jusqu'à la fin de la course » et laisse ouverte la prise de service sur un véhicule `MAINTENANCE` (« refusée ou seulement signalée ») ; le contrat refuse le passage pendant tout service ouvert (`VEHICLE_IN_SHIFT`) et refuse la prise de service (`VEHICLE_NOT_AVAILABLE`). Ce document suit le contrat (`VehicleShiftGuard`, section 3.2) ; l'écart reste à confirmer par le product owner.
 10. **Activation de la collecte hors service** : L1-TRK-01 n'autorise la collecte des positions hors service en production qu'après l'information écrite des chauffeurs ; le contrat 2.0.0 (`getTabletReportingConfig`, `TrackingSettings`) n'a aucun réglage pour l'activer ou la désactiver. L'ADR 0014 (point 6) suppose ce réglage ; son ajout au contrat relève d'une évolution à proposer par l'architecte.
-11. **Contrôle de la tablette appelante à chaque requête** (ADR 0040, contrat 3.2.0) : la vérification des jetons vit dans `account` (`account.security`), qui ne dépend d'aucun module, alors que la tablette d'un client émetteur et sa révocation sont lues dans `fleet` (`VehicleDirectory`). Il faut donc soit une dépendance `account → fleet`, soit une SPI définie par `account` et implémentée par `fleet` (`fleet → account`). La fermeture des sessions WebSocket d'une tablette révoquée demande de même un lien entre `fleet` et le composant qui tient les sessions STOMP, encore à écrire. Aucune des deux voies ne crée de cycle ; le choix sera fixé par l'architecte avec l'agent `backend` avant le codage, et reporté au tableau de la section 2.
+11. **Contrôle de la tablette appelante à chaque requête** (ADR 0040, contrat 3.2.0) : **choix fixé** (PR #183) : dépendance `account → fleet`. La vérification des jetons vit dans `account` (`account.security`, `CallingTabletFilter`), qui lit la tablette d'un client émetteur et sa révocation par l'API publique de `fleet` (`TabletDirectory`, `TabletIdentity`, section 3.2). La voie d'une SPI définie par `account` et implémentée par `fleet` n'est pas retenue. Aucun cycle : `fleet` ne dépend d'aucun module du domaine. Le tableau et le diagramme de la section 2 sont à jour. **Reste ouvert** : la fermeture des sessions WebSocket d'une tablette révoquée demande un lien entre `fleet` et le composant qui tient les sessions STOMP, encore à écrire ; ce lien sera fixé par l'architecte avec l'agent `backend` avant son codage, et reporté au tableau de la section 2.
