@@ -497,7 +497,7 @@ describe('Tarifs et zones', () => {
 
       expect(root.querySelector('dialog')).toBeNull();
       expect(root.querySelector('[role="status"]')?.textContent).toContain(
-        'Nouveau tarif enregistré : 600 FCFA',
+        'Nouveau tarif enregistré\u00a0: 600\u00a0FCFA',
       );
       expectFare().flush(saved);
       expectHistory().flush({
@@ -839,7 +839,7 @@ describe('Tarifs et zones', () => {
       update.flush(decoded<FareRecord>(JSON.stringify(saved)));
       await settle();
       expect(root.querySelector('.notice-zone')?.textContent).toContain(
-        'Nouveau tarif enregistré : 600 FCFA',
+        'Nouveau tarif enregistré\u00a0: 600\u00a0FCFA',
       );
       expectFare().flush(saved);
       expectHistory().flush({ items: [saved], nextCursor: null });

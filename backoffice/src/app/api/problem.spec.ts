@@ -70,7 +70,7 @@ describe('Erreurs de l’API', () => {
 
     expect(key).toBe('errors.tabletAlreadyAssociated');
     expect(translate(key)).toBe(
-      "Cette tablette est déjà associée à un autre véhicule : dissociez-la d'abord.",
+      "Cette tablette est déjà associée à un autre véhicule\u00a0: dissociez-la d'abord.",
     );
   });
 
