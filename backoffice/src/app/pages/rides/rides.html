@@ -30,12 +30,18 @@
                 | translate: { count: rides().items.length, at: (at | fjDateTime) }
             }}
           </p>
-          @if (rides().extraPages) {
-            <p class="read-at-note">{{ 'rides.autoPaused' | translate }}</p>
-          } @else if (autoFailed()) {
-            <p class="read-at-note read-at-warning">{{ 'rides.autoFailed' | translate }}</p>
-          }
         }
+        <!-- Place de la note réservée dans tous les états : quand la note apparaît ou disparaît,
+             l'en-tête du bloc garde sa hauteur, et les filtres et le tableau ne bougent pas. -->
+        <div class="read-at-note-slot" data-testid="rides-note-slot">
+          @if (rides().kind === 'loaded' && readAt()) {
+            @if (rides().extraPages) {
+              <p class="read-at-note">{{ 'rides.autoPaused' | translate }}</p>
+            } @else if (autoFailed()) {
+              <p class="read-at-note read-at-warning">{{ 'rides.autoFailed' | translate }}</p>
+            }
+          }
+        </div>
       </div>
       <!-- Jamais désactivé : le focus reste sur le bouton ; un nouveau clic relance la lecture. -->
       <button

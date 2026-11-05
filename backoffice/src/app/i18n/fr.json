@@ -632,7 +632,8 @@
     "announce": {
       "changedNone": "Liste relue : plus aucune course affichée.",
       "changedOne": "Liste relue : la page a changé, 1 course affichée.",
-      "changedMany": "Liste relue : la page a changé, {{count}} courses affichées."
+      "changedMany": "Liste relue : la page a changé, {{count}} courses affichées.",
+      "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser »."
     },
     "refresh": "Actualiser",
     "empty": "Aucune course enregistrée pour le moment.",
@@ -655,7 +656,7 @@
       "trip": "Trajet",
       "pickup": "Départ :",
       "dropoff": "Destination :",
-      "noDropoff": "Destination non saisie",
+      "noDropoff": "Destination non saisie",
       "noPlaceLabel": "Lieu sans libellé",
       "customer": "Client",
       "driverVehicle": "Chauffeur et véhicule",
@@ -835,7 +836,8 @@
     "announce": {
       "changedNone": "Liste relue : plus aucune demande en attente.",
       "changedOne": "Liste relue : 1 demande en attente.",
-      "changedMany": "Liste relue : {{count}} demandes en attente."
+      "changedMany": "Liste relue : {{count}} demandes en attente.",
+      "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées : utilisez « Actualiser »."
     },
     "notice": {
       "assigned": "Course attribuée à {{driver}}. Appelez le chauffeur pour lui donner la course, puis prévenez le client. Elle apparaît dans «\u00a0Courses\u00a0» avec le statut «\u00a0Acceptée\u00a0».",
