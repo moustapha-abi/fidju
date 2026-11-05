@@ -1031,6 +1031,71 @@
       }
     }
   },
+  "liveFleet": {
+    "intro": "Position et état de chaque tricycle, relus toutes les {{seconds}} secondes tant que l'onglet est affiché. Choisissez un véhicule dans la liste pour centrer la carte sur lui. Les heures sont celles de Dakar. Un tricycle hors service garde sa dernière position de service, grisée\u00a0: les positions hors service ne sont jamais affichées.",
+    "title": "Véhicules",
+    "loading": "Chargement de la flotte…",
+    "readAtNone": "Aucun véhicule · liste lue à {{at}}",
+    "readAtOne": "1 véhicule · positions lues à {{at}}",
+    "readAtMany": "{{count}} véhicules · positions lues à {{at}}",
+    "autoFailed": "La dernière relecture a échoué\u00a0: les positions affichées peuvent ne plus être à jour.",
+    "empty": "Aucun véhicule dans la flotte pour le moment.",
+    "noneLocated": "Aucun véhicule n'a encore envoyé de position\u00a0: la carte n'en montre aucun.",
+    "zonesFailed": "La zone de service n'a pas pu être chargée\u00a0: la carte montre les tricycles sans elle. Rechargez la page pour réessayer.",
+    "centerHint": "Centre la carte sur ce véhicule.",
+    "fleetNumber": "N° {{fleet}}",
+    "driverLabel": "Chauffeur\u00a0:",
+    "noDriver": "Aucun chauffeur en service",
+    "positionAt": "Dernière position\u00a0: {{at}}",
+    "noPosition": "Aucune position reçue",
+    "silent": "Tablette silencieuse",
+    "state": {
+      "ON_RIDE": "En course",
+      "AVAILABLE": "Disponible",
+      "OFF_DUTY": "Hors service",
+      "UNKNOWN": "État inconnu"
+    },
+    "age": {
+      "now": "à l'instant",
+      "seconds": "il y a {{seconds}}\u00a0s",
+      "minutes": "il y a {{minutes}}\u00a0min",
+      "hours": "il y a {{hours}}\u00a0h {{minutes}}\u00a0min",
+      "days": "il y a {{days}}\u00a0j"
+    },
+    "legend": {
+      "dimmed": "Hors service ou tablette silencieuse (grisé)",
+      "zone": "Zone de service"
+    },
+    "map": {
+      "title": "Carte de la flotte",
+      "label": "Carte de la flotte à Ziguinchor",
+      "loading": "Chargement de la carte…",
+      "failed": "La carte ne peut pas s'afficher sur ce poste (navigateur sans WebGL, ou fichier de la carte non chargé). La liste des véhicules reste disponible.",
+      "basemapFailed": "Le fond de carte de Ziguinchor n'a pas pu être chargé\u00a0: la zone de service et les tricycles restent dessinés, sans les rues. Rechargez la page\u00a0; si le problème continue, prévenez le support technique.",
+      "attribution": "© les contributeurs d'OpenStreetMap",
+      "zoomIn": "Zoomer",
+      "zoomOut": "Dézoomer",
+      "resetBearing": "Remettre le nord en haut",
+      "toggleAttribution": "Afficher ou masquer les sources de la carte",
+      "markerTitle": "{{plate}} · {{state}} · position de {{at}}"
+    },
+    "announce": {
+      "changed": "Flotte mise à jour\u00a0: {{changes}}.",
+      "vehicle": "{{plate}}\u00a0: {{change}}",
+      "state": {
+        "ON_RIDE": "en course",
+        "AVAILABLE": "disponible",
+        "OFF_DUTY": "hors service",
+        "UNKNOWN": "état inconnu"
+      },
+      "silent": "tablette silencieuse",
+      "notSilent": "la tablette émet de nouveau",
+      "countNone": "plus aucun véhicule suivi",
+      "countOne": "1 véhicule suivi",
+      "countMany": "{{count}} véhicules suivis",
+      "recovered": "Relecture rétablie\u00a0: positions de nouveau à jour."
+    }
+  },
   "comingSoon": {
     "badge": "À venir",
     "message": "Cet écran est en préparation. Il sera disponible dans une prochaine version du back-office."

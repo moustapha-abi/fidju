@@ -2,7 +2,7 @@
 
 Application Angular d'exploitation : flotte en direct, courses, dispatch manuel, alertes, chauffeurs et caisse, tarifs et zones, comptes.
 
-Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office ; révocation d'une tablette, L1-TRK-01) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2) la section « Plans d'entretien » de l'écran « Véhicules et tablettes » (L1-FLT-02, partie 2) et l'annuaire des comptes, en consultation (L1-ACC-02, partie 2b).
+Ce dossier contient la coquille de la story L0-04 (menu latéral de la maquette 5, charte FIDJU, page « À venir » par entrée du menu) la connexion au back-office par Keycloak (L1-ACC-02, partie back-office) l'écran « Véhicules et tablettes » (L1-FLT-01, partie back-office ; révocation d'une tablette, L1-TRK-01) l'écran « Tarifs et zones », partie tarif (L1-PRC-01, partie 2) l'écran « Chauffeurs et services », partie services (L1-DRV-01, partie 2) la section « Plans d'entretien » de l'écran « Véhicules et tablettes » (L1-FLT-02, partie 2) l'annuaire des comptes, en consultation (L1-ACC-02, partie 2b) et l'écran « Flotte en direct » (L1-TRK-01, partie 2b : carte, zone de service et liste des véhicules, relues toutes les 5 secondes).
 
 Règles : voir `CLAUDE.md` à la racine et `.claude/agents/backoffice.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
