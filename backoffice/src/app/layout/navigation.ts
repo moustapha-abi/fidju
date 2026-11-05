@@ -37,6 +37,10 @@ export const NAVIGATION: readonly NavigationItem[] = [
   { path: 'tarifs-zones', labelKey: 'nav.pricingZones', roles: BACKOFFICE_ROLES },
   // listRefunds.
   { path: 'support', labelKey: 'nav.support', roles: ['SUPPORT', 'ADMIN'] },
+  // listUsers, getUser : l'administrateur seul (L1-ACC-02, partie 2b). Hors de la maquette 5 :
+  // l'annuaire couvre les chauffeurs et les comptes du back-office, et n'est ouvert qu'à ADMIN,
+  // d'où une entrée propre en fin de menu plutôt qu'un bloc de « Chauffeurs et services ».
+  { path: 'comptes', labelKey: 'nav.accounts', roles: ['ADMIN'] },
 ];
 
 export const HOME_PATH = NAVIGATION[0].path;

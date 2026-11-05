@@ -1,0 +1,65 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { firstValueFrom } from 'rxjs';
+
+import { user } from '../../testing/account-fixtures';
+import { AccountApi } from './account-api.service';
+
+const URL = '/api/v1/admin/users';
+
+describe('AccountApi', () => {
+  let api: AccountApi;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    api = TestBed.inject(AccountApi);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => http.verify());
+
+  it('lit une page de comptes sans paramètre (listUsers)', async () => {
+    const result = firstValueFrom(api.listUsers());
+
+    const request = http.expectOne((r) => r.url === URL);
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.keys()).toEqual([]);
+    request.flush({ items: [user()], nextCursor: 'curseur-2' });
+
+    const page = await result;
+    expect(page.items).toEqual([user()]);
+    expect(page.nextCursor).toBe('curseur-2');
+  });
+
+  it('envoie le curseur, la taille de page, le rôle et l’état du contrat', () => {
+    api.listUsers({ cursor: 'curseur-2', limit: 20, role: 'OPERATOR', enabled: false }).subscribe();
+
+    const params = http.expectOne((r) => r.url === URL).request.params;
+    expect(params.get('cursor')).toBe('curseur-2');
+    expect(params.get('limit')).toBe('20');
+    expect(params.get('role')).toBe('OPERATOR');
+    expect(params.get('enabled')).toBe('false');
+  });
+
+  it('n’envoie pas les filtres absents', () => {
+    api.listUsers({ role: undefined, enabled: undefined, limit: 20 }).subscribe();
+
+    const request = http.expectOne((r) => r.url === URL);
+    expect(request.request.params.keys()).toEqual(['limit']);
+    request.flush({ items: [], nextCursor: null });
+  });
+
+  it('lit un compte par son identifiant, encodé dans le chemin (getUser)', async () => {
+    const result = firstValueFrom(api.getUser('compte/1'));
+
+    const request = http.expectOne(`${URL}/compte%2F1`);
+    expect(request.request.method).toBe('GET');
+    request.flush(user());
+
+    expect(await result).toEqual(user());
+  });
+});

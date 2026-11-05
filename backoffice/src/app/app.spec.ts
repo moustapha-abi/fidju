@@ -41,7 +41,7 @@ describe('App', () => {
     );
   }
 
-  it('affiche les sept entrées du menu de la maquette 5, plus « Demandes sans chauffeur », à un compte qui a tous les rôles', async () => {
+  it('affiche les sept entrées du menu de la maquette 5, plus « Demandes sans chauffeur » et « Comptes », à un compte qui a tous les rôles', async () => {
     const root = await render('/');
 
     expect(navLabels(root)).toEqual([
@@ -53,6 +53,7 @@ describe('App', () => {
       'Véhicules et tablettes',
       'Tarifs et zones',
       'Support',
+      'Comptes',
     ]);
     expect(root.querySelector('nav')?.getAttribute('aria-label')).toBe('Menu principal');
   });
@@ -93,6 +94,7 @@ describe('App', () => {
         'Véhicules et tablettes',
         'Tarifs et zones',
         'Support',
+        'Comptes',
       ],
     ],
   ])('n’affiche au rôle %s que ses entrées', async (role, expected) => {
