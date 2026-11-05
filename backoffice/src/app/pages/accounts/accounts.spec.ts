@@ -395,6 +395,54 @@ describe('Comptes : liste', () => {
       expect(expectUsers().request.params.get('cursor')).toBe('curseur-2');
     });
 
+    it('session expirée (401) sur « Afficher plus » : liste effacée, « Se reconnecter »', async () => {
+      await load([DRIVER, OPERATOR], 'curseur-2');
+
+      button('Afficher plus').click();
+      await settle();
+      expectUsers().flush(problem(401, 'UNAUTHENTICATED', { detail: 'Jwt expired' }), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(root.querySelector('table')).toBeNull();
+      expect(root.textContent).not.toContain('Aliou Démo');
+      expect(root.textContent).not.toContain('CH-DEMO-01');
+      const error = root.querySelector('[data-testid="accounts-error"]');
+      expect(error?.getAttribute('role')).toBe('alert');
+      expect(text(error?.querySelector('p'))).toBe(
+        "Votre session n'est plus valide. Reconnectez-vous pour continuer.",
+      );
+      expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Afficher plus')).toBe(false);
+      expect(root.textContent).not.toContain('Jwt');
+      button('Se reconnecter').click();
+      expect(auth.login).toHaveBeenCalledTimes(1);
+    });
+
+    it('refus 403 sur « Afficher plus » : liste effacée, ni réessai ni reconnexion', async () => {
+      await load([DRIVER, OPERATOR], 'curseur-2');
+
+      button('Afficher plus').click();
+      await settle();
+      expectUsers().flush(problem(403, 'FORBIDDEN', { detail: 'Missing role ADMIN' }), {
+        status: 403,
+        statusText: 'Forbidden',
+      });
+      await settle();
+
+      expect(root.querySelector('table')).toBeNull();
+      expect(root.textContent).not.toContain('Aliou Démo');
+      expect(text(root.querySelector('[data-testid="accounts-error"] p'))).toBe(
+        "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+      );
+      expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Se reconnecter')).toBe(false);
+      expect(hasButton('Afficher plus')).toBe(false);
+      expect(root.textContent).not.toContain('Missing role');
+    });
+
     it('relit la première page avec « Actualiser »', async () => {
       await load();
 

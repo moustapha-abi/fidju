@@ -200,6 +200,6 @@
     [subtitle]="name(target)"
     (closed)="closeDetail()"
   >
-    <fj-account-detail [userId]="target.id" />
+    <fj-account-detail [userId]="target.id" (accessLost)="accessLost($event)" />
   </fj-drawer>
 }

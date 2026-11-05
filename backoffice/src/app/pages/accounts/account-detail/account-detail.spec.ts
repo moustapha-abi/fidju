@@ -287,6 +287,69 @@ describe('Comptes : détail d’un compte', () => {
       return drawer().querySelector<HTMLElement>('[data-fj-error-alert]');
     }
 
+    /** Liste derrière le volet : effacée, avec le message d'un échec de première lecture. */
+    function listError(): Element | null {
+      return root.querySelector('[data-testid="accounts-error"]');
+    }
+
+    it('session expirée (401) à l’ouverture : liste effacée derrière le volet, « Se reconnecter »', async () => {
+      await render();
+      await open(DRIVER.id);
+      expectGetUser(DRIVER.id).flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(root.querySelector('table')).toBeNull();
+      expect(text(listError()?.querySelector('p'))).toBe(
+        "Votre session n'est plus valide. Reconnectez-vous pour continuer.",
+      );
+      expect(hasButton('Se reconnecter', drawer())).toBe(true);
+
+      await close();
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(root.querySelector('table')).toBeNull();
+      expect(root.textContent).not.toContain('Fatou Démo');
+      expect(hasButton('Réessayer')).toBe(false);
+      expect(document.activeElement).toBe(root.querySelector('[data-testid="accounts-refresh"]'));
+      button('Se reconnecter').click();
+      expect(auth.login).toHaveBeenCalledTimes(1);
+    });
+
+    it('refus 403 à l’ouverture : liste effacée derrière le volet, ni réessai ni reconnexion', async () => {
+      await render();
+      await open(DRIVER.id);
+      expectGetUser(DRIVER.id).flush(problem(403, 'FORBIDDEN', { detail: 'Access denied' }), {
+        status: 403,
+        statusText: 'Forbidden',
+      });
+      await settle();
+
+      expect(root.querySelector('table')).toBeNull();
+      await close();
+      expect(root.querySelector('table')).toBeNull();
+      expect(root.textContent).not.toContain('Fatou Démo');
+      expect(text(listError()?.querySelector('p'))).toBe(
+        "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+      );
+      expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Se reconnecter')).toBe(false);
+      expect(root.textContent).not.toContain('Access denied');
+    });
+
+    it('après un 404, garde la liste derrière le volet', async () => {
+      await render();
+      await open(DRIVER.id);
+      expectGetUser(DRIVER.id).flush(problem(404, 'RESOURCE_NOT_FOUND'), {
+        status: 404,
+        statusText: 'Not Found',
+      });
+      await settle();
+      await close();
+      expect(root.querySelectorAll('tbody tr')).toHaveLength(2);
+    });
+
     it('compte introuvable (404) : message clair, focus dessus, ni réessai ni texte du serveur', async () => {
       await render();
       await open(DRIVER.id);

@@ -10,6 +10,7 @@ Story L1-ACC-02, partie 2b (issue #83), branche `lot1/backoffice-annuaire-compte
 | `04-detail-compte-back-office-1280x800.png` | Volet d'un compte back-office à deux rôles (gestionnaire de flotte et administrateur), sans profil chauffeur, avec courriel |
 | `05-detail-compte-introuvable-1280x800.png` | Compte introuvable (réponse 404 simulée) : « Ce compte est introuvable. Fermez le volet, puis actualisez la liste. » |
 | `06-liste-erreur-serveur-reessayer-1280x800.png` | Erreur du serveur à la lecture de la liste (réponse 500 simulée) : message en clair et bouton « Réessayer » |
+| 07-liste-filtree-aucun-compte-1280x800.png | Filtres sans résultat : « Aucun compte ne correspond à ces filtres. » |
 
 ## Méthode
 

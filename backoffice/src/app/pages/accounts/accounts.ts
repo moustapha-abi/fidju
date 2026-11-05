@@ -178,14 +178,33 @@ export class Accounts implements OnInit {
           });
           this.announcement.set(this.summary(items.length));
         },
-        error: (failure: unknown) =>
+        error: (failure: unknown) => {
+          const error = toApiError(failure);
+          if (isAccessLost(error)) {
+            this.accessLost(error);
+            return;
+          }
           this.accounts.set({
             ...this.accounts(),
-            error: toApiError(failure),
+            error,
             retry: 'more',
             loadingMore: false,
-          }),
+          });
+        },
       });
+  }
+
+  /**
+   * Session expirée (401) ou droit retiré (403), sur « Afficher plus » ou à l'ouverture du
+   * détail : traité comme un échec de première lecture. La liste déjà affichée est effacée,
+   * pour ne plus montrer de comptes à une session qui n'y a plus droit ; le message propose de
+   * se reconnecter après un 401, rien après un 403.
+   */
+  protected accessLost(error: ApiError): void {
+    this.accountsRequest?.unsubscribe();
+    this.accountsRequest = undefined;
+    this.accounts.set({ ...INITIAL_ACCOUNTS, kind: 'error', error: { ...error, fieldErrors: [] } });
+    this.announcement.set(null);
   }
 
   protected retryAccounts(): void {
@@ -269,4 +288,9 @@ export class Accounts implements OnInit {
   private summary(count: number): Notice {
     return { key: this.countKey(count), params: { count: String(count) } };
   }
+}
+
+/** Échec qui retire l'accès à l'annuaire : session expirée (401) ou droit refusé (403). */
+export function isAccessLost(error: ApiError): boolean {
+  return error.status === 401 || error.status === 403;
 }

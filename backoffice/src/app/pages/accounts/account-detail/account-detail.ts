@@ -8,6 +8,7 @@ import {
   Injector,
   input,
   OnInit,
+  output,
   signal,
   viewChild,
 } from '@angular/core';
@@ -54,6 +55,11 @@ type DetailState =
 export class AccountDetail implements OnInit {
   /** Identifiant du compte ouvert depuis la liste. */
   readonly userId = input.required<string>();
+  /**
+   * Session expirée (401) ou droit refusé (403) à la lecture du compte : la page efface la liste
+   * derrière le volet, comme après un échec de première lecture.
+   */
+  readonly accessLost = output<ApiError>();
 
   private readonly accountApi = inject(AccountApi);
   private readonly auth = inject(AuthService);
@@ -115,7 +121,11 @@ export class AccountDetail implements OnInit {
       },
       error: (failure: unknown) => {
         // Les messages reçus du serveur ne sont jamais affichés tels quels.
-        this.state.set({ kind: 'error', error: { ...toApiError(failure), fieldErrors: [] } });
+        const error: ApiError = { ...toApiError(failure), fieldErrors: [] };
+        this.state.set({ kind: 'error', error });
+        if (error.status === 401 || error.status === 403) {
+          this.accessLost.emit(error);
+        }
         // Le message d'erreur porte seul l'annonce, par le focus (`ErrorAlert` dans un volet).
         this.announcement.set(null);
         afterNextRender(
