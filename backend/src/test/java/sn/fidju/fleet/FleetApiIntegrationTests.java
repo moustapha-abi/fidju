@@ -663,6 +663,8 @@ class FleetApiIntegrationTests {
         expectProblem(assign(tablet, vehicle), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
         expectProblem(assign(tablet, other), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
         expectProblem(assign(free, other), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
+        // Véhicule inconnu : 409 avant le 404.
+        expectProblem(assign(free, UUID.randomUUID().toString()), 409, "TABLET_REVOKED_NOT_ASSIGNABLE");
         shiftGuard.vehiclesInShift.clear();
         expectProblem(as("ADMIN", put(TABLETS + "/" + free + "/vehicle").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"vehicleId\":\"" + other + "\"}")),

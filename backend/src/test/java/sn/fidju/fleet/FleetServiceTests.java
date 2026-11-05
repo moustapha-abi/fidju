@@ -443,6 +443,19 @@ class FleetServiceTests {
     }
 
     @Test
+    void aRevokedTabletIsRefusedEvenForAnUnknownVehicle() {
+        TabletEntity tablet = freeTablet(TABLET_ID);
+        tablet.revoke(NOW);
+        when(tablets.findByIdForUpdate(TABLET_ID)).thenReturn(Optional.of(tablet));
+        when(vehicles.findByIdForUpdate(any())).thenReturn(Optional.empty());
+
+        // 409 avant le 404 : le véhicule demandé n'est même pas lu.
+        assertRefused(() -> service.assignTablet(TABLET_ID, VEHICLE_ID), FleetErrorCode.TABLET_REVOKED_NOT_ASSIGNABLE);
+        verify(vehicles, never()).findByIdForUpdate(any());
+        verify(tablets, never()).saveAndFlush(any());
+    }
+
+    @Test
     void aRevokedTabletCanStillBeUnassigned() {
         TabletEntity tablet = tabletOn(TABLET_ID, VEHICLE_ID);
         tablet.revoke(NOW);
