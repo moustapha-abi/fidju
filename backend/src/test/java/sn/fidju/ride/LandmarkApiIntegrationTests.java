@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -27,10 +28,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -39,6 +42,10 @@ import sn.fidju.account.security.TestTokens;
  * localement et contrôles réels de la sécurité, contrôleur, service et vraie base PostgreSQL avec PostGIS
  * (Testcontainers), remplie par la migration V20. Les repères sont ceux de {@code docs/cartographie/reperes-initiaux.csv},
  * lieux publics de Ziguinchor : aucune donnée personnelle. Aucun test n'écrit dans la table.
+ *
+ * <p>Les jetons {@code DRIVER} et {@code TABLET} sont émis depuis la tablette de test enregistrée
+ * ({@link TestTokens#ROLE_TABLET}, fiche posée par {@link TestTablets#ensureRoleTablet}) : ils passent les contrôles
+ * d'entrée de {@code CallingTabletFilter} (ADR 0040), et seul le rôle de la route décide.
  */
 @SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
@@ -120,6 +127,14 @@ class LandmarkApiIntegrationTests {
     @Autowired
     private MockMvc mvc;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @BeforeEach
+    void registerTheRoleTablet() {
+        TestTablets.ensureRoleTablet(jdbc);
+    }
+
     // ---------------------------------------------------------------- rôles (x-roles du contrat)
 
     @Test
@@ -153,10 +168,28 @@ class LandmarkApiIntegrationTests {
         expectProblem(as(role, request(HttpMethod.HEAD, LANDMARKS)), 403, "FORBIDDEN");
     }
 
+    /**
+     * Le {@code 403 FORBIDDEN} de {@code TABLET} vient de la règle de rôle de la route, pas des contrôles d'entrée : le
+     * même jeton émis par une tablette sans fiche dans la flotte est refusé plus tôt, avec
+     * {@code TABLET_IDENTITY_REQUIRED}, comme le chauffeur connecté sur cette tablette ; dans les deux cas avant toute
+     * lecture des paramètres.
+     */
+    @Test
+    void theTabletRefusalComesFromTheRoleRuleOfTheRoute() throws Exception {
+        expectProblem(mvc.perform(get(LANDMARKS).header(HttpHeaders.AUTHORIZATION,
+                TestTokens.tokenFor("TABLET").bearer())), 403, "FORBIDDEN");
+
+        UUID unknownTablet = UUID.randomUUID();
+        expectProblem(mvc.perform(get(LANDMARKS).param("limit", "dix").header(HttpHeaders.AUTHORIZATION,
+                TestTokens.tabletAccount(unknownTablet).bearer())), 403, "TABLET_IDENTITY_REQUIRED");
+        expectProblem(mvc.perform(get(LANDMARKS).param("limit", "dix").header(HttpHeaders.AUTHORIZATION,
+                TestTokens.driverOn(unknownTablet).bearer())), 403, "TABLET_IDENTITY_REQUIRED");
+    }
+
     /** Un compte back-office ou chauffeur connecté par un autre client perd ce rôle (issue #50) : refusé. */
     @Test
     void aRoleClaimedThroughTheWrongClientIsRefused() throws Exception {
-        String token = TestTokens.token("fidju-tablette-zg-001", "OPERATOR").bearer();
+        String token = TestTokens.token(TestTokens.tabletClient(TestTokens.ROLE_TABLET), "OPERATOR").bearer();
         expectProblem(mvc.perform(get(LANDMARKS).header(HttpHeaders.AUTHORIZATION, token)), 403, "FORBIDDEN");
     }
 
@@ -333,13 +366,7 @@ class LandmarkApiIntegrationTests {
     }
 
     private static String bearer(String role) {
-        String client = switch (role) {
-            case "PASSENGER" -> "fidju-passenger-app";
-            case "DRIVER" -> "fidju-driver-app";
-            case "TABLET" -> "fidju-tablette-zg-001";
-            default -> "fidju-backoffice";
-        };
-        return TestTokens.token(client, role).bearer();
+        return TestTokens.tokenFor(role).bearer();
     }
 
     private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
