@@ -85,3 +85,29 @@ Le RCCM n'est joint que si D&B le demande, par son canal officiel ; il n'est jam
 - [ ] Play Console (organisation) créée par M. THIAM
 - [ ] Inscription Apple (organisation) faite par M. THIAM
 - [ ] ABI invitée dans les deux consoles
+
+## 7. Point du 6 novembre 2026 : échéance des 5 jours ouvrés
+
+Aujourd'hui, vendredi 6 novembre, est le dernier des 5 jours ouvrés annoncés par Dun & Bradstreet pour la demande du 30 octobre. Aucune date de réception n'est consignée dans l'issue #11.
+
+### Contrôle du jour (Moustapha, 5 minutes)
+
+1. Chercher dans la boîte de l'adresse ABI déclarée comme contact un e-mail de Dun & Bradstreet (expéditeur `dnb.com`) contenant le numéro.
+2. Numéro reçu : appliquer la section 2 ci-dessus et vérifier en plus, dans l'outil d'Apple, que la forme juridique affichée est une société (« corporation », « limited liability company » ou équivalent) et **non** « sole proprietorship ». Raison : Apple renvoie une entreprise individuelle ou « single-person business » vers l'inscription en nom propre ; Kanuuren SUARL est une société à associé unique, donc une personne morale, mais le mot « unipersonnelle » peut être mal classé par D&B. Si la forme est erronée, demander la correction par le canal ci-dessous, avant toute inscription.
+3. Numéro non reçu : ne rien refaire ; attendre jusqu'au vendredi 13 novembre, puis envoyer la relance de la section 5.
+
+### Canal de Dun & Bradstreet pour les demandes faites depuis Apple
+
+Apple renvoie vers un formulaire dédié de D&B : [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV), à utiliser pour la relance du 13 novembre (section 5, même texte) si le fil de l'e-mail de confirmation n'existe pas, ainsi que pour toute correction du nom, de l'adresse ou de la forme juridique. Le message « Your organization is not listed as a legal entity » à l'inscription appelle le même canal, avec l'extrait du RCCM prêt (jamais versé au dépôt).
+
+### Délais confirmés le 6 novembre
+
+| Étape | Délai annoncé | Source |
+| --- | --- | --- |
+| Attribution du numéro par D&B | jusqu'à 5 jours ouvrés, sans accélération possible | [Apple, D-U-N-S](https://developer.apple.com/support/D-U-N-S/) |
+| Transmission à Apple après réception | jusqu'à 2 jours ouvrés | idem |
+| Correction du profil D&B transmise à Apple | jusqu'à 2 jours ouvrés | idem |
+| Relance de D&B | après 2 semaines sans numéro, soit le 13 novembre | idem |
+| Play Console, compte organisation | numéro D-U-N-S obligatoire ; demande gratuite chez D&B | [Google Play, aide Play Console](https://support.google.com/googleplay/android-developer/answer/13634885) |
+
+Conséquence pour le calendrier : avec un numéro reçu aujourd'hui, Apple le reconnaît au plus tard le mardi 10 novembre ; la séance avec M. THIAM (section 3) peut se tenir à partir du mercredi 11 novembre. Le message de la section 4 reste valable en remplaçant « entre le lundi 9 et le vendredi 13 novembre » par « entre le mercredi 11 et le vendredi 13 novembre ».
