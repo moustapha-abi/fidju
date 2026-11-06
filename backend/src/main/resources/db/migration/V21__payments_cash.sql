@@ -70,11 +70,14 @@ CREATE TABLE payments (
 );
 
 -- Paiements d'une course (listRidePayments, à venir) et d'un service (montant attendu de la remise de caisse, à venir).
--- Pas d'index unique « un seul paiement réussi par course » : une confirmation tardive d'un paiement Wave annulé par un
--- encaissement en espèces passe aussi SUCCEEDED (ADR 0009). L'unicité de l'encaissement tient au verrou de la course
--- et à son passage à PAYEE dans la même transaction.
 CREATE INDEX payments_ride_idx ON payments (ride_id, created_at);
 CREATE INDEX payments_shift_idx ON payments (shift_id);
+
+-- Au plus un encaissement en espèces réussi par course : garde en base contre un second encaissement, en plus du verrou
+-- de la course et de son passage à PAYEE dans la même transaction (recordCashPayment). L'index ne vise que CASH : un
+-- paiement Wave annulé par l'encaissement peut encore passer SUCCEEDED sur une confirmation tardive du fournisseur
+-- (ADR 0009), à côté de l'encaissement réussi.
+CREATE UNIQUE INDEX payments_cash_succeeded_uq ON payments (ride_id) WHERE method = 'CASH' AND status = 'SUCCEEDED';
 
 COMMENT ON TABLE payments IS 'Paiements des courses (module payment) : encaissements en espèces (L1-PAY-01).';
 COMMENT ON COLUMN payments.amount_xof IS 'Montant encaissé (espèces) ou demandé (paiement mobile), en francs CFA entiers.';

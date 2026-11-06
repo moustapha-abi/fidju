@@ -1,6 +1,7 @@
 package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.notNullValue;
@@ -35,6 +36,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -374,6 +376,26 @@ class CashPaymentApiIntegrationTests {
         assertThat(paymentCount()).isZero();
     }
 
+    /**
+     * Garde en base (index unique partiel {@code payments_cash_succeeded_uq}, V21) : un second encaissement en espèces
+     * réussi de la même course, écrit directement sous le rôle d'exécution, est refusé ; un paiement Wave réussi de la
+     * même course reste possible (confirmation tardive d'un paiement annulé, ADR 0009).
+     */
+    @Test
+    void theDatabaseRefusesASecondSucceededCashPaymentOfTheSameRide() throws Exception {
+        UUID ride = insertHailed(driverA, V1, shiftA, "TERMINEE");
+        pay(driverA, T1, UUID.randomUUID(), body(ride, 500)).andExpect(status().isCreated());
+
+        assertThatThrownBy(() -> insertSucceededPayment(ride, "CASH", driverA, "DRIVER"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("payments_cash_succeeded_uq");
+        insertSucceededPayment(ride, "WAVE", null, null);
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.payments WHERE ride_id = ? AND method = 'CASH'", Integer.class, ride))
+                .isEqualTo(1);
+    }
+
     // ---------------------------------------------------------------- chauffeur attribué et tablette appelante
 
     @Test
@@ -566,6 +588,20 @@ class CashPaymentApiIntegrationTests {
 
     private int storedResponseCount() {
         return jdbc.queryForObject("SELECT count(*) FROM fidju.payment_idempotent_requests", Integer.class);
+    }
+
+    /** Paiement réussi de 500 XOF écrit directement, sur le service {@link #shiftA}. */
+    private void insertSucceededPayment(UUID ride, String method, UUID author, String role) {
+        jdbc.update(
+                "INSERT INTO fidju.payments (id, ride_id, shift_id, method, status, revision, amount_xof,"
+                        + " announced_price_xof, amount_due_xof, recorded_by_user_id, recorded_by_role, created_at,"
+                        + " completed_at) VALUES (?, ?, ?, ?, 'SUCCEEDED', 1, 500, 500, 500, ?, ?, now(), now())",
+                UUID.randomUUID(),
+                ride,
+                shiftA,
+                method,
+                author,
+                role);
     }
 
     private void insertVehicle(UUID id, String plate) {
