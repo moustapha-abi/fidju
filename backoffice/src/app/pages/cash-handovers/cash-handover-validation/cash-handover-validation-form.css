@@ -73,7 +73,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Écart non nul : texte de l'avertissement de la charte (#6E5200 sur #F4F5F0, 6,9:1). */
+/* Écart non nul : texte de l'avertissement de la charte (#6E5200 sur #F4F5F0, 6,68:1). */
 .recap dd.gap-flag {
   color: var(--fj-on-yellow-light);
 }
@@ -85,17 +85,12 @@
   gap: 8px;
 }
 
-/* Raison du blocage, sous le bouton : aide, ou erreur de la charte pour l'écart sans commentaire. */
+/* Raison du blocage, sous le bouton : texte secondaire ; l'erreur rouge reste au champ concerné. */
 .blocked {
   margin: 0;
   color: var(--fj-text-secondary);
   font-size: 0.875rem;
   line-height: 1.45;
-}
-
-.blocked-error {
-  color: var(--fj-red);
-  font-weight: 700;
 }
 
 .confirm-title {

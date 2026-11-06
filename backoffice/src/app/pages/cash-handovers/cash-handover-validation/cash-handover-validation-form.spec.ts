@@ -246,11 +246,16 @@ describe('Caisse : validation d’une remise', () => {
       );
       expect(commentInput().getAttribute('aria-required')).toBe('true');
       expect(reviewButton().getAttribute('aria-disabled')).toBe('true');
-      expect(field('cash-validate-blocked')).toBe(
-        'Écart avec le montant attendu : ajoutez un commentaire pour valider la remise.',
+      // Raison du blocage en texte secondaire ; aucune erreur rouge avant une tentative.
+      expect(field('cash-validate-blocked')).toBe('Ajoutez un commentaire pour valider la remise.');
+      expect(el('[data-testid="cash-validate-blocked"]')?.className).toBe('blocked');
+      expect(el('#cash-validate-comment-error')).toBeNull();
+      expect(commentInput().getAttribute('aria-invalid')).toBe('false');
+      expect(el('#cash-validate-comment-help')?.textContent).toContain(
+        '1\u00a0000 caractères au plus.',
       );
-      expect(el('[data-testid="cash-validate-blocked"]')?.classList.contains('blocked-error')).toBe(
-        true,
+      expect(text(el('#cash-validate-comment-help'))).toContain(
+        'ni nom ni numéro de passager, ni information sensible',
       );
 
       await review();

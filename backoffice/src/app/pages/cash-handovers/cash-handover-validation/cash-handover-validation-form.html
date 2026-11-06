@@ -54,7 +54,7 @@
           </dd>
         </div>
         <div class="recap-item">
-          <dt>{{ 'cash.validate.gap' | translate }}</dt>
+          <dt>{{ 'cash.detail.discrepancy' | translate }}</dt>
           <dd
             id="cash-validate-gap"
             data-testid="cash-validate-gap"
@@ -98,7 +98,7 @@
           [readOnly]="closedOut()"
         ></textarea>
         <p class="field-help" id="cash-validate-comment-help">
-          {{ 'cash.validate.commentHelp' | translate: { max: limits.commentMax } }}
+          {{ 'cash.validate.commentHelp' | translate: { max: commentMaxText } }}
         </p>
         <fj-field-message
           messageId="cash-validate-comment-error"
@@ -136,11 +136,7 @@
             {{ 'cash.validate.review' | translate }}
           </button>
           @if (blockerKey(); as reason) {
-            <p
-              id="cash-validate-blocked"
-              data-testid="cash-validate-blocked"
-              [class]="blocker() === 'comment' ? 'blocked blocked-error' : 'blocked'"
-            >
+            <p id="cash-validate-blocked" data-testid="cash-validate-blocked" class="blocked">
               {{ reason | translate }}
             </p>
           }
@@ -171,7 +167,7 @@
           </dd>
         </div>
         <div class="recap-item">
-          <dt>{{ 'cash.validate.gap' | translate }}</dt>
+          <dt>{{ 'cash.detail.discrepancy' | translate }}</dt>
           <dd data-testid="cash-validate-confirm-gap" [class.gap-flag]="commentRequired()">
             @if (gap(); as diff) {
               {{ diff.key | translate: { amount: (diff.amount | fjInteger) } }}

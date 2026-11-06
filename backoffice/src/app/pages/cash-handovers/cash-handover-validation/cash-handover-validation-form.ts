@@ -110,6 +110,14 @@ export class CashHandoverValidationForm {
   private readonly key = new IdempotencyKey();
 
   protected readonly limits = CASH_HANDOVER_VALIDATION_LIMITS;
+  /**
+   * Longueur maximale du commentaire dans l'aide (« 1 000 caractères au plus ») : séparateur des
+   * milliers de `fjInteger`, en espace insécable ordinaire (U+00A0). L'espace fine U+202F n'est
+   * presque pas visible dans le texte courant en Outfit (charte, `typography.spec.ts`).
+   */
+  protected readonly commentMaxText = new IntegerPipe()
+    .transform(CASH_HANDOVER_VALIDATION_LIMITS.commentMax)
+    .replace(/\u202f/g, '\u00a0');
 
   protected readonly form = inject(NonNullableFormBuilder).group({
     receivedAmountXof: ['', [receivedAmountValidator]],
