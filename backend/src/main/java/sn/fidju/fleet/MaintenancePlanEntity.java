@@ -227,6 +227,17 @@ class MaintenancePlanEntity implements Persistable<UUID> {
         return active;
     }
 
+    /**
+     * Vrai si le plan est actif, non terminé, et si son échéance par date est dans son préavis ou atteinte à
+     * {@code today} ({@link MaintenanceDueRules}, sans tenir compte du kilométrage). Faux sans échéance par date.
+     *
+     * @param today date du jour dans le fuseau métier
+     */
+    boolean dueByDate(LocalDate today) {
+        return dueDate != null
+                && MaintenanceDueRules.status(active, completed(), null, null, dueDate, noticeDays, today).isDue();
+    }
+
     /** Vrai si le plan, non périodique, est terminé par un entretien réalisé. */
     boolean completed() {
         return completedAt != null;

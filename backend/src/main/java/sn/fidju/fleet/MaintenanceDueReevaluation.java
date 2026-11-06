@@ -29,7 +29,9 @@ import sn.fidju.shared.BusinessZone;
  *       saisie du gestionnaire, entretien réalisé, correction ; {@link OdometerLedger}). Tous les plans actifs et non
  *       terminés du véhicule sont réévalués : une correction peut faire sortir une échéance du préavis ;
  *   <li>{@link #planChanged} : plan créé, modifié ou désactivé ({@link MaintenancePlanService}), entretien réalisé
- *       rattaché au plan ({@link MaintenanceRecordService}, pour un plan qui passe {@code COMPLETED}).
+ *       rattaché au plan ({@link MaintenanceRecordService}, pour un plan qui passe {@code COMPLETED}) ; échéance par
+ *       date dans son préavis ou atteinte au changement de jour ({@link MaintenanceDueByDateReevaluation}, partie 6b,
+ *       dans la transaction de la tâche quotidienne).
  * </ul>
  *
  * <p><b>Publication</b> : les plans à réévaluer sont rassemblés pendant la transaction, puis un événement par plan est
@@ -40,8 +42,8 @@ import sn.fidju.shared.BusinessZone;
  * rien. Un plan sans changement d'état est quand même publié : le module ne garde pas l'état précédent (il est calculé
  * à la lecture), et le consommateur est idempotent.
  *
- * <p>L'échéance par date qui entre dans son préavis sans aucune écriture (passage d'un jour) n'est pas encore traitée :
- * tâche planifiée quotidienne, partie suivante (6b).
+ * <p>L'échéance par date qui entre dans son préavis sans aucune écriture (passage d'un jour) est publiée par la tâche
+ * quotidienne {@link MaintenanceDueByDateReevaluation} (partie 6b), par {@link #planChanged}.
  *
  * <p>Journaux : identifiants du plan et du véhicule, état ; aucune valeur saisie.
  */

@@ -72,6 +72,12 @@ fidju:
   # Fuseau métier (ADR 0015, point 5) : date du jour d'une échéance d'entretien, journée de service. Les instants
   # restent en UTC ; seul le raisonnement en jour local passe par ce fuseau (sn.fidju.shared.BusinessZone).
   business-zone: Africa/Dakar
+  # Échéances d'entretien par date (sn.fidju.fleet.MaintenanceDueByDateReevaluation, L1-FLT-02, partie 6b) : passe
+  # chaque jour à 00:05 dans le fuseau business-zone et au démarrage. Réglage technique ; désactivé dans les tests.
+  # Détail : backend/README.md, « Alerte « entretien dû » à l'échéance par date ».
+  # fleet:
+  #   maintenance-due-by-date:
+  #     enabled: true
   # Livraisons d'événements en échec (sn.fidju.shared.EventPublicationResubmission). Détail : backend/README.md,
   # « Registre de publications des événements ».
   # - alert-after, retry-for, delete-after : fixés par la décision du product owner du 1er novembre 2026 (option A).
