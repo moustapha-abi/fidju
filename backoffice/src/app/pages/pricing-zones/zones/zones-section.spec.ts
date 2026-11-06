@@ -765,6 +765,11 @@ describe('Zones (Tarifs et zones)', () => {
         'se croise ou un côté en touche un autre',
       ],
       ['moins de 3 sommets', geojson([P1, P2]), 'compte moins de 3 sommets distincts'],
+      [
+        'un contour de plus de 300 sommets avec un sommet répété',
+        geojson([...detailedSquare(320).slice(0, 50), P1, ...detailedSquare(320).slice(50)]),
+        'deux sommets du contour de « essai.json » sont au même endroit',
+      ],
     ])('refuse %s et garde le tracé en cours', async (_, content, reason) => {
       await load(['FLEET_MANAGER'], []);
       await click('Nouvelle zone');
@@ -813,6 +818,47 @@ describe('Zones (Tarifs et zones)', () => {
       await importText(JSON.stringify({ type: 'MultiPolygon', coordinates: [] }));
       expect(importMessage()).toContain('Import refusé :');
       expect(document.activeElement).toBe(importButton);
+    });
+
+    it.each([
+      ['un contour importable', () => geojson(SQUARE)],
+      ['un contour refusé', () => JSON.stringify({ type: 'MultiPolygon', coordinates: [] })],
+      ['un contour à simplifier', () => geojson(detailedSquare(320))],
+    ])('ignore une lecture achevée après la fermeture du volet (%s)', async (_, content) => {
+      await load(['FLEET_MANAGER']);
+      await click('Nouvelle zone');
+      let release!: (value: string) => void;
+      const pending = new File(['{}'], 'lent.geojson');
+      Object.defineProperty(pending, 'text', {
+        value: () => new Promise<string>((resolve) => (release = resolve)),
+      });
+      const input = fileInput();
+      Object.defineProperty(input, 'files', { value: [pending], configurable: true });
+      input.dispatchEvent(new Event('change'));
+      await settle();
+      expect(text(button('Lecture du fichier…'))).toBe('Lecture du fichier…');
+
+      // Volet fermé pendant la lecture, puis une autre zone ouverte avant qu'elle s'achève.
+      await click('Annuler');
+      expect(root.querySelector('fj-zone-editor')).toBeNull();
+      await click('Modifier la zone « Zone de démonstration »');
+      const draftBefore = map.draft;
+      const fittedBefore = map.fitted.length;
+      const statusBefore = text(editorStatus());
+
+      release(content());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await settle();
+
+      // Contour de la zone ouverte inchangé, sans message ni proposition parasite.
+      expect(map.draft).toEqual(draftBefore);
+      expect(map.draft?.vertices).toEqual([P1, P2, P3, [-16.28, 12.57]]);
+      expect(map.fitted.length).toBe(fittedBefore);
+      expect(root.querySelector('.import-message')).toBeNull();
+      expect(root.querySelector('.import-confirm')).toBeNull();
+      expect(text(editorStatus())).toBe(statusBefore);
+      expect(button('Annuler la dernière action').disabled).toBe(true);
+      expect(button('Importer un contour').getAttribute('aria-disabled')).toBeNull();
     });
 
     it('refuse un fichier illisible et garde le tracé en cours', async () => {

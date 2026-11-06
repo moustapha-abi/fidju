@@ -108,6 +108,43 @@ function sampledDistance(p: Position, a: Position, b: Position, samples = 2000):
   return min;
 }
 
+/**
+ * Contour fictif dense et irrégulier, à l'échelle du département (environ 65 km d'ouest en est
+ * et 28 km du sud au nord, dans l'emprise de la carte) : `count` sommets, autant que le contour
+ * OpenStreetMap du département (1 850 points). Côtes festonnées à plusieurs échelles et sommets
+ * très inégalement espacés : par endroits moins de 3 m entre deux voisins, comme le long d'un
+ * cours d'eau, ailleurs plus de 200 m. Aucune limite réelle : forme générée.
+ */
+function denseContour(count = 1850): Position[] {
+  const origin: Position = [-16.215, 12.5];
+  let seed = 20261106;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  // Pas angulaire inégal : un sommet sur six dans une grappe serrée.
+  const steps = Array.from({ length: count }, (_, i) =>
+    i % 6 === 0 ? 0.004 + 0.004 * random() : 0.2 + random(),
+  );
+  const total = steps.reduce((sum, step) => sum + step, 0);
+  let angle = 0;
+  return steps.map((step) => {
+    angle += (2 * Math.PI * step) / total;
+    const wave =
+      1 +
+      0.08 * Math.sin(3 * angle + 1) +
+      0.05 * Math.sin(7 * angle + 2) +
+      0.03 * Math.sin(19 * angle) +
+      0.01 * Math.sin(53 * angle + 0.5);
+    const jitter = (random() - 0.5) * 30;
+    return offset(
+      origin,
+      (30_000 * wave + jitter) * Math.cos(angle),
+      (13_000 * wave + jitter) * Math.sin(angle),
+    );
+  });
+}
+
 describe('Import d’un contour GeoJSON', () => {
   describe('constantes de la décision du 2 novembre 2026', () => {
     it('propose une simplification au-delà de 300 sommets', () => {
@@ -315,11 +352,62 @@ describe('Import d’un contour GeoJSON', () => {
     });
 
     it('applique les mêmes contrôles au contour simplifié', () => {
-      // Cercle de 10 m : tous ses sommets tiennent à 25 m d'une seule corde.
-      expect(readContour(text(polygon(circle(400, 10))))).toEqual({
+      // Cercle de 20 m : sommets distincts une fois arrondis (31 cm entre deux voisins), mais
+      // tous à 25 m au plus d'une seule corde.
+      expect(readContour(text(polygon(circle(400, 20))))).toEqual({
         kind: 'refused',
         reason: 'simplified.tooFewVertices',
       });
+    });
+
+    it.each([
+      [
+        'un sommet répété',
+        () => {
+          const ring = square(320);
+          return [...ring.slice(0, 50), ring[10], ...ring.slice(50)];
+        },
+        'ring.duplicateVertex',
+      ],
+      [
+        'deux côtés qui se croisent',
+        () => {
+          // Deux sommets voisins échangés sur le côté sud : un aller-retour de 12,5 m, effacé à 25 m.
+          const ring = square(320);
+          [ring[20], ring[21]] = [ring[21], ring[20]];
+          return ring;
+        },
+        'ring.selfIntersection',
+      ],
+    ])('contrôle l’anneau d’origine avant de le simplifier : %s', (_, ring, reason) => {
+      // Sans le contrôle de l'anneau d'origine, la simplification effacerait le défaut.
+      const vertices = ring().map(roundPosition);
+      expect(vertices.length).toBeGreaterThan(IMPORT_SIMPLIFY_ABOVE_VERTICES);
+      expect(simplifyRing(vertices, IMPORT_SIMPLIFY_TOLERANCE_M).vertices.length).toBe(4);
+
+      expect(readContour(text(polygon(ring())))).toEqual({ kind: 'refused', reason });
+    });
+
+    it('accepte un contour dense et irrégulier de 1 850 points, à l’échelle du département', () => {
+      const ring = denseContour();
+      const rounded = ring.map(roundPosition);
+      const gaps = rounded.map((vertex, i) =>
+        distanceMeters(vertex, rounded[(i + 1) % rounded.length]),
+      );
+      // Repères du contour généré : dans la carte, pas réguliers, très serrés par endroits.
+      expect(rounded.every(insideMapBounds)).toBe(true);
+      expect(Math.min(...gaps)).toBeLessThan(3);
+      expect(Math.max(...gaps)).toBeGreaterThan(200);
+
+      const result = readContour(text(feature(polygon(ring))));
+
+      expect(result.kind).toBe('simplify');
+      if (result.kind === 'simplify') {
+        expect(result.originalCount).toBe(1850);
+        expect(result.vertices.length).toBeGreaterThan(IMPORT_SIMPLIFY_ABOVE_VERTICES / 2);
+        expect(result.vertices.length).toBeLessThan(1850);
+        expect(result.maxDeviationM).toBeLessThanOrEqual(IMPORT_SIMPLIFY_TOLERANCE_M);
+      }
     });
   });
 

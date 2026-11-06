@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
@@ -117,6 +118,12 @@ export class ZoneEditor implements OnInit {
   private readonly api = inject(ZoneApi);
   private readonly injector = inject(Injector);
   private readonly key = new IdempotencyKey();
+  /**
+   * Volet fermé : une lecture de fichier encore en cours est ignorée à son terme. Le tracé
+   * (`PolygonEditor`) est partagé par l'écran d'un volet à l'autre ; sans ce garde, le contour lu
+   * remplacerait celui de la zone ouverte ensuite.
+   */
+  private closed = false;
 
   protected readonly types = ZONE_TYPES;
   protected readonly maxLength = ZONE_NAME_MAX_LENGTH;
@@ -155,6 +162,7 @@ export class ZoneEditor implements OnInit {
   });
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.closed = true));
     this.form.controls.name.valueChanges.subscribe(() => this.nameRefused.set(false));
     this.focus(this.nameInput);
   }
@@ -227,6 +235,9 @@ export class ZoneEditor implements OnInit {
     this.importProposal.set(null);
     this.importMessage.set(null);
     const result = await readContourFile(file);
+    if (this.closed) {
+      return;
+    }
     this.importing.set(false);
     this.contourRead(file.name, result);
   }

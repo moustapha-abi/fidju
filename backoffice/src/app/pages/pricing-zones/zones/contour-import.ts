@@ -47,8 +47,8 @@ export type GeoJsonRefusal =
 
 /**
  * Motif d'un refus : clé sous `zones.editor.import.refused` de `fr.json`. Les défauts de
- * l'anneau sont ceux du tracé à la main (`draftIssues`), sur le contour tel quel (`ring.*`) ou
- * sur le contour simplifié (`simplified.*`).
+ * l'anneau sont ceux du tracé à la main (`draftIssues`), sur le contour d'origine (`ring.*`,
+ * contrôlé d'abord, qu'il soit simplifié ou non) puis sur le contour simplifié (`simplified.*`).
  */
 export type ImportRefusal =
   FileRefusal | GeoJsonRefusal | `ring.${DraftIssue}` | `simplified.${DraftIssue}`;
@@ -314,9 +314,14 @@ export function readContour(text: string): ContourImport {
   if (!vertices.every(insideMapBounds)) {
     return { kind: 'refused', reason: 'outOfBounds' };
   }
+  // L'anneau d'origine passe les contrôles du tracé à la main avant toute simplification : un
+  // défaut qu'elle ferait disparaître (sommet répété, côtés qui se touchent) refuse le fichier.
+  const ringIssue = ringRefusal(vertices);
+  if (ringIssue) {
+    return { kind: 'refused', reason: `ring.${ringIssue}` };
+  }
   if (vertices.length <= IMPORT_SIMPLIFY_ABOVE_VERTICES) {
-    const issue = ringRefusal(vertices);
-    return issue ? { kind: 'refused', reason: `ring.${issue}` } : { kind: 'ready', vertices };
+    return { kind: 'ready', vertices };
   }
   const simplified = simplifyRing(vertices, IMPORT_SIMPLIFY_TOLERANCE_M);
   const issue = ringRefusal(simplified.vertices);
