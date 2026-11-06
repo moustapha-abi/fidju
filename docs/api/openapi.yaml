@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.4.0
+  version: 3.5.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -1811,10 +1811,10 @@ paths:
 
         **Minimisation.** Réservée au gestionnaire de flotte, qui valide la remise, et à
         l'administrateur, qui la consulte (ADR 0012). Le motif d'écart (`discrepancyReason`), texte
-        libre saisi par le chauffeur, n'est rendu dans la vue de caisse que par cette opération. Le
-        même motif reste rendu dans `Payment.discrepancyReason` à d'autres rôles (`getPayment`,
-        `listRidePayments`, message `PAYMENT_RECEIVED`), en attendant l'arbitrage de la question 40
-        (`docs/api/README.md`). Aucune donnée du passager (nom, numéro de téléphone, points de départ ou d'arrivée) n'y
+        libre saisi par le chauffeur, n'est rendu dans la vue de caisse que par cette opération.
+        Hors de la vue de caisse, `Payment.discrepancyReason` n'est rendu qu'au chauffeur auteur de
+        l'encaissement, au gestionnaire de flotte et à l'administrateur, et jamais dans les messages
+        du sujet de la course (arbitrage du 6 novembre 2026, question 40, depuis 3.5.0). Aucune donnée du passager (nom, numéro de téléphone, points de départ ou d'arrivée) n'y
         figure : la course n'est désignée que par son identifiant. Le chauffeur, l'opérateur et le
         support n'y ont pas accès (`403 FORBIDDEN`) ; le chauffeur suit sa caisse par
         `getShiftSummary` et `getCashHandover`.
@@ -3903,6 +3903,10 @@ paths:
         annulé ; un paiement déjà réussi : `409 PAYMENT_ALREADY_COMPLETED`. Encaissement rejoué
         après la validation de la remise de caisse du service : `409 CASH_HANDOVER_ALREADY_VALIDATED`
         (la course reste dans la liste des courses non payées).
+
+        La réponse rend au chauffeur, auteur de l'encaissement, le motif qu'il a saisi
+        (`Payment.discrepancyReason`). Le message `PAYMENT_RECEIVED` publié sur le sujet de la course
+        ne le porte pas (question 40, depuis 3.5.0).
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -3984,7 +3988,14 @@ paths:
       tags: [payment]
       operationId: getPayment
       summary: Consulter le statut d'un paiement
-      description: Le passager et le chauffeur ne voient que les paiements de leurs courses.
+      description: |
+        Le passager et le chauffeur ne voient que les paiements de leurs courses.
+
+        **Motif d'écart** (`discrepancyReason`, question 40, depuis 3.5.0) : renseigné seulement
+        pour le chauffeur auteur de l'encaissement (`recordedBy`), le gestionnaire de flotte
+        (`FLEET_MANAGER`) et l'administrateur (`ADMIN`). Pour le passager (`PASSENGER`),
+        l'opérateur (`OPERATOR`), le support (`SUPPORT`) et tout autre chauffeur, le champ est
+        absent. Voir `Payment.discrepancyReason`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
@@ -4006,7 +4017,14 @@ paths:
       tags: [payment]
       operationId: listRidePayments
       summary: Lister les paiements d'une course
-      description: Tentatives successives (échouées, annulées, réussie), par date de création croissante.
+      description: |
+        Tentatives successives (échouées, annulées, réussie), par date de création croissante.
+
+        **Motif d'écart** (`discrepancyReason`, question 40, depuis 3.5.0) : dans chaque élément,
+        renseigné seulement pour le chauffeur auteur de l'encaissement (`recordedBy`), le
+        gestionnaire de flotte (`FLEET_MANAGER`) et l'administrateur (`ADMIN`). Pour le passager
+        (`PASSENGER`), l'opérateur (`OPERATOR`), le support (`SUPPORT`) et tout autre chauffeur, le
+        champ est absent de chaque élément. Voir `Payment.discrepancyReason`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -4101,7 +4119,8 @@ paths:
         Liste « Courses non payées » du back-office (ADR 0009) : courses `TERMINEE` sans paiement
         réussi, avec leur dernière tentative de paiement et l'état du délai d'attente. Tri par
         heure de fin de course croissante (les plus anciennes d'abord). Une course en sort dès
-        qu'elle passe `PAYEE`.
+        qu'elle passe `PAYEE`. Dans `lastPayment`, le motif d'écart (`discrepancyReason`) suit la
+        règle de `Payment.discrepancyReason` : absent pour l'opérateur et le support.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -6346,9 +6365,10 @@ components:
             tel quel. Toujours renseigné quand `discrepancyXof` est non nul
             (`422 CASH_DISCREPANCY_REASON_REQUIRED` à l'encaissement) ; `null` si le chauffeur n'en a
             saisi aucun. Dans la vue de caisse, rendu seulement aux rôles de
-            `listCashHandoverPayments` (`FLEET_MANAGER`, `ADMIN`). Le même motif reste rendu dans
-            `Payment.discrepancyReason` à d'autres rôles (`getPayment`, `listRidePayments`, message
-            `PAYMENT_RECEIVED`), en attendant l'arbitrage de la question 40 (`docs/api/README.md`).
+            `listCashHandoverPayments` (`FLEET_MANAGER`, `ADMIN`). Hors de la vue de caisse, le
+            même motif (`Payment.discrepancyReason`) n'est rendu qu'au chauffeur auteur de
+            l'encaissement, au gestionnaire de flotte et à l'administrateur, jamais dans les
+            messages du sujet de la course (question 40, depuis 3.5.0).
     CashHandoverPaymentPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -7944,7 +7964,25 @@ components:
             demande qui le dépasse est refusée (`createRefund`).
         discrepancyReason:
           type: [string, 'null']
-          description: Motif d'écart (espèces).
+          maxLength: 500
+          description: |
+            Motif d'écart d'un encaissement en espèces, saisi par le chauffeur
+            (`CashPaymentCreate.discrepancyReason`), tel quel ; `null` sans motif et pour un
+            paiement mobile. Aucune opération ne le modifie après l'encaissement.
+
+            **Rôles** (arbitrage du product owner titulaire du 6 novembre 2026, question 40, issue
+            #208, depuis 3.5.0) : renseigné seulement pour le chauffeur auteur de l'encaissement
+            (celui de `recordedBy`), le gestionnaire de flotte (`FLEET_MANAGER`) et
+            l'administrateur (`ADMIN`), quelle que soit l'opération qui rend le paiement
+            (`recordCashPayment`, `getPayment`, `listRidePayments`, `lastPayment` de
+            `listUnpaidRides`). Absent pour le passager (`PASSENGER`), l'opérateur (`OPERATOR`), le
+            support (`SUPPORT`) et tout autre chauffeur. Absent aussi de l'objet `data.payment` des
+            messages du sujet de la course (`/topic/rides/{rideId}/status` :
+            `PAYMENT_RECEIVED`, `PAYMENT_STATUS_CHANGED`), quel que soit l'abonné
+            (`docs/api/websocket.md`). Le client traite un champ absent comme `null` ; l'absence du
+            motif dans un message n'efface pas celui qu'il a reçu par REST pour le même paiement.
+            Dans la vue de caisse, le motif est rendu par `listCashHandoverPayments`
+            (`CashHandoverPayment.discrepancyReason`).
         providerReference:
           type: [string, 'null']
           description: Référence de transaction du fournisseur ; seule donnée de paiement conservée.
