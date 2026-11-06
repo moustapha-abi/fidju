@@ -49,14 +49,17 @@ class RideRepository {
 
     /**
      * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision}, attribution (chauffeur,
-     * véhicule, service et heure d'attribution, renseignés vers {@code ACCEPTEE} et repris tels quels sinon), annulation
-     * (renseignée seulement vers {@code ANNULEE}) et paiement réussi (prix final, heure, statut et identifiant du
-     * dernier paiement, renseignés seulement vers {@code PAYEE}), à condition que la course soit encore dans l'état lu
-     * (statut et révision), pour qu'aucune autre modification ne soit écrasée.
+     * véhicule, service et heure d'attribution, renseignés vers {@code ACCEPTEE} et repris tels quels sinon), heure de
+     * prise en charge (renseignée vers {@code EN_COURSE} et reprise telle quelle sinon), annulation (renseignée seulement
+     * vers {@code ANNULEE}) et paiement réussi (prix final, heure, statut et identifiant du dernier paiement, renseignés
+     * seulement vers {@code PAYEE}), à condition que la course soit encore dans l'état lu (statut et révision), pour
+     * qu'aucune autre modification ne soit écrasée. L'heure d'arrivée ({@code SUR_PLACE}) n'a pas de colonne : elle est
+     * relue dans le journal ({@link #RIDE_COLUMNS}).
      */
     private static final String UPDATE_STATUS = "UPDATE fidju.rides SET status = :status, version = :version,"
             + " revision = :revision, driver_id = :driverId, vehicle_id = :vehicleId, shift_id = :shiftId,"
-            + " accepted_at = :acceptedAt, cancelled_at = :cancelledAt, cancelled_by_user_id = :cancelledByUserId,"
+            + " accepted_at = :acceptedAt, started_at = :startedAt, cancelled_at = :cancelledAt,"
+            + " cancelled_by_user_id = :cancelledByUserId,"
             + " cancelled_by_role = :cancelledByRole, cancellation_reason = :cancellationReason,"
             + " cancelled_from_status = :cancelledFromStatus, final_price_xof = :finalPriceXof, paid_at = :paidAt,"
             + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId"
@@ -67,13 +70,20 @@ class RideRepository {
             + " VALUES (:id, :rideId, :sequence, :fromStatus, :toStatus, :actorUserId, :actorRole, :occurredAt,"
             + " :recordedAt)";
 
+    /**
+     * Colonnes d'une course. L'heure d'arrivée au point de prise en charge ({@code Ride.arrivedAt}) est l'heure de
+     * réception de la dernière transition vers {@code SUR_PLACE} écrite dans le journal des événements de course (index
+     * unique {@code ride_events_ride_sequence_uk}) : aucune colonne propre, aucune migration.
+     */
     private static final String RIDE_COLUMNS = "SELECT id, origin, status, version, revision, driver_id, vehicle_id,"
             + " shift_id, ST_Y(pickup_point::geometry) AS pickup_lat, ST_X(pickup_point::geometry) AS pickup_lng,"
             + " pickup_label, pickup_landmark_id,"
             + " ST_Y(dropoff_point::geometry) AS dropoff_lat, ST_X(dropoff_point::geometry) AS dropoff_lng,"
             + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
             + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id, driver_note,"
-            + " created_at, accepted_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role,"
+            + " created_at, accepted_at, (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
+            + " AND e.to_status = 'SUR_PLACE' ORDER BY e.sequence DESC LIMIT 1) AS arrived_at, started_at, cancelled_at,"
+            + " cancelled_by_user_id, cancelled_by_role,"
             + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id"
             + " FROM fidju.rides";
 
@@ -81,9 +91,9 @@ class RideRepository {
 
     /**
      * Course verrouillée jusqu'à la fin de la transaction : une autre écriture de la même course (annulation, transition)
-     * attend, puis relit l'état validé.
+     * attend, puis relit l'état validé ({@link #lockById}).
      */
-    private static final String SELECT_RIDE_FOR_UPDATE = SELECT_RIDE + " FOR UPDATE";
+    private static final String LOCK_RIDE = "SELECT id FROM fidju.rides WHERE id = :id FOR UPDATE";
 
     /** Courses de la file des demandes sans chauffeur (index partiel rides_awaiting_operator_idx, V15). */
     private static final String SELECT_AWAITING_OPERATOR = RIDE_COLUMNS + " WHERE status = 'DISPATCH_OPERATEUR'";
@@ -193,6 +203,7 @@ class RideRepository {
                 .addValue("vehicleId", to.vehicleId(), Types.OTHER)
                 .addValue("shiftId", to.shiftId(), Types.OTHER)
                 .addValue("acceptedAt", utc(to.acceptedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("startedAt", utc(to.startedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue(
                         "cancelledAt",
                         cancellation == null ? null : utc(cancellation.at()),
@@ -240,10 +251,18 @@ class RideRepository {
      * Course lue et verrouillée ({@code FOR UPDATE}) jusqu'à la fin de la transaction en cours : deux annulations, ou
      * une annulation et une autre transition, de la même course passent l'une après l'autre, et la seconde voit l'état
      * écrit par la première.
+     *
+     * <p>Le verrou est pris par une première requête, puis la course est relue par une requête distincte : en
+     * {@code READ COMMITTED}, une requête qui a attendu le verrou ne revoit à jour que la ligne verrouillée, pas ses
+     * sous-requêtes (heure d'arrivée lue dans {@code ride_events}). La seconde requête prend un nouvel instantané, qui
+     * voit le journal validé par la transaction précédente.
      */
     Optional<StoredRide> lockById(UUID id) {
-        return jdbc.query(SELECT_RIDE_FOR_UPDATE, new MapSqlParameterSource("id", id), RideRepository::ride).stream()
-                .findFirst();
+        MapSqlParameterSource parameters = new MapSqlParameterSource("id", id);
+        if (jdbc.queryForList(LOCK_RIDE, parameters, UUID.class).isEmpty()) {
+            return Optional.empty();
+        }
+        return findById(id);
     }
 
     /**
@@ -363,6 +382,7 @@ class RideRepository {
                 rs.getString("driver_note"),
                 instant(rs, "created_at"),
                 instant(rs, "accepted_at"),
+                instant(rs, "arrived_at"),
                 instant(rs, "started_at"),
                 cancellation(rs),
                 paid(rs));
