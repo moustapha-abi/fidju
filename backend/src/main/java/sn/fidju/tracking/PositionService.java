@@ -43,7 +43,8 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *       serveur ; un point déjà reçu (même véhicule, même source, même heure de mesure) est compté comme doublon, sans
  *       erreur ;
  *   <li>si au moins un point nouveau est enregistré, l'alerte « tablette silencieuse » ouverte ou accusée du véhicule
- *       est close ({@link SilentTabletAlerts#resolveOnPositions}), dans la même transaction.
+ *       est close ({@link SilentTabletAlerts#resolveOnPositions}), dans la même transaction et sous le verrou
+ *       « tablette silencieuse » du véhicule, tenu jusqu'à la validation des positions.
  * </ol>
  *
  * <p>Le service peut être fermé : les points mesurés pendant sa période et renvoyés après une coupure sont acceptés.

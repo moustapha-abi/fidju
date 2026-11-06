@@ -14,6 +14,12 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +36,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
@@ -58,6 +66,9 @@ class SilentTabletIntegrationTests {
 
     static final int THRESHOLD_SECONDS = 300;
 
+    /** Attente maximale des tests de concurrence, en secondes : une borne, jamais une pause. */
+    private static final long WAIT_SECONDS = 10;
+
     private static final List<String> DEBUG_LOGGERS = List.of("sn.fidju", "org.springframework.jdbc");
 
     private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-00000000e101");
@@ -84,6 +95,9 @@ class SilentTabletIntegrationTests {
 
     @Autowired
     private SettableClock clock;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Autowired
     private LoggingSystem loggingSystem;
@@ -304,7 +318,125 @@ class SilentTabletIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT status FROM fidju.alerts", String.class)).isEqualTo("OPEN");
     }
 
+    // ---------------------------------------------------------------- concurrence : verrou par véhicule
+
+    /**
+     * Réception d'abord : une transaction enregistre une position du service et appelle la fermeture, comme
+     * {@code submitPositions}, sans valider ; elle tient le verrou du véhicule. La détection lancée pendant ce temps
+     * attend ce verrou ; après la validation, elle voit la position et ne crée pas d'alerte. Sans le verrou, elle ne
+     * voyait pas la position non validée et laissait une alerte ouverte malgré son arrivée (revue de la PR #203).
+     */
+    @Test
+    void detectionWaitsForPositionsBeingRecordedThenSeesThem() throws Exception {
+        UUID shift = insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        CountDownLatch recorded = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Runnable reception = () -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                insertPosition(V1, t0.minusSeconds(2), t0, shift);
+                silentTablets.resolveOnPositions(V1, t0);
+                recorded.countDown();
+                awaitLatch(commit);
+            });
+            Future<?> receiving = pool.submit(reception);
+            assertThat(recorded.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Callable<Integer> detection = silentTablets::detect;
+            Future<Integer> detecting = pool.submit(detection);
+            awaitWaitersOnVehicleLock(1);
+            assertThat(detecting.isDone()).isFalse();
+
+            commit.countDown();
+            receiving.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertThat(detecting.get(WAIT_SECONDS, TimeUnit.SECONDS)).isZero();
+        } finally {
+            commit.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(count()).isZero();
+        expectSilent(false);
+    }
+
+    /**
+     * Détection d'abord : une passe de détection tourne dans une transaction de test non validée (sa transaction par
+     * véhicule s'y joint) ; elle crée l'alerte et tient le verrou du véhicule. Un envoi de positions par
+     * {@code submitPositions} pendant ce temps attend ce verrou ; après la validation de l'alerte, il la voit et la
+     * ferme. Sans le verrou, la fermeture ne voyait pas l'alerte non validée, qui restait ouverte.
+     */
+    @Test
+    void positionsWaitForADetectionInProgressThenResolveItsAlert() throws Exception {
+        UUID shift = insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        CountDownLatch detected = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> detection = () -> new TransactionTemplate(transactionManager).execute(status -> {
+                int created = silentTablets.detect();
+                detected.countDown();
+                awaitLatch(commit);
+                return created;
+            });
+            Future<Integer> detecting = pool.submit(detection);
+            assertThat(detected.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Callable<Void> reception = () -> {
+                submit(shift, t0.minusSeconds(1));
+                return null;
+            };
+            Future<Void> receiving = pool.submit(reception);
+            awaitWaitersOnVehicleLock(1);
+            assertThat(receiving.isDone()).isFalse();
+
+            commit.countDown();
+            assertThat(detecting.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(1);
+            receiving.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            commit.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM fidju.alerts", String.class)).isEqualTo("RESOLVED");
+        expectSilent(false);
+    }
+
     // ---------------------------------------------------------------- outils
+
+    /** Attend la levée du loquet, au plus {@value #WAIT_SECONDS} secondes. */
+    private static void awaitLatch(CountDownLatch latch) {
+        try {
+            if (!latch.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+                throw new AssertionError("Loquet non levé à temps.");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    /**
+     * Attend que {@code expected} transactions attendent le verrou « tablette silencieuse » du véhicule V1 (au plus
+     * {@value #WAIT_SECONDS} secondes), lu dans {@code pg_locks} : forme à deux entiers ({@code objsubid} 2), espace de
+     * noms en {@code classid}, clé du véhicule en {@code objid} (entier non signé).
+     */
+    private void awaitWaitersOnVehicleLock(int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (waitersOnVehicleLock() < expected) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("Aucune transaction n'attend le verrou du véhicule.");
+            }
+            Thread.sleep(20);
+        }
+    }
+
+    private int waitersOnVehicleLock() {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2"
+                        + " AND classid::bigint = ? AND objid::bigint = ?",
+                Integer.class,
+                (long) AlertRepository.TABLET_SILENT_LOCK_NAMESPACE,
+                Integer.toUnsignedLong(AlertRepository.tabletSilentLockKey(V1)));
+    }
 
     private void expectSilent(boolean silent) throws Exception {
         mvc.perform(get("/api/v1/tracking/vehicles/" + V1 + "/positions/latest")

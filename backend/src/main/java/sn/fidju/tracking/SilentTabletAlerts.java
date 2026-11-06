@@ -49,6 +49,37 @@ import sn.fidju.tracking.PositionRepository.LatestPosition;
  * serveur. La fermeture du service ne ferme pas l'alerte (question ouverte 2 de l'issue #202) : une alerte restée
  * ouverte d'un service fermé bloque la création d'une nouvelle alerte sur ce véhicule jusqu'à l'arrivée de ses positions.
  *
+ * <p><strong>Concurrence entre détection et fermeture</strong> : sans précaution, une détection et un envoi de positions
+ * du même véhicule qui se croisent pourraient laisser une alerte ouverte malgré le retour des positions (la détection ne
+ * voit pas les positions non encore validées, la fermeture ne voit pas l'alerte non encore validée). Les deux chemins
+ * prennent donc, dans leur transaction, le même verrou consultatif par véhicule
+ * ({@link AlertRepository#lockTabletSilent}, {@code pg_advisory_xact_lock}), tenu jusqu'à la validation :
+ *
+ * <ul>
+ *   <li>la détection le prend <strong>avant</strong> de lire la dernière réception du service, puis lit, décide et
+ *       insère sous ce verrou ;
+ *   <li>la réception le prend <strong>après</strong> l'insertion des positions et <strong>avant</strong> de chercher
+ *       l'alerte à fermer, dans la transaction qui enregistre les positions.
+ * </ul>
+ *
+ * <p>Les transactions sont en lecture validée ({@code READ COMMITTED}, niveau par défaut de PostgreSQL, que le cœur ne
+ * change pas) : chaque requête voit tout ce qui a été validé avant son début, donc tout ce qu'a écrit la transaction qui
+ * tenait le verrou. Les deux ordres possibles sont sûrs :
+ *
+ * <ul>
+ *   <li><strong>la réception tient le verrou d'abord</strong> : la détection attend ; quand elle l'obtient, les
+ *       positions sont validées, sa lecture de la dernière réception les voit et le véhicule n'est plus silencieux ;
+ *       aucune alerte n'est créée. Si la réception est annulée, ses positions n'existent pas et l'alerte créée est
+ *       juste ;
+ *   <li><strong>la détection tient le verrou d'abord</strong> : elle ne voit pas les positions en cours d'envoi et crée
+ *       l'alerte ; la réception attend ; quand elle obtient le verrou, l'alerte est validée, sa mise à jour la voit et
+ *       la ferme.
+ * </ul>
+ *
+ * <p>Chaque service ouvert est examiné dans sa propre transaction courte : la passe ne garde pas le verrou d'un véhicule
+ * pendant qu'elle examine les autres, et ne retarde que les envois de positions du véhicule en cours d'examen. Le
+ * verrou ne touche aucune ligne : ni la table {@code vehicles} du module Flotte, ni les alertes.
+ *
  * <p><strong>Cadence</strong> : la tâche passe toutes les {@code fidju.tracking.silent-tablet-check-interval} (durée ISO
  * 8601, {@code PT30S} par défaut : réglage technique, pas une valeur métier), la première fois après le même délai.
  * L'alerte apparaît donc au plus une cadence après l'expiration du délai.
@@ -95,7 +126,7 @@ class SilentTabletAlerts {
     }
 
     /**
-     * Une passe de détection, dans une transaction.
+     * Une passe de détection : une transaction courte par service ouvert, sous le verrou de son véhicule.
      *
      * @return nombre d'alertes créées
      */
@@ -104,49 +135,62 @@ class SilentTabletAlerts {
         if (threshold.isEmpty()) {
             return 0;
         }
-        Integer created = transaction.execute(status -> detect(threshold.get()));
-        return created == null ? 0 : created;
-    }
-
-    private int detect(Duration threshold) {
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         int created = 0;
         for (ShiftPeriod shift : shifts.openShifts()) {
-            Instant reference = reference(
-                    shift.startedAt(),
-                    positions.lastReceivedOfShift(shift.vehicleId(), shift.shiftId(), shift.startedAt()).orElse(null));
-            if (!isSilent(now, threshold, reference)) {
-                continue;
-            }
-            Map<UUID, LatestPosition> latest = positions.findLatestOnDuty(List.of(shift.vehicleId()));
-            LatestPosition position = latest.get(shift.vehicleId());
-            UUID alertId = ids.newId();
-            boolean inserted = alerts.insertTabletSilent(new AlertRepository.NewTabletSilentAlert(
-                    alertId,
-                    shift.vehicleId(),
-                    shift.driverId(),
-                    shift.shiftId(),
-                    shift.startedAt(),
-                    reference,
-                    position == null ? null : position.point(),
-                    position == null ? null : position.recordedAt(),
-                    now));
-            if (inserted) {
+            if (Boolean.TRUE.equals(transaction.execute(status -> detect(shift, threshold.get())))) {
                 created++;
-                log.info("Alerte {} « tablette silencieuse » ouverte : véhicule {}, service {}, chauffeur {}, aucune"
-                                + " position reçue depuis {}.",
-                        alertId, shift.vehicleId(), shift.shiftId(), shift.driverId(), reference);
             }
         }
         return created;
     }
 
     /**
+     * Examine un service ouvert, dans la transaction en cours.
+     *
+     * @return vrai si une alerte a été créée
+     */
+    private boolean detect(ShiftPeriod shift, Duration threshold) {
+        // Verrou avant toute lecture : un envoi de positions du véhicule en cours se termine d'abord, et les lectures
+        // suivantes (lecture validée) voient ses positions.
+        alerts.lockTabletSilent(shift.vehicleId());
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Instant reference = reference(
+                shift.startedAt(),
+                positions.lastReceivedOfShift(shift.vehicleId(), shift.shiftId(), shift.startedAt()).orElse(null));
+        if (!isSilent(now, threshold, reference)) {
+            return false;
+        }
+        Map<UUID, LatestPosition> latest = positions.findLatestOnDuty(List.of(shift.vehicleId()));
+        LatestPosition position = latest.get(shift.vehicleId());
+        UUID alertId = ids.newId();
+        boolean inserted = alerts.insertTabletSilent(new AlertRepository.NewTabletSilentAlert(
+                alertId,
+                shift.vehicleId(),
+                shift.driverId(),
+                shift.shiftId(),
+                shift.startedAt(),
+                reference,
+                position == null ? null : position.point(),
+                position == null ? null : position.recordedAt(),
+                now));
+        if (inserted) {
+            log.info("Alerte {} « tablette silencieuse » ouverte : véhicule {}, service {}, chauffeur {}, aucune"
+                            + " position reçue depuis {}.",
+                    alertId, shift.vehicleId(), shift.shiftId(), shift.driverId(), reference);
+        }
+        return inserted;
+    }
+
+    /**
      * Ferme l'alerte « tablette silencieuse » ouverte ou accusée du véhicule, après l'enregistrement de positions
-     * nouvelles. Exige la transaction de cet enregistrement.
+     * nouvelles. Exige la transaction de cet enregistrement et doit être appelée après l'insertion des positions : le
+     * verrou du véhicule, pris ici avant de chercher l'alerte, est alors tenu jusqu'à leur validation.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void resolveOnPositions(UUID vehicleId, Instant receivedAt) {
+        // Verrou avant la recherche : une détection en cours sur ce véhicule se termine d'abord, et la mise à jour
+        // suivante (lecture validée) voit l'alerte qu'elle a pu créer.
+        alerts.lockTabletSilent(vehicleId);
         for (UUID alertId : alerts.resolveTabletSilent(vehicleId, receivedAt)) {
             log.info("Alerte {} « tablette silencieuse » close : positions reçues du véhicule {}.", alertId, vehicleId);
         }

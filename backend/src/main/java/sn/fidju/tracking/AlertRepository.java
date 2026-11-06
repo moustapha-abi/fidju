@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -33,7 +34,8 @@ class AlertRepository {
      * Alerte « tablette silencieuse » ouverte, sauf si une alerte de ce type non résolue existe déjà pour le véhicule
      * (index unique partiel {@code alerts_tablet_silent_unresolved_vehicle_uk}) ou si une position du service a été
      * reçue après l'instant de référence entre-temps. Une position absente donne un point {@code NULL}
-     * ({@code ST_MakePoint} est strict).
+     * ({@code ST_MakePoint} est strict). Le {@code NOT EXISTS} ne voit que des positions validées : contre un envoi de
+     * positions encore en cours, c'est le verrou du véhicule ({@link #lockTabletSilent}) qui protège.
      */
     static final String INSERT_TABLET_SILENT = "INSERT INTO alerts (id, type, status, vehicle_id, driver_id, shift_id,"
             + " position, position_recorded_at, created_at)"
@@ -46,6 +48,16 @@ class AlertRepository {
             + " AND p.recorded_at >= CAST(:shiftStartedAt AS timestamptz)"
             + " AND p.received_at > CAST(:silentSince AS timestamptz))"
             + " ON CONFLICT (vehicle_id) WHERE type = 'TABLET_SILENT' AND status <> 'RESOLVED' DO NOTHING";
+
+    /**
+     * Espace de noms du verrou « tablette silencieuse » par véhicule : premier entier de la forme à deux entiers de
+     * {@code pg_advisory_xact_lock(int, int)}. Cette forme ne rencontre jamais les verrous à une clé {@code bigint} des
+     * autres modules (idempotence, planning) : PostgreSQL les distingue ({@code objsubid} 2 contre 1 dans
+     * {@code pg_locks}). Valeur arbitraire, propre à cette alerte ; à ne pas réutiliser pour un autre verrou.
+     */
+    static final int TABLET_SILENT_LOCK_NAMESPACE = 0x54534c54;
+
+    static final String LOCK_TABLET_SILENT = "SELECT pg_advisory_xact_lock(:namespace, :vehicleKey)";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -114,6 +126,33 @@ class AlertRepository {
             return "NewTabletSilentAlert[id=" + id + ", vehicleId=" + vehicleId + ", shiftId=" + shiftId
                     + ", coordonnées masquées]";
         }
+    }
+
+    /**
+     * Verrou consultatif de transaction ({@code pg_advisory_xact_lock}, bloquant) du véhicule pour l'alerte « tablette
+     * silencieuse » : la détection et la fermeture au retour des positions d'un même véhicule passent l'une après
+     * l'autre (voir {@link SilentTabletAlerts}). Attend si une autre transaction le tient ; libéré à la fin de la
+     * transaction en cours, validation ou annulation, jamais avant. Exige donc une transaction : hors transaction, le
+     * verrou serait rendu dès la fin de la requête.
+     *
+     * <p>Ne verrouille aucune ligne, ni de {@code alerts} ni de {@code vehicles} (module Flotte) : seul ce chemin le prend.
+     */
+    void lockTabletSilent(UUID vehicleId) {
+        jdbc.query(
+                LOCK_TABLET_SILENT,
+                new MapSqlParameterSource()
+                        .addValue("namespace", TABLET_SILENT_LOCK_NAMESPACE)
+                        .addValue("vehicleKey", tabletSilentLockKey(vehicleId)),
+                (ResultSetExtractor<Void>) resultSet -> null);
+    }
+
+    /**
+     * Second entier du verrou : l'empreinte {@link UUID#hashCode()} de l'identifiant du véhicule, dont le calcul est fixé
+     * par la documentation de Java (stable d'une version à l'autre). Deux véhicules de même empreinte partagent le verrou
+     * : ils passent alors l'un après l'autre, sans autre effet.
+     */
+    static int tabletSilentLockKey(UUID vehicleId) {
+        return Objects.requireNonNull(vehicleId, "vehicleId").hashCode();
     }
 
     /**
