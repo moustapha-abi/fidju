@@ -52,7 +52,8 @@ CREATE TABLE alerts (
         CHECK (acknowledged_by_role IS NULL OR acknowledged_by_role IN ('OPERATOR', 'FLEET_MANAGER', 'ADMIN')),
     CONSTRAINT alerts_acknowledged_at_ck CHECK (acknowledged_at IS NULL OR acknowledged_at >= created_at),
     CONSTRAINT alerts_resolved_at_ck CHECK (resolved_at IS NULL OR resolved_at >= created_at),
-    -- Une position va toujours avec son heure de mesure.
+    -- Une position va toujours avec son heure de mesure ; une alerte sans position (ni heure) est admise, par exemple
+    -- une tablette silencieuse dont le service en cours n'a encore reçu aucune position.
     CONSTRAINT alerts_position_ck CHECK ((position IS NULL) = (position_recorded_at IS NULL)),
     -- Tablette silencieuse : toujours pendant un service, donc véhicule, chauffeur et service connus.
     CONSTRAINT alerts_tablet_silent_shift_ck CHECK (
@@ -71,7 +72,7 @@ CREATE INDEX alerts_vehicle_created_at_id_idx ON alerts (vehicle_id, created_at 
 COMMENT ON TABLE alerts IS
     'Registre des alertes (L1-TRK-02 et suivantes) ; la position est une donnée de localisation de salarié, jamais journalisée.';
 COMMENT ON COLUMN alerts.position IS
-    'Position WGS84 (SRID 4326) : dernière position connue pour une tablette silencieuse.';
+    'Position WGS84 (SRID 4326) : pour une tablette silencieuse, dernière position du service en cours, jamais d''un service précédent ; nulle si ce service n''en a aucune.';
 COMMENT ON COLUMN alerts.created_at IS 'Heure de création par le serveur (ADR 0015, point 6).';
 COMMENT ON COLUMN alerts.acknowledged_by_id IS 'Auteur de l''accusé de réception : identifiant du compte Keycloak (sub).';
 COMMENT ON COLUMN alerts.resolved_at IS 'Heure de la fermeture automatique par le serveur.';

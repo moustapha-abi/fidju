@@ -106,7 +106,7 @@ class SilentTabletAlertsTests {
         when(positions.lastReceivedOfShift(otherVehicle, otherShift, startedAt))
                 .thenReturn(Optional.of(NOW.minusSeconds(10)));
         when(positions.lastReceivedOfShift(thirdVehicle, thirdShift, startedAt)).thenReturn(Optional.empty());
-        when(positions.findLatestOnDuty(anyCollection())).thenReturn(Map.of());
+        when(positions.findLatestOfShift(any(), any(), any())).thenReturn(Optional.empty());
         when(alerts.insertTabletSilent(any())).thenReturn(true);
 
         assertThat(detector(120).detect()).isEqualTo(2);
@@ -181,7 +181,7 @@ class SilentTabletAlertsTests {
         when(shifts.lockOpenShiftOfDriver(DRIVER)).thenReturn(Optional.empty());
         stillOpen(otherShift, otherDriver, otherVehicle, startedAt);
         when(positions.lastReceivedOfShift(any(), any(), any())).thenReturn(Optional.empty());
-        when(positions.findLatestOnDuty(anyCollection())).thenReturn(Map.of());
+        when(positions.findLatestOfShift(any(), any(), any())).thenReturn(Optional.empty());
         when(alerts.insertTabletSilent(any())).thenReturn(true);
 
         assertThat(detector(120).detect()).isEqualTo(1);
@@ -231,14 +231,15 @@ class SilentTabletAlertsTests {
     }
 
     @Test
-    void aSilentShiftRaisesAnAlertWithTheLastKnownPosition() {
+    void aSilentShiftRaisesAnAlertWithTheLastPositionOfTheCurrentShift() {
         openShiftStartedSecondsAgo(3600);
         Instant lastReceived = NOW.minusSeconds(121);
         when(positions.lastReceivedOfShift(VEHICLE, SHIFT, NOW.minusSeconds(3600)))
                 .thenReturn(Optional.of(lastReceived));
-        GeoPoint point = new GeoPoint(12.56, -16.27);
-        when(positions.findLatestOnDuty(anyCollection())).thenReturn(Map.of(VEHICLE, new LatestPosition(
-                VEHICLE, PositionSource.TABLET, NOW.minusSeconds(125), lastReceived, point, null, null, null)));
+        GeoPoint point = new GeoPoint(0.0021, 0.0031);
+        when(positions.findLatestOfShift(VEHICLE, SHIFT, NOW.minusSeconds(3600))).thenReturn(Optional.of(
+                new LatestPosition(
+                        VEHICLE, PositionSource.TABLET, NOW.minusSeconds(125), lastReceived, point, null, null, null)));
         when(alerts.insertTabletSilent(any())).thenReturn(true);
 
         assertThat(detector(120).detect()).isEqualTo(1);
@@ -248,13 +249,19 @@ class SilentTabletAlertsTests {
         assertThat(created.getValue()).isEqualTo(new NewTabletSilentAlert(
                 ALERT, VEHICLE, DRIVER, SHIFT, NOW.minusSeconds(3600), lastReceived, point, NOW.minusSeconds(125),
                 NOW));
+        // Option B (6 novembre 2026) : jamais la dernière position en service du véhicule, tous services confondus.
+        verify(positions, never()).findLatestOnDuty(anyCollection());
     }
 
     @Test
     void withoutAnyPositionTheShiftOpeningIsTheReferenceAndTheAlertHasNoPosition() {
         openShiftStartedSecondsAgo(121);
         when(positions.lastReceivedOfShift(any(), any(), any())).thenReturn(Optional.empty());
-        when(positions.findLatestOnDuty(anyCollection())).thenReturn(Map.of());
+        // Le véhicule aurait une position d'un service précédent : elle n'est pas lue pour l'alerte.
+        when(positions.findLatestOnDuty(anyCollection())).thenReturn(Map.of(VEHICLE, new LatestPosition(
+                VEHICLE, PositionSource.TABLET, NOW.minusSeconds(7200), NOW.minusSeconds(7190),
+                new GeoPoint(0.0012, 0.0068), null, null, null)));
+        when(positions.findLatestOfShift(VEHICLE, SHIFT, NOW.minusSeconds(121))).thenReturn(Optional.empty());
         when(alerts.insertTabletSilent(any())).thenReturn(true);
 
         assertThat(detector(120).detect()).isEqualTo(1);
@@ -264,13 +271,15 @@ class SilentTabletAlertsTests {
         assertThat(created.getValue().silentSince()).isEqualTo(NOW.minusSeconds(121));
         assertThat(created.getValue().position()).isNull();
         assertThat(created.getValue().positionRecordedAt()).isNull();
+        verify(positions).findLatestOfShift(VEHICLE, SHIFT, NOW.minusSeconds(121));
+        verify(positions, never()).findLatestOnDuty(anyCollection());
     }
 
     @Test
     void anAlreadyOpenAlertIsNotCountedTwice() {
         openShiftStartedSecondsAgo(3600);
         when(positions.lastReceivedOfShift(any(), any(), any())).thenReturn(Optional.empty());
-        when(positions.findLatestOnDuty(anyCollection())).thenReturn(Map.of());
+        when(positions.findLatestOfShift(any(), any(), any())).thenReturn(Optional.empty());
         // Index unique partiel : l'insertion est sans effet quand une alerte non résolue existe déjà.
         when(alerts.insertTabletSilent(any())).thenReturn(false);
 

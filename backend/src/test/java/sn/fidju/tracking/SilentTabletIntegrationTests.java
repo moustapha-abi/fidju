@@ -89,6 +89,14 @@ class SilentTabletIntegrationTests {
     private static final double OFF_DUTY_LAT = 12.9876543;
     private static final double OFF_DUTY_LNG = -16.8765432;
 
+    /** Position fictive d'un service précédent : elle ne doit jamais devenir la position de l'alerte (option B). */
+    private static final double PREVIOUS_LAT = 0.0012345;
+    private static final double PREVIOUS_LNG = 0.006789;
+
+    /** Positions fictives du service en cours. */
+    private static final double CURRENT_LAT = 0.0021;
+    private static final double CURRENT_LNG = 0.0031;
+
     @Autowired
     private MockMvc mvc;
 
@@ -221,15 +229,52 @@ class SilentTabletIntegrationTests {
                 Boolean.class)).isTrue();
     }
 
+    /**
+     * Option B, décision du product owner titulaire du 6 novembre 2026 : la position d'un service précédent du véhicule
+     * (qui peut être celle d'un autre chauffeur) n'est jamais reprise dans l'alerte ; le service en cours n'ayant encore
+     * aucune position, l'alerte est créée sans position ni heure de mesure. La « Flotte en direct » (ADR 0044) n'est pas
+     * concernée : elle montre toujours cette dernière position en service.
+     */
     @Test
-    void theLastKnownPositionMayComeFromThePreviousShift() {
+    void thePositionOfAPreviousShiftIsNeverTakenIntoTheAlert(CapturedOutput output) throws Exception {
         UUID previous = insertShift(AWA, V1, t0.minusSeconds(7200), t0.minusSeconds(3700));
-        insertPosition(V1, t0.minusSeconds(3800), t0.minusSeconds(3790), previous);
-        insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        insertPosition(V1, t0.minusSeconds(3800), t0.minusSeconds(3790), previous, PREVIOUS_LAT, PREVIOUS_LNG);
+        UUID current = insertShift(AWA, V1, t0.minusSeconds(3600), null);
 
         assertThat(silentTablets.detect()).isEqualTo(1);
-        assertThat(instant(jdbc.queryForObject("SELECT position_recorded_at FROM fidju.alerts", Object.class)))
-                .isEqualTo(t0.minusSeconds(3800));
+
+        Map<String, Object> alert = jdbc.queryForMap("SELECT shift_id, position IS NULL AS no_position,"
+                + " position_recorded_at FROM fidju.alerts");
+        assertThat(alert.get("shift_id")).isEqualTo(current);
+        assertThat(alert.get("no_position")).isEqualTo(true);
+        assertThat(alert.get("position_recorded_at")).isNull();
+        // « Flotte en direct » inchangée (ADR 0044) : véhicule silencieux, dernière position du service précédent.
+        expectSilent(true);
+        mvc.perform(get("/api/v1/tracking/vehicles/" + V1 + "/positions/latest")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.tokenFor("OPERATOR").subject(UUID.randomUUID().toString()).bearer()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lastPosition.recordedAt").value(t0.minusSeconds(3800).toString()));
+        assertThat(output.getAll()).doesNotContain("0012345", "006789");
+    }
+
+    /** Le service en cours a des positions : l'alerte reprend la plus récente, pas celle du service précédent. */
+    @Test
+    void thePositionOfTheCurrentShiftIsTakenIntoTheAlert() {
+        UUID previous = insertShift(AWA, V1, t0.minusSeconds(7200), t0.minusSeconds(3700));
+        insertPosition(V1, t0.minusSeconds(3800), t0.minusSeconds(3790), previous, PREVIOUS_LAT, PREVIOUS_LNG);
+        UUID current = insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        insertPosition(V1, t0.minusSeconds(3500), t0.minusSeconds(3490), current, CURRENT_LAT, CURRENT_LNG);
+        insertPosition(V1, t0.minusSeconds(3400), t0.minusSeconds(3390), current, CURRENT_LAT, CURRENT_LNG + 0.001);
+
+        assertThat(silentTablets.detect()).isEqualTo(1);
+
+        Map<String, Object> alert = jdbc.queryForMap("SELECT ST_Y(position::geometry) AS lat,"
+                + " ST_X(position::geometry) AS lng, position_recorded_at FROM fidju.alerts");
+        assertThat((Double) alert.get("lat")).isEqualTo(CURRENT_LAT, org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat((Double) alert.get("lng"))
+                .isEqualTo(CURRENT_LNG + 0.001, org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat(instant(alert.get("position_recorded_at"))).isEqualTo(t0.minusSeconds(3400));
     }
 
     @Test

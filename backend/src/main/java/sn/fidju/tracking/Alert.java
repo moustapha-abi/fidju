@@ -20,7 +20,8 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * @param vehicle schéma {@code VehicleSummary}, {@code null} si l'alerte ne porte pas de véhicule
  * @param driver schéma {@code DriverSummary} (vue du back-office : identifiant, prénom, nom), {@code null} si l'alerte ne
  *     porte pas de chauffeur ou s'il est inconnu de l'annuaire des comptes
- * @param position dernière position connue pour une tablette silencieuse ; {@link GeoPoint#toString()} la masque
+ * @param position pour une tablette silencieuse, dernière position du service en cours, {@code null} s'il n'en a encore
+ *     aucune (jamais celle d'un service précédent) ; {@link GeoPoint#toString()} la masque
  * @param acknowledgedBy auteur de l'accusé de réception, {@code null} tant qu'il n'y en a pas ({@code acknowledgeAlert}
  *     viendra avec la partie suivante)
  */

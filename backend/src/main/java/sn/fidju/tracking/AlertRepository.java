@@ -93,7 +93,8 @@ class AlertRepository {
     /**
      * Alerte « tablette silencieuse » à créer.
      *
-     * @param position dernière position connue du véhicule, {@code null} s'il n'en a aucune
+     * @param position dernière position du service en cours, {@code null} s'il n'en a encore aucune (jamais celle d'un
+     *     service précédent, option B du 6 novembre 2026) ; {@code positionRecordedAt} suit
      * @param silentSince instant de référence du délai : dernière réception d'une position du service, ou ouverture du
      *     service
      */

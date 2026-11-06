@@ -4,8 +4,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -35,10 +33,13 @@ import sn.fidju.tracking.PositionRepository.LatestPosition;
  * l'<strong>ouverture du service</strong> ({@code startedAt}, heure de réception du serveur). Quand l'heure du cœur
  * ({@link Clock}) dépasse strictement cette référence de plus de {@code fidju.tracking.silent-tablet-threshold-seconds},
  * une alerte {@link AlertType#TABLET_SILENT} {@link AlertStatus#OPEN} est créée, avec le véhicule, le chauffeur et le
- * service, et la dernière position connue du véhicule : sa dernière position <strong>en service</strong>, la même que
- * la vue « Flotte en direct » (ADR 0011 : jamais une position hors service ; ADR 0044 : elle peut dater du service
- * précédent tant que le service en cours n'en a aucune). Un véhicule sans position en service a une alerte sans
- * position.
+ * service, et la dernière position <strong>du service en cours</strong> ({@link PositionRepository#findLatestOfShift} :
+ * position en service rattachée à ce service ; ADR 0011 : jamais une position hors service). Décision du product owner
+ * titulaire du 6 novembre 2026 (option B de l'avis de conformité de la PR #203) : l'alerte ne reprend jamais la position
+ * d'un service précédent, qui peut être celle d'un autre chauffeur ; si le service en cours n'a encore reçu aucune
+ * position, l'alerte est créée sans position ni heure de mesure. La vue « Flotte en direct » garde sa propre règle
+ * (ADR 0044 : sa dernière position en service peut dater du service précédent) ; l'alerte et la carte peuvent donc
+ * différer pendant un service encore sans position.
  *
  * <p>Une seule alerte non résolue (ouverte ou accusée) par véhicule : la création est sans effet si elle existe déjà
  * (index unique partiel, insertion {@code ON CONFLICT DO NOTHING}), y compris quand deux détections se croisent. Le
@@ -203,8 +204,9 @@ class SilentTabletAlerts {
         if (!isSilent(now, threshold, reference)) {
             return false;
         }
-        Map<UUID, LatestPosition> latest = positions.findLatestOnDuty(List.of(shift.vehicleId()));
-        LatestPosition position = latest.get(shift.vehicleId());
+        // Position du service en cours seulement (option B, 6 novembre 2026) : jamais celle d'un service précédent.
+        LatestPosition position = positions.findLatestOfShift(shift.vehicleId(), shift.shiftId(), shift.startedAt())
+                .orElse(null);
         UUID alertId = ids.newId();
         boolean inserted = alerts.insertTabletSilent(new AlertRepository.NewTabletSilentAlert(
                 alertId,
