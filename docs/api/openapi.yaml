@@ -1823,9 +1823,9 @@ paths:
         #208 ; depuis 3.5.1) : chaque consultation par le gestionnaire de flotte ou l'administrateur
         laisse une trace, écrite par le cœur dans la base.
         - **Contenu, limité aux identifiants** : qui a consulté (identifiant technique de
-          l'utilisateur, `sub` du jeton, jamais son nom, matricule, téléphone ou courriel), le ou les
-          rôles de la route portés par son jeton (`FLEET_MANAGER`, `ADMIN`, ou les deux), quelle
-          remise (`cashHandoverId`) et quand (horodatage UTC du cœur). La trace ne recopie **jamais**
+          l'utilisateur, `sub` du jeton, jamais son nom, matricule, téléphone ou courriel), quelle
+          remise (`cashHandoverId`) et quand (horodatage UTC du cœur), comme la trace de `getUser`
+          (ADR 0041, point 7). La trace ne recopie **jamais**
           le motif d'écart, ni aucun montant, ni les identifiants des paiements ou des courses
           rendus, ni le curseur (minimisation).
         - **Une ligne par réponse `200`** : chaque page lue, y compris une page suivante demandée
