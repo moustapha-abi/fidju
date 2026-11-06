@@ -14,9 +14,10 @@ import java.util.UUID;
  * <p>Forme décodée : {@code <sorte>:<identifiant>:<valeur>}, la sorte distinguant les listes ({@code v1} pour les
  * véhicules, avec l'immatriculation ; {@code t1} pour les tablettes, avec la date d'enregistrement ; {@code m1} pour les
  * plans d'entretien, avec le rang d'urgence, les kilomètres restants et la date d'échéance ; {@code r1} pour les
- * entretiens réalisés, avec la date de réalisation). Le curseur ne contient ni la description d'un entretien, ni
- * IMEI, ni numéro de SIM. Un curseur illisible, trop long ou d'une autre liste est refusé par
- * {@code VALIDATION_ERROR} sur le champ {@code cursor}.
+ * entretiens réalisés, avec la date de réalisation ; {@code o1} pour les relevés de kilométrage, avec l'heure du
+ * relevé). Le curseur ne contient ni la description d'un entretien, ni la note d'un relevé, ni IMEI, ni numéro de
+ * SIM. Un curseur illisible, trop long ou d'une autre liste est refusé par {@code VALIDATION_ERROR} sur le champ
+ * {@code cursor}.
  */
 final class FleetCursor {
 
@@ -35,6 +36,7 @@ final class FleetCursor {
     private static final String TABLET_KIND = "t1";
     private static final String PLAN_KIND = "m1";
     private static final String RECORD_KIND = "r1";
+    private static final String ODOMETER_KIND = "o1";
     private static final int MAX_URGENCY = MaintenanceDueStatus.values().length - 1;
     private static final int UUID_LENGTH = 36;
     private static final int VALUE_START = VEHICLE_KIND.length() + 1 + UUID_LENGTH + 1;
@@ -54,6 +56,9 @@ final class FleetCursor {
 
     /** Clé de tri d'un entretien réalisé ({@code listMaintenanceRecords}) : date de réalisation, identifiant. */
     record RecordKey(Instant performedAt, UUID id) {}
+
+    /** Clé de tri d'un relevé de kilométrage ({@code listOdometerReadings}) : heure du relevé, identifiant. */
+    record OdometerKey(Instant recordedAt, UUID id) {}
 
     static String vehicle(String plateNumber, UUID id) {
         return encode(VEHICLE_KIND, id, plateNumber);
@@ -130,6 +135,23 @@ final class FleetCursor {
         String raw = decode(cursor, RECORD_KIND);
         try {
             return new RecordKey(Instant.parse(raw.substring(VALUE_START)), idOf(raw));
+        } catch (DateTimeParseException e) {
+            throw invalid();
+        }
+    }
+
+    static String odometerReading(Instant recordedAt, UUID id) {
+        return encode(ODOMETER_KIND, id, recordedAt.toString());
+    }
+
+    /** Clé du curseur de relevés de kilométrage, ou {@code null} pour la première page (curseur absent ou vide). */
+    static OdometerKey readOdometerReading(String cursor) {
+        if (cursor == null || cursor.isEmpty()) {
+            return null;
+        }
+        String raw = decode(cursor, ODOMETER_KIND);
+        try {
+            return new OdometerKey(Instant.parse(raw.substring(VALUE_START)), idOf(raw));
         } catch (DateTimeParseException e) {
             throw invalid();
         }

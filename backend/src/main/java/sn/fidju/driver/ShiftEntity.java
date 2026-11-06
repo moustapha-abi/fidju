@@ -13,7 +13,8 @@ import java.util.UUID;
 /**
  * Ligne de la table {@code shifts} (migration V5). La ligne est insérée par {@link ShiftInsertion}
  * (contraintes d'un seul service ouvert par chauffeur et par véhicule tenues sans erreur SQL), puis seulement lue et
- * fermée par JPA : chauffeur, véhicule, début et kilométrage de début ne se modifient pas.
+ * fermée par JPA : chauffeur, véhicule et début ne se modifient pas. Les kilométrages de début et de fin ne changent
+ * que par la correction de leur relevé au back-office ({@link #odometerCorrected}).
  */
 @Entity
 @Table(name = "shifts")
@@ -36,7 +37,7 @@ class ShiftEntity {
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
 
-    @Column(name = "start_odometer_km", nullable = false, updatable = false)
+    @Column(name = "start_odometer_km", nullable = false)
     private long startOdometerKm;
 
     @Column(name = "start_occurred_at", updatable = false)
@@ -85,6 +86,27 @@ class ShiftEntity {
         endedAt = receivedAt.isBefore(startedAt) ? startedAt : receivedAt;
         endOdometerKm = endKm;
         endOccurredAt = occurredAt;
+    }
+
+    /**
+     * Kilométrage de début ({@code start} vrai) ou de fin corrigé par le gestionnaire ({@code correctOdometerReading}).
+     * La valeur reste entre les relevés valides voisins : la fin n'est jamais inférieure au début.
+     */
+    void odometerCorrected(boolean start, long km) {
+        if (start) {
+            if (endOdometerKm != null && km > endOdometerKm) {
+                throw new IllegalStateException("Kilométrage de début supérieur à la fin du service.");
+            }
+            startOdometerKm = km;
+        } else {
+            if (endOdometerKm == null) {
+                throw new IllegalStateException("Service sans kilométrage de fin.");
+            }
+            if (km < startOdometerKm) {
+                throw new IllegalStateException("Kilométrage de fin inférieur au début du service.");
+            }
+            endOdometerKm = km;
+        }
     }
 
     boolean isOpen() {

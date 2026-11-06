@@ -16,7 +16,10 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Persistable;
 
-/** Ligne de la table {@code vehicles} (migration V1). */
+/**
+ * Ligne de la table {@code vehicles} (migration V1). {@code odometer_km} porte le dernier relevé valide du véhicule
+ * (migration V25, {@link OdometerLedger}).
+ */
 @Entity
 @Table(name = "vehicles")
 class VehicleEntity implements Persistable<UUID> {
@@ -151,14 +154,11 @@ class VehicleEntity implements Persistable<UUID> {
     }
 
     /**
-     * Nouveau dernier kilométrage connu, relevé à un entretien réalisé. Le service a vérifié avant qu'il n'est pas
-     * inférieur au dernier kilométrage connu du véhicule ({@code ODOMETER_INVALID}) : le kilométrage ne baisse jamais ici
-     * (seule une correction de relevé, à venir, pourra l'abaisser).
+     * Nouveau dernier kilométrage connu : valeur du dernier relevé valide du véhicule, recalculée par
+     * {@link OdometerLedger#refreshVehicleOdometer} après chaque écriture d'un relevé. Elle ne baisse que par une
+     * correction ({@code correctOdometerReading}), seule opération qui peut abaisser le kilométrage d'un véhicule.
      */
-    void recordOdometer(long km) {
-        if (km < odometerKm) {
-            throw new IllegalStateException("Le kilométrage d'un véhicule ne baisse pas par un relevé ordinaire.");
-        }
-        odometerKm = km;
+    void odometerReadingsChanged(long lastValidKm) {
+        odometerKm = FleetRules.odometerKm(lastValidKm);
     }
 }

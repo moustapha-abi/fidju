@@ -85,12 +85,14 @@ REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".planned_shift_changes
 -- constats C78 et R104). Un entretien est écrit une fois et jamais modifié : le cœur n'écrit jamais deux fois un
 -- entretien. fidju_app garde SELECT, INSERT et DELETE, perd UPDATE et TRUNCATE. Même avec les identifiants de
 -- fidju_app, le véhicule, le plan, la date, le kilométrage, l'auteur ou la description d'un entretien ne se
--- réécrivent pas. Si la correction du kilométrage (correctOdometerReading) doit un jour modifier une ligne, elle
--- recevra ici un droit de colonne explicite, comme effective_until sur fares.
+-- réécrivent pas. Seule exception : la correction du relevé de kilométrage d'un entretien (correctOdometerReading,
+-- L1-FLT-02, partie 5a, V25) met à jour son kilométrage ; fidju_app ne reçoit que UPDATE de la colonne odometer_km,
+-- comme effective_until sur fares. L'ancienne valeur reste dans le relevé invalidé (odometer_readings).
 --
 -- Même règle que pour fares : toute base migrée l'est au moins jusqu'à V14 ; une migration qui supprimerait ou
 -- renommerait maintenance_records adapte ces lignes dans la même pull request.
 REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".maintenance_records FROM fidju_app;
+GRANT UPDATE (odometer_km) ON TABLE "${flyway:defaultSchema}".maintenance_records TO fidju_app;
 
 -- Journal d'audit des appels d'administration Keycloak (L1-ACC-02, partie 2a, V17 ; constat C22, issue #52 ; même
 -- règle que ride_events et planned_shift_changes). Un appel est écrit une fois et jamais modifié : fidju_app garde
@@ -151,6 +153,27 @@ DO $$
 BEGIN
     IF to_regclass('"${flyway:defaultSchema}".cash_handover_validations') IS NOT NULL THEN
         REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handover_validations FROM fidju_app;
+    END IF;
+END
+$$;
+
+-- Relevés de kilométrage (L1-FLT-02, partie 5a, V25 ; défense en profondeur sur le modèle de cash_handovers). Un relevé
+-- est écrit une fois ; la seule modification admise est son invalidation par une correction. fidju_app garde SELECT,
+-- INSERT et DELETE, perd UPDATE et TRUNCATE sur la table, et ne reçoit que UPDATE des colonnes de l'invalidation : même
+-- avec les identifiants de fidju_app, le véhicule, le kilométrage, l'origine, l'auteur ou l'heure d'un relevé ne se
+-- réécrivent pas. Le déclencheur odometer_readings_guard (V25) refuse en plus, à tous les rôles, toute autre
+-- modification et une seconde invalidation.
+--
+-- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
+-- une version antérieure à V25. Une migration qui renommerait odometer_readings ou l'une de ces colonnes adapte ces
+-- lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".odometer_readings') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".odometer_readings FROM fidju_app;
+        GRANT UPDATE (status, invalidation_reason, invalidated_by_user_id, invalidated_by_role, invalidated_at,
+            replacement_reading_id)
+            ON TABLE "${flyway:defaultSchema}".odometer_readings TO fidju_app;
     END IF;
 END
 $$;

@@ -56,44 +56,27 @@ class ShiftRulesTests {
     }
 
     @Test
-    void lastKnownOdometerIsTheFleetValueWithoutAnyShift() {
-        assertThat(ShiftRules.lastKnownOdometerKm(vehicle(1_200, VehicleStatus.ACTIVE), null)).isEqualTo(1_200);
-    }
-
-    @Test
-    void lastKnownOdometerIsTheEndOfTheLastShiftWhenItIsHigher() {
-        ShiftEntity last = shift(1_300);
-        last.close(T0.plusSeconds(3_600), 1_350, null);
-        assertThat(ShiftRules.lastKnownOdometerKm(vehicle(1_200, VehicleStatus.ACTIVE), last)).isEqualTo(1_350);
-    }
-
-    @Test
-    void lastKnownOdometerKeepsTheFleetValueWhenItIsHigher() {
-        ShiftEntity last = shift(100);
-        last.close(T0.plusSeconds(3_600), 150, null);
-        assertThat(ShiftRules.lastKnownOdometerKm(vehicle(1_200, VehicleStatus.ACTIVE), last)).isEqualTo(1_200);
-    }
-
-    @Test
-    void lastKnownOdometerOfAnOpenShiftIsItsStart() {
-        assertThat(ShiftRules.lastKnownOdometerKm(vehicle(0, VehicleStatus.ACTIVE), shift(500))).isEqualTo(500);
-    }
-
-    @Test
-    void startMayEqualButNotFallBelowTheLastKnownOdometer() {
-        assertThatCode(() -> ShiftRules.requireStartNotBelow(1_350, 1_350)).doesNotThrowAnyException();
-        assertThatCode(() -> ShiftRules.requireStartNotBelow(1_351, 1_350)).doesNotThrowAnyException();
-        assertThatThrownBy(() -> ShiftRules.requireStartNotBelow(1_349, 1_350))
+    void anOdometerMayEqualButNotFallBelowTheLastValidReading() {
+        assertThatCode(() -> ShiftRules.requireNotBelowLastReading(1_350, 1_350)).doesNotThrowAnyException();
+        assertThatCode(() -> ShiftRules.requireNotBelowLastReading(1_351, 1_350)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> ShiftRules.requireNotBelowLastReading(1_349, 1_350))
                 .isInstanceOfSatisfying(DriverException.class, e ->
                         assertThat(e.code()).isEqualTo(DriverErrorCode.ODOMETER_INVALID));
     }
 
     @Test
-    void endMayEqualButNotFallBelowTheStart() {
-        assertThatCode(() -> ShiftRules.requireEndNotBelowStart(500, 500)).doesNotThrowAnyException();
-        assertThatThrownBy(() -> ShiftRules.requireEndNotBelowStart(499, 500))
-                .isInstanceOfSatisfying(DriverException.class, e ->
-                        assertThat(e.code()).isEqualTo(DriverErrorCode.ODOMETER_INVALID));
+    void aCorrectionMovesTheStartOrTheEndOfAShiftWithinItsOtherReading() {
+        ShiftEntity open = shift(1_300);
+        open.odometerCorrected(true, 1_200);
+        assertThat(open.startOdometerKm()).isEqualTo(1_200);
+        assertThatThrownBy(() -> open.odometerCorrected(false, 1_250)).isInstanceOf(IllegalStateException.class);
+
+        ShiftEntity closed = shift(1_300);
+        closed.close(T0.plusSeconds(3_600), 1_350, null);
+        closed.odometerCorrected(false, 1_340);
+        assertThat(closed.endOdometerKm()).isEqualTo(1_340L);
+        assertThatThrownBy(() -> closed.odometerCorrected(true, 1_341)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> closed.odometerCorrected(false, 1_299)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test
