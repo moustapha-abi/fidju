@@ -25,16 +25,16 @@ import sn.fidju.shared.GeoPoint;
 
 /**
  * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createOperatorRide},
- * {@code cancelRide}, {@code getRide} et {@code listRides}. Les rôles reprennent l'extension {@code x-roles} de chaque
- * opération ; ils sont aussi vérifiés par le filtre de sécurité, avant toute lecture de la requête
- * ({@code SecurityConfiguration}). Les
- * erreurs sont rendues par {@link RideProblemHandler} ; celles des créations et de l'annulation sont rendues, et
+ * {@code cancelRide}, {@code markRideArrived}, {@code startRide}, {@code getRide} et {@code listRides}. Les rôles
+ * reprennent l'extension {@code x-roles} de chaque opération ; ils sont aussi vérifiés par le filtre de sécurité, avant
+ * toute lecture de la requête ({@code SecurityConfiguration}). Les erreurs sont rendues par
+ * {@link RideProblemHandler} ; celles des créations, de l'annulation et des transitions du chauffeur sont rendues, et
  * mémorisées avec la clé d'idempotence quand elle est fournie, par {@link RideIdempotency}.
  *
- * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide} (rôle {@code DRIVER}) et sur
- * {@code cancelRide} (paramètre {@code IdempotencyKeyRequired} du contrat, quel que soit le rôle) : absent,
- * {@code 400 IDEMPOTENCY_KEY_MISSING}. Il est facultatif sur {@code createOperatorRide} (rôle {@code OPERATOR}) : absent,
- * la requête est traitée sans rien mémoriser, et un renvoi crée une autre course. Pas un UUID : {@code 400
+ * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide}, {@code markRideArrived} et
+ * {@code startRide} (rôle {@code DRIVER}) et sur {@code cancelRide} (paramètre {@code IdempotencyKeyRequired} du
+ * contrat, quel que soit le rôle) : absent, {@code 400 IDEMPOTENCY_KEY_MISSING}. Il est facultatif sur
+ * {@code createOperatorRide} (rôle {@code OPERATOR}) : absent, la requête est traitée sans rien mémoriser, et un renvoi crée une autre course. Pas un UUID : {@code 400
  * VALIDATION_ERROR}. Le corps est contrôlé avant la clé d'idempotence : un corps invalide reçoit
  * {@code 400 VALIDATION_ERROR} sans rien mémoriser. L'heure du geste ({@code occurredAt}) n'est contrôlée que dans son
  * format (date-time avec fuseau) : sa valeur ne provoque jamais de refus (ADR 0015, point 6).
@@ -44,7 +44,7 @@ class RideController {
 
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
-    /** {@code x-roles} de {@code createHailedRide}. */
+    /** {@code x-roles} de {@code createHailedRide}, {@code markRideArrived} et {@code startRide}. */
     static final String DRIVER_ROLE = "hasRole('DRIVER')";
 
     /** {@code x-roles} de {@code createOperatorRide}. */
@@ -141,6 +141,56 @@ class RideController {
                         HttpStatus.OK.value(),
                         http.getRequestURI()),
                 () -> rides.cancel(rideId, reader, order));
+    }
+
+    /**
+     * {@code markRideArrived} : 200 et la course au statut {@code SUR_PLACE} (schéma {@code Ride}). Course inconnue, d'un
+     * autre chauffeur ou d'un autre véhicule que celui de la tablette appelante : {@code 404 RESOURCE_NOT_FOUND} ; statut
+     * autre que {@code ACCEPTEE} : {@code 409 INVALID_RIDE_TRANSITION}. Corps {@code RideTransition} facultatif, contrôlé
+     * avant la clé d'idempotence ; l'empreinte mémorisée avec la clé comprend la course visée et tout le corps.
+     */
+    @PostMapping("/api/v1/rides/{rideId}/arrive")
+    @PreAuthorize(DRIVER_ROLE)
+    public ResponseEntity<JsonNode> markRideArrived(
+            @PathVariable("rideId") UUID rideId,
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            @RequestBody(required = false) RideTransitionRequest request,
+            HttpServletRequest http) {
+        RideReader reader = RideCaller.reader();
+        RideTransitionOrder order = RideRules.transition(request);
+        return idempotency.execute(
+                new RideIdempotency.Call(
+                        reader.userId(),
+                        idempotencyKey,
+                        "markRideArrived",
+                        RideRules.fingerprint(rideId, order),
+                        HttpStatus.OK.value(),
+                        http.getRequestURI()),
+                () -> rides.markArrived(rideId, reader, order));
+    }
+
+    /**
+     * {@code startRide} : 200 et la course au statut {@code EN_COURSE} (schéma {@code Ride}), sans le numéro du passager
+     * (ADR 0019). Mêmes refus que {@link #markRideArrived}, statut attendu {@code SUR_PLACE}.
+     */
+    @PostMapping("/api/v1/rides/{rideId}/start")
+    @PreAuthorize(DRIVER_ROLE)
+    public ResponseEntity<JsonNode> startRide(
+            @PathVariable("rideId") UUID rideId,
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            @RequestBody(required = false) RideTransitionRequest request,
+            HttpServletRequest http) {
+        RideReader reader = RideCaller.reader();
+        RideTransitionOrder order = RideRules.transition(request);
+        return idempotency.execute(
+                new RideIdempotency.Call(
+                        reader.userId(),
+                        idempotencyKey,
+                        "startRide",
+                        RideRules.fingerprint(rideId, order),
+                        HttpStatus.OK.value(),
+                        http.getRequestURI()),
+                () -> rides.start(rideId, reader, order));
     }
 
     /**

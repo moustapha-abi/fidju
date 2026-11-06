@@ -68,7 +68,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides} et {@code GET /api/v1/rides/{rideId}} : en plus,
  *       l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
- *       {@code OPERATOR} ; vérifiés par le filtre de la même façon ;
+ *       {@code OPERATOR} ; {@code POST /api/v1/rides/{rideId}/arrive} et {@code POST /api/v1/rides/{rideId}/start} : en
+ *       plus, le rôle {@code DRIVER} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
@@ -198,6 +199,11 @@ class SecurityConfiguration {
     /** Annulation d'une course ({@code cancelRide}). */
     static final String RIDE_CANCEL_PATH = "/api/v1/rides/*/cancel";
 
+    /**
+     * Transitions du chauffeur ({@code markRideArrived} et {@code startRide}, L1-RID-04) : {@code x-roles: [DRIVER]}.
+     */
+    static final String[] RIDE_DRIVER_TRANSITION_PATHS = {"/api/v1/rides/*/arrive", "/api/v1/rides/*/start"};
+
     /** {@code x-roles} de {@code cancelRide}. */
     static final String[] RIDE_CANCEL_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
 
@@ -285,6 +291,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, RIDE_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDES_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
+                        .requestMatchers(HttpMethod.POST, RIDE_DRIVER_TRANSITION_PATHS).hasRole(Role.DRIVER.name())
                         // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
                         .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())

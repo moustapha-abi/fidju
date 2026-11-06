@@ -25,6 +25,8 @@ import sn.fidju.shared.GeoPoint;
  *     {@code null}
  * @param acceptedAt heure de réception de l'attribution ({@code ACCEPTEE}), {@code null} avant ; toujours {@code null}
  *     pour une course hélée, qui n'est jamais attribuée
+ * @param arrivedAt heure de réception du passage à {@code SUR_PLACE} ({@code markRideArrived}), {@code null} avant ;
+ *     sans colonne propre, elle est relue dans le journal des événements de course ({@link RideRepository})
  * @param startedAt heure de réception du passage à {@code EN_COURSE}, {@code null} avant
  * @param cancellation annulation, renseignée si et seulement si la course est {@code ANNULEE}
  */
@@ -49,6 +51,7 @@ record StoredRide(
         String driverNote,
         Instant createdAt,
         Instant acceptedAt,
+        Instant arrivedAt,
         Instant startedAt,
         Cancellation cancellation) {
 
@@ -125,6 +128,7 @@ record StoredRide(
                 null,
                 now,
                 null,
+                null,
                 now,
                 null);
     }
@@ -161,6 +165,7 @@ record StoredRide(
                 estimate.estimateId(),
                 order.note(),
                 now,
+                null,
                 null,
                 null,
                 null);
@@ -228,11 +233,44 @@ record StoredRide(
                 driverNote,
                 createdAt,
                 now,
+                arrivedAt,
                 startedAt,
                 null);
     }
 
+    /**
+     * La même course après l'arrivée du chauffeur au point de prise en charge ({@code markRideArrived}, L1-RID-04) :
+     * statut {@code SUR_PLACE}, heure d'arrivée ; {@code version} et {@code revision} avancent de 1.
+     *
+     * @param now heure de réception par le serveur
+     * @throws IllegalStateException si la course n'est pas {@code ACCEPTEE} ({@link RideRules#mayMarkArrived})
+     */
+    StoredRide arrived(Instant now) {
+        if (!RideRules.mayMarkArrived(this.status)) {
+            throw new IllegalStateException("Course " + id + " : arrivée impossible au statut " + this.status + ".");
+        }
+        return moved(RideStatus.SUR_PLACE, null, now, startedAt);
+    }
+
+    /**
+     * La même course après la prise en charge du passager ({@code startRide}, L1-RID-04) : statut {@code EN_COURSE},
+     * heure de prise en charge ; {@code version} et {@code revision} avancent de 1.
+     *
+     * @param now heure de réception par le serveur
+     * @throws IllegalStateException si la course n'est pas {@code SUR_PLACE} ({@link RideRules#mayStart})
+     */
+    StoredRide started(Instant now) {
+        if (!RideRules.mayStart(this.status)) {
+            throw new IllegalStateException("Course " + id + " : démarrage impossible au statut " + this.status + ".");
+        }
+        return moved(RideStatus.EN_COURSE, null, arrivedAt, now);
+    }
+
     private StoredRide moved(RideStatus status, Cancellation cancellation) {
+        return moved(status, cancellation, arrivedAt, startedAt);
+    }
+
+    private StoredRide moved(RideStatus status, Cancellation cancellation, Instant arrivedAt, Instant startedAt) {
         return new StoredRide(
                 id,
                 origin,
@@ -254,6 +292,7 @@ record StoredRide(
                 driverNote,
                 createdAt,
                 acceptedAt,
+                arrivedAt,
                 startedAt,
                 cancellation);
     }

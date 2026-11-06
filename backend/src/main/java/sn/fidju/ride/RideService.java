@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -37,6 +39,7 @@ import sn.fidju.tracking.ServiceZones;
 
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
+ * arrivée au point de prise en charge et démarrage de la course par le chauffeur (L1-RID-04, partie 3a),
  * annulation avec motif (L1-RID-04, partie 1), consultation d'une course et liste des courses ; bascule en dispatch
  * opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1).
  *
@@ -269,6 +272,82 @@ class RideService implements RideAssignment {
                 cancelled.version(),
                 cancelled.revision());
         return view(cancelled, reader, new HashMap<>());
+    }
+
+    /**
+     * Arrivée du chauffeur au point de prise en charge ({@code markRideArrived}, L1-RID-04) : {@code ACCEPTEE} →
+     * {@code SUR_PLACE}. Voir {@link #driverTransition}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView markArrived(UUID rideId, RideReader reader, RideTransitionOrder order) {
+        return driverTransition(
+                rideId, reader, order, RideStatus.ACCEPTEE, RideRules::mayMarkArrived, StoredRide::arrived);
+    }
+
+    /**
+     * Démarrage de la course, prise en charge du passager ({@code startRide}, L1-RID-04) : {@code SUR_PLACE} →
+     * {@code EN_COURSE}, heure de prise en charge ({@code startedAt}) renseignée. Au-delà, la course n'est plus
+     * annulable ({@link RideRules#isCancellable}) et le numéro du passager n'est plus livré à la tablette (ADR 0019,
+     * {@link RideRules#driverSeesCustomerPhone}). Voir {@link #driverTransition}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView start(UUID rideId, RideReader reader, RideTransitionOrder order) {
+        return driverTransition(
+                rideId, reader, order, RideStatus.SUR_PLACE, RideRules::mayStart, StoredRide::started);
+    }
+
+    /**
+     * Transition d'une course par son chauffeur ({@code markRideArrived}, {@code startRide}), dans cet ordre :
+     *
+     * <ol>
+     *   <li>course lue et verrouillée jusqu'à la fin de la transaction ({@link RideRepository#lockById}) : une autre
+     *       transition ou une annulation de la même course attend, puis relit l'état validé ;
+     *   <li>course inconnue, attribuée à un autre chauffeur, ou rattachée à un autre véhicule que celui de la tablette
+     *       appelante ({@link RideRules#isAssignedDriverOnCallingVehicle}) : {@code 404 RESOURCE_NOT_FOUND}, comme
+     *       {@code getRide}, pour ne pas révéler son existence ;
+     *   <li>statut de départ autre que celui attendu : {@code 409 INVALID_RIDE_TRANSITION} ;
+     *   <li>course écrite au nouveau statut, {@code version} et {@code revision} avancées de 1 ; transition écrite dans
+     *       le journal des événements de course (statuts, chauffeur auteur, heure de réception, heure du geste si elle
+     *       est fournie) ; événement {@link RideStatusChanged} publié.
+     * </ol>
+     *
+     * <p>Aucune règle de délai ni de distance au point de prise en charge : ni le contrat ni le dossier n'en fixent.
+     * Hors de cette partie : messages WebSocket, push et SMS (l'événement suffit à leurs futurs consommateurs).
+     *
+     * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal ; elle n'est conservée qu'au travers
+     * de l'empreinte d'idempotence calculée par le contrôleur ({@link RideTransitionOrder}).
+     */
+    private RideView driverTransition(
+            UUID rideId,
+            RideReader reader,
+            RideTransitionOrder order,
+            RideStatus expected,
+            Predicate<RideStatus> allowed,
+            BiFunction<StoredRide, Instant, StoredRide> transition) {
+        StoredRide ride = rides.lockById(rideId)
+                .filter(found -> RideRules.isAssignedDriverOnCallingVehicle(reader, found))
+                .orElseThrow(RideException::notFound);
+        if (!allowed.test(ride.status())) {
+            throw new RideException(
+                    RideErrorCode.INVALID_RIDE_TRANSITION,
+                    "La course est au statut " + ride.status() + " ; cette action attend le statut " + expected + ".");
+        }
+
+        Instant now = now();
+        StoredRide moved = transition.apply(ride, now);
+        rides.updateStatus(ride, moved);
+        RideStatusChanged.Actor driver = new RideStatusChanged.Actor(reader.userId(), Role.DRIVER);
+        recordTransition(ride, moved, driver, order.occurredAt(), now);
+        log.info(
+                "Course {} passée de {} à {} par le chauffeur {} (véhicule {}) : version {}, révision {}.",
+                moved.id(),
+                ride.status(),
+                moved.status(),
+                reader.userId(),
+                moved.vehicleId(),
+                moved.version(),
+                moved.revision());
+        return view(moved, reader, new HashMap<>());
     }
 
     /**

@@ -12,8 +12,9 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Règles de {@code createHailedRide}, {@code createOperatorRide}, {@code listRides} et {@code cancelRide} reprises du
- * contrat (opérations, schémas {@code HailedRideCreate}, {@code OperatorRideCreate}, {@code RideCancellation},
+ * Règles de {@code createHailedRide}, {@code createOperatorRide}, {@code listRides}, {@code cancelRide},
+ * {@code markRideArrived} et {@code startRide} reprises du contrat (opérations, schémas {@code HailedRideCreate},
+ * {@code OperatorRideCreate}, {@code RideCancellation}, {@code RideTransition},
  * {@code Place}, {@code Point}, {@code Ride}) et de l'ADR 0015. Aucun prix, délai, tolérance ni zone n'est fixé ici :
  * le prix vient du module Tarification, la zone de service du module Suivi.
  *
@@ -328,6 +329,65 @@ final class RideRules {
         return new StringBuilder()
                 .append("rideId=").append(rideId)
                 .append("|reason=").append(sized(order.reason()))
+                .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
+                .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
+                .toString();
+    }
+
+    /**
+     * Vrai si le chauffeur peut signaler son arrivée au point de prise en charge ({@code markRideArrived}) : depuis
+     * {@code ACCEPTEE} seulement (contrat ; section 6 du dossier : « {@code ACCEPTEE --> SUR_PLACE} ») ; tout autre
+     * statut reçoit {@code 409 INVALID_RIDE_TRANSITION}.
+     */
+    static boolean mayMarkArrived(RideStatus status) {
+        return status == RideStatus.ACCEPTEE;
+    }
+
+    /**
+     * Vrai si le chauffeur peut démarrer la course ({@code startRide}) : depuis {@code SUR_PLACE} seulement (contrat ;
+     * section 6 du dossier : « {@code SUR_PLACE --> EN_COURSE} ») ; tout autre statut reçoit
+     * {@code 409 INVALID_RIDE_TRANSITION}.
+     */
+    static boolean mayStart(RideStatus status) {
+        return status == RideStatus.SUR_PLACE;
+    }
+
+    /**
+     * Vrai si l'appelant est le chauffeur attribué à la course et appelle depuis la tablette de son véhicule (règle
+     * « Tablette appelante », ADR 0040 point 5 : le véhicule vient de la tablette appelante, jamais du corps) ; sinon la
+     * course est rendue comme inconnue ({@code 404 RESOURCE_NOT_FOUND}) par {@code markRideArrived} et
+     * {@code startRide}, qui ne révèlent pas son existence.
+     */
+    static boolean isAssignedDriverOnCallingVehicle(RideReader reader, StoredRide ride) {
+        return reader.roles().contains(Role.DRIVER)
+                && reader.userId().equals(ride.driverId())
+                && reader.isOnCallingVehicle(ride);
+    }
+
+    /**
+     * Corps {@code RideTransition}, facultatif : {@code position} facultative au format {@code Point} ;
+     * {@code occurredAt} facultatif, contrôlé dans son seul format à la lecture du corps. Un corps absent vaut un corps
+     * vide.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur {@code position}
+     */
+    static RideTransitionOrder transition(RideTransitionRequest body) {
+        if (body == null) {
+            return RideTransitionOrder.EMPTY;
+        }
+        GeoPoint position = body.position() == null ? null : point("position", body.position());
+        return new RideTransitionOrder(position, truncated(body.occurredAt()));
+    }
+
+    /**
+     * Forme canonique d'une transition du chauffeur pour l'idempotence : la course visée, la position et l'heure du geste
+     * (l'opération est ajoutée par {@link RideIdempotency}). Un corps absent et un corps vide sont la même requête. Seule
+     * son empreinte SHA-256 est conservée, jamais cette forme.
+     */
+    static String fingerprint(UUID rideId, RideTransitionOrder order) {
+        GeoPoint position = order.position();
+        return new StringBuilder()
+                .append("rideId=").append(rideId)
                 .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
                 .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
                 .toString();

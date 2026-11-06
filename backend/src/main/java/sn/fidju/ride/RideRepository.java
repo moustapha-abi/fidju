@@ -49,13 +49,16 @@ class RideRepository {
 
     /**
      * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision}, attribution (chauffeur,
-     * véhicule, service et heure d'attribution, renseignés vers {@code ACCEPTEE} et repris tels quels sinon) et
-     * annulation (renseignée seulement vers {@code ANNULEE}), à condition que la course soit encore dans l'état lu
-     * (statut et révision), pour qu'aucune autre modification ne soit écrasée.
+     * véhicule, service et heure d'attribution, renseignés vers {@code ACCEPTEE} et repris tels quels sinon), heure de
+     * prise en charge (renseignée vers {@code EN_COURSE} et reprise telle quelle sinon) et annulation (renseignée
+     * seulement vers {@code ANNULEE}), à condition que la course soit encore dans l'état lu (statut et révision), pour
+     * qu'aucune autre modification ne soit écrasée. L'heure d'arrivée ({@code SUR_PLACE}) n'a pas de colonne : elle est
+     * relue dans le journal ({@link #RIDE_COLUMNS}).
      */
     private static final String UPDATE_STATUS = "UPDATE fidju.rides SET status = :status, version = :version,"
             + " revision = :revision, driver_id = :driverId, vehicle_id = :vehicleId, shift_id = :shiftId,"
-            + " accepted_at = :acceptedAt, cancelled_at = :cancelledAt, cancelled_by_user_id = :cancelledByUserId,"
+            + " accepted_at = :acceptedAt, started_at = :startedAt, cancelled_at = :cancelledAt,"
+            + " cancelled_by_user_id = :cancelledByUserId,"
             + " cancelled_by_role = :cancelledByRole, cancellation_reason = :cancellationReason,"
             + " cancelled_from_status = :cancelledFromStatus"
             + " WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
@@ -65,13 +68,20 @@ class RideRepository {
             + " VALUES (:id, :rideId, :sequence, :fromStatus, :toStatus, :actorUserId, :actorRole, :occurredAt,"
             + " :recordedAt)";
 
+    /**
+     * Colonnes d'une course. L'heure d'arrivée au point de prise en charge ({@code Ride.arrivedAt}) est l'heure de
+     * réception de la dernière transition vers {@code SUR_PLACE} écrite dans le journal des événements de course (index
+     * unique {@code ride_events_ride_sequence_uk}) : aucune colonne propre, aucune migration.
+     */
     private static final String RIDE_COLUMNS = "SELECT id, origin, status, version, revision, driver_id, vehicle_id,"
             + " shift_id, ST_Y(pickup_point::geometry) AS pickup_lat, ST_X(pickup_point::geometry) AS pickup_lng,"
             + " pickup_label, pickup_landmark_id,"
             + " ST_Y(dropoff_point::geometry) AS dropoff_lat, ST_X(dropoff_point::geometry) AS dropoff_lng,"
             + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
             + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id, driver_note,"
-            + " created_at, accepted_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role,"
+            + " created_at, accepted_at, (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
+            + " AND e.to_status = 'SUR_PLACE' ORDER BY e.sequence DESC LIMIT 1) AS arrived_at, started_at, cancelled_at,"
+            + " cancelled_by_user_id, cancelled_by_role,"
             + " cancellation_reason, cancelled_from_status"
             + " FROM fidju.rides";
 
@@ -187,6 +197,7 @@ class RideRepository {
                 .addValue("vehicleId", to.vehicleId(), Types.OTHER)
                 .addValue("shiftId", to.shiftId(), Types.OTHER)
                 .addValue("acceptedAt", utc(to.acceptedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("startedAt", utc(to.startedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue(
                         "cancelledAt",
                         cancellation == null ? null : utc(cancellation.at()),
@@ -352,6 +363,7 @@ class RideRepository {
                 rs.getString("driver_note"),
                 instant(rs, "created_at"),
                 instant(rs, "accepted_at"),
+                instant(rs, "arrived_at"),
                 instant(rs, "started_at"),
                 cancellation(rs));
     }
