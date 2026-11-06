@@ -1,4 +1,10 @@
-import { MaintenancePlan, MaintenanceRecord, Tablet, Vehicle } from '../app/api/fleet.models';
+import {
+  MaintenancePlan,
+  MaintenanceRecord,
+  OdometerReading,
+  Tablet,
+  Vehicle,
+} from '../app/api/fleet.models';
 
 /** Véhicule fictif conforme au schéma `Vehicle` du contrat. */
 export function vehicle(overrides: Partial<Vehicle> = {}): Vehicle {
@@ -74,6 +80,25 @@ export function maintenanceRecord(overrides: Partial<MaintenanceRecord> = {}): M
       displayName: 'Gestionnaire Démo',
     },
     createdAt: '2026-10-30T10:02:00Z',
+    ...overrides,
+  };
+}
+
+/** Relevé de kilométrage fictif conforme au schéma `OdometerReading` du contrat, valide. */
+export function odometerReading(overrides: Partial<OdometerReading> = {}): OdometerReading {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000c1',
+    vehicleId: '0193f0c2-0000-7000-8000-000000000001',
+    odometerKm: 12450,
+    source: 'SHIFT_START',
+    status: 'VALID',
+    shiftId: '0193f0c2-0000-7000-8000-0000000000b1',
+    maintenanceRecordId: null,
+    correctsReadingId: null,
+    invalidation: null,
+    note: null,
+    recordedBy: { userId: null, role: 'DRIVER', displayName: null },
+    recordedAt: '2026-11-05T07:30:00Z',
     ...overrides,
   };
 }

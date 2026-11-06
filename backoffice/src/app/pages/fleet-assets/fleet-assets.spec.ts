@@ -144,10 +144,12 @@ describe('Véhicules et tablettes', () => {
   }
 
   afterEach(() => {
-    // Sections « Plans d'entretien » et « Entretiens réalisés » : leurs requêtes sont vérifiées
-    // dans maintenance-plans.spec.ts et maintenance-records.spec.ts.
+    // Sections « Plans d'entretien », « Entretiens réalisés » et « Relevés de kilométrage » :
+    // leurs requêtes sont vérifiées dans maintenance-plans.spec.ts, maintenance-records.spec.ts
+    // et odometer-readings.spec.ts.
     http.match((r) => r.url === '/api/v1/maintenance-plans');
     http.match((r) => r.url === '/api/v1/maintenance-records');
+    http.match((r) => r.url.endsWith('/odometer-readings'));
     http.verify();
   });
 
@@ -185,7 +187,9 @@ describe('Véhicules et tablettes', () => {
     await render(['ADMIN']);
     await loadLists();
 
-    expect(root.textContent).not.toMatch(/\b(fleet|maintenance|errors|form|common|nav)\.[a-zA-Z]/);
+    expect(root.textContent).not.toMatch(
+      /\b(fleet|maintenance|odometer|errors|form|common|nav)\.[a-zA-Z]/,
+    );
   });
 
   it('affiche les listes vides', async () => {
@@ -1270,6 +1274,69 @@ describe('Véhicules et tablettes', () => {
         expect(row.querySelectorAll('button')).toHaveLength(1);
         expect(row.querySelector('.revoked-badge')).not.toBeNull();
       });
+    });
+  });
+
+  describe('Relevés de kilométrage (L1-FLT-02)', () => {
+    function readingsOf(vehicleId: string): TestRequest[] {
+      return http.match(
+        (r) => r.method === 'GET' && r.url === `/api/v1/vehicles/${vehicleId}/odometer-readings`,
+      );
+    }
+
+    it('affiche les relevés du véhicule choisi par « Relevés » et y place le focus', async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists();
+      // Premier véhicule de la liste, par défaut.
+      expect(readingsOf('v1')).toHaveLength(1);
+
+      button('Relevés de kilométrage de DEMO-ZG-02').click();
+      await settle();
+      readingsOf('v2')[0].flush({ items: [], nextCursor: null });
+      await settle();
+
+      expect((root.querySelector('#odometer-vehicle') as HTMLSelectElement).value).toBe('v2');
+      expect(document.activeElement).toBe(root.querySelector('#odometer-readings-title'));
+      expect(root.textContent).toContain(
+        'Kilométrage actuel du véhicule\u00a0: 9\u202f870\u00a0km',
+      );
+    });
+
+    it('ne propose « Relevés » qu’au gestionnaire de flotte et à l’administrateur', async () => {
+      await render(['ADMIN']);
+      await loadLists();
+      expect(button('Relevés de kilométrage de DEMO-ZG-01')).toBeTruthy();
+    });
+
+    it('relit véhicules, plans et entretiens après un relevé saisi', async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists();
+      readingsOf('v1')[0].flush({ items: [], nextCursor: null });
+      http.match((r) => r.url === '/api/v1/maintenance-plans');
+      http.match((r) => r.url === '/api/v1/maintenance-records');
+      await settle();
+
+      button('Saisir un relevé').click();
+      await settle();
+      type('#odometer-record-km', '12500');
+      await submit();
+      http.expectOne({ method: 'POST', url: '/api/v1/vehicles/v1/odometer-readings' }).flush(
+        {
+          id: 'o9',
+          vehicleId: 'v1',
+          odometerKm: 12500,
+          source: 'MANUAL',
+          status: 'VALID',
+          recordedAt: '2026-11-06T10:00:00Z',
+        },
+        { status: 201, statusText: 'Created' },
+      );
+      await settle();
+
+      expectVehicles().flush({ items: [{ ...V1, odometerKm: 12500 }, V2], nextCursor: null });
+      expect(http.match((r) => r.url === '/api/v1/maintenance-plans').length).toBeGreaterThan(0);
+      expect(http.match((r) => r.url === '/api/v1/maintenance-records')).toHaveLength(1);
+      expect(readingsOf('v1')).toHaveLength(1);
     });
   });
 });

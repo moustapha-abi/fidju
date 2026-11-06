@@ -131,6 +131,19 @@
                     >
                       {{ 'common.edit' | translate }}
                     </button>
+                    @if (canReadOdometer()) {
+                      <button
+                        type="button"
+                        class="btn btn-link btn-small"
+                        [attr.data-show-readings]="vehicle.id"
+                        [attr.aria-label]="
+                          'odometer.showLabel' | translate: { plate: vehicle.plateNumber }
+                        "
+                        (click)="showReadings(vehicle)"
+                      >
+                        {{ 'odometer.show' | translate }}
+                      </button>
+                    }
                   </div>
                 </td>
               }
@@ -334,6 +347,13 @@
   (vehiclesStale)="loadVehicles()"
   (recorded)="maintenanceRecorded()"
   (editVehicle)="open({ kind: 'vehicle', vehicle: $event })"
+/>
+
+<!-- Relevés de kilométrage -->
+<fj-odometer-readings
+  [vehicles]="vehicleItems()"
+  (vehiclesStale)="loadVehicles()"
+  (changed)="odometerChanged()"
 />
 
 @if (panel(); as current) {

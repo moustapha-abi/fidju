@@ -242,6 +242,96 @@ export interface MaintenanceRecordPage extends PageInfo {
   items: MaintenanceRecord[];
 }
 
+/**
+ * `components.schemas.OdometerReadingSource` : `SHIFT_START` et `SHIFT_END`, relevés de prise et
+ * de fin de service ; `MAINTENANCE`, relevé d'un entretien réalisé ; `MANUAL`, saisie du
+ * gestionnaire ; `CORRECTION`, relevé de remplacement créé par `correctOdometerReading`.
+ */
+export type OdometerReadingSource =
+  'SHIFT_START' | 'SHIFT_END' | 'MAINTENANCE' | 'MANUAL' | 'CORRECTION';
+
+export const ODOMETER_READING_SOURCES: readonly OdometerReadingSource[] = [
+  'SHIFT_START',
+  'SHIFT_END',
+  'MAINTENANCE',
+  'MANUAL',
+  'CORRECTION',
+];
+
+/**
+ * `components.schemas.OdometerReadingStatus` : `VALID`, relevé pris en compte ; `INVALIDATED`,
+ * relevé erroné invalidé par une correction, gardé dans l'historique mais ignoré des contrôles.
+ */
+export type OdometerReadingStatus = 'VALID' | 'INVALIDATED';
+
+/** `components.schemas.OdometerReadingInvalidation` : correction qui a invalidé le relevé. */
+export interface OdometerReadingInvalidation {
+  /** Motif saisi par le gestionnaire. */
+  reason: string;
+  invalidatedBy: Actor;
+  invalidatedAt: DateTimeUtc;
+  /** Relevé de remplacement, d'origine `CORRECTION`. */
+  replacementReadingId: Uuid;
+}
+
+/** `components.schemas.OdometerReading` : relevé de kilométrage d'un véhicule. */
+export interface OdometerReading {
+  id: Uuid;
+  vehicleId: Uuid;
+  /** Au moins 0. */
+  odometerKm: number;
+  source: OdometerReadingSource;
+  status: OdometerReadingStatus;
+  /** Service d'origine, pour `SHIFT_START` et `SHIFT_END`, ou pour le remplacement d'un tel relevé. */
+  shiftId?: Uuid | null;
+  /** Entretien d'origine, pour `MAINTENANCE`, ou pour le remplacement d'un tel relevé. */
+  maintenanceRecordId?: Uuid | null;
+  /** Relevé invalidé que ce relevé remplace, pour `CORRECTION`. */
+  correctsReadingId?: Uuid | null;
+  /** Renseigné quand le relevé est `INVALIDATED`. */
+  invalidation?: OdometerReadingInvalidation | null;
+  note?: string | null;
+  recordedBy?: Actor | null;
+  recordedAt: DateTimeUtc;
+}
+
+/**
+ * `components.schemas.OdometerReadingCreate` : relevé manuel. Jamais inférieur au dernier relevé
+ * valide du véhicule (`422 ODOMETER_INVALID`).
+ */
+export interface OdometerReadingCreate {
+  /** Au moins 0. */
+  odometerKm: number;
+  /** 500 caractères au plus. */
+  note?: string;
+  /** Heure du relevé ; par défaut, l'heure de réception. */
+  recordedAt?: DateTimeUtc;
+}
+
+/**
+ * `components.schemas.OdometerReadingCorrectionCreate` : kilométrage correct, compris entre le
+ * relevé valide qui précède et celui qui suit le relevé corrigé (`422 ODOMETER_INVALID`), et motif.
+ */
+export interface OdometerReadingCorrectionCreate {
+  /** Au moins 0. */
+  odometerKm: number;
+  /** 1 à 500 caractères. */
+  reason: string;
+}
+
+/** `components.schemas.OdometerReadingCorrection` : résultat d'une correction. */
+export interface OdometerReadingCorrection {
+  invalidatedReading: OdometerReading;
+  replacementReading: OdometerReading;
+  /** Kilométrage du véhicule après la correction (dernier relevé valide). */
+  vehicleOdometerKm: number;
+}
+
+/** `components.schemas.OdometerReadingPage`. */
+export interface OdometerReadingPage extends PageInfo {
+  items: OdometerReading[];
+}
+
 /** Contraintes des schémas, reprises par les formulaires. */
 export const FLEET_LIMITS = {
   plateNumberMax: 20,
@@ -261,6 +351,10 @@ export const FLEET_LIMITS = {
   maintenanceNoticeDaysMin: 0,
   /** `MaintenanceRecordCreate.description` : 2 000 caractères au plus. */
   maintenanceDescriptionMax: 2000,
+  /** `OdometerReadingCreate.note` : 500 caractères au plus. */
+  odometerNoteMax: 500,
+  /** `OdometerReadingCorrectionCreate.reason` : 1 à 500 caractères. */
+  odometerReasonMax: 500,
   /** Plus grand entier `format: int32` (`intervalDays`, `noticeDays`). */
   int32Max: 2_147_483_647,
 } as const;

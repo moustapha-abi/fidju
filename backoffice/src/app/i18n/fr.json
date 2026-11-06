@@ -114,6 +114,7 @@
     "outsideServiceArea": "Le départ ou la destination est hors de la zone de service. Placez les deux lieux dans la zone, puis réessayez.",
     "estimateExpired": "Le tarif affiché n'est plus valable (délai dépassé ou tarif modifié). Affichez à nouveau le tarif, annoncez-le au client, puis créez la course.",
     "odometerInvalid": "Ce kilométrage est inférieur au dernier relevé du véhicule. Vérifiez le compteur, puis corrigez la saisie.",
+    "odometerReadingAlreadyInvalidated": "Ce relevé de kilométrage a déjà été invalidé par une correction.",
     "maintenancePlanNotApplicable": "Ce plan ne s'applique plus à cet entretien\u00a0: il est désactivé, déjà réalisé ou d'un autre véhicule. Choisissez un autre plan ou aucun.",
     "rideNotCancellable": "Cette course ne peut plus être annulée\u00a0: elle a déjà été prise en charge, terminée ou annulée. Son statut à jour est affiché ci-dessus.",
     "rideNotAwaitingOperator": "Cette course n'attend plus d'attribution\u00a0: elle a déjà été attribuée, annulée ou modifiée entre-temps. Actualisez la liste.",
@@ -354,6 +355,100 @@
       "stillInMaintenance": "{{plate}} est toujours au statut «\u00a0En entretien\u00a0»\u00a0: passez-le à «\u00a0Actif\u00a0» quand il peut rouler.",
       "editVehicle": "Modifier le véhicule",
       "editVehicleLabel": "Modifier le véhicule {{plate}}"
+    }
+  },
+  "odometer": {
+    "title": "Relevés de kilométrage",
+    "intro": "Les relevés du compteur du tricycle choisi, du plus récent au plus ancien\u00a0: prises et fins de service, entretiens, saisies et corrections. Dates et heures de Dakar. Un relevé erroné n'est jamais supprimé\u00a0: une correction l'invalide, il reste dans l'historique, barré, avec le motif et le relevé qui le remplace.",
+    "correctRestricted": "Seul le gestionnaire de flotte peut corriger un relevé.",
+    "restricted": "Les relevés de kilométrage sont réservés au gestionnaire de flotte et à l'administrateur.",
+    "noVehicle": "Aucun véhicule enregistré\u00a0: les relevés apparaîtront ici après l'ajout d'un véhicule.",
+    "vehicle": "Véhicule",
+    "currentKm": "Kilométrage actuel du véhicule\u00a0: {{km}}\u00a0km",
+    "show": "Relevés",
+    "showLabel": "Relevés de kilométrage de {{plate}}",
+    "add": "Saisir un relevé",
+    "addTitle": "Saisir un relevé de kilométrage",
+    "loading": "Chargement des relevés…",
+    "empty": "Aucun relevé de kilométrage pour ce véhicule.",
+    "emptyHelp": "Un relevé est pris à chaque prise et fin de service sur la tablette, et à chaque entretien enregistré.",
+    "caption": "Relevés de kilométrage du véhicule {{plate}}, du plus récent au plus ancien",
+    "correct": "Corriger",
+    "correctLabel": "Corriger le relevé de {{km}}\u00a0km du {{date}}",
+    "column": {
+      "recordedAt": "Date du relevé",
+      "odometerKm": "Kilométrage",
+      "source": "Origine",
+      "status": "Statut",
+      "correction": "Correction"
+    },
+    "source": {
+      "SHIFT_START": "Prise de service",
+      "SHIFT_END": "Fin de service",
+      "MAINTENANCE": "Entretien",
+      "MANUAL": "Saisie manuelle",
+      "CORRECTION": "Correction",
+      "unknown": "Origine inconnue"
+    },
+    "status": {
+      "VALID": "Valide",
+      "INVALIDATED": "Invalidé",
+      "unknown": "Statut inconnu"
+    },
+    "reading": {
+      "invalidatedAt": "Corrigé le {{date}}",
+      "byNamed": "Par\u00a0: {{name}}, {{role}}",
+      "by": "Par\u00a0: {{role}}",
+      "reason": "Motif\u00a0:",
+      "showReplacement": "Voir le relevé de remplacement ({{km}}\u00a0km)",
+      "replacementElsewhere": "Relevé de remplacement plus loin dans la liste.",
+      "replaces": "Remplace un relevé invalidé de {{km}}\u00a0km",
+      "showCorrected": "Voir le relevé invalidé",
+      "replacesElsewhere": "Remplace un relevé invalidé, plus loin dans la liste.",
+      "noCorrection": "Aucune correction",
+      "system": "Système",
+      "otherRole": "Autre compte"
+    },
+    "notice": {
+      "recorded": "Relevé de {{km}}\u00a0km enregistré pour {{plate}}.",
+      "corrected": "Relevé du {{date}} corrigé pour {{plate}}\u00a0: {{old}}\u00a0km remplacé par {{new}}\u00a0km. Kilométrage du véhicule\u00a0: {{vehicleKm}}\u00a0km."
+    },
+    "record": {
+      "intro": "Relevé de contrôle ou relevé oublié. Le kilométrage ne peut pas être inférieur au dernier relevé valide du véhicule.",
+      "odometerKm": "Kilométrage relevé",
+      "currentKm": "Dernier kilométrage connu\u00a0: {{km}}\u00a0km.",
+      "odometerHelp": "Kilométrage lu au compteur, en kilomètres entiers.",
+      "recordedAt": "Date et heure du relevé",
+      "recordedAtHelp": "Heure de Dakar. Laissez vide pour l'heure de l'enregistrement.",
+      "note": "Note",
+      "noteHelp": "500 caractères au plus. N'y inscrivez ni nom, ni numéro de téléphone, ni information sur une personne.",
+      "odometerInvalid": "Ce kilométrage est inférieur au dernier relevé valide du véhicule. Vérifiez le compteur. Si c'est le dernier relevé qui est faux (trop élevé), une saisie ne le rattrape pas\u00a0: le gestionnaire de flotte le corrige avec «\u00a0Corriger\u00a0» dans la liste des relevés."
+    },
+    "correction": {
+      "title": "Corriger un relevé de kilométrage",
+      "recordedAt": "Relevé du",
+      "source": "Origine",
+      "currentValue": "Valeur enregistrée",
+      "intro": "Le relevé erroné n'est pas supprimé\u00a0: il est invalidé et reste dans l'historique avec votre motif. Un relevé de remplacement est créé à la même heure.",
+      "rule": "La nouvelle valeur doit rester comprise entre le relevé valide qui précède et celui qui suit le relevé corrigé. Plusieurs relevés erronés successifs se corrigent du plus ancien au plus récent.",
+      "newValue": "Kilométrage correct",
+      "newValueShort": "Nouvelle valeur",
+      "newValueHelp": "Kilométrage lu au compteur, en kilomètres entiers.",
+      "oldValue": "Ancienne valeur",
+      "reason": "Motif de la correction",
+      "reasonRequired": "(obligatoire)",
+      "reasonHelp": "500 caractères au plus. Expliquez l'erreur, par exemple un chiffre en trop. N'y inscrivez ni nom, ni numéro de téléphone, ni information sur une personne.",
+      "review": "Vérifier la correction",
+      "confirmTitle": "Confirmer la correction",
+      "effect": "Le relevé de {{old}}\u00a0km sera invalidé et remplacé par un relevé de {{new}}\u00a0km. Le kilométrage du véhicule et les échéances d'entretien seront recalculés. La correction est enregistrée à votre nom, avec l'heure, l'ancienne et la nouvelle valeur et le motif.",
+      "back": "Modifier la saisie",
+      "confirm": "Corriger le relevé",
+      "odometerInvalid": "Valeur refusée\u00a0: elle doit rester comprise entre le relevé valide qui précède et celui qui suit le relevé corrigé.",
+      "odometerInvalidSummary": "Le serveur a refusé ce kilométrage\u00a0: il sort de l'intervalle des relevés valides voisins. La liste des relevés a été rechargée\u00a0; vérifiez les relevés voisins. Si plusieurs relevés se suivent avec une erreur, corrigez d'abord le plus ancien.",
+      "alreadyInvalidated": "Ce relevé a déjà été corrigé, depuis un autre poste ou par un envoi précédent\u00a0: il ne peut plus l'être. La liste des relevés a été rechargée\u00a0; fermez ce volet pour voir la correction enregistrée.",
+      "notFound": "Ce relevé n'existe plus pour ce véhicule. La liste des relevés a été rechargée.",
+      "forbidden": "Seul le gestionnaire de flotte peut corriger un relevé de kilométrage.",
+      "fieldRefused": "Le serveur a refusé ce champ. Corrigez-le, puis réessayez."
     }
   },
   "pricing": {

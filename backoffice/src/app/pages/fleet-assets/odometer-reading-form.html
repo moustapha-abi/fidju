@@ -1,0 +1,103 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  <p class="form-text">{{ 'odometer.record.intro' | translate }}</p>
+
+  <div class="field">
+    <label class="field-label" for="odometer-record-km">{{
+      'odometer.record.odometerKm' | translate
+    }}</label>
+    <input
+      id="odometer-record-km"
+      class="field-input"
+      type="number"
+      inputmode="numeric"
+      formControlName="odometerKm"
+      [attr.min]="limits.odometerKmMin"
+      step="1"
+      [attr.aria-invalid]="
+        odometerRefused() || (form.controls.odometerKm.invalid && form.controls.odometerKm.touched)
+      "
+      aria-describedby="odometer-record-km-help odometer-record-km-error"
+    />
+    <p class="field-help" id="odometer-record-km-help">
+      {{ 'odometer.record.currentKm' | translate: { km: (vehicle().odometerKm | fjInteger) } }}
+      {{ 'odometer.record.odometerHelp' | translate }}
+    </p>
+    <fj-field-message
+      messageId="odometer-record-km-error"
+      [control]="form.controls.odometerKm"
+      [serverKey]="odometerRefused() ? 'odometer.record.odometerInvalid' : null"
+    />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="odometer-record-at">
+      {{ 'odometer.record.recordedAt' | translate }}
+      <span class="field-optional">{{ 'form.optional' | translate }}</span>
+    </label>
+    <input
+      id="odometer-record-at"
+      class="field-input"
+      type="datetime-local"
+      formControlName="recordedAt"
+      [attr.aria-invalid]="form.controls.recordedAt.invalid && form.controls.recordedAt.touched"
+      aria-describedby="odometer-record-at-help odometer-record-at-error"
+    />
+    <p class="field-help" id="odometer-record-at-help">
+      {{ 'odometer.record.recordedAtHelp' | translate }}
+    </p>
+    <fj-field-message messageId="odometer-record-at-error" [control]="form.controls.recordedAt" />
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="odometer-record-note">
+      {{ 'odometer.record.note' | translate }}
+      <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
+    </label>
+    <textarea
+      id="odometer-record-note"
+      class="field-input field-textarea"
+      formControlName="note"
+      rows="3"
+      autocomplete="off"
+      [attr.maxlength]="limits.odometerNoteMax"
+      [attr.aria-invalid]="form.controls.note.invalid && form.controls.note.touched"
+      aria-describedby="odometer-record-note-help odometer-record-note-error"
+    ></textarea>
+    <p class="field-help" id="odometer-record-note-help">
+      {{ 'odometer.record.noteHelp' | translate }}
+    </p>
+    <fj-field-message messageId="odometer-record-note-error" [control]="form.controls.note" />
+  </div>
+
+  @if (error(); as failure) {
+    @if (!odometerRefused()) {
+      <fj-error-alert
+        [error]="failure"
+        [fieldLabels]="{
+          odometerKm: 'odometer.record.odometerKm',
+          recordedAt: 'odometer.record.recordedAt',
+          note: 'odometer.record.note',
+        }"
+      />
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      }
+    }
+  }
+
+  <div class="form-actions">
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="saving()"
+      (click)="cancelled.emit()"
+    >
+      {{ 'common.cancel' | translate }}
+    </button>
+    <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
+      {{ (saving() ? 'common.saving' : 'common.save') | translate }}
+    </button>
+  </div>
+</form>

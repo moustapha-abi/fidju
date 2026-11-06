@@ -3,7 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
-import { maintenancePlan, maintenanceRecord, tablet, vehicle } from '../../testing/fleet-fixtures';
+import {
+  maintenancePlan,
+  maintenanceRecord,
+  odometerReading,
+  tablet,
+  vehicle,
+} from '../../testing/fleet-fixtures';
 import { FleetApi } from './fleet-api.service';
 
 describe('FleetApi', () => {
@@ -204,5 +210,77 @@ describe('FleetApi', () => {
     expect(request.request.body).toEqual(body);
     expect(request.request.headers.get('Idempotency-Key')).toBe('cle-8');
     request.flush(maintenanceRecord(), { status: 201, statusText: 'Created' });
+  });
+
+  it('lit une page de relevés de kilométrage d’un véhicule avec curseur, limite et période', () => {
+    api
+      .listOdometerReadings('v 1', {
+        cursor: 'c4',
+        limit: 20,
+        from: '2026-11-01T00:00:00Z',
+        to: '2026-11-06T00:00:00Z',
+      })
+      .subscribe();
+
+    const request = http.expectOne((r) => r.url === '/api/v1/vehicles/v%201/odometer-readings');
+    expect(request.request.method).toBe('GET');
+    expect(request.request.params.get('cursor')).toBe('c4');
+    expect(request.request.params.get('limit')).toBe('20');
+    expect(request.request.params.get('from')).toBe('2026-11-01T00:00:00Z');
+    expect(request.request.params.get('to')).toBe('2026-11-06T00:00:00Z');
+    request.flush({ items: [odometerReading()], nextCursor: null });
+  });
+
+  it('n’envoie aucun paramètre absent à la lecture des relevés', () => {
+    api.listOdometerReadings('v1').subscribe();
+
+    const request = http.expectOne('/api/v1/vehicles/v1/odometer-readings');
+    expect(request.request.params.keys()).toEqual([]);
+    request.flush({ items: [], nextCursor: null });
+  });
+
+  it('saisit un relevé manuel par POST avec la clé d’idempotence', () => {
+    const body = { odometerKm: 12500, note: 'Contrôle (démo)' };
+    api.recordOdometerReading('v1', body, 'cle-9').subscribe();
+
+    const request = http.expectOne('/api/v1/vehicles/v1/odometer-readings');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-9');
+    request.flush(odometerReading({ source: 'MANUAL', odometerKm: 12500 }), {
+      status: 201,
+      statusText: 'Created',
+    });
+  });
+
+  it('corrige un relevé par POST sur sa route de correction, avec la clé d’idempotence', async () => {
+    const body = { odometerKm: 12460, reason: 'Chiffre en trop (démo)' };
+    const result = firstValueFrom(api.correctOdometerReading('v1', 'o1', body, 'cle-10'));
+
+    const request = http.expectOne('/api/v1/vehicles/v1/odometer-readings/o1/correction');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(body);
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-10');
+    const response = {
+      invalidatedReading: odometerReading({ id: 'o1', odometerKm: 124600, status: 'INVALIDATED' }),
+      replacementReading: odometerReading({
+        id: 'o2',
+        odometerKm: 12460,
+        source: 'CORRECTION',
+        correctsReadingId: 'o1',
+      }),
+      vehicleOdometerKm: 12460,
+    };
+    request.flush(response, { status: 201, statusText: 'Created' });
+
+    expect(await result).toEqual(response);
+  });
+
+  it('n’envoie pas d’en-tête d’idempotence sans clé', () => {
+    api.correctOdometerReading('v1', 'o1', { odometerKm: 1, reason: 'x' }).subscribe();
+
+    const request = http.expectOne('/api/v1/vehicles/v1/odometer-readings/o1/correction');
+    expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+    request.flush({});
   });
 });
