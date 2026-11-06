@@ -144,7 +144,10 @@
               </div>
               <div class="recap-item">
                 <dt>{{ 'cash.detail.discrepancy' | translate }}</dt>
-                <dd data-testid="cash-detail-discrepancy">
+                <dd
+                  data-testid="cash-detail-discrepancy"
+                  [class.gap-flag]="receivedDiff !== null && receivedDiff.amount !== 0"
+                >
                   @if (receivedDiff; as diff) {
                     {{ diff.key | translate: { amount: (diff.amount | fjInteger) } }}
                   } @else {

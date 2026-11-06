@@ -96,7 +96,7 @@
   font-weight: 600;
 }
 
-/* Écart déclaré non nul : texte de l'avertissement de la charte (#6E5200 sur #F4F5F0). */
+/* Écart non nul, déclaré à l'encaissement ou constaté à la validation : texte de l'avertissement de la charte (#6E5200 sur #F4F5F0). */
 .recap dd.gap-flag {
   color: var(--fj-on-yellow-light);
 }

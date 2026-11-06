@@ -508,6 +508,11 @@ describe('Caisse : remises de caisse', () => {
       expect(field('cash-detail-rides')).toBe('4');
       expect(field('cash-detail-declared')).toBe('1 800 FCFA');
       expect(field('cash-detail-declared-gap')).toBe('Manque de 100 FCFA');
+      expect(
+        root
+          .querySelector('[data-testid="cash-detail-declared-gap"]')
+          ?.classList.contains('gap-flag'),
+      ).toBe(true);
       expect(root.querySelector('[data-testid="cash-detail-declared-note"]')).not.toBeNull();
       expect(field('cash-detail-pending')).toBe(
         'Remise en attente de validation par le gestionnaire de flotte.',
@@ -547,11 +552,44 @@ describe('Caisse : remises de caisse', () => {
       expect(field('cash-detail-status')).toBe('Validée');
       expect(field('cash-detail-received')).toBe('1 800 FCFA');
       expect(field('cash-detail-discrepancy')).toBe('Manque de 100 FCFA');
+      expect(
+        root
+          .querySelector('[data-testid="cash-detail-discrepancy"]')
+          ?.classList.contains('gap-flag'),
+      ).toBe(true);
+      expect(
+        root
+          .querySelector('[data-testid="cash-detail-declared-gap"]')
+          ?.classList.contains('gap-flag'),
+      ).toBe(false);
       expect(field('cash-detail-validated-by')).toBe('Gestionnaire démo');
       const comment = root.querySelector('[data-testid="cash-detail-comment"]');
       expect(comment?.textContent).toBe(VALIDATED.comment);
       expect(comment?.querySelector('b')).toBeNull();
       expect(root.querySelector('[data-testid="cash-detail-pending"]')).toBeNull();
+    });
+
+    it('ne met pas en évidence un écart nul constaté à la validation', async () => {
+      const exact = {
+        ...VALIDATED,
+        receivedAmountXof: 1900,
+        discrepancyXof: 0,
+        comment: null,
+      };
+      await render([exact], { summaries: [shiftSummary()] });
+      await open();
+      http.expectOne(`${LIST_URL}/${exact.id}`).flush(exact);
+      await settle();
+      http.expectOne(summaryUrl(exact.shiftId)).flush(shiftSummary());
+      await settle();
+
+      expect(field('cash-detail-discrepancy')).toBe('Aucun écart');
+      expect(
+        root
+          .querySelector('[data-testid="cash-detail-discrepancy"]')
+          ?.classList.contains('gap-flag'),
+      ).toBe(false);
+      expect(root.querySelector('[data-testid="cash-detail-comment"]')).toBeNull();
     });
 
     it('nomme l’auteur par son rôle quand le nom manque', async () => {
