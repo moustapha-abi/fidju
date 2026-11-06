@@ -1,6 +1,7 @@
 package sn.fidju.tracking;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -10,9 +11,10 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
 
 /**
  * Schéma {@code Alert} du contrat, pour {@code listAlerts} et {@code getAlert} (L1-TRK-02, partie 1). Seuls les champs
- * des alertes produites aujourd'hui sont écrits ; les champs propres aux autres types ({@code raisedBy},
- * {@code passenger}, {@code escalatedBySmsAt}, {@code maintenancePlanId}, {@code driverDocumentId},
- * {@code dueOdometerKm}, {@code dueDate}), facultatifs, viendront avec leurs stories.
+ * des alertes produites aujourd'hui sont écrits ({@code TABLET_SILENT} ; {@code MAINTENANCE_DUE} avec
+ * {@code maintenancePlanId}, {@code dueOdometerKm} et {@code dueDate}, L1-FLT-02, partie 6a) ; les champs propres aux
+ * autres types ({@code raisedBy}, {@code passenger}, {@code escalatedBySmsAt}, {@code driverDocumentId}), facultatifs,
+ * viendront avec leurs stories.
  *
  * <p>Données personnelles et positions : {@link #toString()} ne montre ni le nom du chauffeur, ni une coordonnée, ni le
  * commentaire de l'accusé de réception.
@@ -24,6 +26,9 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  *     aucune (jamais celle d'un service précédent) ; {@link GeoPoint#toString()} la masque
  * @param acknowledgedBy auteur de l'accusé de réception, {@code null} tant qu'il n'y en a pas ({@code acknowledgeAlert}
  *     viendra avec la partie suivante)
+ * @param maintenancePlanId plan d'entretien concerné, pour une alerte {@code MAINTENANCE_DUE}
+ * @param dueOdometerKm échéance par kilométrage du plan à l'ouverture d'une alerte {@code MAINTENANCE_DUE}
+ * @param dueDate échéance par date du plan à l'ouverture d'une alerte {@code MAINTENANCE_DUE}
  */
 record Alert(
         UUID id,
@@ -39,7 +44,10 @@ record Alert(
         Instant acknowledgedAt,
         ActorView acknowledgedBy,
         String acknowledgementComment,
-        Instant resolvedAt) {
+        Instant resolvedAt,
+        UUID maintenancePlanId,
+        Long dueOdometerKm,
+        LocalDate dueDate) {
 
     Alert {
         Objects.requireNonNull(id, "id");

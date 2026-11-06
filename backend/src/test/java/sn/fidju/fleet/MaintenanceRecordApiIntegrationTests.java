@@ -51,6 +51,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestMaintenanceDueAlerts;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -101,6 +102,8 @@ class MaintenanceRecordApiIntegrationTests {
     }
 
     private void deleteAll() {
+        // Alertes « entretien dû » créées après la validation par le module tracking (V26) : supprimées d'abord.
+        TestMaintenanceDueAlerts.awaitDeliveriesAndClear(jdbc);
         // Un plan référence son dernier entretien (maintenance_plans_last_record_fk), un entretien son plan et son
         // véhicule, un service (module driver) son véhicule.
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");

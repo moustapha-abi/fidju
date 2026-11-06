@@ -143,6 +143,7 @@ class AlertRulesTests {
                 UUID.randomUUID(),
                 "OPERATOR",
                 "Appel à Awa Diop sans réponse",
+                null,
                 null);
         Alert alert = AlertService.view(
                 stored,

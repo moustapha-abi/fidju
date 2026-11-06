@@ -3,7 +3,9 @@
  * partie 1) ; dernière position en service et état de chaque véhicule, vue « Flotte en direct » du back-office (routes
  * {@code /api/v1/tracking/vehicles/positions/latest} et {@code /api/v1/tracking/vehicles/{vehicleId}/positions/latest},
  * L1-TRK-01, partie 2a) ; registre des alertes et alerte « tablette silencieuse » (routes {@code /api/v1/alerts},
- * L1-TRK-02, partie 1). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
+ * L1-TRK-02, partie 1) ; alerte « entretien dû » ({@code MAINTENANCE_DUE}), ouverte et fermée à la réception de
+ * l'événement {@link sn.fidju.fleet.MaintenanceDueChanged} du module Flotte (L1-FLT-02, partie 6a). Plus tard : positions
+ * hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}). Service, dépôts, contrôleurs des routes
@@ -19,7 +21,8 @@
  * Chauffeurs ({@link sn.fidju.driver.ShiftQueries}, {@link sn.fidju.driver.ShiftPeriod} pour rattacher un lot au service
  * du chauffeur et lire les services ouverts (tablette silencieuse) ; {@link sn.fidju.driver.DriverAvailability#dutyOfVehicles}, {@link sn.fidju.driver.VehicleDuty} pour le
  * service ouvert et la course en cours d'un véhicule), du module Flotte ({@link sn.fidju.fleet.FleetService} : véhicules
- * triés par immatriculation), du module Comptes ({@link sn.fidju.account.UserDirectory} : prénom et nom du chauffeur)
+ * triés par immatriculation ; {@link sn.fidju.fleet.MaintenancePlanService} et son événement
+ * {@link sn.fidju.fleet.MaintenanceDueChanged} : échéance d'un plan d'entretien), du module Comptes ({@link sn.fidju.account.UserDirectory} : prénom et nom du chauffeur)
  * et du paquet technique partagé. La course en cours vient du module Courses à travers la SPI
  * {@link sn.fidju.driver.DriverRideActivity} du module Chauffeurs : {@code tracking} ne dépend pas de {@code ride}, qui
  * dépend de lui.

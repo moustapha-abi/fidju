@@ -91,6 +91,7 @@ class AlertApiIntegrationTests {
     private static final UUID A4 = UUID.fromString("0190d0a0-0000-7000-8000-00000000f304");
     private static final UUID A5 = UUID.fromString("0190d0a0-0000-7000-8000-00000000f305");
     private static final UUID A6 = UUID.fromString("0190d0a0-0000-7000-8000-00000000f306");
+    private static final UUID PLAN_B = UUID.fromString("0190d0a0-0000-7000-8000-00000000f401");
 
     private static final double LAT = 12.5643219;
     private static final double LNG = -16.2698765;
@@ -127,7 +128,13 @@ class AlertApiIntegrationTests {
 
         insertAlert(A1, "TABLET_SILENT", "OPEN", VA, AWA, shiftA, true, 60);
         insertAlert(A2, "TABLET_SILENT", "RESOLVED", VB, UNKNOWN_DRIVER, shiftB, false, 50);
-        insertAlert(A3, "MAINTENANCE_DUE", "OPEN", VB, null, null, false, 40);
+        // Plan et échéance de l'alerte « entretien dû » (V26), insérés directement sans passer par le service.
+        jdbc.update("INSERT INTO fidju.maintenance_plans (id, vehicle_id, label, due_odometer_km, due_date, notice_km,"
+                + " active, created_at) VALUES (?, ?, 'Vidange', 5000, DATE '2026-12-01', 500, true, now())", PLAN_B, VB);
+        jdbc.update("INSERT INTO fidju.alerts (id, type, status, vehicle_id, maintenance_plan_id, due_odometer_km,"
+                        + " due_date, created_at) VALUES (?, 'MAINTENANCE_DUE', 'OPEN', ?, ?, 5000, DATE '2026-12-01',"
+                        + " ?::timestamptz)",
+                A3, VB, PLAN_B, t0.minusSeconds(40).toString());
         insertAlert(A4, "DRIVER_LICENSE_EXPIRING", "OPEN", null, AWA, null, false, 30);
         insertAlert(A5, "OFF_DUTY_MOVEMENT", "OPEN", VA, AWA, null, true, 20);
         insertAlert(A6, "OFF_SCHEDULE_SHIFT", "OPEN", VB, AWA, null, false, 10);
@@ -145,6 +152,7 @@ class AlertApiIntegrationTests {
                 VA, VB);
         jdbc.update("DELETE FROM fidju.shifts WHERE vehicle_id IN (?, ?)", VA, VB);
         jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id IN (?, ?)", VA, VB);
+        jdbc.update("DELETE FROM fidju.maintenance_plans WHERE vehicle_id IN (?, ?)", VA, VB);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id IN (?, ?)", VA, VB);
         jdbc.update("DELETE FROM fidju.users WHERE id = ?", AWA);
     }
@@ -283,6 +291,24 @@ class AlertApiIntegrationTests {
                 .andExpect(jsonPath("$.driver").value(nullValue()))
                 .andExpect(jsonPath("$.position").value(nullValue()))
                 .andExpect(jsonPath("$.resolvedAt").value(notNullValue()));
+    }
+
+    @Test
+    void aMaintenanceDueAlertCarriesItsVehiclePlanAndDue() throws Exception {
+        as("OPERATOR", get(ALERTS + "/" + A3))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").value("MAINTENANCE_DUE"))
+                .andExpect(jsonPath("$.vehicle.id").value(VB.toString()))
+                .andExpect(jsonPath("$.vehicle.plateNumber").value("ZG-ALR-B"))
+                .andExpect(jsonPath("$.maintenancePlanId").value(PLAN_B.toString()))
+                .andExpect(jsonPath("$.dueOdometerKm").value(5000))
+                .andExpect(jsonPath("$.dueDate").value("2026-12-01"))
+                .andExpect(jsonPath("$.driver").value(nullValue()));
+        // Les autres alertes ne portent ni plan ni échéance.
+        as("OPERATOR", get(ALERTS + "/" + A1))
+                .andExpect(jsonPath("$.maintenancePlanId").value(nullValue()))
+                .andExpect(jsonPath("$.dueOdometerKm").value(nullValue()))
+                .andExpect(jsonPath("$.dueDate").value(nullValue()));
     }
 
     @Test

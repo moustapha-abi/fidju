@@ -136,7 +136,10 @@ class AlertService {
                         ? null
                         : new Alert.ActorView(alert.acknowledgedById(), alert.acknowledgedByRole(), null),
                 alert.acknowledgementComment(),
-                alert.resolvedAt());
+                alert.resolvedAt(),
+                alert.maintenanceDue() == null ? null : alert.maintenanceDue().planId(),
+                alert.maintenanceDue() == null ? null : alert.maintenanceDue().dueOdometerKm(),
+                alert.maintenanceDue() == null ? null : alert.maintenanceDue().dueDate());
     }
 
     private Optional<VehicleView> vehicle(UUID vehicleId) {
