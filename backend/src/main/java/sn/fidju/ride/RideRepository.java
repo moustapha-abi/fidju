@@ -89,9 +89,9 @@ class RideRepository {
 
     /**
      * Course verrouillée jusqu'à la fin de la transaction : une autre écriture de la même course (annulation, transition)
-     * attend, puis relit l'état validé.
+     * attend, puis relit l'état validé ({@link #lockById}).
      */
-    private static final String SELECT_RIDE_FOR_UPDATE = SELECT_RIDE + " FOR UPDATE";
+    private static final String LOCK_RIDE = "SELECT id FROM fidju.rides WHERE id = :id FOR UPDATE";
 
     /** Courses de la file des demandes sans chauffeur (index partiel rides_awaiting_operator_idx, V15). */
     private static final String SELECT_AWAITING_OPERATOR = RIDE_COLUMNS + " WHERE status = 'DISPATCH_OPERATEUR'";
@@ -240,10 +240,18 @@ class RideRepository {
      * Course lue et verrouillée ({@code FOR UPDATE}) jusqu'à la fin de la transaction en cours : deux annulations, ou
      * une annulation et une autre transition, de la même course passent l'une après l'autre, et la seconde voit l'état
      * écrit par la première.
+     *
+     * <p>Le verrou est pris par une première requête, puis la course est relue par une requête distincte : en
+     * {@code READ COMMITTED}, une requête qui a attendu le verrou ne revoit à jour que la ligne verrouillée, pas ses
+     * sous-requêtes (heure d'arrivée lue dans {@code ride_events}). La seconde requête prend un nouvel instantané, qui
+     * voit le journal validé par la transaction précédente.
      */
     Optional<StoredRide> lockById(UUID id) {
-        return jdbc.query(SELECT_RIDE_FOR_UPDATE, new MapSqlParameterSource("id", id), RideRepository::ride).stream()
-                .findFirst();
+        MapSqlParameterSource parameters = new MapSqlParameterSource("id", id);
+        if (jdbc.queryForList(LOCK_RIDE, parameters, UUID.class).isEmpty()) {
+            return Optional.empty();
+        }
+        return findById(id);
     }
 
     /**

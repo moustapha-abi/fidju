@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -29,6 +31,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -109,6 +112,9 @@ class RideDriverTransitionApiIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private DataSource dataSource;
 
     @Autowired
     private ApplicationEvents events;
@@ -606,6 +612,55 @@ class RideDriverTransitionApiIntegrationTests {
         }
         assertStatus(ride, "SUR_PLACE");
         assertEventCount(ride, 1);
+    }
+
+    /**
+     * Démarrage qui attend le verrou d'une arrivée encore en cours (remarque Codex sur la PR #207) : une fois l'arrivée
+     * validée, le démarrage relit la course dans un nouvel instantané et sa réponse porte l'heure d'arrivée écrite
+     * dans le journal par l'arrivée, au lieu d'une heure nulle.
+     */
+    @Test
+    void aStartWaitingForTheArrivalLockReadsTheArrivalTime() throws Exception {
+        UUID ride = insertRide(driverA, V1, shiftA, "ACCEPTEE");
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection arrival = dataSource.getConnection()) {
+            arrival.setAutoCommit(false);
+            try (PreparedStatement lock = arrival.prepareStatement(
+                    "SELECT id FROM fidju.rides WHERE id = ? FOR UPDATE")) {
+                lock.setObject(1, ride);
+                lock.executeQuery().close();
+            }
+            try (PreparedStatement update = arrival.prepareStatement(
+                    "UPDATE fidju.rides SET status = 'SUR_PLACE', version = 2, revision = 2 WHERE id = ?")) {
+                update.setObject(1, ride);
+                update.executeUpdate();
+            }
+            try (PreparedStatement journal = arrival.prepareStatement(
+                    "INSERT INTO fidju.ride_events (id, ride_id, sequence, from_status, to_status, actor_user_id,"
+                            + " actor_role, recorded_at) VALUES (?, ?, 2, 'ACCEPTEE', 'SUR_PLACE', ?, 'DRIVER', now())")) {
+                journal.setObject(1, UUID.randomUUID());
+                journal.setObject(2, ride);
+                journal.setObject(3, driverA);
+                journal.executeUpdate();
+            }
+
+            Future<MvcResult> start = pool.submit(
+                    () -> transition(driverA, "DRIVER", ride, START, UUID.randomUUID(), null).andReturn());
+            await().atMost(DELIVERY_WAIT).until(() -> jdbc.queryForObject(
+                    "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                            + " AND wait_event_type = 'Lock'",
+                    Integer.class) > 0);
+            arrival.commit();
+
+            var response = start.get(30, TimeUnit.SECONDS).getResponse();
+            assertThat(response.getStatus()).isEqualTo(200);
+            String body = response.getContentAsString();
+            assertThat((String) JsonPath.read(body, "$.status")).isEqualTo("EN_COURSE");
+            assertThat((String) JsonPath.read(body, "$.arrivedAt")).matches(UTC_INSTANT);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertStatus(ride, "EN_COURSE");
     }
 
     // ---------------------------------------------------------------- journaux
