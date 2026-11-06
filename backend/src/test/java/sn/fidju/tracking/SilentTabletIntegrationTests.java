@@ -69,6 +69,10 @@ class SilentTabletIntegrationTests {
     private static final double LAT = 12.5671234;
     private static final double LNG = -16.2781234;
 
+    /** Position hors service : elle ne doit jamais devenir la position d'une alerte « tablette silencieuse ». */
+    private static final double OFF_DUTY_LAT = 12.9876543;
+    private static final double OFF_DUTY_LNG = -16.8765432;
+
     @Autowired
     private MockMvc mvc;
 
@@ -212,6 +216,29 @@ class SilentTabletIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT shift_id FROM fidju.alerts", UUID.class)).isEqualTo(shift);
     }
 
+    /**
+     * Une position hors service du véhicule (ADR 0011), reçue après sa dernière position en service, ne repousse pas la
+     * référence du délai et n'est jamais la position de l'alerte : seules comptent les positions du service.
+     */
+    @Test
+    void aMoreRecentOffDutyPositionIsIgnored() {
+        UUID shift = insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        insertPosition(V1, t0.minusSeconds(70), t0.minusSeconds(60), shift);
+        insertPosition(V1, t0.minusSeconds(20), t0.minusSeconds(10), null, OFF_DUTY_LAT, OFF_DUTY_LNG);
+
+        // Délai compté depuis la réception de la position en service (t0 - 60 s), pas de la position hors service.
+        clock.set(t0.minusSeconds(60).plusSeconds(THRESHOLD_SECONDS));
+        assertThat(silentTablets.detect()).isZero();
+        clock.advance(Duration.ofMillis(1));
+        assertThat(silentTablets.detect()).isEqualTo(1);
+
+        Map<String, Object> alert = jdbc.queryForMap("SELECT ST_Y(position::geometry) AS lat,"
+                + " ST_X(position::geometry) AS lng, position_recorded_at FROM fidju.alerts");
+        assertThat((Double) alert.get("lat")).isEqualTo(LAT, org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat((Double) alert.get("lng")).isEqualTo(LNG, org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat(instant(alert.get("position_recorded_at"))).isEqualTo(t0.minusSeconds(70));
+    }
+
     // ---------------------------------------------------------------- fermeture au retour des positions
 
     @Test
@@ -340,6 +367,12 @@ class SilentTabletIntegrationTests {
 
     /** Position insérée directement ; en service si {@code shiftId} est donné, hors service sinon. */
     private void insertPosition(UUID vehicle, Instant recordedAt, Instant receivedAt, UUID shiftId) {
+        insertPosition(vehicle, recordedAt, receivedAt, shiftId, LAT, LNG);
+    }
+
+    /** Position insérée directement, à ces coordonnées. */
+    private void insertPosition(
+            UUID vehicle, Instant recordedAt, Instant receivedAt, UUID shiftId, double lat, double lng) {
         jdbc.update(
                 "INSERT INTO fidju.vehicle_positions (vehicle_id, source, recorded_at, received_at, point, on_duty,"
                         + " shift_id) VALUES (?, 'TABLET', ?::timestamptz, ?::timestamptz,"
@@ -347,8 +380,8 @@ class SilentTabletIntegrationTests {
                 vehicle,
                 recordedAt.toString(),
                 receivedAt.toString(),
-                LNG,
-                LAT,
+                lng,
+                lat,
                 shiftId != null,
                 shiftId);
     }
