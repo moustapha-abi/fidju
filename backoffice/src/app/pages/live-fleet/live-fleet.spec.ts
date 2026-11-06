@@ -14,8 +14,9 @@ import {
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem } from '../../../testing/fleet-fixtures';
-import { FakeFleetMap, liveStatus } from '../../../testing/tracking-fixtures';
+import { FakeFleetMap, liveStatus, silentAlert } from '../../../testing/tracking-fixtures';
 import { zone } from '../../../testing/zone-fixtures';
+import { Alert } from '../../api/alert.models';
 import { DriverSummary } from '../../api/ride.models';
 import { VehicleLiveStatus } from '../../api/tracking.models';
 import { routes } from '../../app.routes';
@@ -30,6 +31,7 @@ import { driverName, formatPositionTime, markerState, positionAge } from './live
 
 const POSITIONS_URL = '/api/v1/tracking/vehicles/positions/latest';
 const ZONES_URL = '/api/v1/zones';
+const ALERTS_URL = '/api/v1/alerts';
 
 /** Heure du poste pendant les tests : 10:42:05 à Dakar (UTC+0). */
 const NOW = new Date('2026-11-05T10:42:05Z');
@@ -104,6 +106,8 @@ describe('Flotte en direct', () => {
   });
 
   afterEach(() => {
+    // Relecture des alertes lancée par le dernier tour du minuteur, sans objet pour le test.
+    http?.match((r) => r.url === ALERTS_URL);
     http?.verify();
     vi.useRealTimers();
   });
@@ -143,13 +147,19 @@ describe('Flotte en direct', () => {
     return http.expectOne((r) => r.method === 'GET' && r.url === ZONES_URL);
   }
 
+  function expectAlerts(): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === ALERTS_URL);
+  }
+
   async function load(
     items: VehicleLiveStatus[] = [ON_RIDE, AVAILABLE, NO_POSITION],
     roles: readonly BackofficeRole[] = ['OPERATOR'],
+    alerts: Alert[] = [],
   ) {
     await render(roles);
     expectZones().flush({ items: [SERVICE_ZONE, FORBIDDEN_ZONE], nextCursor: null });
     expectPositions().flush({ items, nextCursor: null });
+    expectAlerts().flush({ items: alerts, nextCursor: null });
     await settle();
   }
 
@@ -235,7 +245,9 @@ describe('Flotte en direct', () => {
     it('lit toutes les pages de listLatestVehiclePositions, par pages de 100, puis affiche la liste', async () => {
       await render();
       expectZones().flush({ items: [], nextCursor: null });
-      expect(text(root.querySelector('.state-loading'))).toBe('Chargement de la flotte…');
+      expect(text(root.querySelector('.list-block .state-loading'))).toBe(
+        'Chargement de la flotte…',
+      );
 
       const first = expectPositions();
       expect(first.request.params.get('limit')).toBe('100');
@@ -563,7 +575,7 @@ describe('Flotte en direct', () => {
       expect(await changes()).toHaveLength(0);
     });
 
-    it('annonce une fois un changement d’état ou de silence, sans nom de chauffeur', async () => {
+    it('annonce une fois un changement d’état, sans nom de chauffeur ni tablette silencieuse', async () => {
       await load();
       await announced();
 
@@ -579,9 +591,8 @@ describe('Flotte en direct', () => {
       await settle();
 
       const said = await announced();
-      expect(said).toBe(
-        'Flotte mise à jour : DEMO-ZG-01 : disponible ; DEMO-ZG-02 : tablette silencieuse.',
-      );
+      // La tablette silencieuse est annoncée par son panneau, pas une seconde fois ici.
+      expect(said).toBe('Flotte mise à jour : DEMO-ZG-01 : disponible.');
       expect(said).not.toContain('Aliou');
       expect(said).not.toContain('Fatou');
 
@@ -837,6 +848,438 @@ describe('Flotte en direct', () => {
       expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
       expect(hasButton('Réessayer')).toBe(false);
     });
+  });
+
+  describe('tablettes silencieuses', () => {
+    /** Tablette silencieuse avec sa dernière position connue. */
+    const WITH_POSITION = silentAlert({
+      id: 'a-1',
+      vehicle: { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' },
+      driver: {
+        id: 'd-2',
+        firstName: 'Fatou',
+        lastName: 'DÉMO',
+        averageRating: 4.6,
+        contactPhoneNumber: '+221770000002',
+      } as DriverSummary,
+      position: { lat: 12.5598, lng: -16.2801 },
+      positionRecordedAt: '2026-11-05T10:36:40Z',
+      createdAt: '2026-11-05T10:38:12Z',
+    });
+
+    /** Tablette silencieuse sans aucune position connue. */
+    const WITHOUT_POSITION = silentAlert({
+      id: 'a-2',
+      vehicle: { id: 'v-3', plateNumber: 'DEMO-ZG-03', fleetNumber: null },
+      driver: { id: 'd-3', firstName: 'Moussa', lastName: 'DÉMO' },
+      position: null,
+      positionRecordedAt: null,
+      createdAt: '2026-11-05T10:40:00Z',
+    });
+
+    function panel(): Element {
+      const found = root.querySelector('[data-testid="silent-alerts"]');
+      if (!found) {
+        throw new Error('Panneau des tablettes silencieuses introuvable');
+      }
+      return found;
+    }
+
+    function alertRows(): HTMLButtonElement[] {
+      return Array.from(root.querySelectorAll<HTMLButtonElement>('[data-alert]'));
+    }
+
+    function alertRow(alertId: string): HTMLButtonElement {
+      const found = root.querySelector<HTMLButtonElement>(`[data-alert="${alertId}"]`);
+      if (!found) {
+        throw new Error(`Alerte absente du panneau : ${alertId}`);
+      }
+      return found;
+    }
+
+    function alertPart(alertId: string, testId: string): string {
+      return visible(alertRow(alertId).querySelector(`[data-testid="${testId}"]`));
+    }
+
+    /** Zone `aria-live` du panneau, lue après le délai d'écriture du message. */
+    async function alertsAnnounced(): Promise<string> {
+      await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+      await settle();
+      const zoneElement = root.querySelector('[data-testid="silent-alerts-announce"]');
+      expect(zoneElement?.getAttribute('role')).toBe('status');
+      expect(zoneElement?.getAttribute('aria-live')).toBe('polite');
+      return text(zoneElement);
+    }
+
+    it('lit les alertes TABLET_SILENT ouvertes et prises en charge, toutes les pages, par pages de 100', async () => {
+      await render();
+      expectZones().flush({ items: [], nextCursor: null });
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expect(text(panel().querySelector('.state-loading'))).toBe(
+        'Chargement des tablettes silencieuses…',
+      );
+
+      const first = expectAlerts();
+      expect(first.request.params.getAll('status')).toEqual(['OPEN', 'ACKNOWLEDGED']);
+      expect(first.request.params.getAll('type')).toEqual(['TABLET_SILENT']);
+      expect(first.request.params.get('limit')).toBe('100');
+      expect(first.request.params.has('cursor')).toBe(false);
+      first.flush({ items: [WITH_POSITION], nextCursor: 'page-2' });
+      await settle();
+      expect(alertRows()).toHaveLength(0);
+
+      const second = expectAlerts();
+      expect(second.request.params.get('cursor')).toBe('page-2');
+      expect(second.request.params.getAll('status')).toEqual(['OPEN', 'ACKNOWLEDGED']);
+      second.flush({ items: [WITHOUT_POSITION], nextCursor: null });
+      await settle();
+
+      expect(alertRows().map((item) => item.dataset['alert'])).toEqual(['a-1', 'a-2']);
+      expect(visible(panel().querySelector('[data-testid="silent-alerts-summary"]'))).toBe(
+        '2 alertes · liste lue à 10:42:05',
+      );
+      expect(await alertsAnnounced()).toBe('2 tablettes silencieuses.');
+    });
+
+    it('affiche véhicule, chauffeur, début de l’alerte et dernière position connue, à l’heure de Dakar', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+
+      expect(alertPart('a-1', 'alert-vehicle')).toContain('DEMO-ZG-02');
+      expect(alertPart('a-1', 'alert-vehicle')).toContain('N° 02');
+      expect(alertPart('a-1', 'alert-status')).toBe('À traiter');
+      expect(alertPart('a-1', 'alert-driver')).toBe('Fatou DÉMO');
+      expect(alertPart('a-1', 'alert-since')).toBe('Alerte depuis 10:38:12 · il y a 3 min');
+      expect(alertPart('a-1', 'alert-position')).toBe('Dernière position connue : 10:36:40');
+      expect(text(alertRow('a-1').querySelector('.visually-hidden'))).toBe('Chauffeur :');
+    });
+
+    it('n’affiche aucune autre donnée du chauffeur ni aucune coordonnée brute', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+
+      const shown = text(panel());
+      expect(shown).not.toContain('4,6');
+      expect(shown).not.toContain('4.6');
+      expect(shown).not.toContain('770000002');
+      expect(shown).not.toContain('12.5598');
+      expect(shown).not.toContain('-16.2801');
+      expect(shown).not.toContain('d-2');
+    });
+
+    it('dessine la dernière position connue sur la carte, distincte du repère du tricycle', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION, WITHOUT_POSITION]);
+
+      expect(map.alerts).toEqual([
+        {
+          id: 'a-1',
+          position: [-16.2801, 12.5598],
+          label: 'Dernière position connue',
+          title: 'DEMO-ZG-02 · tablette silencieuse · dernière position connue à 10:36:40',
+        },
+      ]);
+      expect(map.selectedAlertId).toBeNull();
+      expect(visible(root.querySelector('[data-testid="live-fleet-legend"]'))).toContain(
+        'Cercle en pointillé : dernière position connue d’une tablette silencieuse'.replace(
+          '’',
+          "'",
+        ),
+      );
+    });
+
+    it('centre la carte sur la dernière position connue de l’alerte choisie', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+      row('v-1').click();
+      await settle();
+
+      alertRow('a-1').click();
+      await settle();
+
+      expect(map.centered.at(-1)).toEqual([-16.2801, 12.5598]);
+      expect(map.selectedAlertId).toBe('a-1');
+      // Le véhicule choisi avant n'est plus mis en avant : une seule sélection à la fois.
+      expect(map.selectedId).toBeNull();
+      expect(alertRow('a-1').getAttribute('aria-current')).toBe('true');
+      expect(alertRow('a-1').getAttribute('aria-describedby')).toBe('silent-alerts-center-hint');
+      expect(text(root.querySelector('#silent-alerts-center-hint'))).toBe(
+        'Centre la carte sur la dernière position connue.',
+      );
+
+      // Choisir ensuite un véhicule retire la mise en avant de l'alerte.
+      row('v-1').click();
+      await settle();
+      expect(map.selectedAlertId).toBeNull();
+      expect(alertRow('a-1').getAttribute('aria-current')).toBeNull();
+    });
+
+    it('écrit « Dernière position inconnue » pour une alerte sans position, sans repère ni centrage', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITHOUT_POSITION]);
+
+      expect(alertPart('a-2', 'alert-position')).toBe('Dernière position inconnue');
+      expect(alertPart('a-2', 'alert-vehicle')).toBe('DEMO-ZG-03');
+      expect(alertRow('a-2').getAttribute('aria-disabled')).toBe('true');
+      expect(alertRow('a-2').getAttribute('aria-describedby')).toBeNull();
+      expect(map.alerts).toEqual([]);
+
+      alertRow('a-2').click();
+      await settle();
+      expect(map.centered).toEqual([]);
+      expect(alertRow('a-2').getAttribute('aria-current')).toBeNull();
+    });
+
+    it('écrit l’heure inconnue d’une position sans horodatage, et les cas sans véhicule ni chauffeur', async () => {
+      await load(
+        [ON_RIDE],
+        ['OPERATOR'],
+        [
+          silentAlert({
+            id: 'a-3',
+            status: 'ACKNOWLEDGED',
+            vehicle: null,
+            driver: null,
+            positionRecordedAt: null,
+          }),
+        ],
+      );
+
+      expect(alertPart('a-3', 'alert-position')).toBe('Dernière position connue : heure inconnue');
+      expect(alertPart('a-3', 'alert-vehicle')).toBe('Véhicule inconnu');
+      expect(alertPart('a-3', 'alert-driver')).toBe('Aucun chauffeur indiqué');
+      expect(alertPart('a-3', 'alert-status')).toBe('Prise en charge');
+      expect(map.alerts[0].title).toBe(
+        'Véhicule inconnu · tablette silencieuse · dernière position connue',
+      );
+    });
+
+    it('rend les textes reçus en texte brut, jamais en HTML', async () => {
+      const hostile = '<img src="x" data-injected="1">';
+      await load(
+        [ON_RIDE],
+        ['OPERATOR'],
+        [
+          silentAlert({
+            id: 'a-4',
+            vehicle: { id: 'v-9', plateNumber: hostile, fleetNumber: '<b>9</b>' },
+            driver: { id: 'd-9', firstName: hostile, lastName: '<script>x</script>' },
+          }),
+        ],
+      );
+
+      expect(panel().querySelector('[data-injected]')).toBeNull();
+      expect(panel().querySelector('b, script')).toBeNull();
+      expect(alertPart('a-4', 'alert-driver')).toBe(`${hostile} <script>x</script>`);
+      expect(alertPart('a-4', 'alert-vehicle')).toContain(hostile);
+    });
+
+    it('affiche un état vide sobre quand aucune tablette n’est silencieuse', async () => {
+      await load([ON_RIDE], ['OPERATOR'], []);
+
+      expect(text(root.querySelector('[data-testid="silent-alerts-empty"]'))).toBe(
+        'Aucune tablette silencieuse',
+      );
+      expect(panel().querySelector('[role="alert"]')).toBeNull();
+      expect(map.alerts).toEqual([]);
+      expect(await alertsAnnounced()).toBe('Aucune tablette silencieuse.');
+    });
+
+    it('fait disparaître une alerte résolue à la relecture suivante, et l’annonce', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+      await alertsAnnounced();
+      alertRow('a-1').click();
+      await settle();
+
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush({ items: [], nextCursor: null });
+      await settle();
+
+      expect(alertRows()).toHaveLength(0);
+      expect(text(root.querySelector('[data-testid="silent-alerts-empty"]'))).toBe(
+        'Aucune tablette silencieuse',
+      );
+      expect(map.alerts).toEqual([]);
+      expect(map.selectedAlertId).toBeNull();
+      const said = await alertsAnnounced();
+      expect(said).toBe('Tablettes silencieuses mises à jour : DEMO-ZG-02 : alerte close.');
+      expect(said).not.toContain('Fatou');
+    });
+
+    it('n’affiche jamais une alerte RESOLVED, même renvoyée par le serveur', async () => {
+      await load(
+        [ON_RIDE],
+        ['OPERATOR'],
+        [WITH_POSITION, silentAlert({ id: 'a-5', status: 'RESOLVED' })],
+      );
+
+      expect(alertRows().map((item) => item.dataset['alert'])).toEqual(['a-1']);
+      expect(map.alerts.map((item) => item.id)).toEqual(['a-1']);
+    });
+
+    it('annonce une nouvelle tablette silencieuse par son immatriculation, une seule fois', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], []);
+      await alertsAnnounced();
+
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush({ items: [WITH_POSITION], nextCursor: null });
+      await settle();
+
+      expect(alertRows()).toHaveLength(1);
+      expect(await alertsAnnounced()).toBe(
+        'Tablettes silencieuses mises à jour : DEMO-ZG-02 : tablette silencieuse.',
+      );
+
+      // Relecture identique : la zone n'est pas touchée.
+      const zoneElement = root.querySelector('[data-testid="silent-alerts-announce"]');
+      const records: MutationRecord[] = [];
+      const observer = new MutationObserver((batch) => records.push(...batch));
+      observer.observe(zoneElement as Node, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush({ items: [WITH_POSITION], nextCursor: null });
+      await settle();
+      await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+      records.push(...observer.takeRecords());
+      observer.disconnect();
+      expect(records).toHaveLength(0);
+    });
+
+    it('relit les alertes au rythme des positions, en une seule requête, jamais une par alerte', async () => {
+      await load(
+        [ON_RIDE, AVAILABLE],
+        ['OPERATOR'],
+        [WITH_POSITION, WITHOUT_POSITION, silentAlert({ id: 'a-6' })],
+      );
+
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      const reread = http.match((r) => r.url.startsWith(ALERTS_URL));
+      expect(reread).toHaveLength(1);
+      expect(reread[0].request.url).toBe(ALERTS_URL);
+      reread[0].flush({ items: [WITH_POSITION], nextCursor: null });
+      await settle();
+      expect(alertRows()).toHaveLength(1);
+
+      // Relecture lente : pas de seconde requête tant que la première n'a pas répondu.
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      const slow = expectAlerts();
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      http.expectNone((r) => r.url === ALERTS_URL);
+      slow.flush({ items: [WITH_POSITION], nextCursor: null });
+      await settle();
+    });
+
+    it('garde la dernière liste connue quand une relecture échoue, et le signale une fois', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+      await alertsAnnounced();
+
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush(null, { status: 0, statusText: 'Unknown Error' });
+      await settle();
+
+      expect(alertRows()).toHaveLength(1);
+      expect(map.alerts).toHaveLength(1);
+      expect(text(root.querySelector('[data-testid="silent-alerts-auto-failed"]'))).toBe(
+        'La dernière relecture des alertes a échoué : la liste affichée peut ne plus être à jour.',
+      );
+      expect(panel().querySelector('[role="alert"]')).toBeNull();
+      expect(await alertsAnnounced()).toBe(
+        'La dernière relecture des alertes a échoué : la liste affichée peut ne plus être à jour.',
+      );
+
+      // Retour à la normale : avertissement retiré, annoncé une fois.
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush({ items: [WITH_POSITION], nextCursor: null });
+      await settle();
+      expect(root.querySelector('[data-testid="silent-alerts-auto-failed"]')).toBeNull();
+      expect(await alertsAnnounced()).toBe(
+        'Relecture des alertes rétablie : liste de nouveau à jour.',
+      );
+    });
+
+    it('signale l’échec du premier chargement dans le panneau, sans toucher à la flotte', async () => {
+      await render();
+      expectZones().flush({ items: [], nextCursor: null });
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush(null, { status: 0, statusText: 'Unknown Error' });
+      await settle();
+
+      const error = root.querySelector('[data-testid="silent-alerts-error"]');
+      expect(error?.getAttribute('role')).toBe('alert');
+      expect(text(error)).toContain('Les tablettes silencieuses n');
+      expect(rows()).toHaveLength(2);
+
+      const retry = Array.from(panel().querySelectorAll('button')).find(
+        (item) => text(item) === 'Réessayer',
+      );
+      retry?.click();
+      await settle();
+      expectAlerts().flush({ items: [WITH_POSITION], nextCursor: null });
+      await settle();
+      expect(alertRows()).toHaveLength(1);
+      expect(root.querySelector('[data-testid="silent-alerts-error"]')).toBeNull();
+    });
+
+    it('efface la liste sur un refus 401, propose de se reconnecter et ne relit plus les alertes', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(alertRows()).toHaveLength(0);
+      expect(map.alerts).toEqual([]);
+      const reconnect = Array.from(panel().querySelectorAll('button')).find(
+        (item) => text(item) === 'Se reconnecter',
+      );
+      reconnect?.click();
+      expect(auth.login).toHaveBeenCalledOnce();
+
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      http.expectNone((r) => r.url === ALERTS_URL);
+    });
+
+    it('ne relit pas les alertes tant que l’onglet est masqué', async () => {
+      await load([ON_RIDE], ['OPERATOR'], [WITH_POSITION]);
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      try {
+        await tick();
+        http.expectNone((r) => r.url === ALERTS_URL);
+      } finally {
+        visibility.mockRestore();
+      }
+    });
+
+    it('rend chaque alerte utilisable au clavier : un vrai bouton par alerte', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION, WITHOUT_POSITION]);
+
+      for (const item of alertRows()) {
+        expect(item.tagName).toBe('BUTTON');
+        expect(item.getAttribute('type')).toBe('button');
+      }
+      expect(panel().querySelector('h2')?.textContent?.trim()).toBe('Tablettes silencieuses');
+      expect(panel().getAttribute('aria-labelledby')).toBe('silent-alerts-title');
+      expect(text(panel())).not.toMatch(/liveFleet\./);
+    });
+
+    it.each<BackofficeRole>(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT', 'ADMIN'])(
+      'montre le panneau au rôle %s',
+      async (role) => {
+        await load([ON_RIDE], [role], [WITH_POSITION]);
+        expect(alertRows()).toHaveLength(1);
+      },
+    );
   });
 
   describe('carte', () => {

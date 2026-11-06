@@ -19,8 +19,8 @@ import {
   zoneMapStyle,
   ZONES_SOURCE,
 } from '../pricing-zones/zones/zone-map-style';
-import { FleetMapMarker, FleetMapOptions, FleetMapView } from './fleet-map-adapter';
-import { fillFleetMarker } from './fleet-marker-element';
+import { AlertMapMarker, FleetMapMarker, FleetMapOptions, FleetMapView } from './fleet-map-adapter';
+import { fillAlertMarker, fillFleetMarker } from './fleet-marker-element';
 import { FLEET_MARKER_OFFSET_X } from './fleet-marker-geometry';
 
 /** Zoom minimal quand l'opérateur centre la carte sur un tricycle depuis la liste. */
@@ -69,6 +69,7 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
   await new Promise<void>((resolve) => map.once('load', () => resolve()));
 
   const markers = new Map<string, Marker>();
+  const alertMarkers = new Map<string, Marker>();
 
   function element(id: string): HTMLElement {
     const created = document.createElement('div');
@@ -111,6 +112,30 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
         marker.getElement().style.zIndex = item.id === selectedId ? '2' : '1';
       }
     },
+    showAlerts(list: readonly AlertMapMarker[], selectedId: string | null): void {
+      const wanted = new Set(list.map((item) => item.id));
+      for (const [id, marker] of alertMarkers) {
+        if (!wanted.has(id)) {
+          marker.remove();
+          alertMarkers.delete(id);
+        }
+      }
+      for (const item of list) {
+        let marker = alertMarkers.get(item.id);
+        if (!marker) {
+          const created = document.createElement('div');
+          created.setAttribute('aria-hidden', 'true');
+          marker = new Marker({ element: created, anchor: 'center' });
+          marker.setLngLat([...item.position]).addTo(map);
+          alertMarkers.set(item.id, marker);
+        } else {
+          marker.setLngLat([...item.position]);
+        }
+        fillAlertMarker(marker.getElement(), item, item.id === selectedId);
+        // Sous les tricycles (1 et 2) : le repère du tricycle reste lisible et cliquable.
+        marker.getElement().style.zIndex = '0';
+      }
+    },
     fitBounds(bounds): void {
       map.fitBounds([[...bounds[0]], [...bounds[1]]], { padding: 32, maxZoom: 16, duration: 0 });
     },
@@ -120,6 +145,8 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
     destroy(): void {
       markers.forEach((marker) => marker.remove());
       markers.clear();
+      alertMarkers.forEach((marker) => marker.remove());
+      alertMarkers.clear();
       map.remove();
     },
   };

@@ -1,0 +1,63 @@
+/**
+ * Types des alertes (tag `tracking` de `docs/api/openapi.yaml`, `listAlerts`, `getAlert`),
+ * recopiés champ pour champ : mêmes noms, mêmes champs obligatoires, `null` là où le contrat
+ * déclare `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord, puis ici.
+ *
+ * Volontairement absents, parce qu'aucun écran du back-office ne les affiche encore :
+ * `passenger` (passager d'une alerte `SAFETY`, avec son numéro), `raisedBy`, `acknowledgedBy` et
+ * `acknowledgementComment` (texte libre). Le chauffeur reprend `DriverSummary` sans note ni numéro
+ * (`ride.models.ts`).
+ */
+import { VehicleSummary } from './driver.models';
+import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+import { DriverSummary, Point } from './ride.models';
+
+/** `components.schemas.AlertType`. */
+export type AlertType =
+  | 'TABLET_SILENT'
+  | 'OUT_OF_ZONE'
+  | 'OFF_DUTY_MOVEMENT'
+  | 'SAFETY'
+  | 'MAINTENANCE_DUE'
+  | 'DRIVER_LICENSE_EXPIRING'
+  | 'OFF_SCHEDULE_SHIFT';
+
+/**
+ * `components.schemas.AlertStatus` : `OPEN` à traiter, `ACKNOWLEDGED` prise en charge,
+ * `RESOLVED` close automatiquement.
+ */
+export type AlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
+
+/** Statuts d'une alerte encore à suivre (`OPEN` et `ACKNOWLEDGED`, `websocket.md` § 3.3). */
+export const ACTIVE_ALERT_STATUSES: readonly AlertStatus[] = ['OPEN', 'ACKNOWLEDGED'];
+
+/** `components.schemas.Alert`, sans les champs listés en tête de fichier. */
+export interface Alert {
+  id: Uuid;
+  type: AlertType;
+  status: AlertStatus;
+  vehicle?: VehicleSummary | null;
+  driver?: DriverSummary | null;
+  rideId?: Uuid | null;
+  shiftId?: Uuid | null;
+  /**
+   * Position au déclenchement ; pour une tablette silencieuse, dernière position connue. `null`
+   * quand aucune position n'est connue.
+   */
+  position?: Point | null;
+  /** Heure de la mesure de `position` (UTC). */
+  positionRecordedAt?: DateTimeUtc | null;
+  createdAt: DateTimeUtc;
+  acknowledgedAt?: DateTimeUtc | null;
+  resolvedAt?: DateTimeUtc | null;
+  escalatedBySmsAt?: DateTimeUtc | null;
+  maintenancePlanId?: Uuid | null;
+  driverDocumentId?: Uuid | null;
+  dueOdometerKm?: number | null;
+  dueDate?: string | null;
+}
+
+/** `components.schemas.AlertPage`. */
+export interface AlertPage extends PageInfo {
+  items: Alert[];
+}

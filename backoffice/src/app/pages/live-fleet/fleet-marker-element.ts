@@ -1,4 +1,4 @@
-import { FleetMapMarker } from './fleet-map-adapter';
+import { AlertMapMarker, FleetMapMarker } from './fleet-map-adapter';
 
 /**
  * Remplit l'élément du repère d'un tricycle (charte § 7) : disque jaune cerclé de noir de 36 px
@@ -50,4 +50,31 @@ export function fillFleetMarker(
     chip.append(silent);
   }
   element.replaceChildren(disc, chip);
+}
+
+/**
+ * Remplit l'élément de la dernière position connue d'une tablette silencieuse : cercle en
+ * pointillé centré sur la position (traitement « avertissement » du badge « Tablette silencieuse » :
+ * jaune clair, contour #6E5200), point central, et étiquette blanche écrite en #6E5200 sous le
+ * cercle. Décor pour les lecteurs d'écran ; ne capte pas les clics (le repère du tricycle, au-dessus,
+ * reste cliquable).
+ */
+export function fillAlertMarker(
+  element: HTMLElement,
+  marker: AlertMapMarker,
+  selected: boolean,
+): void {
+  Array.from(element.classList)
+    .filter((name) => name.startsWith('fj-alert-marker-'))
+    .forEach((name) => element.classList.remove(name));
+  element.classList.add('fj-alert-marker');
+  element.classList.toggle('fj-alert-marker-selected', selected);
+  element.title = marker.title;
+
+  const dot = document.createElement('span');
+  dot.className = 'fj-alert-dot';
+  const label = document.createElement('span');
+  label.className = 'fj-alert-label';
+  label.textContent = marker.label;
+  element.replaceChildren(dot, label);
 }

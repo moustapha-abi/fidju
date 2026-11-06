@@ -13,6 +13,7 @@ import { Router } from '@angular/router';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
+import { Alert } from '../../api/alert.models';
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { TrackingApi } from '../../api/tracking-api.service';
 import { VehicleLiveStatus } from '../../api/tracking.models';
@@ -21,7 +22,7 @@ import { Zone } from '../../api/zone.models';
 import { AuthService } from '../../auth/auth.service';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
 import { LiveMessage } from '../../shared/live-message';
-import { FleetMapMarker } from './fleet-map-adapter';
+import { AlertMapMarker, FleetMapMarker } from './fleet-map-adapter';
 import { FleetMap } from './fleet-map';
 import {
   availabilityKey,
@@ -30,12 +31,15 @@ import {
   markerState,
   positionAge,
 } from './live-fleet-format';
+import { SilentTabletAlerts } from './silent-tablet-alerts';
+import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
 
 /** Rôles du contrat (`x-roles`) de `listLatestVehiclePositions` : tous ceux du back-office. */
 export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES;
 
 /**
- * Relecture automatique de l'état des véhicules, en secondes.
+ * Relecture automatique de l'état des véhicules et des alertes « tablette silencieuse », en
+ * secondes.
  *
  * Critère de L1-TRK-01 : « La position affichée au back-office a moins de 10 s de retard quand le
  * réseau est disponible et que le tricycle est en service. » Tant que la diffusion par WebSocket
@@ -45,6 +49,9 @@ export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES
  * relecture, plus la durée de la requête). 5 secondes laissent l'autre moitié du budget de 10 s à
  * la tablette ; la relecture restera le repli du temps réel quand celui-ci arrivera. Une lecture
  * coûte une requête légère (3 tricycles au pilote, une seule page).
+ *
+ * Les alertes « tablette silencieuse » (L1-TRK-02) sont relues au même rythme, tant que la
+ * diffusion `/topic/alerts` (`docs/api/websocket.md` § 3.3) n'est pas publiée par le cœur.
  */
 export const LIVE_FLEET_REFRESH_SECONDS = 5;
 
@@ -92,12 +99,20 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * hors service ne sont jamais servies par l'API (ADR 0011) : un tricycle hors service garde sa
  * dernière position de service, grisée sur la carte.
  *
+ * Tablettes silencieuses (L1-TRK-02, partie 2) : panneau au-dessus de la liste des véhicules
+ * (`SilentTabletAlerts`), relu au même rythme, et dernière position connue de chaque alerte
+ * dessinée sur la carte par un cercle en pointillé ; choisir une alerte centre la carte sur cette
+ * position. Le panneau annonce lui-même les tablettes devenues silencieuses ou de nouveau actives :
+ * la liste des véhicules ne les annonce plus, pour ne pas les dire deux fois.
+ *
  * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », demandes
- * sans chauffeur, remises de caisse, alertes et bouton « Appeler » (L1-TRK-02).
+ * sans chauffeur, remises de caisse, autres alertes, « Prendre en charge » (`acknowledgeAlert`,
+ * pas encore servi) et bouton « Appeler ».
  */
 @Component({
   selector: 'fj-live-fleet',
-  imports: [TranslatePipe, FleetMap],
+  imports: [TranslatePipe, FleetMap, SilentTabletAlerts],
+  providers: [SilentTabletAlertsStore],
   templateUrl: './live-fleet.html',
   styleUrl: './live-fleet.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -110,6 +125,8 @@ export class LiveFleet implements OnInit {
   private readonly translate = inject(TranslateService);
   private readonly document = inject(DOCUMENT);
   private readonly map = viewChild(FleetMap);
+  /** Alertes « tablette silencieuse » ouvertes ou prises en charge. */
+  private readonly alerts = inject(SilentTabletAlertsStore);
   private request?: Subscription;
   private zonesRequest?: Subscription;
   /** Lecture en cours lancée par le minuteur, pas par l'opérateur. */
@@ -126,6 +143,15 @@ export class LiveFleet implements OnInit {
   protected readonly autoFailed = signal(false);
   /** Véhicule choisi dans la liste ou sur la carte. */
   protected readonly selectedId = signal<string | null>(null);
+  /** Alerte choisie dans le panneau des tablettes silencieuses. */
+  private readonly chosenAlertId = signal<string | null>(null);
+  /** Alerte choisie, tant qu'elle est encore affichée avec une position. */
+  protected readonly selectedAlertId = computed(() => {
+    const chosen = this.chosenAlertId();
+    return this.alerts.state().items.some((alert) => alert.id === chosen && alert.position)
+      ? chosen
+      : null;
+  });
   /** Zones de service dessinées sur la carte. */
   protected readonly zones = signal<readonly Zone[]>([]);
   protected readonly zonesFailed = signal(false);
@@ -150,6 +176,15 @@ export class LiveFleet implements OnInit {
       .map((item) => this.marker(item, now));
   });
 
+  /** Dernières positions connues des tablettes silencieuses ; aucune pour une alerte sans position. */
+  protected readonly alertMarkers = computed<readonly AlertMapMarker[]>(() => {
+    const now = this.now();
+    return this.alerts
+      .state()
+      .items.filter((alert) => alert.position)
+      .map((alert) => this.alertMarker(alert, now));
+  });
+
   constructor() {
     const timer = setInterval(() => this.tick(), LIVE_FLEET_REFRESH_SECONDS * 1000);
     // Retour sur l'onglet : relecture aussitôt, sans attendre le tour suivant du minuteur.
@@ -170,6 +205,7 @@ export class LiveFleet implements OnInit {
 
   ngOnInit(): void {
     this.load();
+    this.alerts.load();
     this.loadZones();
   }
 
@@ -203,12 +239,25 @@ export class LiveFleet implements OnInit {
     if (!position) {
       return;
     }
+    this.chosenAlertId.set(null);
     this.selectedId.set(item.vehicle.id);
+    this.map()?.centerOn([position.lng, position.lat]);
+  }
+
+  /** Alerte choisie dans le panneau : la carte se centre sur sa dernière position connue. */
+  protected locateAlert(alert: Alert): void {
+    const position = alert.position;
+    if (!position) {
+      return;
+    }
+    this.selectedId.set(null);
+    this.chosenAlertId.set(alert.id);
     this.map()?.centerOn([position.lng, position.lat]);
   }
 
   /** Repère choisi sur la carte : la ligne du véhicule est mise en avant, sans déplacer le focus. */
   protected vehicleClicked(vehicleId: string): void {
+    this.chosenAlertId.set(null);
     this.selectedId.set(vehicleId);
   }
 
@@ -232,19 +281,19 @@ export class LiveFleet implements OnInit {
   }
 
   /**
-   * Tour du minuteur : l'ancienneté des positions avance ; puis tous les véhicules sont relus sans
-   * effacer la liste, sauf si l'onglet est masqué, si une lecture est en cours (y compris la
-   * relecture précédente encore sans réponse : jamais deux requêtes à la fois) ou si l'accès a été
-   * refusé (l'opérateur se reconnecte ou change de page).
+   * Tour du minuteur : l'ancienneté des positions avance ; puis tous les véhicules et les alertes
+   * sont relus sans effacer les listes, sauf si l'onglet est masqué. Chaque liste est passée si sa
+   * lecture est en cours (y compris la relecture précédente encore sans réponse : jamais deux
+   * requêtes à la fois) ou si son accès a été refusé (l'opérateur se reconnecte ou change de page).
    */
   private tick(): void {
     this.now.set(new Date());
+    if (this.document.visibilityState === 'hidden') {
+      return;
+    }
+    this.alerts.refresh();
     const current = this.fleet();
-    const busy =
-      current.kind === 'loading' ||
-      this.silentRequest ||
-      isAccessRefusal(current.error) ||
-      this.document.visibilityState === 'hidden';
+    const busy = current.kind === 'loading' || this.silentRequest || isAccessRefusal(current.error);
     if (!busy) {
       this.silentRefresh();
     }
@@ -336,8 +385,8 @@ export class LiveFleet implements OnInit {
   }
 
   /**
-   * Changements à annoncer après une relecture : état d'un véhicule, tablette devenue silencieuse
-   * ou de nouveau active, véhicules ajoutés ou retirés. Les déplacements ne sont pas annoncés.
+   * Changements à annoncer après une relecture : état d'un véhicule, véhicules ajoutés ou retirés.
+   * Les déplacements ne sont pas annoncés, ni la tablette silencieuse, annoncée par son panneau.
    */
   private changes(
     before: readonly VehicleLiveStatus[],
@@ -356,12 +405,6 @@ export class LiveFleet implements OnInit {
       if (markerState(old.availability) !== markerState(item.availability)) {
         const state = t(`liveFleet.announce.state.${markerState(item.availability)}`);
         changes.push(t('liveFleet.announce.vehicle', { plate, change: state }));
-      }
-      if (old.silent !== item.silent) {
-        const change = t(
-          item.silent ? 'liveFleet.announce.silent' : 'liveFleet.announce.notSilent',
-        );
-        changes.push(t('liveFleet.announce.vehicle', { plate, change }));
       }
     }
     const sameSet =
@@ -398,6 +441,22 @@ export class LiveFleet implements OnInit {
         state: stateText,
         at: formatPositionTime(item.lastPosition?.recordedAt, now),
       }),
+    };
+  }
+
+  private alertMarker(alert: Alert, now: Date): AlertMapMarker {
+    const t = (key: string, params?: Record<string, string>) =>
+      this.translate.instant(key, params) as string;
+    const point = alert.position ?? { lat: 0, lng: 0 };
+    const plate = alert.vehicle?.plateNumber || t('liveFleet.alerts.unknownVehicle');
+    const at = formatPositionTime(alert.positionRecordedAt, now);
+    return {
+      id: alert.id,
+      position: [point.lng, point.lat],
+      label: t('liveFleet.alerts.map.label'),
+      title: at
+        ? t('liveFleet.alerts.map.title', { plate, at })
+        : t('liveFleet.alerts.map.titleNoTime', { plate }),
     };
   }
 }

@@ -36,6 +36,14 @@
   min-width: 0;
 }
 
+/* Colonne de droite : tablettes silencieuses, puis liste des véhicules. */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
 .map-notes {
   display: flex;
   flex-direction: column;

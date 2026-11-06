@@ -35,6 +35,10 @@
           <span class="legend-zone" aria-hidden="true"></span>
           {{ 'liveFleet.legend.zone' | translate }}
         </span>
+        <span class="legend-item">
+          <span class="fj-alert-legend" aria-hidden="true"></span>
+          {{ 'liveFleet.legend.silent' | translate }}
+        </span>
       </p>
       @if (zonesFailed()) {
         <p class="map-note" role="status" data-testid="live-fleet-zones-failed">
@@ -46,125 +50,135 @@
       [zones]="zones()"
       [markers]="markers()"
       [selectedId]="selectedId()"
+      [alerts]="alertMarkers()"
+      [selectedAlertId]="selectedAlertId()"
       (vehicleClicked)="vehicleClicked($event)"
     />
   </section>
 
-  <section class="list-block" aria-labelledby="live-fleet-list-title">
-    <div class="list-head">
-      <h2 id="live-fleet-list-title" class="block-title">{{ 'liveFleet.title' | translate }}</h2>
-      <div class="read-at" data-testid="live-fleet-summary">
-        @if (fleet().kind === 'loaded' && readAt()) {
-          <p>
-            {{
-              readAtKey(fleet().items.length)
-                | translate: { count: fleet().items.length, at: readAtText() }
-            }}
-          </p>
-          @if (autoFailed()) {
-            <p class="read-at-warning" data-testid="live-fleet-auto-failed">
-              {{ 'liveFleet.autoFailed' | translate }}
-            </p>
-          }
-        }
-      </div>
-    </div>
+  <div class="side">
+    <fj-silent-tablet-alerts
+      [now]="now()"
+      [selectedId]="selectedAlertId()"
+      (located)="locateAlert($event)"
+    />
 
-    @if (fleet().kind === 'loading') {
-      <!-- Annoncé par la zone d'annonce de la page. -->
-      <div class="state state-loading">
-        <span class="spinner" aria-hidden="true"></span>
-        <p>{{ 'liveFleet.loading' | translate }}</p>
+    <section class="list-block" aria-labelledby="live-fleet-list-title">
+      <div class="list-head">
+        <h2 id="live-fleet-list-title" class="block-title">{{ 'liveFleet.title' | translate }}</h2>
+        <div class="read-at" data-testid="live-fleet-summary">
+          @if (fleet().kind === 'loaded' && readAt()) {
+            <p>
+              {{
+                readAtKey(fleet().items.length)
+                  | translate: { count: fleet().items.length, at: readAtText() }
+              }}
+            </p>
+            @if (autoFailed()) {
+              <p class="read-at-warning" data-testid="live-fleet-auto-failed">
+                {{ 'liveFleet.autoFailed' | translate }}
+              </p>
+            }
+          }
+        </div>
       </div>
-    } @else if (fleet().kind === 'error' && fleet().error; as failure) {
-      <div class="state state-error" role="alert" data-testid="live-fleet-error">
-        <p>{{ errorKey(failure) | translate }}</p>
-        @if (failure.status === 401) {
-          <button type="button" class="btn btn-secondary" (click)="reconnect()">
-            {{ 'auth.expired.reconnect' | translate }}
-          </button>
-        } @else if (failure.status !== 403) {
-          <button type="button" class="btn btn-secondary" (click)="load()">
-            {{ 'common.retry' | translate }}
-          </button>
-        }
-      </div>
-    } @else if (fleet().items.length === 0) {
-      <div class="state state-empty" data-testid="live-fleet-empty">
-        <p>{{ 'liveFleet.empty' | translate }}</p>
-      </div>
-    } @else {
-      <p id="live-fleet-center-hint" class="visually-hidden">
-        {{ 'liveFleet.centerHint' | translate }}
-      </p>
-      <ul class="vehicle-list" data-testid="live-fleet-list">
-        @for (item of fleet().items; track item.vehicle.id) {
-          @let located = !!item.lastPosition;
-          <li>
-            <!-- Ligne entière cliquable (zone de plus de 48 px). Toujours un bouton : le focus ne
-                 se perd pas quand une position arrive ou disparaît à la relecture. -->
-            <button
-              type="button"
-              class="vehicle"
-              [class.vehicle-selected]="selectedId() === item.vehicle.id"
-              [attr.aria-current]="selectedId() === item.vehicle.id ? 'true' : null"
-              [attr.aria-disabled]="located ? null : 'true'"
-              [attr.aria-describedby]="located ? 'live-fleet-center-hint' : null"
-              [attr.data-vehicle]="item.vehicle.id"
-              (click)="select(item)"
-            >
-              <span class="vehicle-head">
-                <span class="vehicle-id">
-                  <span class="plate" data-testid="vehicle-plate">{{
-                    item.vehicle.plateNumber
-                  }}</span>
-                  @if (item.vehicle.fleetNumber) {
-                    <span class="fleet-number">{{
-                      'liveFleet.fleetNumber' | translate: { fleet: item.vehicle.fleetNumber }
-                    }}</span>
-                  }
-                </span>
-                <span class="badges">
-                  <span
-                    class="badge"
-                    [class]="'state-' + stateClass(item.availability)"
-                    data-testid="vehicle-state"
-                    >{{ stateKey(item.availability) | translate }}</span
-                  >
-                  @if (item.silent) {
-                    <span class="badge badge-silent" data-testid="vehicle-silent">{{
-                      'liveFleet.silent' | translate
-                    }}</span>
-                  }
-                </span>
-              </span>
-              <span class="vehicle-line" data-testid="vehicle-driver">
-                <span class="visually-hidden">{{ 'liveFleet.driverLabel' | translate }}</span>
-                @if (driverName(item.driver); as name) {
-                  {{ name }}
-                } @else {
-                  <span class="muted">{{ 'liveFleet.noDriver' | translate }}</span>
-                }
-              </span>
-              <span class="vehicle-line vehicle-position" data-testid="vehicle-position">
-                @if (located) {
-                  {{ 'liveFleet.positionAt' | translate: { at: positionTime(item) } }}
-                  @if (positionAge(item); as age) {
-                    <span class="age">· {{ age.key | translate: age.params }}</span>
-                  }
-                } @else {
-                  <span class="muted">{{ 'liveFleet.noPosition' | translate }}</span>
-                }
-              </span>
+
+      @if (fleet().kind === 'loading') {
+        <!-- Annoncé par la zone d'annonce de la page. -->
+        <div class="state state-loading">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{ 'liveFleet.loading' | translate }}</p>
+        </div>
+      } @else if (fleet().kind === 'error' && fleet().error; as failure) {
+        <div class="state state-error" role="alert" data-testid="live-fleet-error">
+          <p>{{ errorKey(failure) | translate }}</p>
+          @if (failure.status === 401) {
+            <button type="button" class="btn btn-secondary" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
             </button>
-          </li>
-        }
-      </ul>
-      @if (withoutPosition() > 0 && withoutPosition() === fleet().items.length) {
-        <p class="list-note" data-testid="live-fleet-none-located">
-          {{ 'liveFleet.noneLocated' | translate }}
+          } @else if (failure.status !== 403) {
+            <button type="button" class="btn btn-secondary" (click)="load()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      } @else if (fleet().items.length === 0) {
+        <div class="state state-empty" data-testid="live-fleet-empty">
+          <p>{{ 'liveFleet.empty' | translate }}</p>
+        </div>
+      } @else {
+        <p id="live-fleet-center-hint" class="visually-hidden">
+          {{ 'liveFleet.centerHint' | translate }}
         </p>
+        <ul class="vehicle-list" data-testid="live-fleet-list">
+          @for (item of fleet().items; track item.vehicle.id) {
+            @let located = !!item.lastPosition;
+            <li>
+              <!-- Ligne entière cliquable (zone de plus de 48 px). Toujours un bouton : le focus ne
+                 se perd pas quand une position arrive ou disparaît à la relecture. -->
+              <button
+                type="button"
+                class="vehicle"
+                [class.vehicle-selected]="selectedId() === item.vehicle.id"
+                [attr.aria-current]="selectedId() === item.vehicle.id ? 'true' : null"
+                [attr.aria-disabled]="located ? null : 'true'"
+                [attr.aria-describedby]="located ? 'live-fleet-center-hint' : null"
+                [attr.data-vehicle]="item.vehicle.id"
+                (click)="select(item)"
+              >
+                <span class="vehicle-head">
+                  <span class="vehicle-id">
+                    <span class="plate" data-testid="vehicle-plate">{{
+                      item.vehicle.plateNumber
+                    }}</span>
+                    @if (item.vehicle.fleetNumber) {
+                      <span class="fleet-number">{{
+                        'liveFleet.fleetNumber' | translate: { fleet: item.vehicle.fleetNumber }
+                      }}</span>
+                    }
+                  </span>
+                  <span class="badges">
+                    <span
+                      class="badge"
+                      [class]="'state-' + stateClass(item.availability)"
+                      data-testid="vehicle-state"
+                      >{{ stateKey(item.availability) | translate }}</span
+                    >
+                    @if (item.silent) {
+                      <span class="badge badge-silent" data-testid="vehicle-silent">{{
+                        'liveFleet.silent' | translate
+                      }}</span>
+                    }
+                  </span>
+                </span>
+                <span class="vehicle-line" data-testid="vehicle-driver">
+                  <span class="visually-hidden">{{ 'liveFleet.driverLabel' | translate }}</span>
+                  @if (driverName(item.driver); as name) {
+                    {{ name }}
+                  } @else {
+                    <span class="muted">{{ 'liveFleet.noDriver' | translate }}</span>
+                  }
+                </span>
+                <span class="vehicle-line vehicle-position" data-testid="vehicle-position">
+                  @if (located) {
+                    {{ 'liveFleet.positionAt' | translate: { at: positionTime(item) } }}
+                    @if (positionAge(item); as age) {
+                      <span class="age">· {{ age.key | translate: age.params }}</span>
+                    }
+                  } @else {
+                    <span class="muted">{{ 'liveFleet.noPosition' | translate }}</span>
+                  }
+                </span>
+              </button>
+            </li>
+          }
+        </ul>
+        @if (withoutPosition() > 0 && withoutPosition() === fleet().items.length) {
+          <p class="list-note" data-testid="live-fleet-none-located">
+            {{ 'liveFleet.noneLocated' | translate }}
+          </p>
+        }
       }
-    }
-  </section>
+    </section>
+  </div>
 </div>

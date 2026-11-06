@@ -1,0 +1,172 @@
+:host {
+  display: block;
+}
+
+/* Même cadre que la liste des véhicules, juste au-dessus d'elle. */
+.alerts-block {
+  padding: 16px 16px 18px;
+  border-radius: 18px;
+  background: var(--fj-surface);
+  box-shadow: 0 0 0 1px var(--fj-border);
+}
+
+.alerts-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.block-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.read-at {
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.read-at p {
+  margin: 0;
+}
+
+/* Avertissement : liste peut-être dépassée (texte #6E5200 sur fond clair, AA). */
+.read-at .read-at-warning {
+  margin-top: 4px;
+  color: var(--fj-on-yellow-light);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+}
+
+.state p {
+  margin: 0;
+}
+
+.state-loading {
+  flex-direction: row;
+  align-items: center;
+}
+
+.state-error {
+  background: var(--fj-red-light);
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+.alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 2px;
+  list-style: none;
+}
+
+/*
+ * Ligne d'alerte : fond jaune clair et contour jaune (avertissement de la charte, comme le badge
+ * « Tablette silencieuse »), texte noir (16,6:1 sur #FEF3CD). Jamais le rouge, réservé aux
+ * alertes de sécurité et aux erreurs.
+ */
+.alert {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  color: var(--fj-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.alert:hover:not([aria-disabled='true']) {
+  box-shadow: inset 0 0 0 2px var(--fj-black);
+}
+
+.alert[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* Alerte choisie : contour noir épais. */
+.alert-selected {
+  box-shadow: inset 0 0 0 3px var(--fj-black);
+}
+
+.alert-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alert-vehicle {
+  display: flex;
+  flex-direction: column;
+}
+
+.plate {
+  font-weight: 800;
+}
+
+/* #6E5200 sur #FEF3CD : 6,59:1. */
+.fleet-number {
+  color: var(--fj-on-yellow-light);
+  font-size: 0.8125rem;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* À traiter : badge « Tablette silencieuse » de la liste des véhicules, sur fond blanc (7,3:1). */
+.badge-silent {
+  background: #ffffff;
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+/* Prise en charge : neutre, texte noir sur blanc. */
+.badge-neutral {
+  background: #ffffff;
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+.alert-line {
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.alert-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Textes secondaires en #6E5200 sur le fond jaune clair (6,59:1, AA). */
+.muted,
+.age {
+  color: var(--fj-on-yellow-light);
+}
