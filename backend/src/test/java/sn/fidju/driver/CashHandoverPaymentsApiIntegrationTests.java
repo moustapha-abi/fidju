@@ -569,24 +569,36 @@ class CashHandoverPaymentsApiIntegrationTests {
         return id;
     }
 
-    /** Course écrite directement, prix annoncé 500 XOF, réduction donnée, payable en espèces. */
+    /**
+     * Course écrite directement, prix annoncé 500 XOF, réduction donnée, payable en espèces. Une course hélée n'a pas de
+     * réduction (rides_hailed_ck) : avec une réduction, la course est saisie par l'opérateur, avec un client fictif et une
+     * estimation.
+     */
     private UUID insertRide(String status, UUID driver, UUID vehicle, UUID shift, long discount) {
         UUID id = UUID.randomUUID();
         UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        boolean operator = discount > 0;
         jdbc.update(
                 "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
                         + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
-                        + " payment_method, created_at, started_at) VALUES (?, 'HELEE', ?, 1, 1, ?, ?, ?,"
+                        + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
+                        + " created_at, started_at) VALUES (?, ?, ?, 1, 1, ?, ?, ?,"
                         + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
-                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, ?, ?, 'CASH', now(), now())",
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, ?, ?, 'CASH', ?, ?, ?, ?,"
+                        + " now(), now())",
                 id,
+                operator ? "OPERATEUR" : "HELEE",
                 status,
                 driver,
                 vehicle,
                 shift,
                 fare,
                 discount,
-                500 - discount);
+                500 - discount,
+                operator ? "+221700000019" : null,
+                operator ? "Client Fictif Encaissements" : null,
+                operator ? "fr" : null,
+                operator ? UUID.randomUUID() : null);
         return id;
     }
 }
