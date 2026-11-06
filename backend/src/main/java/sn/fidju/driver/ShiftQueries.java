@@ -9,7 +9,8 @@ import java.util.UUID;
  * l'instant, le service désigné par son identifiant, dont le module {@code tracking} a besoin pour rattacher les
  * positions envoyées par le chauffeur (L1-TRK-01), et le service ouvert d'un chauffeur, dont le module {@code ride} a
  * besoin pour créer une course hélée (L1-RID-03), et les services ouverts, dont le module {@code tracking} a besoin pour
- * l'alerte « tablette silencieuse » (L1-TRK-02). Les autres lectures prévues (service d'un véhicule à un instant,
+ * l'alerte « tablette silencieuse » (L1-TRK-02), qui revalide aussi chaque service sous son verrou
+ * ({@link #lockOpenShiftOfDriver}) avant de l'examiner. Les autres lectures prévues (service d'un véhicule à un instant,
  * dernier service fermé d'un véhicule) viendront avec les stories qui les utilisent.
  */
 public interface ShiftQueries {

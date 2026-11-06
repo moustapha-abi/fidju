@@ -13,6 +13,7 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -42,6 +43,10 @@ import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
+import sn.fidju.driver.OpenShift;
+import sn.fidju.driver.ShiftPeriod;
+import sn.fidju.driver.ShiftQueries;
+import sn.fidju.shared.IdGenerator;
 import sn.fidju.tracking.AlertTestClockConfiguration.SettableClock;
 
 /**
@@ -102,6 +107,21 @@ class SilentTabletIntegrationTests {
     @Autowired
     private LoggingSystem loggingSystem;
 
+    @Autowired
+    private ShiftQueries shiftQueries;
+
+    @Autowired
+    private PositionRepository positionRepository;
+
+    @Autowired
+    private AlertRepository alertRepository;
+
+    @Autowired
+    private TrackingProperties trackingProperties;
+
+    @Autowired
+    private IdGenerator ids;
+
     private Instant t0;
 
     @BeforeEach
@@ -125,6 +145,7 @@ class SilentTabletIntegrationTests {
         DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
         jdbc.update("DELETE FROM fidju.alerts");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
         jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id IN (?, ?)", V1, V2);
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
@@ -322,9 +343,11 @@ class SilentTabletIntegrationTests {
 
     /**
      * Réception d'abord : une transaction enregistre une position du service et appelle la fermeture, comme
-     * {@code submitPositions}, sans valider ; elle tient le verrou du véhicule. La détection lancée pendant ce temps
-     * attend ce verrou ; après la validation, elle voit la position et ne crée pas d'alerte. Sans le verrou, elle ne
-     * voyait pas la position non validée et laissait une alerte ouverte malgré son arrivée (revue de la PR #203).
+     * {@code submitPositions}, sans valider ; elle tient le verrou du véhicule (et, par la clé étrangère de la position,
+     * un verrou partagé sur la ligne du service). La détection lancée pendant ce temps attend, sur la ligne du service
+     * qu'elle revalide d'abord ou sur le verrou du véhicule ; après la validation, elle voit la position et ne crée pas
+     * d'alerte. Sans le verrou, elle ne voyait pas la position non validée et laissait une alerte ouverte malgré son
+     * arrivée (revue de la PR #203).
      */
     @Test
     void detectionWaitsForPositionsBeingRecordedThenSeesThem() throws Exception {
@@ -344,7 +367,7 @@ class SilentTabletIntegrationTests {
 
             Callable<Integer> detection = silentTablets::detect;
             Future<Integer> detecting = pool.submit(detection);
-            awaitWaitersOnVehicleLock(1);
+            awaitLockWaiters(1);
             assertThat(detecting.isDone()).isFalse();
 
             commit.countDown();
@@ -360,9 +383,10 @@ class SilentTabletIntegrationTests {
 
     /**
      * Détection d'abord : une passe de détection tourne dans une transaction de test non validée (sa transaction par
-     * véhicule s'y joint) ; elle crée l'alerte et tient le verrou du véhicule. Un envoi de positions par
-     * {@code submitPositions} pendant ce temps attend ce verrou ; après la validation de l'alerte, il la voit et la
-     * ferme. Sans le verrou, la fermeture ne voyait pas l'alerte non validée, qui restait ouverte.
+     * véhicule s'y joint) ; elle crée l'alerte et tient la ligne du service puis le verrou du véhicule. Un envoi de
+     * positions par {@code submitPositions} pendant ce temps attend (sur la ligne du service à l'insertion de la
+     * position, ou sur le verrou du véhicule) ; après la validation de l'alerte, il la voit et la ferme. Sans le
+     * verrou, la fermeture ne voyait pas l'alerte non validée, qui restait ouverte.
      */
     @Test
     void positionsWaitForADetectionInProgressThenResolveItsAlert() throws Exception {
@@ -385,7 +409,7 @@ class SilentTabletIntegrationTests {
                 return null;
             };
             Future<Void> receiving = pool.submit(reception);
-            awaitWaitersOnVehicleLock(1);
+            awaitLockWaiters(1);
             assertThat(receiving.isDone()).isFalse();
 
             commit.countDown();
@@ -398,6 +422,124 @@ class SilentTabletIntegrationTests {
         assertThat(count()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM fidju.alerts", String.class)).isEqualTo("RESOLVED");
         expectSilent(false);
+    }
+
+    // ---------------------------------------------------------------- concurrence : fermeture du service
+
+    /**
+     * Service fermé par le vrai chemin ({@code closeShift}) entre la lecture des services ouverts et son examen : la
+     * détection travaille sur un instantané périmé, mais la revalidation sous verrou ne trouve plus le service ouvert ;
+     * aucune alerte (revue de la PR #203 : sans revalidation, une alerte naissait après la fermeture et bloquait le
+     * véhicule).
+     */
+    @Test
+    void aShiftClosedAfterTheSnapshotRaisesNoAlert() throws Exception {
+        UUID shift = insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        List<ShiftPeriod> snapshot = shiftQueries.openShifts();
+        assertThat(snapshot).extracting(ShiftPeriod::shiftId).containsExactly(shift);
+
+        closeShift(shift);
+
+        assertThat(shiftStatus(shift)).isEqualTo("CLOSED");
+        assertThat(detectorWithSnapshot(snapshot).detect()).isZero();
+        assertThat(count()).isZero();
+    }
+
+    /**
+     * Service remplacé entre la lecture et l'examen : fermé, puis un nouveau service ouvert par le même chauffeur sur un
+     * autre véhicule. Le service de l'instantané n'est pas examiné, même si son chauffeur a de nouveau un service ouvert.
+     */
+    @Test
+    void aShiftReplacedAfterTheSnapshotRaisesNoAlert() throws Exception {
+        UUID shift = insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        List<ShiftPeriod> snapshot = shiftQueries.openShifts();
+        closeShift(shift);
+        insertShift(AWA, V2, clock.instant(), null);
+
+        assertThat(detectorWithSnapshot(snapshot).detect()).isZero();
+        assertThat(count()).isZero();
+    }
+
+    /**
+     * Fermeture d'abord : une transaction verrouille la ligne du service ({@code SELECT ... FOR UPDATE}, comme
+     * {@code ShiftService.close}) et le ferme, sans valider. La détection lancée pendant ce temps lit encore le service
+     * ouvert dans {@code openShifts()} (fermeture non validée), puis attend son verrou ; après la validation, elle ne le
+     * trouve plus ouvert et ne crée pas d'alerte.
+     */
+    @Test
+    void detectionWaitsForAClosingShiftThenSkipsIt() throws Exception {
+        UUID shift = insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        CountDownLatch closed = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Runnable closing = () -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbc.queryForObject("SELECT id FROM fidju.shifts WHERE id = ? FOR UPDATE", UUID.class, shift);
+                jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz,"
+                        + " end_odometer_km = 10 WHERE id = ?", clock.instant().toString(), shift);
+                closed.countDown();
+                awaitLatch(commit);
+            });
+            Future<?> closingDone = pool.submit(closing);
+            assertThat(closed.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Callable<Integer> detection = silentTablets::detect;
+            Future<Integer> detecting = pool.submit(detection);
+            awaitLockWaiters(1);
+            assertThat(detecting.isDone()).isFalse();
+
+            commit.countDown();
+            closingDone.get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertThat(detecting.get(WAIT_SECONDS, TimeUnit.SECONDS)).isZero();
+        } finally {
+            commit.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(count()).isZero();
+        assertThat(shiftStatus(shift)).isEqualTo("CLOSED");
+    }
+
+    /**
+     * Détection d'abord : une passe de détection tourne dans une transaction de test non validée ; elle tient le verrou
+     * de ligne du service revalidé et crée l'alerte. Une fermeture par le vrai chemin ({@code closeShift}) lancée
+     * pendant ce temps attend ; elle aboutit après la validation de la détection. L'alerte, créée pendant que le service
+     * était ouvert, est juste et reste ouverte (la fermeture du service ne ferme pas l'alerte).
+     */
+    @Test
+    void closingWaitsForADetectionInProgress() throws Exception {
+        UUID shift = insertShift(AWA, V1, t0.minusSeconds(3600), null);
+        CountDownLatch detected = new CountDownLatch(1);
+        CountDownLatch commit = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> detection = () -> new TransactionTemplate(transactionManager).execute(status -> {
+                int created = silentTablets.detect();
+                detected.countDown();
+                awaitLatch(commit);
+                return created;
+            });
+            Future<Integer> detecting = pool.submit(detection);
+            assertThat(detected.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+            Callable<Void> closing = () -> {
+                closeShift(shift);
+                return null;
+            };
+            Future<Void> closingDone = pool.submit(closing);
+            awaitLockWaiters(1);
+            assertThat(closingDone.isDone()).isFalse();
+            assertThat(shiftStatus(shift)).isEqualTo("OPEN");
+
+            commit.countDown();
+            assertThat(detecting.get(WAIT_SECONDS, TimeUnit.SECONDS)).isEqualTo(1);
+            closingDone.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } finally {
+            commit.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(shiftStatus(shift)).isEqualTo("CLOSED");
+        assertThat(count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM fidju.alerts", String.class)).isEqualTo("OPEN");
     }
 
     // ---------------------------------------------------------------- outils
@@ -415,27 +557,65 @@ class SilentTabletIntegrationTests {
     }
 
     /**
-     * Attend que {@code expected} transactions attendent le verrou « tablette silencieuse » du véhicule V1 (au plus
-     * {@value #WAIT_SECONDS} secondes), lu dans {@code pg_locks} : forme à deux entiers ({@code objsubid} 2), espace de
-     * noms en {@code classid}, clé du véhicule en {@code objid} (entier non signé).
+     * Attend que {@code expected} sessions de la base de test attendent un verrou (au plus {@value #WAIT_SECONDS}
+     * secondes), lu dans {@code pg_stat_activity} ({@code wait_event_type = 'Lock'}). Le verrou attendu peut être le
+     * verrou consultatif « tablette silencieuse » du véhicule ou la ligne du service : la détection prend la ligne du
+     * service avant le verrou consultatif, et l'insertion d'une position verrouille en partage la ligne de son service
+     * (clé étrangère) avant que la réception ne prenne le verrou consultatif (voir {@link SilentTabletAlerts}).
      */
-    private void awaitWaitersOnVehicleLock(int expected) throws InterruptedException {
+    private void awaitLockWaiters(int expected) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
-        while (waitersOnVehicleLock() < expected) {
+        while (lockWaiters() < expected) {
             if (System.nanoTime() > deadline) {
-                throw new AssertionError("Aucune transaction n'attend le verrou du véhicule.");
+                throw new AssertionError("Aucune transaction n'attend de verrou.");
             }
             Thread.sleep(20);
         }
     }
 
-    private int waitersOnVehicleLock() {
+    private int lockWaiters() {
         return jdbc.queryForObject(
-                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2"
-                        + " AND classid::bigint = ? AND objid::bigint = ?",
-                Integer.class,
-                (long) AlertRepository.TABLET_SILENT_LOCK_NAMESPACE,
-                Integer.toUnsignedLong(AlertRepository.tabletSilentLockKey(V1)));
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                Integer.class);
+    }
+
+    /** Fermeture du service par le vrai chemin, {@code closeShift}, depuis la tablette du véhicule V1. */
+    private void closeShift(UUID shift) throws Exception {
+        mvc.perform(post("/api/v1/driver/shifts/" + shift + "/close")
+                        .header(HttpHeaders.AUTHORIZATION, TestTokens.driverOn(T1).subject(AWA.toString()).bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"endOdometerKm\":10}"))
+                .andExpect(status().isOk());
+    }
+
+    private String shiftStatus(UUID shift) {
+        return jdbc.queryForObject("SELECT status FROM fidju.shifts WHERE id = ?", String.class, shift);
+    }
+
+    /**
+     * Détecteur dont la lecture des services ouverts rend un instantané figé ({@code snapshot}) ; le reste passe par
+     * les vrais composants, dont la revalidation sous verrou ({@link ShiftQueries#lockOpenShiftOfDriver}).
+     */
+    private SilentTabletAlerts detectorWithSnapshot(List<ShiftPeriod> snapshot) {
+        ShiftQueries stale = new ShiftQueries() {
+            @Override
+            public Optional<ShiftPeriod> findShift(UUID shiftId) {
+                return shiftQueries.findShift(shiftId);
+            }
+
+            @Override
+            public List<ShiftPeriod> openShifts() {
+                return snapshot;
+            }
+
+            @Override
+            public Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId) {
+                return shiftQueries.lockOpenShiftOfDriver(driverId);
+            }
+        };
+        return new SilentTabletAlerts(
+                stale, positionRepository, alertRepository, trackingProperties, ids, clock, transactionManager);
     }
 
     private void expectSilent(boolean silent) throws Exception {

@@ -18,6 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import sn.fidju.driver.OpenShift;
 import sn.fidju.driver.ShiftPeriod;
 import sn.fidju.driver.ShiftQueries;
 import sn.fidju.shared.IdGenerator;
@@ -78,7 +79,37 @@ import sn.fidju.tracking.PositionRepository.LatestPosition;
  *
  * <p>Chaque service ouvert est examiné dans sa propre transaction courte : la passe ne garde pas le verrou d'un véhicule
  * pendant qu'elle examine les autres, et ne retarde que les envois de positions du véhicule en cours d'examen. Le
- * verrou ne touche aucune ligne : ni la table {@code vehicles} du module Flotte, ni les alertes.
+ * verrou consultatif ne touche aucune ligne : ni la table {@code vehicles} du module Flotte, ni les alertes.
+ *
+ * <p><strong>Concurrence entre détection et fermeture du service</strong> : la liste des services ouverts
+ * ({@link ShiftQueries#openShifts()}) est lue une fois, avant les transactions par service ; un service peut donc être
+ * fermé entre cette lecture et son examen. Sans précaution, la détection prendrait cet instantané périmé pour un service
+ * encore ouvert et créerait, après la fermeture, une alerte qui resterait ouverte, marquerait le véhicule
+ * {@code silent} et bloquerait toute nouvelle alerte jusqu'au retour de ses positions (revue de la PR #203). Chaque
+ * transaction d'examen commence donc, <strong>avant</strong> le verrou consultatif et avant toute lecture, par
+ * revalider le service sous son verrou de ligne, par l'API publique du module Chauffeurs
+ * ({@link ShiftQueries#lockOpenShiftOfDriver}, {@code SELECT ... FOR UPDATE}, le verrou que prend la fermeture du
+ * service) ; le service est ignoré si son chauffeur n'a plus de service ouvert ou si son service ouvert est un autre
+ * (identifiant différent). Le verrou est tenu jusqu'à la fin de la transaction d'examen :
+ *
+ * <ul>
+ *   <li><strong>la fermeture tient le verrou d'abord</strong> : la détection attend ; quand elle l'obtient, PostgreSQL
+ *       réévalue la condition {@code status = 'OPEN'} sur la ligne validée, le service n'est plus trouvé et aucune
+ *       alerte n'est créée ;
+ *   <li><strong>la détection tient le verrou d'abord</strong> : la fermeture attend la fin de l'examen ; une alerte
+ *       éventuellement créée l'a été pendant que le service était ouvert, et elle est juste.
+ * </ul>
+ *
+ * <p><strong>Ordre des verrous</strong> (pas d'interblocage) : la détection prend le verrou de ligne du service, puis le
+ * verrou consultatif du véhicule. La fermeture du service ne prend que le verrou de ligne du service, jamais le verrou
+ * consultatif. La réception des positions ne verrouille pas le service explicitement (lecture simple par
+ * {@link ShiftQueries#findShift}) ; l'insertion des positions, par la clé étrangère {@code vehicle_positions.shift_id},
+ * prend au plus un verrou partagé ({@code FOR KEY SHARE}) sur la ligne du service, puis la réception prend le verrou
+ * consultatif. Tous les chemins vont donc de la ligne du service vers le verrou consultatif, jamais l'inverse ; aucun ne
+ * demande la ligne d'un service en tenant déjà le verrou consultatif (la fermeture de l'alerte ne change pas sa clé
+ * étrangère vers le service, et l'insertion de l'alerte vise le service dont la détection tient déjà la ligne). Une
+ * réception de positions du service examiné attend donc, au plus, la fin de la transaction d'examen, sur la ligne du
+ * service ou sur le verrou consultatif.
  *
  * <p><strong>Cadence</strong> : la tâche passe toutes les {@code fidju.tracking.silent-tablet-check-interval} (durée ISO
  * 8601, {@code PT30S} par défaut : réglage technique, pas une valeur métier), la première fois après le même délai.
@@ -126,7 +157,8 @@ class SilentTabletAlerts {
     }
 
     /**
-     * Une passe de détection : une transaction courte par service ouvert, sous le verrou de son véhicule.
+     * Une passe de détection : une transaction courte par service ouvert, sous le verrou de ligne du service revalidé
+     * puis sous le verrou de son véhicule.
      *
      * @return nombre d'alertes créées
      */
@@ -145,11 +177,22 @@ class SilentTabletAlerts {
     }
 
     /**
-     * Examine un service ouvert, dans la transaction en cours.
+     * Examine un service lu ouvert, dans la transaction en cours : revalidé sous son verrou de ligne, ignoré s'il n'est
+     * plus le service ouvert de son chauffeur.
      *
      * @return vrai si une alerte a été créée
      */
     private boolean detect(ShiftPeriod shift, Duration threshold) {
+        // Service revalidé d'abord, sous le verrou de ligne de sa fermeture : l'instantané de openShifts() peut être
+        // périmé. Une fermeture en cours se termine d'abord et le service n'est plus trouvé ; une fermeture lancée
+        // ensuite attend la fin de cette transaction. Verrou de ligne avant verrou consultatif (voir la classe).
+        Optional<OpenShift> stillOpen = shifts.lockOpenShiftOfDriver(shift.driverId());
+        if (stillOpen.isEmpty() || !stillOpen.get().shiftId().equals(shift.shiftId())) {
+            log.debug("Service {} (véhicule {}, chauffeur {}) fermé depuis la lecture des services ouverts : non"
+                            + " examiné.",
+                    shift.shiftId(), shift.vehicleId(), shift.driverId());
+            return false;
+        }
         // Verrou avant toute lecture : un envoi de positions du véhicule en cours se termine d'abord, et les lectures
         // suivantes (lecture validée) voient ses positions.
         alerts.lockTabletSilent(shift.vehicleId());

@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
+import sn.fidju.driver.OpenShift;
 import sn.fidju.driver.ShiftPeriod;
 import sn.fidju.driver.ShiftQueries;
 import sn.fidju.shared.GeoPoint;
@@ -64,6 +65,13 @@ class SilentTabletAlertsTests {
     private void openShiftStartedSecondsAgo(long seconds) {
         when(shifts.openShifts())
                 .thenReturn(List.of(new ShiftPeriod(SHIFT, DRIVER, VEHICLE, NOW.minusSeconds(seconds), null)));
+        stillOpen(SHIFT, DRIVER, VEHICLE, NOW.minusSeconds(seconds));
+    }
+
+    /** Revalidation sous verrou : le service est toujours le service ouvert de son chauffeur. */
+    private void stillOpen(UUID shift, UUID driver, UUID vehicle, Instant startedAt) {
+        when(shifts.lockOpenShiftOfDriver(driver))
+                .thenReturn(Optional.of(new OpenShift(shift, driver, vehicle, startedAt, null)));
     }
 
     @Test
@@ -74,20 +82,26 @@ class SilentTabletAlertsTests {
     }
 
     /**
-     * Une transaction courte par service ouvert, et dans chacune le verrou du véhicule avant la lecture de la dernière
-     * réception et avant l'insertion ; le compte des alertes créées porte sur toute la passe.
+     * Une transaction courte par service ouvert, et dans chacune, dans cet ordre : le service revalidé sous son verrou de
+     * ligne, le verrou du véhicule, la lecture de la dernière réception, l'insertion ; le compte des alertes créées
+     * porte sur toute la passe.
      */
     @Test
-    void eachOpenShiftIsExaminedInItsOwnTransactionUnderItsVehicleLock() {
+    void eachOpenShiftIsExaminedInItsOwnTransactionUnderItsShiftThenVehicleLocks() {
         UUID otherVehicle = UUID.fromString("0190d0a0-0000-7000-8000-00000000d011");
+        UUID otherDriver = UUID.fromString("0190d0a0-0000-7000-8000-00000000d012");
         UUID otherShift = UUID.fromString("0190d0a0-0000-7000-8000-00000000d013");
         UUID thirdVehicle = UUID.fromString("0190d0a0-0000-7000-8000-00000000d021");
+        UUID thirdDriver = UUID.fromString("0190d0a0-0000-7000-8000-00000000d022");
         UUID thirdShift = UUID.fromString("0190d0a0-0000-7000-8000-00000000d023");
         Instant startedAt = NOW.minusSeconds(3600);
         when(shifts.openShifts()).thenReturn(List.of(
                 new ShiftPeriod(SHIFT, DRIVER, VEHICLE, startedAt, null),
-                new ShiftPeriod(otherShift, DRIVER, otherVehicle, startedAt, null),
-                new ShiftPeriod(thirdShift, DRIVER, thirdVehicle, startedAt, null)));
+                new ShiftPeriod(otherShift, otherDriver, otherVehicle, startedAt, null),
+                new ShiftPeriod(thirdShift, thirdDriver, thirdVehicle, startedAt, null)));
+        stillOpen(SHIFT, DRIVER, VEHICLE, startedAt);
+        stillOpen(otherShift, otherDriver, otherVehicle, startedAt);
+        stillOpen(thirdShift, thirdDriver, thirdVehicle, startedAt);
         when(positions.lastReceivedOfShift(VEHICLE, SHIFT, startedAt)).thenReturn(Optional.empty());
         when(positions.lastReceivedOfShift(otherVehicle, otherShift, startedAt))
                 .thenReturn(Optional.of(NOW.minusSeconds(10)));
@@ -99,9 +113,12 @@ class SilentTabletAlertsTests {
 
         verify(transactionManager, times(3)).getTransaction(any());
         verify(transactionManager, times(3)).commit(any());
-        InOrder order = inOrder(transactionManager, alerts, positions);
+        InOrder order = inOrder(transactionManager, shifts, alerts, positions);
+        order.verify(shifts).openShifts();
+        Map<UUID, UUID> driverOf = Map.of(VEHICLE, DRIVER, otherVehicle, otherDriver, thirdVehicle, thirdDriver);
         for (UUID vehicle : List.of(VEHICLE, otherVehicle, thirdVehicle)) {
             order.verify(transactionManager).getTransaction(any());
+            order.verify(shifts).lockOpenShiftOfDriver(driverOf.get(vehicle));
             order.verify(alerts).lockTabletSilent(vehicle);
             order.verify(positions).lastReceivedOfShift(eq(vehicle), any(), any());
             if (!vehicle.equals(otherVehicle)) {
@@ -110,6 +127,68 @@ class SilentTabletAlertsTests {
             order.verify(transactionManager).commit(any());
         }
         verify(alerts, never()).insertTabletSilent(argThat(alert -> alert.vehicleId().equals(otherVehicle)));
+    }
+
+    /**
+     * Service fermé entre la lecture des services ouverts et son examen (revue de la PR #203) : la revalidation sous
+     * verrou ne le trouve plus ; ni verrou du véhicule, ni lecture de positions, ni alerte. La transaction se termine
+     * normalement.
+     */
+    @Test
+    void aShiftClosedSinceTheSnapshotIsSkippedBeforeAnyOtherLockOrRead() {
+        openShiftStartedSecondsAgo(3600);
+        when(shifts.lockOpenShiftOfDriver(DRIVER)).thenReturn(Optional.empty());
+
+        assertThat(detector(120).detect()).isZero();
+
+        InOrder order = inOrder(transactionManager, shifts);
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(shifts).lockOpenShiftOfDriver(DRIVER);
+        order.verify(transactionManager).commit(any());
+        verify(alerts, never()).lockTabletSilent(any());
+        verify(alerts, never()).insertTabletSilent(any());
+        verifyNoInteractions(positions);
+    }
+
+    /**
+     * Service remplacé : fermé puis un nouveau service ouvert par le même chauffeur avant l'examen ; l'ancien n'est pas
+     * examiné (le nouveau le sera à la passe suivante, avec sa propre ouverture comme référence).
+     */
+    @Test
+    void aShiftReplacedSinceTheSnapshotIsSkipped() {
+        openShiftStartedSecondsAgo(3600);
+        UUID newShift = UUID.fromString("0190d0a0-0000-7000-8000-00000000d033");
+        when(shifts.lockOpenShiftOfDriver(DRIVER))
+                .thenReturn(Optional.of(new OpenShift(newShift, DRIVER, VEHICLE, NOW.minusSeconds(10), null)));
+
+        assertThat(detector(120).detect()).isZero();
+
+        verify(alerts, never()).lockTabletSilent(any());
+        verify(alerts, never()).insertTabletSilent(any());
+        verifyNoInteractions(positions);
+    }
+
+    /** Un service sauté n'arrête pas la passe : les services suivants sont examinés. */
+    @Test
+    void aSkippedShiftDoesNotStopThePass() {
+        UUID otherVehicle = UUID.fromString("0190d0a0-0000-7000-8000-00000000d011");
+        UUID otherDriver = UUID.fromString("0190d0a0-0000-7000-8000-00000000d012");
+        UUID otherShift = UUID.fromString("0190d0a0-0000-7000-8000-00000000d013");
+        Instant startedAt = NOW.minusSeconds(3600);
+        when(shifts.openShifts()).thenReturn(List.of(
+                new ShiftPeriod(SHIFT, DRIVER, VEHICLE, startedAt, null),
+                new ShiftPeriod(otherShift, otherDriver, otherVehicle, startedAt, null)));
+        when(shifts.lockOpenShiftOfDriver(DRIVER)).thenReturn(Optional.empty());
+        stillOpen(otherShift, otherDriver, otherVehicle, startedAt);
+        when(positions.lastReceivedOfShift(any(), any(), any())).thenReturn(Optional.empty());
+        when(positions.findLatestOnDuty(anyCollection())).thenReturn(Map.of());
+        when(alerts.insertTabletSilent(any())).thenReturn(true);
+
+        assertThat(detector(120).detect()).isEqualTo(1);
+
+        verify(alerts, never()).lockTabletSilent(VEHICLE);
+        verify(alerts).insertTabletSilent(argThat(alert -> alert.shiftId().equals(otherShift)));
+        verify(alerts, times(1)).insertTabletSilent(any());
     }
 
     /** La fermeture prend le verrou du véhicule avant de chercher l'alerte à fermer. */
