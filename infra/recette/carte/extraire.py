@@ -54,7 +54,7 @@ from pmtiles.writer import Writer
 # le dernier build de chaque version du schéma (https://docs.protomaps.com/basemaps/downloads) :
 # un build plus ancien peut disparaître. L'image déjà construite reste sur GHCR (image-carte.sh) ;
 # seule une nouvelle extraction demande un build disponible.
-PROTOMAPS_BUILD = "20261030"
+PROTOMAPS_BUILD = "20261105"
 SOURCE_URL = f"https://build.protomaps.com/{PROTOMAPS_BUILD}.pmtiles"
 
 # Emprise : département de Ziguinchor (relation OSM 5568936, rectangle arrondi au centième de degré
