@@ -175,6 +175,7 @@ class OperatorDispatchApiIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
@@ -223,6 +224,7 @@ class OperatorDispatchApiIntegrationTests {
      */
     @Test
     void withoutAnyDriverOnShiftTheRideIsHandedOverToTheOperator() throws Exception {
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
 
         String created = createOperatorRide();
@@ -299,6 +301,7 @@ class OperatorDispatchApiIntegrationTests {
      */
     @Test
     void driversOnAVehicleUnderMaintenanceOrAlreadyOnARideAreNotAvailable() throws Exception {
+        jdbc.update("DELETE FROM fidju.cash_handovers WHERE shift_id = ?", shiftA);
         jdbc.update("DELETE FROM fidju.shifts WHERE id = ?", shiftA);
         insertOpenShift(driverA, V3);
         insertOperatorRide(driverB, V2, shiftB, "ACCEPTEE", "2026-10-31T07:00:00Z");
@@ -498,6 +501,7 @@ class OperatorDispatchApiIntegrationTests {
     /** Bout en bout : course saisie sans chauffeur disponible, puis attribuée au chauffeur qui prend son service. */
     @Test
     void aRideHandedOverToTheOperatorIsAssignedOnceADriverIsOnShift() throws Exception {
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         String rideId = JsonPath.read(createOperatorRide(), "$.id");
         awaitDelivered(rideId);
@@ -728,6 +732,7 @@ class OperatorDispatchApiIntegrationTests {
 
     @Test
     void neitherTheCustomerPhoneNorHisNameReachTheLogs(CapturedOutput output) throws Exception {
+        jdbc.update("DELETE FROM fidju.cash_handovers WHERE shift_id = ?", shiftB);
         jdbc.update("DELETE FROM fidju.shifts WHERE id = ?", shiftB);
         UUID ride = insertOperatorRide(null, null, null, "DISPATCH_OPERATEUR", "2026-10-31T07:00:00Z");
 

@@ -43,7 +43,8 @@ import sn.fidju.shared.IdGenerator;
  *
  * <p>Fermeture ({@code closeShift}) : service inconnu, d'un autre chauffeur ou d'un autre véhicule que celui de la
  * tablette appelante ({@code 404 RESOURCE_NOT_FOUND}, règle « Tablette appelante ») ;
- * service déjà fermé ({@code NO_OPEN_SHIFT}) ; kilométrage de fin inférieur au début ({@code ODOMETER_INVALID}).
+ * service déjà fermé ({@code NO_OPEN_SHIFT}) ; kilométrage de fin inférieur au début ({@code ODOMETER_INVALID}). Le
+ * service fermé, sa remise de caisse est créée dans la même transaction (L1-DRV-02, ADR 0012).
  *
  * <p>Journaux : identifiants du service, du chauffeur ({@code sub} du compte) et du véhicule ; jamais un nom, un
  * matricule ni un numéro.
@@ -60,6 +61,7 @@ class ShiftService {
     private final Clock clock;
     private final ApplicationEventPublisher events;
     private final EntityManager entityManager;
+    private final CashHandoverService cashHandovers;
 
     ShiftService(
             ShiftRepository shifts,
@@ -68,7 +70,8 @@ class ShiftService {
             IdGenerator ids,
             Clock clock,
             ApplicationEventPublisher events,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            CashHandoverService cashHandovers) {
         this.shifts = shifts;
         this.insertion = insertion;
         this.fleet = fleet;
@@ -76,6 +79,7 @@ class ShiftService {
         this.clock = clock;
         this.events = events;
         this.entityManager = entityManager;
+        this.cashHandovers = cashHandovers;
     }
 
     /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
@@ -118,7 +122,12 @@ class ShiftService {
         return Shift.of(shift, VehicleSummary.of(vehicle));
     }
 
-    /** Fermeture du service du chauffeur ; récapitulatif sans courses tant que les modules ride et payment manquent. */
+    /**
+     * Fermeture du service du chauffeur ; crée sa remise de caisse dans la même transaction, sous le verrou du service
+     * (ADR 0012, {@link CashHandoverService#createAtClose}). Le récapitulatif donne l'identifiant de la remise et les
+     * espèces à remettre ; les compteurs de courses et les paiements mobiles restent à zéro tant que le module Courses
+     * ne les fournit pas ({@code ShiftRideStatistics}) et que le paiement mobile n'existe pas (L1-PAY-02).
+     */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
     public ShiftSummary close(
             UUID driverId, CallingTablet tablet, UUID shiftId, long endOdometerKm, Instant occurredAt) {
@@ -131,10 +140,12 @@ class ShiftService {
         }
         ShiftRules.requireEndNotBelowStart(endOdometerKm, shift.startOdometerKm());
 
-        shift.close(now(), endOdometerKm, ShiftRules.truncated(occurredAt));
+        Instant receivedAt = now();
+        shift.close(receivedAt, endOdometerKm, ShiftRules.truncated(occurredAt));
         shifts.saveAndFlush(shift);
+        CashHandoverEntity handover = cashHandovers.createAtClose(shift, receivedAt);
         log.info("Service {} fermé par le chauffeur {} sur le véhicule {}.", shiftId, driverId, shift.vehicleId());
-        return ShiftSummary.withoutRides(Shift.of(shift, vehicleSummary(shift.vehicleId())));
+        return ShiftSummary.closed(Shift.of(shift, vehicleSummary(shift.vehicleId())), handover);
     }
 
     /**

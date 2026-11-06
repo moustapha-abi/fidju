@@ -115,3 +115,24 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Remises de caisse (L1-DRV-02, partie 1, V23 ; défense en profondeur sur le modèle de fares et otp_requests). Le cœur
+-- crée une remise à la fermeture du service ; ensuite, il ne modifie que son calcul (recalcul du montant attendu tant
+-- qu'elle attend sa validation) et sa validation par le gestionnaire (partie 2). fidju_app garde SELECT, INSERT et
+-- DELETE (la durée de conservation des remises n'est pas fixée), perd UPDATE et TRUNCATE sur la table, et ne reçoit que
+-- UPDATE de ces colonnes : même avec les identifiants de fidju_app, le service, le chauffeur, l'identifiant ou l'heure
+-- de création d'une remise ne se réécrivent pas.
+--
+-- Même règle que pour landmarks : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une
+-- version antérieure à V23 (test de migration arrêté à une version cible). Une migration qui renommerait
+-- cash_handovers ou l'une de ces colonnes adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".cash_handovers') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handovers FROM fidju_app;
+        GRANT UPDATE (status, cash_ride_count, expected_amount_xof, declared_amount_xof, received_amount_xof,
+            discrepancy_xof, comment, validated_by_user_id, validated_by_role, validated_at)
+            ON TABLE "${flyway:defaultSchema}".cash_handovers TO fidju_app;
+    END IF;
+END
+$$;

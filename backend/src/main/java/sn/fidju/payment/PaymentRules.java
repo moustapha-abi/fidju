@@ -3,12 +3,15 @@ package sn.fidju.payment;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import sn.fidju.driver.ShiftCollections;
 import sn.fidju.ride.RideStatus;
 
 /**
  * Règles de l'encaissement en espèces ({@code recordCashPayment}), reprises du contrat ({@code CashPaymentCreate}) et de
- * l'ADR 0009. Aucune règle de montant n'est ajoutée au contrat : ni plafond, ni refus d'un trop-perçu (question ouverte
- * de L1-PAY-01) ; tout écart avec le montant dû est accepté avec un motif.
+ * l'ADR 0009, et encaissements en espèces d'un service (ADR 0012). Aucune règle de montant n'est ajoutée au contrat : ni
+ * plafond, ni refus d'un trop-perçu (question ouverte de L1-PAY-01) ; tout écart avec le montant dû est accepté avec un
+ * motif.
  */
 final class PaymentRules {
 
@@ -97,6 +100,30 @@ final class PaymentRules {
                 .append("|discrepancyReason=").append(sized(order.discrepancyReason()))
                 .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
                 .toString();
+    }
+
+    /**
+     * Encaissements en espèces d'un service (ADR 0012, L1-DRV-02) : parmi les paiements des courses du service, ceux en
+     * espèces réussis ({@code CASH}, {@code SUCCEEDED}). Une course terminée et non payée n'a aucun paiement réussi, et
+     * un paiement mobile n'est pas en espèces : ni l'une ni l'autre n'entre dans le montant attendu. Chaque course compte
+     * pour son montant dû ({@code amountDueXof} : prix annoncé moins la réduction) ; le montant déclaré est la somme des
+     * montants encaissés confirmés par le chauffeur. L'index unique {@code payments_cash_succeeded_uq} (V21) garantit au
+     * plus un encaissement en espèces réussi par course.
+     *
+     * @throws ArithmeticException si une somme dépasse un {@code long} (jamais d'arrondi ni de troncature)
+     */
+    static ShiftCollections.CashCollection cashCollection(List<ShiftPaymentLine> payments) {
+        int count = 0;
+        long expected = 0L;
+        long declared = 0L;
+        for (ShiftPaymentLine payment : payments) {
+            if (payment.method() == PaymentMethod.CASH && payment.status() == PaymentStatus.SUCCEEDED) {
+                count = Math.addExact(count, 1);
+                expected = Math.addExact(expected, payment.amountDueXof());
+                declared = Math.addExact(declared, payment.amountXof());
+            }
+        }
+        return new ShiftCollections.CashCollection(count, expected, declared);
     }
 
     static Instant truncated(Instant value) {

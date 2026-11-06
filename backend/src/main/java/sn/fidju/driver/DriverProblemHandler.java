@@ -23,7 +23,12 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * d'accès (401, 403) sont rendus par la sécurité du cœur ({@code sn.fidju.account.security}).
  */
 @RestControllerAdvice(
-        assignableTypes = {ShiftController.class, PlannedShiftController.class, DriverListController.class})
+        assignableTypes = {
+            ShiftController.class,
+            PlannedShiftController.class,
+            DriverListController.class,
+            CashHandoverController.class
+        })
 class DriverProblemHandler {
 
     @ExceptionHandler(DriverException.class)

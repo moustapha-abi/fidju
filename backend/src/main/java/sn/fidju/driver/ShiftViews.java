@@ -58,9 +58,10 @@ final class ShiftViews {
     }
 
     /**
-     * Schéma {@code ShiftSummary}. Les modules {@code ride} et {@code payment} n'existent pas encore : compteurs et
-     * montants à zéro. La remise de caisse (ADR 0012, L1-DRV-02) n'est pas encore créée : {@code cashHandoverId}
-     * {@code null}.
+     * Schéma {@code ShiftSummary}. Les compteurs de courses ({@code rideCount}, {@code ridesByOrigin},
+     * {@code cancelledRideCount}, {@code unpaidRideCount}) restent à zéro tant que le module Courses ne les fournit pas
+     * ({@code ShiftRideStatistics}, {@code evenements-modules.md}, section 3.3), et {@code mobileMoneyCollectedXof} tant
+     * que le paiement mobile n'existe pas (L1-PAY-02).
      */
     record ShiftSummary(
             Shift shift,
@@ -72,8 +73,13 @@ final class ShiftViews {
             int unpaidRideCount,
             UUID cashHandoverId) {
 
-        static ShiftSummary withoutRides(Shift shift) {
-            return new ShiftSummary(shift, 0, RidesByOrigin.NONE, 0, 0L, 0L, 0, null);
+        /**
+         * Récapitulatif de la fermeture ({@code closeShift}) : identifiant de la remise de caisse créée (ADR 0012) et
+         * espèces à remettre, égales à son montant attendu ({@code cashCollectedXof} du contrat).
+         */
+        static ShiftSummary closed(Shift shift, CashHandoverEntity handover) {
+            return new ShiftSummary(
+                    shift, 0, RidesByOrigin.NONE, 0, handover.expectedAmountXof(), 0L, 0, handover.getId());
         }
     }
 

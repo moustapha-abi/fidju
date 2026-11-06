@@ -139,6 +139,10 @@ class AlertApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        jdbc.update(
+                "DELETE FROM fidju.cash_handovers WHERE shift_id IN"
+                        + " (SELECT id FROM fidju.shifts WHERE vehicle_id IN (?, ?))",
+                VA, VB);
         jdbc.update("DELETE FROM fidju.shifts WHERE vehicle_id IN (?, ?)", VA, VB);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id IN (?, ?)", VA, VB);
         jdbc.update("DELETE FROM fidju.users WHERE id = ?", AWA);

@@ -9,6 +9,14 @@
  * {@code /api/v1/driver/planned-shifts}), interne au module ({@code evenements-modules.md}, section 3.3), avec le
  * journal de ses créations, modifications et annulations.
  *
+ * <p>L1-DRV-02, partie 1 : remise de caisse créée par le système à la fermeture du service, dans la transaction de
+ * {@code closeShift} et sous le verrou du service, une par service, même sans course payée en espèces (ADR 0012 ; table
+ * {@code cash_handovers}, migration V23) ; son identifiant est renvoyé dans {@code ShiftSummary.cashHandoverId}.
+ * Lecture et liste des remises (routes {@code /api/v1/cash-handovers} et {@code /api/v1/cash-handovers/{cashHandoverId}}),
+ * le chauffeur ne voyant que les siennes. Pas encore (partie 2) : validation par le gestionnaire
+ * ({@code validateCashHandover}) et API publique {@code CashHandovers} appelée par le module Paiement à l'encaissement
+ * (recalcul du montant attendu, refus après validation).
+ *
  * <p>API publique : l'événement {@link sn.fidju.driver.ShiftOpened}, publié à l'ouverture d'un service
  * ({@code docs/conception/evenements-modules.md}, section 3.3) ; la lecture d'un service par son identifiant
  * ({@link sn.fidju.driver.ShiftQueries#findShift}, {@link sn.fidju.driver.ShiftPeriod}), pour le rattachement des
@@ -21,7 +29,8 @@
  * ({@link sn.fidju.driver.DriverAvailability#dutyOfVehicles}, {@link sn.fidju.driver.VehicleDuty}), pour la vue « Flotte
  * en direct » du module Suivi (L1-TRK-01, partie 2a).
  * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur), implémentée par le module
- * Courses. Implémente les SPI
+ * Courses, et la SPI {@link sn.fidju.driver.ShiftCollections} (encaissements en espèces d'un service, base de la remise
+ * de caisse), implémentée par le module Paiement. Implémente les SPI
  * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.VehicleShiftOdometer} du module Flotte. Entités,
  * dépôts, services, contrôleur et corps de requête et de réponse restent en visibilité package.
  *

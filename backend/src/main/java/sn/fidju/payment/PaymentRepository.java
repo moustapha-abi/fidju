@@ -4,6 +4,8 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -21,6 +23,9 @@ class PaymentRepository {
             + " VALUES (:id, :rideId, :shiftId, :method, :status, :revision, :amountXof, :announcedPriceXof,"
             + " :amountDueXof, :discrepancyReason, :recordedByUserId, :recordedByRole, :occurredAt, :createdAt,"
             + " :completedAt)";
+
+    private static final String SHIFT_PAYMENTS = "SELECT method, status, amount_xof, amount_due_xof"
+            + " FROM fidju.payments WHERE shift_id = :shiftId";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -45,6 +50,21 @@ class PaymentRepository {
                 .addValue("occurredAt", utc(payment.occurredAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("createdAt", utc(payment.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("completedAt", utc(payment.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE));
+    }
+
+    /**
+     * Paiements des courses du service (index {@code payments_shift_idx}), réduits au moyen, au statut et aux montants,
+     * lus dans la transaction en cours. Le motif d'écart n'est pas lu.
+     */
+    List<ShiftPaymentLine> findOfShift(UUID shiftId) {
+        return jdbc.query(
+                SHIFT_PAYMENTS,
+                new MapSqlParameterSource().addValue("shiftId", shiftId, Types.OTHER),
+                (row, index) -> new ShiftPaymentLine(
+                        PaymentMethod.valueOf(row.getString("method")),
+                        PaymentStatus.valueOf(row.getString("status")),
+                        row.getLong("amount_xof"),
+                        row.getLong("amount_due_xof")));
     }
 
     private static OffsetDateTime utc(Instant instant) {
