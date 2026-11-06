@@ -101,7 +101,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Ligne qui précède le bouton : écart gardé quand la carte est la plus haute de sa rangée. */
+.due-since {
+  padding-top: 8px;
+}
+
+/* Boutons « Voir le plan d'entretien » alignés en bas de chaque carte de la rangée. */
 .due-action {
   align-self: flex-start;
-  margin-top: 8px;
+  margin-top: auto;
 }

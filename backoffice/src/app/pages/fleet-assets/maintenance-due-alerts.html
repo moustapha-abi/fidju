@@ -18,7 +18,7 @@
             type="button"
             class="btn btn-secondary"
             data-testid="maintenance-due-refresh"
-            [attr.aria-label]="'maintenanceDue.refreshLabel' | translate"
+            [attr.aria-label]="reading() ? null : ('maintenanceDue.refreshLabel' | translate)"
             [attr.aria-disabled]="reading() ? 'true' : null"
             (click)="reload()"
           >
@@ -115,7 +115,7 @@
                 <span class="line">{{ line.key | translate: line.params }}</span>
               }
             </p>
-            <p class="due-line due-time" data-testid="due-since">
+            <p class="due-line due-time due-since" data-testid="due-since">
               {{ 'maintenanceDue.since' | translate: { at: (alert.createdAt | fjDateTime) } }}
             </p>
             @if (canSeePlans() && alert.vehicle && alert.maintenancePlanId) {

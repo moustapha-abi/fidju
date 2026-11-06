@@ -325,6 +325,8 @@ describe('Entretiens dus', () => {
       const refresh = root.querySelector('[data-testid="maintenance-due-refresh"]');
       expect(refresh?.getAttribute('aria-disabled')).toBe('true');
       expect(text(refresh)).toBe('Lecture…');
+      // WCAG 2.5.3 : pas de nom accessible différent du texte visible pendant la lecture.
+      expect(refresh?.hasAttribute('aria-label')).toBe(false);
       // Un second clic pendant la lecture ne relance rien.
       (refresh as HTMLButtonElement).click();
       await settle();
@@ -332,6 +334,7 @@ describe('Entretiens dus', () => {
       await load([A2]);
       expect(cards()).toHaveLength(1);
       expect(refresh?.hasAttribute('aria-disabled')).toBe(false);
+      expect(refresh?.getAttribute('aria-label')).toBe('Actualiser la liste des entretiens dus');
       expect(await announced()).toBe('1 entretien dû.');
     });
 
