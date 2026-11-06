@@ -17,12 +17,15 @@ import sn.fidju.tracking.MaintenanceDueAlerts.Action;
 
 /**
  * Décision de l'alerte « entretien dû » ({@link MaintenanceDueAlerts#decide}, L1-FLT-02, partie 6a), sans base : ouverte
- * à l'entrée dans le préavis ou à l'échéance, fermée à la sortie, remplacée quand l'échéance du plan change.
+ * à l'entrée dans le préavis ou à l'échéance, fermée à la sortie, remplacée quand l'échéance du plan ou son cycle
+ * (dernier entretien réalisé) change.
  */
 class MaintenanceDueAlertsRulesTests {
 
     private static final UUID PLAN = UUID.fromString("0190d0a0-0000-7000-8000-00000000e701");
-    private static final MaintenanceDue DUE_5000 = new MaintenanceDue(PLAN, 5_000L, null);
+    private static final UUID RECORD_1 = UUID.fromString("0190d0a0-0000-7000-8000-00000000e711");
+    private static final UUID RECORD_2 = UUID.fromString("0190d0a0-0000-7000-8000-00000000e712");
+    private static final MaintenanceDue DUE_5000 = new MaintenanceDue(PLAN, 5_000L, null, null);
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = MaintenanceDueStatus.class, names = {"DUE_SOON", "OVERDUE"})
@@ -39,7 +42,7 @@ class MaintenanceDueAlertsRulesTests {
     @ParameterizedTest(name = "{0}")
     @EnumSource(value = MaintenanceDueStatus.class, names = {"DUE_SOON", "OVERDUE"})
     void theSameDueStillDueKeepsTheAlert(MaintenanceDueStatus status) {
-        assertThat(MaintenanceDueAlerts.decide(status, DUE_5000, new MaintenanceDue(PLAN, 5_000L, null)))
+        assertThat(MaintenanceDueAlerts.decide(status, DUE_5000, new MaintenanceDue(PLAN, 5_000L, null, null)))
                 .isEqualTo(Action.NONE);
     }
 
@@ -48,18 +51,43 @@ class MaintenanceDueAlertsRulesTests {
     void leavingTheNoticeResolvesTheAlert(MaintenanceDueStatus status) {
         assertThat(MaintenanceDueAlerts.decide(status, DUE_5000, DUE_5000)).isEqualTo(Action.RESOLVE);
         // Même si l'échéance a changé entre-temps (entretien réalisé, plan modifié).
-        assertThat(MaintenanceDueAlerts.decide(status, new MaintenanceDue(PLAN, 9_800L, null), DUE_5000))
+        assertThat(MaintenanceDueAlerts.decide(status, new MaintenanceDue(PLAN, 9_800L, null, RECORD_1), DUE_5000))
                 .isEqualTo(Action.RESOLVE);
     }
 
     @Test
     void aNewDueStillInItsNoticeReplacesTheAlert() {
-        MaintenanceDue next = new MaintenanceDue(PLAN, 5_100L, null);
+        MaintenanceDue next = new MaintenanceDue(PLAN, 5_100L, null, RECORD_1);
         assertThat(MaintenanceDueAlerts.decide(MaintenanceDueStatus.DUE_SOON, next, DUE_5000))
                 .isEqualTo(Action.REPLACE);
-        MaintenanceDue withDate = new MaintenanceDue(PLAN, 5_000L, LocalDate.parse("2026-12-01"));
+        MaintenanceDue withDate = new MaintenanceDue(PLAN, 5_000L, LocalDate.parse("2026-12-01"), null);
         assertThat(MaintenanceDueAlerts.decide(MaintenanceDueStatus.OVERDUE, withDate, DUE_5000))
                 .isEqualTo(Action.REPLACE);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = MaintenanceDueStatus.class, names = {"DUE_SOON", "OVERDUE"})
+    void theSameDueOfANewCycleReplacesTheAlert(MaintenanceDueStatus status) {
+        // Plan à 5 000 km, préavis 500 km, périodicité 500 km, entretenu à 4 500 km : échéance suivante 5 000 km.
+        assertThat(MaintenanceDueAlerts.decide(status, new MaintenanceDue(PLAN, 5_000L, null, RECORD_1), DUE_5000))
+                .as("premier entretien réalisé")
+                .isEqualTo(Action.REPLACE);
+        assertThat(MaintenanceDueAlerts.decide(
+                        status,
+                        new MaintenanceDue(PLAN, 5_000L, null, RECORD_2),
+                        new MaintenanceDue(PLAN, 5_000L, null, RECORD_1)))
+                .as("entretien suivant réalisé")
+                .isEqualTo(Action.REPLACE);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = MaintenanceDueStatus.class, names = {"DUE_SOON", "OVERDUE"})
+    void theSameDueOfTheSameCycleKeepsTheAlert(MaintenanceDueStatus status) {
+        assertThat(MaintenanceDueAlerts.decide(
+                        status,
+                        new MaintenanceDue(PLAN, 5_000L, null, RECORD_1),
+                        new MaintenanceDue(PLAN, 5_000L, null, RECORD_1)))
+                .isEqualTo(Action.NONE);
     }
 
     @Test
@@ -75,9 +103,10 @@ class MaintenanceDueAlertsRulesTests {
     void anAlertCarriesAtLeastOneDue() {
         Instant now = Instant.parse("2026-11-06T10:00:00Z");
         assertThatThrownBy(() -> new NewMaintenanceDueAlert(
-                        UUID.randomUUID(), UUID.randomUUID(), new MaintenanceDue(PLAN, null, null), now))
+                        UUID.randomUUID(), UUID.randomUUID(), new MaintenanceDue(PLAN, null, null, null), now))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new MaintenanceDue(null, 5_000L, null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> new MaintenanceDue(null, 5_000L, null, null))
+                .isInstanceOf(NullPointerException.class);
     }
 
     @Test

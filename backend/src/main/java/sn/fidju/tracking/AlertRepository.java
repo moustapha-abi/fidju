@@ -30,16 +30,17 @@ class AlertRepository {
     private static final String COLUMNS = "id, type, status, vehicle_id, driver_id, shift_id, ride_id,"
             + " ST_Y(position::geometry) AS lat, ST_X(position::geometry) AS lng, position_recorded_at, created_at,"
             + " acknowledged_at, acknowledged_by_id, acknowledged_by_role, acknowledgement_comment, resolved_at,"
-            + " maintenance_plan_id, due_odometer_km, due_date";
+            + " maintenance_plan_id, due_odometer_km, due_date, last_maintenance_record_id";
 
     /**
      * Alerte « entretien dû » ouverte, sauf si une alerte de ce type non résolue existe déjà pour le plan (index unique
      * partiel {@code alerts_maintenance_due_unresolved_plan_uk}, V26).
      */
     static final String INSERT_MAINTENANCE_DUE = "INSERT INTO alerts (id, type, status, vehicle_id, maintenance_plan_id,"
-            + " due_odometer_km, due_date, created_at)"
+            + " due_odometer_km, due_date, last_maintenance_record_id, created_at)"
             + " VALUES (CAST(:id AS uuid), 'MAINTENANCE_DUE', 'OPEN', CAST(:vehicleId AS uuid), CAST(:planId AS uuid),"
-            + " CAST(:dueOdometerKm AS bigint), CAST(:dueDate AS date), CAST(:createdAt AS timestamptz))"
+            + " CAST(:dueOdometerKm AS bigint), CAST(:dueDate AS date), CAST(:lastMaintenanceRecordId AS uuid),"
+            + " CAST(:createdAt AS timestamptz))"
             + " ON CONFLICT (maintenance_plan_id) WHERE type = 'MAINTENANCE_DUE' AND status <> 'RESOLVED' DO NOTHING";
 
     /**
@@ -111,12 +112,17 @@ class AlertRepository {
     }
 
     /**
-     * Plan et échéance d'une alerte {@code MAINTENANCE_DUE} (V26), recopiée du plan à l'ouverture de l'alerte.
+     * Plan et échéance d'une alerte {@code MAINTENANCE_DUE} (V26), recopiée du plan à l'ouverture de l'alerte. Deux
+     * échéances sont les mêmes si plan, échéances et cycle sont égaux : un entretien réalisé ouvre un nouveau cycle,
+     * même quand l'échéance suivante est identique à la précédente (entretien fait dans le préavis, périodicité égale au
+     * préavis).
      *
      * @param dueOdometerKm échéance par kilométrage, {@code null} si le plan n'en a pas
      * @param dueDate échéance par date (jour du fuseau métier), {@code null} si le plan n'en a pas
+     * @param lastMaintenanceRecordId cycle de l'échéance : dernier entretien réalisé rattaché au plan
+     *     ({@code MaintenancePlan.lastMaintenanceRecordId}), {@code null} avant le premier entretien ; absent du contrat
      */
-    record MaintenanceDue(UUID planId, Long dueOdometerKm, LocalDate dueDate) {
+    record MaintenanceDue(UUID planId, Long dueOdometerKm, LocalDate dueDate, UUID lastMaintenanceRecordId) {
 
         MaintenanceDue {
             Objects.requireNonNull(planId, "planId");
@@ -176,6 +182,7 @@ class AlertRepository {
                 .addValue("planId", alert.due().planId())
                 .addValue("dueOdometerKm", alert.due().dueOdometerKm(), java.sql.Types.BIGINT)
                 .addValue("dueDate", alert.due().dueDate(), java.sql.Types.DATE)
+                .addValue("lastMaintenanceRecordId", alert.due().lastMaintenanceRecordId(), java.sql.Types.OTHER)
                 .addValue("createdAt", utc(alert.createdAt()));
         return jdbc.update(INSERT_MAINTENANCE_DUE, params) == 1;
     }
@@ -384,7 +391,7 @@ class AlertRepository {
                 maintenanceDue(rs));
     }
 
-    /** Plan et échéance d'une alerte {@code MAINTENANCE_DUE}, {@code null} pour une alerte sans plan. */
+    /** Plan, échéance et cycle d'une alerte {@code MAINTENANCE_DUE}, {@code null} pour une alerte sans plan. */
     private static MaintenanceDue maintenanceDue(ResultSet rs) throws SQLException {
         UUID planId = rs.getObject("maintenance_plan_id", UUID.class);
         if (planId == null) {
@@ -392,7 +399,11 @@ class AlertRepository {
         }
         long km = rs.getLong("due_odometer_km");
         Long dueOdometerKm = rs.wasNull() ? null : km;
-        return new MaintenanceDue(planId, dueOdometerKm, rs.getObject("due_date", LocalDate.class));
+        return new MaintenanceDue(
+                planId,
+                dueOdometerKm,
+                rs.getObject("due_date", LocalDate.class),
+                rs.getObject("last_maintenance_record_id", UUID.class));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

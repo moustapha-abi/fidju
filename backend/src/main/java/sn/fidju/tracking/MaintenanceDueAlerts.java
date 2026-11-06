@@ -31,19 +31,22 @@ import sn.fidju.tracking.AlertRepository.StoredAlert;
  * calcule son état d'après le kilométrage du véhicule et la date du jour ; l'état porté par l'événement n'est pas
  * utilisé, car deux livraisons peuvent arriver dans le désordre. Alerte voulue si l'état est {@code DUE_SOON} ou
  * {@code OVERDUE} ({@link MaintenanceDueStatus#isDue()} ; contrat, {@code AlertType} : « échéance atteinte ou dans son
- * préavis », et {@code createMaintenancePlan} : sans préavis, à l'échéance). Une alerte vise une échéance
- * ({@code dueOdometerKm}, {@code dueDate} recopiées du plan) :
+ * préavis », et {@code createMaintenancePlan} : sans préavis, à l'échéance). Une alerte vise une échéance d'un cycle
+ * ({@code dueOdometerKm}, {@code dueDate} et {@code lastMaintenanceRecordId} recopiés du plan ; ce dernier, le cycle,
+ * est {@code null} avant le premier entretien et n'est pas exposé par l'API) :
  *
  * <ul>
  *   <li>aucune alerte non résolue et échéance due : une alerte {@code OPEN} est créée, avec le véhicule, le plan et
  *       l'échéance ;
  *   <li>alerte non résolue (ouverte ou accusée) et échéance plus due (relevé corrigé à la baisse, plan modifié,
  *       désactivé ou terminé) : elle est fermée ;
- *   <li>alerte non résolue pour une autre échéance que celle du plan (entretien réalisé sur un plan périodique, plan
- *       modifié, relevé de l'entretien corrigé) : elle est fermée (contrat, {@code recordMaintenance} : « l'alerte
- *       {@code MAINTENANCE_DUE} du plan passe {@code RESOLVED} »), et une nouvelle est ouverte si la nouvelle échéance
- *       est déjà due ;
- *   <li>sinon (même échéance, toujours due ; ou rien d'ouvert et rien de dû) : rien.
+ *   <li>alerte non résolue pour une autre échéance ou un autre cycle que ceux du plan (entretien réalisé sur un plan
+ *       périodique, plan modifié, relevé de l'entretien corrigé) : elle est fermée (contrat, {@code recordMaintenance} :
+ *       « l'alerte {@code MAINTENANCE_DUE} du plan passe {@code RESOLVED} »), et une nouvelle est ouverte si la nouvelle
+ *       échéance est déjà due. Le cycle compte même à échéance identique : un plan à 5 000 km, préavis 500 km,
+ *       périodicité 500 km, entretenu à 4 500 km, garde l'échéance 5 000 km ; l'alerte du cycle précédent, même
+ *       accusée, est fermée et une nouvelle est ouverte ;
+ *   <li>sinon (même échéance du même cycle, toujours due ; ou rien d'ouvert et rien de dû) : rien.
  * </ul>
  *
  * <p><b>Idempotence et concurrence</b> (règle 7) : la décision ne dépend que de l'état relu, pas de l'événement ; un
@@ -80,7 +83,10 @@ class MaintenanceDueAlerts {
         OPEN,
         /** Fermer l'alerte non résolue. */
         RESOLVE,
-        /** Fermer l'alerte non résolue, qui vise une autre échéance, et en ouvrir une pour l'échéance du plan. */
+        /**
+         * Fermer l'alerte non résolue, qui vise une autre échéance ou un autre cycle, et en ouvrir une pour l'échéance du
+         * plan.
+         */
         REPLACE
     }
 
@@ -88,8 +94,8 @@ class MaintenanceDueAlerts {
      * Décision pour un plan relu.
      *
      * @param status état de l'échéance du plan relu
-     * @param planDue échéance du plan relu
-     * @param unresolved échéance de l'alerte non résolue du plan, {@code null} s'il n'y en a pas
+     * @param planDue échéance et cycle du plan relu
+     * @param unresolved échéance et cycle de l'alerte non résolue du plan, {@code null} s'il n'y en a pas
      */
     static Action decide(MaintenanceDueStatus status, MaintenanceDue planDue, MaintenanceDue unresolved) {
         Objects.requireNonNull(status, "status");
@@ -109,7 +115,8 @@ class MaintenanceDueAlerts {
         // Verrou avant la relecture : une réévaluation en cours du même plan se termine d'abord.
         alerts.lockMaintenanceDue(planId);
         MaintenancePlan plan = plans.getPlan(planId);
-        MaintenanceDue planDue = new MaintenanceDue(planId, plan.dueOdometerKm(), plan.dueDate());
+        MaintenanceDue planDue =
+                new MaintenanceDue(planId, plan.dueOdometerKm(), plan.dueDate(), plan.lastMaintenanceRecordId());
         Optional<StoredAlert> unresolved = alerts.findUnresolvedMaintenanceDue(planId);
         Action action = decide(
                 plan.dueStatus(), planDue, unresolved.map(StoredAlert::maintenanceDue).orElse(null));

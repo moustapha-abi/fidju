@@ -12,7 +12,8 @@ import sn.fidju.fleet.MaintenanceDueChanged;
  * services (L1-FLT-02, partie 6a). L'alerte est créée par un écouteur asynchrone du module {@code tracking}, après la
  * validation de la transaction : ses livraisons doivent être terminées avant de vider les tables, sinon une alerte
  * créée après le nettoyage référencerait un plan ou un véhicule supprimé, ou empêcherait leur suppression
- * ({@code alerts_vehicle_fk}, {@code alerts_maintenance_plan_fk}) dans les classes de test suivantes.
+ * ({@code alerts_vehicle_fk}, {@code alerts_maintenance_plan_fk}, {@code alerts_last_maintenance_record_fk}) dans les
+ * classes de test suivantes.
  */
 public final class TestMaintenanceDueAlerts {
 

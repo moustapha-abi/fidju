@@ -185,6 +185,59 @@ class MaintenanceDueAlertIntegrationTests {
                 .andExpect(jsonPath("$.dueOdometerKm").value(5_100));
     }
 
+    /**
+     * Un entretien réalisé dans le préavis d'un plan dont la périodicité égale le préavis redonne la même échéance.
+     * L'alerte du cycle précédent, ouverte ou accusée, est quand même fermée, et une nouvelle est ouverte pour le
+     * nouveau cycle (cycle : dernier entretien du plan, colonne
+     * {@code last_maintenance_record_id}, V26). Le relevé est à 4 500 km et non au-delà : un entretien ne peut pas être
+     * saisi sous le dernier relevé valide ({@code ODOMETER_INVALID}).
+     */
+    @ParameterizedTest(name = "alerte accusée : {0}")
+    @ValueSource(booleans = {false, true})
+    void aMaintenanceThatGivesTheSameDueStillResolvesTheAlertAndOpensANewOne(boolean acknowledged) throws Exception {
+        String plan = createPlan("Vidange", 5_000, 500, 500L);
+        recordReading(4_500);
+        List<String> opened = unresolvedMaintenanceAlerts();
+        assertThat(opened).as("4 500 km : entrée dans le préavis de 500 km").hasSize(1);
+        String first = opened.get(0);
+        if (acknowledged) {
+            acknowledge(first);
+        }
+
+        // Échéance suivante : 4 500 + 500 = 5 000 km, la même, déjà dans le préavis (véhicule à 4 500 km).
+        recordMaintenance(plan, 4_500);
+        String planAfter = as("FLEET_MANAGER", get(PLANS + "/" + plan))
+                .andExpect(jsonPath("$.dueOdometerKm").value(5_000))
+                .andExpect(jsonPath("$.dueStatus").value("DUE_SOON"))
+                .andExpect(jsonPath("$.lastMaintenanceRecordId").value(notNullValue()))
+                .andReturn().getResponse().getContentAsString();
+        String maintenanceRecord = JsonPath.read(planAfter, "$.lastMaintenanceRecordId");
+
+        assertThat(alertStatus(first)).as("alerte du cycle précédent").isEqualTo("RESOLVED");
+        List<String> unresolved = unresolvedMaintenanceAlerts();
+        assertThat(unresolved).hasSize(1).doesNotContain(first);
+        String second = unresolved.get(0);
+        as("FLEET_MANAGER", get(ALERTS + "/" + second))
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.maintenancePlanId").value(plan))
+                .andExpect(jsonPath("$.dueOdometerKm").value(5_000))
+                .andExpect(jsonPath("$.acknowledgedAt").value(nullValue()))
+                .andExpect(jsonPath("$.lastMaintenanceRecordId").doesNotExist());
+        assertThat(jdbc.queryForObject("SELECT last_maintenance_record_id::text FROM fidju.alerts WHERE id = ?::uuid",
+                        String.class, second))
+                .as("cycle de la nouvelle alerte : l'entretien réalisé")
+                .isEqualTo(maintenanceRecord);
+        assertThat(jdbc.queryForObject("SELECT last_maintenance_record_id::text FROM fidju.alerts WHERE id = ?::uuid",
+                        String.class, first))
+                .as("cycle de l'alerte ouverte avant le premier entretien")
+                .isNull();
+
+        // Relevé suivant dans le même cycle : la nouvelle alerte reste, sans doublon.
+        recordReading(4_700);
+        assertThat(unresolvedMaintenanceAlerts()).containsExactly(second);
+        assertThat(maintenanceAlerts()).containsExactlyInAnyOrder(first, second);
+    }
+
     @Test
     void aPeriodicPlanWhoseNextDueIsOutOfItsNoticeIsLeftWithoutAlert() throws Exception {
         String plan = createPlan("Vidange", 5_000, 500, 5_000L);
@@ -238,10 +291,7 @@ class MaintenanceDueAlertIntegrationTests {
         String plan = createPlan("Vidange", 5_000, 500, null);
         recordReading(4_600);
         String alert = maintenanceAlerts().get(0);
-        // Accusé de réception posé directement (acknowledgeAlert n'existe pas encore dans le cœur).
-        jdbc.update("UPDATE fidju.alerts SET status = 'ACKNOWLEDGED', acknowledged_at = created_at,"
-                + " acknowledged_by_id = ?, acknowledged_by_role = 'OPERATOR' WHERE id = ?::uuid",
-                UUID.randomUUID(), alert);
+        acknowledge(alert);
 
         recordReading(4_700);
         assertThat(alertStatus(alert)).as("toujours due : l'alerte accusée reste, sans doublon")
@@ -342,6 +392,13 @@ class MaintenanceDueAlertIntegrationTests {
                         .formatted(VEHICLE, plan, performedAt, odometerKm)))
                 .andExpect(status().isCreated());
         TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
+    }
+
+    /** Accusé de réception posé directement (acknowledgeAlert n'existe pas encore dans le cœur). */
+    private void acknowledge(String alertId) {
+        jdbc.update("UPDATE fidju.alerts SET status = 'ACKNOWLEDGED', acknowledged_at = created_at,"
+                + " acknowledged_by_id = ?, acknowledged_by_role = 'OPERATOR' WHERE id = ?::uuid",
+                UUID.randomUUID(), alertId);
     }
 
     /** Alertes « entretien dû » du véhicule, tous statuts, de la plus récente à la plus ancienne. */
