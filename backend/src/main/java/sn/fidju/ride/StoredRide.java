@@ -11,7 +11,7 @@ import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.shared.GeoPoint;
 
 /**
- * Ligne de la table {@code rides} (migrations V10, V11, V13 et V15).
+ * Ligne de la table {@code rides} (migrations V10, V11, V13, V15 et V21).
  *
  * <p>Porte des positions et, pour une course saisie par l'opérateur, des données personnelles : {@link #toString()} ne
  * montre que l'identifiant, l'origine, le statut et les compteurs.
@@ -27,6 +27,9 @@ import sn.fidju.shared.GeoPoint;
  *     pour une course hélée, qui n'est jamais attribuée
  * @param startedAt heure de réception du passage à {@code EN_COURSE}, {@code null} avant
  * @param cancellation annulation, renseignée si et seulement si la course est {@code ANNULEE}
+ * @param paid paiement réussi qui a fait passer la course à {@code PAYEE} (migration V21), renseigné seulement pour une
+ *     course {@code PAYEE} ; {@code null} pour toute autre course, et pour une course {@code PAYEE} écrite sans
+ *     paiement par le cœur (aucune route ne le fait encore ; voir la contrainte rides_paid_ck de V21)
  */
 record StoredRide(
         UUID id,
@@ -50,7 +53,8 @@ record StoredRide(
         Instant createdAt,
         Instant acceptedAt,
         Instant startedAt,
-        Cancellation cancellation) {
+        Cancellation cancellation,
+        Paid paid) {
 
     StoredRide {
         Objects.requireNonNull(id, "id");
@@ -62,6 +66,78 @@ record StoredRide(
         Objects.requireNonNull(createdAt, "createdAt");
         if ((status == RideStatus.ANNULEE) != (cancellation != null)) {
             throw new IllegalArgumentException("Annulation renseignée si et seulement si la course est ANNULEE.");
+        }
+        if (paid != null && status != RideStatus.PAYEE) {
+            throw new IllegalArgumentException("Paiement réussi renseigné seulement pour une course PAYEE.");
+        }
+    }
+
+    /** Course sans paiement réussi enregistré ({@code paid} à {@code null}). */
+    StoredRide(
+            UUID id,
+            RideOrigin origin,
+            RideStatus status,
+            long version,
+            long revision,
+            UUID driverId,
+            UUID vehicleId,
+            UUID shiftId,
+            Place pickup,
+            Place dropoff,
+            UUID fareId,
+            long announcedPriceXof,
+            long discountXof,
+            long amountDueXof,
+            PaymentMethod paymentMethod,
+            Customer customer,
+            UUID priceEstimateId,
+            String driverNote,
+            Instant createdAt,
+            Instant acceptedAt,
+            Instant startedAt,
+            Cancellation cancellation) {
+        this(
+                id,
+                origin,
+                status,
+                version,
+                revision,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                dropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                startedAt,
+                cancellation,
+                null);
+    }
+
+    /**
+     * Paiement réussi d'une course {@code PAYEE} (schéma {@code Ride} : {@code finalPriceXof}, {@code paidAt},
+     * {@code paymentStatus} à {@code SUCCEEDED} ; migration V21).
+     *
+     * @param paymentId paiement réussi, dernier paiement de la course ; jamais {@code null} pour un paiement enregistré
+     *     par {@link StoredRide#paid}
+     * @param finalPriceXof prix effectivement payé : pour un encaissement en espèces, le montant encaissé
+     * @param at heure de réception du paiement réussi par le serveur
+     */
+    record Paid(UUID paymentId, long finalPriceXof, Instant at) {
+
+        Paid {
+            Objects.requireNonNull(at, "at");
+            if (finalPriceXof < 0) {
+                throw new IllegalArgumentException("Prix final négatif.");
+            }
         }
     }
 
@@ -174,6 +250,9 @@ record StoredRide(
         if (status == RideStatus.ANNULEE) {
             throw new IllegalArgumentException("Une annulation passe par cancelled(), avec son motif.");
         }
+        if (status == RideStatus.PAYEE) {
+            throw new IllegalArgumentException("Un paiement passe par paid(), avec le paiement réussi.");
+        }
         return moved(status, null);
     }
 
@@ -229,7 +308,47 @@ record StoredRide(
                 createdAt,
                 now,
                 startedAt,
+                null,
                 null);
+    }
+
+    /**
+     * La même course payée ({@code TERMINEE} → {@code PAYEE}) : prix final, heure du paiement et dernier paiement
+     * renseignés ; {@code version} et {@code revision} avancent de 1.
+     *
+     * @param paymentId paiement réussi
+     * @param finalPriceXof prix effectivement payé
+     * @param now heure de réception par le serveur
+     * @throws IllegalStateException si la course n'est pas {@code TERMINEE}
+     */
+    StoredRide paid(UUID paymentId, long finalPriceXof, Instant now) {
+        if (this.status != RideStatus.TERMINEE) {
+            throw new IllegalStateException("Course " + id + " non payable au statut " + this.status + ".");
+        }
+        return new StoredRide(
+                id,
+                origin,
+                RideStatus.PAYEE,
+                version + 1,
+                revision + 1,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                dropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                startedAt,
+                null,
+                new Paid(paymentId, finalPriceXof, now));
     }
 
     private StoredRide moved(RideStatus status, Cancellation cancellation) {
@@ -255,7 +374,8 @@ record StoredRide(
                 createdAt,
                 acceptedAt,
                 startedAt,
-                cancellation);
+                cancellation,
+                paid);
     }
 
     @Override

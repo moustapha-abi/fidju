@@ -7,10 +7,14 @@ import {
 } from 'maplibre-gl';
 
 import { Zone } from '../../api/zone.models';
-import { prepareMapLibre, watchBasemap } from '../pricing-zones/zones/maplibre-setup';
+import {
+  followMapSize,
+  mapViewOptions,
+  prepareMapLibre,
+  watchBasemap,
+} from '../pricing-zones/zones/maplibre-setup';
 import {
   attributionHtml,
-  MAP_VIEW,
   zoneFeatures,
   zoneMapStyle,
   ZONES_SOURCE,
@@ -34,11 +38,7 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
   const map = new MapLibreMap({
     container,
     style: zoneMapStyle(origin),
-    center: [...MAP_VIEW.center],
-    zoom: MAP_VIEW.zoom,
-    minZoom: MAP_VIEW.minZoom,
-    maxZoom: MAP_VIEW.maxZoom,
-    maxBounds: [[...MAP_VIEW.maxBounds[0]], [...MAP_VIEW.maxBounds[1]]],
+    ...mapViewOptions(container),
     // Carte à plat, nord en haut, comme les autres cartes du back-office.
     dragRotate: false,
     pitchWithRotate: false,
@@ -64,6 +64,7 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
     'bottom-right',
   );
   watchBasemap(map, () => events.basemapFailed());
+  followMapSize(map);
 
   await new Promise<void>((resolve) => map.once('load', () => resolve()));
 

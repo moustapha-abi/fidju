@@ -27,8 +27,13 @@ from pmtiles.reader import Reader  # noqa: E402
 from pmtiles.tile import Compression, TileType, zxy_to_tileid  # noqa: E402
 from pmtiles.writer import Writer  # noqa: E402
 
-# Emprise de la source factice : plus large que celle de Ziguinchor, pour vérifier le découpage.
-EMPRISE_SOURCE = (-16.70, 12.20, -15.90, 12.95)
+# Emprise de la source factice : plus large que celle du département, pour vérifier le découpage.
+EMPRISE_SOURCE = (-16.70, 12.20, -15.70, 12.95)
+
+# Rectangle englobant de la relation OSM 5568936 (département de Ziguinchor), relevé par le
+# rapport de couverture OSM.
+DONNEES_OSM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "docs", "cartographie",
+                           "donnees", "osm-ziguinchor.json")
 
 
 def contenu_tuile(z: int, x: int, y: int) -> bytes:
@@ -97,15 +102,23 @@ class ExtractionTest(unittest.TestCase):
         lecteur = Reader(lambda o, n: donnees[o : o + n])
         entete = lecteur.header()
         self.assertEqual((entete["min_zoom"], entete["max_zoom"]), (0, 15))
-        self.assertEqual(entete["min_lon_e7"], -163500000)
-        self.assertEqual(entete["max_lat_e7"], 126400000)
+        self.assertEqual(
+            (entete["min_lon_e7"], entete["min_lat_e7"], entete["max_lon_e7"], entete["max_lat_e7"]),
+            (-165600000, 123400000, -158700000, 126700000),
+        )
+        # Ouverture sur le centre-ville, et non sur le centre de l'emprise.
+        self.assertEqual((entete["center_lon_e7"], entete["center_lat_e7"], entete["center_zoom"]),
+                         (-162700000, 125700000, 13))
         self.assertEqual(entete["tile_compression"], Compression.GZIP)
         attendues = extraire.tuiles_emprise(extraire.EMPRISE, 15)
         self.assertEqual(entete["addressed_tiles_count"], len(attendues))
-        # Tuiles de l'emprise gardées à l'identique, tuiles hors emprise absentes.
-        z, x, y = 15, extraire.tuile_x(-16.27, 15), extraire.tuile_y(12.57, 15)
-        self.assertEqual(lecteur.get(z, x, y), contenu_tuile(z, x, y))
-        self.assertIsNone(lecteur.get(15, extraire.tuile_x(-16.60, 15), extraire.tuile_y(12.57, 15)))
+        # Tuiles de l'emprise gardées à l'identique (centre-ville, confins est et ouest du
+        # département), tuiles hors emprise absentes.
+        for lon, lat in ((-16.27, 12.57), (-15.88, 12.40), (-16.55, 12.65)):
+            z, x, y = 15, extraire.tuile_x(lon, 15), extraire.tuile_y(lat, 15)
+            self.assertEqual(lecteur.get(z, x, y), contenu_tuile(z, x, y), (lon, lat))
+        for lon, lat in ((-16.60, 12.57), (-15.80, 12.57), (-16.27, 12.30), (-16.27, 12.72)):
+            self.assertIsNone(lecteur.get(15, extraire.tuile_x(lon, 15), extraire.tuile_y(lat, 15)), (lon, lat))
         self.assertEqual(lecteur.metadata()["attribution"], "factice")
         # Glyphes décompressés, plage vide, provenance et licences.
         with open(os.path.join(sortie, "polices", "noto", "0-255.pbf"), "rb") as f:
@@ -114,6 +127,10 @@ class ExtractionTest(unittest.TestCase):
         with open(os.path.join(sortie, "source.json"), encoding="utf-8") as f:
             provenance = json.load(f)
         self.assertEqual(provenance["sha256"], hashlib.sha256(donnees).hexdigest())
+        self.assertEqual(provenance["emprise"], {"ouest": -16.56, "sud": 12.34, "est": -15.87, "nord": 12.67})
+        self.assertEqual(provenance["tuiles"], len(attendues))
+        self.assertEqual(provenance["tuiles_demandees"], len(attendues))
+        self.assertEqual(provenance["taille"], len(donnees))
         self.assertEqual(provenance["glyphes"]["plages"], 12)
         self.assertEqual(provenance["date_donnees_osm"], "2026-10-30")
         with open(os.path.join(sortie, "LICENCES.txt"), encoding="utf-8") as f:
@@ -130,6 +147,33 @@ class ExtractionTest(unittest.TestCase):
             self.assertEqual(ofl, g.read())
         self.assertTrue(ofl.startswith(b"Copyright The Noto Project Authors (https://github.com/notofonts)\n"))
         self.assertIn(b"5) The Font Software, modified or unmodified", ofl)
+
+    def test_controle_refuse_sans_tuile_du_centre_ville(self):
+        code, sortie = self.lancer("--glyphes-integrite", self.integrite)
+        self.assertEqual(code, 0)
+        chemin = os.path.join(sortie, "ziguinchor.pmtiles")
+        tuiles = len(extraire.tuiles_emprise(extraire.EMPRISE, 15))
+        self.assertEqual(extraire.controler_pmtiles(chemin, tuiles)["taille"], os.path.getsize(chemin))
+        original = extraire.CENTRE_VILLE
+        extraire.CENTRE_VILLE = (-16.60, 12.57)  # hors emprise : tuile absente du fichier produit
+        try:
+            with self.assertRaisesRegex(extraire.Echec, "centre-ville absente"):
+                extraire.controler_pmtiles(chemin, tuiles)
+        finally:
+            extraire.CENTRE_VILLE = original
+
+    def test_controle_refuse_taille_hors_bornes(self):
+        code, sortie = self.lancer("--glyphes-integrite", self.integrite)
+        self.assertEqual(code, 0)
+        chemin = os.path.join(sortie, "ziguinchor.pmtiles")
+        tuiles = len(extraire.tuiles_emprise(extraire.EMPRISE, 15))
+        original = extraire.TAILLE_MAX
+        extraire.TAILLE_MAX = os.path.getsize(chemin) - 1
+        try:
+            with self.assertRaisesRegex(extraire.Echec, "taille inattendue"):
+                extraire.controler_pmtiles(chemin, tuiles)
+        finally:
+            extraire.TAILLE_MAX = original
 
     def test_licence_ofl_incomplete_refusee(self):
         incomplet = os.path.join(self.dossier, "OFL-incomplet.txt")
@@ -178,7 +222,10 @@ class ExtractionTest(unittest.TestCase):
             decalage = 0  # décalage de la plage servie (et annoncée) par rapport à la plage demandée
             raccourci = 0  # octets retirés de la fin de la plage annoncée dans Content-Range
 
+            requetes = 0
+
             def do_GET(self):  # noqa: N802
+                Plages.requetes += 1
                 debut, fin = (int(v) for v in self.headers["Range"].removeprefix("bytes=").split("-"))
                 debut, fin = debut + Plages.decalage, fin + Plages.decalage
                 self.send_response(206)
@@ -204,6 +251,13 @@ class ExtractionTest(unittest.TestCase):
         sortie = tempfile.mkdtemp(dir=self.dossier)
         resultat = extraire.extraire_tuiles(lire, sortie)
         self.assertEqual(resultat["tuiles"], len(extraire.tuiles_emprise(extraire.EMPRISE, 15)))
+        # Lectures groupées : quelques requêtes pour les 2 816 tuiles, pas une par tuile.
+        self.assertLess(plages.requetes, 20)
+        # Même fichier que l'extraction depuis le fichier local.
+        code, local = self.lancer("--glyphes-integrite", self.integrite)
+        self.assertEqual(code, 0)
+        with open(resultat["chemin"], "rb") as fa, open(os.path.join(local, "ziguinchor.pmtiles"), "rb") as fb:
+            self.assertEqual(fa.read(), fb.read())
         # Source modifiée pendant la lecture : refus.
         plages.etag = '"b"'
         with self.assertRaisesRegex(extraire.Echec, "ETag différent"):
@@ -228,6 +282,76 @@ class ExtractionTest(unittest.TestCase):
         plages.raccourci = 1
         with self.assertRaisesRegex(extraire.Echec, "différente de la plage demandée"):
             extraire.source_http(url)(0, 127)
+
+
+class EmpriseTest(unittest.TestCase):
+    def test_emprise_du_departement_avec_marge(self):
+        # Département de l'issue #164 (relation OSM 5568936) élargi de 0,02° de chaque côté.
+        self.assertEqual(extraire.DEPARTEMENT, (-16.54, 12.36, -15.89, 12.65))
+        self.assertEqual(extraire.MARGE, 0.02)
+        ouest, sud, est, nord = extraire.DEPARTEMENT
+        m = extraire.MARGE
+        attendue = tuple(round(v, 2) for v in (ouest - m, sud - m, est + m, nord + m))
+        self.assertEqual(extraire.EMPRISE, attendue)
+        self.assertEqual(extraire.EMPRISE, (-16.56, 12.34, -15.87, 12.67))
+
+    def test_emprise_couvre_la_relation_osm(self):
+        # Rectangle exact de la relation 5568936 : contenu dans l'emprise avec au moins 0,019° de
+        # marge (l'arrondi au centième de l'issue rogne 0,001° à l'est : −15,88908 → −15,89).
+        with open(DONNEES_OSM, encoding="utf-8") as f:
+            texte = f.read()
+        relations = [r for r in _limites(json.loads(texte)) if r.get("id_osm") == "relation/5568936"]
+        self.assertEqual(len(relations), 1)
+        r = relations[0]["rectangle"]
+        ouest, sud, est, nord = extraire.EMPRISE
+        for marge in (r["ouest"] - ouest, r["sud"] - sud, est - r["est"], nord - r["nord"]):
+            self.assertGreaterEqual(marge, 0.019)
+            self.assertLessEqual(marge, 0.025)
+
+    def test_centre_ville_dans_l_emprise_et_la_couverture_osm(self):
+        lon, lat = extraire.CENTRE_VILLE
+        self.assertEqual((lon, lat), (-16.27, 12.57))
+        # Couverture OSM de la ville : 12,52 à 12,62 N, −16,33 à −16,21 E.
+        self.assertTrue(-16.33 < lon < -16.21 and 12.52 < lat < 12.62)
+        ouest, sud, est, nord = extraire.EMPRISE
+        self.assertTrue(ouest < lon < est and sud < lat < nord)
+
+    def test_nombre_de_tuiles(self):
+        # Zooms 0 à 15 : 2 816 tuiles (2 048 au zoom 15, 64 × 32), sous le plafond TUILES_MAX.
+        ids = extraire.tuiles_emprise(extraire.EMPRISE, 15)
+        self.assertEqual(len(ids), 2816)
+        self.assertLessEqual(len(ids), extraire.TUILES_MAX)
+        par_zoom = [len(extraire.tuiles_emprise(extraire.EMPRISE, z)) - len(extraire.tuiles_emprise(extraire.EMPRISE, z - 1))
+                    if z else 1 for z in range(16)]
+        self.assertEqual(par_zoom, [1, 1, 1, 1, 1, 1, 1, 1, 2, 4, 6, 15, 45, 144, 544, 2048])
+
+    def test_lectures_groupees(self):
+        loin = 24 + extraire.ECART_MAX + 1
+        plages = [(0, 10), (10, 5), (10, 5), (20, 4), (loin, 3)]
+        self.assertEqual(
+            extraire.lectures_groupees(plages),
+            [(0, 24, [(0, 10), (10, 5), (20, 4)]), (loin, loin + 3, [(loin, 3)])],
+        )
+        # Écart égal à ECART_MAX : même lecture.
+        self.assertEqual(len(extraire.lectures_groupees([(0, 4), (4 + extraire.ECART_MAX, 4)])), 1)
+        # Lecture plafonnée à LECTURE_MAX ; une tuile plus grosse forme une lecture à elle seule.
+        lmax = extraire.LECTURE_MAX
+        grosse = lmax + 1
+        groupes = extraire.lectures_groupees([(0, 100), (100, lmax - 100), (lmax, 1), (lmax + 100, grosse)])
+        self.assertEqual([(d, f) for d, f, _ in groupes],
+                         [(0, lmax), (lmax, lmax + 1), (lmax + 100, lmax + 100 + grosse)])
+
+
+def _limites(donnees):
+    """Parcourt le JSON du rapport de couverture et rend tous les objets qui portent un `id_osm`."""
+    if isinstance(donnees, dict):
+        if "id_osm" in donnees and "rectangle" in donnees:
+            yield donnees
+        for valeur in donnees.values():
+            yield from _limites(valeur)
+    elif isinstance(donnees, list):
+        for valeur in donnees:
+            yield from _limites(valeur)
 
 
 if __name__ == "__main__":

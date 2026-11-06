@@ -165,6 +165,14 @@ export class ZoneMap {
     }
   }
 
+  /** Cadre la carte sur un ensemble de positions (contour importé). */
+  fitPositions(positions: readonly Position[]): void {
+    const bounds = boundsOf(positions);
+    if (bounds) {
+      this.view()?.fitBounds(bounds);
+    }
+  }
+
   centerOn(position: Position): void {
     this.view()?.centerOn(position);
   }
