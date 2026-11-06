@@ -1,0 +1,53 @@
+package sn.fidju.payment;
+
+import java.sql.Types;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Dépôt interne des paiements (table {@code payments}, migration V21), en SQL direct dans la transaction en cours.
+ * Toutes les valeurs passent en paramètres liés ; aucun motif d'écart n'est journalisé.
+ */
+@Repository
+class PaymentRepository {
+
+    private static final String INSERT = "INSERT INTO fidju.payments"
+            + " (id, ride_id, shift_id, method, status, revision, amount_xof, announced_price_xof, amount_due_xof,"
+            + " discrepancy_reason, recorded_by_user_id, recorded_by_role, occurred_at, created_at, completed_at)"
+            + " VALUES (:id, :rideId, :shiftId, :method, :status, :revision, :amountXof, :announcedPriceXof,"
+            + " :amountDueXof, :discrepancyReason, :recordedByUserId, :recordedByRole, :occurredAt, :createdAt,"
+            + " :completedAt)";
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    PaymentRepository(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    void insert(StoredPayment payment) {
+        jdbc.update(INSERT, new MapSqlParameterSource()
+                .addValue("id", payment.id())
+                .addValue("rideId", payment.rideId())
+                .addValue("shiftId", payment.shiftId(), Types.OTHER)
+                .addValue("method", payment.method().name())
+                .addValue("status", payment.status().name())
+                .addValue("revision", payment.revision())
+                .addValue("amountXof", payment.amountXof())
+                .addValue("announcedPriceXof", payment.announcedPriceXof())
+                .addValue("amountDueXof", payment.amountDueXof())
+                .addValue("discrepancyReason", payment.discrepancyReason(), Types.VARCHAR)
+                .addValue("recordedByUserId", payment.recordedByUserId(), Types.OTHER)
+                .addValue("recordedByRole", payment.recordedByRole(), Types.VARCHAR)
+                .addValue("occurredAt", utc(payment.occurredAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("createdAt", utc(payment.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("completedAt", utc(payment.completedAt()), Types.TIMESTAMP_WITH_TIMEZONE));
+    }
+
+    private static OffsetDateTime utc(Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+    }
+}
