@@ -20,6 +20,11 @@ import java.util.UUID;
  * messages du sujet de la course ({@code PAYMENT_RECEIVED}, {@code PAYMENT_STATUS_CHANGED}), jamais de motif, quel que
  * soit l'abonné.
  *
+ * <p><strong>Lien de paiement</strong> ({@code checkoutUrl}) : porté par {@link #checkout()}, écrit à plat de la même
+ * façon. Une réponse REST écrit toujours la clé ({@code null} tant qu'aucun paiement mobile n'existe, L1-PAY-02) ; la
+ * forme des messages du sujet de la course ne l'écrit jamais : {@code data.payment} est « sans {@code checkoutUrl} ni
+ * {@code discrepancyReason} » ({@code docs/api/websocket.md}, section 3.4).
+ *
  * <p>Le motif d'écart est un texte libre : {@link #toString()} ne le montre pas.
  */
 record PaymentView(
@@ -35,7 +40,7 @@ record PaymentView(
         long pendingRefundAmountXof,
         @JsonUnwrapped Discrepancy discrepancy,
         String providerReference,
-        String checkoutUrl,
+        @JsonUnwrapped Checkout checkout,
         Instant expiresAt,
         String failureReason,
         ActorView recordedBy,
@@ -57,6 +62,11 @@ record PaymentView(
     }
 
     /**
+     * Lien de paiement d'une réponse REST : la clé {@code checkoutUrl} est toujours écrite, à {@code null} sans lien.
+     */
+    record Checkout(@JsonInclude(JsonInclude.Include.ALWAYS) String checkoutUrl) {}
+
+    /**
      * Paiement rendu par une réponse REST à cet appelant : motif d'écart renseigné seulement pour le chauffeur auteur de
      * l'encaissement, le gestionnaire de flotte et l'administrateur ({@link PaymentReader#seesDiscrepancyReason}), absent
      * pour tout autre lecteur.
@@ -68,13 +78,18 @@ record PaymentView(
     /**
      * Paiement de {@code data.payment} des messages du sujet de la course ({@code /topic/rides/{rideId}/status} :
      * {@code PAYMENT_RECEIVED}, {@code PAYMENT_STATUS_CHANGED}, {@code docs/api/websocket.md}, section 3.4) : jamais de
-     * motif d'écart, quel que soit l'abonné. Aucun message n'est encore publié ; leur futur émetteur part de cette forme.
+     * motif d'écart ni lien de paiement (clés {@code discrepancyReason} et {@code checkoutUrl} absentes), quel que soit
+     * l'abonné. Aucun message n'est encore publié ; leur futur émetteur part de cette forme.
      */
     static PaymentView forRideTopic(StoredPayment payment) {
-        return of(payment, false);
+        return of(payment, false, false);
     }
 
     private static PaymentView of(StoredPayment payment, boolean withReason) {
+        return of(payment, withReason, true);
+    }
+
+    private static PaymentView of(StoredPayment payment, boolean withReason, boolean withCheckout) {
         return new PaymentView(
                 payment.id(),
                 payment.rideId(),
@@ -88,7 +103,7 @@ record PaymentView(
                 0L,
                 withReason ? new Discrepancy(payment.discrepancyReason()) : null,
                 null,
-                null,
+                withCheckout ? new Checkout(null) : null,
                 null,
                 null,
                 payment.recordedByRole() == null

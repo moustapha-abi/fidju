@@ -164,7 +164,7 @@ class PaymentRulesTests {
         assertThat(view.pendingRefundAmountXof()).isZero();
         assertThat(view.discrepancy().discrepancyReason()).isEqualTo(REASON);
         assertThat(view.providerReference()).isNull();
-        assertThat(view.checkoutUrl()).isNull();
+        assertThat(view.checkout().checkoutUrl()).isNull();
         assertThat(view.recordedBy()).isEqualTo(new PaymentView.ActorView(driver, "DRIVER", null));
         assertThat(view.createdAt()).isEqualTo(NOW);
         assertThat(view.completedAt()).isEqualTo(NOW);

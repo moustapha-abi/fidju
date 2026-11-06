@@ -14,8 +14,9 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import sn.fidju.account.Role;
 import sn.fidju.ride.RidePaymentUpdates.PayableRide;
 import sn.fidju.ride.RidePaymentUpdates.SucceededPayment;
@@ -31,7 +32,8 @@ import sn.fidju.ride.RideStatus;
  *       {@code listUnpaidRides}) : clé écrite pour le chauffeur auteur, le gestionnaire de flotte et l'administrateur ;
  *       clé absente pour le passager, l'opérateur, le support, tout autre chauffeur et la tablette ;
  *   <li>messages du sujet de la course ({@link PaymentView#forRideTopic}, {@code data.payment} de
- *       {@code PAYMENT_RECEIVED} et {@code PAYMENT_STATUS_CHANGED}) : clé jamais écrite ;
+ *       {@code PAYMENT_RECEIVED} et {@code PAYMENT_STATUS_CHANGED}) : ni motif ni {@code checkoutUrl}, clés jamais
+ *       écrites ;
  *   <li>le paiement transmis au module Courses ({@link SucceededPayment}) ne porte pas le motif
  *       ({@code evenements-modules.md}, section 3.8).
  * </ul>
@@ -140,21 +142,36 @@ class PaymentDiscrepancyReasonVisibilityTests {
 
     // ---------------------------------------------------------------- messages du sujet de la course
 
-    @ParameterizedTest(name = "message, motif présent : {0}")
-    @EnumSource(Role.class)
-    void theRideTopicFormNeverCarriesTheReason(Role subscriber) {
-        // La forme du message ne dépend d'aucun abonné : même pour l'auteur, le gestionnaire ou l'administrateur, la
-        // clé n'est pas écrite, avec ou sans motif saisi.
-        for (String reason : new String[] {REASON, null}) {
-            PaymentView message = PaymentView.forRideTopic(cashPaymentBy(AUTHOR, reason));
-            JsonNode json = JSON.valueToTree(message);
+    /**
+     * data.payment des messages : « sans checkoutUrl ni discrepancyReason » (websocket.md, section 3.4). La forme ne
+     * prend aucun abonné en paramètre : elle est la même pour tous, auteur, gestionnaire et administrateur compris.
+     */
+    @ParameterizedTest(name = "message, motif saisi : {0}")
+    @NullSource
+    @ValueSource(strings = REASON)
+    void theRideTopicFormCarriesNeitherTheReasonNorTheCheckoutUrl(String reason) {
+        PaymentView message = PaymentView.forRideTopic(cashPaymentBy(AUTHOR, reason));
+        JsonNode json = JSON.valueToTree(message);
 
-            assertThat(message.discrepancy()).as(subscriber.name()).isNull();
-            assertThat(json.has(KEY)).as(subscriber.name()).isFalse();
-            assertThat(json.toString()).doesNotContain(REASON);
-            assertThat(json.get("revision").asLong()).isEqualTo(1L);
-            assertThat(json.get("status").asText()).isEqualTo("SUCCEEDED");
-        }
+        assertThat(message.discrepancy()).isNull();
+        assertThat(message.checkout()).isNull();
+        assertThat(json.has(KEY)).isFalse();
+        assertThat(json.has("checkoutUrl")).isFalse();
+        assertThat(json.toString()).doesNotContain(REASON);
+        // Le reste du paiement est porté par le message.
+        assertThat(json.get("revision").asLong()).isEqualTo(1L);
+        assertThat(json.get("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(json.has("providerReference")).isTrue();
+        assertThat(json.has("recordedBy")).isTrue();
+    }
+
+    @Test
+    void aRestResponseAlwaysWritesTheCheckoutUrlKey() {
+        JsonNode json = JSON.valueToTree(
+                PaymentView.of(cashPaymentBy(AUTHOR, REASON), reader(OTHER_DRIVER, Role.OPERATOR)));
+
+        assertThat(json.has("checkoutUrl")).isTrue();
+        assertThat(json.get("checkoutUrl").isNull()).isTrue();
     }
 
     @Test

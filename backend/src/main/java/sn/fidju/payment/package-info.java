@@ -21,7 +21,8 @@
  * <p>L1-DRV-02, question 40 (arbitrage du product owner titulaire du 6 novembre 2026, contrat 3.5.0) : le motif d'écart
  * ({@code Payment.discrepancyReason}) n'est rendu par une réponse REST qu'au chauffeur auteur de l'encaissement, au
  * gestionnaire de flotte et à l'administrateur ({@code PaymentReader}) ; la clé est absente pour tout autre lecteur.
- * La forme des messages du sujet de la course ({@code PaymentView.forRideTopic}) ne le porte jamais, et le paiement
+ * La forme des messages du sujet de la course ({@code PaymentView.forRideTopic}) ne le porte jamais, pas plus que
+ * {@code checkoutUrl} ({@code docs/api/websocket.md}, section 3.4), et le paiement
  * transmis au module Courses ({@link sn.fidju.ride.RidePaymentUpdates.SucceededPayment}) ne le contient pas. Toute
  * opération qui rend un {@code Payment} passe par {@code PaymentView.of(StoredPayment, PaymentReader)}.
  *
