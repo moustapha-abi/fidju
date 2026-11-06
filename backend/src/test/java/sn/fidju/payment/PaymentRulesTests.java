@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.math.BigInteger;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -147,7 +148,7 @@ class PaymentRulesTests {
         PayableRide ride = new PayableRide(RIDE, RideStatus.TERMINEE, driver, UUID.randomUUID(), shift, 500L, 400L);
 
         StoredPayment payment = StoredPayment.cash(id, ride, driver, new CashPaymentOrder(RIDE, 350L, REASON, NOW), NOW);
-        PaymentView view = PaymentView.of(payment);
+        PaymentView view = PaymentView.of(payment, new PaymentReader(driver, Set.of("ROLE_DRIVER")));
 
         assertThat(payment.shiftId()).isEqualTo(shift);
         assertThat(payment.occurredAt()).isEqualTo(NOW);
@@ -161,7 +162,7 @@ class PaymentRulesTests {
         assertThat(view.amountDueXof()).isEqualTo(400L);
         assertThat(view.refundedAmountXof()).isZero();
         assertThat(view.pendingRefundAmountXof()).isZero();
-        assertThat(view.discrepancyReason()).isEqualTo(REASON);
+        assertThat(view.discrepancy().discrepancyReason()).isEqualTo(REASON);
         assertThat(view.providerReference()).isNull();
         assertThat(view.checkoutUrl()).isNull();
         assertThat(view.recordedBy()).isEqualTo(new PaymentView.ActorView(driver, "DRIVER", null));
@@ -180,7 +181,8 @@ class PaymentRulesTests {
                 new CashPaymentRequest(RIDE, NODES.numberNode(300), REASON, NOW),
                 order,
                 payment,
-                PaymentView.of(payment),
+                PaymentView.of(payment, new PaymentReader(driver, Set.of("ROLE_DRIVER"))),
+                PaymentView.of(payment, new PaymentReader(driver, Set.of("ROLE_DRIVER"))).discrepancy(),
                 new PaymentIdempotency.Call(driver, UUID.randomUUID(), "recordCashPayment",
                         PaymentRules.fingerprint(order), 201, "/api/v1/payments/cash"))) {
             assertThat(value.toString()).as(value.getClass().getSimpleName()).doesNotContain(REASON);

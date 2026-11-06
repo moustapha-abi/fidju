@@ -18,6 +18,13 @@
  * ({@code 409 CASH_HANDOVER_ALREADY_VALIDATED}, la course reste non payée), recalcul de la remise si elle attend sa
  * validation (ADR 0012, {@code evenements-modules.md}, section 3.8).
  *
+ * <p>L1-DRV-02, question 40 (arbitrage du product owner titulaire du 6 novembre 2026, contrat 3.5.0) : le motif d'écart
+ * ({@code Payment.discrepancyReason}) n'est rendu par une réponse REST qu'au chauffeur auteur de l'encaissement, au
+ * gestionnaire de flotte et à l'administrateur ({@code PaymentReader}) ; la clé est absente pour tout autre lecteur.
+ * La forme des messages du sujet de la course ({@code PaymentView.forRideTopic}) ne le porte jamais, et le paiement
+ * transmis au module Courses ({@link sn.fidju.ride.RidePaymentUpdates.SucceededPayment}) ne le contient pas. Toute
+ * opération qui rend un {@code Payment} passe par {@code PaymentView.of(StoredPayment, PaymentReader)}.
+ *
  * <p>Pas encore : annulation du paiement mobile
  * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), lecture des paiements
  * ({@code getPayment}, {@code listRidePayments}), courses non payées, paiement Wave, webhooks, remboursements, reçus,
