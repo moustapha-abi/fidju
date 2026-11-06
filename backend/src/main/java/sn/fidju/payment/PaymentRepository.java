@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
+import sn.fidju.driver.ShiftCollections;
 
 /**
  * Dépôt interne des paiements (table {@code payments}, migration V21), en SQL direct dans la transaction en cours.
@@ -26,6 +27,14 @@ class PaymentRepository {
 
     private static final String SHIFT_PAYMENTS = "SELECT method, status, amount_xof, amount_due_xof"
             + " FROM fidju.payments WHERE shift_id = :shiftId";
+
+    private static final String SHIFT_CASH_PAYMENTS = "SELECT id, ride_id, completed_at, amount_due_xof, amount_xof,"
+            + " discrepancy_reason FROM fidju.payments"
+            + " WHERE shift_id = :shiftId AND method = 'CASH' AND status = 'SUCCEEDED'";
+
+    private static final String AFTER_POSITION = " AND (completed_at, id) > (:afterAt, :afterId)";
+
+    private static final String CASH_ORDER = " ORDER BY completed_at, id LIMIT :limit";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -65,6 +74,34 @@ class PaymentRepository {
                         PaymentStatus.valueOf(row.getString("status")),
                         row.getLong("amount_xof"),
                         row.getLong("amount_due_xof")));
+    }
+
+    /**
+     * Encaissements en espèces réussis des courses du service (index {@code payments_shift_idx}), par heure de réussite
+     * puis identifiant croissants, après la position donnée, lus dans la transaction en cours. Le motif d'écart est lu
+     * pour être rendu, jamais journalisé.
+     */
+    List<ShiftCollections.CashPaymentLine> findCashOfShift(
+            UUID shiftId, ShiftCollections.CashPaymentPosition after, int limit) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("shiftId", shiftId, Types.OTHER)
+                .addValue("limit", limit);
+        String sql = SHIFT_CASH_PAYMENTS;
+        if (after != null) {
+            sql += AFTER_POSITION;
+            parameters.addValue("afterAt", utc(after.collectedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                    .addValue("afterId", after.paymentId(), Types.OTHER);
+        }
+        return jdbc.query(
+                sql + CASH_ORDER,
+                parameters,
+                (row, index) -> new ShiftCollections.CashPaymentLine(
+                        row.getObject("id", UUID.class),
+                        row.getObject("ride_id", UUID.class),
+                        row.getObject("completed_at", OffsetDateTime.class).toInstant(),
+                        row.getLong("amount_due_xof"),
+                        row.getLong("amount_xof"),
+                        row.getString("discrepancy_reason")));
     }
 
     private static OffsetDateTime utc(Instant instant) {

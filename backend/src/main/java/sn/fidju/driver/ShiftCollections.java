@@ -1,5 +1,8 @@
 package sn.fidju.driver;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -24,6 +27,72 @@ public interface ShiftCollections {
      * @return compteur et sommes, à zéro si aucune course du service n'a été payée en espèces
      */
     CashCollection cashOf(UUID shiftId);
+
+    /**
+     * Encaissements en espèces réussis des courses du service, un par course, par heure d'encaissement croissante puis
+     * par identifiant de paiement (ordre de la base) : ceux que compte {@link #cashOf}, détaillés pour
+     * {@code listCashHandoverPayments} (L1-DRV-02, partie 4a). Lu dans la transaction de l'appelant.
+     *
+     * @param after position du dernier encaissement de la page précédente, {@code null} pour la première page
+     * @param limit nombre maximal d'encaissements rendus, d'au moins 1
+     */
+    List<CashPaymentLine> cashPaymentsOf(UUID shiftId, CashPaymentPosition after, int limit);
+
+    /**
+     * Position d'un encaissement dans {@link #cashPaymentsOf} : heure d'encaissement, puis identifiant du paiement.
+     */
+    record CashPaymentPosition(Instant collectedAt, UUID paymentId) {
+
+        public CashPaymentPosition {
+            Objects.requireNonNull(collectedAt, "collectedAt");
+            Objects.requireNonNull(paymentId, "paymentId");
+        }
+    }
+
+    /**
+     * Encaissement en espèces réussi d'une course du service (schéma {@code CashHandoverPayment} du contrat). Le motif
+     * d'écart est un texte libre saisi par le chauffeur : {@link #toString()} ne le montre pas, et il n'est jamais
+     * journalisé.
+     *
+     * @param paymentId paiement en espèces réussi
+     * @param rideId course payée
+     * @param collectedAt heure d'enregistrement de l'encaissement par le serveur ({@code Payment.completedAt}), UTC
+     * @param amountDueXof montant dû de la course (prix annoncé moins la réduction), en francs CFA entiers
+     * @param amountXof montant déclaré par le chauffeur, en francs CFA entiers
+     * @param discrepancyReason motif d'écart tel que saisi, {@code null} si aucun
+     */
+    record CashPaymentLine(
+            UUID paymentId,
+            UUID rideId,
+            Instant collectedAt,
+            long amountDueXof,
+            long amountXof,
+            String discrepancyReason) {
+
+        public CashPaymentLine {
+            Objects.requireNonNull(paymentId, "paymentId");
+            Objects.requireNonNull(rideId, "rideId");
+            Objects.requireNonNull(collectedAt, "collectedAt");
+            if (amountDueXof < 0 || amountXof < 0) {
+                throw new IllegalArgumentException("Montants négatifs.");
+            }
+        }
+
+        /** Écart {@code amountXof - amountDueXof} : négatif si le chauffeur a déclaré moins que le montant dû. */
+        public long discrepancyXof() {
+            return Math.subtractExact(amountXof, amountDueXof);
+        }
+
+        /** Position de l'encaissement, pour reprendre la liste après lui. */
+        public CashPaymentPosition position() {
+            return new CashPaymentPosition(collectedAt, paymentId);
+        }
+
+        @Override
+        public String toString() {
+            return "CashPaymentLine[paymentId=" + paymentId + ", rideId=" + rideId + ", motif masqué]";
+        }
+    }
 
     /**
      * Encaissements en espèces d'un service.

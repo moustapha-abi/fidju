@@ -136,7 +136,8 @@ class CashHandoverValidationRulesTests {
         assertThat(handover.declaredAmountXof()).isEqualTo(880L);
         assertThat(handover.createdAt()).isEqualTo(CLOSED_AT);
 
-        CashHandover view = CashHandover.of(handover);
+        CashHandover view =
+                CashHandover.of(handover, new ShiftViews.VehicleSummary(UUID.randomUUID(), "ZG-1", null));
         assertThat(view.status()).isEqualTo(CashHandoverStatus.VALIDATED);
         assertThat(view.receivedAmountXof()).isEqualTo(850L);
         assertThat(view.discrepancyXof()).isEqualTo(-50L);

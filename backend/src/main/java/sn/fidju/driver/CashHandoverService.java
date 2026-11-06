@@ -17,7 +17,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.driver.CashHandoverViews.CashHandover;
 import sn.fidju.driver.CashHandoverViews.CashHandoverPage;
+import sn.fidju.driver.CashHandoverViews.CashHandoverPayment;
+import sn.fidju.driver.CashHandoverViews.CashHandoverPaymentPage;
 import sn.fidju.driver.ShiftCollections.CashCollection;
+import sn.fidju.driver.ShiftCollections.CashPaymentLine;
+import sn.fidju.driver.ShiftCollections.CashPaymentPosition;
+import sn.fidju.driver.ShiftViews.VehicleSummary;
+import sn.fidju.fleet.FleetService;
 import sn.fidju.shared.IdGenerator;
 
 /**
@@ -42,7 +48,12 @@ import sn.fidju.shared.IdGenerator;
  * même transaction.
  *
  * <p>Lecture ({@code getCashHandover}) et liste ({@code listCashHandovers}) : périmètre du lecteur
- * ({@link CashHandoverReader}).
+ * ({@link CashHandoverReader}). Chaque remise rendue porte le véhicule de son service ({@code CashHandover.vehicle},
+ * partie 4a), lu par l'API publique du module Flotte ({@link FleetService#getVehicle}).
+ *
+ * <p>Encaissements d'une remise ({@link #listPayments}, {@code listCashHandoverPayments}, partie 4a) : lus par la SPI
+ * {@link ShiftCollections}, implémentée par le module Paiement ; consultation non journalisée, motif d'écart jamais
+ * écrit dans un journal.
  *
  * <p>Journaux : identifiants de la remise, du service, du chauffeur et du valideur ({@code sub} des comptes), nombre de
  * courses payées en espèces et présence d'un écart ; jamais un nom, un numéro, un montant ni un commentaire.
@@ -59,6 +70,7 @@ class CashHandoverService implements CashHandovers {
     private final CashHandoverValidationRepository validations;
     private final ShiftRepository shifts;
     private final ShiftCollections collections;
+    private final FleetService fleet;
     private final IdGenerator ids;
     private final EntityManager entityManager;
     private final Clock clock;
@@ -68,6 +80,7 @@ class CashHandoverService implements CashHandovers {
             CashHandoverValidationRepository validations,
             ShiftRepository shifts,
             ShiftCollections collections,
+            FleetService fleet,
             IdGenerator ids,
             EntityManager entityManager,
             Clock clock) {
@@ -75,6 +88,7 @@ class CashHandoverService implements CashHandovers {
         this.validations = validations;
         this.shifts = shifts;
         this.collections = collections;
+        this.fleet = fleet;
         this.ids = ids;
         this.entityManager = entityManager;
         this.clock = clock;
@@ -197,7 +211,7 @@ class CashHandoverService implements CashHandovers {
                 handover.driverId(),
                 validatorId,
                 discrepancy != 0 ? "oui" : "non");
-        return CashHandover.of(handover);
+        return CashHandover.of(handover, vehicleSummary(vehicleOfShift(handover.shiftId())));
     }
 
     /**
@@ -206,10 +220,37 @@ class CashHandoverService implements CashHandovers {
      */
     @Transactional(readOnly = true)
     public Optional<CashHandover> find(UUID cashHandoverId, CashHandoverReader reader) {
-        return handovers.findById(cashHandoverId)
-                .filter(handover -> reader.backOffice()
-                        || reader.canRead(handover, vehicleOfShift(handover.shiftId())))
-                .map(CashHandover::of);
+        Optional<CashHandoverEntity> found = handovers.findById(cashHandoverId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        CashHandoverEntity handover = found.get();
+        UUID vehicleId = vehicleOfShift(handover.shiftId());
+        if (!reader.canRead(handover, vehicleId)) {
+            return Optional.empty();
+        }
+        return Optional.of(CashHandover.of(handover, vehicleSummary(vehicleId)));
+    }
+
+    /**
+     * Encaissements en espèces comptés dans la remise ({@code listCashHandoverPayments}) : les paiements en espèces
+     * réussis des courses de son service, par heure d'encaissement croissante puis identifiant de paiement, pagination
+     * par clé. Le contrôle des rôles ({@code FLEET_MANAGER}, {@code ADMIN}) est fait avant, par la sécurité.
+     *
+     * @throws DriverException {@code VALIDATION_ERROR} sur {@code cursor} ou {@code limit} invalide ;
+     *     {@code 404 RESOURCE_NOT_FOUND} si la remise est inconnue
+     */
+    @Transactional(readOnly = true)
+    public CashHandoverPaymentPage listPayments(UUID cashHandoverId, String cursor, Integer limit) {
+        int size = ShiftRules.pageLimit(limit);
+        CashPaymentPosition after = CashHandoverPaymentCursor.read(cursor);
+        CashHandoverEntity handover = handovers.findById(cashHandoverId)
+                .orElseThrow(() -> new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Remise de caisse inconnue."));
+        List<CashPaymentLine> found = collections.cashPaymentsOf(handover.shiftId(), after, size + 1);
+        boolean more = found.size() > size;
+        List<CashPaymentLine> items = more ? found.subList(0, size) : found;
+        String next = more ? CashHandoverPaymentCursor.of(items.get(size - 1).position()) : null;
+        return new CashHandoverPaymentPage(items.stream().map(CashHandoverPayment::of).toList(), next);
     }
 
     /** Filtres de {@code listCashHandovers} ; chacun est facultatif. */
@@ -267,11 +308,22 @@ class CashHandoverService implements CashHandovers {
             CashHandoverEntity last = items.get(size - 1);
             next = CashHandoverCursor.of(last.createdAt(), last.getId());
         }
-        return new CashHandoverPage(items.stream().map(CashHandover::of).toList(), next);
+        Map<UUID, VehicleSummary> vehicles = new HashMap<>();
+        List<CashHandover> views = items.stream()
+                .map(handover -> CashHandover.of(
+                        handover,
+                        vehicles.computeIfAbsent(vehicleOfShift(handover.shiftId()), this::vehicleSummary)))
+                .toList();
+        return new CashHandoverPage(views, next);
     }
 
     private UUID vehicleOfShift(UUID shiftId) {
         // Le service existe toujours : clé étrangère cash_handovers_shift_fk, et aucun service n'est supprimé.
         return shifts.findById(shiftId).map(ShiftEntity::vehicleId).orElse(null);
+    }
+
+    private VehicleSummary vehicleSummary(UUID vehicleId) {
+        // Le véhicule existe toujours : clé étrangère shifts_vehicle_fk, et la flotte ne supprime aucun véhicule.
+        return VehicleSummary.of(fleet.getVehicle(vehicleId));
     }
 }
