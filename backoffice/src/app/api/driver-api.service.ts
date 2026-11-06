@@ -5,6 +5,7 @@ import { map, Observable } from 'rxjs';
 import {
   CashHandover,
   CashHandoverPage,
+  CashHandoverPaymentPage,
   CashHandoverStatus,
   CashHandoverValidation,
   Driver,
@@ -63,6 +64,14 @@ export interface CashHandoverListQuery {
   limit?: number;
   status?: CashHandoverStatus;
   driverId?: Uuid;
+}
+
+/** Paramètres de `listCashHandoverPayments` ; les valeurs absentes ne sont pas envoyées. */
+export interface CashHandoverPaymentListQuery {
+  /** Curseur opaque renvoyé dans `nextCursor` de la page précédente. */
+  cursor?: string;
+  /** De 1 à 100 ; 20 par défaut côté serveur. */
+  limit?: number;
 }
 
 /** Paramètres de `listDrivers` ; les valeurs absentes ne sont pas envoyées. */
@@ -129,7 +138,8 @@ function keptFieldsWithRating(item: Driver & { averageRating?: unknown }): Rated
  * OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN ; les créneaux planifiés (`*PlannedShift*`) par
  * FLEET_MANAGER et ADMIN seulement ; `getShiftSummary`, `listCashHandovers` et `getCashHandover`
  * par FLEET_MANAGER et ADMIN au back-office (le chauffeur lit les siens depuis la tablette) ;
- * `validateCashHandover` par FLEET_MANAGER seul.
+ * `listCashHandoverPayments` par FLEET_MANAGER et ADMIN seulement ; `validateCashHandover` par
+ * FLEET_MANAGER seul.
  */
 @Injectable({ providedIn: 'root' })
 export class DriverApi {
@@ -160,6 +170,32 @@ export class DriverApi {
     return this.http.get<CashHandover>(
       `${API_BASE}/cash-handovers/${encodeURIComponent(cashHandoverId)}`,
     );
+  }
+
+  /**
+   * `listCashHandoverPayments` (FLEET_MANAGER, ADMIN) : une page des encaissements en espèces
+   * comptés dans la remise, triée par heure d'encaissement croissante par le serveur. Le motif
+   * d'écart (`discrepancyReason`) est une donnée saisie par le chauffeur : il n'est jamais
+   * journalisé ici. Remise inconnue : `404 RESOURCE_NOT_FOUND` ; autre rôle : `403 FORBIDDEN`.
+   */
+  listCashHandoverPayments(
+    cashHandoverId: Uuid,
+    query: CashHandoverPaymentListQuery = {},
+  ): Observable<CashHandoverPaymentPage> {
+    return this.http
+      .get<CashHandoverPaymentPage>(
+        `${API_BASE}/cash-handovers/${encodeURIComponent(cashHandoverId)}/cash-payments`,
+        { params: toParams(query) },
+      )
+      .pipe(
+        map((page) => ({
+          nextCursor: page.nextCursor ?? null,
+          items: (page.items ?? []).map((item) => ({
+            ...item,
+            discrepancyReason: item.discrepancyReason ?? null,
+          })),
+        })),
+      );
   }
 
   /**

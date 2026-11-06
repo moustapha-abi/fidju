@@ -1,0 +1,158 @@
+@if (allowed()) {
+  @let current = state();
+  <section
+    class="section"
+    aria-labelledby="cash-payments-title"
+    data-testid="cash-payments"
+    [attr.aria-busy]="current.kind === 'loading' || current.loadingMore"
+  >
+    <h3 class="section-title" id="cash-payments-title">
+      {{ 'cash.payments.title' | translate }}
+    </h3>
+    <p class="note">{{ 'cash.payments.intro' | translate }}</p>
+
+    <!-- Seule zone annoncée de la section : chargement, puis nombre d'encaissements affichés. -->
+    <p
+      class="visually-hidden"
+      role="status"
+      aria-live="polite"
+      data-testid="cash-payments-announce"
+    >
+      @if (announcement.current(); as notice) {
+        {{ notice.key | translate: notice.params }}
+      }
+    </p>
+
+    @switch (current.kind) {
+      @case ('loading') {
+        <div class="state" data-testid="cash-payments-loading">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{ 'cash.payments.loading' | translate }}</p>
+        </div>
+      }
+      @case ('error') {
+        @if (current.error; as failure) {
+          <div class="payments-error" data-testid="cash-payments-error">
+            <!-- Message annoncé de lui-même : le focus reste où l'utilisateur l'a laissé. -->
+            <fj-error-alert
+              [error]="failure"
+              [messageOverride]="errorOverride(failure)"
+              [focusTarget]="false"
+            />
+            @if (failure.status === 401) {
+              <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+                {{ 'auth.expired.reconnect' | translate }}
+              </button>
+            } @else if (canRetry(failure)) {
+              <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+                {{ 'common.retry' | translate }}
+              </button>
+            }
+          </div>
+        }
+      }
+      @case ('loaded') {
+        @if (current.items.length === 0) {
+          <p class="notice-info" data-testid="cash-payments-empty">
+            {{ 'cash.payments.empty' | translate }}
+          </p>
+        } @else {
+          <p class="payments-count" data-testid="cash-payments-count">
+            {{ countKey(current.items.length) | translate: countParams(current.items.length) }}
+          </p>
+          <ol class="payments" [attr.aria-label]="'cash.payments.listLabel' | translate">
+            @for (item of current.items; track item.paymentId) {
+              @let due = amount(item.amountDueXof);
+              @let declared = amount(item.amountXof);
+              @let diff = gap(item.discrepancyXof);
+              @let reason = reasonOf(item);
+              <li class="payment" tabindex="-1" [attr.data-cash-payment]="item.paymentId">
+                <p class="payment-time" data-testid="cash-payment-time">
+                  <span class="visually-hidden">{{ 'cash.payments.collectedAt' | translate }}</span>
+                  {{ item.collectedAt | fjDateTime }}
+                </p>
+                <dl class="payment-amounts">
+                  <div class="payment-amount">
+                    <dt>{{ 'cash.payments.due' | translate }}</dt>
+                    <dd data-testid="cash-payment-due">
+                      @if (due !== null) {
+                        {{ 'cash.amount' | translate: { amount: (due | fjInteger) } }}
+                      } @else {
+                        {{ 'cash.amountUnavailable' | translate }}
+                      }
+                    </dd>
+                  </div>
+                  <div class="payment-amount">
+                    <dt>{{ 'cash.payments.declared' | translate }}</dt>
+                    <dd data-testid="cash-payment-declared">
+                      @if (declared !== null) {
+                        {{ 'cash.amount' | translate: { amount: (declared | fjInteger) } }}
+                      } @else {
+                        {{ 'cash.amountUnavailable' | translate }}
+                      }
+                    </dd>
+                  </div>
+                  <div class="payment-amount">
+                    <dt>{{ 'cash.payments.gap' | translate }}</dt>
+                    <dd
+                      data-testid="cash-payment-gap"
+                      [class.gap-flag]="diff !== null && diff.amount !== 0"
+                    >
+                      @if (diff; as value) {
+                        {{ value.key | translate: { amount: (value.amount | fjInteger) } }}
+                      } @else {
+                        {{ 'cash.amountUnavailable' | translate }}
+                      }
+                    </dd>
+                  </div>
+                </dl>
+                <div class="payment-reason">
+                  <p class="payment-reason-label">{{ 'cash.payments.reason' | translate }}</p>
+                  @if (reason !== null) {
+                    <!-- Texte libre saisi par le chauffeur : interpolation seule, jamais innerHTML. -->
+                    <p class="reason-text" data-testid="cash-payment-reason">{{ reason }}</p>
+                  } @else {
+                    <p class="payment-reason-none" data-testid="cash-payment-no-reason">
+                      {{ 'cash.payments.noReason' | translate }}
+                    </p>
+                  }
+                </div>
+              </li>
+            }
+          </ol>
+
+          @if (current.retry === 'more' && current.error; as failure) {
+            <div class="payments-error" data-testid="cash-payments-more-error">
+              <fj-error-alert [error]="failure" [focusTarget]="false" />
+              @if (failure.status === 401) {
+                <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+                  {{ 'auth.expired.reconnect' | translate }}
+                </button>
+              } @else if (canRetry(failure)) {
+                <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+                  {{ 'common.retry' | translate }}
+                </button>
+              }
+            </div>
+          }
+
+          @if (current.nextCursor) {
+            <button
+              #moreButton
+              type="button"
+              class="btn btn-secondary payments-more"
+              data-testid="cash-payments-more"
+              [fjBusy]="current.loadingMore"
+              (click)="loadMore()"
+            >
+              {{
+                (current.loadingMore ? 'cash.payments.loadingMore' : 'cash.payments.more')
+                  | translate
+              }}
+            </button>
+          }
+        }
+      }
+    }
+  </section>
+}

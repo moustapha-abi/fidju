@@ -13,7 +13,7 @@ import {
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
-import { catchError, from, map, mergeMap, of, Subscription } from 'rxjs';
+import { Subscription } from 'rxjs';
 
 import { CashHandoverListQuery, DriverApi } from '../../api/driver-api.service';
 import {
@@ -21,7 +21,6 @@ import {
   CashHandover,
   CashHandoverStatus,
   Driver,
-  ShiftSummary,
 } from '../../api/driver.models';
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
@@ -30,16 +29,10 @@ import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { LiveMessage } from '../../shared/live-message';
 import { CashHandoverDetail } from './cash-handover-detail/cash-handover-detail';
-import { cashAmount, cashStatusClass, cashStatusKey, driverName } from './cash-format';
+import { cashAmount, cashStatusClass, cashStatusKey, driverName, vehicleOf } from './cash-format';
 
 /** Taille d'une page de remises (`limit`, de 1 à 100 dans le contrat). */
 export const CASH_HANDOVER_PAGE_SIZE = 20;
-
-/**
- * Lectures simultanées au plus des récapitulatifs de service (`getShiftSummary`), qui donnent le
- * véhicule de chaque ligne : le contrat ne le met pas dans la remise.
- */
-export const SHIFT_SUMMARY_CONCURRENCY = 4;
 
 /** Statut lu par défaut : les remises à valider (L1-DRV-02). */
 export const DEFAULT_CASH_STATUS: CashHandoverStatus = 'PENDING_VALIDATION';
@@ -70,12 +63,6 @@ const INITIAL_HANDOVERS: HandoversState = {
   loadingMore: false,
 };
 
-/** Récapitulatif du service d'une ligne, lu à part (`getShiftSummary`). */
-export type ShiftInfo =
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'loaded'; readonly summary: ShiftSummary }
-  | { readonly kind: 'error' };
-
 type DriversState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'loaded'; readonly items: readonly Driver[] }
@@ -92,10 +79,9 @@ interface Notice {
  * et le chauffeur, page par page (`listCashHandovers`). Le gestionnaire de flotte valide une
  * remise depuis son détail (`validateCashHandover`) ; la liste se met à jour aussitôt.
  *
- * Le contrat ne donne dans la remise que les identifiants du service et du chauffeur. Le nom du
- * chauffeur vient de `listDrivers` (lu une fois, toutes pages) ; le véhicule, du récapitulatif du
- * service (`getShiftSummary`), lu pour chaque ligne affichée, quelques-uns à la fois. Un échec de
- * ces lectures n'empêche pas la liste : la cellule le dit.
+ * La remise porte son véhicule (`CashHandover.vehicle`, depuis 3.4.0) : aucune lecture de plus par
+ * ligne. Le nom du chauffeur vient de `listDrivers` (lu une fois, toutes pages) ; un échec de cette
+ * lecture n'empêche pas la liste : la cellule le dit.
  *
  * Le détail s'ouvre dans un volet et relit la remise à jour (`getCashHandover`).
  */
@@ -123,7 +109,6 @@ export class CashHandovers implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private request?: Subscription;
   private driversRequest?: Subscription;
-  private readonly shiftRequests = new Set<Subscription>();
 
   protected readonly statuses = CASH_HANDOVER_STATUSES;
 
@@ -140,7 +125,6 @@ export class CashHandovers implements OnInit {
   protected readonly appliedStatus = signal<CashHandoverStatus | null>(DEFAULT_CASH_STATUS);
 
   protected readonly handovers = signal<HandoversState>(INITIAL_HANDOVERS);
-  protected readonly shiftInfos = signal<ReadonlyMap<string, ShiftInfo>>(new Map());
   protected readonly drivers = signal<DriversState>({ kind: 'loading' });
   protected readonly readAt = signal<Date | null>(null);
   protected readonly announcement = new LiveMessage<Notice>();
@@ -169,12 +153,12 @@ export class CashHandovers implements OnInit {
   protected readonly statusClass = cashStatusClass;
   protected readonly amount = cashAmount;
   protected readonly nameOf = driverName;
+  protected readonly vehicleOf = vehicleOf;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       this.request?.unsubscribe();
       this.driversRequest?.unsubscribe();
-      this.dropShiftRequests();
       this.announcement.cancel();
     });
   }
@@ -202,8 +186,6 @@ export class CashHandovers implements OnInit {
     this.handovers.set({ ...INITIAL_HANDOVERS });
     this.announcement.set({ key: 'cash.loading' });
     this.request?.unsubscribe();
-    this.dropShiftRequests();
-    this.shiftInfos.set(new Map());
     this.request = this.driverApi
       .listCashHandovers({ ...this.applied, limit: CASH_HANDOVER_PAGE_SIZE })
       .subscribe({
@@ -216,7 +198,6 @@ export class CashHandovers implements OnInit {
             nextCursor: page.nextCursor,
           });
           this.announcement.set(this.summary(page.items.length));
-          this.loadShifts(page.items);
         },
         error: (failure: unknown) => {
           this.handovers.set({ ...INITIAL_HANDOVERS, kind: 'error', error: toApiError(failure) });
@@ -248,7 +229,6 @@ export class CashHandovers implements OnInit {
             loadingMore: false,
           });
           this.announcement.set(this.summary(items.length));
-          this.loadShifts(page.items);
         },
         error: (failure: unknown) =>
           this.handovers.set({
@@ -286,11 +266,6 @@ export class CashHandovers implements OnInit {
     this.appliedStatus.set(DEFAULT_CASH_STATUS);
     this.filtered.set(false);
     this.load();
-  }
-
-  /** Relit le récapitulatif d'un service dont la lecture a échoué. */
-  protected retryShift(shiftId: string): void {
-    this.fetchShifts([shiftId]);
   }
 
   protected reconnect(): void {
@@ -345,10 +320,6 @@ export class CashHandovers implements OnInit {
     return this.driversById().get(item.driverId) ?? null;
   }
 
-  protected shiftOf(item: CashHandover): ShiftInfo {
-    return this.shiftInfos().get(item.shiftId) ?? { kind: 'loading' };
-  }
-
   protected readAtKey(count: number): string {
     if (count === 0) {
       return 'cash.readAtNone';
@@ -371,51 +342,6 @@ export class CashHandovers implements OnInit {
   /** Erreur de la page suivante sans les messages de champ reçus du serveur. */
   protected withoutFieldMessages(error: ApiError): ApiError {
     return { ...error, fieldErrors: [] };
-  }
-
-  /** Récapitulatifs des services des lignes reçues, sans relire ceux déjà connus. */
-  private loadShifts(items: readonly CashHandover[]): void {
-    const known = this.shiftInfos();
-    const ids = [...new Set(items.map((item) => item.shiftId))].filter((id) => !known.has(id));
-    this.fetchShifts(ids);
-  }
-
-  private fetchShifts(ids: readonly string[]): void {
-    if (ids.length === 0) {
-      return;
-    }
-    const pending = new Map(this.shiftInfos());
-    for (const id of ids) {
-      pending.set(id, { kind: 'loading' });
-    }
-    this.shiftInfos.set(pending);
-    const subscription = from(ids)
-      .pipe(
-        mergeMap(
-          (id) =>
-            this.driverApi.getShiftSummary(id).pipe(
-              map((summary): [string, ShiftInfo] => [id, { kind: 'loaded', summary }]),
-              catchError(() => of<[string, ShiftInfo]>([id, { kind: 'error' }])),
-            ),
-          SHIFT_SUMMARY_CONCURRENCY,
-        ),
-      )
-      .subscribe({
-        next: ([id, info]) => {
-          const next = new Map(this.shiftInfos());
-          next.set(id, info);
-          this.shiftInfos.set(next);
-        },
-        complete: () => this.shiftRequests.delete(subscription),
-      });
-    this.shiftRequests.add(subscription);
-  }
-
-  private dropShiftRequests(): void {
-    for (const subscription of this.shiftRequests) {
-      subscription.unsubscribe();
-    }
-    this.shiftRequests.clear();
   }
 
   /**

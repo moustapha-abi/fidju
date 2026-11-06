@@ -1,11 +1,18 @@
 import { AbstractControl, ValidationErrors } from '@angular/forms';
 
-import { CASH_HANDOVER_STATUSES, Driver } from '../../api/driver.models';
+import { CASH_HANDOVER_STATUSES, Driver, VehicleSummary } from '../../api/driver.models';
 import { isExactAmount } from '../../api/pricing.models';
 import { BackofficeRole } from '../../auth/roles';
 
 /** Rôles du contrat (`x-roles`) de `listCashHandovers` et `getCashHandover` au back-office. */
 export const CASH_HANDOVER_READ_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
+
+/**
+ * Rôles du contrat (`x-roles`) de `listCashHandoverPayments` : encaissements en espèces d'une
+ * remise, avec leurs écarts et le motif saisi par le chauffeur. Tout autre rôle ne lance pas la
+ * lecture et ne voit pas la section.
+ */
+export const CASH_HANDOVER_PAYMENT_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
 
 /**
  * Rôles du contrat (`x-roles`) de `validateCashHandover` : le gestionnaire de flotte seul. Les
@@ -68,6 +75,19 @@ export function declaredGap(declared: unknown, expected: unknown): Gap | null {
   const own = cashAmount(declared);
   const reference = cashAmount(expected);
   return own === null || reference === null ? null : gapOf(own - reference);
+}
+
+/**
+ * Véhicule de la remise (`CashHandover.vehicle`, obligatoire depuis 3.4.0), ou `null` si la réponse
+ * reçue ne le porte pas : l'écran dit alors « Non disponible » au lieu d'échouer.
+ */
+export function vehicleOf(handover: {
+  readonly vehicle?: VehicleSummary | null;
+}): VehicleSummary | null {
+  const vehicle = handover.vehicle;
+  return vehicle && typeof vehicle.plateNumber === 'string' && vehicle.plateNumber.trim() !== ''
+    ? vehicle
+    : null;
 }
 
 /** Prénom et nom du chauffeur, ou chaîne vide s'il n'est pas connu du back-office. */

@@ -16,6 +16,8 @@ import { provideI18n } from '../../../i18n/i18n';
 import { CashHandovers } from '../cash-handovers';
 
 const LIST_URL = '/api/v1/cash-handovers';
+/** Page d'encaissements vide (`listCashHandoverPayments`). */
+const NO_PAYMENTS = { items: [], nextCursor: null };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const MODOU = driver();
@@ -96,13 +98,12 @@ describe('Caisse : validation d’une remise', () => {
       .expectOne((r) => r.method === 'GET' && r.url === LIST_URL)
       .flush({ items: options.items ?? [handover, OTHER], nextCursor: options.nextCursor ?? null });
     await settle();
-    http.expectOne(`/api/v1/shifts/${handover.shiftId}/summary`).flush(shiftSummary());
-    await settle();
 
     root.querySelector<HTMLButtonElement>(`[data-cash-detail="${handover.id}"]`)?.click();
     await settle();
     http.expectOne(`${LIST_URL}/${handover.id}`).flush(handover);
     await settle();
+    http.expectOne((r) => r.url === `${LIST_URL}/${handover.id}/cash-payments`).flush(NO_PAYMENTS);
     http.expectOne(`/api/v1/shifts/${handover.shiftId}/summary`).flush(shiftSummary());
     await settle();
   }
@@ -422,8 +423,6 @@ describe('Caisse : validation d’une remise', () => {
       expect(text(el('[data-testid="cash-empty"]'))).toBe('');
       request.flush({ items: [OTHER], nextCursor: null });
       await settle();
-      http.expectOne(`/api/v1/shifts/${OTHER.shiftId}/summary`).flush(shiftSummary());
-      await settle();
 
       expect(listRows()).toEqual([OTHER.id]);
       expect(root.textContent).not.toContain('Aucune remise à valider');
@@ -458,12 +457,11 @@ describe('Caisse : validation d’une remise', () => {
         .expectOne((r) => r.method === 'GET' && r.url === LIST_URL)
         .flush({ items: [PENDING, OTHER], nextCursor: null });
       await settle();
-      http.expectOne(`/api/v1/shifts/${PENDING.shiftId}/summary`).flush(shiftSummary());
-      await settle();
       el<HTMLButtonElement>(`[data-cash-detail="${PENDING.id}"]`)?.click();
       await settle();
       http.expectOne(`${LIST_URL}/${PENDING.id}`).flush(PENDING);
       await settle();
+      http.expectOne((r) => r.url === `${LIST_URL}/${PENDING.id}/cash-payments`).flush(NO_PAYMENTS);
       http.expectOne(`/api/v1/shifts/${PENDING.shiftId}/summary`).flush(shiftSummary());
       await settle();
 
@@ -548,6 +546,9 @@ describe('Caisse : validation d’une remise', () => {
         .expectOne(`${LIST_URL}/${PENDING.id}`)
         .flush(cashHandover({ expectedAmountXof: 2000, cashRideCount: 5 }));
       await settle();
+      // Montants changés : les encaissements de la remise sont relus.
+      http.expectOne((r) => r.url === `${LIST_URL}/${PENDING.id}/cash-payments`).flush(NO_PAYMENTS);
+      await settle();
 
       expect(amountInput().value).toBe('1900');
       expect(field('cash-validate-expected')).toBe('2 000 FCFA');
@@ -571,7 +572,8 @@ describe('Caisse : validation d’une remise', () => {
         receivedAmountXof: 1900,
         comment: 'Manque constaté (démo)',
       });
-      retry.flush(validated({ expectedAmountXof: 2000 }));
+      // Mêmes montants que la remise relue : les encaissements ne sont pas relus.
+      retry.flush(validated({ expectedAmountXof: 2000, cashRideCount: 5 }));
       await settle();
     });
 
@@ -636,8 +638,6 @@ describe('Caisse : validation d’une remise', () => {
       http
         .expectOne((r) => r.method === 'GET' && r.url === LIST_URL)
         .flush({ items: [OTHER], nextCursor: null });
-      await settle();
-      http.expectOne(`/api/v1/shifts/${OTHER.shiftId}/summary`).flush(shiftSummary());
       await settle();
       expect(listRows()).toEqual([OTHER.id]);
     });

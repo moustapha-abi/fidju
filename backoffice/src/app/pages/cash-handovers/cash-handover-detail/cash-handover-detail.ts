@@ -27,8 +27,10 @@ import { durationParts } from '../../../shared/dakar-time';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
+import { CashHandoverPayments } from '../cash-handover-payments/cash-handover-payments';
 import { CashHandoverValidationForm } from '../cash-handover-validation/cash-handover-validation-form';
 import {
+  CASH_HANDOVER_PAYMENT_ROLES,
   CASH_HANDOVER_VALIDATE_ROLES,
   cashAmount,
   cashStatusClass,
@@ -36,6 +38,7 @@ import {
   declaredGap,
   driverName,
   gapOf,
+  vehicleOf,
 } from '../cash-format';
 
 type ShiftState =
@@ -53,14 +56,19 @@ type DetailState =
   | { readonly kind: 'error'; readonly error: ApiError };
 
 /**
- * Détail d'une remise de caisse (L1-DRV-02, partie 3a), relue par son identifiant à l'ouverture
- * du volet (`getCashHandover`), puis le récapitulatif de son service (`getShiftSummary`) pour le
- * véhicule, les heures et les courses du service.
+ * Détail d'une remise de caisse (L1-DRV-02, parties 3a et 4b), relue par son identifiant à
+ * l'ouverture du volet (`getCashHandover`), avec son véhicule (`CashHandover.vehicle`), puis le
+ * récapitulatif de son service (`getShiftSummary`) pour les heures et les courses du service.
  *
  * Montre ce que le contrat expose : statut, nombre de courses payées en espèces, montant attendu
  * (calculé par le serveur), somme déclarée par le chauffeur à l'encaissement et l'écart entre les
  * deux ; pour une remise validée, le montant remis, l'écart, le commentaire, l'auteur et l'heure
  * de la validation.
+ *
+ * Au gestionnaire de flotte et à l'administrateur, seuls rôles du contrat pour
+ * `listCashHandoverPayments`, il montre aussi les encaissements en espèces de la remise, avec
+ * l'écart et le motif saisis à chaque encaissement (critère 3). Aucun autre rôle ne lance cette
+ * lecture.
  *
  * Une remise à valider montre au gestionnaire de flotte, seul rôle du contrat pour
  * `validateCashHandover`, le formulaire de validation (partie 3b) ; les autres rôles qui lisent
@@ -71,7 +79,14 @@ type DetailState =
  */
 @Component({
   selector: 'fj-cash-handover-detail',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, CashHandoverValidationForm],
+  imports: [
+    TranslatePipe,
+    ErrorAlert,
+    DakarDateTimePipe,
+    IntegerPipe,
+    CashHandoverValidationForm,
+    CashHandoverPayments,
+  ],
   templateUrl: './cash-handover-detail.html',
   styleUrl: './cash-handover-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -105,6 +120,10 @@ export class CashHandoverDetail implements OnInit {
   protected readonly canValidate = computed(() =>
     this.auth.hasAnyRole(CASH_HANDOVER_VALIDATE_ROLES),
   );
+  /** Le compte lit les encaissements de la remise (`x-roles` de `listCashHandoverPayments`). */
+  protected readonly canReadPayments = computed(() =>
+    this.auth.hasAnyRole(CASH_HANDOVER_PAYMENT_ROLES),
+  );
 
   protected readonly statusKey = cashStatusKey;
   protected readonly statusClass = cashStatusClass;
@@ -112,6 +131,7 @@ export class CashHandoverDetail implements OnInit {
   protected readonly gap = gapOf;
   protected readonly declaredGap = declaredGap;
   protected readonly nameOf = driverName;
+  protected readonly vehicleOf = vehicleOf;
 
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
   private readonly successNotice = viewChild<ElementRef<HTMLElement>>('successNotice');

@@ -5,12 +5,14 @@ import { firstValueFrom } from 'rxjs';
 
 import {
   cashHandover,
+  cashHandoverPayment,
   driver,
   plannedShift,
   shift,
   shiftSummary,
 } from '../../testing/driver-fixtures';
 import { DriverApi } from './driver-api.service';
+import { CashHandoverPayment } from './driver.models';
 
 describe('DriverApi', () => {
   let api: DriverApi;
@@ -332,6 +334,57 @@ describe('DriverApi', () => {
       http.expectOne((r) => r.url === URL).flush({});
 
       expect(await result).toEqual({ items: [], nextCursor: null });
+    });
+
+    it('lit le véhicule porté par la remise (contrat 3.4.0)', async () => {
+      const result = firstValueFrom(api.listCashHandovers());
+      http.expectOne((r) => r.url === URL).flush({ items: [cashHandover()], nextCursor: null });
+
+      expect((await result).items[0].vehicle).toEqual({
+        id: '0193f0c2-0000-7000-8000-000000000001',
+        plateNumber: 'DEMO-ZG-01',
+        fleetNumber: '01',
+      });
+    });
+
+    it('lit une page des encaissements d’une remise (listCashHandoverPayments)', async () => {
+      const result = firstValueFrom(api.listCashHandoverPayments('remise/1'));
+
+      const request = http.expectOne((r) => r.url === `${URL}/remise%2F1/cash-payments`);
+      expect(request.request.method).toBe('GET');
+      expect(request.request.params.keys()).toEqual([]);
+      const item = cashHandoverPayment({
+        amountDueXof: 600,
+        amountXof: 500,
+        discrepancyXof: -100,
+        discrepancyReason: 'Motif démo',
+      });
+      request.flush({ items: [item], nextCursor: 'curseur-2' });
+
+      expect(await result).toEqual({ items: [item], nextCursor: 'curseur-2' });
+    });
+
+    it('envoie le curseur et la taille de page des encaissements', () => {
+      api.listCashHandoverPayments('remise-1', { cursor: 'curseur-2', limit: 20 }).subscribe();
+
+      const request = http.expectOne((r) => r.url === `${URL}/remise-1/cash-payments`);
+      expect(request.request.params.get('cursor')).toBe('curseur-2');
+      expect(request.request.params.get('limit')).toBe('20');
+      request.flush({ items: [], nextCursor: null });
+    });
+
+    it('tolère une page d’encaissements sans curseur, sans éléments ou sans motif', async () => {
+      const empty = firstValueFrom(api.listCashHandoverPayments('remise-1'));
+      http.expectOne((r) => r.url === `${URL}/remise-1/cash-payments`).flush({});
+      expect(await empty).toEqual({ items: [], nextCursor: null });
+
+      const withoutReason = firstValueFrom(api.listCashHandoverPayments('remise-1'));
+      const item: Partial<CashHandoverPayment> = cashHandoverPayment();
+      delete item.discrepancyReason;
+      http
+        .expectOne((r) => r.url === `${URL}/remise-1/cash-payments`)
+        .flush({ items: [item], nextCursor: null });
+      expect((await withoutReason).items[0].discrepancyReason).toBeNull();
     });
 
     it('lit une remise par son identifiant (getCashHandover)', async () => {
