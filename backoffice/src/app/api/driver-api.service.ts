@@ -3,6 +3,9 @@ import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 
 import {
+  CashHandover,
+  CashHandoverPage,
+  CashHandoverStatus,
   Driver,
   DriverAvailability,
   DriverPage,
@@ -15,6 +18,7 @@ import {
   RatedDriverPage,
   ShiftPage,
   ShiftStatus,
+  ShiftSummary,
 } from './driver.models';
 import { collectPages, MAX_PAGE_SIZE } from './fleet-api.service';
 import { DateTimeUtc, Uuid } from './fleet.models';
@@ -48,6 +52,16 @@ export interface ShiftListQuery {
   from?: DateTimeUtc;
   /** Borne haute exclue (UTC). */
   to?: DateTimeUtc;
+}
+
+/** Paramètres de `listCashHandovers` ; les valeurs absentes ne sont pas envoyées. */
+export interface CashHandoverListQuery {
+  /** Curseur opaque renvoyé dans `nextCursor` de la page précédente. */
+  cursor?: string;
+  /** De 1 à 100 ; 20 par défaut côté serveur. */
+  limit?: number;
+  status?: CashHandoverStatus;
+  driverId?: Uuid;
 }
 
 /** Paramètres de `listDrivers` ; les valeurs absentes ne sont pas envoyées. */
@@ -112,7 +126,8 @@ function keptFieldsWithRating(item: Driver & { averageRating?: unknown }): Rated
  * Client des chauffeurs et de leurs services (tag `driver` de `docs/api/openapi.yaml`). Rôles
  * (`x-roles`) : `listShifts` est lu par OPERATOR, FLEET_MANAGER et ADMIN ; `listDrivers` par
  * OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN ; les créneaux planifiés (`*PlannedShift*`) par
- * FLEET_MANAGER et ADMIN seulement.
+ * FLEET_MANAGER et ADMIN seulement ; `getShiftSummary`, `listCashHandovers` et `getCashHandover`
+ * par FLEET_MANAGER et ADMIN au back-office (le chauffeur lit les siens depuis la tablette).
  */
 @Injectable({ providedIn: 'root' })
 export class DriverApi {
@@ -121,6 +136,28 @@ export class DriverApi {
   /** `listShifts` : une page, triée par heure d'ouverture décroissante par le serveur. */
   listShifts(query: ShiftListQuery = {}): Observable<ShiftPage> {
     return this.http.get<ShiftPage>(`${API_BASE}/shifts`, { params: toParams(query) });
+  }
+
+  /** `getShiftSummary` : récapitulatif d'un service, ouvert ou fermé. */
+  getShiftSummary(shiftId: Uuid): Observable<ShiftSummary> {
+    return this.http.get<ShiftSummary>(`${API_BASE}/shifts/${encodeURIComponent(shiftId)}/summary`);
+  }
+
+  /**
+   * `listCashHandovers` : une page de remises de caisse, triée par date de création décroissante
+   * par le serveur, filtrée au besoin sur le statut et le chauffeur (ADR 0012).
+   */
+  listCashHandovers(query: CashHandoverListQuery = {}): Observable<CashHandoverPage> {
+    return this.http
+      .get<CashHandoverPage>(`${API_BASE}/cash-handovers`, { params: toParams(query) })
+      .pipe(map((page) => ({ nextCursor: page.nextCursor ?? null, items: page.items ?? [] })));
+  }
+
+  /** `getCashHandover` : une remise de caisse, relue à jour à chaque ouverture. */
+  getCashHandover(cashHandoverId: Uuid): Observable<CashHandover> {
+    return this.http.get<CashHandover>(
+      `${API_BASE}/cash-handovers/${encodeURIComponent(cashHandoverId)}`,
+    );
   }
 
   /**

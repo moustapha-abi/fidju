@@ -3,7 +3,13 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
-import { driver, plannedShift, shift } from '../../testing/driver-fixtures';
+import {
+  cashHandover,
+  driver,
+  plannedShift,
+  shift,
+  shiftSummary,
+} from '../../testing/driver-fixtures';
 import { DriverApi } from './driver-api.service';
 
 describe('DriverApi', () => {
@@ -282,6 +288,70 @@ describe('DriverApi', () => {
       request.flush(plannedShift({ status: 'CANCELLED' }));
 
       expect((await result).status).toBe('CANCELLED');
+    });
+  });
+
+  describe('remises de caisse', () => {
+    const URL = '/api/v1/cash-handovers';
+
+    it('lit une page sans paramètre (listCashHandovers)', async () => {
+      const result = firstValueFrom(api.listCashHandovers());
+
+      const request = http.expectOne((r) => r.url === URL);
+      expect(request.request.method).toBe('GET');
+      expect(request.request.params.keys()).toEqual([]);
+      request.flush({ items: [cashHandover()], nextCursor: 'curseur-2' });
+
+      const page = await result;
+      expect(page.items).toHaveLength(1);
+      expect(page.items[0].expectedAmountXof).toBe(1900);
+      expect(page.nextCursor).toBe('curseur-2');
+    });
+
+    it('envoie le statut, le chauffeur, le curseur et la taille de page du contrat', () => {
+      api
+        .listCashHandovers({
+          cursor: 'curseur-2',
+          limit: 20,
+          status: 'PENDING_VALIDATION',
+          driverId: 'chauffeur-1',
+        })
+        .subscribe();
+
+      const request = http.expectOne((r) => r.url === URL);
+      const params = request.request.params;
+      expect(params.get('cursor')).toBe('curseur-2');
+      expect(params.get('limit')).toBe('20');
+      expect(params.get('status')).toBe('PENDING_VALIDATION');
+      expect(params.get('driverId')).toBe('chauffeur-1');
+      request.flush({ items: [], nextCursor: null });
+    });
+
+    it('tolère une page sans curseur ni éléments', async () => {
+      const result = firstValueFrom(api.listCashHandovers());
+      http.expectOne((r) => r.url === URL).flush({});
+
+      expect(await result).toEqual({ items: [], nextCursor: null });
+    });
+
+    it('lit une remise par son identifiant (getCashHandover)', async () => {
+      const result = firstValueFrom(api.getCashHandover('remise/1'));
+
+      const request = http.expectOne(`${URL}/remise%2F1`);
+      expect(request.request.method).toBe('GET');
+      request.flush(cashHandover({ status: 'VALIDATED' }));
+
+      expect((await result).status).toBe('VALIDATED');
+    });
+
+    it('lit le récapitulatif d’un service (getShiftSummary)', async () => {
+      const result = firstValueFrom(api.getShiftSummary('service-1'));
+
+      const request = http.expectOne('/api/v1/shifts/service-1/summary');
+      expect(request.request.method).toBe('GET');
+      request.flush(shiftSummary());
+
+      expect((await result).shift.vehicle.plateNumber).toBe('DEMO-ZG-01');
     });
   });
 });

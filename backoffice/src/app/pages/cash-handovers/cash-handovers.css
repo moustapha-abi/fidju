@@ -1,0 +1,64 @@
+/* « Caisse » : complète `../drivers-shifts/drivers-shifts.css` (blocs, filtres, tableau, états). */
+
+.block-head {
+  align-items: flex-start;
+}
+
+.refresh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.read-at {
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.read-at p {
+  margin: 0;
+}
+
+.filters .field-driver {
+  flex-basis: 280px;
+}
+
+/* Reprise de la lecture des chauffeurs : bouton commun, zone cliquable d'au moins 48 px. */
+.drivers-error,
+.vehicle-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.detail-link,
+.retry-link {
+  justify-content: flex-start;
+  padding: 0;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* À valider : jaune de la charte, texte noir (contraste 11,1:1). */
+.status-PENDING_VALIDATION {
+  background: var(--fj-yellow);
+  color: var(--fj-black);
+}
+
+/* Validée : vert plein, texte blanc (contraste 5,4:1). */
+.status-VALIDATED {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+/* Statut hors contrat : gris à contour pointillé, texte #5A5D55 sur #F4F5F0 (6,12:1). */
+.status-unknown {
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+  outline: 1px dashed var(--fj-border-strong);
+  outline-offset: -1px;
+}

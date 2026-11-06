@@ -1,4 +1,42 @@
-import { Driver, PlannedShift, Shift } from '../app/api/driver.models';
+import { CashHandover, Driver, PlannedShift, Shift, ShiftSummary } from '../app/api/driver.models';
+
+/**
+ * Remise de caisse fictive conforme au schéma `CashHandover` du contrat (identifiants fictifs), à
+ * valider par défaut : 4 courses payées en espèces, 1 900 FCFA attendus, autant de déclarés.
+ */
+export function cashHandover(overrides: Partial<CashHandover> = {}): CashHandover {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000f1',
+    shiftId: '0193f0c2-0000-7000-8000-0000000000b1',
+    driverId: '0193f0c2-0000-7000-8000-0000000000c1',
+    status: 'PENDING_VALIDATION',
+    cashRideCount: 4,
+    expectedAmountXof: 1900,
+    declaredAmountXof: 1900,
+    receivedAmountXof: null,
+    discrepancyXof: null,
+    comment: null,
+    validatedBy: null,
+    validatedAt: null,
+    createdAt: '2026-10-29T15:05:30Z',
+    ...overrides,
+  };
+}
+
+/** Récapitulatif fictif conforme au schéma `ShiftSummary` du contrat, service fermé. */
+export function shiftSummary(overrides: Partial<ShiftSummary> = {}): ShiftSummary {
+  return {
+    shift: shift(),
+    rideCount: 7,
+    ridesByOrigin: { APP: 3, OPERATEUR: 2, HELEE: 2 },
+    cancelledRideCount: 1,
+    cashCollectedXof: 1900,
+    mobileMoneyCollectedXof: 1200,
+    unpaidRideCount: 1,
+    cashHandoverId: '0193f0c2-0000-7000-8000-0000000000f1',
+    ...overrides,
+  };
+}
 
 /**
  * Créneau planifié fictif conforme au schéma `PlannedShift` du contrat (identifiants, nom et

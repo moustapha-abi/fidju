@@ -1,0 +1,264 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'nav.cash' | translate }}</h1>
+  <p class="page-intro">{{ 'cash.intro' | translate }}</p>
+</header>
+
+<section class="block" aria-labelledby="cash-title" data-testid="cash-handovers">
+  <div class="block-head">
+    <h2 id="cash-title" class="block-title">{{ 'cash.title' | translate }}</h2>
+    <div class="refresh">
+      <div class="read-at" data-testid="cash-summary">
+        @if (handovers().kind === 'loaded' && readAt()) {
+          <p>
+            {{
+              readAtKey(handovers().items.length)
+                | translate: { count: handovers().items.length, at: readAtText() }
+            }}
+          </p>
+        }
+      </div>
+      <!-- Jamais désactivé : le focus reste sur le bouton ; un nouveau clic relance la lecture. -->
+      <button
+        type="button"
+        class="btn btn-secondary"
+        data-testid="cash-refresh"
+        [attr.aria-label]="'cash.refreshLabel' | translate"
+        (click)="load()"
+      >
+        {{ 'cash.refresh' | translate }}
+      </button>
+    </div>
+  </div>
+  <p class="block-intro">{{ 'cash.listIntro' | translate }}</p>
+
+  <!-- Seule zone annoncée du bloc : chargement, puis nombre de remises affichées. -->
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="cash-announce">
+    @if (announcement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+
+  <form
+    class="filters"
+    [formGroup]="filters"
+    (ngSubmit)="applyFilters()"
+    novalidate
+    [attr.aria-label]="'cash.filters.label' | translate"
+  >
+    <div class="field">
+      <label class="field-label" for="cash-status">{{ 'cash.filters.status' | translate }}</label>
+      <select id="cash-status" class="field-input" formControlName="status">
+        @for (status of statuses; track status) {
+          <option [value]="status">{{ 'cash.filters.statusOption.' + status | translate }}</option>
+        }
+        <option value="">{{ 'cash.filters.allStatuses' | translate }}</option>
+      </select>
+    </div>
+
+    <div class="field field-driver">
+      <label class="field-label" for="cash-driver">{{ 'cash.filters.driver' | translate }}</label>
+      <select
+        id="cash-driver"
+        class="field-input"
+        formControlName="driverId"
+        [attr.aria-describedby]="drivers().kind === 'error' ? 'cash-driver-error' : null"
+      >
+        <option value="">{{ 'cash.filters.allDrivers' | translate }}</option>
+        @for (item of driverItems(); track item.id) {
+          <option [value]="item.id">
+            {{
+              'cash.filters.driverOption'
+                | translate: { name: nameOf(item), employeeNumber: item.employeeNumber }
+            }}
+          </option>
+        }
+      </select>
+      @if (drivers().kind === 'loading') {
+        <p class="field-help">{{ 'cash.filters.driversLoading' | translate }}</p>
+      } @else if (drivers().kind === 'error') {
+        <div class="drivers-error">
+          <p class="field-error" id="cash-driver-error">
+            {{ 'cash.filters.driversError' | translate }}
+          </p>
+          <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
+            {{ 'common.retry' | translate }}
+          </button>
+        </div>
+      }
+    </div>
+
+    <div class="filter-actions">
+      <button type="submit" class="btn btn-dark">{{ 'cash.filters.apply' | translate }}</button>
+      <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+        {{ 'cash.filters.reset' | translate }}
+      </button>
+    </div>
+  </form>
+
+  @if (handovers().kind === 'loading') {
+    <div class="state state-loading" data-testid="cash-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'cash.loading' | translate }}</p>
+    </div>
+  } @else if (handovers().kind === 'error' && handovers().error; as failure) {
+    <div class="state state-error" role="alert" data-testid="cash-error">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="load()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  } @else if (handovers().items.length === 0) {
+    <div class="state state-empty" data-testid="cash-empty">
+      <p>{{ emptyKey() | translate }}</p>
+      @if (filtered()) {
+        <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+          {{ 'cash.filters.reset' | translate }}
+        </button>
+      }
+    </div>
+  } @else {
+    <div
+      class="table-scroll"
+      tabindex="0"
+      role="region"
+      [attr.aria-label]="'cash.title' | translate"
+    >
+      <table class="table">
+        <caption class="visually-hidden">
+          {{
+            'cash.caption' | translate
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">{{ 'cash.table.closedAt' | translate }}</th>
+            <th scope="col">{{ 'cash.table.driver' | translate }}</th>
+            <th scope="col">{{ 'cash.table.vehicle' | translate }}</th>
+            <th scope="col" class="num">{{ 'cash.table.cashRides' | translate }}</th>
+            <th scope="col" class="num">{{ 'cash.table.expected' | translate }}</th>
+            <th scope="col">{{ 'cash.table.status' | translate }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of handovers().items; track item.id) {
+            <tr [attr.data-cash-row]="item.id">
+              <!-- La date ouvre le détail de la remise : pas de colonne de plus à 1280 px. -->
+              <th scope="row" class="strong">
+                <button
+                  type="button"
+                  class="btn btn-link detail-link"
+                  [attr.data-cash-detail]="item.id"
+                  [attr.aria-label]="
+                    'cash.detail.actionLabel' | translate: { at: (item.createdAt | fjDateTime) }
+                  "
+                  (click)="openDetail(item)"
+                >
+                  {{ item.createdAt | fjDateTime }}
+                </button>
+              </th>
+              <td data-testid="cash-driver">
+                @if (driverOf(item); as known) {
+                  <span class="strong">{{ nameOf(known) }}</span>
+                  <span class="sub">{{ known.employeeNumber }}</span>
+                } @else if (drivers().kind === 'loading') {
+                  <span class="muted">{{ 'cash.table.loadingValue' | translate }}</span>
+                } @else {
+                  <span class="muted">{{ 'cash.table.unknownDriver' | translate }}</span>
+                }
+              </td>
+              <td data-testid="cash-vehicle">
+                @let info = shiftOf(item);
+                @if (info.kind === 'loaded') {
+                  <span class="strong">{{ info.summary.shift.vehicle.plateNumber }}</span>
+                  @if (info.summary.shift.vehicle.fleetNumber) {
+                    <span class="sub">{{
+                      'cash.table.fleetNumber'
+                        | translate: { fleet: info.summary.shift.vehicle.fleetNumber }
+                    }}</span>
+                  }
+                } @else if (info.kind === 'error') {
+                  <span class="vehicle-error">
+                    <span class="muted">{{ 'cash.table.vehicleUnavailable' | translate }}</span>
+                    <button
+                      type="button"
+                      class="btn btn-link retry-link"
+                      [attr.aria-label]="
+                        'cash.table.vehicleRetryLabel'
+                          | translate: { at: (item.createdAt | fjDateTime) }
+                      "
+                      (click)="retryShift(item.shiftId)"
+                    >
+                      {{ 'common.retry' | translate }}
+                    </button>
+                  </span>
+                } @else {
+                  <span class="muted">{{ 'cash.table.loadingValue' | translate }}</span>
+                }
+              </td>
+              <td class="num" data-testid="cash-rides">
+                {{ item.cashRideCount | fjInteger }}
+              </td>
+              <td class="num strong" data-testid="cash-expected">
+                @let expected = amount(item.expectedAmountXof);
+                @if (expected !== null) {
+                  {{ 'cash.amount' | translate: { amount: (expected | fjInteger) } }}
+                } @else {
+                  <span class="muted">{{ 'cash.amountUnavailable' | translate }}</span>
+                }
+              </td>
+              <td>
+                <span class="badge" [class]="statusClass(item.status)" data-testid="cash-status">
+                  {{ statusKey(item.status) | translate }}
+                </span>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    @if (handovers().error; as failure) {
+      <div class="more-error">
+        <fj-error-alert [error]="withoutFieldMessages(failure)" />
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else {
+          <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    }
+
+    @if (handovers().nextCursor) {
+      <div class="more">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          [disabled]="handovers().loadingMore"
+          (click)="loadMore()"
+        >
+          {{ (handovers().loadingMore ? 'cash.loadingMore' : 'cash.more') | translate }}
+        </button>
+      </div>
+    }
+  }
+</section>
+
+@if (detailing(); as target) {
+  <fj-drawer
+    [title]="'cash.detail.title' | translate"
+    [subtitle]="'cash.detail.subtitle' | translate: { at: (target.createdAt | fjDateTime) }"
+    (closed)="closeDetail()"
+  >
+    <fj-cash-handover-detail [handoverId]="target.id" [driver]="driverOf(target)" />
+  </fj-drawer>
+}
