@@ -1,9 +1,17 @@
+import { AbstractControl, ValidationErrors } from '@angular/forms';
+
 import { CASH_HANDOVER_STATUSES, Driver } from '../../api/driver.models';
 import { isExactAmount } from '../../api/pricing.models';
 import { BackofficeRole } from '../../auth/roles';
 
 /** Rôles du contrat (`x-roles`) de `listCashHandovers` et `getCashHandover` au back-office. */
 export const CASH_HANDOVER_READ_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
+
+/**
+ * Rôles du contrat (`x-roles`) de `validateCashHandover` : le gestionnaire de flotte seul. Les
+ * autres rôles qui lisent les remises (administrateur) les voient en lecture seule.
+ */
+export const CASH_HANDOVER_VALIDATE_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER'];
 
 /** Clé de traduction du statut ; un statut inconnu du client a un libellé fixe. */
 export function cashStatusKey(status: string): string {
@@ -68,4 +76,44 @@ export function driverName(driver: Driver | null | undefined): string {
     return '';
   }
   return [driver.firstName, driver.lastName].filter((part) => !!part).join(' ');
+}
+
+/** Chiffres seuls, signe moins éventuel (pour dire « au moins 0 » plutôt que « entier »). */
+const WHOLE_NUMBER = /^-?\d+$/;
+
+/**
+ * Montant remis saisi en francs CFA entiers (`CashHandoverValidation.receivedAmountXof`,
+ * `type: integer`, `minimum: 0`). Le champ est un texte : `1900,5`, `19e2`, `1 900` ou
+ * `1900 FCFA` sont refusés tels qu'ils sont écrits, sans conversion silencieuse ; au-delà des
+ * entiers exacts du navigateur (`Number.MAX_SAFE_INTEGER`), le montant est refusé pour ne jamais
+ * envoyer une valeur arrondie.
+ */
+export function receivedAmountValidator(control: AbstractControl): ValidationErrors | null {
+  const raw: unknown = control.value;
+  const text =
+    typeof raw === 'string' ? raw.trim() : raw === null || raw === undefined ? '' : String(raw);
+  if (text === '') {
+    return { required: true };
+  }
+  if (!WHOLE_NUMBER.test(text)) {
+    return { integer: true };
+  }
+  const value = Number(text);
+  if (value < 0) {
+    return { min: { min: 0, actual: value } };
+  }
+  if (!Number.isSafeInteger(value)) {
+    return { tooLarge: true };
+  }
+  return null;
+}
+
+/** Montant remis valide lu dans le champ (entier exact, positif ou nul), ou `null`. */
+export function parseReceivedAmount(value: unknown): number | null {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!/^\d+$/.test(text)) {
+    return null;
+  }
+  const amount = Number(text);
+  return Number.isSafeInteger(amount) ? amount : null;
 }

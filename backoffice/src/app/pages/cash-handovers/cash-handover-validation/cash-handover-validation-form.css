@@ -1,0 +1,133 @@
+/* Validation dans le volet de 460 px : bloc à contour jaune, action principale de l'écran. */
+.validate {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--fj-surface);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.validate-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.validate .form-text {
+  margin: 0;
+  color: var(--fj-text-muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.amount-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.amount-input {
+  max-width: 220px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.amount-unit {
+  font-weight: 700;
+}
+
+/* Récapitulatif (charte §5) : libellé à gauche, valeur en gras à droite. */
+.recap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+}
+
+.recap-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.recap dt {
+  flex: 0 0 auto;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.recap dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* Écart non nul : texte de l'avertissement de la charte (#6E5200 sur #F4F5F0, 6,9:1). */
+.recap dd.gap-flag {
+  color: var(--fj-on-yellow-light);
+}
+
+.validate-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Raison du blocage, sous le bouton : aide, ou erreur de la charte pour l'écart sans commentaire. */
+.blocked {
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.blocked-error {
+  color: var(--fj-red);
+  font-weight: 700;
+}
+
+.confirm-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+/* Titre qui reçoit le focus au passage à la confirmation, pour l'annoncer ; pas un contrôle. */
+.confirm-title:focus {
+  outline: none;
+}
+
+.comment-label {
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+/* Commentaire libre : retours à la ligne gardés, coupure n'importe où. */
+.comment {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.validate .alert {
+  margin: 0;
+}

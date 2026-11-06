@@ -6,6 +6,7 @@ import {
   CashHandover,
   CashHandoverPage,
   CashHandoverStatus,
+  CashHandoverValidation,
   Driver,
   DriverAvailability,
   DriverPage,
@@ -127,7 +128,8 @@ function keptFieldsWithRating(item: Driver & { averageRating?: unknown }): Rated
  * (`x-roles`) : `listShifts` est lu par OPERATOR, FLEET_MANAGER et ADMIN ; `listDrivers` par
  * OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN ; les créneaux planifiés (`*PlannedShift*`) par
  * FLEET_MANAGER et ADMIN seulement ; `getShiftSummary`, `listCashHandovers` et `getCashHandover`
- * par FLEET_MANAGER et ADMIN au back-office (le chauffeur lit les siens depuis la tablette).
+ * par FLEET_MANAGER et ADMIN au back-office (le chauffeur lit les siens depuis la tablette) ;
+ * `validateCashHandover` par FLEET_MANAGER seul.
  */
 @Injectable({ providedIn: 'root' })
 export class DriverApi {
@@ -157,6 +159,23 @@ export class DriverApi {
   getCashHandover(cashHandoverId: Uuid): Observable<CashHandover> {
     return this.http.get<CashHandover>(
       `${API_BASE}/cash-handovers/${encodeURIComponent(cashHandoverId)}`,
+    );
+  }
+
+  /**
+   * `validateCashHandover` (FLEET_MANAGER seul) : le gestionnaire saisit le montant remis ; le
+   * serveur calcule l'écart. Écart non nul sans commentaire : `422 DISCREPANCY_COMMENT_REQUIRED` ;
+   * remise déjà validée : `409 CASH_HANDOVER_ALREADY_VALIDATED`.
+   */
+  validateCashHandover(
+    cashHandoverId: Uuid,
+    body: CashHandoverValidation,
+    idempotencyKey?: string,
+  ): Observable<CashHandover> {
+    return this.http.post<CashHandover>(
+      `${API_BASE}/cash-handovers/${encodeURIComponent(cashHandoverId)}/validate`,
+      body,
+      { headers: idempotencyHeaders(idempotencyKey) },
     );
   }
 

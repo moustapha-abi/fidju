@@ -50,7 +50,9 @@ export type FleetErrorCode =
   | 'DRIVER_NOT_AVAILABLE'
   | 'PLANNED_SHIFT_CONFLICT'
   | 'PLANNED_SHIFT_NOT_EDITABLE'
-  | 'PLANNED_SHIFT_START_IN_PAST';
+  | 'PLANNED_SHIFT_START_IN_PAST'
+  | 'CASH_HANDOVER_ALREADY_VALIDATED'
+  | 'DISCREPANCY_COMMENT_REQUIRED';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
 export interface ApiError {
@@ -116,6 +118,8 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   PLANNED_SHIFT_CONFLICT: 'errors.plannedShiftConflict',
   PLANNED_SHIFT_NOT_EDITABLE: 'errors.plannedShiftNotEditable',
   PLANNED_SHIFT_START_IN_PAST: 'errors.plannedShiftStartInPast',
+  CASH_HANDOVER_ALREADY_VALIDATED: 'errors.cashHandoverAlreadyValidated',
+  DISCREPANCY_COMMENT_REQUIRED: 'errors.discrepancyCommentRequired',
 };
 
 /**

@@ -87,10 +87,10 @@ interface Notice {
 }
 
 /**
- * « Caisse » (L1-DRV-02, partie 3a) : remises de caisse créées par le système à la fermeture de
- * chaque service (ADR 0012), à valider par défaut, filtrées au besoin sur le statut et le
- * chauffeur, page par page (`listCashHandovers`). Lecture seule : la validation viendra avec
- * `validateCashHandover`.
+ * « Caisse » (L1-DRV-02, parties 3a et 3b) : remises de caisse créées par le système à la
+ * fermeture de chaque service (ADR 0012), à valider par défaut, filtrées au besoin sur le statut
+ * et le chauffeur, page par page (`listCashHandovers`). Le gestionnaire de flotte valide une
+ * remise depuis son détail (`validateCashHandover`) ; la liste se met à jour aussitôt.
  *
  * Le contrat ne donne dans la remise que les identifiants du service et du chauffeur. Le nom du
  * chauffeur vient de `listDrivers` (lu une fois, toutes pages) ; le véhicule, du récapitulatif du
@@ -147,6 +147,13 @@ export class CashHandovers implements OnInit {
 
   /** Remise ouverte dans le volet de détail. */
   protected readonly detailing = signal<CashHandover | null>(null);
+  /** Validation en cours dans le volet : il ne se ferme pas. */
+  protected readonly validating = signal(false);
+  /**
+   * Une validation a échoué sans réponse sûre (coupure, erreur serveur) : la remise a pu être
+   * validée ; la liste est relue à la fermeture du volet.
+   */
+  protected validationOutcomeUnknown = false;
 
   protected readonly driverItems = computed(() => {
     const state = this.drivers();
@@ -296,11 +303,32 @@ export class CashHandovers implements OnInit {
 
   protected closeDetail(): void {
     const target = this.detailing();
-    if (!target) {
+    if (!target || this.validating()) {
       return;
     }
     this.detailing.set(null);
+    if (this.validationOutcomeUnknown) {
+      this.validationOutcomeUnknown = false;
+      this.load();
+    }
     this.restoreFocus(target.id);
+  }
+
+  /**
+   * Remise validée dans le volet (ou trouvée déjà validée) : elle quitte la liste des remises à
+   * valider ; dans une liste qui garde les remises validées, sa ligne est remplacée.
+   */
+  protected handoverValidated(updated: CashHandover): void {
+    this.validationOutcomeUnknown = false;
+    const state = this.handovers();
+    if (!state.items.some((item) => item.id === updated.id)) {
+      return;
+    }
+    const keep = this.appliedStatus() === null || this.appliedStatus() === updated.status;
+    const items = keep
+      ? state.items.map((item) => (item.id === updated.id ? updated : item))
+      : state.items.filter((item) => item.id !== updated.id);
+    this.handovers.set({ ...state, items });
   }
 
   /** Chauffeur connu du back-office, ou `null` (liste non lue ou chauffeur absent). */

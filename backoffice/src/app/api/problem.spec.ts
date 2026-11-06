@@ -88,6 +88,8 @@ describe('Erreurs de l’API', () => {
     [422, 'ESTIMATE_EXPIRED', 'errors.estimateExpired'],
     [422, 'ODOMETER_INVALID', 'errors.odometerInvalid'],
     [409, 'MAINTENANCE_PLAN_NOT_APPLICABLE', 'errors.maintenancePlanNotApplicable'],
+    [409, 'CASH_HANDOVER_ALREADY_VALIDATED', 'errors.cashHandoverAlreadyValidated'],
+    [422, 'DISCREPANCY_COMMENT_REQUIRED', 'errors.discrepancyCommentRequired'],
     [0, null, 'errors.network'],
     [400, 'VALIDATION_ERROR', 'errors.validation'],
     [401, 'UNAUTHENTICATED', 'errors.unauthenticated'],

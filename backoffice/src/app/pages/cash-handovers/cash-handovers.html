@@ -257,8 +257,15 @@
   <fj-drawer
     [title]="'cash.detail.title' | translate"
     [subtitle]="'cash.detail.subtitle' | translate: { at: (target.createdAt | fjDateTime) }"
+    [busy]="validating()"
     (closed)="closeDetail()"
   >
-    <fj-cash-handover-detail [handoverId]="target.id" [driver]="driverOf(target)" />
+    <fj-cash-handover-detail
+      [handoverId]="target.id"
+      [driver]="driverOf(target)"
+      (validated)="handoverValidated($event)"
+      (busy)="validating.set($event)"
+      (uncertain)="validationOutcomeUnknown = true"
+    />
   </fj-drawer>
 }

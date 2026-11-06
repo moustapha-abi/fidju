@@ -206,6 +206,22 @@ export interface CashHandover {
   createdAt: DateTimeUtc;
 }
 
+/**
+ * `components.schemas.CashHandoverValidation` : corps de `validateCashHandover`. Montant remis en
+ * francs CFA entiers, positif ou nul ; commentaire obligatoire si l'écart calculé par le serveur
+ * (`receivedAmountXof - expectedAmountXof`) est non nul (`422 DISCREPANCY_COMMENT_REQUIRED`).
+ */
+export interface CashHandoverValidation {
+  receivedAmountXof: number;
+  comment?: string;
+}
+
+/** Bornes du schéma `CashHandoverValidation` du contrat. */
+export const CASH_HANDOVER_VALIDATION_LIMITS = {
+  receivedAmountXofMin: 0,
+  commentMax: 1000,
+} as const;
+
 /** `components.schemas.CashHandoverPage`. */
 export interface CashHandoverPage extends PageInfo {
   items: CashHandover[];

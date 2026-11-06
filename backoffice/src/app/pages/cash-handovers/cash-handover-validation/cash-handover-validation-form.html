@@ -1,0 +1,221 @@
+<section class="validate" aria-labelledby="cash-validate-title" data-testid="cash-validate">
+  <h3 class="validate-title" id="cash-validate-title">{{ 'cash.validate.title' | translate }}</h3>
+
+  @let expectedAmount = expected();
+  @if (step() === 'edit') {
+    <form class="form" [formGroup]="form" (ngSubmit)="review()" novalidate>
+      <p class="form-text">{{ 'cash.validate.intro' | translate }}</p>
+
+      <div class="field">
+        <label class="field-label" for="cash-validate-amount">
+          {{ 'cash.validate.amount' | translate }}
+        </label>
+        <div class="amount-field">
+          <input
+            #amountInput
+            id="cash-validate-amount"
+            class="field-input amount-input"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            formControlName="receivedAmountXof"
+            aria-required="true"
+            [attr.aria-invalid]="
+              amountRefused() ||
+              (form.controls.receivedAmountXof.invalid && form.controls.receivedAmountXof.touched)
+            "
+            aria-describedby="cash-validate-amount-help cash-validate-amount-error cash-validate-gap"
+            [readOnly]="closedOut()"
+          />
+          <span class="amount-unit" aria-hidden="true">{{
+            'cash.validate.currency' | translate
+          }}</span>
+        </div>
+        <p class="field-help" id="cash-validate-amount-help">
+          {{ 'cash.validate.amountHelp' | translate }}
+        </p>
+        <fj-field-message
+          messageId="cash-validate-amount-error"
+          [control]="form.controls.receivedAmountXof"
+          [serverKey]="amountRefused() ? 'cash.validate.amountRefused' : null"
+        />
+      </div>
+
+      <!-- Écart au fil de la saisie : calcul d'affichage, le serveur le recalcule. -->
+      <dl class="recap" data-testid="cash-validate-recap">
+        <div class="recap-item">
+          <dt>{{ 'cash.detail.expected' | translate }}</dt>
+          <dd data-testid="cash-validate-expected">
+            @if (expectedAmount !== null) {
+              {{ 'cash.amount' | translate: { amount: (expectedAmount | fjInteger) } }}
+            } @else {
+              {{ 'cash.amountUnavailable' | translate }}
+            }
+          </dd>
+        </div>
+        <div class="recap-item">
+          <dt>{{ 'cash.validate.gap' | translate }}</dt>
+          <dd
+            id="cash-validate-gap"
+            data-testid="cash-validate-gap"
+            [class.gap-flag]="commentRequired()"
+          >
+            @if (gap(); as diff) {
+              {{ diff.key | translate: { amount: (diff.amount | fjInteger) } }}
+            } @else if (expectedAmount === null) {
+              {{ 'cash.validate.gapUnavailable' | translate }}
+            } @else {
+              {{ 'cash.validate.gapPending' | translate }}
+            }
+          </dd>
+        </div>
+      </dl>
+
+      <div class="field">
+        <label class="field-label" for="cash-validate-comment">
+          {{ 'cash.validate.comment' | translate }}
+          <span class="field-optional">
+            {{
+              (commentRequired() ? 'cash.validate.commentRequired' : 'form.optional') | translate
+            }}
+          </span>
+        </label>
+        <textarea
+          #commentInput
+          id="cash-validate-comment"
+          class="field-input field-textarea"
+          rows="4"
+          autocomplete="off"
+          formControlName="comment"
+          [attr.maxlength]="limits.commentMax"
+          [attr.aria-required]="commentRequired()"
+          [attr.aria-invalid]="
+            commentRefused() ||
+            (form.controls.comment.touched &&
+              (form.controls.comment.invalid || blocker() === 'comment'))
+          "
+          aria-describedby="cash-validate-comment-help cash-validate-comment-error"
+          [readOnly]="closedOut()"
+        ></textarea>
+        <p class="field-help" id="cash-validate-comment-help">
+          {{ 'cash.validate.commentHelp' | translate: { max: limits.commentMax } }}
+        </p>
+        <fj-field-message
+          messageId="cash-validate-comment-error"
+          [control]="form.controls.comment"
+          [serverKey]="
+            commentRefused()
+              ? 'cash.validate.commentRefused'
+              : form.controls.comment.touched && blocker() === 'comment'
+                ? 'cash.validate.commentMissing'
+                : null
+          "
+        />
+      </div>
+
+      @if (error(); as failure) {
+        <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        }
+      }
+
+      @if (!closedOut()) {
+        <div class="validate-actions">
+          <!-- Bloqué (aria-disabled) sans être désactivé : il garde le focus, et l'activer mène au
+               champ à compléter. -->
+          <button
+            type="submit"
+            class="btn btn-primary"
+            data-testid="cash-validate-review"
+            [attr.aria-disabled]="blocker() !== null || null"
+            [attr.aria-describedby]="blockerKey() ? 'cash-validate-blocked' : null"
+          >
+            {{ 'cash.validate.review' | translate }}
+          </button>
+          @if (blockerKey(); as reason) {
+            <p
+              id="cash-validate-blocked"
+              data-testid="cash-validate-blocked"
+              [class]="blocker() === 'comment' ? 'blocked blocked-error' : 'blocked'"
+            >
+              {{ reason | translate }}
+            </p>
+          }
+        </div>
+      }
+    </form>
+  } @else {
+    <div class="form">
+      <h4 #confirmHeading class="confirm-title" tabindex="-1">
+        {{ 'cash.validate.confirmTitle' | translate }}
+      </h4>
+
+      <dl class="recap" data-testid="cash-validate-confirm">
+        <div class="recap-item">
+          <dt>{{ 'cash.detail.expected' | translate }}</dt>
+          <dd>
+            @if (expectedAmount !== null) {
+              {{ 'cash.amount' | translate: { amount: (expectedAmount | fjInteger) } }}
+            } @else {
+              {{ 'cash.amountUnavailable' | translate }}
+            }
+          </dd>
+        </div>
+        <div class="recap-item">
+          <dt>{{ 'cash.detail.received' | translate }}</dt>
+          <dd data-testid="cash-validate-confirm-received">
+            {{ 'cash.amount' | translate: { amount: (received() ?? 0 | fjInteger) } }}
+          </dd>
+        </div>
+        <div class="recap-item">
+          <dt>{{ 'cash.validate.gap' | translate }}</dt>
+          <dd data-testid="cash-validate-confirm-gap" [class.gap-flag]="commentRequired()">
+            @if (gap(); as diff) {
+              {{ diff.key | translate: { amount: (diff.amount | fjInteger) } }}
+            } @else {
+              {{ 'cash.validate.gapUnavailable' | translate }}
+            }
+          </dd>
+        </div>
+      </dl>
+      @if (trimmedComment()) {
+        <p class="comment-label">{{ 'cash.detail.comment' | translate }}</p>
+        <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+        <p class="comment" data-testid="cash-validate-confirm-comment">{{ trimmedComment() }}</p>
+      }
+
+      @if (!closedOut()) {
+        <p class="alert alert-info">{{ 'cash.validate.effect' | translate }}</p>
+      }
+
+      @if (error(); as failure) {
+        <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        }
+      }
+
+      @if (!closedOut()) {
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" [disabled]="saving()" (click)="back()">
+            {{ 'cash.validate.back' | translate }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="cash-validate-confirm-button"
+            [fjBusy]="saving()"
+            (click)="confirm()"
+          >
+            {{ submitKey() | translate }}
+          </button>
+        </div>
+      }
+    </div>
+  }
+</section>
