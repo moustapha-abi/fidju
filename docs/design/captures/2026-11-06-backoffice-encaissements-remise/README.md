@@ -8,11 +8,10 @@ L1-DRV-02 (issue #208), partie 4b : véhicule porté par la remise et section «
 | --- | --- |
 | `01-encaissements-ecarts-motifs-*.png` | Compte gestionnaire de flotte. Remise à valider (4 100 FCFA attendus, écart déclaré « Excédent de 100 FCFA ») : section « Encaissements en espèces », compteur « 4 encaissements affichés sur 6 », une carte par encaissement (heure, montant dû, montant déclaré, écart écrit en mots, motif ou « Aucun motif saisi ») |
 | `02-encaissements-page-suivante-*.png` | Après « Afficher plus d'encaissements » : les 6 encaissements, dont un excédent de 200 FCFA avec son motif ; le bouton a disparu, le formulaire de validation suit |
+| `03-service-vehicule-*.png` | Volet défilé jusqu'à la section « Service » : chauffeur « Modou DÉMO » (CH-DEMO-01), véhicule porté par la remise « DEMO-ZG-01 », N° 01, puis début, fin et durée du service, courses réalisées et non payées |
 | `04-encaissements-vide-*.png` | Remise sans course payée en espèces (0 FCFA attendu) : état vide « Aucune course de ce service n'a été payée en espèces. » |
 | `05-encaissements-erreur-reseau-administrateur-*.png` | Compte administrateur (lecture seule) : lecture des encaissements en échec réseau, message et bouton « Réessayer » ; le reste du détail reste affiché, avec le véhicule dans la section « Service » |
 | `06-vue-operateur-sans-caisse-*.png` | Compte opérateur d'exploitation : pas de rubrique « Caisse » dans le menu, accès direct refusé |
-
-La capture `03-service-vehicule-*.png` produite avec cette série était identique, octet pour octet, à la capture 02 : elle ne montre pas la section « Service ». Elle n'est pas versée ; elle est à refaire, volet défilé jusqu'au véhicule (plaque et numéro de parc).
 
 ## Méthode
 
