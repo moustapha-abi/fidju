@@ -11,7 +11,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Requête de {@code listOdometerReadings} : relevés d'un véhicule, filtres {@code from} et {@code to} facultatifs et
- * pagination par clé (heure du relevé décroissante, puis identifiant décroissant), sans décalage. Seuls les filtres
+ * pagination par clé (heure du relevé décroissante, puis clé d'ordre décroissante, puis identifiant décroissant),
+ * sans décalage. Seuls les filtres
  * présents entrent dans la requête : aucun paramètre {@code null} n'est lié (PostgreSQL ne saurait pas en déduire le
  * type).
  */
@@ -44,11 +45,14 @@ class OdometerReadingQueries {
             parameters.put("to", to);
         }
         if (after != null) {
-            jpql.append(" and (r.recordedAt < :afterAt or (r.recordedAt = :afterAt and r.id < :afterId))");
+            jpql.append(" and (r.recordedAt < :afterAt"
+                    + " or (r.recordedAt = :afterAt and r.orderKey < :afterOrderKey)"
+                    + " or (r.recordedAt = :afterAt and r.orderKey = :afterOrderKey and r.id < :afterId))");
             parameters.put("afterAt", after.recordedAt());
+            parameters.put("afterOrderKey", after.orderKey());
             parameters.put("afterId", after.id());
         }
-        jpql.append(" order by r.recordedAt desc, r.id desc");
+        jpql.append(" order by r.recordedAt desc, r.orderKey desc, r.id desc");
         TypedQuery<OdometerReadingEntity> query = entityManager.createQuery(jpql.toString(), OdometerReadingEntity.class);
         parameters.forEach(query::setParameter);
         return query.setMaxResults(size).getResultList();

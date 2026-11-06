@@ -13,6 +13,13 @@
 -- correction (qui, quand, relevé visé, ancienne et nouvelle valeur, motif). Le déclencheur odometer_readings_guard
 -- refuse toute autre modification.
 --
+-- Ordre de l'historique : heure du relevé (recorded_at), puis clé d'ordre (order_key), puis identifiant. La clé d'ordre
+-- d'un relevé est son identifiant ; un relevé de remplacement (CORRECTION) hérite de la clé d'ordre et de l'heure du
+-- relevé qu'il corrige : il prend sa place dans l'historique, même quand d'autres relevés du véhicule ont la même heure
+-- (sinon, son UUID v7 plus récent le ferait passer après eux). Un relevé et ses remplacements successifs partagent donc
+-- la même clé d'ordre, au plus un d'entre eux valide ; l'identifiant les départage dans la liste (le remplacement, plus
+-- récent, d'abord en ordre décroissant).
+--
 -- Clés étrangères vers vehicles et maintenance_records sans action (NO ACTION), comme le journal des validations (V24) :
 -- un véhicule ou un entretien qui a des relevés ne se supprime pas, et le journal des corrections ne disparaît jamais
 -- avec eux. Le service d'origine (shift_id) n'a pas de clé étrangère : la table shifts appartient au module driver, qui
@@ -31,6 +38,7 @@ CREATE TABLE odometer_readings (
     recorded_by_user_id    uuid,
     recorded_by_role       varchar(20),
     recorded_at            timestamptz  NOT NULL,
+    order_key              uuid         NOT NULL,
     created_at             timestamptz  NOT NULL,
     invalidation_reason    varchar(500),
     invalidated_by_user_id uuid,
@@ -39,6 +47,7 @@ CREATE TABLE odometer_readings (
     replacement_reading_id uuid,
     CONSTRAINT odometer_readings_pk PRIMARY KEY (id),
     CONSTRAINT odometer_readings_id_vehicle_uk UNIQUE (id, vehicle_id),
+    CONSTRAINT odometer_readings_slot_uk UNIQUE (id, vehicle_id, recorded_at, order_key),
     CONSTRAINT odometer_readings_vehicle_fk FOREIGN KEY (vehicle_id) REFERENCES vehicles (id),
     CONSTRAINT odometer_readings_odometer_km_ck CHECK (odometer_km >= 0),
     -- OdometerReadingSource et OdometerReadingStatus du contrat.
@@ -76,9 +85,13 @@ CREATE TABLE odometer_readings (
         CHECK (invalidated_by_role IS NULL OR invalidated_by_role = 'FLEET_MANAGER'),
     CONSTRAINT odometer_readings_invalidation_reason_ck
         CHECK (invalidation_reason IS NULL OR btrim(invalidation_reason) <> ''),
-    -- Le relevé remplacé et le remplacement sont des relevés du même véhicule.
+    -- Clé d'ordre : l'identifiant du relevé, sauf pour un remplacement, qui reprend celle du relevé corrigé.
+    CONSTRAINT odometer_readings_order_key_ck CHECK (source = 'CORRECTION' OR order_key = id),
+    -- Le relevé remplacé et le remplacement sont des relevés du même véhicule ; le remplacement garde l'heure et la clé
+    -- d'ordre du relevé corrigé (même place dans l'historique).
     CONSTRAINT odometer_readings_corrects_fk
-        FOREIGN KEY (corrects_reading_id, vehicle_id) REFERENCES odometer_readings (id, vehicle_id),
+        FOREIGN KEY (corrects_reading_id, vehicle_id, recorded_at, order_key)
+            REFERENCES odometer_readings (id, vehicle_id, recorded_at, order_key),
     CONSTRAINT odometer_readings_replacement_fk
         FOREIGN KEY (replacement_reading_id, vehicle_id) REFERENCES odometer_readings (id, vehicle_id),
     CONSTRAINT odometer_readings_not_self_ck
@@ -100,10 +113,12 @@ CREATE UNIQUE INDEX odometer_readings_corrects_uk ON odometer_readings (corrects
 CREATE UNIQUE INDEX odometer_readings_replacement_uk ON odometer_readings (replacement_reading_id)
     WHERE replacement_reading_id IS NOT NULL;
 
--- listOdometerReadings : date de relevé décroissante, puis identifiant décroissant. Dernier relevé valide d'un
--- véhicule, et relevés valides voisins d'un relevé corrigé.
-CREATE INDEX odometer_readings_vehicle_recorded_idx ON odometer_readings (vehicle_id, recorded_at DESC, id DESC);
-CREATE INDEX odometer_readings_vehicle_valid_recorded_idx ON odometer_readings (vehicle_id, recorded_at DESC, id DESC)
+-- listOdometerReadings : heure de relevé décroissante, puis clé d'ordre décroissante, puis identifiant décroissant.
+-- Dernier relevé valide d'un véhicule, et relevés valides voisins d'un relevé corrigé, dans le même ordre.
+CREATE INDEX odometer_readings_vehicle_recorded_idx
+    ON odometer_readings (vehicle_id, recorded_at DESC, order_key DESC, id DESC);
+CREATE INDEX odometer_readings_vehicle_valid_recorded_idx
+    ON odometer_readings (vehicle_id, recorded_at DESC, order_key DESC, id DESC)
     WHERE status = 'VALID';
 
 COMMENT ON TABLE odometer_readings IS
@@ -114,6 +129,8 @@ COMMENT ON COLUMN odometer_readings.shift_id IS 'Service d''origine (module driv
 COMMENT ON COLUMN odometer_readings.corrects_reading_id IS 'Relevé invalidé que ce relevé remplace (source CORRECTION).';
 COMMENT ON COLUMN odometer_readings.note IS 'Note libre du gestionnaire ; jamais écrite dans les journaux applicatifs.';
 COMMENT ON COLUMN odometer_readings.recorded_at IS 'Heure du relevé (UTC) ; ordre de l''historique.';
+COMMENT ON COLUMN odometer_readings.order_key IS
+    'Clé d''ordre après l''heure du relevé : identifiant du relevé, ou clé du relevé corrigé pour un remplacement.';
 COMMENT ON COLUMN odometer_readings.created_at IS 'Heure d''enregistrement par le cœur (UTC).';
 COMMENT ON COLUMN odometer_readings.invalidation_reason IS
     'Motif de la correction ; jamais écrit dans les journaux applicatifs.';
@@ -143,6 +160,7 @@ BEGIN
         OR NEW.recorded_by_user_id IS DISTINCT FROM OLD.recorded_by_user_id
         OR NEW.recorded_by_role IS DISTINCT FROM OLD.recorded_by_role
         OR NEW.recorded_at IS DISTINCT FROM OLD.recorded_at
+        OR NEW.order_key IS DISTINCT FROM OLD.order_key
         OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
         RAISE EXCEPTION 'Un relevé de kilométrage ne se réécrit pas'
             USING ERRCODE = 'integrity_constraint_violation';
@@ -161,24 +179,35 @@ COMMENT ON FUNCTION odometer_readings_guard() IS
 
 -- Reprise des relevés existants, tous valides : prise et fin des services (heures de réception du serveur, auteur le
 -- chauffeur) et kilométrage des entretiens réalisés (date de réalisation, auteur le gestionnaire). Identifiants tirés
--- au hasard (gen_random_uuid) : ils ne départagent que deux relevés d'un même véhicule à la même milliseconde.
+-- au hasard (gen_random_uuid), une fois par ligne (MATERIALIZED), et repris comme clé d'ordre : ils ne départagent que
+-- deux relevés d'un même véhicule à la même milliseconde.
+WITH shift_readings AS MATERIALIZED (
+    SELECT gen_random_uuid() AS reading_id, s.*
+    FROM shifts s)
 INSERT INTO odometer_readings (id, vehicle_id, odometer_km, source, status, shift_id, recorded_by_user_id,
-                               recorded_by_role, recorded_at, created_at)
-SELECT gen_random_uuid(), vehicle_id, start_odometer_km, 'SHIFT_START', 'VALID', id, driver_id, 'DRIVER', started_at,
-       started_at
-FROM shifts;
+                               recorded_by_role, recorded_at, order_key, created_at)
+SELECT reading_id, vehicle_id, start_odometer_km, 'SHIFT_START', 'VALID', id, driver_id, 'DRIVER', started_at,
+       reading_id, started_at
+FROM shift_readings;
 
+WITH shift_readings AS MATERIALIZED (
+    SELECT gen_random_uuid() AS reading_id, s.*
+    FROM shifts s
+    WHERE s.end_odometer_km IS NOT NULL)
 INSERT INTO odometer_readings (id, vehicle_id, odometer_km, source, status, shift_id, recorded_by_user_id,
-                               recorded_by_role, recorded_at, created_at)
-SELECT gen_random_uuid(), vehicle_id, end_odometer_km, 'SHIFT_END', 'VALID', id, driver_id, 'DRIVER', ended_at, ended_at
-FROM shifts
-WHERE end_odometer_km IS NOT NULL;
+                               recorded_by_role, recorded_at, order_key, created_at)
+SELECT reading_id, vehicle_id, end_odometer_km, 'SHIFT_END', 'VALID', id, driver_id, 'DRIVER', ended_at, reading_id,
+       ended_at
+FROM shift_readings;
 
+WITH record_readings AS MATERIALIZED (
+    SELECT gen_random_uuid() AS reading_id, m.*
+    FROM maintenance_records m)
 INSERT INTO odometer_readings (id, vehicle_id, odometer_km, source, status, maintenance_record_id, recorded_by_user_id,
-                               recorded_by_role, recorded_at, created_at)
-SELECT gen_random_uuid(), vehicle_id, odometer_km, 'MAINTENANCE', 'VALID', id, recorded_by_user_id, recorded_by_role,
-       performed_at, created_at
-FROM maintenance_records;
+                               recorded_by_role, recorded_at, order_key, created_at)
+SELECT reading_id, vehicle_id, odometer_km, 'MAINTENANCE', 'VALID', id, recorded_by_user_id, recorded_by_role,
+       performed_at, reading_id, created_at
+FROM record_readings;
 
 -- Vehicle.odometerKm = dernier relevé valide (contrat, correctOdometerReading). Un véhicule sans relevé garde le
 -- kilométrage saisi à sa création.
@@ -187,7 +216,7 @@ SET odometer_km = last_reading.odometer_km
 FROM (SELECT DISTINCT ON (vehicle_id) vehicle_id, odometer_km
       FROM odometer_readings
       WHERE status = 'VALID'
-      ORDER BY vehicle_id, recorded_at DESC, id DESC) last_reading
+      ORDER BY vehicle_id, recorded_at DESC, order_key DESC, id DESC) last_reading
 WHERE last_reading.vehicle_id = v.id;
 
 COMMENT ON COLUMN vehicles.odometer_km IS

@@ -154,6 +154,9 @@ class ShiftService {
             throw new DriverException(DriverErrorCode.NO_OPEN_SHIFT, "Ce service est déjà fermé.");
         }
         ShiftRules.requireNotBelowLastReading(endOdometerKm, lastValidOdometerKm(vehicleId));
+        // Le dernier relevé valide peut être inférieur au début du service : un relevé daté dans le futur reste le
+        // dernier dans l'ordre de l'historique. La fin est donc aussi contrôlée contre le début du service.
+        ShiftRules.requireNotBelowShiftStart(endOdometerKm, shift.startOdometerKm());
 
         Instant receivedAt = now();
         shift.close(receivedAt, endOdometerKm, ShiftRules.truncated(occurredAt));

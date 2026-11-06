@@ -16,6 +16,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -290,7 +293,106 @@ class OdometerReadingApiIntegrationTests {
         closeShift(shift, 1_250).andExpect(status().isOk());
     }
 
+    /**
+     * Revue de la PR #215 : un relevé daté dans le futur reste le dernier relevé valide, plus bas que le début d'un
+     * service ouvert ensuite. Une fin entre les deux est refusée par {@code 422 ODOMETER_INVALID} (et non par la
+     * contrainte {@code shifts_end_odometer_km_ck}, en 500) ; le service reste ouvert et se ferme ensuite normalement.
+     */
+    @Test
+    void aShiftCannotEndBelowItsStartEvenAboveAFutureDatedLastReading() throws Exception {
+        recordReadingAt(VEHICLE, 1_000, "2099-01-01T00:00:00Z");
+        String shift = openShift(1_500);
+        // Le relevé de 2099 reste le dernier relevé valide : 1 000 km, sous le début du service.
+        expectVehicleOdometer(VEHICLE, 1_000);
+
+        expectProblem(closeShift(shift, 1_200), 422, "ODOMETER_INVALID")
+                .andExpect(jsonPath("$.detail").value(containsString("début du service")));
+        assertThat(jdbc.queryForObject("SELECT status FROM fidju.shifts WHERE id = ?::uuid", String.class, shift))
+                .isEqualTo("OPEN");
+        assertThat(readingCount()).isEqualTo(2);
+
+        closeShift(shift, 1_500).andExpect(status().isOk());
+        assertThat(shiftOdometer(shift, "end_odometer_km")).isEqualTo(1_500L);
+    }
+
     // ---------------------------------------------------------------- correction (correctOdometerReading)
+
+    /**
+     * Revue de la PR #215 : un relevé daté dans le futur peut s'intercaler entre le début et la fin d'un service, plus
+     * bas que le début. Corriger la fin entre ce relevé et le début respecte les voisins, mais mettrait la fin sous le
+     * début : {@code 422 ODOMETER_INVALID} (et non une erreur 500), sans rien écrire.
+     */
+    @Test
+    void correctingAShiftEndBelowItsStartIsRefusedEvenAboveThePreviousReading() throws Exception {
+        Instant between = Instant.now().plusSeconds(2).truncatedTo(ChronoUnit.MILLIS);
+        String manual = recordReadingAt(VEHICLE, 1_000, between.toString());
+        String shift = openShift(1_500);
+        while (!Instant.now().isAfter(between.plusMillis(50))) {
+            Thread.sleep(Duration.ofMillis(50));
+        }
+        closeShift(shift, 1_600).andExpect(status().isOk());
+        String start = readingIdOf(shift, "SHIFT_START");
+        String end = readingIdOf(shift, "SHIFT_END");
+        // Ordre de l'historique : début (1 500), relevé daté (1 000), fin (1 600).
+        as("FLEET_MANAGER", get(readings(VEHICLE)))
+                .andExpect(jsonPath("$.items[*].id").value(contains(end, manual, start)));
+
+        expectProblem(correct(end, 1_200), 422, "ODOMETER_INVALID")
+                .andExpect(jsonPath("$.detail").value(containsString("début du service")));
+        assertThat(readingCount()).isEqualTo(3);
+        assertThat(shiftOdometer(shift, "end_odometer_km")).isEqualTo(1_600L);
+        expectVehicleOdometer(VEHICLE, 1_600);
+
+        // Égale au début : acceptée.
+        expectCreated(correct(end, 1_500));
+        assertThat(shiftOdometer(shift, "end_odometer_km")).isEqualTo(1_500L);
+        expectVehicleOdometer(VEHICLE, 1_500);
+    }
+
+    /**
+     * Revue de la PR #215 : relevés A (1 000 km) puis B (1 100 km) à la même heure. Le remplacement de A prend la place
+     * de A (clé d'ordre héritée), avant B : B reste le dernier relevé valide, le véhicule reste à 1 100 km, et la liste
+     * et son curseur gardent cet ordre.
+     */
+    @Test
+    void aReplacementKeepsThePlaceOfTheCorrectedReadingAmongReadingsOfTheSameInstant() throws Exception {
+        String sameInstant = "2026-11-01T08:00:00Z";
+        String a = recordReadingAt(VEHICLE, 1_000, sameInstant);
+        String b = recordReadingAt(VEHICLE, 1_100, sameInstant);
+        expectVehicleOdometer(VEHICLE, 1_100);
+
+        String replacement = JsonPath.read(correct(a, 1_050)
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.vehicleOdometerKm").value(1_100))
+                        .andReturn().getResponse().getContentAsString(),
+                "$.replacementReading.id");
+        expectVehicleOdometer(VEHICLE, 1_100);
+        // Les voisins du remplacement sont ceux de A : B le suit.
+        expectProblem(correct(replacement, 1_101), 422, "ODOMETER_INVALID");
+        expectProblem(as("FLEET_MANAGER", postJson(readings(VEHICLE), "{\"odometerKm\":1099}")),
+                422, "ODOMETER_INVALID");
+
+        as("FLEET_MANAGER", get(readings(VEHICLE)))
+                .andExpect(jsonPath("$.items[*].id").value(contains(b, replacement, a)));
+        // Pages d'un relevé : le curseur garde le même ordre.
+        String cursor = null;
+        for (String expected : List.of(b, replacement, a)) {
+            MockHttpServletRequestBuilder page = get(readings(VEHICLE)).param("limit", "1");
+            if (cursor != null) {
+                page.param("cursor", cursor);
+            }
+            String body = as("FLEET_MANAGER", page)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.items[*].id").value(contains(expected)))
+                    .andReturn().getResponse().getContentAsString();
+            cursor = JsonPath.read(body, "$.nextCursor");
+            if (expected.equals(a)) {
+                assertThat(cursor).isNull();
+            } else {
+                assertThat(cursor).isNotNull();
+            }
+        }
+    }
 
     /**
      * Exemple du contrat : un kilométrage de fin trop élevé ferait refuser toutes les prises de service suivantes ; sa

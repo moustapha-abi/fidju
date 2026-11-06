@@ -15,7 +15,7 @@ import java.util.UUID;
  * véhicules, avec l'immatriculation ; {@code t1} pour les tablettes, avec la date d'enregistrement ; {@code m1} pour les
  * plans d'entretien, avec le rang d'urgence, les kilomètres restants et la date d'échéance ; {@code r1} pour les
  * entretiens réalisés, avec la date de réalisation ; {@code o1} pour les relevés de kilométrage, avec l'heure du
- * relevé). Le curseur ne contient ni la description d'un entretien, ni la note d'un relevé, ni IMEI, ni numéro de
+ * relevé et la clé d'ordre, séparées par {@code |}). Le curseur ne contient ni la description d'un entretien, ni la note d'un relevé, ni IMEI, ni numéro de
  * SIM. Un curseur illisible, trop long ou d'une autre liste est refusé par {@code VALIDATION_ERROR} sur le champ
  * {@code cursor}.
  */
@@ -57,8 +57,11 @@ final class FleetCursor {
     /** Clé de tri d'un entretien réalisé ({@code listMaintenanceRecords}) : date de réalisation, identifiant. */
     record RecordKey(Instant performedAt, UUID id) {}
 
-    /** Clé de tri d'un relevé de kilométrage ({@code listOdometerReadings}) : heure du relevé, identifiant. */
-    record OdometerKey(Instant recordedAt, UUID id) {}
+    /**
+     * Clé de tri d'un relevé de kilométrage ({@code listOdometerReadings}) : heure du relevé, clé d'ordre (V25),
+     * identifiant.
+     */
+    record OdometerKey(Instant recordedAt, UUID orderKey, UUID id) {}
 
     static String vehicle(String plateNumber, UUID id) {
         return encode(VEHICLE_KIND, id, plateNumber);
@@ -140,8 +143,8 @@ final class FleetCursor {
         }
     }
 
-    static String odometerReading(Instant recordedAt, UUID id) {
-        return encode(ODOMETER_KIND, id, recordedAt.toString());
+    static String odometerReading(Instant recordedAt, UUID orderKey, UUID id) {
+        return encode(ODOMETER_KIND, id, recordedAt + "|" + orderKey);
     }
 
     /** Clé du curseur de relevés de kilométrage, ou {@code null} pour la première page (curseur absent ou vide). */
@@ -150,8 +153,12 @@ final class FleetCursor {
             return null;
         }
         String raw = decode(cursor, ODOMETER_KIND);
+        String[] parts = raw.substring(VALUE_START).split("\\|", -1);
+        if (parts.length != 2) {
+            throw invalid();
+        }
         try {
-            return new OdometerKey(Instant.parse(raw.substring(VALUE_START)), idOf(raw));
+            return new OdometerKey(Instant.parse(parts[0]), canonicalUuid(parts[1]), idOf(raw));
         } catch (DateTimeParseException e) {
             throw invalid();
         }
@@ -181,7 +188,10 @@ final class FleetCursor {
     }
 
     private static UUID idOf(String raw) {
-        String text = raw.substring(VEHICLE_KIND.length() + 1, VALUE_START - 1);
+        return canonicalUuid(raw.substring(VEHICLE_KIND.length() + 1, VALUE_START - 1));
+    }
+
+    private static UUID canonicalUuid(String text) {
         try {
             UUID id = UUID.fromString(text);
             if (!id.toString().equals(text)) {

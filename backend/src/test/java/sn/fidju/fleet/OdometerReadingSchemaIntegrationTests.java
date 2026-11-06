@@ -31,6 +31,7 @@ class OdometerReadingSchemaIntegrationTests {
     private static final UUID REPLACEMENT = UUID.fromString("0190d0a0-0000-7000-8000-0000000000b3");
     private static final UUID USER = UUID.fromString("0190d0a0-0000-7000-8000-0000000000b4");
     private static final String PERMISSION_DENIED = "permission denied";
+    private static final String RECORDED_AT = "2026-11-01T08:00:00Z";
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -122,37 +123,68 @@ class OdometerReadingSchemaIntegrationTests {
     @Test
     void theOriginOfAReadingIsConsistent() {
         assertThatThrownBy(() -> jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source,"
-                        + " status, shift_id, recorded_at, created_at) VALUES (?, ?, 1, 'MANUAL', 'VALID', ?, now(),"
-                        + " now())", READING, VEHICLE, UUID.randomUUID()))
+                        + " status, shift_id, recorded_at, order_key, created_at) VALUES (?, ?, 1, 'MANUAL', 'VALID', ?,"
+                        + " now(), ?, now())", READING, VEHICLE, UUID.randomUUID(), READING))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("odometer_readings_origin_ck");
         assertThatThrownBy(() -> jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source,"
-                        + " status, recorded_at, created_at) VALUES (?, ?, 1, 'SHIFT_START', 'VALID', now(), now())",
-                        READING, VEHICLE))
+                        + " status, recorded_at, order_key, created_at) VALUES (?, ?, 1, 'SHIFT_START', 'VALID', now(),"
+                        + " ?, now())", READING, VEHICLE, READING))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("odometer_readings_origin_ck");
         assertThatThrownBy(() -> jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source,"
-                        + " status, recorded_at, created_at) VALUES (?, ?, -1, 'MANUAL', 'VALID', now(), now())",
-                        READING, VEHICLE))
+                        + " status, recorded_at, order_key, created_at) VALUES (?, ?, -1, 'MANUAL', 'VALID', now(), ?,"
+                        + " now())", READING, VEHICLE, READING))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("odometer_readings_odometer_km_ck");
         // Invalidé sans motif ni remplacement.
         assertThatThrownBy(() -> jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source,"
-                        + " status, recorded_at, created_at) VALUES (?, ?, 1, 'MANUAL', 'INVALIDATED', now(), now())",
-                        READING, VEHICLE))
+                        + " status, recorded_at, order_key, created_at) VALUES (?, ?, 1, 'MANUAL', 'INVALIDATED', now(),"
+                        + " ?, now())", READING, VEHICLE, READING))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("odometer_readings_invalidation_ck");
+    }
+
+    /**
+     * Clé d'ordre : celle d'un relevé est son identifiant ; un remplacement reprend l'heure et la clé d'ordre du relevé
+     * qu'il corrige (même place dans l'historique), et ne la change jamais.
+     */
+    @Test
+    void aReplacementTakesThePlaceOfTheCorrectedReading() {
+        insertManual(READING, 1_000);
+        assertThatThrownBy(() -> jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source,"
+                        + " status, recorded_at, order_key, created_at) VALUES (?, ?, 1, 'MANUAL', 'VALID', now(), ?,"
+                        + " now())", REPLACEMENT, VEHICLE, READING))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("odometer_readings_order_key_ck");
+        assertThatThrownBy(() -> insertCorrection(REPLACEMENT, READING, 900, RECORDED_AT, REPLACEMENT))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("odometer_readings_corrects_fk");
+        assertThatThrownBy(() -> insertCorrection(REPLACEMENT, READING, 900, "2026-11-01T09:00:00Z", READING))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("odometer_readings_corrects_fk");
+
+        insertReplacement(REPLACEMENT, READING, 900);
+        JdbcTemplate migration = new JdbcTemplate(new DriverManagerDataSource(
+                TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER, TestDatabase.MIGRATION_PASSWORD));
+        invalidate(READING, REPLACEMENT);
+        assertThatThrownBy(() -> migration.update(
+                        "UPDATE fidju.odometer_readings SET order_key = ? WHERE id = ?", UUID.randomUUID(), REPLACEMENT))
+                .isInstanceOf(DataAccessException.class);
     }
 
     @Test
     void aShiftHasAtMostOneStartAndOneEndReading() {
         UUID shift = UUID.randomUUID();
         String insert = "INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source, status, shift_id,"
-                + " recorded_at, created_at) VALUES (?, ?, 1, ?, 'VALID', ?, now(), now())";
-        jdbc.update(insert, UUID.randomUUID(), VEHICLE, "SHIFT_START", shift);
-        jdbc.update(insert, UUID.randomUUID(), VEHICLE, "SHIFT_END", shift);
+                + " recorded_at, order_key, created_at) VALUES (?, ?, 1, ?, 'VALID', ?, now(), ?, now())";
+        UUID start = UUID.randomUUID();
+        UUID end = UUID.randomUUID();
+        UUID secondEnd = UUID.randomUUID();
+        jdbc.update(insert, start, VEHICLE, "SHIFT_START", shift, start);
+        jdbc.update(insert, end, VEHICLE, "SHIFT_END", shift, end);
 
-        assertThatThrownBy(() -> jdbc.update(insert, UUID.randomUUID(), VEHICLE, "SHIFT_END", shift))
+        assertThatThrownBy(() -> jdbc.update(insert, secondEnd, VEHICLE, "SHIFT_END", shift, secondEnd))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("odometer_readings_shift_source_uk");
     }
@@ -175,9 +207,9 @@ class OdometerReadingSchemaIntegrationTests {
                 + " recorded_by_user_id, recorded_by_role, created_at) VALUES (?, ?, now(), 1000, 'Vidange', ?,"
                 + " 'FLEET_MANAGER', now())", record, VEHICLE, USER);
         jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source, status,"
-                + " maintenance_record_id, recorded_by_user_id, recorded_by_role, recorded_at, created_at)"
-                + " VALUES (?, ?, 1000, 'MAINTENANCE', 'VALID', ?, ?, 'FLEET_MANAGER', now(), now())",
-                READING, VEHICLE, record, USER);
+                + " maintenance_record_id, recorded_by_user_id, recorded_by_role, recorded_at, order_key, created_at)"
+                + " VALUES (?, ?, 1000, 'MAINTENANCE', 'VALID', ?, ?, 'FLEET_MANAGER', now(), ?, now())",
+                READING, VEHICLE, record, USER, READING);
         assertThatThrownBy(() -> jdbc.update("DELETE FROM fidju.maintenance_records WHERE id = ?", record))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("odometer_readings_maintenance_record_fk");
@@ -185,15 +217,21 @@ class OdometerReadingSchemaIntegrationTests {
 
     private void insertManual(UUID id, long km) {
         jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source, status,"
-                + " recorded_by_user_id, recorded_by_role, recorded_at, created_at)"
-                + " VALUES (?, ?, ?, 'MANUAL', 'VALID', ?, 'FLEET_MANAGER', now(), now())", id, VEHICLE, km, USER);
+                + " recorded_by_user_id, recorded_by_role, recorded_at, order_key, created_at)"
+                + " VALUES (?, ?, ?, 'MANUAL', 'VALID', ?, 'FLEET_MANAGER', ?::timestamptz, ?, now())",
+                id, VEHICLE, km, USER, RECORDED_AT, id);
     }
 
+    /** Remplacement du relevé {@code corrected} : à sa place (même heure, même clé d'ordre), comme le fait le service. */
     private void insertReplacement(UUID id, UUID corrected, long km) {
+        insertCorrection(id, corrected, km, RECORDED_AT, corrected);
+    }
+
+    private void insertCorrection(UUID id, UUID corrected, long km, String recordedAt, UUID orderKey) {
         jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source, status,"
-                + " corrects_reading_id, recorded_by_user_id, recorded_by_role, recorded_at, created_at)"
-                + " VALUES (?, ?, ?, 'CORRECTION', 'VALID', ?, ?, 'FLEET_MANAGER', now(), now())",
-                id, VEHICLE, km, corrected, USER);
+                + " corrects_reading_id, recorded_by_user_id, recorded_by_role, recorded_at, order_key, created_at)"
+                + " VALUES (?, ?, ?, 'CORRECTION', 'VALID', ?, ?, 'FLEET_MANAGER', ?::timestamptz, ?, now())",
+                id, VEHICLE, km, corrected, USER, recordedAt, orderKey);
     }
 
     private int invalidate(UUID id, UUID replacement) {

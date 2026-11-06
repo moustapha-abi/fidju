@@ -32,15 +32,20 @@ class ShiftOdometerCorrector implements ShiftOdometerCorrections {
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void shiftOdometerCorrected(UUID shiftId, OdometerReadingSource kind, long odometerKm) {
+    public boolean shiftOdometerCorrected(UUID shiftId, OdometerReadingSource kind, long odometerKm) {
         if (kind != OdometerReadingSource.SHIFT_START && kind != OdometerReadingSource.SHIFT_END) {
             throw new IllegalArgumentException("Relevé de service attendu : SHIFT_START ou SHIFT_END.");
         }
         ShiftEntity shift = shifts.findByIdForUpdate(shiftId)
                 .orElseThrow(() -> new IllegalStateException("Service du relevé corrigé introuvable : " + shiftId));
-        shift.odometerCorrected(kind == OdometerReadingSource.SHIFT_START, odometerKm);
+        String which = kind == OdometerReadingSource.SHIFT_START ? "début" : "fin";
+        if (!shift.odometerCorrected(kind == OdometerReadingSource.SHIFT_START, odometerKm)) {
+            log.info("Service {} : correction du kilométrage de {} refusée ({} km), la fin passerait sous le début.",
+                    shiftId, which, odometerKm);
+            return false;
+        }
         shifts.saveAndFlush(shift);
-        log.info("Service {} : kilométrage de {} corrigé ({} km).", shiftId,
-                kind == OdometerReadingSource.SHIFT_START ? "début" : "fin", odometerKm);
+        log.info("Service {} : kilométrage de {} corrigé ({} km).", shiftId, which, odometerKm);
+        return true;
     }
 }

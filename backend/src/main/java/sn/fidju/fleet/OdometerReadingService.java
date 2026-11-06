@@ -28,8 +28,10 @@ import sn.fidju.shared.IdGenerator;
  *
  * <p><b>Correction</b> ({@link #correctOdometerReading}) : seul moyen d'abaisser le kilométrage d'un véhicule. Le
  * relevé visé (valide, de toute origine) passe {@code INVALIDATED} avec le motif, l'auteur et l'heure ; un relevé de
- * remplacement ({@code CORRECTION}) est créé à la même heure de relevé, rattaché au même service ou entretien. La
- * nouvelle valeur doit rester entre le relevé valide qui précède et celui qui suit le relevé visé, bornes comprises.
+ * remplacement ({@code CORRECTION}) est créé à la même heure de relevé et à la même place dans l'historique (clé d'ordre
+ * héritée, V25), rattaché au même service ou entretien. La nouvelle valeur doit rester entre le relevé valide qui précède
+ * et celui qui suit le relevé visé, bornes comprises ; pour un relevé de service, la fin du service ne peut pas non plus
+ * passer sous son début (un relevé daté dans le futur peut s'intercaler entre les deux).
  * Effets : {@code Vehicle.odometerKm} = dernier relevé valide ; relevé de service corrigé reporté sur le service (SPI
  * {@link ShiftOdometerCorrections}, module {@code driver}) ; relevé d'entretien corrigé reporté sur l'entretien
  * ({@code MaintenanceRecord.odometerKm}) et sur l'échéance suivante du plan périodique dont il est le dernier entretien.
@@ -91,7 +93,8 @@ public class OdometerReadingService {
 
     /**
      * Page de relevés du véhicule ({@code listOdometerReadings}), invalidés compris, par heure de relevé décroissante,
-     * puis identifiant décroissant.
+     * puis clé d'ordre décroissante (un remplacement à la place du relevé qu'il corrige), puis identifiant
+     * décroissant.
      *
      * @param from heure du relevé, borne basse incluse, ou {@code null}
      * @param to heure du relevé, borne haute exclue, ou {@code null}
@@ -116,7 +119,7 @@ public class OdometerReadingService {
         OdometerReadingEntity last = items.get(size - 1);
         return new FleetPage<>(
                 items.stream().map(OdometerReadingEntity::toView).toList(),
-                FleetCursor.odometerReading(last.recordedAt(), last.getId()));
+                FleetCursor.odometerReading(last.recordedAt(), last.orderKey(), last.getId()));
     }
 
     /**
@@ -150,7 +153,8 @@ public class OdometerReadingService {
      * <p>Refus, dans cet ordre : auteur sans {@code sub} UUID ou sans rôle {@code FLEET_MANAGER}, {@code 403} ; champ
      * absent ou invalide, {@code 400 VALIDATION_ERROR} ; véhicule inconnu, relevé inconnu ou d'un autre véhicule,
      * {@code 404 RESOURCE_NOT_FOUND} ; relevé déjà invalidé, {@code 409 ODOMETER_READING_ALREADY_INVALIDATED} ; valeur
-     * hors de l'intervalle des relevés valides voisins, {@code 422 ODOMETER_INVALID}. Un refus n'écrit rien.
+     * hors de l'intervalle des relevés valides voisins, ou fin d'un service sous son début (relevé de prise ou de fin
+     * de service), {@code 422 ODOMETER_INVALID}. Un refus n'écrit rien.
      */
     public OdometerReadingCorrection correctOdometerReading(
             UUID vehicleId, UUID readingId, Long newOdometerKm, String newReason) {
@@ -168,13 +172,15 @@ public class OdometerReadingService {
                     "Ce relevé a déjà été invalidé par une correction : corriger son relevé de remplacement.");
         }
         requireBetweenNeighbours(target, odometerKm);
+        // Report sur le service ou l'entretien d'origine avant toute écriture des relevés : un service qui refuse la
+        // valeur (fin sous le début) fait refuser la correction.
+        applyToOrigin(target, odometerKm);
 
         OdometerReadingEntity replacement =
                 OdometerReadingEntity.replacement(ids.newId(), target, odometerKm, author, now);
         readings.saveAndFlush(replacement);
         target.invalidate(reason, author, now, replacement.getId());
         readings.saveAndFlush(target);
-        applyToOrigin(target, odometerKm);
         ledger.refreshVehicleOdometer(vehicle);
 
         log.info("Relevé de kilométrage {} du véhicule {} corrigé par le compte {} : {} km -> {} km (relevé de"
@@ -235,15 +241,16 @@ public class OdometerReadingService {
 
     /**
      * Nouvelle valeur comprise entre le relevé valide qui précède le relevé visé et celui qui le suit, bornes comprises ;
-     * sans voisin d'un côté, pas de borne de ce côté (au plus bas, 0). Sinon {@code 422 ODOMETER_INVALID}.
+     * sans voisin d'un côté, pas de borne de ce côté (au plus bas, 0). Sinon {@code 422 ODOMETER_INVALID}. Les voisins
+     * se cherchent à la place du relevé visé (heure, clé d'ordre), celle que prendra son remplacement.
      */
     private void requireBetweenNeighbours(OdometerReadingEntity target, long odometerKm) {
         PageRequest first = PageRequest.of(0, 1);
         Optional<OdometerReadingEntity> previous = readings
-                .findValidBefore(target.vehicleId(), target.recordedAt(), target.getId(), first).stream()
+                .findValidBefore(target.vehicleId(), target.recordedAt(), target.orderKey(), first).stream()
                 .findFirst();
         Optional<OdometerReadingEntity> next = readings
-                .findValidAfter(target.vehicleId(), target.recordedAt(), target.getId(), first).stream()
+                .findValidAfter(target.vehicleId(), target.recordedAt(), target.orderKey(), first).stream()
                 .findFirst();
         if (previous.isPresent() && odometerKm < previous.get().odometerKm()) {
             throw new FleetException(
@@ -266,9 +273,15 @@ public class OdometerReadingService {
     private void applyToOrigin(OdometerReadingEntity target, long odometerKm) {
         OdometerReadingSource origin = originOf(target);
         switch (origin) {
-            case SHIFT_START, SHIFT_END -> shiftCorrections
-                    .orderedStream()
-                    .forEach(corrections -> corrections.shiftOdometerCorrected(target.shiftId(), origin, odometerKm));
+            case SHIFT_START, SHIFT_END -> shiftCorrections.orderedStream().forEach(corrections -> {
+                if (!corrections.shiftOdometerCorrected(target.shiftId(), origin, odometerKm)) {
+                    throw new FleetException(
+                            FleetErrorCode.ODOMETER_INVALID,
+                            origin == OdometerReadingSource.SHIFT_START
+                                    ? "Le kilométrage de début corrigé est supérieur à la fin du service."
+                                    : "Le kilométrage de fin corrigé est inférieur au début du service.");
+                }
+            });
             case MAINTENANCE -> applyToMaintenanceRecord(target.maintenanceRecordId(), odometerKm);
             case MANUAL, CORRECTION -> {
                 // Saisie du gestionnaire : aucun service ni entretien à mettre à jour.

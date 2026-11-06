@@ -90,12 +90,16 @@ class ShiftEntity {
 
     /**
      * Kilométrage de début ({@code start} vrai) ou de fin corrigé par le gestionnaire ({@code correctOdometerReading}).
-     * La valeur reste entre les relevés valides voisins : la fin n'est jamais inférieure au début.
+     * Les relevés valides voisins ne suffisent pas à garder la fin au-dessus du début (un relevé daté dans le futur peut
+     * s'intercaler entre eux) : une valeur qui mettrait la fin sous le début est refusée ici, sans rien changer.
+     *
+     * @return {@code false} si la valeur est refusée (fin sous le début), {@code true} si elle est appliquée
+     * @throws IllegalStateException pour une fin corrigée sur un service qui n'en a pas (erreur de programmation)
      */
-    void odometerCorrected(boolean start, long km) {
+    boolean odometerCorrected(boolean start, long km) {
         if (start) {
             if (endOdometerKm != null && km > endOdometerKm) {
-                throw new IllegalStateException("Kilométrage de début supérieur à la fin du service.");
+                return false;
             }
             startOdometerKm = km;
         } else {
@@ -103,10 +107,11 @@ class ShiftEntity {
                 throw new IllegalStateException("Service sans kilométrage de fin.");
             }
             if (km < startOdometerKm) {
-                throw new IllegalStateException("Kilométrage de fin inférieur au début du service.");
+                return false;
             }
             endOdometerKm = km;
         }
+        return true;
     }
 
     boolean isOpen() {

@@ -3,8 +3,10 @@ package sn.fidju.fleet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Base64;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -115,15 +117,41 @@ class OdometerReadingRulesTests {
     // ---------------------------------------------------------------- curseur
 
     @Test
-    void theCursorKeepsTheRecordedAtAndTheIdAndRefusesOtherLists() {
-        String cursor = FleetCursor.odometerReading(RECORDED_AT, READING_ID);
+    void theCursorKeepsTheRecordedAtTheOrderKeyAndTheIdAndRefusesOtherLists() {
+        String cursor = FleetCursor.odometerReading(RECORDED_AT, REPLACEMENT_ID, READING_ID);
         assertThat(FleetCursor.readOdometerReading(cursor))
-                .isEqualTo(new FleetCursor.OdometerKey(RECORDED_AT, READING_ID));
+                .isEqualTo(new FleetCursor.OdometerKey(RECORDED_AT, REPLACEMENT_ID, READING_ID));
         assertThat(FleetCursor.readOdometerReading(null)).isNull();
         assertThat(FleetCursor.readOdometerReading("")).isNull();
         assertInvalid(() -> FleetCursor.readOdometerReading(FleetCursor.maintenanceRecord(RECORDED_AT, READING_ID)),
                 "cursor");
         assertInvalid(() -> FleetCursor.readOdometerReading("illisible!"), "cursor");
+        // Clé d'ordre absente ou illisible.
+        assertInvalid(() -> FleetCursor.readOdometerReading(FleetCursor.tablet(RECORDED_AT, READING_ID)), "cursor");
+        assertInvalid(() -> FleetCursor.readOdometerReading(encoded("o1:" + READING_ID + ":" + RECORDED_AT)),
+                "cursor");
+        assertInvalid(() -> FleetCursor.readOdometerReading(
+                encoded("o1:" + READING_ID + ":" + RECORDED_AT + "|pas-un-uuid")), "cursor");
+    }
+
+    /** Un remplacement hérite de l'heure et de la clé d'ordre du relevé corrigé ; un relevé a son identifiant pour clé. */
+    @Test
+    void aReplacementInheritsTheOrderKeyOfTheCorrectedReading() {
+        OdometerReadingEntity reading = OdometerReadingEntity.manual(
+                READING_ID, VEHICLE_ID, 1_000, null, MANAGER, RECORDED_AT, RECORDED_AT);
+        OdometerReadingEntity replacement =
+                OdometerReadingEntity.replacement(REPLACEMENT_ID, reading, 1_050, MANAGER, NOW);
+        OdometerReadingEntity second =
+                OdometerReadingEntity.replacement(UUID.randomUUID(), replacement, 1_040, MANAGER, NOW);
+
+        assertThat(reading.orderKey()).isEqualTo(READING_ID);
+        assertThat(replacement.orderKey()).isEqualTo(READING_ID);
+        assertThat(replacement.recordedAt()).isEqualTo(RECORDED_AT);
+        assertThat(second.orderKey()).isEqualTo(READING_ID);
+    }
+
+    private static String encoded(String raw) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
     // ---------------------------------------------------------------- échéance d'un plan

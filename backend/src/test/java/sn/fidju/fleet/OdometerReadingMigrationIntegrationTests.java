@@ -76,6 +76,10 @@ class OdometerReadingMigrationIntegrationTests {
             assertThat(readings).extracting(row -> ((Number) row.get("odometer_km")).longValue())
                     .containsExactly(1_100L, 1_200L, 1_250L, 1_300L);
             assertThat(readings).extracting(row -> row.get("status")).containsOnly("VALID");
+            // Clé d'ordre des relevés repris : leur identifiant.
+            assertThat(migration.queryForObject(
+                            "SELECT count(*) FROM fidju.odometer_readings WHERE order_key <> id", Integer.class))
+                    .isZero();
             assertThat(readings).extracting(row -> row.get("shift_id"))
                     .containsExactly(CLOSED_SHIFT, CLOSED_SHIFT, null, OPEN_SHIFT);
             assertThat(readings.get(2).get("maintenance_record_id")).isEqualTo(RECORD);

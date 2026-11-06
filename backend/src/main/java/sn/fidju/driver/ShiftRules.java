@@ -56,6 +56,18 @@ final class ShiftRules {
         }
     }
 
+    /**
+     * Kilométrage de fin inférieur au kilométrage de début du service : {@code 422 ODOMETER_INVALID}. Contrôle distinct
+     * du dernier relevé valide, qui peut être plus bas que le début (relevé daté dans le futur).
+     */
+    static void requireNotBelowShiftStart(long endOdometerKm, long startOdometerKm) {
+        if (endOdometerKm < startOdometerKm) {
+            throw new DriverException(
+                    DriverErrorCode.ODOMETER_INVALID,
+                    "Le kilométrage de fin est inférieur au kilométrage de début du service.");
+        }
+    }
+
     /** Taille d'une page de liste (paramètre {@code Limit} du contrat) : de 1 à 100, 20 si elle est absente. */
     static int pageLimit(Integer value) {
         if (value == null) {

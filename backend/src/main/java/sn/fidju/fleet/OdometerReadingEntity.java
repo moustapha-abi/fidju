@@ -64,6 +64,13 @@ class OdometerReadingEntity implements Persistable<UUID> {
     @Column(name = "recorded_at", nullable = false, updatable = false)
     private Instant recordedAt;
 
+    /**
+     * Clé d'ordre après l'heure du relevé : l'identifiant du relevé, ou la clé du relevé corrigé pour un remplacement,
+     * qui prend ainsi sa place dans l'historique (V25).
+     */
+    @Column(name = "order_key", nullable = false, updatable = false)
+    private UUID orderKey;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -108,6 +115,7 @@ class OdometerReadingEntity implements Persistable<UUID> {
         reading.recordedByUserId = Objects.requireNonNull(author.userId(), "author.userId");
         reading.recordedByRole = Objects.requireNonNull(author.role(), "author.role");
         reading.recordedAt = Objects.requireNonNull(recordedAt, "recordedAt");
+        reading.orderKey = reading.id;
         reading.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         return reading;
     }
@@ -154,8 +162,8 @@ class OdometerReadingEntity implements Persistable<UUID> {
     }
 
     /**
-     * Relevé de remplacement ({@code CORRECTION}) du relevé {@code target} : même véhicule, même heure de relevé, même
-     * service ou entretien ({@code correctOdometerReading}).
+     * Relevé de remplacement ({@code CORRECTION}) du relevé {@code target} : même véhicule, même heure de relevé et même
+     * clé d'ordre (même place dans l'historique), même service ou entretien ({@code correctOdometerReading}).
      */
     static OdometerReadingEntity replacement(
             UUID id, OdometerReadingEntity target, long odometerKm, FleetActor.Author author, Instant createdAt) {
@@ -164,6 +172,7 @@ class OdometerReadingEntity implements Persistable<UUID> {
         reading.shiftId = target.shiftId;
         reading.maintenanceRecordId = target.maintenanceRecordId;
         reading.correctsReadingId = target.id;
+        reading.orderKey = target.orderKey;
         return reading;
     }
 
@@ -256,5 +265,9 @@ class OdometerReadingEntity implements Persistable<UUID> {
 
     Instant recordedAt() {
         return recordedAt;
+    }
+
+    UUID orderKey() {
+        return orderKey;
     }
 }

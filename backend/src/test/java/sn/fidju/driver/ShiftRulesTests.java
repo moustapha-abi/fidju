@@ -64,19 +64,31 @@ class ShiftRulesTests {
                         assertThat(e.code()).isEqualTo(DriverErrorCode.ODOMETER_INVALID));
     }
 
+    /** La fin ne peut pas passer sous le début, même entre deux relevés voisins plus bas (relevé daté dans le futur). */
+    @Test
+    void anEndBelowTheStartOfTheShiftIsRefusedEvenAboveTheLastValidReading() {
+        assertThatCode(() -> ShiftRules.requireNotBelowShiftStart(1_500, 1_500)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> ShiftRules.requireNotBelowShiftStart(1_499, 1_500))
+                .isInstanceOfSatisfying(DriverException.class, e ->
+                        assertThat(e.code()).isEqualTo(DriverErrorCode.ODOMETER_INVALID));
+    }
+
     @Test
     void aCorrectionMovesTheStartOrTheEndOfAShiftWithinItsOtherReading() {
         ShiftEntity open = shift(1_300);
-        open.odometerCorrected(true, 1_200);
+        assertThat(open.odometerCorrected(true, 1_200)).isTrue();
         assertThat(open.startOdometerKm()).isEqualTo(1_200);
         assertThatThrownBy(() -> open.odometerCorrected(false, 1_250)).isInstanceOf(IllegalStateException.class);
 
         ShiftEntity closed = shift(1_300);
         closed.close(T0.plusSeconds(3_600), 1_350, null);
-        closed.odometerCorrected(false, 1_340);
+        assertThat(closed.odometerCorrected(false, 1_340)).isTrue();
         assertThat(closed.endOdometerKm()).isEqualTo(1_340L);
-        assertThatThrownBy(() -> closed.odometerCorrected(true, 1_341)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> closed.odometerCorrected(false, 1_299)).isInstanceOf(IllegalStateException.class);
+        // Refusées sans rien changer : la fin passerait sous le début.
+        assertThat(closed.odometerCorrected(true, 1_341)).isFalse();
+        assertThat(closed.odometerCorrected(false, 1_299)).isFalse();
+        assertThat(closed.startOdometerKm()).isEqualTo(1_300);
+        assertThat(closed.endOdometerKm()).isEqualTo(1_340L);
     }
 
     @Test
