@@ -17,7 +17,7 @@ import sn.fidju.shared.GeoPoint;
  * @param currentRideId course {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} du chauffeur, {@code null} sinon
  * @param lastPosition dernière position <strong>en service</strong> (ADR 0011), {@code null} si le véhicule n'en a pas
  * @param receivedAt heure de réception de cette position par le serveur, {@code null} avec elle
- * @param silent alerte « tablette silencieuse » ouverte ; toujours {@code false} tant que L1-TRK-02 n'est pas réalisée
+ * @param silent alerte « tablette silencieuse » ouverte ou accusée, non résolue (L1-TRK-02)
  */
 record VehicleLiveStatus(
         VehicleView vehicle,

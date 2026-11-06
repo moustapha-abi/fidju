@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
@@ -112,6 +113,25 @@ class PositionRepository {
                     latest.put(position.vehicleId(), position);
                 });
         return Map.copyOf(latest);
+    }
+
+    /**
+     * Dernière heure de réception, par le serveur, d'une position du service donné (alerte « tablette silencieuse »,
+     * L1-TRK-02 ; ADR 0015, point 6 : l'heure de réception fait foi pour ce délai). La borne sur l'heure de mesure (pas
+     * avant l'ouverture du service, règle {@code OUTSIDE_SHIFT_PERIOD}) limite la lecture aux morceaux récents de
+     * l'hypertable et à l'index partiel des positions en service.
+     *
+     * @return vide si aucune position de ce service n'a été reçue
+     */
+    Optional<Instant> lastReceivedOfShift(UUID vehicleId, UUID shiftId, Instant shiftStartedAt) {
+        OffsetDateTime last = jdbc.queryForObject(
+                "SELECT max(received_at) FROM vehicle_positions WHERE vehicle_id = ? AND shift_id = ? AND on_duty"
+                        + " AND recorded_at >= ?",
+                OffsetDateTime.class,
+                vehicleId,
+                shiftId,
+                utc(shiftStartedAt));
+        return Optional.ofNullable(last).map(OffsetDateTime::toInstant);
     }
 
     private static Double nullableDouble(ResultSet rs, String column) throws SQLException {

@@ -3,6 +3,7 @@ package sn.fidju.tracking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.BindException;
@@ -40,12 +41,39 @@ class TrackingPropertiesTests {
                 .isInstanceOf(BindException.class)
                 .rootCause()
                 .hasMessageContaining("fidju.tracking.max-batch-size");
-        assertThatThrownBy(() -> new TrackingProperties(-1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TrackingProperties(-1, null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void aNonIntegerSizePreventsTheStart() {
         assertThatThrownBy(() -> bind(Map.of("fidju.tracking.max-batch-size", "2.5")))
+                .isInstanceOf(BindException.class);
+    }
+
+    @Test
+    void theSilentTabletThresholdHasNoDefaultValue() {
+        assertThat(bind(Map.of()).silentTabletThreshold()).isEmpty();
+        // application.yml : silent-tablet-threshold-seconds: ${FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS:}.
+        assertThat(bind(Map.of("fidju.tracking.silent-tablet-threshold-seconds", "")).silentTabletThreshold())
+                .isEmpty();
+    }
+
+    @Test
+    void aConfiguredSilentTabletThresholdIsRead() {
+        assertThat(bind(Map.of("fidju.tracking.silent-tablet-threshold-seconds", "1")).silentTabletThreshold())
+                .contains(Duration.ofSeconds(1));
+        assertThat(bind(Map.of("fidju.tracking.silent-tablet-threshold-seconds", "300")).silentTabletThreshold())
+                .contains(Duration.ofSeconds(300));
+    }
+
+    @Test
+    void aSilentTabletThresholdBelowOnePreventsTheStart() {
+        assertThatThrownBy(() -> bind(Map.of("fidju.tracking.silent-tablet-threshold-seconds", "0")))
+                .isInstanceOf(BindException.class)
+                .rootCause()
+                .hasMessageContaining("fidju.tracking.silent-tablet-threshold-seconds");
+        assertThatThrownBy(() -> new TrackingProperties(null, -5)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> bind(Map.of("fidju.tracking.silent-tablet-threshold-seconds", "1.5")))
                 .isInstanceOf(BindException.class);
     }
 

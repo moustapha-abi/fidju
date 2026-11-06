@@ -17,7 +17,7 @@ import sn.fidju.tracking.VehicleLiveStatus.LiveAvailability;
 /**
  * Règle de l'état d'un véhicule dans la vue « Flotte en direct » ({@link LiveStatusService#status}), sans base :
  * disponibilité déduite du service ouvert et de la course, position en service reprise telle quelle, {@code silent}
- * toujours faux (L1-TRK-02 non réalisée), et {@code toString()} sans nom ni coordonnée.
+ * repris de l'alerte « tablette silencieuse » (L1-TRK-02), et {@code toString()} sans nom ni coordonnée.
  */
 class LiveStatusRulesTests {
 
@@ -42,7 +42,7 @@ class LiveStatusRulesTests {
 
     @Test
     void withoutOpenShiftTheVehicleIsOffDutyWithoutDriverShiftNorRide() {
-        VehicleLiveStatus status = LiveStatusService.status(VEHICLE_VIEW, null, AWA, POSITION);
+        VehicleLiveStatus status = LiveStatusService.status(VEHICLE_VIEW, null, AWA, POSITION, false);
 
         assertThat(status.availability()).isEqualTo(LiveAvailability.OFF_DUTY);
         assertThat(status.driver()).isNull();
@@ -57,7 +57,7 @@ class LiveStatusRulesTests {
     @Test
     void onShiftWithoutRideTheDriverIsAvailable() {
         VehicleLiveStatus status =
-                LiveStatusService.status(VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, null), AWA, null);
+                LiveStatusService.status(VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, null), AWA, null, false);
 
         assertThat(status.availability()).isEqualTo(LiveAvailability.AVAILABLE);
         assertThat(status.driver()).isEqualTo(AWA);
@@ -71,7 +71,7 @@ class LiveStatusRulesTests {
     @Test
     void onShiftWithARideTheDriverIsOnRide() {
         VehicleLiveStatus status =
-                LiveStatusService.status(VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, RIDE), AWA, POSITION);
+                LiveStatusService.status(VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, RIDE), AWA, POSITION, false);
 
         assertThat(status.availability()).isEqualTo(LiveAvailability.ON_RIDE);
         assertThat(status.currentRideId()).isEqualTo(RIDE);
@@ -87,7 +87,7 @@ class LiveStatusRulesTests {
     @Test
     void anUnknownDriverLeavesTheShift() {
         VehicleLiveStatus status =
-                LiveStatusService.status(VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, null), null, null);
+                LiveStatusService.status(VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, null), null, null, false);
 
         assertThat(status.driver()).isNull();
         assertThat(status.shiftId()).isEqualTo(SHIFT);
@@ -97,13 +97,22 @@ class LiveStatusRulesTests {
     @Test
     void noNameNorCoordinateInToString() {
         VehicleLiveStatus status =
-                LiveStatusService.status(VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, RIDE), AWA, POSITION);
+                LiveStatusService.status(VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, RIDE), AWA, POSITION, false);
         VehicleLiveStatus.Page page = new VehicleLiveStatus.Page(List.of(status), null);
 
         for (Object value : List.of(status, page, status.driver(), status.lastPosition(), POSITION)) {
             assertThat(value.toString()).doesNotContain("Awa", "Diop", "5678901", "2345678", "4.5", "90.0");
         }
         assertThat(status.toString()).contains(VEHICLE.toString(), SHIFT.toString(), RIDE.toString());
+    }
+
+    @Test
+    void silentFollowsTheTabletSilentAlert() {
+        VehicleLiveStatus status = LiveStatusService.status(
+                VEHICLE_VIEW, new VehicleDuty(VEHICLE, SHIFT, DRIVER, null), AWA, POSITION, true);
+
+        assertThat(status.silent()).isTrue();
+        assertThat(status.availability()).isEqualTo(LiveAvailability.AVAILABLE);
     }
 
     @Test
