@@ -43,8 +43,8 @@ import sn.fidju.shared.IdGenerator;
  * L'ouverture et la fermeture d'un service, l'enregistrement d'un entretien et les saisies prennent d'abord le même
  * verrou du véhicule : les relevés d'un véhicule s'écrivent l'un après l'autre, sans interblocage.
  *
- * <p><b>Pas encore</b> : alerte {@code MAINTENANCE_DUE} et événement {@code MaintenanceDueChanged}, à brancher sur
- * {@link MaintenanceDueReevaluation}.
+ * <p><b>Alerte {@code MAINTENANCE_DUE}</b> : tout relevé écrit, correction comprise, fait réévaluer les plans actifs du
+ * véhicule à la validation de la transaction ({@link OdometerLedger}, {@link MaintenanceDueReevaluation}).
  *
  * <p><b>Journaux</b> : identifiants du relevé, du véhicule et du remplacement, valeurs du kilométrage, {@code sub} de
  * l'auteur ; jamais la note ni le motif.

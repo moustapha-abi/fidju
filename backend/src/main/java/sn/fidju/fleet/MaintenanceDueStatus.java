@@ -3,8 +3,9 @@ package sn.fidju.fleet;
 /**
  * État de l'échéance d'un plan d'entretien (schéma {@code MaintenanceDueStatus} du contrat), calculé à la lecture.
  *
- * <p>{@link #COMPLETED} (plan ponctuel réalisé) n'est pas encore produit : il viendra avec l'enregistrement des
- * entretiens réalisés (L1-FLT-02, partie suivante).
+ * <p>L'alerte {@code MAINTENANCE_DUE} du plan est ouverte tant que l'état est {@link #DUE_SOON} ou {@link #OVERDUE}
+ * (contrat, {@code AlertType} : « échéance atteinte ou dans son préavis » ; sans préavis, ouverte à l'échéance), et
+ * fermée dans les autres états ({@link #isDue}).
  */
 public enum MaintenanceDueStatus {
     /** Échéance pas encore dans le préavis. */
@@ -16,5 +17,10 @@ public enum MaintenanceDueStatus {
     /** Plan ponctuel réalisé. */
     COMPLETED,
     /** Plan désactivé. */
-    INACTIVE
+    INACTIVE;
+
+    /** Vrai si l'échéance est dans son préavis ou atteinte : l'alerte {@code MAINTENANCE_DUE} doit être ouverte. */
+    public boolean isDue() {
+        return this == DUE_SOON || this == OVERDUE;
+    }
 }

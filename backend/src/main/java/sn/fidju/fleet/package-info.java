@@ -1,6 +1,7 @@
 /**
  * Module Flotte : véhicules, tablettes (L1-FLT-01) ; plans d'entretien, entretiens réalisés et historique d'entretien,
- * relevés de kilométrage et leur correction (L1-FLT-02, parties 1, 3 et 5a).
+ * relevés de kilométrage et leur correction, réévaluation des échéances d'entretien (L1-FLT-02, parties 1, 3, 5a et
+ * 6a).
  *
  * <p>API publique : {@link sn.fidju.fleet.FleetService} et ses types de lecture ({@link sn.fidju.fleet.Vehicle},
  * {@link sn.fidju.fleet.Tablet}, {@link sn.fidju.fleet.FleetPage}) et d'écriture ; tablette d'un client émetteur de jeton
@@ -14,7 +15,9 @@
  * {@link sn.fidju.fleet.OdometerReadingSource}, {@link sn.fidju.fleet.OdometerReadingStatus},
  * {@link sn.fidju.fleet.OdometerReadingCorrection}, {@link sn.fidju.fleet.NewOdometerReading}), dont les relevés de prise
  * et de fin de service appelés par le module {@code driver} ; SPI {@link sn.fidju.fleet.VehicleShiftGuard} et
- * {@link sn.fidju.fleet.ShiftOdometerCorrections}. Entités, dépôts, règles de calcul de l'échéance, registre des relevés
+ * {@link sn.fidju.fleet.ShiftOdometerCorrections}. Événement publié : {@link sn.fidju.fleet.MaintenanceDueChanged}
+ * (réévaluation d'une échéance d'entretien, consommé par {@code tracking} pour l'alerte {@code MAINTENANCE_DUE} ;
+ * L1-FLT-02, partie 6a). Entités, dépôts, règles de calcul de l'échéance, registre des relevés
  * et contrôleurs des routes {@code /api/v1/vehicles} (relevés de kilométrage compris), {@code /api/v1/tablets},
  * {@code /api/v1/maintenance-plans} et {@code /api/v1/maintenance-records} restent en visibilité package.
  *

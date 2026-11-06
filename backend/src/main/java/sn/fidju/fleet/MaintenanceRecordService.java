@@ -33,8 +33,10 @@ import sn.fidju.shared.IdGenerator;
  * d'un service, les saisies et les corrections de relevés verrouillent d'abord la même ligne de véhicule, et deux
  * entretiens du même plan s'attendent. Les relevés d'un véhicule s'écrivent donc l'un après l'autre.
  *
- * <p><b>Pas encore</b> : alerte {@code MAINTENANCE_DUE} fermée ({@code RESOLVED}) et événement
- * {@code MaintenanceDueChanged}, à brancher sur {@link MaintenanceDueReevaluation}.
+ * <p><b>Alerte {@code MAINTENANCE_DUE}</b> : le plan de l'entretien et les plans actifs du véhicule (nouveau
+ * kilométrage) sont réévalués à la validation de la transaction ({@link MaintenanceDueReevaluation}, événement
+ * {@link MaintenanceDueChanged}) ; le module {@code tracking} ferme l'alerte de l'échéance réalisée ({@code RESOLVED})
+ * et en ouvre une autre si l'échéance suivante est déjà dans son préavis.
  *
  * <p><b>Journaux</b> : identifiants de l'entretien, du véhicule et du plan, {@code sub} de l'auteur ; jamais la
  * description.
@@ -53,6 +55,7 @@ public class MaintenanceRecordService {
     private final IdGenerator ids;
     private final Clock clock;
     private final BusinessZone businessZone;
+    private final MaintenanceDueReevaluation maintenanceDue;
 
     MaintenanceRecordService(
             MaintenanceRecordRepository records,
@@ -62,7 +65,8 @@ public class MaintenanceRecordService {
             OdometerLedger ledger,
             IdGenerator ids,
             Clock clock,
-            BusinessZone businessZone) {
+            BusinessZone businessZone,
+            MaintenanceDueReevaluation maintenanceDue) {
         this.records = records;
         this.queries = queries;
         this.plans = plans;
@@ -71,6 +75,7 @@ public class MaintenanceRecordService {
         this.ids = ids;
         this.clock = clock;
         this.businessZone = businessZone;
+        this.maintenanceDue = maintenanceDue;
     }
 
     /**
@@ -108,6 +113,7 @@ public class MaintenanceRecordService {
                 author.userId());
         if (plan != null) {
             plans.saveAndFlush(plan);
+            maintenanceDue.planChanged(plan.getId());
             if (completed) {
                 log.info("Plan d'entretien {} du véhicule {} terminé par l'entretien {}.", plan.getId(),
                         plan.vehicleId(), record.getId());

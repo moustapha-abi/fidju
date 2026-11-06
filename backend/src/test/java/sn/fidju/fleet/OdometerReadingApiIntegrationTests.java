@@ -45,6 +45,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestMaintenanceDueAlerts;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -106,6 +107,8 @@ class OdometerReadingApiIntegrationTests {
 
     /** Les relevés référencent leur véhicule et leur entretien (V25) : supprimés d'abord. */
     private void deleteAll() {
+        // Alertes « entretien dû » créées après la validation par le module tracking (V26) : supprimées d'abord.
+        TestMaintenanceDueAlerts.awaitDeliveriesAndClear(jdbc);
         jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");

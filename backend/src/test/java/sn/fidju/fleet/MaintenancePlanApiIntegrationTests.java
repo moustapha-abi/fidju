@@ -52,6 +52,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestMaintenanceDueAlerts;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
@@ -105,6 +106,8 @@ class MaintenancePlanApiIntegrationTests {
     }
 
     private void deleteAll() {
+        // Alertes « entretien dû » créées après la validation par le module tracking (V26) : supprimées d'abord.
+        TestMaintenanceDueAlerts.awaitDeliveriesAndClear(jdbc);
         // Les services (module driver) référencent aussi les véhicules (shifts_vehicle_fk) : supprimés d'abord.
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
