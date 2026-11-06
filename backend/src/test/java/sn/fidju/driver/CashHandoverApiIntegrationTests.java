@@ -115,6 +115,7 @@ class CashHandoverApiIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
+        jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
@@ -152,6 +153,7 @@ class CashHandoverApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.rides");
         jdbc.update("DELETE FROM fidju.ride_idempotent_requests");
         // Les remises référencent les services (cash_handovers_shift_fk) : supprimées avant eux.
+        jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
     }
 

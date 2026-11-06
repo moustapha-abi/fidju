@@ -52,6 +52,7 @@ class FleetRepositoryIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         entityManager.createNativeQuery("DELETE FROM fidju.planned_shift_changes").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM fidju.planned_shifts").executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM fidju.cash_handover_validations").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM fidju.cash_handovers").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM fidju.shifts").executeUpdate();
         plans.deleteAllInBatch();

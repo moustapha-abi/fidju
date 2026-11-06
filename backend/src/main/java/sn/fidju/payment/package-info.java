@@ -13,15 +13,20 @@
  * somme des montants déclarés à l'encaissement, base de la remise de caisse créée à la fermeture du service (ADR 0012,
  * {@code evenements-modules.md}, section 3.3).
  *
- * <p>Pas encore : contrôle et recalcul de la remise de caisse du service à l'encaissement ({@code CashHandovers} du
- * module Chauffeurs, {@code 409 CASH_HANDOVER_ALREADY_VALIDATED}, L1-DRV-02, partie 2), annulation du paiement mobile
+ * <p>L1-DRV-02, partie 2 : à l'encaissement en espèces, appel de l'API publique {@link sn.fidju.driver.CashHandovers} du
+ * module Chauffeurs dans la même transaction : verrou du service de la course, refus si sa remise de caisse est validée
+ * ({@code 409 CASH_HANDOVER_ALREADY_VALIDATED}, la course reste non payée), recalcul de la remise si elle attend sa
+ * validation (ADR 0012, {@code evenements-modules.md}, section 3.8).
+ *
+ * <p>Pas encore : annulation du paiement mobile
  * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), lecture des paiements
  * ({@code getPayment}, {@code listRidePayments}), courses non payées, paiement Wave, webhooks, remboursements, reçus,
  * messages WebSocket.
  *
  * <p>Dépend du module Courses par son API publique ({@link sn.fidju.ride.RidePaymentUpdates},
  * {@link sn.fidju.ride.RideStatus}), du module Chauffeurs par la SPI qu'il implémente
- * ({@link sn.fidju.driver.ShiftCollections} ; dépendance prévue par {@code evenements-modules.md}, section 2, sans
+ * ({@link sn.fidju.driver.ShiftCollections}) et par son API publique ({@link sn.fidju.driver.CashHandovers} ;
+ * dépendance prévue par {@code evenements-modules.md}, section 2, sans
  * cycle : {@code driver} ne dépend pas de {@code payment}) et du paquet technique partagé
  * ({@link sn.fidju.shared.CallingTablet}, {@link sn.fidju.shared.IdGenerator}).
  */

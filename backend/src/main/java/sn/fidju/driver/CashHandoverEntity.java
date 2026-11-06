@@ -92,6 +92,48 @@ class CashHandoverEntity {
         return handover;
     }
 
+    /**
+     * Recalcul d'une remise à valider après un encaissement en espèces arrivé après la fermeture du service (ADR 0012) :
+     * nombre de courses, montant attendu et montant déclaré repris des encaissements en espèces du service.
+     *
+     * @throws IllegalStateException si la remise est validée
+     */
+    void recalculate(CashCollection cash) {
+        Objects.requireNonNull(cash, "cash");
+        requirePending();
+        cashRideCount = cash.cashRideCount();
+        expectedAmountXof = cash.expectedAmountXof();
+        declaredAmountXof = cash.declaredAmountXof();
+    }
+
+    /**
+     * Validation par le gestionnaire : montant remis, écart calculé (remis moins attendu), commentaire, valideur et heure
+     * de validation. Les règles du contrat (écart non nul avec commentaire) sont contrôlées par l'appelant avant ; la base
+     * les tient aussi ({@code cash_handovers_comment_required_ck}).
+     *
+     * @throws IllegalStateException si la remise est déjà validée
+     */
+    void validate(long receivedAmountXof, String comment, UUID validatorId, String validatorRole, Instant validatedAt) {
+        requirePending();
+        this.receivedAmountXof = receivedAmountXof;
+        this.discrepancyXof = CashHandoverRules.discrepancy(receivedAmountXof, expectedAmountXof);
+        this.comment = comment;
+        this.validatedByUserId = Objects.requireNonNull(validatorId, "validatorId");
+        this.validatedByRole = Objects.requireNonNull(validatorRole, "validatorRole");
+        this.validatedAt = Objects.requireNonNull(validatedAt, "validatedAt");
+        this.status = CashHandoverStatus.VALIDATED;
+    }
+
+    boolean isPending() {
+        return status == CashHandoverStatus.PENDING_VALIDATION;
+    }
+
+    private void requirePending() {
+        if (!isPending()) {
+            throw new IllegalStateException("Remise de caisse " + id + " déjà validée.");
+        }
+    }
+
     UUID getId() {
         return id;
     }

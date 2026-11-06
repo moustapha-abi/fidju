@@ -271,9 +271,17 @@ class SecurityConfiguration {
 
     /**
      * Remises de caisse (tag {@code driver}, L1-DRV-02) : {@code listCashHandovers}, {@code getCashHandover} et
-     * {@code validateCashHandover} (pas encore réalisée), seules routes sous ce chemin.
+     * {@code validateCashHandover}, seules routes sous ce chemin.
      */
     static final String[] CASH_HANDOVER_PATHS = {"/api/v1/cash-handovers", "/api/v1/cash-handovers/**"};
+
+    /**
+     * Validation d'une remise de caisse ({@code validateCashHandover}, L1-DRV-02, partie 2) : {@code x-roles:
+     * [FLEET_MANAGER]}, plus étroit que {@link #CASH_HANDOVER_ROLES}. Placé avant {@link #CASH_HANDOVER_PATHS}.
+     */
+    static final String[] CASH_HANDOVER_VALIDATE_PATHS = {
+        "/api/v1/cash-handovers/*/validate", "/api/v1/cash-handovers/*/validate/**"
+    };
 
     /**
      * Union des {@code x-roles} des routes de {@link #CASH_HANDOVER_PATHS} dans le contrat : {@code [DRIVER,
@@ -352,7 +360,9 @@ class SecurityConfiguration {
                         // Remises de caisse (x-roles [DRIVER, FLEET_MANAGER, ADMIN], [FLEET_MANAGER] pour la
                         // validation) : refus au filtre de PASSENGER, OPERATOR, SUPPORT et TABLET, avant toute lecture
                         // des paramètres et quelle que soit la méthode (même principe que C57) ; @PreAuthorize précise
-                        // ensuite chaque route.
+                        // ensuite chaque route. Validation (validateCashHandover, x-roles [FLEET_MANAGER]) : DRIVER et
+                        // ADMIN aussi refusés au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(CASH_HANDOVER_VALIDATE_PATHS).hasRole(Role.FLEET_MANAGER.name())
                         .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())

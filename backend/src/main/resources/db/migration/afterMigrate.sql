@@ -136,3 +136,21 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Journal des validations des remises de caisse (L1-DRV-02, partie 2, V24 ; même règle que ride_events et
+-- planned_shift_changes). Une validation est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et
+-- DELETE (purge future, durée de conservation des remises non fixée), perd UPDATE et TRUNCATE. Même avec les
+-- identifiants de fidju_app, le valideur, l'heure, les montants ou le commentaire d'une validation ne se réécrivent pas.
+-- La remise elle-même ne se modifie plus une fois validée (déclencheur cash_handovers_validated_guard, V24, qui vaut
+-- pour tous les rôles).
+--
+-- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
+-- une version antérieure à V24 (test de migration arrêté à une version cible). Une migration qui renommerait
+-- cash_handover_validations adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".cash_handover_validations') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handover_validations FROM fidju_app;
+    END IF;
+END
+$$;
