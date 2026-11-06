@@ -10,6 +10,11 @@ import {
   MaintenanceRecord,
   MaintenanceRecordCreate,
   MaintenanceRecordPage,
+  OdometerReading,
+  OdometerReadingCorrection,
+  OdometerReadingCorrectionCreate,
+  OdometerReadingCreate,
+  OdometerReadingPage,
   Tablet,
   TabletCreate,
   TabletPage,
@@ -56,12 +61,22 @@ export interface MaintenanceRecordListQuery {
   maintenancePlanId?: Uuid;
 }
 
+export interface OdometerReadingListQuery {
+  cursor?: string;
+  limit?: number;
+  /** Borne basse incluse (`date-time`, UTC). */
+  from?: string;
+  /** Borne haute exclue (`date-time`, UTC). */
+  to?: string;
+}
+
 /**
  * Client du tag `fleet` de `docs/api/openapi.yaml`. Rôles (`x-roles`) :
  * - lecture des véhicules : OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN ;
  * - lecture des tablettes : FLEET_MANAGER, SUPPORT, ADMIN ;
  * - écriture (création, modification, association, dissociation, révocation) : FLEET_MANAGER, ADMIN ;
- * - plans d'entretien et entretiens réalisés, lecture et écriture : FLEET_MANAGER, ADMIN.
+ * - plans d'entretien et entretiens réalisés, lecture et écriture : FLEET_MANAGER, ADMIN ;
+ * - relevés de kilométrage, lecture et saisie : FLEET_MANAGER, ADMIN ; correction : FLEET_MANAGER.
  */
 @Injectable({ providedIn: 'root' })
 export class FleetApi {
@@ -232,6 +247,51 @@ export class FleetApi {
       headers: idempotencyHeaders(idempotencyKey),
     });
   }
+
+  /** `listOdometerReadings` : une page des relevés d'un véhicule, date de relevé décroissante. */
+  listOdometerReadings(
+    vehicleId: Uuid,
+    query: OdometerReadingListQuery = {},
+  ): Observable<OdometerReadingPage> {
+    return this.http.get<OdometerReadingPage>(odometerUrl(vehicleId), { params: toParams(query) });
+  }
+
+  /**
+   * `recordOdometerReading` : relevé manuel. Kilométrage inférieur au dernier relevé valide :
+   * `422 ODOMETER_INVALID` ; un relevé erroné se corrige par `correctOdometerReading`.
+   */
+  recordOdometerReading(
+    vehicleId: Uuid,
+    body: OdometerReadingCreate,
+    idempotencyKey?: string,
+  ): Observable<OdometerReading> {
+    return this.http.post<OdometerReading>(odometerUrl(vehicleId), body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /**
+   * `correctOdometerReading` (gestionnaire de flotte seul) : le relevé visé passe `INVALIDATED`
+   * et un relevé de remplacement (`CORRECTION`) est créé. Relevé déjà invalidé :
+   * `409 ODOMETER_READING_ALREADY_INVALIDATED` ; valeur hors de l'intervalle des relevés valides
+   * voisins : `422 ODOMETER_INVALID`.
+   */
+  correctOdometerReading(
+    vehicleId: Uuid,
+    odometerReadingId: Uuid,
+    body: OdometerReadingCorrectionCreate,
+    idempotencyKey?: string,
+  ): Observable<OdometerReadingCorrection> {
+    return this.http.post<OdometerReadingCorrection>(
+      `${odometerUrl(vehicleId)}/${encodeURIComponent(odometerReadingId)}/correction`,
+      body,
+      { headers: idempotencyHeaders(idempotencyKey) },
+    );
+  }
+}
+
+function odometerUrl(vehicleId: Uuid): string {
+  return `${API_BASE}/vehicles/${encodeURIComponent(vehicleId)}/odometer-readings`;
 }
 
 function tabletUrl(tabletId: Uuid): string {

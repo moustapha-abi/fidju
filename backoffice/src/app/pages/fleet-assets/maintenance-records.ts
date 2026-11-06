@@ -119,6 +119,13 @@ export class MaintenanceRecords implements OnInit {
     }
   }
 
+  /** Relecture demandée par l'écran (kilométrage d'un entretien corrigé, par exemple). */
+  refresh(): void {
+    if (this.allowed()) {
+      this.load();
+    }
+  }
+
   /**
    * Première page, avec le filtre appliqué. Toute requête encore en cours est abandonnée : ses
    * lignes ne rejoignent jamais la nouvelle liste.

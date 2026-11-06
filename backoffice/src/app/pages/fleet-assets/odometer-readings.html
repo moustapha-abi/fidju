@@ -1,0 +1,366 @@
+<section class="block" aria-labelledby="odometer-readings-title" data-testid="odometer-readings">
+  <div class="block-head">
+    <h2 #heading id="odometer-readings-title" class="block-title heading-target" tabindex="-1">
+      {{ 'odometer.title' | translate }}
+    </h2>
+    @if (allowed() && vehicle()) {
+      <button
+        type="button"
+        class="btn btn-primary"
+        data-testid="odometer-add"
+        (click)="openRecord()"
+      >
+        {{ 'odometer.add' | translate }}
+      </button>
+    }
+  </div>
+
+  @if (!allowed()) {
+    <div class="state">
+      <p>{{ 'odometer.restricted' | translate }}</p>
+    </div>
+  } @else if (vehicles().length === 0) {
+    <div class="state">
+      <p>{{ 'odometer.noVehicle' | translate }}</p>
+    </div>
+  } @else {
+    <p class="block-intro">{{ 'odometer.intro' | translate }}</p>
+    @if (!canCorrect()) {
+      <p class="block-intro" data-testid="odometer-correct-restricted">
+        {{ 'odometer.correctRestricted' | translate }}
+      </p>
+    }
+
+    <div class="notice-zone" role="status" aria-live="polite">
+      @if (notice(); as current) {
+        <div class="alert alert-success" data-testid="odometer-notice">
+          @if (current.kind === 'recorded') {
+            {{
+              'odometer.notice.recorded'
+                | translate: { km: (current.km | fjInteger), plate: current.plate }
+            }}
+          } @else {
+            {{
+              'odometer.notice.corrected'
+                | translate
+                  : {
+                      date: current.date,
+                      plate: current.plate,
+                      old: (current.oldKm | fjInteger),
+                      new: (current.newKm | fjInteger),
+                      vehicleKm: (current.vehicleKm | fjInteger),
+                    }
+            }}
+          }
+        </div>
+      }
+    </div>
+
+    <div class="filters">
+      <div class="field field-vehicle">
+        <label class="field-label" for="odometer-vehicle">{{
+          'odometer.vehicle' | translate
+        }}</label>
+        <select
+          id="odometer-vehicle"
+          class="field-input"
+          aria-describedby="odometer-vehicle-summary"
+          (change)="choose($any($event.target).value)"
+        >
+          @for (item of vehicles(); track item.id) {
+            <option [value]="item.id" [selected]="vehicleId() === item.id">
+              @if (item.fleetNumber) {
+                {{
+                  'maintenance.vehicleOption'
+                    | translate: { plate: item.plateNumber, fleet: item.fleetNumber }
+                }}
+              } @else {
+                {{ item.plateNumber }}
+              }
+            </option>
+          }
+        </select>
+      </div>
+      @if (vehicle(); as current) {
+        <p class="vehicle-summary" id="odometer-vehicle-summary" data-testid="odometer-current">
+          {{ 'odometer.currentKm' | translate: { km: (current.odometerKm | fjInteger) } }}
+        </p>
+      }
+    </div>
+
+    @if (readings().kind === 'loading') {
+      <div class="state state-loading" role="status">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'odometer.loading' | translate }}</p>
+      </div>
+    } @else if (readings().kind === 'error' && readings().error; as failure) {
+      <div class="state state-error" role="alert">
+        <p>{{ errorKey(failure) | translate }}</p>
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (failure.status !== 403) {
+          <button type="button" class="btn btn-secondary" (click)="retry()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    } @else if (readings().items.length === 0) {
+      <div class="state state-empty">
+        <p>{{ 'odometer.empty' | translate }}</p>
+        <p class="state-help">{{ 'odometer.emptyHelp' | translate }}</p>
+      </div>
+    } @else {
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        [attr.aria-label]="'odometer.title' | translate"
+      >
+        <table class="table odometer-table">
+          <caption class="visually-hidden">
+            {{
+              'odometer.caption' | translate: { plate: vehicle()?.plateNumber ?? '' }
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'odometer.column.recordedAt' | translate }}</th>
+              <th scope="col" class="num">{{ 'odometer.column.odometerKm' | translate }}</th>
+              <th scope="col">{{ 'odometer.column.source' | translate }}</th>
+              <th scope="col">{{ 'odometer.column.status' | translate }}</th>
+              <th scope="col">{{ 'odometer.column.correction' | translate }}</th>
+              @if (canCorrect()) {
+                <th scope="col" class="actions">
+                  <span class="visually-hidden">{{ 'common.actions' | translate }}</span>
+                </th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (reading of readings().items; track reading.id) {
+              @let invalidated = isInvalidated(reading);
+              <tr
+                tabindex="-1"
+                class="reading-row"
+                [class.reading-invalidated]="invalidated"
+                [attr.data-odometer-reading]="reading.id"
+                [attr.data-status]="reading.status"
+              >
+                <th scope="row" class="strong">
+                  <span class="reading-date">{{ reading.recordedAt | fjDateTime }}</span>
+                </th>
+                <td class="num">
+                  @if (invalidated) {
+                    <s class="km-invalidated" data-testid="odometer-km">{{
+                      'maintenance.km' | translate: { km: (reading.odometerKm | fjInteger) }
+                    }}</s>
+                  } @else {
+                    <span class="strong" data-testid="odometer-km">{{
+                      'maintenance.km' | translate: { km: (reading.odometerKm | fjInteger) }
+                    }}</span>
+                  }
+                </td>
+                <td class="source-cell">
+                  {{ sourceKey(reading) | translate }}
+                  @if (reading.note) {
+                    <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+                    <span class="sub note">{{ reading.note }}</span>
+                  }
+                </td>
+                <td>
+                  @if (invalidated) {
+                    <span class="badge invalidated-badge">{{
+                      'odometer.status.INVALIDATED' | translate
+                    }}</span>
+                  } @else if (reading.status === 'VALID') {
+                    <span class="badge valid-badge">{{ 'odometer.status.VALID' | translate }}</span>
+                  } @else {
+                    <span class="badge invalidated-badge">{{
+                      'odometer.status.unknown' | translate
+                    }}</span>
+                  }
+                </td>
+                <td class="correction-cell">
+                  @if (invalidated && reading.invalidation; as invalidation) {
+                    <div class="correction" data-testid="odometer-invalidation">
+                      <span class="strong line">{{
+                        'odometer.reading.invalidatedAt'
+                          | translate: { date: (invalidation.invalidatedAt | fjDateTime) }
+                      }}</span>
+                      <span class="sub">
+                        @if (invalidation.invalidatedBy.displayName) {
+                          {{
+                            'odometer.reading.byNamed'
+                              | translate
+                                : {
+                                    name: invalidation.invalidatedBy.displayName,
+                                    role: (roleKey(invalidation.invalidatedBy) | translate),
+                                  }
+                          }}
+                        } @else {
+                          {{
+                            'odometer.reading.by'
+                              | translate
+                                : { role: (roleKey(invalidation.invalidatedBy) | translate) }
+                          }}
+                        }
+                      </span>
+                      <p class="reason">
+                        <span class="reason-label">{{
+                          'odometer.reading.reason' | translate
+                        }}</span>
+                        <!-- Motif libre : interpolation seule, jamais innerHTML. -->
+                        {{ invalidation.reason }}
+                      </p>
+                      @if (replacementOf(reading); as replacement) {
+                        <button
+                          type="button"
+                          class="btn btn-link btn-small link-button"
+                          data-testid="odometer-show-replacement"
+                          (click)="focusReading(replacement.id)"
+                        >
+                          {{
+                            'odometer.reading.showReplacement'
+                              | translate: { km: (replacement.odometerKm | fjInteger) }
+                          }}
+                        </button>
+                      } @else {
+                        <span class="sub">{{
+                          'odometer.reading.replacementElsewhere' | translate
+                        }}</span>
+                      }
+                    </div>
+                  } @else if (reading.source === 'CORRECTION' && reading.correctsReadingId) {
+                    <div class="correction">
+                      @if (correctedBy(reading); as original) {
+                        <span class="line">{{
+                          'odometer.reading.replaces'
+                            | translate: { km: (original.odometerKm | fjInteger) }
+                        }}</span>
+                        <button
+                          type="button"
+                          class="btn btn-link btn-small link-button"
+                          data-testid="odometer-show-corrected"
+                          (click)="focusReading(original.id)"
+                        >
+                          {{ 'odometer.reading.showCorrected' | translate }}
+                        </button>
+                      } @else {
+                        <span class="line">{{
+                          'odometer.reading.replacesElsewhere' | translate
+                        }}</span>
+                      }
+                    </div>
+                  } @else {
+                    <span class="muted">
+                      <span aria-hidden="true">–</span>
+                      <span class="visually-hidden">{{
+                        'odometer.reading.noCorrection' | translate
+                      }}</span>
+                    </span>
+                  }
+                </td>
+                @if (canCorrect()) {
+                  <td class="actions">
+                    @if (reading.status === 'VALID') {
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-small"
+                        data-testid="odometer-correct"
+                        [attr.aria-label]="
+                          'odometer.correctLabel'
+                            | translate
+                              : {
+                                  km: (reading.odometerKm | fjInteger),
+                                  date: (reading.recordedAt | fjDateTime),
+                                }
+                        "
+                        (click)="openCorrection(reading)"
+                      >
+                        {{ 'odometer.correct' | translate }}
+                      </button>
+                    }
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (readings().retry === 'more' && readings().error; as failure) {
+        <div class="more-error">
+          <fj-error-alert [error]="withoutFieldMessages(failure)" />
+          @if (failure.status === 401) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          } @else if (failure.status !== 403) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      }
+
+      @if (readings().nextCursor) {
+        <div class="more">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-testid="odometer-more"
+            [disabled]="readings().loadingMore"
+            (click)="loadMore()"
+          >
+            {{
+              (readings().loadingMore ? 'maintenance.loadingMore' : 'maintenance.more') | translate
+            }}
+          </button>
+        </div>
+      }
+    }
+  }
+</section>
+
+@if (panel(); as current) {
+  @switch (current.kind) {
+    @case ('record') {
+      <fj-drawer
+        [title]="'odometer.addTitle' | translate"
+        [subtitle]="current.vehicle.plateNumber"
+        [busy]="saving()"
+        (closed)="close()"
+      >
+        <fj-odometer-reading-form
+          [vehicle]="current.vehicle"
+          (saved)="recorded($event)"
+          (stale)="stale()"
+          (cancelled)="close()"
+          (busy)="saving.set($event)"
+        />
+      </fj-drawer>
+    }
+    @case ('correction') {
+      @if (current.kind === 'correction') {
+        <fj-drawer
+          [title]="'odometer.correction.title' | translate"
+          [subtitle]="current.vehicle.plateNumber"
+          [busy]="saving()"
+          (closed)="close()"
+        >
+          <fj-odometer-correction-form
+            [vehicle]="current.vehicle"
+            [reading]="current.reading"
+            (corrected)="corrected($event)"
+            (stale)="stale()"
+            (uncertain)="uncertain()"
+            (cancelled)="close()"
+            (busy)="saving.set($event)"
+          />
+        </fj-drawer>
+      }
+    }
+  }
+}

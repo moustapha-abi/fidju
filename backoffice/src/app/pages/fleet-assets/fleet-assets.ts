@@ -25,6 +25,7 @@ import { Drawer } from '../../shared/drawer';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
 import { MaintenancePlans } from './maintenance-plans';
 import { MaintenanceRecords } from './maintenance-records';
+import { ODOMETER_ROLES, OdometerReadings } from './odometer-readings';
 import { TabletAssociation } from './tablet-association';
 import { TabletForm } from './tablet-form';
 import { TabletRevocation } from './tablet-revocation';
@@ -52,7 +53,8 @@ type Panel =
  * « Véhicules et tablettes » (L1-FLT-01) : liste des tricycles et de leurs tablettes,
  * enregistrement, modification, association et dissociation ; puis les plans d'entretien des
  * véhicules et les entretiens réalisés (L1-FLT-02, sections `fj-maintenance-plans` et
- * `fj-maintenance-records`). Révocation d'une tablette volée (L1-TRK-01, ADR 0041), définitive,
+ * `fj-maintenance-records`), et les relevés de kilométrage d'un véhicule avec leur correction
+ * (L1-FLT-02, section `fj-odometer-readings`). Révocation d'une tablette volée (L1-TRK-01, ADR 0041), définitive,
  * sans levée. L'écriture n'est proposée qu'au
  * gestionnaire de flotte et à l'administrateur ; l'API refuse de toute façon les autres rôles.
  */
@@ -69,9 +71,10 @@ type Panel =
     TabletRevocation,
     MaintenancePlans,
     MaintenanceRecords,
+    OdometerReadings,
   ],
   templateUrl: './fleet-assets.html',
-  styleUrl: './fleet-assets.css',
+  styleUrls: ['./fleet-assets.css', './fleet-assets-vehicles.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FleetAssets implements OnInit {
@@ -79,6 +82,8 @@ export class FleetAssets implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly maintenancePlans = viewChild(MaintenancePlans);
+  private readonly maintenanceRecords = viewChild(MaintenanceRecords);
+  private readonly odometerReadings = viewChild(OdometerReadings);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
@@ -90,6 +95,7 @@ export class FleetAssets implements OnInit {
   protected readonly canWrite = computed(() => this.auth.hasAnyRole(FLEET_WRITE_ROLES));
   protected readonly canReadTablets = computed(() => this.auth.hasAnyRole(TABLET_READ_ROLES));
   protected readonly canRevoke = computed(() => this.auth.hasAnyRole(TABLET_REVOKE_ROLES));
+  protected readonly canReadOdometer = computed(() => this.auth.hasAnyRole(ODOMETER_ROLES));
   protected readonly isRevoked = isRevoked;
 
   protected readonly vehicles = signal<ListState<Vehicle>>({ kind: 'loading' });
@@ -246,11 +252,28 @@ export class FleetAssets implements OnInit {
 
   /**
    * Entretien enregistré : il devient le dernier relevé du véhicule et peut recalculer
-   * l'échéance de son plan. Véhicules et plans sont relus.
+   * l'échéance de son plan. Véhicules, plans et relevés (relevé d'origine « entretien ») sont
+   * relus.
    */
   protected maintenanceRecorded(): void {
     this.loadVehicles();
     this.maintenancePlans()?.refresh();
+    this.odometerReadings()?.refresh();
+  }
+
+  /**
+   * Relevé de kilométrage saisi ou corrigé : le kilométrage du véhicule, les échéances des plans
+   * et, après la correction d'un relevé d'entretien, le kilométrage de l'entretien ont changé.
+   */
+  protected odometerChanged(): void {
+    this.loadVehicles();
+    this.maintenancePlans()?.refresh();
+    this.maintenanceRecords()?.refresh();
+  }
+
+  /** Bouton « Relevés » d'un véhicule : la section des relevés affiche ce véhicule. */
+  protected showReadings(vehicle: Vehicle): void {
+    this.odometerReadings()?.show(vehicle.id);
   }
 
   /** Premier chargement : état « chargement ». Rechargement : la liste reste affichée. */

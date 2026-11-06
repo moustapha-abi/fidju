@@ -40,6 +40,7 @@ export type FleetErrorCode =
   | 'VEHICLE_NOT_AVAILABLE'
   | 'MAINTENANCE_PLAN_NOT_APPLICABLE'
   | 'ODOMETER_INVALID'
+  | 'ODOMETER_READING_ALREADY_INVALIDATED'
   | 'ZONE_GEOMETRY_INVALID'
   | 'INVALID_PHONE_NUMBER'
   | 'OUTSIDE_SERVICE_AREA'
@@ -107,6 +108,7 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
   VEHICLE_NOT_AVAILABLE: 'errors.vehicleNotAvailable',
   MAINTENANCE_PLAN_NOT_APPLICABLE: 'errors.maintenancePlanNotApplicable',
   ODOMETER_INVALID: 'errors.odometerInvalid',
+  ODOMETER_READING_ALREADY_INVALIDATED: 'errors.odometerReadingAlreadyInvalidated',
   ZONE_GEOMETRY_INVALID: 'errors.zoneGeometryInvalid',
   INVALID_PHONE_NUMBER: 'errors.invalidPhoneNumber',
   OUTSIDE_SERVICE_AREA: 'errors.outsideServiceArea',

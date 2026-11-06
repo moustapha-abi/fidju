@@ -1,0 +1,130 @@
+/* Relevés de kilométrage (L1-FLT-02, partie 5b). */
+
+/* Titre qui reçoit le focus depuis le bouton « Relevés » d'un véhicule ; pas un contrôle. */
+.heading-target:focus {
+  outline: none;
+}
+
+.heading-target:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.vehicle-summary {
+  margin: 0 0 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ligne ciblée par « Voir le relevé de remplacement » : contour noir de la charte. */
+/*
+ * Le contour est porté par chaque cellule (ombre intérieure), pour entourer toute la ligne, y
+ * compris la colonne « Corriger », collante, qui passerait sinon par-dessus un contour de ligne.
+ */
+.reading-row:focus {
+  outline: none;
+}
+
+.reading-row:focus > th,
+.reading-row:focus > td {
+  box-shadow:
+    inset 0 3px 0 var(--fj-black),
+    inset 0 -3px 0 var(--fj-black);
+}
+
+.reading-row:focus > :first-child {
+  box-shadow:
+    inset 3px 0 0 var(--fj-black),
+    inset 0 3px 0 var(--fj-black),
+    inset 0 -3px 0 var(--fj-black);
+}
+
+.reading-row:focus > :last-child {
+  box-shadow:
+    inset -3px 0 0 var(--fj-black),
+    inset 0 3px 0 var(--fj-black),
+    inset 0 -3px 0 var(--fj-black);
+}
+
+/*
+ * Relevé invalidé : fond gris clair et kilométrage barré en texte secondaire (#5A5D55 sur
+ * #F4F5F0, 6,0:1), lisible et distinct ; le statut « Invalidé » le dit aussi en toutes lettres.
+ */
+.reading-invalidated th,
+.reading-invalidated td {
+  background: var(--fj-field-bg);
+}
+
+.reading-invalidated .reading-date {
+  color: var(--fj-text-secondary);
+}
+
+.km-invalidated {
+  color: var(--fj-text-secondary);
+  text-decoration-thickness: 2px;
+}
+
+/* Valide : vert de la charte sur vert clair (5,0:1). */
+.valid-badge {
+  background: var(--fj-green-light);
+  color: var(--fj-green);
+}
+
+/*
+ * Invalidé : texte noir sur gris clair, contour noir, comme une tablette révoquée (état
+ * définitif) ; ni rouge (réservé aux alertes et erreurs, charte §2) ni jaune (avertissement).
+ */
+.invalidated-badge {
+  background: var(--fj-surface);
+  color: var(--fj-black);
+  box-shadow: inset 0 0 0 1.5px var(--fj-black);
+}
+
+.source-cell {
+  min-width: 130px;
+  max-width: 220px;
+  white-space: normal;
+}
+
+.note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Motif, auteur et lien : la colonne passe à la ligne pour que le tableau tienne en 1280 px. */
+.table .correction-cell {
+  min-width: 260px;
+  max-width: 380px;
+  white-space: normal;
+}
+
+.correction {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.reason {
+  margin: 2px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.reason-label {
+  color: var(--fj-text-secondary);
+  font-weight: 700;
+}
+
+.link-button {
+  padding-left: 0;
+  padding-right: 0;
+  text-align: left;
+  white-space: normal;
+}
+
+.reading-invalidated .actions {
+  background: var(--fj-field-bg);
+}
