@@ -1,0 +1,139 @@
+@if (allowed()) {
+  <section class="block" aria-labelledby="maintenance-due-title" data-testid="maintenance-due">
+    <div class="block-head">
+      <h2 id="maintenance-due-title" class="block-title">
+        {{ 'maintenanceDue.title' | translate }}
+        @if (state().kind === 'loaded') {
+          <span class="count" data-testid="maintenance-due-count">{{ state().items.length }}</span>
+        }
+      </h2>
+      @if (state().kind === 'loaded') {
+        <div class="refresh">
+          @if (readAt(); as at) {
+            <p class="read-at" data-testid="maintenance-due-read-at">
+              {{ 'maintenanceDue.readAt' | translate: { at: (at | fjDateTime) } }}
+            </p>
+          }
+          <button
+            type="button"
+            class="btn btn-secondary"
+            data-testid="maintenance-due-refresh"
+            [attr.aria-label]="reading() ? null : ('maintenanceDue.refreshLabel' | translate)"
+            [attr.aria-disabled]="reading() ? 'true' : null"
+            (click)="reload()"
+          >
+            {{ (reading() ? 'maintenanceDue.reading' : 'maintenanceDue.refresh') | translate }}
+          </button>
+        </div>
+      }
+    </div>
+
+    <p class="block-intro">{{ 'maintenanceDue.intro' | translate }}</p>
+
+    <!-- Zone annoncée de la section : résultat d'une lecture demandée (ouverture, « Actualiser »).
+         Jamais de nom de chauffeur. -->
+    <p
+      class="visually-hidden"
+      role="status"
+      aria-live="polite"
+      data-testid="maintenance-due-announce"
+    >
+      @if (announcement.current(); as current) {
+        {{ current.key | translate: current.params }}
+      }
+    </p>
+
+    @let current = state();
+    @if (current.kind === 'loading') {
+      <div class="state state-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'maintenanceDue.loading' | translate }}</p>
+      </div>
+    } @else if (current.kind === 'error' && current.error; as failure) {
+      <div class="state state-error" role="alert" data-testid="maintenance-due-error">
+        <p>{{ 'maintenanceDue.loadFailed' | translate }} {{ errorKey(failure) | translate }}</p>
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (failure.status !== 403) {
+          <button type="button" class="btn btn-secondary" (click)="reload()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    } @else if (current.items.length === 0) {
+      <div class="state state-empty" data-testid="maintenance-due-empty">
+        <p>{{ 'maintenanceDue.empty' | translate }}</p>
+      </div>
+    } @else {
+      @if (labelsFailed()) {
+        <p class="labels-failed" data-testid="maintenance-due-labels-failed">
+          {{ 'maintenanceDue.labelsFailed' | translate }}
+        </p>
+      }
+      <ul
+        class="due-list"
+        data-testid="maintenance-due-list"
+        [attr.aria-label]="'maintenanceDue.listLabel' | translate"
+      >
+        @for (alert of current.items; track alert.id) {
+          <li class="due" [attr.data-alert]="alert.id">
+            <div class="due-head">
+              <span class="due-vehicle" data-testid="due-vehicle">
+                @if (alert.vehicle; as vehicle) {
+                  <span class="plate">{{ vehicle.plateNumber }}</span>
+                  @if (vehicle.fleetNumber) {
+                    <span class="fleet-number">{{
+                      'maintenance.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                    }}</span>
+                  }
+                } @else {
+                  <span class="plate">{{ 'maintenanceDue.unknownVehicle' | translate }}</span>
+                }
+              </span>
+              <span
+                class="badge"
+                [class.badge-open]="alert.status === 'OPEN'"
+                [class.badge-neutral]="alert.status !== 'OPEN'"
+                data-testid="due-status"
+                >{{ statusKey(alert) | translate }}</span
+              >
+            </div>
+            @if (canSeePlans() && labels()) {
+              <p class="due-line due-nature" data-testid="due-nature">
+                <span class="visually-hidden">{{ 'maintenanceDue.natureLabel' | translate }}</span>
+                @if (labelOf(alert); as label) {
+                  {{ label }}
+                } @else {
+                  <span class="muted">{{ 'maintenanceDue.natureUnknown' | translate }}</span>
+                }
+              </p>
+            }
+            <p class="due-line due-time" data-testid="due-deadline">
+              @for (line of dueLines(alert); track line.key) {
+                <span class="line">{{ line.key | translate: line.params }}</span>
+              }
+            </p>
+            <p class="due-line due-time due-since" data-testid="due-since">
+              {{ 'maintenanceDue.since' | translate: { at: (alert.createdAt | fjDateTime) } }}
+            </p>
+            @if (canSeePlans() && alert.vehicle && alert.maintenancePlanId) {
+              <button
+                type="button"
+                class="btn btn-secondary btn-small due-action"
+                data-testid="due-show-plan"
+                [attr.aria-label]="
+                  'maintenanceDue.showPlanLabel' | translate: { plate: alert.vehicle.plateNumber }
+                "
+                (click)="showPlan(alert)"
+              >
+                {{ 'maintenanceDue.showPlan' | translate }}
+              </button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </section>
+}

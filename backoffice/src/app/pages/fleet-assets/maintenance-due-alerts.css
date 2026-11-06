@@ -1,0 +1,113 @@
+/* Entretiens dus (L1-FLT-02, partie 6c) : mêmes cartes que les tablettes silencieuses. */
+
+.refresh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.read-at {
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nature non lue : texte #6E5200 sur fond blanc (7,3:1), jamais le rouge réservé aux erreurs. */
+.labels-failed {
+  margin: 0 0 12px;
+  color: var(--fj-on-yellow-light);
+  font-weight: 600;
+}
+
+/* Trois tricycles au pilote : les cartes tiennent sur une rangée à 1280 px, sans défilement. */
+.due-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * Carte d'alerte : fond jaune clair et contour jaune (avertissement de la charte, comme les
+ * tablettes silencieuses), texte noir (16,6:1 sur #FEF3CD). Jamais le rouge, réservé aux alertes
+ * de sécurité et aux erreurs.
+ */
+.due {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px 14px;
+  border-radius: 14px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  color: var(--fj-text);
+}
+
+.due-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.due-vehicle {
+  display: flex;
+  flex-direction: column;
+}
+
+.plate {
+  font-weight: 800;
+}
+
+/* #6E5200 sur #FEF3CD : 6,59:1. */
+.fleet-number,
+.muted {
+  color: var(--fj-on-yellow-light);
+}
+
+.fleet-number {
+  font-size: 0.8125rem;
+}
+
+/* À traiter : badge blanc à contour jaune (7,3:1). */
+.badge-open {
+  background: #ffffff;
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+/* Prise en charge : neutre, texte noir sur blanc. */
+.badge-neutral {
+  background: #ffffff;
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+.due-line {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.due-nature {
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
+.due-time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Ligne qui précède le bouton : écart gardé quand la carte est la plus haute de sa rangée. */
+.due-since {
+  padding-top: 8px;
+}
+
+/* Boutons « Voir le plan d'entretien » alignés en bas de chaque carte de la rangée. */
+.due-action {
+  align-self: flex-start;
+  margin-top: auto;
+}

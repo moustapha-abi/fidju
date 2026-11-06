@@ -1,6 +1,6 @@
 <section class="block" aria-labelledby="maintenance-title">
   <div class="block-head">
-    <h2 id="maintenance-title" class="block-title">
+    <h2 #heading id="maintenance-title" class="block-title heading-target" tabindex="-1">
       {{ 'maintenance.title' | translate }}
     </h2>
     @if (allowed()) {
@@ -106,7 +106,7 @@
           </thead>
           <tbody>
             @for (plan of plans().items; track plan.id) {
-              <tr>
+              <tr class="plan-row" tabindex="-1" [attr.data-maintenance-plan]="plan.id">
                 <td>
                   <span class="badge" [class]="'due-' + plan.dueStatus">
                     {{ statusKey(plan.dueStatus) | translate }}

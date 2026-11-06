@@ -1,12 +1,16 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
+  Injector,
   input,
   OnInit,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -61,7 +65,7 @@ const INITIAL_PLANS: PlansState = {
   selector: 'fj-maintenance-plans',
   imports: [TranslatePipe, CalendarDayPipe, IntegerPipe, Drawer, ErrorAlert, MaintenancePlanForm],
   templateUrl: './maintenance-plans.html',
-  styleUrl: './fleet-assets.css',
+  styleUrls: ['./fleet-assets.css', './maintenance-plans.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MaintenancePlans implements OnInit {
@@ -69,11 +73,18 @@ export class MaintenancePlans implements OnInit {
   readonly vehicles = input<readonly Vehicle[]>([]);
   /** Un refus du serveur montre que la liste des véhicules n'est plus à jour. */
   readonly vehiclesStale = output<void>();
+  /** Plan créé ou modifié : son échéance, donc l'alerte « entretien dû », a pu changer. */
+  readonly changed = output<void>();
 
   private readonly api = inject(FleetApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private request?: Subscription;
+  /** Plan qui reçoit le focus après la prochaine lecture (« Voir le plan d'entretien »). */
+  private focusAfterLoad: string | null = null;
 
   protected readonly allowed = computed(() => this.auth.hasAnyRole(MAINTENANCE_ROLES));
   protected readonly plans = signal<PlansState>(INITIAL_PLANS);
@@ -105,6 +116,21 @@ export class MaintenancePlans implements OnInit {
   }
 
   /**
+   * « Voir le plan d'entretien » d'une alerte « entretien dû » : la liste est filtrée sur le
+   * véhicule et relue, puis le focus va à la ligne du plan (mise en avant par son contour), ou au
+   * titre de la section si le plan n'est pas sur la première page.
+   */
+  showPlan(vehicleId: string, planId: string): void {
+    if (!this.allowed()) {
+      return;
+    }
+    this.vehicleFilter.set(vehicleId);
+    this.notice.set(null);
+    this.focusAfterLoad = planId;
+    this.load();
+  }
+
+  /**
    * Première page, avec le filtre appliqué. Toute requête encore en cours est abandonnée : ses
    * lignes ne rejoignent jamais la nouvelle liste.
    */
@@ -114,15 +140,19 @@ export class MaintenancePlans implements OnInit {
     this.request = this.api
       .listMaintenancePlans({ ...this.query(), limit: MAINTENANCE_PAGE_SIZE })
       .subscribe({
-        next: (page) =>
+        next: (page) => {
           this.plans.set({
             ...INITIAL_PLANS,
             kind: 'loaded',
             items: page.items,
             nextCursor: page.nextCursor,
-          }),
-        error: (failure: unknown) =>
-          this.plans.set({ ...INITIAL_PLANS, kind: 'error', error: toApiError(failure) }),
+          });
+          this.restorePendingFocus();
+        },
+        error: (failure: unknown) => {
+          this.plans.set({ ...INITIAL_PLANS, kind: 'error', error: toApiError(failure) });
+          this.restorePendingFocus();
+        },
       });
   }
 
@@ -166,6 +196,7 @@ export class MaintenancePlans implements OnInit {
   }
 
   protected filterBy(vehicleId: string): void {
+    this.focusAfterLoad = null;
     this.vehicleFilter.set(vehicleId);
     this.notice.set(null);
     this.load();
@@ -200,6 +231,7 @@ export class MaintenancePlans implements OnInit {
       params: { label: plan.label },
     });
     this.load();
+    this.changed.emit();
   }
 
   /** Plan ou véhicule changé entre-temps : listes rechargées, volet laissé ouvert. */
@@ -235,6 +267,24 @@ export class MaintenancePlans implements OnInit {
   /** Erreur de la page suivante sans les messages de champ reçus du serveur. */
   protected withoutFieldMessages(error: ApiError): ApiError {
     return { ...error, fieldErrors: [] };
+  }
+
+  /** Focus demandé par `showPlan` : ligne du plan, à défaut titre de la section. */
+  private restorePendingFocus(): void {
+    const pending = this.focusAfterLoad;
+    this.focusAfterLoad = null;
+    if (!pending) {
+      return;
+    }
+    afterNextRender(
+      () => {
+        const row = Array.from(
+          this.host.nativeElement.querySelectorAll<HTMLElement>('[data-maintenance-plan]'),
+        ).find((item) => item.dataset['maintenancePlan'] === pending);
+        (row ?? this.heading()?.nativeElement)?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   private query(): { vehicleId?: string } {

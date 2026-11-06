@@ -309,6 +309,39 @@
       "updated": "Plan d'entretien «\u00a0{{label}}\u00a0» modifié."
     }
   },
+  "maintenanceDue": {
+    "title": "Entretiens dus",
+    "intro": "Alertes «\u00a0entretien dû\u00a0» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan. La liste est lue à l'ouverture de la page, après un changement d'entretien ou de kilométrage, et à la demande avec «\u00a0Actualiser\u00a0». Les heures sont celles de Dakar.",
+    "loading": "Chargement des entretiens dus…",
+    "loadFailed": "Les entretiens dus n'ont pas pu être lus.",
+    "labelsFailed": "La nature des entretiens n'a pas pu être lue\u00a0: les alertes sont affichées sans elle.",
+    "empty": "Aucun entretien dû pour l'instant.",
+    "readAt": "Liste lue le {{at}}",
+    "refresh": "Actualiser",
+    "refreshLabel": "Actualiser la liste des entretiens dus",
+    "reading": "Lecture…",
+    "listLabel": "Alertes «\u00a0entretien dû\u00a0», de la plus récente à la plus ancienne",
+    "unknownVehicle": "Véhicule inconnu",
+    "natureLabel": "Nature de l'entretien\u00a0:",
+    "natureUnknown": "Nature de l'entretien non trouvée",
+    "dueKm": "Échéance au compteur\u00a0: {{km}}\u00a0km",
+    "dueDate": "Échéance à la date du {{date}}",
+    "dueUnknown": "Échéance non indiquée",
+    "since": "Alerte depuis le {{at}}",
+    "showPlan": "Voir le plan d'entretien",
+    "showPlanLabel": "Voir le plan d'entretien de {{plate}}",
+    "vehicleBadge": "Entretien dû",
+    "status": {
+      "OPEN": "À traiter",
+      "ACKNOWLEDGED": "Prise en charge",
+      "unknown": "Statut inconnu"
+    },
+    "announce": {
+      "none": "Aucun entretien dû.",
+      "one": "1 entretien dû.",
+      "many": "{{count}} entretiens dus."
+    }
+  },
   "maintenanceRecords": {
     "title": "Entretiens réalisés",
     "intro": "L'historique des entretiens des tricycles, du plus récent au plus ancien. Dates et heures de Dakar.",

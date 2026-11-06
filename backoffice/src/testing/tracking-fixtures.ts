@@ -58,6 +58,30 @@ export function silentAlert(overrides: Partial<Alert> = {}): Alert {
   };
 }
 
+/** Alerte « entretien dû » (`MAINTENANCE_DUE`) ouverte, échéance par kilométrage et par date. */
+export function maintenanceDueAlert(overrides: Partial<Alert> = {}): Alert {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000d1',
+    type: 'MAINTENANCE_DUE',
+    status: 'OPEN',
+    vehicle: { id: 'v1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01' },
+    driver: null,
+    rideId: null,
+    shiftId: null,
+    position: null,
+    positionRecordedAt: null,
+    createdAt: '2026-11-06T09:15:00Z',
+    acknowledgedAt: null,
+    resolvedAt: null,
+    escalatedBySmsAt: null,
+    maintenancePlanId: 'p1',
+    driverDocumentId: null,
+    dueOdometerKm: 12500,
+    dueDate: '2026-11-20',
+    ...overrides,
+  };
+}
+
 /** Carte simulée : garde ce que l'écran lui demande d'afficher, sans WebGL. */
 export class FakeFleetMap implements FleetMapView {
   options!: FleetMapOptions;
