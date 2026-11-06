@@ -127,6 +127,7 @@ class ShiftApiIntegrationTests {
         // Les plans d'entretien (module fleet) référencent les véhicules (maintenance_plans_vehicle_fk).
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
+        jdbc.update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
         insertVehicle(V1, "ZG-101", "T1", 1_000, "ACTIVE");
         insertVehicle(V2, "ZG-102", null, 2_000, "ACTIVE");

@@ -20,8 +20,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.Timestamp;
-import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -106,6 +104,7 @@ class MaintenanceRecordApiIntegrationTests {
         // Un plan référence son dernier entretien (maintenance_plans_last_record_fk), un entretien son plan et son
         // véhicule, un service (module driver) son véhicule.
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");
+        jdbc.update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.maintenance_records");
         jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
@@ -326,82 +325,78 @@ class MaintenanceRecordApiIntegrationTests {
         assertThat(recordCount()).isEqualTo(2);
     }
 
-    /** Les relevés de service (module driver) comptent aussi : le véhicule ne recopie pas leur kilométrage. */
+    /**
+     * Tous les relevés valides comptent (V25) : un relevé saisi au back-office, comme un relevé de service, relève le
+     * kilométrage du véhicule ; l'entretien devient lui-même un relevé d'origine {@code MAINTENANCE}.
+     */
     @Test
-    void anOdometerBelowTheLastShiftReadingIsRefused() throws Exception {
+    void anOdometerBelowTheLastValidReadingIsRefusedAndTheMaintenanceBecomesAReading() throws Exception {
         String vehicle = createVehicle("ZG-001", 1_000);
-        Instant start = Instant.parse("2026-11-08T07:00:00Z");
-        jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km,"
-                        + " ended_at, end_odometer_km) VALUES (?, ?, ?, 'CLOSED', ?, 1100, ?, 1500)",
-                UUID.randomUUID(), UUID.randomUUID(), UUID.fromString(vehicle), Timestamp.from(start),
-                Timestamp.from(start.plusSeconds(36_000)));
+        as("FLEET_MANAGER", post(VEHICLES + "/" + vehicle + "/odometer-readings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"odometerKm\":1500,\"recordedAt\":\"2026-11-08T10:00:00Z\"}"))
+                .andExpect(status().isCreated());
 
         expectProblem(as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_499, "Vidange"))),
                 422, "ODOMETER_INVALID");
-        as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_500, "Vidange"))).andExpect(status().isCreated());
-        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.odometerKm").value(1_500));
-    }
-
-    @Test
-    void anOpenShiftCountsByItsStartReading() throws Exception {
-        String vehicle = createVehicle("ZG-001", 1_000);
-        jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
-                        + " VALUES (?, ?, ?, 'OPEN', now(), 1300)",
-                UUID.randomUUID(), UUID.randomUUID(), UUID.fromString(vehicle));
-
-        expectProblem(as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_299, "Vidange"))),
-                422, "ODOMETER_INVALID");
-        as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_300, "Vidange"))).andExpect(status().isCreated());
+        String record = idOf(as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_520, "Vidange")))
+                .andExpect(status().isCreated()));
+        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.odometerKm").value(1_520));
+        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle + "/odometer-readings"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].source").value("MAINTENANCE"))
+                .andExpect(jsonPath("$.items[0].maintenanceRecordId").value(record))
+                .andExpect(jsonPath("$.items[0].odometerKm").value(1_520))
+                .andExpect(jsonPath("$.items[0].recordedAt").value("2026-11-09T10:00:00Z"))
+                .andExpect(jsonPath("$.items[0].status").value("VALID"));
     }
 
     /**
-     * Fermeture d'un service et entretien en parallèle : la fermeture (verrou {@code FOR UPDATE} du service, puis fin à
-     * 1 500 km) est en cours quand l'entretien à 1 200 km arrive. L'entretien attend la fin de la fermeture, relit le
-     * service fermé et est refusé : il ne passe jamais sous le relevé de fin validé avant lui.
+     * Relevé concurrent et entretien : un autre relevé du véhicule (par exemple une fin de service à 1 500 km) tient le
+     * verrou du véhicule quand l'entretien à 1 200 km arrive. L'entretien attend la fin de l'autre transaction, relit
+     * le kilométrage validé et est refusé : il ne passe jamais sous un relevé validé avant lui.
      */
     @Test
-    void aMaintenanceWaitsForAConcurrentShiftClosingAndIsRefusedBelowItsEndReading() throws Exception {
+    void aMaintenanceWaitsForAConcurrentReadingAndIsRefusedBelowIt() throws Exception {
         String vehicle = createVehicle("ZG-001", 1_000);
-        UUID shift = insertOpenShift(vehicle, 1_000);
 
         ExecutorService pool = Executors.newSingleThreadExecutor();
-        try (Connection closing = dataSource.getConnection()) {
-            closing.setAutoCommit(false);
-            closeShiftWithoutCommit(closing, shift, 1_500);
+        try (Connection reading = dataSource.getConnection()) {
+            reading.setAutoCommit(false);
+            raiseOdometerWithoutCommit(reading, vehicle, 1_500);
 
             Future<ResultActions> maintenance =
                     pool.submit(() -> as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_200, "Vidange"))));
-            // L'entretien attend le verrou du service : sans lui, il lirait le début à 1 000 km et serait accepté.
+            // L'entretien attend le verrou du véhicule : sans lui, il lirait 1 000 km et serait accepté.
             Thread.sleep(1_000);
-            assertThat(maintenance.isDone()).as("l'entretien attend la fin de la fermeture").isFalse();
+            assertThat(maintenance.isDone()).as("l'entretien attend la fin de l'autre relevé").isFalse();
 
-            closing.commit();
+            reading.commit();
             expectProblem(maintenance.get(30, TimeUnit.SECONDS), 422, "ODOMETER_INVALID");
         } finally {
             pool.shutdownNow();
         }
         assertThat(recordCount()).isZero();
-        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.odometerKm").value(1_000));
+        as("FLEET_MANAGER", get(VEHICLES + "/" + vehicle)).andExpect(jsonPath("$.odometerKm").value(1_500));
         as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_500, "Vidange"))).andExpect(status().isCreated());
     }
 
-    /** Fermeture abandonnée (annulée) pendant que l'entretien attend : l'entretien reprend sur le début du service. */
+    /** Relevé concurrent abandonné (annulé) pendant que l'entretien attend : l'entretien reprend sur l'ancien relevé. */
     @Test
-    void aMaintenanceWaitingForAnAbandonedShiftClosingUsesTheStartReading() throws Exception {
+    void aMaintenanceWaitingForAnAbandonedReadingUsesThePreviousOne() throws Exception {
         String vehicle = createVehicle("ZG-001", 1_000);
-        UUID shift = insertOpenShift(vehicle, 1_000);
 
         ExecutorService pool = Executors.newSingleThreadExecutor();
-        try (Connection closing = dataSource.getConnection()) {
-            closing.setAutoCommit(false);
-            closeShiftWithoutCommit(closing, shift, 1_500);
+        try (Connection reading = dataSource.getConnection()) {
+            reading.setAutoCommit(false);
+            raiseOdometerWithoutCommit(reading, vehicle, 1_500);
 
             Future<ResultActions> maintenance =
                     pool.submit(() -> as("FLEET_MANAGER", postJson(recordJson(vehicle, null, 1_200, "Vidange"))));
             Thread.sleep(1_000);
-            assertThat(maintenance.isDone()).as("l'entretien attend la fin de la fermeture").isFalse();
+            assertThat(maintenance.isDone()).as("l'entretien attend la fin de l'autre relevé").isFalse();
 
-            closing.rollback();
+            reading.rollback();
             maintenance.get(30, TimeUnit.SECONDS).andExpect(status().isCreated());
         } finally {
             pool.shutdownNow();
@@ -656,30 +651,22 @@ class MaintenanceRecordApiIntegrationTests {
     }
 
     /** Service ouvert sur le véhicule (module driver), inséré directement. */
-    private UUID insertOpenShift(String vehicleId, long startOdometerKm) {
-        UUID shift = UUID.randomUUID();
-        jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
-                        + " VALUES (?, ?, ?, 'OPEN', now(), ?)",
-                shift, UUID.randomUUID(), UUID.fromString(vehicleId), startOdometerKm);
-        return shift;
-    }
-
     /**
-     * Fermeture du service telle que la fait {@code ShiftService.close} (verrou {@code FOR UPDATE} du service, puis
-     * fin de service), laissée sans validation sur la connexion donnée.
+     * Écriture d'un relevé telle que la fait le cœur (verrou {@code FOR UPDATE} du véhicule, puis nouveau kilométrage),
+     * laissée sans validation sur la connexion donnée.
      */
-    private static void closeShiftWithoutCommit(Connection connection, UUID shift, long endOdometerKm)
+    private static void raiseOdometerWithoutCommit(Connection connection, String vehicle, long odometerKm)
             throws Exception {
         try (PreparedStatement lock = connection.prepareStatement(
-                "SELECT id FROM fidju.shifts WHERE id = ? FOR UPDATE")) {
-            lock.setObject(1, shift);
+                "SELECT id FROM fidju.vehicles WHERE id = ? FOR UPDATE")) {
+            lock.setObject(1, UUID.fromString(vehicle));
             lock.executeQuery().close();
         }
-        try (PreparedStatement close = connection.prepareStatement("UPDATE fidju.shifts SET status = 'CLOSED',"
-                + " ended_at = now(), end_odometer_km = ? WHERE id = ?")) {
-            close.setLong(1, endOdometerKm);
-            close.setObject(2, shift);
-            close.executeUpdate();
+        try (PreparedStatement raise = connection.prepareStatement(
+                "UPDATE fidju.vehicles SET odometer_km = ? WHERE id = ?")) {
+            raise.setLong(1, odometerKm);
+            raise.setObject(2, UUID.fromString(vehicle));
+            raise.executeUpdate();
         }
     }
 

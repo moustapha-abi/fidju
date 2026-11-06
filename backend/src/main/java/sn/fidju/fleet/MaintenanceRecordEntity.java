@@ -13,9 +13,9 @@ import java.util.UUID;
 import org.springframework.data.domain.Persistable;
 
 /**
- * Ligne de la table {@code maintenance_records} (migration V14). Un entretien réalisé n'est pas modifié par le cœur :
- * toutes ses colonnes sont {@code updatable = false}. La correction de son kilométrage viendra avec
- * {@code correctOdometerReading}.
+ * Ligne de la table {@code maintenance_records} (migration V14). Un entretien réalisé n'est pas modifié par le cœur,
+ * sauf son kilométrage, quand son relevé de kilométrage est corrigé ({@code correctOdometerReading},
+ * {@link #odometerCorrected}) : toutes les autres colonnes sont {@code updatable = false}.
  *
  * <p>{@link #toString()} n'est pas redéfini par Hibernate : celui d'{@link Object}, sans la description.
  */
@@ -36,7 +36,7 @@ class MaintenanceRecordEntity implements Persistable<UUID> {
     @Column(name = "performed_at", nullable = false, updatable = false)
     private Instant performedAt;
 
-    @Column(name = "odometer_km", nullable = false, updatable = false)
+    @Column(name = "odometer_km", nullable = false)
     private long odometerKm;
 
     @Column(name = "description", nullable = false, updatable = false, length = FleetRules.MAINTENANCE_DESCRIPTION_MAX)
@@ -125,5 +125,17 @@ class MaintenanceRecordEntity implements Persistable<UUID> {
 
     long odometerKm() {
         return odometerKm;
+    }
+
+    Instant createdAt() {
+        return createdAt;
+    }
+
+    /**
+     * Kilométrage corrigé ({@code correctOdometerReading} : « un relevé d'entretien corrigé met à jour
+     * {@code MaintenanceRecord.odometerKm} »). Le service a vérifié avant les bornes de la nouvelle valeur.
+     */
+    void odometerCorrected(long km) {
+        odometerKm = FleetRules.odometerKm(km);
     }
 }

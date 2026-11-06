@@ -8,8 +8,9 @@ import java.util.regex.Pattern;
 /**
  * Règles de saisie des véhicules, des tablettes, des plans d'entretien et des entretiens réalisés, reprises des schémas
  * {@code VehicleCreate}, {@code VehicleUpdate}, {@code TabletCreate}, {@code TabletUpdate}, {@code MaintenancePlanCreate},
- * {@code MaintenancePlanUpdate} et {@code MaintenanceRecordCreate} du contrat. Les mêmes bornes sont tenues en base
- * (migrations V1, V7 et V14).
+ * {@code MaintenancePlanUpdate}, {@code MaintenanceRecordCreate}, {@code OdometerReadingCreate} et
+ * {@code OdometerReadingCorrectionCreate} du contrat. Les mêmes bornes sont tenues en base (migrations V1, V7, V14 et
+ * V25).
  *
  * <p>Les textes sont débarrassés de leurs espaces de début et de fin ; un texte facultatif vide devient absent.
  */
@@ -22,6 +23,8 @@ final class FleetRules {
     static final int APP_VERSION_MAX = 30;
     static final int MAINTENANCE_LABEL_MAX = 100;
     static final int MAINTENANCE_DESCRIPTION_MAX = 2000;
+    /** {@code maxLength} de {@code OdometerReadingCreate.note} et de {@code OdometerReadingCorrectionCreate.reason}. */
+    static final int ODOMETER_TEXT_MAX = 500;
     static final LocalDate MIN_DUE_DATE = LocalDate.of(1, 1, 1);
     static final LocalDate MAX_DUE_DATE = LocalDate.of(9999, 12, 31);
     static final Instant MIN_INSTANT = Instant.parse("0001-01-01T00:00:00Z");
@@ -145,17 +148,45 @@ final class FleetRules {
      * serveur). Le message ne recopie jamais la valeur.
      */
     static String maintenanceDescription(String value) {
+        return multilineText("description", value, MAINTENANCE_DESCRIPTION_MAX, true);
+    }
+
+    /**
+     * Note d'un relevé de kilométrage ({@code OdometerReadingCreate.note}) : facultative, au plus 500 caractères, mêmes
+     * caractères admis que la description d'un entretien ; vide après retrait des espaces, elle est absente.
+     */
+    static String odometerNote(String value) {
+        return multilineText("note", value, ODOMETER_TEXT_MAX, false);
+    }
+
+    /**
+     * Motif d'une correction de relevé ({@code OdometerReadingCorrectionCreate.reason}) : obligatoire, de 1 à 500
+     * caractères, mêmes caractères admis que la description d'un entretien.
+     */
+    static String correctionReason(String value) {
+        return multilineText("reason", value, ODOMETER_TEXT_MAX, true);
+    }
+
+    /**
+     * Texte libre sur plusieurs lignes, compté en points de code comme JSON Schema, après retrait des espaces de début
+     * et de fin. Tabulation et retours à la ligne sont admis ; tout autre caractère de contrôle, dont NUL, est refusé en
+     * {@code 400} (PostgreSQL refuserait NUL en erreur serveur). Le message ne recopie jamais la valeur.
+     *
+     * @return le texte, ou {@code null} pour un texte facultatif absent ou vide
+     */
+    private static String multilineText(String field, String value, int max, boolean required) {
         if (value != null && value.codePoints().anyMatch(FleetRules::isForbiddenInMultilineText)) {
-            throw FleetException.invalid(
-                    "description", "Le champ description contient un caractère de contrôle non autorisé.");
+            throw FleetException.invalid(field, "Le champ " + field + " contient un caractère de contrôle non autorisé.");
         }
         String text = value == null ? "" : value.strip();
         if (text.isEmpty()) {
-            throw FleetException.invalid("description", "Le champ description est obligatoire.");
+            if (required) {
+                throw FleetException.invalid(field, "Le champ " + field + " est obligatoire.");
+            }
+            return null;
         }
-        if (text.codePointCount(0, text.length()) > MAINTENANCE_DESCRIPTION_MAX) {
-            throw FleetException.invalid(
-                    "description", "Le champ description dépasse " + MAINTENANCE_DESCRIPTION_MAX + " caractères.");
+        if (text.codePointCount(0, text.length()) > max) {
+            throw FleetException.invalid(field, "Le champ " + field + " dépasse " + max + " caractères.");
         }
         return text;
     }
@@ -169,9 +200,25 @@ final class FleetRules {
         if (value == null) {
             throw FleetException.invalid("performedAt", "Le champ performedAt est obligatoire.");
         }
+        return instantInRange("performedAt", value, "La date de réalisation est hors de la plage acceptée.");
+    }
+
+    /**
+     * Heure d'un relevé de kilométrage saisi au back-office ({@code OdometerReadingCreate.recordedAt}) : par défaut
+     * {@code receivedAt}, l'heure de réception ; sinon tronquée à la milliseconde, de l'an 1 à l'an 9999 (UTC). Aucune
+     * autre borne : le contrat ne refuse ni une heure ancienne ni une heure à venir.
+     */
+    static Instant recordedAt(Instant value, Instant receivedAt) {
+        if (value == null) {
+            return receivedAt;
+        }
+        return instantInRange("recordedAt", value, "L'heure du relevé est hors de la plage acceptée.");
+    }
+
+    private static Instant instantInRange(String field, Instant value, String detail) {
         Instant truncated = value.truncatedTo(ChronoUnit.MILLIS);
         if (truncated.isBefore(MIN_INSTANT) || truncated.isAfter(MAX_INSTANT)) {
-            throw FleetException.invalid("performedAt", "La date de réalisation est hors de la plage acceptée.");
+            throw FleetException.invalid(field, detail);
         }
         return truncated;
     }

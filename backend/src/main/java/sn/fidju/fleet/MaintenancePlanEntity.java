@@ -155,6 +155,23 @@ class MaintenancePlanEntity implements Persistable<UUID> {
         return false;
     }
 
+    /**
+     * Effet de la correction du kilométrage d'un entretien ({@code correctOdometerReading} : « échéance suivante des
+     * plans périodiques recalculée »). Seul un plan non terminé dont {@code recordId} est le dernier entretien, et qui a
+     * une périodicité en kilomètres, change : son échéance par kilométrage est recalculée par la même règle qu'à
+     * l'enregistrement de l'entretien ({@link MaintenanceDueRules#nextDue}), à partir du kilométrage corrigé. L'échéance
+     * par date ne dépend pas du kilométrage : elle ne change pas.
+     *
+     * @return vrai si l'échéance du plan a été recalculée
+     */
+    boolean maintenanceOdometerCorrected(UUID recordId, long odometerKm, LocalDate performedOn) {
+        if (!Objects.equals(recordId, lastMaintenanceRecordId) || completed() || intervalKm == null) {
+            return false;
+        }
+        dueOdometerKm = MaintenanceDueRules.nextDue(intervalKm, null, odometerKm, performedOn).dueOdometerKm();
+        return true;
+    }
+
     /** Champ absent ({@code null}) : valeur actuelle ; présent : sa valeur, ou {@code null} s'il est effacé. */
     private static <T> T valueOrCurrent(Optional<T> change, T current) {
         return change == null ? current : change.orElse(null);

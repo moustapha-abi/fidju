@@ -54,6 +54,7 @@ class PositionWithoutBatchSizeIntegrationTests {
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.tablets WHERE id = ?", TABLET);
+        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", VEHICLE);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", VEHICLE);
     }
 

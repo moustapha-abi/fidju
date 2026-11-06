@@ -37,14 +37,19 @@
  * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur), implémentée par le module
  * Courses, et la SPI {@link sn.fidju.driver.ShiftCollections} (encaissements en espèces d'un service, base de la remise
  * de caisse), implémentée par le module Paiement. Implémente les SPI
- * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.VehicleShiftOdometer} du module Flotte. Entités,
+ * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.ShiftOdometerCorrections} du module Flotte. Entités,
  * dépôts, services, contrôleur et corps de requête et de réponse restent en visibilité package.
  *
  * <p>L1-DSP-02, partie 2a : liste des chauffeurs avec leur disponibilité et leur véhicule (route
  * {@code /api/v1/drivers}, {@code listDrivers}), lue dans l'annuaire du module Comptes.
  *
+ * <p>L1-FLT-02, partie 5a : les relevés de kilométrage de prise et de fin de service sont enregistrés dans le module
+ * Flotte ({@link sn.fidju.fleet.OdometerReadingService#recordShiftReading}), dans la transaction de {@code openShift} et
+ * de {@code closeShift}, et le kilométrage saisi est contrôlé contre le dernier relevé valide du véhicule.
+ *
  * <p>Dépend du module Flotte par son API publique ({@link sn.fidju.fleet.FleetService}, {@link sn.fidju.fleet.Vehicle},
- * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard}), du module Comptes par son API
+ * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard},
+ * {@link sn.fidju.fleet.OdometerReadingService}, {@link sn.fidju.fleet.ShiftOdometerCorrections}), du module Comptes par son API
  * publique ({@link sn.fidju.account.UserDirectory}, {@link sn.fidju.account.DirectoryUser},
  * {@link sn.fidju.account.DriverSelection} ; dépendance prévue par {@code evenements-modules.md}, section 2) et du
  * paquet technique partagé.

@@ -44,34 +44,24 @@ final class ShiftRules {
     }
 
     /**
-     * Dernier kilométrage connu du véhicule : le plus grand du kilométrage tenu par le module Flotte
-     * ({@code Vehicle.odometerKm}) et du dernier relevé de service du véhicule (fin du dernier service, ou son début s'il
-     * n'a pas de fin). Les relevés de kilométrage du module Flotte (L1-FLT-02) n'existent pas encore.
-     *
-     * @param lastShift dernier service du véhicule, {@code null} s'il n'en a jamais eu
+     * Kilométrage saisi à la prise ou à la fin de service inférieur au dernier relevé valide du véhicule, c'est-à-dire
+     * le plus récent relevé non invalidé par une correction (module Flotte) : {@code 422 ODOMETER_INVALID}. Un relevé
+     * erroné se corrige au back-office par le gestionnaire, pas depuis la tablette.
      */
-    static long lastKnownOdometerKm(Vehicle vehicle, ShiftEntity lastShift) {
-        long known = vehicle.odometerKm();
-        if (lastShift != null) {
-            long lastReading =
-                    lastShift.endOdometerKm() != null ? lastShift.endOdometerKm() : lastShift.startOdometerKm();
-            known = Math.max(known, lastReading);
-        }
-        return known;
-    }
-
-    /** Kilométrage de début inférieur au dernier kilométrage connu : {@code 422 ODOMETER_INVALID}. */
-    static void requireStartNotBelow(long startKm, long lastKnownKm) {
-        if (startKm < lastKnownKm) {
+    static void requireNotBelowLastReading(long odometerKm, long lastValidKm) {
+        if (odometerKm < lastValidKm) {
             throw new DriverException(
                     DriverErrorCode.ODOMETER_INVALID,
-                    "Le kilométrage saisi est inférieur au dernier kilométrage connu du véhicule.");
+                    "Le kilométrage saisi est inférieur au dernier relevé du véhicule.");
         }
     }
 
-    /** Kilométrage de fin inférieur à celui du début du service : {@code 422 ODOMETER_INVALID}. */
-    static void requireEndNotBelowStart(long endKm, long startKm) {
-        if (endKm < startKm) {
+    /**
+     * Kilométrage de fin inférieur au kilométrage de début du service : {@code 422 ODOMETER_INVALID}. Contrôle distinct
+     * du dernier relevé valide, qui peut être plus bas que le début (relevé daté dans le futur).
+     */
+    static void requireNotBelowShiftStart(long endOdometerKm, long startOdometerKm) {
+        if (endOdometerKm < startOdometerKm) {
             throw new DriverException(
                     DriverErrorCode.ODOMETER_INVALID,
                     "Le kilométrage de fin est inférieur au kilométrage de début du service.");

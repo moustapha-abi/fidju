@@ -144,6 +144,7 @@ class AlertApiIntegrationTests {
                         + " (SELECT id FROM fidju.shifts WHERE vehicle_id IN (?, ?))",
                 VA, VB);
         jdbc.update("DELETE FROM fidju.shifts WHERE vehicle_id IN (?, ?)", VA, VB);
+        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id IN (?, ?)", VA, VB);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id IN (?, ?)", VA, VB);
         jdbc.update("DELETE FROM fidju.users WHERE id = ?", AWA);
     }

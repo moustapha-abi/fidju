@@ -163,6 +163,7 @@ class SilentTabletIntegrationTests {
                 V1, V2);
         jdbc.update("DELETE FROM fidju.shifts WHERE vehicle_id IN (?, ?)", V1, V2);
         jdbc.update("DELETE FROM fidju.tablets WHERE id = ?", T1);
+        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id IN (?, ?)", V1, V2);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id IN (?, ?)", V1, V2);
         jdbc.update("DELETE FROM fidju.users WHERE id = ?", AWA);
     }

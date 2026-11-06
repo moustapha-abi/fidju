@@ -77,6 +77,7 @@ class CallingTabletSecurityTests {
         // Les autres classes de test laissent services et plans sur leurs véhicules ; seuls les nôtres sont touchés.
         jdbc.update("DELETE FROM fidju.tablets WHERE id IN (?, ?)", TABLET, FREE_TABLET);
         jdbc.update("DELETE FROM fidju.tablets WHERE vehicle_id = ?", VEHICLE);
+        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", VEHICLE);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", VEHICLE);
         jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status,"
                 + " created_at) VALUES (?, 'ZG-SEC-1', 'Modèle fictif', 3, 0, 'ACTIVE', now())", VEHICLE);

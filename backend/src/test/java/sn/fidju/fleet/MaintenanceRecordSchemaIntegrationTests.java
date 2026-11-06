@@ -51,6 +51,7 @@ class MaintenanceRecordSchemaIntegrationTests {
     @AfterEach
     void emptyTables() {
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");
+        jdbc.update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.maintenance_records");
         // Les services (module driver) référencent aussi les véhicules (shifts_vehicle_fk) : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.cash_handover_validations");
@@ -76,13 +77,18 @@ class MaintenanceRecordSchemaIntegrationTests {
         assertHistoryPrivileges();
     }
 
-    /** Défense en profondeur (revue conformité) : sous fidju_app, un entretien enregistré ne se réécrit pas. */
+    /**
+     * Défense en profondeur (revue conformité) : sous fidju_app, un entretien enregistré ne se réécrit pas, sauf son
+     * kilométrage, que la correction de son relevé met à jour ({@code correctOdometerReading}, V25).
+     */
     @Test
-    void theMaintenanceHistoryIsAppendOnlyForTheAppRole() {
+    void theMaintenanceHistoryIsAppendOnlyForTheAppRoleExceptTheCorrectedOdometer() {
         assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("fidju_app");
         insertRecord(RECORD, VEHICLE, PLAN, "1000", "'Vidange'", "'FLEET_MANAGER'");
 
-        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.maintenance_records SET odometer_km = 2000"))
+        assertThat(jdbc.update("UPDATE fidju.maintenance_records SET odometer_km = 2000 WHERE id = ?", RECORD))
+                .isEqualTo(1);
+        assertThatThrownBy(() -> jdbc.update("UPDATE fidju.maintenance_records SET performed_at = now()"))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining(PERMISSION_DENIED);
