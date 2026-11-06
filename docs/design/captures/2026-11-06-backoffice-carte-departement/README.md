@@ -2,7 +2,7 @@
 
 **État : fond de carte indisponible (non servi hors recette) ; captures nominales à refaire sur la recette après déploiement.**
 
-Story L1-TRK-04, partie 2 (issue #164). Branche `lot1/backoffice-carte-departement`. Vue commune des cartes du back-office (`MAP_VIEW`, `backoffice/src/app/pages/pricing-zones/zones/map-view.ts`) : ouverture inchangée sur Ziguinchor ville, déplacement dans l'emprise du fond de carte (12,34 à 12,67 N, −16,56 à −15,87 E), dézoom jusqu'au département entier. Captures à 1280 × 800 (largeur minimale du back-office), densité 2, locale `fr-FR`, dans la mise en page réelle (menu latéral, logo, en-tête).
+Story L1-TRK-04, partie 2 (issue #164). Branche `lot1/backoffice-carte-departement`. Vue commune des cartes du back-office (`MAP_VIEW`, `backoffice/src/app/pages/pricing-zones/zones/map-view.ts`) : ouverture inchangée sur Ziguinchor ville, déplacement dans l'emprise du fond de carte (12,34 à 12,67 N, −16,56 à −15,87 E), dézoom jusqu'au département entier. Captures à 1280 × 800 (largeur minimale du back-office), densité 2, locale `fr-FR`. Mise en page réelle (menu latéral avec logo) ; page défilée jusqu'à la carte, en-tête hors champ sur 01 et 02 ; volet ouvert sur l'écran « Courses », en-tête sous le voile sur 05.
 
 | Fichier | État |
 | --- | --- |
@@ -21,6 +21,8 @@ Département de Ziguinchor (relation OSM 5568936) : −16,54 à −15,89 E ; 12,
 | 02, Tarifs et zones | 496 × 560 px | 8,981 | −16,560 à −15,870 E | 12,124 à 12,885 N | oui : 0,02° de marge à l'ouest et à l'est, 0,24° au nord et au sud |
 | 04, Flotte en direct | 580 × 480 px | 9,207 | −16,560 à −15,870 E | 12,226 à 12,784 N | oui : 0,02° à l'ouest et à l'est, 0,13° au nord et au sud |
 | 05, Nouvelle course | 416 × 280 px | 8,728 | −16,560 à −15,870 E | 12,278 à 12,732 N | oui : 0,02° à l'ouest et à l'est, 0,08° au nord et au sud |
+
+Au dézoom maximal, une bande est visible au nord et au sud de l'emprise. Elle est couverte par les tuiles entières des zooms 8 à 10, qui couvrent 11,18 à 13,92 N au zoom 8, 11,87 à 13,24 N au zoom 9 et 12,21 à 12,90 N au zoom 10 (calcul des rangées de tuiles qui couvrent 12,34 à 12,67 N). En recette, elle affichera donc les rues. On ne peut pas s'y déplacer : la vue reste centrée verticalement sur l'emprise.
 
 Sur les trois cartes, la largeur visible est exactement l'emprise du fond de carte : le dézoom s'arrête là, sans bande hors des tuiles servies. À l'ouverture, « Tarifs et zones » montre −16,291 à −16,249 E et 12,547 à 12,593 N (zoom 13, centre 12,57 N, −16,27 E).
 
