@@ -23,6 +23,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
 import { Drawer } from '../../shared/drawer';
 import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
+import { MaintenanceDueAlerts, MaintenancePlanTarget } from './maintenance-due-alerts';
 import { MaintenancePlans } from './maintenance-plans';
 import { MaintenanceRecords } from './maintenance-records';
 import { ODOMETER_ROLES, OdometerReadings } from './odometer-readings';
@@ -57,6 +58,10 @@ type Panel =
  * (L1-FLT-02, section `fj-odometer-readings`). Révocation d'une tablette volée (L1-TRK-01, ADR 0041), définitive,
  * sans levée. L'écriture n'est proposée qu'au
  * gestionnaire de flotte et à l'administrateur ; l'API refuse de toute façon les autres rôles.
+ *
+ * En tête, les alertes « entretien dû » ouvertes (L1-FLT-02, partie 6c, `fj-maintenance-due-alerts`),
+ * avec un badge « Entretien dû » sur la ligne de chaque véhicule concerné et l'accès direct au plan
+ * d'entretien dans sa section.
  */
 @Component({
   selector: 'fj-fleet-assets',
@@ -69,6 +74,7 @@ type Panel =
     TabletForm,
     TabletAssociation,
     TabletRevocation,
+    MaintenanceDueAlerts,
     MaintenancePlans,
     MaintenanceRecords,
     OdometerReadings,
@@ -81,6 +87,7 @@ export class FleetAssets implements OnInit {
   private readonly api = inject(FleetApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly maintenanceDue = viewChild(MaintenanceDueAlerts);
   private readonly maintenancePlans = viewChild(MaintenancePlans);
   private readonly maintenanceRecords = viewChild(MaintenanceRecords);
   private readonly odometerReadings = viewChild(OdometerReadings);
@@ -123,6 +130,11 @@ export class FleetAssets implements OnInit {
     const panel = this.panel();
     return panel?.kind === 'association' ? (this.tabletsById().get(panel.tabletId) ?? null) : null;
   });
+
+  /** Véhicules qui ont une alerte « entretien dû » ouverte ou prise en charge. */
+  protected readonly dueVehicleIds = computed(
+    () => this.maintenanceDue()?.dueVehicleIds() ?? new Set<string>(),
+  );
 
   protected readonly errorKey = errorMessageKey;
 
@@ -259,6 +271,17 @@ export class FleetAssets implements OnInit {
     this.loadVehicles();
     this.maintenancePlans()?.refresh();
     this.odometerReadings()?.refresh();
+    this.maintenanceDue()?.refresh();
+  }
+
+  /** Plan créé ou modifié : son échéance a pu ouvrir ou fermer une alerte « entretien dû ». */
+  protected maintenancePlanChanged(): void {
+    this.maintenanceDue()?.refresh();
+  }
+
+  /** « Voir le plan d'entretien » d'une alerte : la section des plans affiche ce plan. */
+  protected showMaintenancePlan(target: MaintenancePlanTarget): void {
+    this.maintenancePlans()?.showPlan(target.vehicleId, target.planId);
   }
 
   /**
@@ -269,6 +292,7 @@ export class FleetAssets implements OnInit {
     this.loadVehicles();
     this.maintenancePlans()?.refresh();
     this.maintenanceRecords()?.refresh();
+    this.maintenanceDue()?.refresh();
   }
 
   /** Bouton « Relevés » d'un véhicule : la section des relevés affiche ce véhicule. */

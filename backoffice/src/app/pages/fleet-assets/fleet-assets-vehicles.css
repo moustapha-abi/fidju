@@ -25,3 +25,19 @@
   min-width: 72px;
   white-space: normal;
 }
+
+/*
+ * Badge « Entretien dû » (L1-FLT-02, partie 6c) sous le statut du véhicule : jaune
+ * d'avertissement comme les cartes des entretiens dus (#6E5200 sur #FEF3CD, 6,59:1), sans élargir
+ * la colonne.
+ */
+.due-flag {
+  display: block;
+  margin-top: 4px;
+}
+
+.due-badge {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}

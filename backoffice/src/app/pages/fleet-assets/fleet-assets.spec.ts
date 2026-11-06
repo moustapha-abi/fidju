@@ -8,7 +8,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
-import { problem, tablet, vehicle } from '../../../testing/fleet-fixtures';
+import { maintenancePlan, problem, tablet, vehicle } from '../../../testing/fleet-fixtures';
+import { maintenanceDueAlert } from '../../../testing/tracking-fixtures';
 import { Tablet, Vehicle } from '../../api/fleet.models';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
@@ -74,8 +75,9 @@ describe('Véhicules et tablettes', () => {
     await settle();
   }
 
+  /** Sections de la page, sans « Entretiens dus » (vérifiée dans maintenance-due-alerts.spec.ts). */
   function sections() {
-    return Array.from(root.querySelectorAll('section'));
+    return Array.from(root.querySelectorAll('section:not([data-testid="maintenance-due"])'));
   }
 
   function rows(section: Element) {
@@ -144,9 +146,10 @@ describe('Véhicules et tablettes', () => {
   }
 
   afterEach(() => {
-    // Sections « Plans d'entretien », « Entretiens réalisés » et « Relevés de kilométrage » :
-    // leurs requêtes sont vérifiées dans maintenance-plans.spec.ts, maintenance-records.spec.ts
-    // et odometer-readings.spec.ts.
+    // Sections « Entretiens dus », « Plans d'entretien », « Entretiens réalisés » et « Relevés de
+    // kilométrage » : leurs requêtes sont vérifiées dans maintenance-due-alerts.spec.ts,
+    // maintenance-plans.spec.ts, maintenance-records.spec.ts et odometer-readings.spec.ts.
+    http.match((r) => r.url === '/api/v1/alerts');
     http.match((r) => r.url === '/api/v1/maintenance-plans');
     http.match((r) => r.url === '/api/v1/maintenance-records');
     http.match((r) => r.url.endsWith('/odometer-readings'));
@@ -1359,6 +1362,109 @@ describe('Véhicules et tablettes', () => {
       expect(http.match((r) => r.url === '/api/v1/maintenance-plans').length).toBeGreaterThan(0);
       expect(http.match((r) => r.url === '/api/v1/maintenance-records')).toHaveLength(1);
       expect(readingsOf('v1')).toHaveLength(1);
+    });
+  });
+
+  describe('Entretiens dus (L1-FLT-02, partie 6c)', () => {
+    const DUE = maintenanceDueAlert({
+      vehicle: { id: 'v2', plateNumber: 'DEMO-ZG-02', fleetNumber: null },
+      maintenancePlanId: 'p2',
+    });
+    const P2 = maintenancePlan({ id: 'p2', vehicleId: 'v2', label: 'Vidange (démo)' });
+
+    function expectAlerts(): TestRequest {
+      return http.expectOne((r) => r.method === 'GET' && r.url === '/api/v1/alerts');
+    }
+
+    /** Lectures de toutes les pages des plans (section des entretiens dus et section des plans). */
+    function flushPlans(items = [P2]) {
+      for (const request of http.match((r) => r.url === '/api/v1/maintenance-plans')) {
+        request.flush({ items, nextCursor: null });
+      }
+    }
+
+    it('place la section en tête et marque la ligne du véhicule concerné', async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists();
+      expectAlerts().flush({ items: [DUE], nextCursor: null });
+      flushPlans();
+      await settle();
+
+      const all = Array.from(root.querySelectorAll('section'));
+      expect(all[0].getAttribute('data-testid')).toBe('maintenance-due');
+      const [first, second] = rows(sections()[0]);
+      expect(first.querySelector('[data-testid="vehicle-maintenance-due"]')).toBeNull();
+      expect(
+        second.querySelector('[data-testid="vehicle-maintenance-due"]')?.textContent?.trim(),
+      ).toBe('Entretien dû');
+    });
+
+    it('montre les alertes à l’opérateur, sans accès aux plans', async () => {
+      await render(['OPERATOR']);
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+      expectAlerts().flush({ items: [DUE], nextCursor: null });
+      http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
+      await settle();
+
+      expect(root.querySelectorAll('[data-testid="maintenance-due-list"] li')).toHaveLength(1);
+      expect(root.querySelector('[data-testid="due-show-plan"]')).toBeNull();
+      expect(
+        rows(sections()[0])[1].querySelector('[data-testid="vehicle-maintenance-due"]'),
+      ).not.toBeNull();
+    });
+
+    it('« Voir le plan d’entretien » affiche le plan dans sa section', async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists();
+      expectAlerts().flush({ items: [DUE], nextCursor: null });
+      flushPlans();
+      await settle();
+
+      button("Voir le plan d'entretien de DEMO-ZG-02").click();
+      await settle();
+      const request = http.expectOne(
+        (r) => r.url === '/api/v1/maintenance-plans' && r.params.get('vehicleId') === 'v2',
+      );
+      request.flush({ items: [P2], nextCursor: null });
+      await settle();
+      await fixture.whenStable();
+
+      const row = root.querySelector('[data-maintenance-plan="p2"]');
+      expect(row).not.toBeNull();
+      expect(document.activeElement).toBe(row);
+    });
+
+    it('relit les entretiens dus après un relevé de kilométrage saisi', async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists();
+      expectAlerts().flush({ items: [], nextCursor: null });
+      flushPlans();
+      http.match((r) => r.url === '/api/v1/maintenance-records');
+      http.match((r) => r.url.endsWith('/odometer-readings'));
+      await settle();
+
+      button('Saisir un relevé').click();
+      await settle();
+      type('#odometer-record-km', '12500');
+      await submit();
+      http.expectOne({ method: 'POST', url: '/api/v1/vehicles/v1/odometer-readings' }).flush(
+        {
+          id: 'o9',
+          vehicleId: 'v1',
+          odometerKm: 12500,
+          source: 'MANUAL',
+          status: 'VALID',
+          recordedAt: '2026-11-06T10:00:00Z',
+        },
+        { status: 201, statusText: 'Created' },
+      );
+      await settle();
+
+      expectVehicles().flush({ items: [V1, V2], nextCursor: null });
+      expectAlerts().flush({ items: [DUE], nextCursor: null });
+      flushPlans();
+      await settle();
+      expect(root.querySelectorAll('[data-testid="maintenance-due-list"] li')).toHaveLength(1);
     });
   });
 });

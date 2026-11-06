@@ -13,6 +13,9 @@
   <p class="alert alert-info read-only">{{ 'fleet.readOnly' | translate }}</p>
 }
 
+<!-- Entretiens dus (alertes MAINTENANCE_DUE) -->
+<fj-maintenance-due-alerts (planRequested)="showMaintenancePlan($event)" />
+
 <!-- Véhicules -->
 <section class="block" aria-labelledby="vehicles-title">
   <div class="block-head">
@@ -119,6 +122,13 @@
                 <span class="badge" [class]="'status-' + vehicle.status">
                   {{ 'fleet.status.' + vehicle.status | translate }}
                 </span>
+                @if (dueVehicleIds().has(vehicle.id)) {
+                  <span class="due-flag">
+                    <span class="badge due-badge" data-testid="vehicle-maintenance-due">{{
+                      'maintenanceDue.vehicleBadge' | translate
+                    }}</span>
+                  </span>
+                }
               </td>
               <td>
                 @if (!vehicle.tabletId) {
@@ -344,7 +354,11 @@
 </section>
 
 <!-- Plans d'entretien -->
-<fj-maintenance-plans [vehicles]="vehicleItems()" (vehiclesStale)="loadVehicles()" />
+<fj-maintenance-plans
+  [vehicles]="vehicleItems()"
+  (vehiclesStale)="loadVehicles()"
+  (changed)="maintenancePlanChanged()"
+/>
 
 <!-- Entretiens réalisés -->
 <fj-maintenance-records
