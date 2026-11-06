@@ -123,21 +123,27 @@ class RideDriverTransitionRulesTests {
     // ---------------------------------------------------------------- empreinte d'idempotence
 
     @Test
-    void theFingerprintCoversTheRideThePositionAndTheGestureTime() {
+    void theFingerprintCoversTheRideTheTabletThePositionAndTheGestureTime() {
         UUID rideId = UUID.randomUUID();
+        UUID tablet = UUID.randomUUID();
         Instant gesture = Instant.parse("2026-11-06T08:04:59.123Z");
-        String base = RideRules.fingerprint(rideId, new RideTransitionOrder(new GeoPoint(0.1, 0.2), gesture));
+        RideTransitionOrder order = new RideTransitionOrder(new GeoPoint(0.1, 0.2), gesture);
+        String base = RideRules.fingerprint(rideId, tablet, order);
 
         // Corps absent et corps vide : la même requête.
-        assertThat(RideRules.fingerprint(rideId, RideRules.transition(null)))
-                .isEqualTo(RideRules.fingerprint(rideId, RideRules.transition(new RideTransitionRequest(null, null))));
-        assertThat(RideRules.fingerprint(rideId, new RideTransitionOrder(new GeoPoint(0.1, 0.2), gesture)))
+        assertThat(RideRules.fingerprint(rideId, tablet, RideRules.transition(null)))
+                .isEqualTo(RideRules.fingerprint(
+                        rideId, tablet, RideRules.transition(new RideTransitionRequest(null, null))));
+        assertThat(RideRules.fingerprint(rideId, tablet, new RideTransitionOrder(new GeoPoint(0.1, 0.2), gesture)))
                 .isEqualTo(base);
         assertThat(List.of(
-                        RideRules.fingerprint(UUID.randomUUID(), new RideTransitionOrder(new GeoPoint(0.1, 0.2), gesture)),
-                        RideRules.fingerprint(rideId, new RideTransitionOrder(new GeoPoint(0.1, 0.3), gesture)),
-                        RideRules.fingerprint(rideId, new RideTransitionOrder(null, gesture)),
-                        RideRules.fingerprint(rideId, new RideTransitionOrder(new GeoPoint(0.1, 0.2), null))))
+                        RideRules.fingerprint(UUID.randomUUID(), tablet, order),
+                        // Autre tablette (ADR 0040, point 5), ou aucune.
+                        RideRules.fingerprint(rideId, UUID.randomUUID(), order),
+                        RideRules.fingerprint(rideId, null, order),
+                        RideRules.fingerprint(rideId, tablet, new RideTransitionOrder(new GeoPoint(0.1, 0.3), gesture)),
+                        RideRules.fingerprint(rideId, tablet, new RideTransitionOrder(null, gesture)),
+                        RideRules.fingerprint(rideId, tablet, new RideTransitionOrder(new GeoPoint(0.1, 0.2), null))))
                 .doesNotContain(base)
                 .doesNotHaveDuplicates();
     }

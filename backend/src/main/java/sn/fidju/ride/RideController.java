@@ -1,6 +1,7 @@
 package sn.fidju.ride;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.util.List;
@@ -43,6 +44,9 @@ import sn.fidju.shared.GeoPoint;
 class RideController {
 
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+
+    /** Champ {@code Ride.passenger.phoneNumber}. */
+    private static final String PHONE_NUMBER = "phoneNumber";
 
     /** {@code x-roles} de {@code createHailedRide}, {@code markRideArrived} et {@code startRide}. */
     static final String DRIVER_ROLE = "hasRole('DRIVER')";
@@ -159,13 +163,7 @@ class RideController {
         RideReader reader = RideCaller.reader();
         RideTransitionOrder order = RideRules.transition(request);
         return idempotency.execute(
-                new RideIdempotency.Call(
-                        reader.userId(),
-                        idempotencyKey,
-                        "markRideArrived",
-                        RideRules.fingerprint(rideId, order),
-                        HttpStatus.OK.value(),
-                        http.getRequestURI()),
+                driverTransitionCall(reader, idempotencyKey, "markRideArrived", rideId, order, http),
                 () -> rides.markArrived(rideId, reader, order));
     }
 
@@ -183,14 +181,51 @@ class RideController {
         RideReader reader = RideCaller.reader();
         RideTransitionOrder order = RideRules.transition(request);
         return idempotency.execute(
-                new RideIdempotency.Call(
-                        reader.userId(),
-                        idempotencyKey,
-                        "startRide",
-                        RideRules.fingerprint(rideId, order),
-                        HttpStatus.OK.value(),
-                        http.getRequestURI()),
+                driverTransitionCall(reader, idempotencyKey, "startRide", rideId, order, http),
                 () -> rides.start(rideId, reader, order));
+    }
+
+    /**
+     * Requête idempotente d'une transition du chauffeur (constat B1 de la revue de conformité) :
+     *
+     * <ul>
+     *   <li>l'empreinte comprend la tablette appelante ({@link RideRules#fingerprint(UUID, UUID, RideTransitionOrder)}) :
+     *       la même clé depuis une autre tablette reçoit {@code 422 IDEMPOTENCY_KEY_REUSED}, jamais la réponse
+     *       mémorisée (ADR 0040, point 5) ;
+     *   <li>au rejeu d'une réponse de succès, le statut actuel de la course est relu : s'il n'est plus {@code ACCEPTEE}
+     *       ou {@code SUR_PLACE} ({@link RideRules#driverSeesCustomerPhone}), {@code passenger.phoneNumber} est rendu
+     *       nul (ADR 0019). Le reste de la réponse mémorisée est rejoué tel quel.
+     * </ul>
+     */
+    private RideIdempotency.Call driverTransitionCall(
+            RideReader reader,
+            UUID idempotencyKey,
+            String operation,
+            UUID rideId,
+            RideTransitionOrder order,
+            HttpServletRequest http) {
+        UUID tabletId = CallingTablet.current().map(CallingTablet::tabletId).orElse(null);
+        return new RideIdempotency.Call(
+                reader.userId(),
+                idempotencyKey,
+                operation,
+                RideRules.fingerprint(rideId, tabletId, order),
+                HttpStatus.OK.value(),
+                http.getRequestURI(),
+                replayed -> withoutStaleCustomerPhone(rideId, replayed));
+    }
+
+    /** Réponse rejouée sans le numéro du client si la course n'est plus {@code ACCEPTEE} ni {@code SUR_PLACE}. */
+    private JsonNode withoutStaleCustomerPhone(UUID rideId, JsonNode replayed) {
+        boolean phoneStillDelivered = rides.currentStatus(rideId)
+                .map(RideRules::driverSeesCustomerPhone)
+                .orElse(false);
+        if (!phoneStillDelivered
+                && replayed.path("passenger") instanceof ObjectNode passenger
+                && passenger.has(PHONE_NUMBER)) {
+            passenger.putNull(PHONE_NUMBER);
+        }
+        return replayed;
     }
 
     /**

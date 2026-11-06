@@ -380,14 +380,20 @@ final class RideRules {
     }
 
     /**
-     * Forme canonique d'une transition du chauffeur pour l'idempotence : la course visée, la position et l'heure du geste
-     * (l'opération est ajoutée par {@link RideIdempotency}). Un corps absent et un corps vide sont la même requête. Seule
-     * son empreinte SHA-256 est conservée, jamais cette forme.
+     * Forme canonique d'une transition du chauffeur pour l'idempotence : la course visée, la tablette appelante, la
+     * position et l'heure du geste (l'opération est ajoutée par {@link RideIdempotency}). La tablette en fait partie,
+     * comme pour {@code submitPositions} : la même clé envoyée depuis une autre tablette est une autre requête,
+     * refusée ({@code 422 IDEMPOTENCY_KEY_REUSED}) au lieu de rejouer une réponse que cette tablette ne doit pas voir
+     * (règle « Tablette appelante », ADR 0040 point 5). Un corps absent et un corps vide sont la même requête. Seule son
+     * empreinte SHA-256 est conservée, jamais cette forme.
+     *
+     * @param tabletId tablette appelante, ou {@code null} si aucune n'est résolue
      */
-    static String fingerprint(UUID rideId, RideTransitionOrder order) {
+    static String fingerprint(UUID rideId, UUID tabletId, RideTransitionOrder order) {
         GeoPoint position = order.position();
         return new StringBuilder()
                 .append("rideId=").append(rideId)
+                .append("|tabletId=").append(tabletId == null ? "-" : tabletId)
                 .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
                 .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
                 .toString();

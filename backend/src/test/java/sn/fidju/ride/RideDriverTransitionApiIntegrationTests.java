@@ -483,6 +483,62 @@ class RideDriverTransitionApiIntegrationTests {
         assertStatus(ride, to);
     }
 
+    /**
+     * Constat B1 (ADR 0019) : le rejeu de l'arrivée redonne le numéro du client tant que la course est {@code SUR_PLACE},
+     * plus après le démarrage ; le reste de la réponse mémorisée est rejoué tel quel.
+     */
+    @Test
+    void replayingTheArrivalAfterTheStartNoLongerGivesTheCustomerNumber() throws Exception {
+        UUID ride = insertRide(driverA, V1, shiftA, "ACCEPTEE");
+        UUID key = UUID.randomUUID();
+        transition(driverA, "DRIVER", ride, ARRIVE, key, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.passenger.phoneNumber").value(PHONE));
+        // Renvoi pendant SUR_PLACE (réponse perdue sur le réseau) : le numéro est encore livré.
+        transition(driverA, "DRIVER", ride, ARRIVE, key, null)
+                .andExpect(status().isOk())
+                .andExpect(header().string(RideIdempotency.REPLAYED_HEADER, "true"))
+                .andExpect(jsonPath("$.passenger.phoneNumber").value(PHONE));
+
+        transition(driverA, "DRIVER", ride, START, UUID.randomUUID(), null).andExpect(status().isOk());
+
+        String replay = transition(driverA, "DRIVER", ride, ARRIVE, key, null)
+                .andExpect(status().isOk())
+                .andExpect(header().string(RideIdempotency.REPLAYED_HEADER, "true"))
+                .andExpect(jsonPath("$.status").value("SUR_PLACE"))
+                .andExpect(jsonPath("$.passenger.phoneNumber").value(nullValue()))
+                .andExpect(jsonPath("$.passenger.displayName").value(CUSTOMER_NAME))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(replay).doesNotContain(PHONE).doesNotContain("700000009");
+        assertStatus(ride, "EN_COURSE");
+        assertEventCount(ride, 2);
+    }
+
+    /**
+     * Constat B1 (ADR 0040, point 5) : la tablette appelante entre dans l'empreinte ; la même clé et le même corps
+     * envoyés par le même chauffeur depuis la tablette d'un autre véhicule sont refusés comme une clé réutilisée, sans
+     * rejouer la réponse mémorisée.
+     */
+    @Test
+    void replayingFromAnotherTabletIsRefusedAsAReusedKey() throws Exception {
+        UUID ride = insertRide(driverA, V1, shiftA, "ACCEPTEE");
+        UUID key = UUID.randomUUID();
+        transition(driverA, "DRIVER", ride, ARRIVE, key, null).andExpect(status().isOk());
+
+        String fromOtherTablet = TestTokens.driverOn(T2).subject(driverA.toString()).bearer();
+        String refused = expectProblem(mvc.perform(post(path(ride, ARRIVE))
+                                .header(HttpHeaders.AUTHORIZATION, fromOtherTablet)
+                                .header(KEY, key.toString())),
+                        422, "IDEMPOTENCY_KEY_REUSED")
+                .andExpect(header().doesNotExist(RideIdempotency.REPLAYED_HEADER))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(refused).doesNotContain(PHONE).doesNotContain(CUSTOMER_NAME).doesNotContain("\"passenger\"");
+
+        assertStatus(ride, "SUR_PLACE");
+        assertEventCount(ride, 1);
+        assertStoredResponseCount(1);
+    }
+
     /** La même clé pour l'autre opération sur la même course : une autre requête, refusée. */
     @Test
     void theSameKeyCannotServeBothOperations() throws Exception {
