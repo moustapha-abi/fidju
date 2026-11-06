@@ -409,6 +409,26 @@ describe('Import d’un contour GeoJSON', () => {
         expect(result.maxDeviationM).toBeLessThanOrEqual(IMPORT_SIMPLIFY_TOLERANCE_M);
       }
     });
+
+    it('lit un cercle valide de 40 000 sommets sans figer le back-office', () => {
+      // 10 km de rayon autour du centre : dans l'emprise de la carte, 1,6 m entre deux sommets.
+      const ring = circle(40_000, 10_000);
+      const content = text(polygon(ring));
+      expect(content.length).toBeLessThan(IMPORT_MAX_FILE_BYTES);
+      expect(ring.map(roundPosition).every(insideMapBounds)).toBe(true);
+
+      const start = performance.now();
+      const result = readContour(content);
+      const elapsedMs = performance.now() - start;
+
+      expect(result.kind).toBe('simplify');
+      if (result.kind === 'simplify') {
+        expect(result.originalCount).toBe(40_000);
+      }
+      // Seuil large pour la CI : la comparaison de toutes les paires prenait une vingtaine de
+      // secondes.
+      expect(elapsedMs).toBeLessThan(2000);
+    });
   });
 
   describe('lecture du fichier dans le navigateur', () => {

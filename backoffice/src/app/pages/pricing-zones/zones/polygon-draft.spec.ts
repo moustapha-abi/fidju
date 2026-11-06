@@ -10,7 +10,9 @@ import {
   PolygonEditor,
   removeVertex,
   roundPosition,
+  segmentsIntersect,
   selectVertex,
+  selfIntersects,
   toPolygon,
 } from './polygon-draft';
 
@@ -22,6 +24,64 @@ const D: Position = [-16.28, 12.57];
 
 function draftOf(...vertices: Position[]): PolygonDraft {
   return { vertices, selected: null, holes: [] };
+}
+
+/**
+ * Ancien contrôle, gardé comme référence : comparaison de toutes les paires de côtés non
+ * voisins. `selfIntersects` doit donner exactement le même résultat.
+ */
+function selfIntersectsAllPairs(ring: readonly Position[]): boolean {
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const neighbours = j === i + 1 || (i === 0 && j === n - 1);
+      if (neighbours) continue;
+      if (segmentsIntersect(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Générateur pseudo-aléatoire reproductible (congruence linéaire). */
+function seeded(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return state / 2147483648;
+  };
+}
+
+/**
+ * Anneau aléatoire de `count` sommets. Sur une petite grille entière, les contacts, côtés
+ * colinéaires et sommets répétés sont fréquents ; `star` donne un anneau simple (sommets triés
+ * par angle autour d'un centre), `decimals` des coordonnées à 6 décimales près de Ziguinchor.
+ */
+function randomRing(
+  random: () => number,
+  count: number,
+  kind: 'grid' | 'star' | 'decimals',
+): Position[] {
+  if (kind === 'grid') {
+    const size = 2 + Math.floor(random() * 6);
+    return Array.from({ length: count }, () => [
+      Math.floor(random() * size),
+      Math.floor(random() * size),
+    ]);
+  }
+  if (kind === 'star') {
+    const angles = Array.from({ length: count }, () => random() * 2 * Math.PI).sort(
+      (a, b) => a - b,
+    );
+    return angles.map((angle) => {
+      const radius = 1 + Math.floor(random() * 4);
+      return [Math.round(radius * Math.cos(angle) * 4), Math.round(radius * Math.sin(angle) * 4)];
+    });
+  }
+  return Array.from({ length: count }, () =>
+    roundPosition([-16.28 + random() * 0.002, 12.56 + random() * 0.002]),
+  );
 }
 
 describe('Tracé d’un polygone de zone', () => {
@@ -114,6 +174,92 @@ describe('Tracé d’un polygone de zone', () => {
 
     it('accepte un polygone concave', () => {
       expect(draftIssues(draftOf([0, 0], [4, 0], [4, 4], [2, 1], [0, 4]))).toEqual([]);
+    });
+
+    it('détecte les auto-intersections comme la comparaison de toutes les paires de côtés', () => {
+      const random = seeded(20261106);
+      const counts = { grid: [0, 0], star: [0, 0], decimals: [0, 0] };
+      for (const kind of ['grid', 'star', 'decimals'] as const) {
+        for (let trial = 0; trial < 3000; trial++) {
+          const ring = randomRing(random, Math.floor(random() * 14), kind);
+          const expected = selfIntersectsAllPairs(ring);
+          expect(selfIntersects(ring), JSON.stringify(ring)).toBe(expected);
+          counts[kind][expected ? 1 : 0]++;
+        }
+      }
+      // Les deux issues sont bien représentées dans chaque famille d'anneaux.
+      for (const [without, withIntersection] of Object.values(counts)) {
+        expect(without).toBeGreaterThan(100);
+        expect(withIntersection).toBeGreaterThan(100);
+      }
+    });
+
+    it('traite comme avant les contacts, côtés colinéaires, sommets répétés et côtés voisins', () => {
+      const rings: Position[][] = [
+        // Côtés voisins seulement : triangle, aller-retour, anneau d'un seul sommet.
+        [
+          [0, 0],
+          [2, 0],
+          [1, 1],
+        ],
+        [
+          [0, 0],
+          [1, 0],
+        ],
+        [[0, 0]],
+        [],
+        // Sommet qui touche un côté non voisin.
+        [
+          [0, 0],
+          [2, 0],
+          [2, 2],
+          [1, 0],
+          [0, 2],
+        ],
+        // Côtés colinéaires qui se recouvrent, puis qui se suivent sans se toucher.
+        [
+          [0, 0],
+          [3, 0],
+          [3, 1],
+          [2, 0],
+          [1, 0],
+          [0, 1],
+        ],
+        [
+          [0, 0],
+          [1, 0],
+          [2, 0],
+          [3, 0],
+          [3, 1],
+        ],
+        // Sommet répété (non voisin) et retour sur le sommet précédent.
+        [
+          [0, 0],
+          [2, 0],
+          [1, 1],
+          [2, 0],
+          [2, 2],
+        ],
+        [
+          [0, 0],
+          [1, 0],
+          [1, 0],
+          [1, 1],
+        ],
+        // Côtés verticaux à la même longitude, puis nœud papillon.
+        [
+          [0, 0],
+          [0, 2],
+          [1, 2],
+          [1, 1],
+          [0, 1],
+          [-1, 3],
+        ],
+        [A, C, B, D],
+      ];
+      for (const ring of rings) {
+        expect(selfIntersects(ring), JSON.stringify(ring)).toBe(selfIntersectsAllPairs(ring));
+      }
     });
   });
 
