@@ -1811,11 +1811,17 @@ paths:
 
         **Minimisation.** Réservée au gestionnaire de flotte, qui valide la remise, et à
         l'administrateur, qui la consulte (ADR 0012). Le motif d'écart (`discrepancyReason`), texte
-        libre saisi par le chauffeur, n'est rendu que par cette opération dans la vue de caisse.
-        Aucune donnée du passager (nom, numéro de téléphone, points de départ ou d'arrivée) n'y
+        libre saisi par le chauffeur, n'est rendu dans la vue de caisse que par cette opération. Le
+        même motif reste rendu dans `Payment.discrepancyReason` à d'autres rôles (`getPayment`,
+        `listRidePayments`, message `PAYMENT_RECEIVED`), en attendant l'arbitrage de la question 40
+        (`docs/api/README.md`). Aucune donnée du passager (nom, numéro de téléphone, points de départ ou d'arrivée) n'y
         figure : la course n'est désignée que par son identifiant. Le chauffeur, l'opérateur et le
         support n'y ont pas accès (`403 FORBIDDEN`) ; le chauffeur suit sa caisse par
         `getShiftSummary` et `getCashHandover`.
+
+        Consultation non journalisée. Le motif d'écart n'est jamais écrit dans les journaux
+        applicatifs ni dans les traces d'erreur ; seuls les identifiants de la remise et de
+        l'appelant peuvent y figurer.
 
         Remise inconnue : `404 RESOURCE_NOT_FOUND`.
       x-roles: [FLEET_MANAGER, ADMIN]
@@ -6339,8 +6345,10 @@ components:
             Motif d'écart saisi par le chauffeur à l'encaissement (`CashPaymentCreate.discrepancyReason`),
             tel quel. Toujours renseigné quand `discrepancyXof` est non nul
             (`422 CASH_DISCREPANCY_REASON_REQUIRED` à l'encaissement) ; `null` si le chauffeur n'en a
-            saisi aucun. Rendu seulement aux rôles de
-            `listCashHandoverPayments` (`FLEET_MANAGER`, `ADMIN`).
+            saisi aucun. Dans la vue de caisse, rendu seulement aux rôles de
+            `listCashHandoverPayments` (`FLEET_MANAGER`, `ADMIN`). Le même motif reste rendu dans
+            `Payment.discrepancyReason` à d'autres rôles (`getPayment`, `listRidePayments`, message
+            `PAYMENT_RECEIVED`), en attendant l'arbitrage de la question 40 (`docs/api/README.md`).
     CashHandoverPaymentPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
