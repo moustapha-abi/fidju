@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fond de carte de Ziguinchor pour la recette (L1-TRK-03, partie 2a).
+"""Fond de carte de Ziguinchor pour la recette (L1-TRK-03, partie 2a ; emprise du département :
+L1-TRK-04, partie 1).
 
 Produit, dans le dossier donné par --sortie, les fichiers servis sous /carte/ par le service
 `carte` de la recette (infra/recette/README.md, « Fond de carte ») :
@@ -56,11 +57,21 @@ from pmtiles.writer import Writer
 PROTOMAPS_BUILD = "20261030"
 SOURCE_URL = f"https://build.protomaps.com/{PROTOMAPS_BUILD}.pmtiles"
 
-# Emprise attendue du rapport de couverture OSM (docs/cartographie/couverture-osm-ziguinchor.md) :
-# 12,52 à 12,62 N, −16,33 à −16,21 E, plus une marge de 0,02° (environ 2 km) de chaque côté.
+# Emprise : département de Ziguinchor (relation OSM 5568936, rectangle arrondi au centième de degré
+# dans l'issue #164 : 12,36 à 12,65 N, −16,54 à −15,89 E ; rectangle exact dans
+# docs/cartographie/donnees/osm-ziguinchor.json), plus une marge de 0,02° (environ 2 km) de chaque
+# côté, comme l'emprise de la ville qu'elle remplace (−16,35, 12,50, −16,19, 12,64).
 # Ordre : ouest, sud, est, nord.
-EMPRISE = (-16.35, 12.50, -16.19, 12.64)
+DEPARTEMENT = (-16.54, 12.36, -15.89, 12.65)
+MARGE = 0.02
+EMPRISE = (-16.56, 12.34, -15.87, 12.67)
 ZOOM_MAX = 15
+
+# Centre-ville : centre de l'emprise attendue du rapport de couverture OSM
+# (docs/cartographie/couverture-osm-ziguinchor.md : 12,52 à 12,62 N, −16,33 à −16,21 E), qui était
+# aussi le centre de l'ancienne emprise. Centre proposé à l'ouverture (en-tête PMTiles) et tuile
+# témoin du contrôle de sortie au zoom maximal. Ordre : longitude, latitude.
+CENTRE_VILLE = (-16.27, 12.57)
 
 GLYPHES_URL = "https://registry.npmjs.org/smp-noto-glyphs/-/smp-noto-glyphs-2.0.0.tgz"
 GLYPHES_INTEGRITE = (
@@ -72,6 +83,12 @@ TAILLE_MIN = 20_000
 TAILLE_MAX = 40_000_000
 TUILES_MAX = 5_000
 TELECHARGEMENT_MAX = 50_000_000
+# Lectures groupées : tuiles voisines dans la source lues en une seule requête par plage, comme
+# `pmtiles extract`. Jusqu'à ECART_MAX octets hors emprise lus entre deux tuiles d'une même
+# lecture, LECTURE_MAX octets au plus par lecture (sauf tuile seule plus grosse). Le surplus lu
+# reste compté dans TELECHARGEMENT_MAX.
+ECART_MAX = 16_384
+LECTURE_MAX = 4_000_000
 GLYPHE_MAX = 2_000_000
 
 ATTRIBUTION = "© les contributeurs d'OpenStreetMap"
@@ -181,6 +198,26 @@ def tuiles_emprise(emprise: tuple[float, float, float, float], zoom_max: int) ->
     return sorted(ids)
 
 
+def lectures_groupees(plages: list[tuple[int, int]]) -> list[tuple[int, int, list[tuple[int, int]]]]:
+    """Regroupe les plages (offset, longueur) des tuiles en lectures (début, fin, plages couvertes).
+
+    Les tuiles de la source sont rangées par identifiant (courbe de Hilbert) : celles d'une même
+    emprise y sont en grande partie voisines. Une lecture couvre la tuile suivante tant que l'écart
+    avec la précédente ne dépasse pas ECART_MAX et que la lecture reste sous LECTURE_MAX.
+    """
+    groupes: list[tuple[int, int, list[tuple[int, int]]]] = []
+    for offset, longueur in sorted(set(plages)):
+        fin_tuile = offset + longueur
+        if groupes:
+            debut, fin, membres = groupes[-1]
+            if offset - fin <= ECART_MAX and max(fin, fin_tuile) - debut <= LECTURE_MAX:
+                membres.append((offset, longueur))
+                groupes[-1] = (debut, max(fin, fin_tuile), membres)
+                continue
+        groupes.append((offset, fin_tuile, [(offset, longueur)]))
+    return groupes
+
+
 def extraire_tuiles(lire: Callable[[int, int], bytes], sortie: str) -> dict:
     entete = deserialize_header(lire(0, 127))
     if entete["internal_compression"] != Compression.GZIP:
@@ -214,23 +251,33 @@ def extraire_tuiles(lire: Callable[[int, int], bytes], sortie: str) -> dict:
         raise Echec(f"{len(ids)} tuiles demandées : emprise trop grande")
     journal(f"{len(ids)} tuiles à lire (zooms 0 à {zoom_max})")
 
+    # Emplacement de chaque tuile présente dans la source, puis lecture groupée des données : une
+    # requête par groupe de tuiles voisines, et non une par tuile.
+    emplacements: dict[int, tuple[int, int]] = {}
+    for tile_id in ids:
+        entree = trouver(tile_id)
+        if entree is not None:
+            emplacements[tile_id] = (entree.offset, entree.length)
+    if not emplacements:
+        raise Echec("aucune tuile dans l'emprise")
+    groupes = lectures_groupees(list(emplacements.values()))
+    journal(f"{len(emplacements)} tuiles présentes, {len(groupes)} lectures groupées")
+    contenus: dict[tuple[int, int], bytes] = {}
+    for debut, fin, membres in groupes:
+        bloc = lire(entete["tile_data_offset"] + debut, fin - debut)
+        if len(bloc) != fin - debut:
+            raise Echec("lecture tronquée dans la source")
+        for offset, longueur in membres:
+            contenus[(offset, longueur)] = bloc[offset - debut : offset - debut + longueur]
+
     chemin = os.path.join(sortie, "ziguinchor.pmtiles")
-    ecrites = 0
-    deja: dict[tuple[int, int], bytes] = {}
     with open(chemin, "wb") as f:
         ecrivain = Writer(f)
         for tile_id in ids:
-            entree = trouver(tile_id)
-            if entree is None:
-                continue
-            cle = (entree.offset, entree.length)
-            if cle not in deja:
-                deja[cle] = lire(entete["tile_data_offset"] + entree.offset, entree.length)
-            ecrivain.write_tile(tile_id, deja[cle])
-            ecrites += 1
-        if ecrites == 0:
-            raise Echec("aucune tuile dans l'emprise")
+            if tile_id in emplacements:
+                ecrivain.write_tile(tile_id, contenus[emplacements[tile_id]])
         ouest, sud, est, nord = EMPRISE
+        centre_lon, centre_lat = CENTRE_VILLE
         nouvel_entete = {
             "tile_type": entete["tile_type"],
             "tile_compression": entete["tile_compression"],
@@ -239,15 +286,16 @@ def extraire_tuiles(lire: Callable[[int, int], bytes], sortie: str) -> dict:
             "max_lon_e7": round(est * 1e7),
             "max_lat_e7": round(nord * 1e7),
             "center_zoom": 13,
-            "center_lon_e7": round((ouest + est) / 2 * 1e7),
-            "center_lat_e7": round((sud + nord) / 2 * 1e7),
+            "center_lon_e7": round(centre_lon * 1e7),
+            "center_lat_e7": round(centre_lat * 1e7),
         }
         metadonnees = dict(metadonnees)
         metadonnees.setdefault("attribution", ATTRIBUTION)
         metadonnees["fidju:emprise"] = list(EMPRISE)
         ecrivain.finalize(nouvel_entete, metadonnees)
 
-    return {"chemin": chemin, "tuiles": ecrites, "zoom_max": zoom_max, "metadonnees": metadonnees}
+    return {"chemin": chemin, "tuiles": len(emplacements), "tuiles_demandees": len(ids), "zoom_max": zoom_max,
+            "metadonnees": metadonnees}
 
 
 def controler_pmtiles(chemin: str, tuiles_attendues: int) -> dict:
@@ -268,9 +316,11 @@ def controler_pmtiles(chemin: str, tuiles_attendues: int) -> dict:
         raise Echec("emprise inattendue dans l'en-tête produit")
     if entete["addressed_tiles_count"] != tuiles_attendues or entete["tile_type"] != TileType.MVT:
         raise Echec("en-tête produit incohérent")
+    # Tuile témoin : centre-ville au zoom maximal (et non le centre de l'emprise, qui tombe depuis
+    # l'extension au département à quelques kilomètres au sud-est de la ville).
     centre_z = entete["max_zoom"]
-    x = tuile_x((ouest + est) / 2, centre_z)
-    y = tuile_y((sud + nord) / 2, centre_z)
+    x = tuile_x(CENTRE_VILLE[0], centre_z)
+    y = tuile_y(CENTRE_VILLE[1], centre_z)
     if not lecteur.get(centre_z, x, y):
         raise Echec("tuile du centre-ville absente au zoom maximal")
     return {"taille": taille, "sha256": hashlib.sha256(donnees).hexdigest(), "zoom_min": entete["min_zoom"],
@@ -369,12 +419,12 @@ Fond de carte de la recette FIDJU : licences et attribution
 Données cartographiques (ziguinchor.pmtiles)
   © les contributeurs d'OpenStreetMap.
   Le fichier ziguinchor.pmtiles, téléchargeable publiquement sous /carte/ziguinchor.pmtiles, est
-  un extrait d'OpenStreetMap (tuiles vectorielles de l'emprise de Ziguinchor), mis à disposition
+  un extrait d'OpenStreetMap (tuiles vectorielles du département de Ziguinchor), mis à disposition
   sous licence Open Database License (ODbL) 1.0 :
   https://opendatacommons.org/licenses/odbl/1-0/
   https://www.openstreetmap.org/copyright
   Source : build Protomaps Basemaps {source}
-  (https://protomaps.com, données OpenStreetMap), découpé à l'emprise de Ziguinchor par
+  (https://protomaps.com, données OpenStreetMap), découpé à l'emprise du département de Ziguinchor par
   infra/recette/carte/extraire.py ; provenance détaillée dans /carte/source.json.
   Attribution à afficher sur toute carte : « © les contributeurs d'OpenStreetMap », avec un lien
   vers https://www.openstreetmap.org/copyright.
@@ -419,7 +469,8 @@ def main(argv: list[str] | None = None) -> int:
         journal(f"source : {args.source}")
         resultat = extraire_tuiles(lire, sortie)
         controle = controler_pmtiles(resultat["chemin"], resultat["tuiles"])
-        journal(f"ziguinchor.pmtiles : {resultat['tuiles']} tuiles, {controle['taille']} octets")
+        journal(f"ziguinchor.pmtiles : {resultat['tuiles']} tuiles sur {resultat['tuiles_demandees']} demandées, "
+                f"{controle['taille']} octets")
 
         paquet = telecharger(args.glyphes)
         controler_integrite(paquet, args.glyphes_integrite)
@@ -439,6 +490,7 @@ def main(argv: list[str] | None = None) -> int:
         "emprise": {"ouest": EMPRISE[0], "sud": EMPRISE[1], "est": EMPRISE[2], "nord": EMPRISE[3]},
         "zooms": [controle["zoom_min"], controle["zoom_max"]],
         "tuiles": resultat["tuiles"],
+        "tuiles_demandees": resultat["tuiles_demandees"],
         "taille": controle["taille"],
         "sha256": controle["sha256"],
         "glyphes": {"paquet": args.glyphes, "integrite": args.glyphes_integrite, "plages": plages},
