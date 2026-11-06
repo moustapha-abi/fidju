@@ -2,12 +2,14 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   ElementRef,
   inject,
   Injector,
   input,
   OnInit,
+  output,
   signal,
   viewChild,
 } from '@angular/core';
@@ -25,7 +27,9 @@ import { durationParts } from '../../../shared/dakar-time';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
+import { CashHandoverValidationForm } from '../cash-handover-validation/cash-handover-validation-form';
 import {
+  CASH_HANDOVER_VALIDATE_ROLES,
   cashAmount,
   cashStatusClass,
   cashStatusKey,
@@ -38,6 +42,10 @@ type ShiftState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'loaded'; readonly summary: ShiftSummary }
   | { readonly kind: 'error'; readonly error: ApiError };
+
+/** Issue de la validation faite dans ce volet : validée, ou déjà validée entre-temps (`409`). */
+type ValidationOutcome =
+  { readonly kind: 'validated' } | { readonly kind: 'superseded'; readonly error: ApiError };
 
 type DetailState =
   | { readonly kind: 'loading' }
@@ -52,13 +60,18 @@ type DetailState =
  * Montre ce que le contrat expose : statut, nombre de courses payées en espèces, montant attendu
  * (calculé par le serveur), somme déclarée par le chauffeur à l'encaissement et l'écart entre les
  * deux ; pour une remise validée, le montant remis, l'écart, le commentaire, l'auteur et l'heure
- * de la validation. Lecture seule : aucune action de validation à ce stade.
+ * de la validation.
+ *
+ * Une remise à valider montre au gestionnaire de flotte, seul rôle du contrat pour
+ * `validateCashHandover`, le formulaire de validation (partie 3b) ; les autres rôles qui lisent
+ * les remises (administrateur) la voient en lecture seule. Après la validation, le détail montre
+ * la remise renvoyée par le serveur, validée, et prévient la liste.
  *
  * Le commentaire est un texte libre : interpolation seule, jamais `innerHTML`.
  */
 @Component({
   selector: 'fj-cash-handover-detail',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe],
+  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, CashHandoverValidationForm],
   templateUrl: './cash-handover-detail.html',
   styleUrl: './cash-handover-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -68,6 +81,12 @@ export class CashHandoverDetail implements OnInit {
   readonly handoverId = input.required<string>();
   /** Chauffeur de la remise, déjà lu par la liste ; `null` s'il n'est pas connu. */
   readonly driver = input<Driver | null>(null);
+  /** Remise validée depuis ce volet, ou trouvée déjà validée (`409`) : la liste se met à jour. */
+  readonly validated = output<CashHandover>();
+  /** Validation en cours : le volet ne se ferme pas. */
+  readonly busy = output<boolean>();
+  /** Validation dont l'issue est inconnue (coupure, erreur serveur) : la liste sera relue. */
+  readonly uncertain = output<void>();
 
   private readonly driverApi = inject(DriverApi);
   private readonly auth = inject(AuthService);
@@ -80,6 +99,12 @@ export class CashHandoverDetail implements OnInit {
   protected readonly shift = signal<ShiftState>({ kind: 'loading' });
   /** Zone d'annonce du volet : chargement, puis détail affiché. */
   protected readonly announcement = new LiveMessage<string>();
+  /** Issue de la validation faite dans ce volet, affichée au-dessus de la validation enregistrée. */
+  protected readonly outcome = signal<ValidationOutcome | null>(null);
+  /** Le compte peut valider une remise (`x-roles` de `validateCashHandover`). */
+  protected readonly canValidate = computed(() =>
+    this.auth.hasAnyRole(CASH_HANDOVER_VALIDATE_ROLES),
+  );
 
   protected readonly statusKey = cashStatusKey;
   protected readonly statusClass = cashStatusClass;
@@ -89,6 +114,7 @@ export class CashHandoverDetail implements OnInit {
   protected readonly nameOf = driverName;
 
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
+  private readonly successNotice = viewChild<ElementRef<HTMLElement>>('successNotice');
 
   constructor() {
     // À l'ouverture, le focus va au détail, qui reste en place quel que soit l'état.
@@ -122,6 +148,35 @@ export class CashHandoverDetail implements OnInit {
     this.auth.login(this.router.url);
   }
 
+  /**
+   * Remise validée par le serveur : le détail la montre telle qu'il l'a renvoyée, et le focus va
+   * au message de succès, le formulaire ayant disparu.
+   */
+  protected onValidated(handover: CashHandover): void {
+    this.state.set({ kind: 'loaded', handover });
+    this.outcome.set({ kind: 'validated' });
+    this.validated.emit(handover);
+    afterNextRender(() => this.successNotice()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
+
+  /**
+   * Remise déjà validée (`409 CASH_HANDOVER_ALREADY_VALIDATED`), relue par le formulaire : le
+   * détail montre la validation enregistrée, sous le message du refus. Le volet place le focus
+   * sur ce message à la fin de l'envoi.
+   */
+  protected onSuperseded(event: { handover: CashHandover; error: ApiError }): void {
+    this.state.set({ kind: 'loaded', handover: event.handover });
+    this.outcome.set({ kind: 'superseded', error: event.error });
+    this.validated.emit(event.handover);
+  }
+
+  /** Remise relue par le formulaire après un refus, toujours à valider : la saisie est gardée. */
+  protected onRefreshed(handover: CashHandover): void {
+    this.state.set({ kind: 'loaded', handover });
+  }
+
   /** Message de l'échec : une remise introuvable a son propre message. */
   protected errorOverride(error: ApiError): string | null {
     return error.status === 404 ? 'cash.detail.notFound' : null;
@@ -148,6 +203,7 @@ export class CashHandoverDetail implements OnInit {
   }
 
   private load(): void {
+    this.outcome.set(null);
     this.request?.unsubscribe();
     this.shiftRequest?.unsubscribe();
     this.state.set({ kind: 'loading' });

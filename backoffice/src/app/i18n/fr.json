@@ -120,7 +120,9 @@
     "driverNotAvailable": "Ce chauffeur n'est pas disponible pour cette action\u00a0: il est hors service, occupé ou désactivé.",
     "plannedShiftConflict": "Ce créneau chevauche un autre créneau du même chauffeur ou du même véhicule. Fermez le volet pour consulter le planning, puis changez l'horaire, le chauffeur ou le véhicule.",
     "plannedShiftNotEditable": "Ce créneau ne peut plus être annulé ni modifié\u00a0: il a commencé, un service y est rattaché ou il est déjà annulé. Son statut à jour est affiché ci-dessus.",
-    "plannedShiftStartInPast": "Le début du créneau est déjà passé à l'heure du serveur. Choisissez un début à venir."
+    "plannedShiftStartInPast": "Le début du créneau est déjà passé à l'heure du serveur. Choisissez un début à venir.",
+    "cashHandoverAlreadyValidated": "Cette remise de caisse a déjà été validée\u00a0: une remise ne se valide qu'une fois.",
+    "discrepancyCommentRequired": "Le serveur constate un écart entre le montant remis et le montant attendu\u00a0: un commentaire est obligatoire. Vérifiez le montant attendu, ajoutez un commentaire, puis réessayez."
   },
   "fleet": {
     "intro": "Les tricycles du pilote et la tablette fixée sur chacun. Une tablette n'est associée qu'à un seul véhicule à la fois.",
@@ -1264,6 +1266,32 @@
       "rideCount": "Courses réalisées",
       "unpaidRides": "Courses non payées",
       "shiftError": "Le récapitulatif du service n'a pas pu être lu."
+    },
+    "validate": {
+      "title": "Valider la remise",
+      "intro": "Comptez les espèces remises par le chauffeur, puis saisissez le montant. L'écart avec le montant attendu s'affiche au fil de la saisie.",
+      "amount": "Montant remis, en FCFA",
+      "currency": "FCFA",
+      "amountHelp": "Francs CFA entiers, sans décimale ni espace\u00a0; 0 si rien n'est remis.",
+      "amountRefused": "Le serveur a refusé ce montant. Vérifiez-le, puis réessayez.",
+      "gapPending": "Saisissez le montant remis",
+      "gapUnavailable": "Non calculable",
+      "comment": "Commentaire",
+      "commentRequired": "(obligatoire\u00a0: écart constaté)",
+      "commentHelp": "Décrivez les faits constatés sur l'écart\u00a0: monnaie manquante, erreur de rendu… N'y mettez ni nom ni numéro de passager, ni information sensible. Ce commentaire est enregistré à votre nom et visible du chauffeur concerné. {{max}} caractères au plus.",
+      "commentMissing": "Un écart est constaté\u00a0: ajoutez un commentaire qui l'explique.",
+      "commentRefused": "Le serveur constate un écart avec le montant attendu\u00a0: un commentaire est obligatoire.",
+      "review": "Valider la remise",
+      "blockedAmount": "Saisissez le montant remis pour valider la remise.",
+      "blockedComment": "Ajoutez un commentaire pour valider la remise.",
+      "confirmTitle": "Confirmer la validation",
+      "effect": "Une remise validée ne peut plus être modifiée. La validation est enregistrée à votre nom, avec l'heure, le montant attendu, le montant remis, l'écart et le commentaire.",
+      "back": "Modifier la saisie",
+      "confirm": "Confirmer la validation",
+      "success": "Remise validée. La validation enregistrée est affichée ci-dessous.",
+      "alreadyValidated": "Cette remise avait déjà été validée, depuis un autre poste ou par un envoi précédent\u00a0: votre saisie n'a pas été enregistrée. La validation enregistrée est affichée ci-dessous.",
+      "alreadyValidatedUnread": "Cette remise a déjà été validée, mais elle n'a pas pu être relue. Fermez le volet, puis actualisez la liste.",
+      "notFound": "Cette remise de caisse est introuvable\u00a0: elle n'a pas été validée. Fermez le volet, puis actualisez la liste."
     }
   },
   "comingSoon": {

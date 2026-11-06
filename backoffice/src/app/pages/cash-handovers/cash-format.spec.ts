@@ -1,3 +1,5 @@
+import { FormControl } from '@angular/forms';
+
 import { driver } from '../../../testing/driver-fixtures';
 import {
   cashAmount,
@@ -6,6 +8,8 @@ import {
   declaredGap,
   driverName,
   gapOf,
+  parseReceivedAmount,
+  receivedAmountValidator,
 } from './cash-format';
 
 describe('Caisse : mise en forme', () => {
@@ -45,5 +49,29 @@ describe('Caisse : mise en forme', () => {
   it('compose le nom du chauffeur, vide s’il n’est pas connu', () => {
     expect(driverName(driver())).toBe('Modou Démo');
     expect(driverName(null)).toBe('');
+  });
+
+  it('accepte un montant remis entier positif ou nul, tel qu’il est écrit', () => {
+    const check = (value: unknown) => receivedAmountValidator(new FormControl(value));
+
+    expect(check('0')).toBeNull();
+    expect(check(' 1800 ')).toBeNull();
+    expect(check('')).toEqual({ required: true });
+    expect(check('   ')).toEqual({ required: true });
+    expect(check(null)).toEqual({ required: true });
+    expect(check('-5')).toEqual({ min: { min: 0, actual: -5 } });
+    for (const refused of ['1800,5', '1800.5', '1e3', '1 800', '1800 FCFA', 'abc', '+5']) {
+      expect(check(refused)).toEqual({ integer: true });
+    }
+    expect(check('9007199254740993')).toEqual({ tooLarge: true });
+  });
+
+  it('lit le montant remis valide, sinon rien', () => {
+    expect(parseReceivedAmount('0')).toBe(0);
+    expect(parseReceivedAmount(' 1800 ')).toBe(1800);
+    expect(parseReceivedAmount('-5')).toBeNull();
+    expect(parseReceivedAmount('1800,5')).toBeNull();
+    expect(parseReceivedAmount('9007199254740993')).toBeNull();
+    expect(parseReceivedAmount(1800)).toBeNull();
   });
 });

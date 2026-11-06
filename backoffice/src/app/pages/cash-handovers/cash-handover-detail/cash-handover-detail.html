@@ -121,6 +121,25 @@
         </section>
 
         @if (current.status === 'VALIDATED') {
+          @if (outcome(); as done) {
+            @if (done.kind === 'validated') {
+              <p
+                #successNotice
+                class="alert alert-success"
+                tabindex="-1"
+                data-testid="cash-validate-success"
+              >
+                {{ 'cash.validate.success' | translate }}
+              </p>
+            } @else {
+              <div data-testid="cash-validate-superseded">
+                <fj-error-alert
+                  [error]="done.error"
+                  messageOverride="cash.validate.alreadyValidated"
+                />
+              </div>
+            }
+          }
           @let received = amount(current.receivedAmountXof);
           @let receivedDiff = gap(current.discrepancyXof);
           <section
@@ -178,9 +197,20 @@
             }
           </section>
         } @else if (current.status === 'PENDING_VALIDATION') {
-          <p class="notice-info" data-testid="cash-detail-pending">
-            {{ 'cash.detail.pendingNote' | translate }}
-          </p>
+          @if (canValidate()) {
+            <fj-cash-handover-validation-form
+              [handover]="current"
+              (validated)="onValidated($event)"
+              (superseded)="onSuperseded($event)"
+              (refreshed)="onRefreshed($event)"
+              (busy)="busy.emit($event)"
+              (uncertain)="uncertain.emit()"
+            />
+          } @else {
+            <p class="notice-info" data-testid="cash-detail-pending">
+              {{ 'cash.detail.pendingNote' | translate }}
+            </p>
+          }
         }
 
         <section class="section" aria-labelledby="cash-detail-shift">

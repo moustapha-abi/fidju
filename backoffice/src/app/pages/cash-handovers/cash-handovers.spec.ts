@@ -489,8 +489,8 @@ describe('Caisse : remises de caisse', () => {
       return text(root.querySelector(`[data-testid="${testId}"]`));
     }
 
-    it('relit la remise et son service, et montre ce que le contrat expose', async () => {
-      await render();
+    it('relit la remise et son service, et montre ce que le contrat expose (administrateur, lecture seule)', async () => {
+      await render([PENDING, SECOND], { roles: ['ADMIN'] });
       await open();
 
       expect(root.querySelector('dialog')).not.toBeNull();
@@ -526,6 +526,7 @@ describe('Caisse : remises de caisse', () => {
 
       const labels = Array.from(detail()?.querySelectorAll('button') ?? []).map((b) => text(b));
       expect(labels.some((label) => /^valider/i.test(label))).toBe(false);
+      expect(root.querySelector('[data-testid="cash-validate"]')).toBeNull();
     });
 
     it('n’affiche aucun avertissement quand le montant déclaré égale le montant attendu', async () => {

@@ -344,6 +344,42 @@ describe('DriverApi', () => {
       expect((await result).status).toBe('VALIDATED');
     });
 
+    it('valide une remise avec le montant remis, le commentaire et la clé (validateCashHandover)', async () => {
+      const result = firstValueFrom(
+        api.validateCashHandover(
+          'remise/1',
+          { receivedAmountXof: 1800, comment: 'Manque de 100 FCFA' },
+          'cle-3',
+        ),
+      );
+
+      const request = http.expectOne(`${URL}/remise%2F1/validate`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({
+        receivedAmountXof: 1800,
+        comment: 'Manque de 100 FCFA',
+      });
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-3');
+      request.flush(
+        cashHandover({ status: 'VALIDATED', receivedAmountXof: 1800, discrepancyXof: -100 }),
+      );
+
+      const validated = await result;
+      expect(validated.status).toBe('VALIDATED');
+      expect(validated.discrepancyXof).toBe(-100);
+    });
+
+    it('valide sans commentaire ni clé quand elle n’est pas fournie', async () => {
+      const result = firstValueFrom(api.validateCashHandover('remise-2', { receivedAmountXof: 0 }));
+
+      const request = http.expectOne(`${URL}/remise-2/validate`);
+      expect(request.request.body).toEqual({ receivedAmountXof: 0 });
+      expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+      request.flush(cashHandover({ status: 'VALIDATED' }));
+
+      expect((await result).status).toBe('VALIDATED');
+    });
+
     it('lit le récapitulatif d’un service (getShiftSummary)', async () => {
       const result = firstValueFrom(api.getShiftSummary('service-1'));
 
