@@ -76,7 +76,9 @@
             <th scope="col">{{ 'fleet.vehicle.fleetNumberShort' | translate }}</th>
             <th scope="col">{{ 'fleet.vehicle.plateNumber' | translate }}</th>
             <th scope="col">{{ 'fleet.vehicle.model' | translate }}</th>
-            <th scope="col" class="num">{{ 'fleet.vehicle.seatCapacity' | translate }}</th>
+            <th scope="col" class="num head-wrap">
+              {{ 'fleet.vehicle.seatCapacity' | translate }}
+            </th>
             <th scope="col" class="num">{{ 'fleet.vehicle.odometerKm' | translate }}</th>
             <th scope="col">{{ 'fleet.vehicle.status' | translate }}</th>
             <th scope="col">{{ 'fleet.vehicle.tablet' | translate }}</th>
@@ -96,6 +98,22 @@
               <td class="num">{{ vehicle.seatCapacity }}</td>
               <td class="num">
                 {{ 'fleet.vehicle.km' | translate: { km: (vehicle.odometerKm | fjInteger) } }}
+                @if (canReadOdometer()) {
+                  <!-- Sous la valeur, hors de la colonne d'actions, qui garde sa largeur. -->
+                  <span class="readings-link">
+                    <button
+                      type="button"
+                      class="btn btn-link btn-small"
+                      [attr.data-show-readings]="vehicle.id"
+                      [attr.aria-label]="
+                        'odometer.showLabel' | translate: { plate: vehicle.plateNumber }
+                      "
+                      (click)="showReadings(vehicle)"
+                    >
+                      {{ 'odometer.show' | translate }}
+                    </button>
+                  </span>
+                }
               </td>
               <td>
                 <span class="badge" [class]="'status-' + vehicle.status">
@@ -131,19 +149,6 @@
                     >
                       {{ 'common.edit' | translate }}
                     </button>
-                    @if (canReadOdometer()) {
-                      <button
-                        type="button"
-                        class="btn btn-link btn-small"
-                        [attr.data-show-readings]="vehicle.id"
-                        [attr.aria-label]="
-                          'odometer.showLabel' | translate: { plate: vehicle.plateNumber }
-                        "
-                        (click)="showReadings(vehicle)"
-                      >
-                        {{ 'odometer.show' | translate }}
-                      </button>
-                    }
                   </div>
                 </td>
               }

@@ -74,7 +74,7 @@ type Panel =
     OdometerReadings,
   ],
   templateUrl: './fleet-assets.html',
-  styleUrl: './fleet-assets.css',
+  styleUrls: ['./fleet-assets.css', './fleet-assets-vehicles.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class FleetAssets implements OnInit {

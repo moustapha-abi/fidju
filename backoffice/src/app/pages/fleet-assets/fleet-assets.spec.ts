@@ -1308,6 +1308,21 @@ describe('Véhicules et tablettes', () => {
       expect(button('Relevés de kilométrage de DEMO-ZG-01')).toBeTruthy();
     });
 
+    it('place « Relevés » sous le kilométrage, hors de la colonne d’actions', async () => {
+      await render(['FLEET_MANAGER']);
+      await loadLists();
+
+      const link = button('Relevés de kilométrage de DEMO-ZG-02');
+      expect(link.textContent?.trim()).toBe('Relevés');
+      expect(link.closest('td')?.textContent).toContain('9\u202f870\u00a0km');
+      expect(link.closest('td.actions')).toBeNull();
+      // La colonne d'actions des véhicules ne garde que « Modifier ».
+      const actions = rows(sections()[0])[0].querySelector('td.actions');
+      expect(
+        Array.from(actions?.querySelectorAll('button') ?? []).map((b) => b.textContent?.trim()),
+      ).toEqual(['Modifier']);
+    });
+
     it('relit véhicules, plans et entretiens après un relevé saisi', async () => {
       await render(['FLEET_MANAGER']);
       await loadLists();

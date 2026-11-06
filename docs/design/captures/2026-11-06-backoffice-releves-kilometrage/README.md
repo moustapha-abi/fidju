@@ -12,7 +12,7 @@ L1-FLT-02 (issue #112), partie 5b : section « Relevés de kilométrage » de la
 | `06-saisie-releve-vide-*.png` | Volet « Saisir un relevé de kilométrage » (gestionnaire de flotte et administrateur) : aucune valeur proposée, dernier kilométrage connu rappelé, heure et note facultatives |
 | `06-saisie-releve-erreur-kilometrage-inferieur-*.png` | Kilométrage saisi inférieur au dernier relevé valide (`422 ODOMETER_INVALID`) : message sous le champ, qui renvoie un relevé trop élevé vers la correction par le gestionnaire de flotte |
 | `07-erreur-409-releve-deja-invalide-*.png` | Relevé corrigé entre-temps depuis un autre poste (« Aminata DÉMO ») : `409 ODOMETER_READING_ALREADY_INVALIDATED` expliqué, plus de confirmation possible, seul « Fermer » reste ; derrière le volet, la liste relue montre la correction enregistrée |
-| `08-vehicules-bouton-releves-*.png` | Tableau des véhicules : bouton « Relevés » sur chaque ligne, qui affiche les relevés du véhicule dans la section et y place le focus |
+| `08-vehicules-bouton-releves-*.png` | Tableau des véhicules : lien « Relevés » sous le kilométrage de chaque véhicule (nom accessible « Relevés de kilométrage de DEMO-ZG-0x », zone cliquable de 48 px de haut), qui affiche les relevés du véhicule dans la section et y place le focus. La colonne d'actions ne garde que « Modifier » ; l'intitulé « Places passagers » passe sur deux lignes, et le tableau tient en entier à 1280 px, IMEI de la tablette compris (vérifié par le script : aucune cellule sous la colonne d'actions, aucun défilement horizontal) |
 
 ## Méthode
 
