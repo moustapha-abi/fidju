@@ -259,7 +259,7 @@ describe('Relevés de kilométrage', () => {
       expect(text(invalidated.querySelector('.invalidated-badge'))).toBe('Invalidé');
       const detail = text(el('[data-testid="odometer-invalidation"]', invalidated));
       expect(detail).toContain('Corrigé le 05/11/2026 · 09:12');
-      expect(detail).toContain('Par : Fatou DÉMO, Gestionnaire de flotte');
+      expect(detail).toContain('Par : Fatou DÉMO, gestionnaire de flotte');
       expect(detail).toContain('Motif : Chiffre en trop saisi à la prise de service (démo)');
       // Aucun identifiant de compte à l'écran : seul le libellé et le rôle du contrat.
       expect(root.textContent).not.toContain('0193f0c2-0000-7000-8000-0000000000f1');
@@ -294,7 +294,7 @@ describe('Relevés de kilométrage', () => {
       await load(['FLEET_MANAGER'], [{ ...O_BAD, invalidation }]);
 
       const detail = text(el('[data-testid="odometer-invalidation"]'));
-      expect(detail).toContain('Par : Gestionnaire de flotte');
+      expect(detail).toContain('Par : gestionnaire de flotte');
       expect(detail).toContain('Motif : Erreur <b>(démo)</b>');
       expect(row('o-bad').querySelector('b')).toBeNull();
       // Remplacement absent de la page : pas de lien, une indication.

@@ -350,12 +350,17 @@ export class OdometerReadings {
     return reading.status === 'INVALIDATED';
   }
 
-  /** Rôle de l'auteur, en clair ; une action du système ou un rôle hors back-office à part. */
+  /**
+   * Rôle de l'auteur, en minuscule au milieu de la phrase « Par : … » (les libellés `roles.*`
+   * servent d'intitulés) ; une action du système ou un rôle hors back-office à part.
+   */
   protected roleKey(actor: Actor): string {
     if (actor.role === 'SYSTEM') {
-      return 'odometer.reading.system';
+      return 'odometer.reading.role.system';
     }
-    return isBackofficeRole(actor.role) ? `roles.${actor.role}` : 'odometer.reading.otherRole';
+    return isBackofficeRole(actor.role)
+      ? `odometer.reading.role.${actor.role}`
+      : 'odometer.reading.role.otherRole';
   }
 
   /** Place le focus sur la ligne d'un relevé de la liste (relevé de remplacement ou invalidé). */

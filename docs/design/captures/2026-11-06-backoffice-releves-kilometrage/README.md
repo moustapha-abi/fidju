@@ -8,7 +8,11 @@ L1-FLT-02 (issue #112), partie 5b : section « Relevés de kilométrage » de la
 | `02-formulaire-correction-*.png` | Volet de correction du relevé manuel de 12 300 km : rappel du relevé, règle du contrat, kilométrage correct et motif obligatoire saisis |
 | `03-confirmation-correction-*.png` | Confirmation : ancienne valeur barrée, nouvelle valeur, motif, effets de la correction (relevé invalidé et remplacé, kilométrage et échéances recalculés, correction enregistrée au nom du gestionnaire) |
 | `04-erreur-422-kilometrage-refuse-*.png` | Valeur hors de l'intervalle des relevés valides voisins (`422 ODOMETER_INVALID`) : retour à la saisie, message au champ et explication en français, saisie gardée |
-| `05-correction-enregistree-*.png` | Succès : message avec l'ancienne et la nouvelle valeur, liste relue, relevé corrigé invalidé et barré, relevé de remplacement d'origine « Correction » qui a reçu le focus |
+| `05-correction-enregistree-*.png` | Succès : message avec l'ancienne et la nouvelle valeur, liste relue, relevé corrigé invalidé et barré, relevé de remplacement d'origine « Correction » qui a reçu le focus, entouré sur toute la ligne, colonne « Corriger » comprise |
+| `06-saisie-releve-vide-*.png` | Volet « Saisir un relevé de kilométrage » (gestionnaire de flotte et administrateur) : aucune valeur proposée, dernier kilométrage connu rappelé, heure et note facultatives |
+| `06-saisie-releve-erreur-kilometrage-inferieur-*.png` | Kilométrage saisi inférieur au dernier relevé valide (`422 ODOMETER_INVALID`) : message sous le champ, qui renvoie un relevé trop élevé vers la correction par le gestionnaire de flotte |
+| `07-erreur-409-releve-deja-invalide-*.png` | Relevé corrigé entre-temps depuis un autre poste (« Aminata DÉMO ») : `409 ODOMETER_READING_ALREADY_INVALIDATED` expliqué, plus de confirmation possible, seul « Fermer » reste ; derrière le volet, la liste relue montre la correction enregistrée |
+| `08-vehicules-bouton-releves-*.png` | Tableau des véhicules : bouton « Relevés » sur chaque ligne, qui affiche les relevés du véhicule dans la section et y place le focus |
 
 ## Méthode
 

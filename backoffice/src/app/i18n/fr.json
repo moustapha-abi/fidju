@@ -406,8 +406,14 @@
       "showCorrected": "Voir le relevé invalidé",
       "replacesElsewhere": "Remplace un relevé invalidé, plus loin dans la liste.",
       "noCorrection": "Aucune correction",
-      "system": "Système",
-      "otherRole": "Autre compte"
+      "role": {
+        "OPERATOR": "opérateur d'exploitation",
+        "FLEET_MANAGER": "gestionnaire de flotte",
+        "SUPPORT": "support client",
+        "ADMIN": "administrateur",
+        "system": "système",
+        "otherRole": "autre compte"
+      }
     },
     "notice": {
       "recorded": "Relevé de {{km}}\u00a0km enregistré pour {{plate}}.",
