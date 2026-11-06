@@ -12,3 +12,10 @@ fidju:
     # alertes sur les services d'une autre classe de test. Les tests de L1-TRK-02 appellent la détection eux-mêmes, avec
     # une horloge simulée.
     silent-tablet-check-interval: P365D
+  fleet:
+    maintenance-due-by-date:
+      # Réévaluation quotidienne des échéances par date (L1-FLT-02, partie 6b) : ni passe à 00:05 ni passe au démarrage
+      # pendant les tests. Les contextes restent en cache et partagent la base : une passe lancée par l'un d'eux
+      # ouvrirait des alertes sur les plans d'une autre classe de test. MaintenanceDueByDateIntegrationTests appelle la
+      # passe elle-même, avec une horloge simulée.
+      enabled: false

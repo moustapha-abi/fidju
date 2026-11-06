@@ -30,4 +30,12 @@ interface MaintenancePlanRepository extends JpaRepository<MaintenancePlanEntity,
     List<MaintenancePlanEntity> findByActive(boolean active);
 
     List<MaintenancePlanEntity> findByVehicleIdAndActive(UUID vehicleId, boolean active);
+
+    /**
+     * Plans actifs, non terminés, avec une échéance par date : candidats de la réévaluation quotidienne
+     * ({@link MaintenanceDueByDateReevaluation}).
+     */
+    @Query("select p from MaintenancePlanEntity p where p.active = true and p.completedAt is null"
+            + " and p.dueDate is not null order by p.id")
+    List<MaintenancePlanEntity> findActiveNotCompletedWithDueDate();
 }
