@@ -1,0 +1,81 @@
+/* Liste des chauffeurs : complète `../drivers-shifts.css` (blocs, filtres, tableau, états). */
+
+.block-head {
+  align-items: flex-start;
+}
+
+.block-intro + .block-intro {
+  margin-top: -6px;
+}
+
+.refresh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.read-at {
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.read-at p {
+  margin: 0;
+}
+
+.filters .field {
+  flex-basis: 240px;
+}
+
+/* Disponibilité : pastilles de la charte (§ 5), comme « Flotte en direct » ; contrastes AA. */
+.availability-AVAILABLE {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.availability-ON_RIDE {
+  background: var(--fj-yellow);
+  color: var(--fj-black);
+}
+
+.availability-OFF_DUTY {
+  background: var(--fj-surface);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+/* Disponibilité hors contrat : gris à contour pointillé, texte #5A5D55 sur #F4F5F0 (6,12:1). */
+.availability-unknown {
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+  outline: 1px dashed var(--fj-border-strong);
+  outline-offset: -1px;
+}
+
+/* Compte désactivé : même badge que l'écran « Comptes » (gris à contour, #5A5D55 sur #F4F5F0,
+   6,12:1) ; pas de rouge, réservé aux erreurs (charte § 2). « Actif » reste en texte simple. */
+.account-disabled {
+  background: var(--fj-field-bg);
+  color: var(--fj-text-secondary);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+/* Note moyenne « 4,8 ★ » (charte, carte du chauffeur) : texte noir 700, étoile pleine jaune à
+   contour noir, jamais jaune sans contour sur fond clair. */
+.rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--fj-text);
+  font-weight: 700;
+}
+
+.star {
+  fill: var(--fj-yellow);
+  stroke: var(--fj-black);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}

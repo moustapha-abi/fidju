@@ -16,7 +16,10 @@
  *
  * <p>API publique : l'événement {@link sn.fidju.ride.RideStatusChanged} et ses types ({@link sn.fidju.ride.RideStatus},
  * {@link sn.fidju.ride.RideOrigin}), selon {@code docs/conception/evenements-modules.md}, section 3.6 ; la bascule en
- * dispatch opérateur ({@link sn.fidju.ride.RideAssignment#handOverToOperator}), appelée par le module {@code dispatch}.
+ * dispatch opérateur ({@link sn.fidju.ride.RideAssignment#handOverToOperator}), appelée par le module {@code dispatch} ;
+ * la course à payer, verrouillée, et le passage à {@code PAYEE} sur un paiement réussi
+ * ({@link sn.fidju.ride.RidePaymentUpdates}), appelés par le module {@code payment} dans sa transaction (L1-PAY-01,
+ * partie 1 : prix final, heure du paiement et dernier paiement, colonnes de la migration V21).
  * Implémente la SPI {@link sn.fidju.driver.DriverRideActivity} du module Chauffeurs (course active d'un chauffeur).
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *

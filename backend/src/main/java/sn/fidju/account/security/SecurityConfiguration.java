@@ -77,6 +77,8 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/drivers} ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : en plus, quelle que soit la
  *       méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par
  *       le filtre de la même façon ; les sous-chemins ({@code /api/v1/drivers/{driverId}/...}) n'en relèvent pas ;
+ *   <li>{@code /api/v1/payments/cash} ({@code recordCashPayment}, tag {@code payment}, L1-PAY-01) : en plus, quelle que
+ *       soit la méthode, le rôle {@code DRIVER}, vérifié par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -243,6 +245,13 @@ class SecurityConfiguration {
         Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
     };
 
+    /**
+     * Encaissement en espèces ({@code recordCashPayment}, tag {@code payment}, L1-PAY-01) : {@code x-roles: [DRIVER]}.
+     * Les autres routes du tag ({@code /api/v1/payments/{paymentId}}, {@code /api/v1/payments/mobile-money}…) ont leurs
+     * propres rôles et ne sont pas couvertes ici.
+     */
+    static final String[] CASH_PAYMENT_PATHS = {"/api/v1/payments/cash", "/api/v1/payments/cash/**"};
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -303,6 +312,10 @@ class SecurityConfiguration {
                         // au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle que
                         // soit la méthode (même principe que C57).
                         .requestMatchers(DRIVER_LIST_PATH).hasAnyRole(DRIVER_LIST_ROLES)
+                        // Encaissement en espèces (recordCashPayment, x-roles [DRIVER]) : refus au filtre des autres
+                        // rôles, TABLET compris, avant toute lecture de l'en-tête Idempotency-Key ou du corps (même
+                        // principe que C57).
+                        .requestMatchers(CASH_PAYMENT_PATHS).hasRole(Role.DRIVER.name())
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

@@ -11,6 +11,8 @@ import {
   PlannedShiftPage,
   PlannedShiftStatus,
   PlannedShiftUpdate,
+  RatedDriver,
+  RatedDriverPage,
   ShiftPage,
   ShiftStatus,
 } from './driver.models';
@@ -80,6 +82,32 @@ function keptFields(item: Driver): Driver {
   return driver;
 }
 
+/** Tolérance de la comparaison au dixième (erreur de représentation des nombres flottants). */
+const TENTH_TOLERANCE = 1e-9;
+
+/**
+ * Note du contrat : nombre de 1 à 5, déjà arrondi au dixième par le serveur. Le client ne
+ * l'arrondit jamais : une valeur qui n'est pas un multiple de 0,1 est hors contrat.
+ */
+function isContractRating(value: unknown): value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 5) {
+    return false;
+  }
+  const tenths = value * 10;
+  return Math.abs(Math.round(tenths) - tenths) < TENTH_TOLERANCE;
+}
+
+/**
+ * Chauffeur gardé pour le gestionnaire de flotte et l'administrateur : les champs de `keptFields`
+ * et la note moyenne reçue, telle quelle. Une note absente ou hors contrat (pas un nombre, hors de
+ * l'intervalle 1 à 5, ou pas un multiple de 0,1) est rendue `null` : elle n'est jamais arrondie
+ * ni recalculée ici.
+ */
+function keptFieldsWithRating(item: Driver & { averageRating?: unknown }): RatedDriver {
+  const rating = item.averageRating;
+  return { ...keptFields(item), averageRating: isContractRating(rating) ? rating : null };
+}
+
 /**
  * Client des chauffeurs et de leurs services (tag `driver` de `docs/api/openapi.yaml`). Rôles
  * (`x-roles`) : `listShifts` est lu par OPERATOR, FLEET_MANAGER et ADMIN ; `listDrivers` par
@@ -105,6 +133,21 @@ export class DriverApi {
       map((page) => ({
         nextCursor: page.nextCursor ?? null,
         items: (page.items ?? []).map(keptFields),
+      })),
+    );
+  }
+
+  /**
+   * `listDrivers` lu par le gestionnaire de flotte ou l'administrateur, seuls rôles à qui le
+   * serveur renvoie la note moyenne (ADR 0033) : même page que `listDrivers`, note gardée. À
+   * n'appeler que pour ces rôles ; l'écran ne montre la note qu'à eux. Le numéro de téléphone
+   * n'est jamais repris.
+   */
+  listDriversWithRating(query: DriverListQuery = {}): Observable<RatedDriverPage> {
+    return this.http.get<DriverPage>(`${API_BASE}/drivers`, { params: toParams(query) }).pipe(
+      map((page) => ({
+        nextCursor: page.nextCursor ?? null,
+        items: (page.items ?? []).map(keptFieldsWithRating),
       })),
     );
   }

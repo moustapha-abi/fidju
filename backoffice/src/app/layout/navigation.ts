@@ -23,8 +23,9 @@ export const NAVIGATION: readonly NavigationItem[] = [
   { path: 'demandes-sans-chauffeur', labelKey: 'nav.unassignedRides', roles: ['OPERATOR'] },
   // listRides : sans ADMIN.
   { path: 'courses', labelKey: 'nav.rides', roles: ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'] },
-  // listShifts : sans SUPPORT. À revoir avec la liste des chauffeurs (listDrivers, lue aussi
-  // par SUPPORT) quand son écran arrivera.
+  // listShifts : sans SUPPORT. SUPPORT exclu volontairement de « Chauffeurs et services » au
+  // lot 1 (pas de besoin démontré), bien que listDrivers lui soit ouverte : question posée au
+  // product owner titulaire.
   {
     path: 'chauffeurs-services',
     labelKey: 'nav.driversShifts',

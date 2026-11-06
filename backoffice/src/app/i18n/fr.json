@@ -580,7 +580,48 @@
     },
     "drivers": {
       "title": "Chauffeurs",
-      "message": "La liste des chauffeurs arrivera dans une prochaine version du back-office."
+      "intro": "Tous les chauffeurs par ordre alphabétique, avec leur disponibilité et le tricycle de leur service en cours. La liste est lue à l'ouverture de la page, puis à la demande avec «\u00a0Actualiser\u00a0».",
+      "ratingIntro": "Note moyenne\u00a0: notes données par les passagers sur les 12\u00a0derniers mois. La note ne sert pas à l'attribution des courses.",
+      "caption": "Chauffeurs, par ordre alphabétique",
+      "loading": "Chargement des chauffeurs…",
+      "readAtNone": "Aucun chauffeur affiché\u00a0· liste lue le {{at}}",
+      "readAtOne": "1 chauffeur affiché\u00a0· liste lue le {{at}}",
+      "readAtMany": "{{count}} chauffeurs affichés\u00a0· liste lue le {{at}}",
+      "refresh": "Actualiser",
+      "refreshLabel": "Actualiser la liste des chauffeurs",
+      "empty": "Aucun chauffeur enregistré pour le moment.",
+      "emptyFiltered": "Aucun chauffeur ne correspond à ce filtre.",
+      "more": "Afficher plus",
+      "loadingMore": "Chargement…",
+      "filters": {
+        "label": "Filtrer les chauffeurs",
+        "availability": "Disponibilité",
+        "all": "Toutes les disponibilités",
+        "apply": "Filtrer",
+        "reset": "Effacer le filtre"
+      },
+      "availability": {
+        "AVAILABLE": "Disponible",
+        "ON_RIDE": "En course",
+        "OFF_DUTY": "Hors service",
+        "unknown": "Disponibilité inconnue"
+      },
+      "table": {
+        "name": "Chauffeur",
+        "nameValue": "{{firstName}} {{lastName}}",
+        "employeeNumber": "Matricule",
+        "availability": "Disponibilité",
+        "vehicle": "Véhicule actuel",
+        "fleetNumber": "N°\u00a0{{fleet}}",
+        "noVehicle": "Aucun véhicule",
+        "account": "Compte",
+        "enabled": "Actif",
+        "disabled": "Désactivé",
+        "rating": "Note moyenne",
+        "ratingLabel": "Note moyenne {{rating}} sur 5",
+        "noRating": "Moins de 5\u00a0notes",
+        "noRatingLabel": "Pas de note moyenne\u00a0: moins de 5\u00a0notes sur les 12\u00a0derniers mois"
+      }
     }
   },
   "plannedShifts": {

@@ -22,9 +22,9 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Dépôt interne des courses et de leur journal (tables {@code rides} et {@code ride_events}, migrations V10, V11, V13
- * et V15), en SQL direct dans la transaction en cours (même connexion que JPA) : les points sont écrits et lus par les
- * fonctions de PostGIS ({@code ST_MakePoint}, {@code ST_X}, {@code ST_Y}), sans type spatial côté Java.
+ * Dépôt interne des courses et de leur journal (tables {@code rides} et {@code ride_events}, migrations V10, V11, V13,
+ * V15 et V21), en SQL direct dans la transaction en cours (même connexion que JPA) : les points sont écrits et lus par
+ * les fonctions de PostGIS ({@code ST_MakePoint}, {@code ST_X}, {@code ST_Y}), sans type spatial côté Java.
  *
  * <p>Toutes les valeurs passent en paramètres liés, jamais concaténées au SQL ; seuls des fragments fixes de ce fichier
  * composent la requête de la liste. Aucun point, numéro ni nom n'est journalisé.
@@ -50,8 +50,9 @@ class RideRepository {
     /**
      * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision}, attribution (chauffeur,
      * véhicule, service et heure d'attribution, renseignés vers {@code ACCEPTEE} et repris tels quels sinon), heure de
-     * prise en charge (renseignée vers {@code EN_COURSE} et reprise telle quelle sinon) et annulation (renseignée
-     * seulement vers {@code ANNULEE}), à condition que la course soit encore dans l'état lu (statut et révision), pour
+     * prise en charge (renseignée vers {@code EN_COURSE} et reprise telle quelle sinon), annulation (renseignée seulement
+     * vers {@code ANNULEE}) et paiement réussi (prix final, heure, statut et identifiant du dernier paiement, renseignés
+     * seulement vers {@code PAYEE}), à condition que la course soit encore dans l'état lu (statut et révision), pour
      * qu'aucune autre modification ne soit écrasée. L'heure d'arrivée ({@code SUR_PLACE}) n'a pas de colonne : elle est
      * relue dans le journal ({@link #RIDE_COLUMNS}).
      */
@@ -60,7 +61,8 @@ class RideRepository {
             + " accepted_at = :acceptedAt, started_at = :startedAt, cancelled_at = :cancelledAt,"
             + " cancelled_by_user_id = :cancelledByUserId,"
             + " cancelled_by_role = :cancelledByRole, cancellation_reason = :cancellationReason,"
-            + " cancelled_from_status = :cancelledFromStatus"
+            + " cancelled_from_status = :cancelledFromStatus, final_price_xof = :finalPriceXof, paid_at = :paidAt,"
+            + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId"
             + " WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
 
     private static final String INSERT_EVENT = "INSERT INTO fidju.ride_events"
@@ -82,7 +84,7 @@ class RideRepository {
             + " created_at, accepted_at, (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
             + " AND e.to_status = 'SUR_PLACE' ORDER BY e.sequence DESC LIMIT 1) AS arrived_at, started_at, cancelled_at,"
             + " cancelled_by_user_id, cancelled_by_role,"
-            + " cancellation_reason, cancelled_from_status"
+            + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id"
             + " FROM fidju.rides";
 
     private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
@@ -101,6 +103,9 @@ class RideRepository {
 
     private static final String ACTIVE_RIDES_OF_DRIVERS = "SELECT driver_id, id FROM fidju.rides"
             + " WHERE driver_id IN (:driverIds) AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE')";
+
+    /** Statut du dernier paiement d'une course payée ({@code PaymentStatus} du contrat). */
+    static final String PAYMENT_SUCCEEDED = "SUCCEEDED";
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -188,6 +193,7 @@ class RideRepository {
      */
     void updateStatus(StoredRide from, StoredRide to) {
         StoredRide.Cancellation cancellation = to.cancellation();
+        StoredRide.Paid paid = to.paid();
         int updated = jdbc.update(UPDATE_STATUS, new MapSqlParameterSource()
                 .addValue("id", to.id())
                 .addValue("status", to.status().name())
@@ -210,6 +216,11 @@ class RideRepository {
                         "cancelledFromStatus",
                         cancellation == null ? null : cancellation.fromStatus().name(),
                         Types.VARCHAR)
+                .addValue("finalPriceXof", paid == null ? null : paid.finalPriceXof(), Types.BIGINT)
+                .addValue("paidAt", paid == null ? null : utc(paid.at()), Types.TIMESTAMP_WITH_TIMEZONE)
+                // Seul un paiement réussi est enregistré sur la course dans cette partie (L1-PAY-01).
+                .addValue("paymentStatus", paid == null ? null : PAYMENT_SUCCEEDED, Types.VARCHAR)
+                .addValue("lastPaymentId", paid == null ? null : paid.paymentId(), Types.OTHER)
                 .addValue("fromStatus", from.status().name())
                 .addValue("fromRevision", from.revision()));
         if (updated != 1) {
@@ -373,7 +384,20 @@ class RideRepository {
                 instant(rs, "accepted_at"),
                 instant(rs, "arrived_at"),
                 instant(rs, "started_at"),
-                cancellation(rs));
+                cancellation(rs),
+                paid(rs));
+    }
+
+    /**
+     * Paiement réussi lu (migration V21), ou {@code null} sans heure de paiement : les contraintes rides_paid_ck et
+     * rides_paid_status_ck lient le prix final à l'heure de paiement, sur une course {@code PAYEE} seulement.
+     */
+    private static StoredRide.Paid paid(ResultSet rs) throws SQLException {
+        Instant at = instant(rs, "paid_at");
+        if (at == null) {
+            return null;
+        }
+        return new StoredRide.Paid(rs.getObject("last_payment_id", UUID.class), rs.getLong("final_price_xof"), at);
     }
 
     /** Annulation lue (migration V13), ou {@code null} : la contrainte rides_cancellation_ck la rend complète ou vide. */
