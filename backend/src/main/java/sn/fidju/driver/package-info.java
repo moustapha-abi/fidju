@@ -22,6 +22,11 @@
  * l'encaissement en espèces : verrou du service et de sa remise, recalcul de la remise tant qu'elle attend sa validation,
  * refus de l'encaissement après validation.
  *
+ * <p>L1-DRV-02, partie 4a : véhicule du service dans chaque remise ({@code CashHandover.vehicle}, lu par l'API publique
+ * du module Flotte) et encaissements en espèces comptés dans une remise (route
+ * {@code /api/v1/cash-handovers/{cashHandoverId}/cash-payments}, {@code listCashHandoverPayments}, réservée au
+ * gestionnaire de flotte et à l'administrateur), lus par la SPI {@link sn.fidju.driver.ShiftCollections}.
+ *
  * <p>API publique : l'événement {@link sn.fidju.driver.ShiftOpened}, publié à l'ouverture d'un service
  * ({@code docs/conception/evenements-modules.md}, section 3.3) ; la lecture d'un service par son identifiant
  * ({@link sn.fidju.driver.ShiftQueries#findShift}, {@link sn.fidju.driver.ShiftPeriod}), pour le rattachement des

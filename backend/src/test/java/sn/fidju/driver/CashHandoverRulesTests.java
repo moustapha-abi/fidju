@@ -98,19 +98,21 @@ class CashHandoverRulesTests {
 
     @Test
     void theViewFollowsTheContractSchemaWithoutValidatorWhilePending() {
-        CashHandover view = CashHandover.of(CashHandoverEntity.pending(
-                HANDOVER, SHIFT, DRIVER, new CashCollection(1, 500L, 450L), CLOSED_AT));
+        VehicleSummary vehicle = new VehicleSummary(VEHICLE, "ZG-1234-A", "T01");
+        CashHandover view = CashHandover.of(
+                CashHandoverEntity.pending(HANDOVER, SHIFT, DRIVER, new CashCollection(1, 500L, 450L), CLOSED_AT),
+                vehicle);
 
         assertThat(view).isEqualTo(new CashHandover(
-                HANDOVER, SHIFT, DRIVER, CashHandoverStatus.PENDING_VALIDATION, 1, 500L, 450L, null, null, null, null,
-                null, CLOSED_AT));
+                HANDOVER, SHIFT, DRIVER, vehicle, CashHandoverStatus.PENDING_VALIDATION, 1, 500L, 450L, null, null,
+                null, null, null, CLOSED_AT));
     }
 
     @Test
     void toStringNeverShowsTheComment() {
         String comment = "Commentaire fictif 9Z";
-        CashHandover view = new CashHandover(HANDOVER, SHIFT, DRIVER, CashHandoverStatus.VALIDATED, 1, 500L, 500L,
-                450L, -50L, comment, new CashHandoverViews.Actor(UUID.randomUUID(), "FLEET_MANAGER"), CLOSED_AT,
+        CashHandover view = new CashHandover(HANDOVER, SHIFT, DRIVER, null, CashHandoverStatus.VALIDATED, 1, 500L,
+                500L, 450L, -50L, comment, new CashHandoverViews.Actor(UUID.randomUUID(), "FLEET_MANAGER"), CLOSED_AT,
                 CLOSED_AT);
 
         assertThat(view.toString()).doesNotContain(comment).contains(HANDOVER.toString());

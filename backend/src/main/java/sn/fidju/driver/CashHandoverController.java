@@ -16,17 +16,22 @@ import org.springframework.web.bind.annotation.RestController;
 import sn.fidju.driver.CashHandoverService.CashHandoverFilter;
 import sn.fidju.driver.CashHandoverViews.CashHandover;
 import sn.fidju.driver.CashHandoverViews.CashHandoverPage;
+import sn.fidju.driver.CashHandoverViews.CashHandoverPaymentPage;
 import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes des remises de caisse (tag {@code driver} du contrat, L1-DRV-02) : {@code listCashHandovers},
- * {@code getCashHandover} et {@code validateCashHandover}. Les rôles reprennent l'extension {@code x-roles} de chaque
- * opération. Les erreurs de lecture de la requête et les refus sans clé d'idempotence sont rendus par
+ * {@code getCashHandover}, {@code listCashHandoverPayments} et {@code validateCashHandover}. Les rôles reprennent
+ * l'extension {@code x-roles} de chaque opération. Les erreurs de lecture de la requête et les refus sans clé d'idempotence sont rendus par
  * {@link DriverProblemHandler}.
  *
  * <p>Périmètre du lecteur ({@link CashHandoverReader}) : le chauffeur ne voit que ses propres remises (ADR 0012,
  * conséquences), et seulement celles des services sur le véhicule de la tablette appelante (règle « Tablette
  * appelante ») ; une remise hors périmètre est traitée comme inconnue ({@code 404 RESOURCE_NOT_FOUND}).
+ *
+ * <p>Encaissements d'une remise ({@code listCashHandoverPayments}) : rôles {@code FLEET_MANAGER} et {@code ADMIN}
+ * ({@code DRIVER} reçoit {@code 403}, comme l'opérateur et le support au filtre de sécurité) ; remise inconnue,
+ * {@code 404 RESOURCE_NOT_FOUND}. Consultation non journalisée.
  *
  * <p>Validation : rôle {@code FLEET_MANAGER} seul ({@code ADMIN} et {@code DRIVER} reçoivent {@code 403}).
  * {@code Idempotency-Key} est facultatif (paramètre {@code IdempotencyKeyOptional} du contrat) : présent, la réponse
@@ -39,6 +44,9 @@ class CashHandoverController {
 
     /** {@code x-roles} de {@code listCashHandovers} et de {@code getCashHandover}. */
     static final String READ_ROLES = "hasAnyRole('DRIVER', 'FLEET_MANAGER', 'ADMIN')";
+
+    /** {@code x-roles} de {@code listCashHandoverPayments}. */
+    static final String PAYMENTS_ROLES = "hasAnyRole('FLEET_MANAGER', 'ADMIN')";
 
     /** {@code x-roles} de {@code validateCashHandover}. */
     static final String VALIDATE_ROLE = "hasRole('FLEET_MANAGER')";
@@ -68,6 +76,19 @@ class CashHandoverController {
     public CashHandover getCashHandover(@PathVariable("cashHandoverId") UUID cashHandoverId) {
         return handovers.find(cashHandoverId, reader())
                 .orElseThrow(() -> new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Remise de caisse inconnue."));
+    }
+
+    /**
+     * {@code listCashHandoverPayments} : encaissements en espèces de la remise par heure d'encaissement croissante
+     * (schéma {@code CashHandoverPaymentPage}), ou {@code 404} si la remise est inconnue.
+     */
+    @GetMapping("/api/v1/cash-handovers/{cashHandoverId}/cash-payments")
+    @PreAuthorize(PAYMENTS_ROLES)
+    public CashHandoverPaymentPage listCashHandoverPayments(
+            @PathVariable("cashHandoverId") UUID cashHandoverId,
+            @RequestParam(name = "cursor", required = false) String cursor,
+            @RequestParam(name = "limit", required = false) Integer limit) {
+        return handovers.listPayments(cashHandoverId, cursor, limit);
     }
 
     /**

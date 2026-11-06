@@ -81,9 +81,12 @@ import sn.fidju.fleet.TabletDirectory;
  *       le filtre de la même façon ; les sous-chemins ({@code /api/v1/drivers/{driverId}/...}) n'en relèvent pas ;
  *   <li>{@code /api/v1/payments/cash} ({@code recordCashPayment}, tag {@code payment}, L1-PAY-01) : en plus, quelle que
  *       soit la méthode, le rôle {@code DRIVER}, vérifié par le filtre de la même façon ;
- *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover} et
- *       {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle que soit la méthode, l'un des
- *       rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover},
+ *       {@code listCashHandoverPayments} et {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle
+ *       que soit la méthode, l'un des rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre
+ *       de la même façon ; {@code FLEET_MANAGER} ou {@code ADMIN} seulement sous
+ *       {@code /api/v1/cash-handovers/*}{@code /cash-payments}, {@code FLEET_MANAGER} seul sous
+ *       {@code /api/v1/cash-handovers/*}{@code /validate} ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -270,8 +273,8 @@ class SecurityConfiguration {
     static final String[] CASH_PAYMENT_PATHS = {"/api/v1/payments/cash", "/api/v1/payments/cash/**"};
 
     /**
-     * Remises de caisse (tag {@code driver}, L1-DRV-02) : {@code listCashHandovers}, {@code getCashHandover} et
-     * {@code validateCashHandover}, seules routes sous ce chemin.
+     * Remises de caisse (tag {@code driver}, L1-DRV-02) : {@code listCashHandovers}, {@code getCashHandover},
+     * {@code listCashHandoverPayments} et {@code validateCashHandover}, seules routes sous ce chemin.
      */
     static final String[] CASH_HANDOVER_PATHS = {"/api/v1/cash-handovers", "/api/v1/cash-handovers/**"};
 
@@ -284,8 +287,21 @@ class SecurityConfiguration {
     };
 
     /**
+     * Encaissements en espèces d'une remise de caisse ({@code listCashHandoverPayments}, L1-DRV-02, partie 4a) :
+     * {@code x-roles: [FLEET_MANAGER, ADMIN]}, plus étroit que {@link #CASH_HANDOVER_ROLES} (le chauffeur n'y a pas
+     * accès). Placé avant {@link #CASH_HANDOVER_PATHS}.
+     */
+    static final String[] CASH_HANDOVER_PAYMENTS_PATHS = {
+        "/api/v1/cash-handovers/*/cash-payments", "/api/v1/cash-handovers/*/cash-payments/**"
+    };
+
+    /** {@code x-roles} de {@code listCashHandoverPayments}. */
+    static final String[] CASH_HANDOVER_PAYMENTS_ROLES = {Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
+    /**
      * Union des {@code x-roles} des routes de {@link #CASH_HANDOVER_PATHS} dans le contrat : {@code [DRIVER,
-     * FLEET_MANAGER, ADMIN]} pour les lectures, {@code [FLEET_MANAGER]} pour la validation ; ni {@code PASSENGER}, ni
+     * FLEET_MANAGER, ADMIN]} pour les lectures, {@code [FLEET_MANAGER, ADMIN]} pour les encaissements d'une remise,
+     * {@code [FLEET_MANAGER]} pour la validation ; ni {@code PASSENGER}, ni
      * {@code OPERATOR}, ni {@code SUPPORT}, ni {@code TABLET}.
      */
     static final String[] CASH_HANDOVER_ROLES = {Role.DRIVER.name(), Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
@@ -363,6 +379,7 @@ class SecurityConfiguration {
                         // ensuite chaque route. Validation (validateCashHandover, x-roles [FLEET_MANAGER]) : DRIVER et
                         // ADMIN aussi refusés au filtre, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(CASH_HANDOVER_VALIDATE_PATHS).hasRole(Role.FLEET_MANAGER.name())
+                        .requestMatchers(CASH_HANDOVER_PAYMENTS_PATHS).hasAnyRole(CASH_HANDOVER_PAYMENTS_ROLES)
                         .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
