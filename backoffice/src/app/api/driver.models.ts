@@ -152,3 +152,61 @@ export interface PlannedShiftUpdate {
 export interface PlannedShiftPage extends PageInfo {
   items: PlannedShift[];
 }
+
+/**
+ * `components.schemas.ShiftSummary` (`getShiftSummary`) : récapitulatif d'un service, ouvert ou
+ * fermé. Montants en francs CFA entiers.
+ */
+export interface ShiftSummary {
+  shift: Shift;
+  /** Courses terminées ou payées du service. */
+  rideCount: number;
+  ridesByOrigin: { APP: number; OPERATEUR: number; HELEE: number };
+  cancelledRideCount?: number;
+  /** Espèces à remettre, comme `CashHandover.expectedAmountXof` (ADR 0012). */
+  cashCollectedXof: number;
+  /** Paiements mobiles réussis (information, rien à remettre). */
+  mobileMoneyCollectedXof: number;
+  /** Courses `TERMINEE` sans paiement réussi. */
+  unpaidRideCount: number;
+  /** Remise de caisse créée à la fermeture du service ; `null` tant que le service est ouvert. */
+  cashHandoverId?: Uuid | null;
+}
+
+/** `components.schemas.CashHandoverStatus`. */
+export type CashHandoverStatus = 'PENDING_VALIDATION' | 'VALIDATED';
+
+export const CASH_HANDOVER_STATUSES: readonly CashHandoverStatus[] = [
+  'PENDING_VALIDATION',
+  'VALIDATED',
+];
+
+/**
+ * `components.schemas.CashHandover` : remise de caisse d'un service, créée par le système à la
+ * fermeture du service (ADR 0012). Montants en francs CFA entiers.
+ */
+export interface CashHandover {
+  id: Uuid;
+  shiftId: Uuid;
+  driverId: Uuid;
+  status: CashHandoverStatus;
+  /** Nombre de courses du service payées en espèces. */
+  cashRideCount: number;
+  /** Somme des montants dus des courses payées en espèces, calculée par le serveur. */
+  expectedAmountXof: number;
+  /** Somme des montants déclarés par le chauffeur à chaque encaissement, pour information. */
+  declaredAmountXof: number;
+  /** Montant remis, saisi par le gestionnaire. */
+  receivedAmountXof?: number | null;
+  /** `receivedAmountXof - expectedAmountXof` ; négatif si manque. */
+  discrepancyXof?: number | null;
+  comment?: string | null;
+  validatedBy?: Actor | null;
+  validatedAt?: DateTimeUtc | null;
+  createdAt: DateTimeUtc;
+}
+
+/** `components.schemas.CashHandoverPage`. */
+export interface CashHandoverPage extends PageInfo {
+  items: CashHandover[];
+}

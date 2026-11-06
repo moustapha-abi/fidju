@@ -160,11 +160,11 @@ describe('App', () => {
   });
 
   it('affiche une page « à venir » et met à jour le titre de l’onglet', async () => {
-    const root = await render('/caisse');
+    const root = await render('/support');
 
-    expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Caisse');
+    expect(root.querySelector('main h1')?.textContent?.trim()).toBe('Support');
     expect(root.querySelector('.badge')?.textContent?.trim()).toBe('À venir');
-    expect(TestBed.inject(Title).getTitle()).toBe('Caisse · FIDJU');
+    expect(TestBed.inject(Title).getTitle()).toBe('Support · FIDJU');
   });
 
   it('renvoie une adresse inconnue vers la flotte en direct', async () => {

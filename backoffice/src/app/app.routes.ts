@@ -11,6 +11,7 @@ const SCREENS: Record<string, Routes[number]['loadComponent']> = {
   courses: () => import('./pages/rides/rides').then((m) => m.Rides),
   'chauffeurs-services': () =>
     import('./pages/drivers-shifts/drivers-shifts').then((m) => m.DriversShifts),
+  caisse: () => import('./pages/cash-handovers/cash-handovers').then((m) => m.CashHandovers),
   'vehicules-tablettes': () =>
     import('./pages/fleet-assets/fleet-assets').then((m) => m.FleetAssets),
   'tarifs-zones': () => import('./pages/pricing-zones/pricing-zones').then((m) => m.PricingZones),
