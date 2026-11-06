@@ -254,7 +254,22 @@ export interface CashHandoverPayment {
   discrepancyReason: string | null;
 }
 
-/** `components.schemas.CashHandoverPaymentPage`. */
+/**
+ * Encaissement gardé par le back-office : les seuls champs de `CashHandoverPayment` que l'écran
+ * affiche (`paymentId` sert de clé de suivi). Tout autre champ reçu, `rideId` compris, est écarté
+ * à la lecture (`DriverApi.listCashHandoverPayments`), avant tout affichage.
+ */
+export type CashPaymentLine = Pick<
+  CashHandoverPayment,
+  | 'paymentId'
+  | 'collectedAt'
+  | 'amountDueXof'
+  | 'amountXof'
+  | 'discrepancyXof'
+  | 'discrepancyReason'
+>;
+
+/** `components.schemas.CashHandoverPaymentPage`, éléments réduits aux champs affichés. */
 export interface CashHandoverPaymentPage extends PageInfo {
-  items: CashHandoverPayment[];
+  items: CashPaymentLine[];
 }

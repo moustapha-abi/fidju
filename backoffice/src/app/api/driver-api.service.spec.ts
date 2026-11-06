@@ -359,9 +359,25 @@ describe('DriverApi', () => {
         discrepancyXof: -100,
         discrepancyReason: 'Motif démo',
       });
-      request.flush({ items: [item], nextCursor: 'curseur-2' });
+      request.flush({
+        items: [{ ...item, passengerPhone: '+221 77 000 00 00', note: 'hors contrat' }],
+        nextCursor: 'curseur-2',
+      });
 
-      expect(await result).toEqual({ items: [item], nextCursor: 'curseur-2' });
+      // Seuls les champs affichés sont gardés : ni `rideId`, ni champ hors contrat.
+      expect(await result).toEqual({
+        items: [
+          {
+            paymentId: item.paymentId,
+            collectedAt: item.collectedAt,
+            amountDueXof: 600,
+            amountXof: 500,
+            discrepancyXof: -100,
+            discrepancyReason: 'Motif démo',
+          },
+        ],
+        nextCursor: 'curseur-2',
+      });
     });
 
     it('envoie le curseur et la taille de page des encaissements', () => {

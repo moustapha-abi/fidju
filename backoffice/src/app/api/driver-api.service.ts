@@ -5,8 +5,10 @@ import { map, Observable } from 'rxjs';
 import {
   CashHandover,
   CashHandoverPage,
+  CashHandoverPayment,
   CashHandoverPaymentPage,
   CashHandoverStatus,
+  CashPaymentLine,
   CashHandoverValidation,
   Driver,
   DriverAvailability,
@@ -182,20 +184,20 @@ export class DriverApi {
     cashHandoverId: Uuid,
     query: CashHandoverPaymentListQuery = {},
   ): Observable<CashHandoverPaymentPage> {
-    return this.http
-      .get<CashHandoverPaymentPage>(
-        `${API_BASE}/cash-handovers/${encodeURIComponent(cashHandoverId)}/cash-payments`,
-        { params: toParams(query) },
-      )
-      .pipe(
-        map((page) => ({
-          nextCursor: page.nextCursor ?? null,
-          items: (page.items ?? []).map((item) => ({
-            ...item,
-            discrepancyReason: item.discrepancyReason ?? null,
+    return (
+      this.http
+        // Page reçue telle que le contrat la décrit, réduite ci-dessous aux champs affichés.
+        .get<{ nextCursor?: string | null; items?: CashHandoverPayment[] }>(
+          `${API_BASE}/cash-handovers/${encodeURIComponent(cashHandoverId)}/cash-payments`,
+          { params: toParams(query) },
+        )
+        .pipe(
+          map((page) => ({
+            nextCursor: page.nextCursor ?? null,
+            items: (page.items ?? []).map(keptPaymentFields),
           })),
-        })),
-      );
+        )
+    );
   }
 
   /**
@@ -301,6 +303,21 @@ export class DriverApi {
       headers: idempotencyHeaders(idempotencyKey),
     });
   }
+}
+
+/**
+ * Encaissement gardé par le back-office : champs du contrat affichés par l'écran, recopiés un à un
+ * (minimisation). Tout autre champ reçu est écarté ; un motif absent devient `null`.
+ */
+function keptPaymentFields(item: CashHandoverPayment): CashPaymentLine {
+  return {
+    paymentId: item.paymentId,
+    collectedAt: item.collectedAt,
+    amountDueXof: item.amountDueXof,
+    amountXof: item.amountXof,
+    discrepancyXof: item.discrepancyXof,
+    discrepancyReason: item.discrepancyReason ?? null,
+  };
 }
 
 function plannedShiftUrl(plannedShiftId: Uuid): string {

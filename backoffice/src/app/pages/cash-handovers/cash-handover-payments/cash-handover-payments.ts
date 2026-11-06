@@ -18,7 +18,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
 import { DriverApi } from '../../../api/driver-api.service';
-import { CashHandover, CashHandoverPayment } from '../../../api/driver.models';
+import { CashHandover, CashPaymentLine } from '../../../api/driver.models';
 import { ApiError, toApiError } from '../../../api/problem';
 import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
@@ -32,7 +32,7 @@ export const CASH_PAYMENT_PAGE_SIZE = 20;
 
 interface PaymentsState {
   readonly kind: 'loading' | 'loaded' | 'error';
-  readonly items: readonly CashHandoverPayment[];
+  readonly items: readonly CashPaymentLine[];
   readonly nextCursor: string | null;
   /** Échec de la première page ou d'« Afficher plus ». */
   readonly error: ApiError | null;
@@ -151,7 +151,7 @@ export class CashHandoverPayments {
   }
 
   /** Motif saisi, tel quel ; `null` s'il est absent ou fait seulement de blancs. */
-  protected reasonOf(item: CashHandoverPayment): string | null {
+  protected reasonOf(item: CashPaymentLine): string | null {
     const reason = item.discrepancyReason;
     return typeof reason === 'string' && reason.trim() !== '' ? reason : null;
   }
