@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.3.0
+  version: 3.4.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -1768,6 +1768,13 @@ paths:
       tags: [driver]
       operationId: getCashHandover
       summary: Consulter une remise de caisse
+      description: |
+        Remise d'un service, avec son chauffeur (`driverId`), son véhicule (`vehicle`, depuis 3.4.0)
+        et ses montants. Le chauffeur ne voit que ses propres remises. Pour l'écran de validation
+        (L1-DRV-02, critère 3), le back-office complète la remise par le service
+        (`getShiftSummary` sur `shiftId` : heures de début et de fin, kilométrage) et par les
+        encaissements en espèces qu'elle compte, avec les écarts déclarés et leur motif
+        (`listCashHandoverPayments`, réservée au gestionnaire de flotte et à l'administrateur).
       x-roles: [DRIVER, FLEET_MANAGER, ADMIN]
       responses:
         '200':
@@ -1776,6 +1783,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CashHandover'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/cash-handovers/{cashHandoverId}/cash-payments:
+    parameters:
+      - $ref: '#/components/parameters/CashHandoverId'
+    get:
+      tags: [driver]
+      operationId: listCashHandoverPayments
+      summary: Lister les encaissements en espèces d'une remise de caisse
+      description: |
+        Encaissements en espèces comptés dans la remise (L1-DRV-02, critère 3 ; L1-PAY-01) : un
+        élément par course du service payée en espèces, avec le montant dû, le montant déclaré par
+        le chauffeur à l'encaissement (`recordCashPayment`), l'écart et son motif. Tri par heure
+        d'encaissement croissante, puis par identifiant de paiement.
+
+        **Cohérence avec la remise.** La liste contient exactement les paiements qui forment les
+        montants de la remise : son nombre total d'éléments vaut `CashHandover.cashRideCount`, la
+        somme des `amountDueXof` vaut `CashHandover.expectedAmountXof` et la somme des `amountXof`
+        vaut `CashHandover.declaredAmountXof`. Tant que la remise est `PENDING_VALIDATION`, un
+        encaissement rejoué après une coupure y entre comme dans le montant attendu (ADR 0012) ; une
+        fois la remise `VALIDATED`, la liste ne change plus.
+
+        **Minimisation.** Réservée au gestionnaire de flotte, qui valide la remise, et à
+        l'administrateur, qui la consulte (ADR 0012). Le motif d'écart (`discrepancyReason`), texte
+        libre saisi par le chauffeur, n'est rendu que par cette opération dans la vue de caisse.
+        Aucune donnée du passager (nom, numéro de téléphone, points de départ ou d'arrivée) n'y
+        figure : la course n'est désignée que par son identifiant. Le chauffeur, l'opérateur et le
+        support n'y ont pas accès (`403 FORBIDDEN`) ; le chauffeur suit sa caisse par
+        `getShiftSummary` et `getCashHandover`.
+
+        Remise inconnue : `404 RESOURCE_NOT_FOUND`.
+      x-roles: [FLEET_MANAGER, ADMIN]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page d'encaissements en espèces de la remise.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CashHandoverPaymentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -6161,7 +6216,7 @@ components:
     CashHandover:
       type: object
       description: Remise de caisse d'un service, créée par le système à la fermeture du service (ADR 0012). Une par service fermé.
-      required: [id, shiftId, driverId, status, cashRideCount, expectedAmountXof, declaredAmountXof, createdAt]
+      required: [id, shiftId, driverId, vehicle, status, cashRideCount, expectedAmountXof, declaredAmountXof, createdAt]
       properties:
         id:
           type: string
@@ -6172,6 +6227,14 @@ components:
         driverId:
           type: string
           format: uuid
+        vehicle:
+          allOf:
+            - $ref: '#/components/schemas/VehicleSummary'
+          description: |
+            Véhicule du service (`Shift.vehicle` du service `shiftId`), depuis 3.4.0 : identifiant,
+            immatriculation et numéro de parc. Toujours présent, pour tous les rôles de la remise,
+            qui voient déjà ce véhicule dans `Shift.vehicle` (`getShiftSummary`) ; il évite au back-office de relire chaque service pour afficher la liste
+            des remises.
         status:
           $ref: '#/components/schemas/CashHandoverStatus'
         cashRideCount:
@@ -6191,7 +6254,7 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Somme des montants déclarés par le chauffeur à chaque encaissement (`recordCashPayment`), pour information ; l'écart avec le montant attendu vient des motifs d'écart saisis.
+          description: Somme des montants déclarés par le chauffeur à chaque encaissement (`recordCashPayment`), pour information ; l'écart avec le montant attendu vient des motifs d'écart saisis, détaillés encaissement par encaissement par `listCashHandoverPayments`.
         receivedAmountXof:
           type: [integer, 'null']
           format: int64
@@ -6235,6 +6298,59 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/CashHandover'
+    CashHandoverPayment:
+      type: object
+      description: |
+        Encaissement en espèces compté dans une remise de caisse (`listCashHandoverPayments`).
+        Vue de caisse réservée à `FLEET_MANAGER` et `ADMIN` : aucune donnée du passager, la course
+        n'est désignée que par son identifiant.
+      required: [paymentId, rideId, collectedAt, amountDueXof, amountXof, discrepancyXof, discrepancyReason]
+      properties:
+        paymentId:
+          type: string
+          format: uuid
+          description: Paiement en espèces réussi (`Payment.id`, méthode `CASH`).
+        rideId:
+          type: string
+          format: uuid
+          description: Course du service payée en espèces.
+        collectedAt:
+          type: string
+          format: date-time
+          description: Heure d'enregistrement de l'encaissement par le serveur (`Payment.completedAt`).
+        amountDueXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant dû de la course (prix annoncé moins la réduction), compté dans `CashHandover.expectedAmountXof`.
+        amountXof:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Montant déclaré par le chauffeur à l'encaissement (`CashPaymentCreate.amountXof`), compté dans `CashHandover.declaredAmountXof`.
+        discrepancyXof:
+          type: integer
+          format: int64
+          description: '`amountXof - amountDueXof`, calculé par le serveur ; négatif si le chauffeur a déclaré moins que le montant dû, 0 sans écart.'
+        discrepancyReason:
+          type: [string, 'null']
+          maxLength: 500
+          description: |
+            Motif d'écart saisi par le chauffeur à l'encaissement (`CashPaymentCreate.discrepancyReason`),
+            tel quel. Toujours renseigné quand `discrepancyXof` est non nul
+            (`422 CASH_DISCREPANCY_REASON_REQUIRED` à l'encaissement) ; `null` si le chauffeur n'en a
+            saisi aucun. Rendu seulement aux rôles de
+            `listCashHandoverPayments` (`FLEET_MANAGER`, `ADMIN`).
+    CashHandoverPaymentPage:
+      allOf:
+        - $ref: '#/components/schemas/PageInfo'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CashHandoverPayment'
     DriverDocumentType:
       type: string
       description: '`ID_CARD` : pièce d''identité ; `DRIVING_LICENSE` : permis de conduire (date d''expiration obligatoire) ; `PHOTO` : photo du chauffeur.'
