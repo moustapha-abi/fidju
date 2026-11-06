@@ -803,7 +803,7 @@ describe('Véhicules et tablettes', () => {
   });
 
   describe('Entretiens réalisés', () => {
-    it('relit véhicules et plans après un entretien, puis ouvre la modification du véhicule', async () => {
+    it('relit véhicules, plans et relevés après un entretien, puis ouvre la modification du véhicule', async () => {
       await render(['FLEET_MANAGER']);
       await loadLists();
       http
@@ -852,6 +852,13 @@ describe('Véhicules et tablettes', () => {
       });
       const plans = http.match((r) => r.url === '/api/v1/maintenance-plans');
       expect(plans.length).toBeGreaterThanOrEqual(2);
+      // Relevés du véhicule affiché relus : l'entretien y ajoute un relevé d'origine « entretien ».
+      const readings = http.match(
+        (r) => r.method === 'GET' && r.url === '/api/v1/vehicles/v1/odometer-readings',
+      );
+      // La première lecture, encore en attente, est abandonnée au profit de la relecture.
+      expect(readings.filter((request) => !request.cancelled)).toHaveLength(1);
+      expect(readings.filter((request) => request.cancelled)).toHaveLength(1);
       await settle();
 
       button('Modifier le véhicule', section).click();

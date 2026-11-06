@@ -252,11 +252,13 @@ export class FleetAssets implements OnInit {
 
   /**
    * Entretien enregistré : il devient le dernier relevé du véhicule et peut recalculer
-   * l'échéance de son plan. Véhicules et plans sont relus.
+   * l'échéance de son plan. Véhicules, plans et relevés (relevé d'origine « entretien ») sont
+   * relus.
    */
   protected maintenanceRecorded(): void {
     this.loadVehicles();
     this.maintenancePlans()?.refresh();
+    this.odometerReadings()?.refresh();
   }
 
   /**

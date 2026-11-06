@@ -326,6 +326,22 @@ describe('Relevés de kilométrage', () => {
       );
     });
 
+    it('relit la liste sur demande et quand « Relevés » vise le véhicule déjà affiché', async () => {
+      await load(['FLEET_MANAGER'], [O_END]);
+
+      fixture.componentInstance.refresh();
+      await settle();
+      expectReadings('v1').flush({ items: [O_MANUAL, O_END], nextCursor: null });
+      await settle();
+      expect(rowIds()).toEqual(['o-manual', 'o-end']);
+
+      fixture.componentInstance.show('v1');
+      await settle();
+      expectReadings('v1').flush({ items: [O_END], nextCursor: null });
+      await settle();
+      expect(rowIds()).toEqual(['o-end']);
+    });
+
     it('signale un échec de lecture et réessaie', async () => {
       await render(['FLEET_MANAGER']);
       expectReadings().flush(problem(503, 'SERVICE_UNAVAILABLE'), {

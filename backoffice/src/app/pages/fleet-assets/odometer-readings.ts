@@ -167,9 +167,22 @@ export class OdometerReadings {
   show(vehicleId: string): void {
     if (vehicleId !== this.vehicleId()) {
       this.notice.set(null);
+      this.selected.set(vehicleId);
+    } else {
+      // Même véhicule : l'effet ne se relance pas, la liste est relue ici.
+      this.refresh();
     }
-    this.selected.set(vehicleId);
     afterNextRender(() => this.heading()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /**
+   * Relit la première page du véhicule affiché, par exemple après un entretien enregistré, qui
+   * ajoute un relevé d'origine « entretien ».
+   */
+  refresh(): void {
+    if (this.allowed() && this.vehicleId()) {
+      this.load();
+    }
   }
 
   protected choose(vehicleId: string): void {
