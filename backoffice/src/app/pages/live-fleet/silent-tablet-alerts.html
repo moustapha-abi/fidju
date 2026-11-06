@@ -1,0 +1,121 @@
+<section class="alerts-block" aria-labelledby="silent-alerts-title" data-testid="silent-alerts">
+  <div class="alerts-head">
+    <h2 id="silent-alerts-title" class="block-title">{{ 'liveFleet.alerts.title' | translate }}</h2>
+    <div class="read-at" data-testid="silent-alerts-summary">
+      @if (store.state().kind === 'loaded' && store.readAt()) {
+        <p>
+          {{
+            readAtKey(store.state().items.length)
+              | translate: { count: store.state().items.length, at: readAtText() }
+          }}
+        </p>
+        @if (store.autoFailed()) {
+          <p class="read-at-warning" data-testid="silent-alerts-auto-failed">
+            {{ 'liveFleet.alerts.autoFailed' | translate }}
+          </p>
+        }
+      }
+    </div>
+  </div>
+
+  <!-- Zone annoncée du panneau : résultat d'une lecture, alertes apparues ou closes, échec ou
+       retour d'une relecture. Jamais de nom de chauffeur ni de coordonnée. -->
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="silent-alerts-announce">
+    @if (store.announcement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+
+  @let state = store.state();
+  @if (state.kind === 'loading') {
+    <div class="state state-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'liveFleet.alerts.loading' | translate }}</p>
+    </div>
+  } @else if (state.kind === 'error' && state.error; as failure) {
+    <div class="state state-error" role="alert" data-testid="silent-alerts-error">
+      <p>{{ 'liveFleet.alerts.loadFailed' | translate }} {{ errorKey(failure) | translate }}</p>
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="reload()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  } @else if (state.items.length === 0) {
+    <div class="state state-empty" data-testid="silent-alerts-empty">
+      <p>{{ 'liveFleet.alerts.empty' | translate }}</p>
+    </div>
+  } @else {
+    <p id="silent-alerts-center-hint" class="visually-hidden">
+      {{ 'liveFleet.alerts.centerHint' | translate }}
+    </p>
+    <ul class="alert-list" data-testid="silent-alerts-list">
+      @for (alert of state.items; track alert.id) {
+        @let located = !!alert.position;
+        <li>
+          <!-- Ligne entière cliquable (zone de plus de 48 px), toujours un bouton : le focus ne se
+               perd pas quand une position arrive ou disparaît à la relecture. -->
+          <button
+            type="button"
+            class="alert"
+            [class.alert-selected]="selectedId() === alert.id"
+            [attr.aria-current]="selectedId() === alert.id ? 'true' : null"
+            [attr.aria-disabled]="located ? null : 'true'"
+            [attr.aria-describedby]="located ? 'silent-alerts-center-hint' : null"
+            [attr.data-alert]="alert.id"
+            (click)="choose(alert)"
+          >
+            <span class="alert-head">
+              <span class="alert-vehicle" data-testid="alert-vehicle">
+                @if (alert.vehicle; as vehicle) {
+                  <span class="plate">{{ vehicle.plateNumber }}</span>
+                  @if (vehicle.fleetNumber) {
+                    <span class="fleet-number">{{
+                      'liveFleet.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                    }}</span>
+                  }
+                } @else {
+                  <span class="plate">{{ 'liveFleet.alerts.unknownVehicle' | translate }}</span>
+                }
+              </span>
+              <span
+                class="badge"
+                [class.badge-silent]="alert.status === 'OPEN'"
+                [class.badge-neutral]="alert.status !== 'OPEN'"
+                data-testid="alert-status"
+                >{{ statusKey(alert) | translate }}</span
+              >
+            </span>
+            <span class="alert-line" data-testid="alert-driver">
+              <span class="visually-hidden">{{ 'liveFleet.driverLabel' | translate }}</span>
+              @if (driverName(alert.driver); as name) {
+                {{ name }}
+              } @else {
+                <span class="muted">{{ 'liveFleet.alerts.noDriver' | translate }}</span>
+              }
+            </span>
+            <span class="alert-line alert-time" data-testid="alert-since">
+              {{ 'liveFleet.alerts.since' | translate: { at: time(alert.createdAt) } }}
+              @if (age(alert.createdAt); as since) {
+                <span class="age">· {{ since.key | translate: since.params }}</span>
+              }
+            </span>
+            <span class="alert-line alert-time" data-testid="alert-position">
+              @if (!located) {
+                <span class="muted">{{ 'liveFleet.alerts.noPosition' | translate }}</span>
+              } @else if (time(alert.positionRecordedAt); as at) {
+                {{ 'liveFleet.alerts.positionAt' | translate: { at: at } }}
+              } @else {
+                {{ 'liveFleet.alerts.positionTimeUnknown' | translate }}
+              }
+            </span>
+          </button>
+        </li>
+      }
+    </ul>
+  }
+</section>

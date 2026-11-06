@@ -1,5 +1,5 @@
-import { FleetMapMarker } from './fleet-map-adapter';
-import { fillFleetMarker } from './fleet-marker-element';
+import { AlertMapMarker, FleetMapMarker } from './fleet-map-adapter';
+import { fillAlertMarker, fillFleetMarker } from './fleet-marker-element';
 
 const NUMBERED: FleetMapMarker = {
   id: 'v-1',
@@ -85,5 +85,33 @@ describe('Contenu du repère de tricycle (Flotte en direct)', () => {
     expect(element.classList).toContain('fj-fleet-marker-OFF_DUTY');
     expect(element.classList).toContain('fj-fleet-marker-dimmed');
     expect(element.classList).toContain('maplibregl-marker');
+  });
+});
+
+describe('Dernière position connue d’une tablette silencieuse (Flotte en direct)', () => {
+  const ALERT: AlertMapMarker = {
+    id: 'a-1',
+    position: [-16.2801, 12.5598],
+    label: 'Dernière position connue',
+    title: 'DEMO-ZG-02 · tablette silencieuse · dernière position connue à 10:36:40',
+  };
+
+  it('écrit l’étiquette en texte brut, garde les classes de MapLibre et suit la sélection', () => {
+    const element = document.createElement('div');
+    element.className = 'maplibregl-marker';
+
+    fillAlertMarker(element, { ...ALERT, label: '<b>x</b>' }, true);
+    expect(element.querySelector('b')).toBeNull();
+    expect(element.querySelector('.fj-alert-label')?.textContent).toBe('<b>x</b>');
+    expect(element.classList).toContain('fj-alert-marker-selected');
+
+    fillAlertMarker(element, ALERT, false);
+    expect(element.querySelectorAll('.fj-alert-label')).toHaveLength(1);
+    expect(element.querySelector('.fj-alert-dot')).not.toBeNull();
+    expect(element.querySelector('.fj-alert-label')?.textContent).toBe('Dernière position connue');
+    expect(element.title).toBe(ALERT.title);
+    expect(element.classList).toContain('fj-alert-marker');
+    expect(element.classList).toContain('maplibregl-marker');
+    expect(element.classList).not.toContain('fj-alert-marker-selected');
   });
 });

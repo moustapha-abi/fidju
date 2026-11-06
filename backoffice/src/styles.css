@@ -604,3 +604,70 @@ body {
 .fj-fleet-marker-selected .fj-fleet-chip {
   box-shadow: 0 0 0 2px var(--fj-black);
 }
+
+/*
+ * Dernière position connue d'une tablette silencieuse (L1-TRK-02, `fleet-marker-element.ts`) :
+ * cercle de 56 px en pointillé centré sur la position, sous le repère du tricycle. Même traitement
+ * « avertissement » que le badge « Tablette silencieuse » (jaune clair, #6E5200), jamais le rouge,
+ * réservé aux alertes de sécurité. Contour #6E5200 sur le fond de carte #EEF0E6 : 6,4:1 (élément
+ * graphique, 3:1 exigé). Étiquette #6E5200 sur blanc : 7,3:1. Le cercle ne capte pas les clics.
+ */
+.fj-alert-marker {
+  position: relative;
+  box-sizing: border-box;
+  width: 56px;
+  height: 56px;
+  border: 3px dashed var(--fj-on-yellow-light);
+  border-radius: 50%;
+  background: rgba(254, 243, 205, 0.55);
+  pointer-events: none;
+  font-family: var(--fj-font);
+}
+
+.fj-alert-dot {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--fj-on-yellow-light);
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+.fj-alert-label {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 0 0 1px var(--fj-yellow);
+  color: var(--fj-on-yellow-light);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* Alerte choisie dans le panneau : contour noir plein, plus épais. */
+.fj-alert-marker-selected {
+  border: 4px solid var(--fj-black);
+}
+
+.fj-alert-marker-selected .fj-alert-label {
+  box-shadow: 0 0 0 2px var(--fj-black);
+}
+
+/* Le même cercle en réduction, dans la légende de la carte. */
+.fj-alert-legend {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 2px dashed var(--fj-on-yellow-light);
+  border-radius: 50%;
+  background: var(--fj-yellow-light);
+}

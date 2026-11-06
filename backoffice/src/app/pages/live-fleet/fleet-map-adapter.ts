@@ -35,6 +35,21 @@ export interface FleetMapMarker {
 }
 
 /**
+ * Dernière position connue d'une tablette silencieuse (alerte `TABLET_SILENT`, L1-TRK-02) : cercle
+ * en pointillé, distinct du repère du tricycle, avec une étiquette écrite en clair. Décor pour les
+ * lecteurs d'écran : le panneau des tablettes silencieuses donne les mêmes informations en texte.
+ */
+export interface AlertMapMarker {
+  /** Identifiant de l'alerte. */
+  readonly id: string;
+  readonly position: Position;
+  /** Étiquette écrite sous le cercle. */
+  readonly label: string;
+  /** Infobulle : immatriculation et heure de la dernière position connue. */
+  readonly title: string;
+}
+
+/**
  * Carte de la flotte vue par l'écran : un petit adaptateur, pour que l'écran et ses tests ne
  * dépendent ni de MapLibre GL ni de WebGL (même principe que la carte des zones). L'implémentation
  * réelle (`maplibre-fleet-map.ts`) n'est chargée qu'à l'ouverture de la carte.
@@ -44,6 +59,11 @@ export interface FleetMapView {
   showZones(zones: readonly Zone[]): void;
   /** Tricycles qui ont une position, le véhicule choisi mis en avant. */
   showVehicles(markers: readonly FleetMapMarker[], selectedId: string | null): void;
+  /**
+   * Dernières positions connues des tablettes silencieuses, sous les tricycles ; l'alerte choisie
+   * mise en avant.
+   */
+  showAlerts(markers: readonly AlertMapMarker[], selectedId: string | null): void;
   /** Cadre la carte sur une emprise `[[ouest, sud], [est, nord]]`. */
   fitBounds(bounds: readonly [Position, Position]): void;
   /** Centre la carte sur une position (zoom rapproché si la carte est trop éloignée). */

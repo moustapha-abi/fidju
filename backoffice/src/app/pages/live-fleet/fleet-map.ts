@@ -17,12 +17,18 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 import { Position, Zone } from '../../api/zone.models';
 import { boundsOf } from '../pricing-zones/zones/polygon-draft';
-import { FLEET_MAP_FACTORY, FleetMapMarker, FleetMapView } from './fleet-map-adapter';
+import {
+  AlertMapMarker,
+  FLEET_MAP_FACTORY,
+  FleetMapMarker,
+  FleetMapView,
+} from './fleet-map-adapter';
 
 type MapState = 'loading' | 'ready' | 'failed';
 
 /**
- * Carte de « Flotte en direct » : zone de service et tricycles. La carte elle-même passe par
+ * Carte de « Flotte en direct » : zone de service, tricycles et dernières positions connues des
+ * tablettes silencieuses. La carte elle-même passe par
  * `FLEET_MAP_FACTORY`. Elle est un décor pour les lecteurs d'écran (repères `aria-hidden`) : la
  * liste des véhicules, à côté, donne les mêmes informations en texte et se parcourt au clavier.
  */
@@ -111,6 +117,9 @@ export class FleetMap {
   /** Tricycles qui ont une position. */
   readonly markers = input.required<readonly FleetMapMarker[]>();
   readonly selectedId = input<string | null>(null);
+  /** Dernières positions connues des tablettes silencieuses. */
+  readonly alerts = input<readonly AlertMapMarker[]>([]);
+  readonly selectedAlertId = input<string | null>(null);
 
   readonly vehicleClicked = output<string>();
 
@@ -152,9 +161,15 @@ export class FleetMap {
       const selected = this.selectedId();
       untracked(() => view?.showVehicles(markers, selected));
     });
+    effect(() => {
+      const view = this.view();
+      const alerts = this.alerts();
+      const selected = this.selectedAlertId();
+      untracked(() => view?.showAlerts(alerts, selected));
+    });
   }
 
-  /** Centre la carte sur un tricycle ; sans effet tant que la carte n'est pas prête. */
+  /** Centre la carte sur une position ; sans effet tant que la carte n'est pas prête. */
   centerOn(position: Position): void {
     this.view()?.centerOn(position);
   }

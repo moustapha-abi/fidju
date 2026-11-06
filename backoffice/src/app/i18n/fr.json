@@ -1142,7 +1142,8 @@
     },
     "legend": {
       "dimmed": "Grisé\u00a0: tablette silencieuse, ou hors service à sa dernière position de service (les positions hors service ne sont jamais affichées)",
-      "zone": "Zone de service"
+      "zone": "Zone de service",
+      "silent": "Cercle en pointillé\u00a0: dernière position connue d'une tablette silencieuse"
     },
     "map": {
       "title": "Carte de la flotte",
@@ -1166,12 +1167,46 @@
         "OFF_DUTY": "hors service",
         "UNKNOWN": "état inconnu"
       },
-      "silent": "tablette silencieuse",
-      "notSilent": "la tablette émet de nouveau",
       "countNone": "plus aucun véhicule suivi",
       "countOne": "1\u00a0véhicule suivi",
       "countMany": "{{count}}\u00a0véhicules suivis",
       "recovered": "Relecture rétablie\u00a0: positions de nouveau à jour."
+    },
+    "alerts": {
+      "title": "Tablettes silencieuses",
+      "loading": "Chargement des tablettes silencieuses…",
+      "loadFailed": "Les tablettes silencieuses n'ont pas pu être lues.",
+      "readAtNone": "Liste lue à {{at}}",
+      "readAtOne": "1\u00a0alerte · liste lue à {{at}}",
+      "readAtMany": "{{count}}\u00a0alertes · liste lue à {{at}}",
+      "autoFailed": "La dernière relecture des alertes a échoué\u00a0: la liste affichée peut ne plus être à jour.",
+      "empty": "Aucune tablette silencieuse",
+      "centerHint": "Centre la carte sur la dernière position connue.",
+      "unknownVehicle": "Véhicule inconnu",
+      "noDriver": "Aucun chauffeur indiqué",
+      "since": "Alerte depuis {{at}}",
+      "positionAt": "Dernière position connue\u00a0: {{at}}",
+      "positionTimeUnknown": "Dernière position connue\u00a0: heure inconnue",
+      "noPosition": "Dernière position inconnue",
+      "status": {
+        "OPEN": "À traiter",
+        "ACKNOWLEDGED": "Prise en charge",
+        "unknown": "Statut inconnu"
+      },
+      "map": {
+        "label": "Dernière position connue",
+        "title": "{{plate}} · tablette silencieuse · dernière position connue à {{at}}",
+        "titleNoTime": "{{plate}} · tablette silencieuse · dernière position connue"
+      },
+      "announce": {
+        "none": "Aucune tablette silencieuse.",
+        "one": "1\u00a0tablette silencieuse.",
+        "many": "{{count}}\u00a0tablettes silencieuses.",
+        "changed": "Tablettes silencieuses mises à jour\u00a0: {{changes}}.",
+        "raised": "{{plate}}\u00a0: tablette silencieuse",
+        "closed": "{{plate}}\u00a0: alerte close",
+        "recovered": "Relecture des alertes rétablie\u00a0: liste de nouveau à jour."
+      }
     }
   },
   "cash": {

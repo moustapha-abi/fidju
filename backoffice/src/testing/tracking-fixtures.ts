@@ -1,6 +1,8 @@
+import { Alert } from '../app/api/alert.models';
 import { VehicleLiveStatus } from '../app/api/tracking.models';
 import { Position, Zone } from '../app/api/zone.models';
 import {
+  AlertMapMarker,
   FleetMapFactory,
   FleetMapMarker,
   FleetMapOptions,
@@ -29,12 +31,41 @@ export function liveStatus(overrides: Partial<VehicleLiveStatus> = {}): VehicleL
   };
 }
 
+/**
+ * Alerte « tablette silencieuse » fictive conforme au schéma `Alert` du contrat : tricycle et
+ * chauffeur de démonstration, dernière position de test dans Ziguinchor (pas une position réelle).
+ */
+export function silentAlert(overrides: Partial<Alert> = {}): Alert {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000a1',
+    type: 'TABLET_SILENT',
+    status: 'OPEN',
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000002',
+      plateNumber: 'DEMO-ZG-02',
+      fleetNumber: '02',
+    },
+    driver: { id: '0193f0c2-0000-7000-8000-0000000000c2', firstName: 'Fatou', lastName: 'DÉMO' },
+    rideId: null,
+    shiftId: '0193f0c2-0000-7000-8000-0000000000b2',
+    position: { lat: 12.5598, lng: -16.2801 },
+    positionRecordedAt: '2026-11-05T10:36:40Z',
+    createdAt: '2026-11-05T10:38:12Z',
+    acknowledgedAt: null,
+    resolvedAt: null,
+    escalatedBySmsAt: null,
+    ...overrides,
+  };
+}
+
 /** Carte simulée : garde ce que l'écran lui demande d'afficher, sans WebGL. */
 export class FakeFleetMap implements FleetMapView {
   options!: FleetMapOptions;
   zones: readonly Zone[] = [];
   markers: readonly FleetMapMarker[] = [];
   selectedId: string | null = null;
+  alerts: readonly AlertMapMarker[] = [];
+  selectedAlertId: string | null = null;
   readonly centered: Position[] = [];
   destroyed = false;
 
@@ -45,6 +76,11 @@ export class FakeFleetMap implements FleetMapView {
   showVehicles(markers: readonly FleetMapMarker[], selectedId: string | null): void {
     this.markers = markers;
     this.selectedId = selectedId;
+  }
+
+  showAlerts(markers: readonly AlertMapMarker[], selectedId: string | null): void {
+    this.alerts = markers;
+    this.selectedAlertId = selectedId;
   }
 
   readonly fitted: (readonly [Position, Position])[] = [];
