@@ -297,13 +297,17 @@ class RideService implements RideAssignment {
     }
 
     /**
-     * Statut actuel de la course, relu sans verrou dans la transaction en cours ; vide si elle est inconnue. Sert au
-     * rejeu idempotent de {@code markRideArrived} et {@code startRide} : le numéro du client n'est pas redonné au
-     * chauffeur si la course n'est plus {@code ACCEPTEE} ou {@code SUR_PLACE} (ADR 0019).
+     * Statut actuel de la course, relu sans verrou dans la transaction en cours, si l'appelant en est encore le
+     * chauffeur attribué sur le véhicule de sa tablette appelante ({@link RideRules#isAssignedDriverOnCallingVehicle}) ;
+     * vide sinon, ou si elle est inconnue. Sert au rejeu idempotent de {@code markRideArrived} et {@code startRide} : la
+     * réponse mémorisée n'est rendue qu'à un appelant qui a encore accès à la course, et sans le numéro du client si la
+     * course n'est plus {@code ACCEPTEE} ou {@code SUR_PLACE} (ADR 0019).
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<RideStatus> currentStatus(UUID rideId) {
-        return rides.findById(rideId).map(StoredRide::status);
+    public Optional<RideStatus> currentStatusFor(UUID rideId, RideReader reader) {
+        return rides.findById(rideId)
+                .filter(ride -> RideRules.isAssignedDriverOnCallingVehicle(reader, ride))
+                .map(StoredRide::status);
     }
 
     /**

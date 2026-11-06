@@ -94,8 +94,9 @@ class RideIdempotency {
      * @param successStatus code HTTP de la réponse de succès
      * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur
      * @param onReplay appliqué au corps d'une réponse de succès mémorisée avant de la rejouer, dans la transaction du
-     *     rejeu ({@code markRideArrived}, {@code startRide} : retrait du numéro du client selon le statut actuel de la
-     *     course, ADR 0019) ; identité pour les autres opérations
+     *     rejeu ({@code markRideArrived}, {@code startRide} : périmètre actuel de l'appelant revérifié, puis retrait du
+     *     numéro du client selon le statut actuel de la course, ADR 0019) ; une {@link RideException} levée ici est rendue
+     *     comme refus, sans être mémorisée ; identité pour les autres opérations
      */
     record Call(
             UUID callerId,
@@ -212,7 +213,12 @@ class RideIdempotency {
             throw new IllegalStateException("Réponse mémorisée illisible.", e);
         }
         if (stored.responseStatus() < 400) {
-            body = call.onReplay().apply(body);
+            try {
+                body = call.onReplay().apply(body);
+            } catch (RideException e) {
+                // Appelant qui n'a plus accès à la course : refus actuel, rendu sans être mémorisé.
+                return problem(e, instance);
+            }
         }
         return ResponseEntity.status(stored.responseStatus())
                 .contentType(RideProblems.contentType(stored.responseStatus()))

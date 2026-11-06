@@ -212,15 +212,21 @@ class RideController {
                 RideRules.fingerprint(rideId, tabletId, order),
                 HttpStatus.OK.value(),
                 http.getRequestURI(),
-                replayed -> withoutStaleCustomerPhone(rideId, replayed));
+                replayed -> withoutStaleCustomerPhone(rideId, reader, replayed));
     }
 
-    /** Réponse rejouée sans le numéro du client si la course n'est plus {@code ACCEPTEE} ni {@code SUR_PLACE}. */
-    private JsonNode withoutStaleCustomerPhone(UUID rideId, JsonNode replayed) {
-        boolean phoneStillDelivered = rides.currentStatus(rideId)
-                .map(RideRules::driverSeesCustomerPhone)
-                .orElse(false);
-        if (!phoneStillDelivered
+    /**
+     * Réponse rejouée selon le périmètre et le statut actuels de la course : si l'appelant n'est plus le chauffeur
+     * attribué sur le véhicule de sa tablette appelante (service fermé puis tablette dissociée ou réaffectée, par
+     * exemple), le rejeu reçoit {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide} (règle « Tablette appelante » du
+     * contrat, ADR 0040 point 5) ; sinon le numéro du client est retiré si la course n'est plus {@code ACCEPTEE} ni
+     * {@code SUR_PLACE} (ADR 0019).
+     *
+     * @throws RideException {@code 404 RESOURCE_NOT_FOUND}
+     */
+    private JsonNode withoutStaleCustomerPhone(UUID rideId, RideReader reader, JsonNode replayed) {
+        RideStatus current = rides.currentStatusFor(rideId, reader).orElseThrow(RideException::notFound);
+        if (!RideRules.driverSeesCustomerPhone(current)
                 && replayed.path("passenger") instanceof ObjectNode passenger
                 && passenger.has(PHONE_NUMBER)) {
             passenger.putNull(PHONE_NUMBER);

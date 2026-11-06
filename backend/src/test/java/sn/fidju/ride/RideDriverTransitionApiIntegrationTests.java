@@ -521,6 +521,31 @@ class RideDriverTransitionApiIntegrationTests {
     }
 
     /**
+     * Remarque Codex sur la PR #207 (règle « Tablette appelante », ADR 0040 point 5) : après une arrivée réussie, la
+     * tablette est dissociée de son véhicule ; le rejeu de la même requête, même clé, même tablette, reçoit
+     * {@code 404 RESOURCE_NOT_FOUND} comme {@code getRide}, sans rien de la course ni du client, et n'est pas mémorisé.
+     */
+    @Test
+    void replayingAfterTheTabletLeftTheVehicleIsNotFound() throws Exception {
+        UUID ride = insertRide(driverA, V1, shiftA, "ACCEPTEE");
+        UUID key = UUID.randomUUID();
+        transition(driverA, "DRIVER", ride, ARRIVE, key, null).andExpect(status().isOk());
+
+        jdbc.update("UPDATE fidju.tablets SET vehicle_id = NULL, associated_at = NULL WHERE id = ?", T1);
+
+        String replay = expectProblem(transition(driverA, "DRIVER", ride, ARRIVE, key, null), 404,
+                        "RESOURCE_NOT_FOUND")
+                .andExpect(header().doesNotExist(RideIdempotency.REPLAYED_HEADER))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(replay).doesNotContain(PHONE).doesNotContain("700000009").doesNotContain(CUSTOMER_NAME);
+        mvc.perform(get(RIDES + "/" + ride).header(HttpHeaders.AUTHORIZATION, bearer(driverA, "DRIVER")))
+                .andExpect(status().isNotFound());
+        assertStatus(ride, "SUR_PLACE");
+        assertEventCount(ride, 1);
+        assertStoredResponseCount(1);
+    }
+
+    /**
      * Constat B1 (ADR 0040, point 5) : la tablette appelante entre dans l'empreinte ; la même clé et le même corps
      * envoyés par le même chauffeur depuis la tablette d'un autre véhicule sont refusés comme une clé réutilisée, sans
      * rejouer la réponse mémorisée.
