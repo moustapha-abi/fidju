@@ -808,6 +808,11 @@ describe('Planning des services : rôles', () => {
     http.expectOne((r) => r.url === '/api/v1/vehicles').flush({ items: [], nextCursor: null });
     http.expectOne((r) => r.url === '/api/v1/shifts').flush({ items: [], nextCursor: null });
     http.expectNone((r) => r.url === URL);
+    // Seule lecture des chauffeurs : la liste « Chauffeurs » de la page (20 par page), pas celle
+    // du formulaire du planning (toutes les pages, 100 par page).
+    http
+      .expectOne((r) => r.url === DRIVERS_URL && r.params.get('limit') === '20')
+      .flush({ items: [], nextCursor: null });
     http.expectNone((r) => r.url === DRIVERS_URL);
   });
 
@@ -823,7 +828,13 @@ describe('Planning des services : rôles', () => {
       expect(titles.indexOf('Planning des services')).toBeLessThan(titles.indexOf('Services'));
       http.expectOne((r) => r.url === '/api/v1/vehicles').flush({ items: [], nextCursor: null });
       http.expectOne((r) => r.url === '/api/v1/shifts').flush({ items: [], nextCursor: null });
-      http.expectOne((r) => r.url === DRIVERS_URL).flush({ items: [], nextCursor: null });
+      // Chauffeurs du formulaire du planning (100 par page) et liste « Chauffeurs » (20 par page).
+      http
+        .expectOne((r) => r.url === DRIVERS_URL && r.params.get('limit') === '100')
+        .flush({ items: [], nextCursor: null });
+      http
+        .expectOne((r) => r.url === DRIVERS_URL && r.params.get('limit') === '20')
+        .flush({ items: [], nextCursor: null });
       http.expectOne((r) => r.url === URL).flush({ items: [], nextCursor: null });
     },
   );
