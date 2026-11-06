@@ -38,7 +38,8 @@ import sn.fidju.tracking.ServiceZones;
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
  * annulation avec motif (L1-RID-04, partie 1), consultation d'une course et liste des courses ; bascule en dispatch
- * opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1).
+ * opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1) ; passage à {@code PAYEE}
+ * sur un paiement réussi, demandé par le module {@code payment} ({@link RidePaymentUpdates}, L1-PAY-01, partie 1).
  *
  * <p>Les créations et l'annulation exigent une transaction en cours, celle de {@link RideIdempotency}, qui mémorise la
  * réponse avec la clé {@code Idempotency-Key} quand elle est fournie. Elles font tous leurs contrôles avant d'écrire, et un refus
@@ -89,7 +90,7 @@ import sn.fidju.tracking.ServiceZones;
  * compteurs ; jamais une coordonnée, un libellé de lieu, un nom, un numéro ni une indication saisie.
  */
 @Service
-class RideService implements RideAssignment {
+class RideService implements RideAssignment, RidePaymentUpdates {
 
     private static final Logger log = LoggerFactory.getLogger(RideService.class);
 
@@ -299,6 +300,61 @@ class RideService implements RideAssignment {
                 awaiting.id(),
                 awaiting.version(),
                 awaiting.revision());
+        return true;
+    }
+
+    /** Course à payer, verrouillée ({@link RideRepository#lockById}) : voir {@link RidePaymentUpdates#lockForPayment}. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<PayableRide> lockForPayment(UUID rideId) {
+        return rides.lockById(rideId).map(ride -> new PayableRide(
+                ride.id(),
+                ride.status(),
+                ride.driverId(),
+                ride.vehicleId(),
+                ride.shiftId(),
+                ride.announcedPriceXof(),
+                ride.amountDueXof()));
+    }
+
+    /**
+     * Paiement réussi demandé par le module {@code payment} ({@link RidePaymentUpdates#applySucceededPayment}) : course
+     * verrouillée ({@link RideRepository#lockById}) ; si elle est {@code TERMINEE}, écrite au statut {@code PAYEE} avec
+     * le prix final (montant payé), l'heure du paiement (heure de réception par le serveur), le statut
+     * {@code SUCCEEDED} et l'identifiant du dernier paiement, {@code version} et {@code revision} avancées de 1 ;
+     * transition écrite dans le journal des événements de course avec le chauffeur pour auteur (ou le système) et
+     * l'heure du geste sur la tablette ; événement {@link RideStatusChanged} publié. Une course inconnue ou qui n'est pas
+     * {@code TERMINEE} n'est pas modifiée.
+     *
+     * <p>Hors de cette partie : messages WebSocket ({@code PAYMENT_RECEIVED}, {@code RIDE_STATUS_CHANGED}), qui
+     * n'existent encore pour aucune transition ; l'événement suffit à leurs futurs émetteurs.
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean applySucceededPayment(UUID rideId, SucceededPayment payment) {
+        Optional<StoredRide> found = rides.lockById(rideId);
+        if (found.isEmpty() || found.get().status() != RideStatus.TERMINEE) {
+            log.info(
+                    "Paiement {} non appliqué à la course {} : statut {}.",
+                    payment.paymentId(),
+                    rideId,
+                    found.map(StoredRide::status).map(Enum::name).orElse("inconnue"));
+            return false;
+        }
+        StoredRide finished = found.get();
+        Instant now = now();
+        StoredRide paid = finished.paid(payment.paymentId(), payment.amountXof(), now);
+        rides.updateStatus(finished, paid);
+        RideStatusChanged.Actor actor = payment.recordedByDriverId() == null
+                ? null
+                : new RideStatusChanged.Actor(payment.recordedByDriverId(), Role.DRIVER);
+        recordTransition(finished, paid, actor, RideRules.truncated(payment.occurredAt()), now);
+        log.info(
+                "Course {} payée (paiement {}) : version {}, révision {}.",
+                paid.id(),
+                payment.paymentId(),
+                paid.version(),
+                paid.revision());
         return true;
     }
 
