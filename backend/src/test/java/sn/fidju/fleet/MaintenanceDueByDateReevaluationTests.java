@@ -2,9 +2,9 @@ package sn.fidju.fleet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -19,7 +19,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.mockito.InOrder;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
 import sn.fidju.shared.BusinessZone;
@@ -191,9 +190,8 @@ class MaintenanceDueByDateReevaluationTests {
         task.reevaluateOnStartup();
         task.reevaluateOnSchedule();
 
-        InOrder order = inOrder(reevaluation);
-        order.verify(reevaluation).planChanged(plan.getId());
-        order.verify(reevaluation).planChanged(plan.getId());
+        verify(plans, times(2)).findActiveNotCompletedWithDueDate();
+        verify(reevaluation, times(2)).planChanged(plan.getId());
     }
 
     @Test
