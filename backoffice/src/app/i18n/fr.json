@@ -506,24 +506,24 @@
         "simplifiedDone": "Contour «\u00a0{{file}}\u00a0» simplifié et importé\u00a0: {{count}} sommets, écart maximal {{deviation}}\u00a0m. Vérifiez-le sur la carte, puis enregistrez la zone\u00a0; «\u00a0Annuler la dernière action\u00a0» rétablit le tracé précédent.",
         "refused": {
           "unreadable": "Import refusé\u00a0: le fichier «\u00a0{{file}}\u00a0» n'a pas pu être lu. Le tracé en cours est inchangé.",
-          "tooLarge": "Import refusé\u00a0: le fichier «\u00a0{{file}}\u00a0» dépasse {{size}}\u00a0Mo\u00a0: ce n'est pas un contour de zone. Le tracé en cours est inchangé.",
+          "tooLarge": "Import refusé\u00a0: le fichier «\u00a0{{file}}\u00a0» dépasse {{size}}\u00a0Mo. Ce n'est pas un contour de zone. Le tracé en cours est inchangé.",
           "notGeoJson": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» n'est pas un fichier GeoJSON lisible. Le tracé en cours est inchangé.",
           "noPolygon": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» ne contient aucun polygone (Polygon). Le tracé en cours est inchangé.",
-          "multiPolygon": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» contient un multipolygone (MultiPolygon)\u00a0: exportez un seul polygone, puis réessayez. Le tracé en cours est inchangé.",
-          "severalPolygons": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» contient plusieurs polygones\u00a0: gardez-en un seul, puis réessayez. Le tracé en cours est inchangé.",
-          "holes": "Import refusé\u00a0: le polygone de «\u00a0{{file}}\u00a0» comporte des enclaves (trous)\u00a0: seul un contour sans enclave peut être importé. Le tracé en cours est inchangé.",
+          "multiPolygon": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» contient un multipolygone (MultiPolygon). Exportez un seul polygone, puis réessayez. Le tracé en cours est inchangé.",
+          "severalPolygons": "Import refusé\u00a0: «\u00a0{{file}}\u00a0» contient plusieurs polygones. Gardez-en un seul, puis réessayez. Le tracé en cours est inchangé.",
+          "holes": "Import refusé\u00a0: le polygone de «\u00a0{{file}}\u00a0» comporte des enclaves (trous). Seul un contour sans enclave peut être importé. Le tracé en cours est inchangé.",
           "badCoordinates": "Import refusé\u00a0: des coordonnées de «\u00a0{{file}}\u00a0» sont illisibles (longitude puis latitude, en degrés, attendues). Le tracé en cours est inchangé.",
           "outOfBounds": "Import refusé\u00a0: un sommet au moins de «\u00a0{{file}}\u00a0» sort de la carte (département de Ziguinchor et ses abords). Le tracé en cours est inchangé.",
           "ring": {
             "tooFewVertices": "Import refusé\u00a0: le contour de «\u00a0{{file}}\u00a0» compte moins de {{min}} sommets distincts. Le tracé en cours est inchangé.",
             "duplicateVertex": "Import refusé\u00a0: deux sommets du contour de «\u00a0{{file}}\u00a0» sont au même endroit. Le tracé en cours est inchangé.",
-            "flat": "Import refusé\u00a0: les sommets du contour de «\u00a0{{file}}\u00a0» sont alignés\u00a0: le contour n'a pas de surface. Le tracé en cours est inchangé.",
+            "flat": "Import refusé\u00a0: les sommets du contour de «\u00a0{{file}}\u00a0» sont alignés, sans surface. Le tracé en cours est inchangé.",
             "selfIntersection": "Import refusé\u00a0: le contour de «\u00a0{{file}}\u00a0» se croise ou un côté en touche un autre. Le tracé en cours est inchangé."
           },
           "simplified": {
             "tooFewVertices": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, le contour de «\u00a0{{file}}\u00a0» compte moins de {{min}} sommets distincts. Le tracé en cours est inchangé.",
             "duplicateVertex": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, deux sommets du contour de «\u00a0{{file}}\u00a0» sont au même endroit. Le tracé en cours est inchangé.",
-            "flat": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, les sommets du contour de «\u00a0{{file}}\u00a0» sont alignés\u00a0: le contour n'a pas de surface. Le tracé en cours est inchangé.",
+            "flat": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, les sommets du contour de «\u00a0{{file}}\u00a0» sont alignés, sans surface. Le tracé en cours est inchangé.",
             "selfIntersection": "Import refusé\u00a0: une fois simplifié à {{tolerance}}\u00a0m, le contour de «\u00a0{{file}}\u00a0» se croise ou un côté en touche un autre. Le tracé en cours est inchangé."
           }
         }

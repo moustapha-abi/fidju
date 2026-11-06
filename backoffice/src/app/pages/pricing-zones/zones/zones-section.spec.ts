@@ -782,6 +782,39 @@ describe('Zones (Tarifs et zones)', () => {
       expect(text(editorStatus())).toBe(importMessage());
     });
 
+    it('garde le focus sur « Importer un contour » pendant et après la lecture', async () => {
+      await load(['FLEET_MANAGER'], []);
+      await click('Nouvelle zone');
+      const importButton = button('Importer un contour');
+      importButton.focus();
+
+      // Pendant la lecture : bouton occupé (aria-disabled), pas désactivé, focus conservé.
+      let release!: (value: string) => void;
+      const pending = new File(['{}'], 'lent.geojson');
+      Object.defineProperty(pending, 'text', {
+        value: () => new Promise<string>((resolve) => (release = resolve)),
+      });
+      const input = fileInput();
+      Object.defineProperty(input, 'files', { value: [pending], configurable: true });
+      input.dispatchEvent(new Event('change'));
+      await settle();
+      expect(importButton.disabled).toBe(false);
+      expect(importButton.getAttribute('aria-disabled')).toBe('true');
+      expect(text(importButton)).toBe('Lecture du fichier…');
+      expect(document.activeElement).toBe(importButton);
+
+      release(geojson(SQUARE));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await settle();
+      expect(map.draft?.vertices).toEqual(SQUARE);
+      expect(importButton.getAttribute('aria-disabled')).toBeNull();
+      expect(document.activeElement).toBe(importButton);
+
+      await importText(JSON.stringify({ type: 'MultiPolygon', coordinates: [] }));
+      expect(importMessage()).toContain('Import refusé :');
+      expect(document.activeElement).toBe(importButton);
+    });
+
     it('refuse un fichier illisible et garde le tracé en cours', async () => {
       await load(['FLEET_MANAGER'], []);
       await click('Nouvelle zone');

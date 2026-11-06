@@ -81,7 +81,8 @@
         type="button"
         class="btn btn-secondary btn-small"
         aria-describedby="zone-import-help"
-        [disabled]="saving() || importing()"
+        [disabled]="saving()"
+        [fjBusy]="importing()"
         (click)="chooseContourFile()"
       >
         {{
