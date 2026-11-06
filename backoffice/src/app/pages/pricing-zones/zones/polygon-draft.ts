@@ -203,6 +203,11 @@ export function boundsOf(positions: readonly Position[]): [Position, Position] |
   ];
 }
 
+/** Forme du tracé (sommets et trous), sans la sélection. */
+function shapeKey(draft: PolygonDraft): string {
+  return JSON.stringify([draft.vertices, draft.holes]);
+}
+
 /**
  * Tracé en cours, avec l'historique des modifications pour « Annuler la dernière action ». La
  * sélection d'un sommet n'entre pas dans l'historique.
@@ -216,9 +221,7 @@ export class PolygonEditor {
   readonly canUndo = computed(() => this.history().length > 0);
   readonly issues = computed(() => draftIssues(this.state()));
   /** Le tracé diffère de celui de départ (zone existante, ou tracé vide). */
-  readonly changed = computed(
-    () => JSON.stringify(this.state().vertices) !== JSON.stringify(this.initial.vertices),
-  );
+  readonly changed = computed(() => shapeKey(this.state()) !== shapeKey(this.initial));
 
   /** Repart d'un tracé : vide (nouvelle zone) ou celui d'une zone existante. */
   reset(draft: PolygonDraft = EMPTY_DRAFT): void {
@@ -237,6 +240,14 @@ export class PolygonEditor {
 
   remove(index: number): void {
     this.apply(removeVertex(this.state(), index));
+  }
+
+  /**
+   * Remplace tout le tracé par un contour importé (L1-TRK-04) : anneau extérieur seul, sans
+   * sommet choisi. « Annuler la dernière action » rétablit le tracé précédent, trous compris.
+   */
+  replace(vertices: readonly Position[]): void {
+    this.apply({ vertices: vertices.map(roundPosition), selected: null, holes: [] });
   }
 
   select(index: number | null): void {
@@ -258,7 +269,7 @@ export class PolygonEditor {
 
   private apply(next: PolygonDraft): void {
     const current = this.state();
-    if (next === current || JSON.stringify(next.vertices) === JSON.stringify(current.vertices)) {
+    if (next === current || shapeKey(next) === shapeKey(current)) {
       this.state.set(next);
       return;
     }

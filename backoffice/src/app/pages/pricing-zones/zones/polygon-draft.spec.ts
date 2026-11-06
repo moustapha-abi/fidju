@@ -223,6 +223,42 @@ describe('Tracé d’un polygone de zone', () => {
       expect(editor.canUndo()).toBe(false);
     });
 
+    it('remplace tout le tracé par un contour importé, annulable d’une action', () => {
+      const editor = new PolygonEditor();
+      const hole: Position[] = [
+        [-16.276, 12.564],
+        [-16.274, 12.564],
+        [-16.274, 12.566],
+        [-16.276, 12.564],
+      ];
+      editor.reset({ vertices: [A, B, C, D], selected: null, holes: [hole] });
+      editor.select(2);
+
+      editor.replace([D, C, [-16.2750004, 12.5649996]]);
+
+      expect(editor.draft()).toEqual({
+        vertices: [D, C, [-16.275, 12.565]],
+        selected: null,
+        holes: [],
+      });
+      expect(editor.changed()).toBe(true);
+      editor.undo();
+      expect(editor.draft().vertices).toEqual([A, B, C, D]);
+      expect(editor.draft().holes).toEqual([hole]);
+      expect(editor.changed()).toBe(false);
+    });
+
+    it('compte la perte des enclaves comme un changement', () => {
+      const editor = new PolygonEditor();
+      const hole: Position[] = [A, B, C, A];
+      editor.reset({ vertices: [A, B, C, D], selected: null, holes: [hole] });
+
+      editor.replace([A, B, C, D]);
+
+      expect(editor.changed()).toBe(true);
+      expect(editor.canUndo()).toBe(true);
+    });
+
     it('expose les défauts et le polygone à envoyer', () => {
       const editor = new PolygonEditor();
       editor.add(A);

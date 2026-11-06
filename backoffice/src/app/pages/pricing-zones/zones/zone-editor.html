@@ -75,6 +75,72 @@
       {{ 'zones.editor.vertices' | translate: { count: draft().vertices.length } }}
     </h4>
 
+    <div class="contour-import">
+      <button
+        #importButton
+        type="button"
+        class="btn btn-secondary btn-small"
+        aria-describedby="zone-import-help"
+        [disabled]="saving() || importing()"
+        (click)="chooseContourFile()"
+      >
+        {{
+          (importing() ? 'zones.editor.import.reading' : 'zones.editor.import.button') | translate
+        }}
+      </button>
+      <p id="zone-import-help" class="field-help">
+        {{ 'zones.editor.import.help' | translate }}
+      </p>
+      <input
+        #fileInput
+        type="file"
+        accept=".geojson,.json,application/geo+json,application/json"
+        hidden
+        tabindex="-1"
+        data-testid="contour-file"
+        (change)="contourFileChosen($event)"
+      />
+      @if (importProposal(); as proposal) {
+        <div
+          #importConfirm
+          class="alert alert-info import-confirm"
+          tabindex="-1"
+          role="alertdialog"
+          aria-labelledby="zone-import-question"
+          aria-describedby="zone-import-detail"
+        >
+          <p id="zone-import-question" class="alert-text import-question">
+            {{ 'zones.editor.import.simplifyQuestion' | translate: proposalParams(proposal) }}
+          </p>
+          <p id="zone-import-detail" class="alert-text">
+            {{ 'zones.editor.import.simplifyDetail' | translate: proposalParams(proposal) }}
+          </p>
+          <div class="form-actions">
+            <button type="button" class="btn btn-secondary btn-small" (click)="declineImport()">
+              {{ 'zones.editor.import.decline' | translate }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary btn-small"
+              [disabled]="saving()"
+              (click)="acceptSimplified()"
+            >
+              {{ 'zones.editor.import.accept' | translate }}
+            </button>
+          </div>
+        </div>
+      } @else if (importMessage(); as message) {
+        <p
+          class="alert import-message"
+          [class.alert-error]="message.kind === 'error'"
+          [class.alert-success]="message.kind === 'success'"
+          [class.alert-info]="message.kind === 'info'"
+        >
+          {{ message.key | translate: message.params }}
+        </p>
+      }
+    </div>
+
     <div class="vertex-tools">
       <button
         type="button"

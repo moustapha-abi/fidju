@@ -36,6 +36,7 @@
           (cancelled)="closeEditor()"
           (centerRequested)="centerRequested($event)"
           (vertexFocused)="vertexFocused($event)"
+          (contourImported)="contourImported($event)"
           (busy)="saving.set($event)"
           (uncertain)="outcomeUnknown = true"
         />
