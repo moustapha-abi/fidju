@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +26,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -32,6 +34,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -61,6 +65,7 @@ import sn.fidju.account.security.TestTokens;
 @SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@ExtendWith(OutputCaptureExtension.class)
 class CashHandoverApiIntegrationTests {
 
     private static final String HANDOVERS = "/api/v1/cash-handovers";
@@ -88,6 +93,9 @@ class CashHandoverApiIntegrationTests {
     private static final Set<String> ALL_ROLES =
             Set.of("PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET");
     private static final Set<String> READ_ROLES = Set.of("DRIVER", "FLEET_MANAGER", "ADMIN");
+
+    /** Rôles absents des {@code x-roles} de toutes les routes sous {@code /api/v1/cash-handovers}. */
+    private static final List<String> REFUSED_ROLES = List.of("PASSENGER", "OPERATOR", "SUPPORT", "TABLET");
 
     @Autowired
     private MockMvc mvc;
@@ -151,10 +159,11 @@ class CashHandoverApiIntegrationTests {
     /**
      * Montant attendu = somme des montants dus des courses du service payées en espèces ; montant déclaré = somme des
      * montants encaissés. N'y entrent ni la course terminée non payée, ni la course payée par paiement mobile, ni la
-     * course payée en espèces sur le service d'un autre chauffeur.
+     * course payée en espèces sur le service d'un autre chauffeur. Le journal de création donne l'identifiant de la
+     * remise et le nombre de courses, jamais un montant.
      */
     @Test
-    void closingTheShiftCreatesThePendingHandoverWithTheCashOfTheShift() throws Exception {
+    void closingTheShiftCreatesThePendingHandoverWithTheCashOfTheShift(CapturedOutput output) throws Exception {
         // Prix annoncé 500, réduction 100 : 400 dus, 400 encaissés.
         UUID discounted = insertRide("OPERATEUR", "TERMINEE", driverA, V1, shiftA, 100);
         pay(driverA, T1, cashBody(discounted, 400, null)).andExpect(status().isCreated());
@@ -225,6 +234,20 @@ class CashHandoverApiIntegrationTests {
                 // Ni le motif d'écart du chauffeur, ni aucun texte libre de l'encaissement.
                 .andExpect(content().string(org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString(REASON))));
+
+        // Journal de création : identifiant de la remise et nombre de courses payées en espèces, sans aucun montant.
+        List<String> creationLines = output.getAll().lines()
+                .filter(line -> line.contains("Remise de caisse " + handoverId + " créée"))
+                .toList();
+        assertThat(creationLines).hasSize(1);
+        // Message seul, sans l'en-tête du journal (heure à la milliseconde, processus, fil), qui pourrait contenir 900.
+        String creationLine = creationLines.get(0).substring(creationLines.get(0).indexOf("Remise de caisse "));
+        assertThat(creationLine).contains(handoverId).contains(": 2 course(s) payée(s) en espèces");
+        // Les identifiants (aléatoires) sont retirés avant de chercher les montants, qu'ils pourraient contenir.
+        assertThat(creationLine.replace(handoverId, "").replace(shiftA.toString(), "").replace(driverA.toString(), ""))
+                .doesNotContain("900")
+                .doesNotContain("850")
+                .doesNotContain("XOF");
     }
 
     /** Même sans course payée en espèces, le service fermé a sa remise, à montant attendu nul (ADR 0012). */
@@ -317,6 +340,40 @@ class CashHandoverApiIntegrationTests {
             assertThat(response.getStatus()).as("%s en %s", path, role).isEqualTo(403);
             assertThat((String) JsonPath.read(response.getContentAsString(), "$.code")).isEqualTo("FORBIDDEN");
         }
+    }
+
+    /**
+     * Rôle refusé et requête invalide : paramètre de liste ({@code parameter} et {@code value}) ou identifiant de chemin
+     * qui n'est pas un UUID ({@code parameter} nul).
+     */
+    static Stream<Arguments> refusedRolesAndInvalidRequests() {
+        List<Arguments> requests = List.of(
+                Arguments.of(HANDOVERS, "status", "REFUSED"),
+                Arguments.of(HANDOVERS, "driverId", "pas-un-uuid"),
+                Arguments.of(HANDOVERS, "limit", "dix"),
+                Arguments.of(HANDOVERS, "cursor", "pas un curseur !"),
+                Arguments.of(HANDOVERS + "/pas-un-uuid", null, null));
+        return REFUSED_ROLES.stream().flatMap(role -> requests.stream().map(request -> Arguments.of(
+                role, request.get()[0], request.get()[1], request.get()[2])));
+    }
+
+    /**
+     * Refus au filtre, avant toute lecture des paramètres (même principe que C57) : un rôle hors des {@code x-roles}
+     * reçoit {@code 403 FORBIDDEN}, jamais le {@code 400} d'un paramètre invalide ni le {@code 404} d'un identifiant
+     * illisible.
+     */
+    @ParameterizedTest(name = "{0} : {1} {2}={3}")
+    @MethodSource("refusedRolesAndInvalidRequests")
+    void refusedRolesAreStoppedBeforeTheParametersAreRead(String role, String path, String parameter, String value)
+            throws Exception {
+        MockHttpServletRequestBuilder request = get(path);
+        if (parameter != null) {
+            request.param(parameter, value);
+        }
+        expectProblem(
+                mvc.perform(request.header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).bearer())),
+                403,
+                "FORBIDDEN");
     }
 
     // ---------------------------------------------------------------- périmètre du chauffeur

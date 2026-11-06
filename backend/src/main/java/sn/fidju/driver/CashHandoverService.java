@@ -33,7 +33,10 @@ import sn.fidju.shared.IdGenerator;
  * ({@link CashHandoverReader}).
  *
  * <p>Pas encore (partie 2) : validation par le gestionnaire ({@code validateCashHandover}), recalcul du montant attendu
- * à un encaissement rejoué, refus d'un encaissement après validation ({@code 409 CASH_HANDOVER_ALREADY_VALIDATED}).
+ * à un encaissement rejoué, refus d'un encaissement après validation ({@code 409 CASH_HANDOVER_ALREADY_VALIDATED}). En
+ * partie 1, un encaissement en espèces enregistré pendant la fermeture (transaction concurrente) ou après elle (renvoi
+ * de la file locale de la tablette) n'est pas compté dans la remise ; la partie 2 le recalculera sous le verrou du
+ * service.
  *
  * <p>Journaux : identifiants de la remise, du service et du chauffeur ({@code sub} du compte) et nombre de courses payées
  * en espèces ; jamais un nom, un numéro, un montant ni un commentaire.

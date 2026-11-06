@@ -78,6 +78,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       le filtre de la même façon ; les sous-chemins ({@code /api/v1/drivers/{driverId}/...}) n'en relèvent pas ;
  *   <li>{@code /api/v1/payments/cash} ({@code recordCashPayment}, tag {@code payment}, L1-PAY-01) : en plus, quelle que
  *       soit la méthode, le rôle {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover} et
+ *       {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle que soit la méthode, l'un des
+ *       rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
  *   <li>tout le reste : refusé.
  * </ul>
@@ -246,6 +249,19 @@ class SecurityConfiguration {
      */
     static final String[] CASH_PAYMENT_PATHS = {"/api/v1/payments/cash", "/api/v1/payments/cash/**"};
 
+    /**
+     * Remises de caisse (tag {@code driver}, L1-DRV-02) : {@code listCashHandovers}, {@code getCashHandover} et
+     * {@code validateCashHandover} (pas encore réalisée), seules routes sous ce chemin.
+     */
+    static final String[] CASH_HANDOVER_PATHS = {"/api/v1/cash-handovers", "/api/v1/cash-handovers/**"};
+
+    /**
+     * Union des {@code x-roles} des routes de {@link #CASH_HANDOVER_PATHS} dans le contrat : {@code [DRIVER,
+     * FLEET_MANAGER, ADMIN]} pour les lectures, {@code [FLEET_MANAGER]} pour la validation ; ni {@code PASSENGER}, ni
+     * {@code OPERATOR}, ni {@code SUPPORT}, ni {@code TABLET}.
+     */
+    static final String[] CASH_HANDOVER_ROLES = {Role.DRIVER.name(), Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
+
     private static final Logger LOG = LoggerFactory.getLogger(SecurityConfiguration.class);
 
     @Bean
@@ -309,6 +325,11 @@ class SecurityConfiguration {
                         // rôles, TABLET compris, avant toute lecture de l'en-tête Idempotency-Key ou du corps (même
                         // principe que C57).
                         .requestMatchers(CASH_PAYMENT_PATHS).hasRole(Role.DRIVER.name())
+                        // Remises de caisse (x-roles [DRIVER, FLEET_MANAGER, ADMIN], [FLEET_MANAGER] pour la
+                        // validation) : refus au filtre de PASSENGER, OPERATOR, SUPPORT et TABLET, avant toute lecture
+                        // des paramètres et quelle que soit la méthode (même principe que C57) ; @PreAuthorize précise
+                        // ensuite chaque route.
+                        .requestMatchers(CASH_HANDOVER_PATHS).hasAnyRole(CASH_HANDOVER_ROLES)
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
