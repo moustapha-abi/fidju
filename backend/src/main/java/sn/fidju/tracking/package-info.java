@@ -2,7 +2,8 @@
  * Module Suivi : zones (L1-TRK-03, partie 1) ; réception et stockage des positions envoyées en service (L1-TRK-01,
  * partie 1) ; dernière position en service et état de chaque véhicule, vue « Flotte en direct » du back-office (routes
  * {@code /api/v1/tracking/vehicles/positions/latest} et {@code /api/v1/tracking/vehicles/{vehicleId}/positions/latest},
- * L1-TRK-01, partie 2a). Plus tard : positions hors service (rôle {@code TABLET}), purge, alertes.
+ * L1-TRK-01, partie 2a) ; registre des alertes et alerte « tablette silencieuse » (routes {@code /api/v1/alerts},
+ * L1-TRK-02, partie 1). Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}). Service, dépôts, contrôleurs des routes
@@ -12,12 +13,11 @@
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
  * la tablette non tranchée), API publique {@code PositionQueries}, SPI {@code VehiclePositionObserver} et message
  * {@code VEHICLE_POSITION} (WebSocket absent), purge par catégorie (partie 2), alertes de sortie de zone et de
- * circulation hors service (parties suivantes de L1-TRK-03), tablette silencieuse (L1-TRK-02 : {@code silent} vaut
- * toujours {@code false} dans la vue « Flotte en direct »).
+ * circulation hors service (parties suivantes de L1-TRK-03), diffusion des alertes sur {@code /topic/alerts}.
  *
  * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module
  * Chauffeurs ({@link sn.fidju.driver.ShiftQueries}, {@link sn.fidju.driver.ShiftPeriod} pour rattacher un lot au service
- * du chauffeur ; {@link sn.fidju.driver.DriverAvailability#dutyOfVehicles}, {@link sn.fidju.driver.VehicleDuty} pour le
+ * du chauffeur et lire les services ouverts (tablette silencieuse) ; {@link sn.fidju.driver.DriverAvailability#dutyOfVehicles}, {@link sn.fidju.driver.VehicleDuty} pour le
  * service ouvert et la course en cours d'un véhicule), du module Flotte ({@link sn.fidju.fleet.FleetService} : véhicules
  * triés par immatriculation), du module Comptes ({@link sn.fidju.account.UserDirectory} : prénom et nom du chauffeur)
  * et du paquet technique partagé. La course en cours vient du module Courses à travers la SPI

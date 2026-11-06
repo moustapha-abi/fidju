@@ -18,6 +18,8 @@ enum RideErrorCode {
     RIDE_NOT_CANCELLABLE(409, "Course non annulable"),
     /** 409 : course qui n'est pas au statut {@code DISPATCH_OPERATEUR} ({@code assignRideManually}). */
     RIDE_NOT_AWAITING_OPERATOR(409, "Course hors attente d'attribution"),
+    /** 409 : transition interdite depuis le statut courant ({@code markRideArrived}, {@code startRide}). */
+    INVALID_RIDE_TRANSITION(409, "Transition de course interdite"),
     /** 409 : chauffeur hors service, occupé, ou dont le véhicule n'est pas {@code ACTIVE}. */
     DRIVER_NOT_AVAILABLE(409, "Chauffeur non disponible"),
     /** 422 : même clé d'idempotence, requête différente. */

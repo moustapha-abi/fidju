@@ -148,6 +148,11 @@ fidju:
     # de positions échoue en erreur serveur, sans rien écrire. Entier d'au moins 1. Seul le profil dev fixe une valeur
     # d'essai.
     max-batch-size: ${FIDJU_TRACKING_MAX_BATCH_SIZE:}
+    # Délai sans position reçue pendant un service, en secondes, au-delà duquel l'alerte « tablette silencieuse » est
+    # créée (TrackingSettings.silentTabletThresholdSeconds du contrat, L1-TRK-02). Pas de valeur par défaut : la valeur
+    # reste à fixer par le product owner (issue #202, question 1). Vide, le cœur démarre (avertissement) mais aucune
+    # alerte n'est créée. Entier d'au moins 1. Seul le profil dev fixe une valeur d'essai.
+    silent-tablet-threshold-seconds: ${FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS:}
   notification:
     sms:
       # Fournisseur SMS. Seul « fake » existe (n'envoie rien, ne journalise jamais le code) : aucun fournisseur

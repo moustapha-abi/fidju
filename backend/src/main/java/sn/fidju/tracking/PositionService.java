@@ -41,7 +41,10 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *       motif, et n'est pas conservé ;
  *   <li>les autres sont enregistrés en service, rattachés au service et à son véhicule, avec l'heure de réception du
  *       serveur ; un point déjà reçu (même véhicule, même source, même heure de mesure) est compté comme doublon, sans
- *       erreur.
+ *       erreur ;
+ *   <li>si au moins un point nouveau est enregistré, l'alerte « tablette silencieuse » ouverte ou accusée du véhicule
+ *       est close ({@link SilentTabletAlerts#resolveOnPositions}), dans la même transaction et sous le verrou
+ *       « tablette silencieuse » du véhicule, tenu jusqu'à la validation des positions.
  * </ol>
  *
  * <p>Le service peut être fermé : les points mesurés pendant sa période et renvoyés après une coupure sont acceptés.
@@ -57,12 +60,19 @@ class PositionService {
     private final ShiftQueries shifts;
     private final PositionRepository positions;
     private final TrackingProperties properties;
+    private final SilentTabletAlerts silentTablets;
     private final Clock clock;
 
-    PositionService(ShiftQueries shifts, PositionRepository positions, TrackingProperties properties, Clock clock) {
+    PositionService(
+            ShiftQueries shifts,
+            PositionRepository positions,
+            TrackingProperties properties,
+            SilentTabletAlerts silentTablets,
+            Clock clock) {
         this.shifts = shifts;
         this.positions = positions;
         this.properties = properties;
+        this.silentTablets = silentTablets;
         this.clock = clock;
     }
 
@@ -122,6 +132,10 @@ class PositionService {
 
         int stored = positions.insertIgnoringDuplicates(accepted);
         int duplicates = accepted.size() - stored;
+        if (stored > 0) {
+            // Retour des positions : l'alerte « tablette silencieuse » du véhicule se ferme (L1-TRK-02).
+            silentTablets.resolveOnPositions(shift.vehicleId(), now);
+        }
         log.info("Positions du service {} (chauffeur {}, tablette {}, véhicule {}) : {} enregistrées, {} doublons,"
                         + " {} rejetées.",
                 shift.shiftId(), driverId, tablet.tabletId(), shift.vehicleId(), stored, duplicates, rejected.size());

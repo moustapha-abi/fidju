@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -23,8 +24,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Idempotence des opérations de modification du module ({@code createHailedRide} et {@code cancelRide}, clé
- * obligatoire ; {@code createOperatorRide}, clé facultative : voir {@link #executeWithoutKey}), selon la section
+ * Idempotence des opérations de modification du module ({@code createHailedRide}, {@code cancelRide},
+ * {@code markRideArrived} et {@code startRide}, clé obligatoire ; {@code createOperatorRide}, clé facultative : voir
+ * {@link #executeWithoutKey}), selon la section
  * « Idempotence » du contrat. Même mécanisme que celui du module {@code driver} ({@code ShiftIdempotency}), propre au
  * module en attendant le mécanisme commun de {@code sn.fidju.shared} (issue #115), qui remplacera les deux.
  *
@@ -41,6 +43,10 @@ import sn.fidju.shared.IdGenerator;
  *       mémorisée dans la même transaction que ses écritures. Une autre exception (5xx) annule tout : rien n'est
  *       mémorisé, et un renvoi avec la même clé est traité de nouveau.
  * </ol>
+ *
+ * <p>Le rejeu d'une réponse de succès peut être adapté à l'état actuel ({@link Call#onReplay}) : le rejeu de
+ * {@code markRideArrived} ou {@code startRide} ne redonne jamais le numéro du client au chauffeur si la course n'est
+ * plus {@code ACCEPTEE} ou {@code SUR_PLACE} (ADR 0019).
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée. La réponse mémorisée est l'objet {@code Ride} renvoyé, qui
  * contient le départ et l'arrivée de la course, et pour une course saisie par l'opérateur le numéro et le nom du
@@ -87,9 +93,24 @@ class RideIdempotency {
      * @param fingerprint forme canonique de la requête ; deux requêtes de même forme sont la même
      * @param successStatus code HTTP de la réponse de succès
      * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur
+     * @param onReplay appliqué au corps d'une réponse de succès mémorisée avant de la rejouer, dans la transaction du
+     *     rejeu ({@code markRideArrived}, {@code startRide} : périmètre actuel de l'appelant revérifié, puis retrait du
+     *     numéro du client selon le statut actuel de la course, ADR 0019) ; une {@link RideException} levée ici est rendue
+     *     comme refus, sans être mémorisée ; identité pour les autres opérations
      */
     record Call(
-            UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {
+            UUID callerId,
+            UUID key,
+            String operation,
+            String fingerprint,
+            int successStatus,
+            String instance,
+            UnaryOperator<JsonNode> onReplay) {
+
+        /** Requête dont la réponse mémorisée est rejouée telle quelle. */
+        Call(UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {
+            this(callerId, key, operation, fingerprint, successStatus, instance, UnaryOperator.identity());
+        }
 
         @Override
         public String toString() {
@@ -113,7 +134,7 @@ class RideIdempotency {
             }
             Optional<Stored> stored = find(call.callerId(), call.key());
             if (stored.isPresent()) {
-                return replay(stored.get(), hash, call.instance());
+                return replay(stored.get(), hash, call);
             }
 
             int responseStatus;
@@ -176,7 +197,8 @@ class RideIdempotency {
                 .findFirst();
     }
 
-    private ResponseEntity<JsonNode> replay(Stored stored, byte[] hash, String instance) {
+    private ResponseEntity<JsonNode> replay(Stored stored, byte[] hash, Call call) {
+        String instance = call.instance();
         if (!MessageDigest.isEqual(stored.requestHash(), hash)) {
             return problem(
                     new RideException(
@@ -189,6 +211,14 @@ class RideIdempotency {
             body = mapper.readTree(stored.responseBody());
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Réponse mémorisée illisible.", e);
+        }
+        if (stored.responseStatus() < 400) {
+            try {
+                body = call.onReplay().apply(body);
+            } catch (RideException e) {
+                // Appelant qui n'a plus accès à la course : refus actuel, rendu sans être mémorisé.
+                return problem(e, instance);
+            }
         }
         return ResponseEntity.status(stored.responseStatus())
                 .contentType(RideProblems.contentType(stored.responseStatus()))

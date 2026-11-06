@@ -189,7 +189,7 @@ final class RideViews {
                     CancellationView.of(cancellation),
                     ride.createdAt(),
                     ride.acceptedAt(),
-                    null,
+                    ride.arrivedAt(),
                     ride.startedAt(),
                     null,
                     paid == null ? null : paid.at(),

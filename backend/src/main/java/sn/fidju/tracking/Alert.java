@@ -1,0 +1,71 @@
+package sn.fidju.tracking;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import sn.fidju.shared.GeoPoint;
+import sn.fidju.tracking.VehicleLiveStatus.DriverView;
+import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
+
+/**
+ * Schéma {@code Alert} du contrat, pour {@code listAlerts} et {@code getAlert} (L1-TRK-02, partie 1). Seuls les champs
+ * des alertes produites aujourd'hui sont écrits ; les champs propres aux autres types ({@code raisedBy},
+ * {@code passenger}, {@code escalatedBySmsAt}, {@code maintenancePlanId}, {@code driverDocumentId},
+ * {@code dueOdometerKm}, {@code dueDate}), facultatifs, viendront avec leurs stories.
+ *
+ * <p>Données personnelles et positions : {@link #toString()} ne montre ni le nom du chauffeur, ni une coordonnée, ni le
+ * commentaire de l'accusé de réception.
+ *
+ * @param vehicle schéma {@code VehicleSummary}, {@code null} si l'alerte ne porte pas de véhicule
+ * @param driver schéma {@code DriverSummary} (vue du back-office : identifiant, prénom, nom), {@code null} si l'alerte ne
+ *     porte pas de chauffeur ou s'il est inconnu de l'annuaire des comptes
+ * @param position pour une tablette silencieuse, dernière position du service en cours, {@code null} s'il n'en a encore
+ *     aucune (jamais celle d'un service précédent) ; {@link GeoPoint#toString()} la masque
+ * @param acknowledgedBy auteur de l'accusé de réception, {@code null} tant qu'il n'y en a pas ({@code acknowledgeAlert}
+ *     viendra avec la partie suivante)
+ */
+record Alert(
+        UUID id,
+        AlertType type,
+        AlertStatus status,
+        VehicleView vehicle,
+        DriverView driver,
+        UUID rideId,
+        UUID shiftId,
+        GeoPoint position,
+        Instant positionRecordedAt,
+        Instant createdAt,
+        Instant acknowledgedAt,
+        ActorView acknowledgedBy,
+        String acknowledgementComment,
+        Instant resolvedAt) {
+
+    Alert {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(type, "type");
+        Objects.requireNonNull(status, "status");
+        Objects.requireNonNull(createdAt, "createdAt");
+    }
+
+    @Override
+    public String toString() {
+        return "Alert[id=" + id + ", type=" + type + ", status=" + status + ", vehicleId="
+                + (vehicle == null ? null : vehicle.id()) + ", shiftId=" + shiftId + ", createdAt=" + createdAt
+                + ", chauffeur, coordonnées et commentaire masqués]";
+    }
+
+    /**
+     * Schéma {@code Actor} : auteur d'une action. {@code displayName} vaut toujours {@code null}, comme dans les autres
+     * modules : le nom de l'auteur n'est pas recopié.
+     */
+    record ActorView(UUID userId, String role, String displayName) {}
+
+    /** Schéma {@code AlertPage} du contrat. */
+    record Page(List<Alert> items, String nextCursor) {
+
+        Page {
+            items = List.copyOf(items);
+        }
+    }
+}

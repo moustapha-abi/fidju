@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
@@ -53,6 +54,21 @@ class PositionRepository {
             + " accuracy_meters FROM vehicle_positions"
             + " WHERE vehicle_positions.vehicle_id = v.vehicle_id AND on_duty"
             + " ORDER BY recorded_at DESC LIMIT 1) p";
+
+    /**
+     * Dernière position du <strong>service donné</strong> (alerte « tablette silencieuse », L1-TRK-02 ; décision du
+     * product owner titulaire du 6 novembre 2026, option B) : position en service rattachée à ce service
+     * ({@code shift_id}), jamais celle d'un service précédent, qui peut être d'un autre chauffeur. Même ordre que
+     * {@link #LATEST_ON_DUTY} (heure de mesure décroissante, index partiel
+     * {@code vehicle_positions_on_duty_vehicle_recorded_at_idx}) ; la borne sur l'heure de mesure (pas avant l'ouverture
+     * du service, règle {@code OUTSIDE_SHIFT_PERIOD}) limite la lecture aux morceaux récents de l'hypertable.
+     */
+    static final String LATEST_OF_SHIFT = "SELECT vehicle_id, source, recorded_at, received_at,"
+            + " ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lng, speed_mps, heading_degrees,"
+            + " accuracy_meters"
+            + " FROM vehicle_positions"
+            + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ?"
+            + " ORDER BY recorded_at DESC LIMIT 1";
 
     private final JdbcTemplate jdbc;
 
@@ -100,18 +116,57 @@ class PositionRepository {
                     return ps;
                 },
                 (RowCallbackHandler) rs -> {
-                    LatestPosition position = new LatestPosition(
-                            rs.getObject("vehicle_id", UUID.class),
-                            PositionSource.valueOf(rs.getString("source")),
-                            rs.getObject("recorded_at", OffsetDateTime.class).toInstant(),
-                            rs.getObject("received_at", OffsetDateTime.class).toInstant(),
-                            new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
-                            nullableDouble(rs, "speed_mps"),
-                            nullableDouble(rs, "heading_degrees"),
-                            nullableDouble(rs, "accuracy_meters"));
+                    LatestPosition position = latestPosition(rs);
                     latest.put(position.vehicleId(), position);
                 });
         return Map.copyOf(latest);
+    }
+
+    /**
+     * Dernière position du service donné, et d'aucun autre (voir {@link #LATEST_OF_SHIFT}).
+     *
+     * @return vide si aucune position de ce service n'a été enregistrée, même quand le véhicule a des positions d'un
+     *     service précédent
+     */
+    Optional<LatestPosition> findLatestOfShift(UUID vehicleId, UUID shiftId, Instant shiftStartedAt) {
+        List<LatestPosition> found = jdbc.query(
+                LATEST_OF_SHIFT,
+                (rs, rowNum) -> latestPosition(rs),
+                vehicleId,
+                shiftId,
+                utc(shiftStartedAt));
+        return found.stream().findFirst();
+    }
+
+    private static LatestPosition latestPosition(ResultSet rs) throws SQLException {
+        return new LatestPosition(
+                rs.getObject("vehicle_id", UUID.class),
+                PositionSource.valueOf(rs.getString("source")),
+                rs.getObject("recorded_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("received_at", OffsetDateTime.class).toInstant(),
+                new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
+                nullableDouble(rs, "speed_mps"),
+                nullableDouble(rs, "heading_degrees"),
+                nullableDouble(rs, "accuracy_meters"));
+    }
+
+    /**
+     * Dernière heure de réception, par le serveur, d'une position du service donné (alerte « tablette silencieuse »,
+     * L1-TRK-02 ; ADR 0015, point 6 : l'heure de réception fait foi pour ce délai). La borne sur l'heure de mesure (pas
+     * avant l'ouverture du service, règle {@code OUTSIDE_SHIFT_PERIOD}) limite la lecture aux morceaux récents de
+     * l'hypertable et à l'index partiel des positions en service.
+     *
+     * @return vide si aucune position de ce service n'a été reçue
+     */
+    Optional<Instant> lastReceivedOfShift(UUID vehicleId, UUID shiftId, Instant shiftStartedAt) {
+        OffsetDateTime last = jdbc.queryForObject(
+                "SELECT max(received_at) FROM vehicle_positions WHERE vehicle_id = ? AND shift_id = ? AND on_duty"
+                        + " AND recorded_at >= ?",
+                OffsetDateTime.class,
+                vehicleId,
+                shiftId,
+                utc(shiftStartedAt));
+        return Optional.ofNullable(last).map(OffsetDateTime::toInstant);
     }
 
     private static Double nullableDouble(ResultSet rs, String column) throws SQLException {

@@ -64,11 +64,14 @@ import sn.fidju.fleet.TabletDirectory;
  *       L1-TRK-01) ;
  *   <li>{@code /api/v1/tracking/vehicles/**} (vue « Flotte en direct ») : en plus, l'un des rôles {@code OPERATOR},
  *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/alerts/**} (alertes) : en plus, quelle que soit la méthode, l'un des rôles {@code OPERATOR},
+ *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code /api/v1/operator/rides/**} :
  *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides} et {@code GET /api/v1/rides/{rideId}} : en plus,
  *       l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
- *       {@code OPERATOR} ; vérifiés par le filtre de la même façon ;
+ *       {@code OPERATOR} ; {@code POST /api/v1/rides/{rideId}/arrive} et {@code POST /api/v1/rides/{rideId}/start} : en
+ *       plus, le rôle {@code DRIVER} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
@@ -188,6 +191,18 @@ class SecurityConfiguration {
         Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
     };
 
+    /**
+     * Alertes (tag {@code tracking}, L1-TRK-02, partie 1) : {@code listAlerts} ({@code /api/v1/alerts}) et
+     * {@code getAlert} ({@code /api/v1/alerts/{alertId}}), seules routes réalisées sous ce chemin. L'accusé de réception
+     * ({@code acknowledgeAlert}, sans {@code SUPPORT}) aura sa propre règle avec la partie suivante.
+     */
+    static final String[] ALERT_PATHS = {"/api/v1/alerts", "/api/v1/alerts/**"};
+
+    /** {@code x-roles} de {@code listAlerts} et {@code getAlert} : rôles du back-office. */
+    static final String[] ALERT_READ_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
     /** Course hélée ({@code createHailedRide}, tag {@code ride}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
     static final String[] HAILED_RIDE_PATHS = {"/api/v1/driver/hailed-rides", "/api/v1/driver/hailed-rides/**"};
 
@@ -202,6 +217,11 @@ class SecurityConfiguration {
 
     /** Annulation d'une course ({@code cancelRide}). */
     static final String RIDE_CANCEL_PATH = "/api/v1/rides/*/cancel";
+
+    /**
+     * Transitions du chauffeur ({@code markRideArrived} et {@code startRide}, L1-RID-04) : {@code x-roles: [DRIVER]}.
+     */
+    static final String[] RIDE_DRIVER_TRANSITION_PATHS = {"/api/v1/rides/*/arrive", "/api/v1/rides/*/start"};
 
     /** {@code x-roles} de {@code cancelRide}. */
     static final String[] RIDE_CANCEL_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
@@ -303,6 +323,9 @@ class SecurityConfiguration {
                         // Flotte en direct : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant
                         // toute lecture des paramètres (même principe que C57).
                         .requestMatchers(VEHICLE_LIVE_STATUS_PATHS).hasAnyRole(VEHICLE_LIVE_STATUS_ROLES)
+                        // Alertes : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant toute
+                        // lecture des paramètres (même principe que C57).
+                        .requestMatchers(ALERT_PATHS).hasAnyRole(ALERT_READ_ROLES)
                         // Courses : refus au filtre, avant toute lecture du corps, pour les rôles qui n'ont pas accès
                         // à la route (même principe que C57) ; TABLET n'a accès à aucune course (ADR 0011).
                         .requestMatchers(HAILED_RIDE_PATHS).hasRole(Role.DRIVER.name())
@@ -310,6 +333,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, RIDE_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDES_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
+                        .requestMatchers(HttpMethod.POST, RIDE_DRIVER_TRANSITION_PATHS).hasRole(Role.DRIVER.name())
                         // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
                         .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())
