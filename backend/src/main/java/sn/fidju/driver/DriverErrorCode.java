@@ -24,6 +24,10 @@ enum DriverErrorCode {
     PLANNED_SHIFT_CONFLICT(409, "Créneau en conflit avec le planning"),
     /** 409 : créneau qui n'est plus à venir (début atteint), rattaché à un service ou annulé. */
     PLANNED_SHIFT_NOT_EDITABLE(409, "Créneau non modifiable"),
+    /** 409 : remise de caisse déjà validée ({@code validateCashHandover}). */
+    CASH_HANDOVER_ALREADY_VALIDATED(409, "Remise déjà validée"),
+    /** 422 : écart de caisse non nul sans commentaire ({@code validateCashHandover}). */
+    DISCREPANCY_COMMENT_REQUIRED(422, "Commentaire d'écart obligatoire"),
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
     /** 422 : début de créneau, à la création ou à la modification, qui n'est pas postérieur à l'heure du cœur. */

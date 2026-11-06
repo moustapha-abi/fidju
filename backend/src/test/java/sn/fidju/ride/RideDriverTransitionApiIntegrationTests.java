@@ -127,6 +127,7 @@ class RideDriverTransitionApiIntegrationTests {
     void twoDriversOnShift() {
         emptyRideTables();
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");

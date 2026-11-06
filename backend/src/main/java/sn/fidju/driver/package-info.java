@@ -13,9 +13,14 @@
  * {@code closeShift} et sous le verrou du service, une par service, même sans course payée en espèces (ADR 0012 ; table
  * {@code cash_handovers}, migration V23) ; son identifiant est renvoyé dans {@code ShiftSummary.cashHandoverId}.
  * Lecture et liste des remises (routes {@code /api/v1/cash-handovers} et {@code /api/v1/cash-handovers/{cashHandoverId}}),
- * le chauffeur ne voyant que les siennes. Pas encore (partie 2) : validation par le gestionnaire
- * ({@code validateCashHandover}) et API publique {@code CashHandovers} appelée par le module Paiement à l'encaissement
- * (recalcul du montant attendu, refus après validation).
+ * le chauffeur ne voyant que les siennes.
+ *
+ * <p>L1-DRV-02, partie 2 : validation par le gestionnaire de flotte (route
+ * {@code /api/v1/cash-handovers/{cashHandoverId}/validate}, {@code validateCashHandover}), écart calculé par le serveur,
+ * commentaire exigé pour un écart non nul, journal de la validation (table {@code cash_handover_validations}, migration
+ * V24) ; API publique {@link sn.fidju.driver.CashHandovers}, appelée par le module Paiement dans la transaction de
+ * l'encaissement en espèces : verrou du service et de sa remise, recalcul de la remise tant qu'elle attend sa validation,
+ * refus de l'encaissement après validation.
  *
  * <p>API publique : l'événement {@link sn.fidju.driver.ShiftOpened}, publié à l'ouverture d'un service
  * ({@code docs/conception/evenements-modules.md}, section 3.3) ; la lecture d'un service par son identifiant
@@ -27,7 +32,8 @@
  * {@code ACTIVE}, aucune course active), pour l'attribution manuelle (L1-DSP-02) et, plus tard, l'attribution
  * automatique (L1-DSP-01) ; le service ouvert de véhicules et la course active de leur chauffeur
  * ({@link sn.fidju.driver.DriverAvailability#dutyOfVehicles}, {@link sn.fidju.driver.VehicleDuty}), pour la vue « Flotte
- * en direct » du module Suivi (L1-TRK-01, partie 2a).
+ * en direct » du module Suivi (L1-TRK-01, partie 2a) ; la remise de caisse d'un service vue d'un encaissement en espèces
+ * ({@link sn.fidju.driver.CashHandovers}), pour le module Paiement (L1-DRV-02, partie 2).
  * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur), implémentée par le module
  * Courses, et la SPI {@link sn.fidju.driver.ShiftCollections} (encaissements en espèces d'un service, base de la remise
  * de caisse), implémentée par le module Paiement. Implémente les SPI

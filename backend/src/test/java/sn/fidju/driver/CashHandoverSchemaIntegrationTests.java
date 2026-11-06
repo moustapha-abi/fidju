@@ -48,6 +48,7 @@ class CashHandoverSchemaIntegrationTests {
         jdbc.update("DELETE FROM fidju.payments");
         jdbc.update("DELETE FROM fidju.ride_events");
         jdbc.update("DELETE FROM fidju.rides");
+        jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
@@ -68,6 +69,7 @@ class CashHandoverSchemaIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
     }
 
@@ -165,6 +167,7 @@ class CashHandoverSchemaIntegrationTests {
     void oneHandoverPerShiftForTheDriverOfTheShift() {
         insertPending(shift, DRIVER_A, 0, 0, 0);
         assertViolates(() -> insertPending(shift, DRIVER_A, 0, 0, 0), "cash_handovers_shift_uk");
+        jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         // Un autre chauffeur que celui du service, ou un service inconnu.
         assertViolates(() -> insertPending(shift, DRIVER_B, 0, 0, 0), "cash_handovers_shift_fk");

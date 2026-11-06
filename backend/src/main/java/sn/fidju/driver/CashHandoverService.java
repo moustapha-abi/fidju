@@ -2,7 +2,9 @@ package sn.fidju.driver;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,8 +21,9 @@ import sn.fidju.driver.ShiftCollections.CashCollection;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Remises de caisse (L1-DRV-02, partie 1, ADR 0012) : création par le système à la fermeture du service, lecture et
- * liste.
+ * Remises de caisse (L1-DRV-02, ADR 0012) : création par le système à la fermeture du service, lecture et liste
+ * (partie 1) ; validation par le gestionnaire, journal de la validation, recalcul à l'encaissement en espèces d'un
+ * service fermé et refus d'un encaissement après validation (partie 2, API publique {@link CashHandovers}).
  *
  * <p>Création ({@link #createAtClose}) : dans la transaction de {@code closeShift}, sous le verrou du service
  * ({@link ShiftRepository#findByIdForUpdate}), une fois le service fermé. Le montant attendu, le nombre de courses
@@ -29,40 +32,52 @@ import sn.fidju.shared.IdGenerator;
  * ({@code cash_handovers_shift_uk}). Le rejeu de {@code closeShift} avec la même clé renvoie la réponse mémorisée, et une
  * nouvelle fermeture du même service est refusée ({@code NO_OPEN_SHIFT}) avant d'arriver ici.
  *
+ * <p>Encaissement en espèces ({@link #admitCashPayment}, {@link #recalculateAfterCashPayment}, appelées par le module
+ * Paiement dans la transaction de {@code recordCashPayment}) : verrou du service, puis de sa remise ; remise à valider,
+ * recalculée avec l'encaissement ; remise validée, encaissement refusé (ADR 0012, conséquences).
+ *
+ * <p>Validation ({@link #validate}) : sous le verrou de la remise ; inconnue, {@code 404} ; déjà validée,
+ * {@code 409 CASH_HANDOVER_ALREADY_VALIDATED} ; écart non nul sans commentaire, {@code 422 DISCREPANCY_COMMENT_REQUIRED} ;
+ * sinon la remise passe {@code VALIDATED} et une ligne du journal {@code cash_handover_validations} est écrite dans la
+ * même transaction.
+ *
  * <p>Lecture ({@code getCashHandover}) et liste ({@code listCashHandovers}) : périmètre du lecteur
  * ({@link CashHandoverReader}).
  *
- * <p>Pas encore (partie 2) : validation par le gestionnaire ({@code validateCashHandover}), recalcul du montant attendu
- * à un encaissement rejoué, refus d'un encaissement après validation ({@code 409 CASH_HANDOVER_ALREADY_VALIDATED}). En
- * partie 1, un encaissement en espèces enregistré pendant la fermeture (transaction concurrente) ou après elle (renvoi
- * de la file locale de la tablette) n'est pas compté dans la remise ; la partie 2 le recalculera sous le verrou du
- * service.
- *
- * <p>Journaux : identifiants de la remise, du service et du chauffeur ({@code sub} du compte) et nombre de courses payées
- * en espèces ; jamais un nom, un numéro, un montant ni un commentaire.
+ * <p>Journaux : identifiants de la remise, du service, du chauffeur et du valideur ({@code sub} des comptes), nombre de
+ * courses payées en espèces et présence d'un écart ; jamais un nom, un numéro, un montant ni un commentaire.
  */
 @Service
-class CashHandoverService {
+class CashHandoverService implements CashHandovers {
 
     private static final Logger log = LoggerFactory.getLogger(CashHandoverService.class);
 
+    /** Rôle inscrit comme valideur : seul rôle des {@code x-roles} de {@code validateCashHandover}. */
+    static final String VALIDATOR_ROLE = "FLEET_MANAGER";
+
     private final CashHandoverRepository handovers;
+    private final CashHandoverValidationRepository validations;
     private final ShiftRepository shifts;
     private final ShiftCollections collections;
     private final IdGenerator ids;
     private final EntityManager entityManager;
+    private final Clock clock;
 
     CashHandoverService(
             CashHandoverRepository handovers,
+            CashHandoverValidationRepository validations,
             ShiftRepository shifts,
             ShiftCollections collections,
             IdGenerator ids,
-            EntityManager entityManager) {
+            EntityManager entityManager,
+            Clock clock) {
         this.handovers = handovers;
+        this.validations = validations;
         this.shifts = shifts;
         this.collections = collections;
         this.ids = ids;
         this.entityManager = entityManager;
+        this.clock = clock;
     }
 
     /**
@@ -95,6 +110,94 @@ class CashHandoverService {
                 shift.driverId(),
                 handover.cashRideCount());
         return handover;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public CashPaymentAdmission admitCashPayment(UUID shiftId) {
+        ShiftEntity shift = shifts.findByIdForUpdate(shiftId)
+                .orElseThrow(() -> new IllegalStateException("Service " + shiftId + " inconnu."));
+        if (shift.isOpen()) {
+            // La remise sera créée à la fermeture, qui attend ce verrou et comptera l'encaissement.
+            return CashPaymentAdmission.ADMITTED;
+        }
+        Optional<CashHandoverEntity> handover = handovers.findByShiftIdForUpdate(shiftId);
+        if (handover.isEmpty()) {
+            // Service fermé avant la migration V23 : aucune remise à recalculer ni à opposer.
+            log.warn("Encaissement en espèces sur le service fermé {} sans remise de caisse : admis, rien à recalculer.",
+                    shiftId);
+            return CashPaymentAdmission.ADMITTED;
+        }
+        if (handover.get().isPending()) {
+            return CashPaymentAdmission.ADMITTED;
+        }
+        log.info(
+                "Encaissement en espèces refusé sur le service {} : sa remise de caisse {} est validée.",
+                shiftId,
+                handover.get().getId());
+        return CashPaymentAdmission.HANDOVER_VALIDATED;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recalculateAfterCashPayment(UUID shiftId) {
+        Optional<CashHandoverEntity> found = handovers.findByShiftIdForUpdate(shiftId);
+        if (found.isEmpty()) {
+            // Service ouvert (remise créée à la fermeture) ou fermé avant V23.
+            return;
+        }
+        CashHandoverEntity handover = found.get();
+        if (!handover.isPending()) {
+            throw new IllegalStateException(
+                    "Remise de caisse " + handover.getId() + " validée : encaissement non admis.");
+        }
+        handover.recalculate(collections.cashOf(shiftId));
+        handovers.saveAndFlush(handover);
+        log.info(
+                "Remise de caisse {} du service {} recalculée après un encaissement en espèces : {} course(s) payée(s)"
+                        + " en espèces.",
+                handover.getId(),
+                shiftId,
+                handover.cashRideCount());
+    }
+
+    /**
+     * Validation de la remise par le gestionnaire ({@code validateCashHandover}), sous le verrou de la remise : un
+     * encaissement concurrent du même service est attendu, et la validation porte sur le montant attendu recalculé.
+     * L'écart est calculé ici, jamais reçu. La remise validée et la ligne de son journal sont écrites dans la même
+     * transaction.
+     *
+     * @param validatorId gestionnaire appelant ({@code sub} du jeton)
+     * @throws DriverException {@code 404 RESOURCE_NOT_FOUND} si la remise est inconnue ;
+     *     {@code 409 CASH_HANDOVER_ALREADY_VALIDATED} si elle est déjà validée ; {@code 422 DISCREPANCY_COMMENT_REQUIRED}
+     *     si l'écart est non nul sans commentaire
+     */
+    @Transactional(noRollbackFor = DriverException.class)
+    public CashHandover validate(UUID cashHandoverId, CashHandoverRules.Validation validation, UUID validatorId) {
+        CashHandoverEntity handover = handovers.findByIdForUpdate(cashHandoverId)
+                .orElseThrow(() -> new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Remise de caisse inconnue."));
+        if (!handover.isPending()) {
+            throw new DriverException(
+                    DriverErrorCode.CASH_HANDOVER_ALREADY_VALIDATED, "Cette remise de caisse est déjà validée.");
+        }
+        long discrepancy = CashHandoverRules.discrepancy(validation.receivedAmountXof(), handover.expectedAmountXof());
+        if (CashHandoverRules.commentMissing(discrepancy, validation.comment())) {
+            throw new DriverException(
+                    DriverErrorCode.DISCREPANCY_COMMENT_REQUIRED,
+                    "Le montant remis diffère du montant attendu : indiquez un commentaire.");
+        }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        handover.validate(validation.receivedAmountXof(), validation.comment(), validatorId, VALIDATOR_ROLE, now);
+        handovers.saveAndFlush(handover);
+        validations.saveAndFlush(CashHandoverValidationEntity.of(ids.newId(), handover));
+        log.info(
+                "Remise de caisse {} du service {} du chauffeur {} validée par {} : écart : {}.",
+                handover.getId(),
+                handover.shiftId(),
+                handover.driverId(),
+                validatorId,
+                discrepancy != 0 ? "oui" : "non");
+        return CashHandover.of(handover);
     }
 
     /**

@@ -9,6 +9,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.driver.CashHandovers;
+import sn.fidju.driver.CashHandovers.CashPaymentAdmission;
 import sn.fidju.ride.RidePaymentUpdates;
 import sn.fidju.ride.RidePaymentUpdates.PayableRide;
 import sn.fidju.ride.RidePaymentUpdates.SucceededPayment;
@@ -32,12 +34,19 @@ class PaymentService {
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
     private final RidePaymentUpdates rides;
+    private final CashHandovers cashHandovers;
     private final PaymentRepository payments;
     private final IdGenerator ids;
     private final Clock clock;
 
-    PaymentService(RidePaymentUpdates rides, PaymentRepository payments, IdGenerator ids, Clock clock) {
+    PaymentService(
+            RidePaymentUpdates rides,
+            CashHandovers cashHandovers,
+            PaymentRepository payments,
+            IdGenerator ids,
+            Clock clock) {
         this.rides = rides;
+        this.cashHandovers = cashHandovers;
         this.payments = payments;
         this.ids = ids;
         this.clock = clock;
@@ -58,16 +67,20 @@ class PaymentService {
      *       {@code 409 PAYMENT_NOT_ALLOWED_IN_STATUS} (ADR 0009 et {@code evenements-modules.md}, section 3.6 : aucun
      *       paiement avant {@code TERMINEE} ; le contrat ne nomme pas de code pour {@code recordCashPayment}) ;
      *   <li>montant encaissé différent du montant dû sans motif : {@code 422 CASH_DISCREPANCY_REASON_REQUIRED} ;
+     *   <li>remise de caisse du service ({@link CashHandovers#admitCashPayment}, API publique du module Chauffeurs) :
+     *       verrou du service, puis de sa remise s'il est fermé ; remise déjà validée,
+     *       {@code 409 CASH_HANDOVER_ALREADY_VALIDATED}, rien n'est écrit et la course reste {@code TERMINEE}, dans la
+     *       liste des courses non payées (ADR 0012) ;
      *   <li>paiement écrit au statut {@code SUCCEEDED}, révision 1, avec le montant encaissé, le prix annoncé, le montant
      *       dû, le motif, le chauffeur auteur, le service de la course et l'heure du geste ; puis la course passe à
      *       {@code PAYEE} dans la même transaction ({@link RidePaymentUpdates#applySucceededPayment}) : prix final égal
-     *       au montant encaissé, transition journalisée avec le chauffeur pour auteur, événement publié.
+     *       au montant encaissé, transition journalisée avec le chauffeur pour auteur, événement publié ;
+     *   <li>service déjà fermé, remise à valider : recalculée avec cet encaissement
+     *       ({@link CashHandovers#recalculateAfterCashPayment}), dans la même transaction.
      * </ol>
      *
-     * <p>Pas encore : contrôle de la remise de caisse du service ({@code 409 CASH_HANDOVER_ALREADY_VALIDATED},
-     * L1-DRV-02, qui n'existe pas encore : il se placera entre les étapes 5 et 6, dans la même transaction, par l'API
-     * {@code CashHandovers} du module Chauffeurs) ; annulation du paiement mobile {@code PENDING} de la course (L1-PAY-02 :
-     * aucun paiement mobile n'existe encore ; même place).
+     * <p>Pas encore : annulation du paiement mobile {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile
+     * n'existe encore ; elle se placera avant l'écriture du paiement).
      *
      * @param driverId chauffeur appelant ({@code sub} du jeton)
      * @param tablet tablette appelante
@@ -92,6 +105,17 @@ class PaymentService {
                     "Le montant encaissé diffère du montant dû : indiquez le motif de l'écart.");
         }
 
+        if (ride.shiftId() == null) {
+            // Impossible : une course TERMINEE a toujours le service de son chauffeur (payments_cash_ck l'exige aussi).
+            throw new IllegalStateException("Course " + ride.rideId() + " terminée sans service.");
+        }
+        if (cashHandovers.admitCashPayment(ride.shiftId()) == CashPaymentAdmission.HANDOVER_VALIDATED) {
+            throw new PaymentException(
+                    PaymentErrorCode.CASH_HANDOVER_ALREADY_VALIDATED,
+                    "La remise de caisse du service est déjà validée : l'encaissement est refusé et la course reste"
+                            + " non payée.");
+        }
+
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         StoredPayment payment = StoredPayment.cash(ids.newId(), ride, driverId, order, now);
         payments.insert(payment);
@@ -102,6 +126,7 @@ class PaymentService {
             // Impossible tant que la course reste verrouillée par cette transaction : tout est annulé.
             throw new IllegalStateException("Course " + ride.rideId() + " non passée à PAYEE après l'encaissement.");
         }
+        cashHandovers.recalculateAfterCashPayment(ride.shiftId());
         log.info(
                 "Encaissement en espèces {} de la course {} par le chauffeur {} (service {}) : {} XOF pour {} XOF dus,"
                         + " écart : {}.",
