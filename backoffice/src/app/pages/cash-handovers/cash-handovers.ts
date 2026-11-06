@@ -317,6 +317,11 @@ export class CashHandovers implements OnInit {
   /**
    * Remise validée dans le volet (ou trouvée déjà validée) : elle quitte la liste des remises à
    * valider ; dans une liste qui garde les remises validées, sa ligne est remplacée.
+   *
+   * Si elle était la dernière ligne affichée et qu'une page suivante existe, la liste est relue
+   * depuis le début : « Aucune remise à valider » serait faux, et « Afficher plus » disparaîtrait
+   * avec le tableau. Le curseur est opaque : rien ne garantit qu'il reste juste après le retrait
+   * des lignes validées, d'où la relecture plutôt que la page suivante.
    */
   protected handoverValidated(updated: CashHandover): void {
     this.validationOutcomeUnknown = false;
@@ -328,6 +333,10 @@ export class CashHandovers implements OnInit {
     const items = keep
       ? state.items.map((item) => (item.id === updated.id ? updated : item))
       : state.items.filter((item) => item.id !== updated.id);
+    if (items.length === 0 && state.nextCursor) {
+      this.load();
+      return;
+    }
     this.handovers.set({ ...state, items });
   }
 

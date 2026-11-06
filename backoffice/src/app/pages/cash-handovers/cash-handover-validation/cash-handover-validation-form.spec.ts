@@ -69,7 +69,12 @@ describe('Caisse : validation d’une remise', () => {
 
   /** Liste lue, puis détail de la première remise ouvert et lu. */
   async function openDetail(
-    options: { roles?: readonly BackofficeRole[]; handover?: CashHandover } = {},
+    options: {
+      roles?: readonly BackofficeRole[];
+      handover?: CashHandover;
+      items?: CashHandover[];
+      nextCursor?: string | null;
+    } = {},
   ) {
     const handover = options.handover ?? PENDING;
     TestBed.configureTestingModule({
@@ -89,7 +94,7 @@ describe('Caisse : validation d’une remise', () => {
     http.expectOne((r) => r.url === '/api/v1/drivers').flush({ items: [MODOU], nextCursor: null });
     http
       .expectOne((r) => r.method === 'GET' && r.url === LIST_URL)
-      .flush({ items: [handover, OTHER], nextCursor: null });
+      .flush({ items: options.items ?? [handover, OTHER], nextCursor: options.nextCursor ?? null });
     await settle();
     http.expectOne(`/api/v1/shifts/${handover.shiftId}/summary`).flush(shiftSummary());
     await settle();
@@ -401,6 +406,40 @@ describe('Caisse : validation d’une remise', () => {
 
       expect(listRows()).toEqual([OTHER.id]);
       expect(field('cash-summary')).toContain('1 remise affichée');
+    });
+
+    it('relit la liste quand la dernière ligne affichée est validée et qu’une page suivante existe', async () => {
+      await openDetail({ items: [PENDING], nextCursor: 'curseur-2' });
+      expect(listRows()).toEqual([PENDING.id]);
+      await fillShortfall();
+      await confirm();
+      expectValidate().flush(validated());
+      await settle();
+
+      const request = http.expectOne((r) => r.method === 'GET' && r.url === LIST_URL);
+      expect(request.request.params.get('cursor')).toBeNull();
+      expect(request.request.params.get('status')).toBe('PENDING_VALIDATION');
+      expect(text(el('[data-testid="cash-empty"]'))).toBe('');
+      request.flush({ items: [OTHER], nextCursor: null });
+      await settle();
+      http.expectOne(`/api/v1/shifts/${OTHER.shiftId}/summary`).flush(shiftSummary());
+      await settle();
+
+      expect(listRows()).toEqual([OTHER.id]);
+      expect(root.textContent).not.toContain('Aucune remise à valider');
+      // Le volet reste ouvert sur la remise validée.
+      expect(field('cash-detail-status')).toBe('Validée');
+    });
+
+    it('affiche la liste vide quand la dernière remise est validée sans page suivante', async () => {
+      await openDetail({ items: [PENDING] });
+      await fillShortfall();
+      await confirm();
+      expectValidate().flush(validated());
+      await settle();
+
+      expect(listRows()).toEqual([]);
+      expect(root.textContent).toContain('Aucune remise à valider');
     });
 
     it('remplace la ligne quand la liste montre aussi les remises validées', async () => {
