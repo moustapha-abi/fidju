@@ -3,9 +3,7 @@
     <h2 id="drivers-title" class="block-title">{{ 'shifts.drivers.title' | translate }}</h2>
     <div class="refresh">
       <div class="read-at" data-testid="drivers-summary">
-        @if (drivers().kind === 'loading') {
-          <p>{{ 'shifts.drivers.loading' | translate }}</p>
-        } @else if (drivers().kind === 'loaded' && readAt()) {
+        @if (drivers().kind === 'loaded' && readAt()) {
           <p>
             {{
               readAtKey(drivers().items.length)
@@ -135,7 +133,7 @@
               </th>
               <td class="mono">{{ row.employeeNumber }}</td>
               <td>
-                <span class="badge" [class]="'availability-' + row.availability">
+                <span class="badge" [class]="availabilityClass(row.availability)">
                   {{ availabilityKey(row.availability) | translate }}
                 </span>
               </td>

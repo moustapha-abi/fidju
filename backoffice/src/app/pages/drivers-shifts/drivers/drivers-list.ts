@@ -223,6 +223,13 @@ export class DriversList implements OnInit {
       : 'shifts.drivers.availability.unknown';
   }
 
+  /** Classe de la pastille : `availability-unknown` pour toute valeur hors contrat. */
+  protected availabilityClass(availability: string): string {
+    return (DRIVER_AVAILABILITIES as readonly string[]).includes(availability)
+      ? `availability-${availability}`
+      : 'availability-unknown';
+  }
+
   protected readAtKey(count: number): string {
     if (count === 0) {
       return 'shifts.drivers.readAtNone';
@@ -234,7 +241,10 @@ export class DriversList implements OnInit {
     return formatDakarDateTime(this.readAt());
   }
 
-  /** Note reçue au format « 4,8 », ou `null` (moins de 5 notes, ou valeur absente). */
+  /**
+   * Note reçue au format « 4,8 » (virgule, une décimale), ou `null` (moins de 5 notes, ou valeur
+   * absente). La valeur est déjà au dixième (contrôlée par le client d'API) : rien n'est arrondi.
+   */
   protected rating(row: DriverRow): string | null {
     const value = row.averageRating;
     return typeof value === 'number' ? RATING.format(value) : null;

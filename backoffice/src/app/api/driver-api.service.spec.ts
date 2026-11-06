@@ -114,6 +114,9 @@ describe('DriverApi', () => {
         driver({ id: 'd-3' }),
         { ...driver({ id: 'd-4' }), averageRating: 7 },
         { ...driver({ id: 'd-5' }), averageRating: '4,5' },
+        { ...driver({ id: 'd-6' }), averageRating: 4.75 },
+        { ...driver({ id: 'd-7' }), averageRating: 4.3 },
+        { ...driver({ id: 'd-8' }), averageRating: 5 },
       ],
       nextCursor: 'c-3',
     });
@@ -123,7 +126,16 @@ describe('DriverApi', () => {
     expect(page.items[0]).toEqual({ ...driver(), averageRating: 4.8 });
     expect('phoneNumber' in page.items[0]).toBe(false);
     expect('extra' in page.items[0]).toBe(false);
-    expect(page.items.slice(1).map((item) => item.averageRating)).toEqual([null, null, null, null]);
+    // Absente, nulle, hors intervalle, pas un nombre, pas un multiple de 0,1 : hors contrat.
+    expect(page.items.slice(1).map((item) => item.averageRating)).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      4.3,
+      5,
+    ]);
   });
 
   it('rend le curseur de la page suivante', async () => {

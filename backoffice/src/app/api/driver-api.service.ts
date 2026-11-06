@@ -82,15 +82,30 @@ function keptFields(item: Driver): Driver {
   return driver;
 }
 
+/** Tolérance de la comparaison au dixième (erreur de représentation des nombres flottants). */
+const TENTH_TOLERANCE = 1e-9;
+
+/**
+ * Note du contrat : nombre de 1 à 5, déjà arrondi au dixième par le serveur. Le client ne
+ * l'arrondit jamais : une valeur qui n'est pas un multiple de 0,1 est hors contrat.
+ */
+function isContractRating(value: unknown): value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 1 || value > 5) {
+    return false;
+  }
+  const tenths = value * 10;
+  return Math.abs(Math.round(tenths) - tenths) < TENTH_TOLERANCE;
+}
+
 /**
  * Chauffeur gardé pour le gestionnaire de flotte et l'administrateur : les champs de `keptFields`
- * et la note moyenne reçue. Une note absente, qui n'est pas un nombre ou qui sort de l'intervalle
- * du contrat (1 à 5) est rendue `null` : elle n'est jamais recalculée ni arrondie ici.
+ * et la note moyenne reçue, telle quelle. Une note absente ou hors contrat (pas un nombre, hors de
+ * l'intervalle 1 à 5, ou pas un multiple de 0,1) est rendue `null` : elle n'est jamais arrondie
+ * ni recalculée ici.
  */
 function keptFieldsWithRating(item: Driver & { averageRating?: unknown }): RatedDriver {
   const rating = item.averageRating;
-  const valid = typeof rating === 'number' && Number.isFinite(rating) && rating >= 1 && rating <= 5;
-  return { ...keptFields(item), averageRating: valid ? rating : null };
+  return { ...keptFields(item), averageRating: isContractRating(rating) ? rating : null };
 }
 
 /**

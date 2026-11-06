@@ -152,7 +152,12 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
   describe('liste', () => {
     it('annonce le chargement, puis demande la première page sans filtre', async () => {
       await render();
-      expect(root.textContent).toContain('Chargement des chauffeurs…');
+      // Une seule mention visible : l'état de chargement ; l'en-tête reste vide.
+      const visible = Array.from(root.querySelectorAll('p:not(.visually-hidden)')).filter(
+        (node) => text(node) === 'Chargement des chauffeurs…',
+      );
+      expect(visible).toHaveLength(1);
+      expect(text(root.querySelector('[data-testid="drivers-summary"]'))).toBe('');
 
       const request = expectDrivers();
       expect(request.request.params.keys()).toEqual(['limit']);
@@ -216,9 +221,22 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
       },
     );
 
-    it('affiche une disponibilité inconnue en texte', async () => {
-      await load(['OPERATOR'], [wire({ availability: 'PAUSE' })]);
+    it('affiche une disponibilité hors contrat en texte, avec la pastille « inconnue »', async () => {
+      await load(['OPERATOR'], [wire({ availability: 'PAUSE' }), AWA]);
       expect(cells(0)[2]).toBe('Disponibilité inconnue');
+      const unknown = rows()[0].querySelector('.badge');
+      expect(unknown?.classList).toContain('availability-unknown');
+      expect(unknown?.classList).not.toContain('availability-PAUSE');
+      expect(rows()[1].querySelector('.badge')?.classList).toContain('availability-AVAILABLE');
+    });
+
+    it('montre « Désactivé » en badge gris, sans rouge, et « Actif » en texte simple', async () => {
+      await load();
+      const disabled = rows()[2].querySelectorAll('td')[3];
+      expect(disabled.querySelector('.badge.account-disabled')).not.toBeNull();
+      const enabled = rows()[0].querySelectorAll('td')[3];
+      expect(enabled.querySelector('.badge')).toBeNull();
+      expect(text(enabled)).toBe('Actif');
     });
 
     it('résume et annonce le nombre de chauffeurs affichés', async () => {
@@ -236,6 +254,10 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
       expect(zone?.getAttribute('role')).toBe('status');
       expect(zone?.getAttribute('aria-live')).toBe('polite');
       expect(text(zone)).toMatch(/^2 chauffeurs affichés · liste lue le /);
+      // Espace insécable devant le « · » : le séparateur ne commence jamais une ligne.
+      expect(root.querySelector('[data-testid="drivers-summary"]')?.textContent).toContain(
+        'affichés\u00a0· liste',
+      );
     });
 
     it('relit la première page avec « Actualiser », au libellé accessible explicite', async () => {
@@ -456,13 +478,18 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
         expect(text(ratings[1].querySelector('.rating'))).toBe('4,0');
         expect(text(ratings[1].querySelector('.visually-hidden'))).toBe('Note moyenne 4,0 sur 5');
 
-        // Moins de 5 notes (`null`) : tiret, et explication pour le lecteur d'écran.
+        // Moins de 5 notes (`null`) : texte gris, et explication pour le lecteur d'écran.
         expect(ratings[2].querySelector('.rating')).toBeNull();
-        expect(text(ratings[2].querySelector('[aria-hidden="true"]'))).toBe('—');
+        const none = ratings[2].querySelector('[aria-hidden="true"]');
+        expect(text(none)).toBe('Moins de 5 notes');
+        expect(none?.classList).toContain('muted');
+        expect(text(ratings[2])).not.toContain('—');
         expect(text(ratings[2].querySelector('.visually-hidden'))).toBe(
           'Pas de note moyenne : moins de 5 notes sur les 12 derniers mois',
         );
-        expect(root.querySelector('[data-testid="drivers-rating-intro"]')).not.toBeNull();
+        const intro = root.querySelector('[data-testid="drivers-rating-intro"]');
+        expect(intro).not.toBeNull();
+        expect(text(intro)).not.toContain('—');
       },
     );
 
@@ -481,6 +508,19 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
         expect(cells(0)).toHaveLength(5);
       },
     );
+
+    it('n’arrondit jamais : une note qui n’est pas au dixième est hors contrat', async () => {
+      await load(
+        ['FLEET_MANAGER'],
+        [wire({ averageRating: 4.75 }), wire({ id: 'd-9', averageRating: 4.3 })],
+      );
+
+      const ratings = Array.from(root.querySelectorAll('[data-testid="drivers-rating"]'));
+      expect(text(ratings[0].querySelector('[aria-hidden="true"]'))).toBe('Moins de 5 notes');
+      expect(root.textContent).not.toContain('4,8');
+      expect(root.textContent).not.toContain('4,7');
+      expect(text(ratings[1].querySelector('.rating'))).toBe('4,3');
+    });
 
     it('ne trie jamais sur la note : aucun en-tête triable, ordre du serveur gardé', async () => {
       await load(['ADMIN'], [MODOU, IBOU, AWA]);

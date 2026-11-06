@@ -74,7 +74,8 @@ export interface DriverPage extends PageInfo {
 /**
  * Chauffeur de la liste « Chauffeurs et services » lue par le gestionnaire de flotte ou
  * l'administrateur : `Driver` et la note moyenne reçue (`Driver.averageRating`, ADR 0033), `null`
- * sous 5 notes sur la période ou si la valeur reçue sort du contrat (nombre de 1 à 5). La note est
+ * sous 5 notes sur la période ou si la valeur reçue sort du contrat (nombre de 1 à 5, multiple de
+ * 0,1). La note est
  * affichée telle quelle : jamais recalculée, jamais utilisée pour trier ni pour attribuer.
  */
 export interface RatedDriver extends Driver {
