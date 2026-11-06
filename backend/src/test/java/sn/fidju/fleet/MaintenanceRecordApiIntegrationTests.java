@@ -104,6 +104,7 @@ class MaintenanceRecordApiIntegrationTests {
         // Un plan référence son dernier entretien (maintenance_plans_last_record_fk), un entretien son plan et son
         // véhicule, un service (module driver) son véhicule.
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");
+        jdbc.update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.maintenance_records");
         jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");

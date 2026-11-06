@@ -48,6 +48,7 @@ class OdometerReadingSchemaIntegrationTests {
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");
+        jdbc.update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.maintenance_records");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
@@ -156,11 +157,30 @@ class OdometerReadingSchemaIntegrationTests {
                 .hasMessageContaining("odometer_readings_shift_source_uk");
     }
 
+    /** Le journal des relevés et de leurs corrections est conservé : un véhicule qui a des relevés ne se supprime pas. */
     @Test
-    void readingsFollowTheirVehicle() {
+    void aVehicleWithReadingsCannotBeDeleted() {
         insertManual(READING, 1_000);
-        jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", VEHICLE);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class)).isZero();
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", VEHICLE))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("odometer_readings_vehicle_fk");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings", Integer.class)).isEqualTo(1);
+    }
+
+    /** De même, un entretien dont le kilométrage est un relevé ne se supprime pas. */
+    @Test
+    void aMaintenanceRecordWithAReadingCannotBeDeleted() {
+        UUID record = UUID.randomUUID();
+        jdbc.update("INSERT INTO fidju.maintenance_records (id, vehicle_id, performed_at, odometer_km, description,"
+                + " recorded_by_user_id, recorded_by_role, created_at) VALUES (?, ?, now(), 1000, 'Vidange', ?,"
+                + " 'FLEET_MANAGER', now())", record, VEHICLE, USER);
+        jdbc.update("INSERT INTO fidju.odometer_readings (id, vehicle_id, odometer_km, source, status,"
+                + " maintenance_record_id, recorded_by_user_id, recorded_by_role, recorded_at, created_at)"
+                + " VALUES (?, ?, 1000, 'MAINTENANCE', 'VALID', ?, ?, 'FLEET_MANAGER', now(), now())",
+                READING, VEHICLE, record, USER);
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM fidju.maintenance_records WHERE id = ?", record))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("odometer_readings_maintenance_record_fk");
     }
 
     private void insertManual(UUID id, long km) {

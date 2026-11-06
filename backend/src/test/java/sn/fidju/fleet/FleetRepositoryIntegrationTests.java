@@ -55,6 +55,7 @@ class FleetRepositoryIntegrationTests {
         entityManager.createNativeQuery("DELETE FROM fidju.cash_handover_validations").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM fidju.cash_handovers").executeUpdate();
         entityManager.createNativeQuery("DELETE FROM fidju.shifts").executeUpdate();
+        entityManager.createNativeQuery("DELETE FROM fidju.odometer_readings").executeUpdate();
         plans.deleteAllInBatch();
         tablets.deleteAllInBatch();
         vehicles.deleteAllInBatch();

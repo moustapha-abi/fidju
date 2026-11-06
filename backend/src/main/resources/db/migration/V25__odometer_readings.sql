@@ -13,9 +13,9 @@
 -- correction (qui, quand, relevé visé, ancienne et nouvelle valeur, motif). Le déclencheur odometer_readings_guard
 -- refuse toute autre modification.
 --
--- Clés étrangères vers vehicles et maintenance_records en ON DELETE CASCADE : un relevé n'existe pas sans son véhicule
--- ou son entretien, et ni le contrat ni le cœur ne suppriment un véhicule ou un entretien (seuls les tests vident ces
--- tables). Le service d'origine (shift_id) n'a pas de clé étrangère : la table shifts appartient au module driver, qui
+-- Clés étrangères vers vehicles et maintenance_records sans action (NO ACTION), comme le journal des validations (V24) :
+-- un véhicule ou un entretien qui a des relevés ne se supprime pas, et le journal des corrections ne disparaît jamais
+-- avec eux. Le service d'origine (shift_id) n'a pas de clé étrangère : la table shifts appartient au module driver, qui
 -- dépend de fleet et non l'inverse (docs/conception/evenements-modules.md, section 2).
 
 CREATE TABLE odometer_readings (
@@ -39,7 +39,7 @@ CREATE TABLE odometer_readings (
     replacement_reading_id uuid,
     CONSTRAINT odometer_readings_pk PRIMARY KEY (id),
     CONSTRAINT odometer_readings_id_vehicle_uk UNIQUE (id, vehicle_id),
-    CONSTRAINT odometer_readings_vehicle_fk FOREIGN KEY (vehicle_id) REFERENCES vehicles (id) ON DELETE CASCADE,
+    CONSTRAINT odometer_readings_vehicle_fk FOREIGN KEY (vehicle_id) REFERENCES vehicles (id),
     CONSTRAINT odometer_readings_odometer_km_ck CHECK (odometer_km >= 0),
     -- OdometerReadingSource et OdometerReadingStatus du contrat.
     CONSTRAINT odometer_readings_source_ck
@@ -88,7 +88,7 @@ CREATE TABLE odometer_readings (
 -- L'entretien d'un relevé est un entretien du même véhicule.
 ALTER TABLE maintenance_records ADD CONSTRAINT maintenance_records_id_vehicle_uk UNIQUE (id, vehicle_id);
 ALTER TABLE odometer_readings ADD CONSTRAINT odometer_readings_maintenance_record_fk
-    FOREIGN KEY (maintenance_record_id, vehicle_id) REFERENCES maintenance_records (id, vehicle_id) ON DELETE CASCADE;
+    FOREIGN KEY (maintenance_record_id, vehicle_id) REFERENCES maintenance_records (id, vehicle_id);
 
 -- Un relevé de prise et un relevé de fin par service, un relevé par entretien, une seule correction par relevé.
 CREATE UNIQUE INDEX odometer_readings_shift_source_uk ON odometer_readings (shift_id, source)
@@ -120,9 +120,8 @@ COMMENT ON COLUMN odometer_readings.invalidation_reason IS
 COMMENT ON COLUMN odometer_readings.replacement_reading_id IS 'Relevé de remplacement créé par la correction.';
 
 -- Relevés en ajout seul : la seule modification admise est l'invalidation d'un relevé valide par une correction, qui
--- ne touche qu'aux colonnes de l'invalidation. Toute autre réécriture est refusée, à tous les rôles. La suppression
--- reste possible (cascade depuis le véhicule ou l'entretien ; les tests vident la table). search_path figé, comme
--- tablets_revocation_guard (V19).
+-- ne touche qu'aux colonnes de l'invalidation. Toute autre réécriture est refusée, à tous les rôles. Aucune route ne
+-- supprime un relevé (seuls les tests vident la table). search_path figé, comme tablets_revocation_guard (V19).
 CREATE FUNCTION odometer_readings_guard() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path = pg_catalog, pg_temp

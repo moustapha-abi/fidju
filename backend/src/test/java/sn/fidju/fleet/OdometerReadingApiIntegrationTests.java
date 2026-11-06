@@ -101,7 +101,7 @@ class OdometerReadingApiIntegrationTests {
         deleteAll();
     }
 
-    /** Les relevés suivent leur véhicule et leur entretien (ON DELETE CASCADE, V25). */
+    /** Les relevés référencent leur véhicule et leur entretien (V25) : supprimés d'abord. */
     private void deleteAll() {
         jdbc.update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
@@ -110,6 +110,7 @@ class OdometerReadingApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.planned_shifts");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");
+        jdbc.update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.maintenance_records");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");

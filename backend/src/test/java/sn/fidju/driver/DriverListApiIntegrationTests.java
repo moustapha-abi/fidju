@@ -131,6 +131,7 @@ class DriverListApiIntegrationTests {
             jdbc.update("DELETE FROM fidju.shifts WHERE id = ?", shift);
         }
         for (UUID vehicle : vehicles) {
+            jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", vehicle);
             jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", vehicle);
         }
         emptyUsers();

@@ -51,6 +51,7 @@ class MaintenanceRecordSchemaIntegrationTests {
     @AfterEach
     void emptyTables() {
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");
+        jdbc.update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.maintenance_records");
         // Les services (module driver) référencent aussi les véhicules (shifts_vehicle_fk) : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.cash_handover_validations");
