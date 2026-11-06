@@ -46,9 +46,10 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * {@code getLatestVehiclePosition}, qui ne renvoie {@code 404} que pour un véhicule inconnu (question ouverte dans la
  * pull request).
  *
- * <p><strong>Tablette silencieuse</strong> : {@code silent} vaut toujours {@code false}. L'alerte « tablette
- * silencieuse » (L1-TRK-02) et son délai ({@code TrackingSettings.silentTabletThresholdSeconds}) ne sont pas réalisés ;
- * aucun délai n'est fixé ici.
+ * <p><strong>Tablette silencieuse</strong> (L1-TRK-02) : {@code silent} est vrai si le véhicule a une alerte
+ * {@code TABLET_SILENT} non résolue, ouverte ou accusée ({@link AlertRepository#vehiclesWithUnresolvedTabletSilent}) :
+ * le contrat dit « alerte ouverte » ; une alerte accusée reste une tablette muette tant que les positions ne sont pas
+ * revenues.
  *
  * <p>Rien n'est journalisé : ni coordonnée, ni nom, ni numéro.
  */
@@ -63,13 +64,19 @@ class LiveStatusService {
     private final DriverAvailability duties;
     private final UserDirectory users;
     private final PositionRepository positions;
+    private final AlertRepository alerts;
 
     LiveStatusService(
-            FleetService fleet, DriverAvailability duties, UserDirectory users, PositionRepository positions) {
+            FleetService fleet,
+            DriverAvailability duties,
+            UserDirectory users,
+            PositionRepository positions,
+            AlertRepository alerts) {
         this.fleet = fleet;
         this.duties = duties;
         this.users = users;
         this.positions = positions;
+        this.alerts = alerts;
     }
 
     /** {@code listLatestVehiclePositions}. */
@@ -107,6 +114,7 @@ class LiveStatusService {
         List<UUID> ids = vehicles.stream().map(Vehicle::id).toList();
         Map<UUID, VehicleDuty> dutyByVehicle = duties.dutyOfVehicles(ids);
         Map<UUID, LatestPosition> positionByVehicle = positions.findLatestOnDuty(ids);
+        Set<UUID> silent = alerts.vehiclesWithUnresolvedTabletSilent(ids);
         Map<UUID, Optional<DriverView>> driverById = new HashMap<>();
         return vehicles.stream()
                 .map(vehicle -> {
@@ -114,7 +122,8 @@ class LiveStatusService {
                     DriverView driver = duty == null
                             ? null
                             : driverById.computeIfAbsent(duty.driverId(), this::driver).orElse(null);
-                    return status(vehicle, duty, driver, positionByVehicle.get(vehicle.id()));
+                    return status(
+                            vehicle, duty, driver, positionByVehicle.get(vehicle.id()), silent.contains(vehicle.id()));
                 })
                 .toList();
     }
@@ -125,7 +134,8 @@ class LiveStatusService {
     }
 
     /** État d'un véhicule ; règle de la disponibilité et de la position en service, sans accès à la base. */
-    static VehicleLiveStatus status(Vehicle vehicle, VehicleDuty duty, DriverView driver, LatestPosition position) {
+    static VehicleLiveStatus status(
+            Vehicle vehicle, VehicleDuty duty, DriverView driver, LatestPosition position, boolean silent) {
         LiveAvailability availability = duty == null
                 ? LiveAvailability.OFF_DUTY
                 : duty.onRide() ? LiveAvailability.ON_RIDE : LiveAvailability.AVAILABLE;
@@ -146,7 +156,6 @@ class LiveStatusService {
                 duty == null ? null : duty.currentRideId(),
                 lastPosition,
                 position == null ? null : position.receivedAt(),
-                // L1-TRK-02 (alerte « tablette silencieuse ») pas encore réalisée : aucune alerte ne peut être ouverte.
-                false);
+                silent);
     }
 }

@@ -23,6 +23,8 @@ fidju:
     # VALEUR D'ESSAI pour le poste du développeur, pas une valeur décidée : la taille maximale d'un lot de positions
     # reste à fixer par le product owner (L1-TRK-01). Aucune valeur hors du profil dev.
     max-batch-size: ${FIDJU_TRACKING_MAX_BATCH_SIZE:100}
+    # VALEUR D'ESSAI, pas une valeur décidée (issue #202, question 1) : délai de la tablette silencieuse, en secondes.
+    silent-tablet-threshold-seconds: ${FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS:120}
   security:
     oidc:
       # Royaume de développement local (infra/docker-compose.yml). http:// n'est admis que dans ce profil.

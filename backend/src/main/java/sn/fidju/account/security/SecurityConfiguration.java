@@ -64,6 +64,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       L1-TRK-01) ;
  *   <li>{@code /api/v1/tracking/vehicles/**} (vue « Flotte en direct ») : en plus, l'un des rôles {@code OPERATOR},
  *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/alerts/**} (alertes) : en plus, quelle que soit la méthode, l'un des rôles {@code OPERATOR},
+ *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code /api/v1/operator/rides/**} :
  *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides} et {@code GET /api/v1/rides/{rideId}} : en plus,
  *       l'un des rôles {@code PASSENGER}, {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
@@ -185,6 +187,18 @@ class SecurityConfiguration {
         Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
     };
 
+    /**
+     * Alertes (tag {@code tracking}, L1-TRK-02, partie 1) : {@code listAlerts} ({@code /api/v1/alerts}) et
+     * {@code getAlert} ({@code /api/v1/alerts/{alertId}}), seules routes réalisées sous ce chemin. L'accusé de réception
+     * ({@code acknowledgeAlert}, sans {@code SUPPORT}) aura sa propre règle avec la partie suivante.
+     */
+    static final String[] ALERT_PATHS = {"/api/v1/alerts", "/api/v1/alerts/**"};
+
+    /** {@code x-roles} de {@code listAlerts} et {@code getAlert} : rôles du back-office. */
+    static final String[] ALERT_READ_ROLES = {
+        Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
     /** Course hélée ({@code createHailedRide}, tag {@code ride}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
     static final String[] HAILED_RIDE_PATHS = {"/api/v1/driver/hailed-rides", "/api/v1/driver/hailed-rides/**"};
 
@@ -287,6 +301,9 @@ class SecurityConfiguration {
                         // Flotte en direct : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant
                         // toute lecture des paramètres (même principe que C57).
                         .requestMatchers(VEHICLE_LIVE_STATUS_PATHS).hasAnyRole(VEHICLE_LIVE_STATUS_ROLES)
+                        // Alertes : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant toute
+                        // lecture des paramètres (même principe que C57).
+                        .requestMatchers(ALERT_PATHS).hasAnyRole(ALERT_READ_ROLES)
                         // Courses : refus au filtre, avant toute lecture du corps, pour les rôles qui n'ont pas accès
                         // à la route (même principe que C57) ; TABLET n'a accès à aucune course (ADR 0011).
                         .requestMatchers(HAILED_RIDE_PATHS).hasRole(Role.DRIVER.name())
