@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -102,8 +103,18 @@ class ShiftApiIntegrationTests {
     private String driverA;
     private String driverB;
 
+    /**
+     * Chaque fermeture crée une remise de caisse (V23), qui référence son service : supprimées après chaque test, pour que
+     * les autres classes de tests puissent vider la table des services.
+     */
+    @AfterEach
+    void removeCashHandovers() {
+        jdbc.update("DELETE FROM fidju.cash_handovers");
+    }
+
     @BeforeEach
     void emptyTables() {
+        jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
@@ -346,7 +357,8 @@ class ShiftApiIntegrationTests {
                 .andExpect(jsonPath("$.shift.startOdometerKm").value(1000))
                 .andExpect(jsonPath("$.shift.endOdometerKm").value(1063))
                 .andExpect(jsonPath("$.shift.vehicle.plateNumber").value("ZG-101"))
-                // Modules ride et payment absents : compteurs à zéro ; remise de caisse pas encore créée.
+                // Compteurs de courses pas encore fournis par le module ride (ShiftRideStatistics) : à zéro. Aucune
+                // course payée en espèces : espèces à remettre nulles ; remise de caisse créée (ADR 0012).
                 .andExpect(jsonPath("$.rideCount").value(0))
                 .andExpect(jsonPath("$.ridesByOrigin.APP").value(0))
                 .andExpect(jsonPath("$.ridesByOrigin.OPERATEUR").value(0))
@@ -355,7 +367,10 @@ class ShiftApiIntegrationTests {
                 .andExpect(jsonPath("$.cashCollectedXof").value(0))
                 .andExpect(jsonPath("$.mobileMoneyCollectedXof").value(0))
                 .andExpect(jsonPath("$.unpaidRideCount").value(0))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("\"cashHandoverId\":null")));
+                .andExpect(jsonPath("$.cashHandoverId").value(matchesPattern(UUID_V7)));
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.cash_handovers WHERE shift_id = ?::uuid", Integer.class, shiftId))
+                .isEqualTo(1);
 
         assertThat(jdbc.queryForObject(
                         "SELECT end_occurred_at FROM fidju.shifts WHERE id = ?::uuid", Timestamp.class, shiftId)

@@ -8,17 +8,24 @@
  * {@code docs/conception/evenements-modules.md}, section 3.8. Contrôleur, service, dépôt, règles, idempotence et corps
  * de requête et de réponse restent en visibilité package.
  *
- * <p>Pas encore : contrôle et recalcul de la remise de caisse du service ({@code CashHandovers} du module Chauffeurs,
- * {@code 409 CASH_HANDOVER_ALREADY_VALIDATED}, L1-DRV-02), annulation du paiement mobile {@code PENDING} de la course
- * (L1-PAY-02 : aucun paiement mobile n'existe encore), lecture des paiements ({@code getPayment},
- * {@code listRidePayments}), courses non payées, paiement Wave, webhooks, remboursements, reçus, messages WebSocket.
+ * <p>L1-DRV-02, partie 1 : implémente la SPI {@link sn.fidju.driver.ShiftCollections} du module Chauffeurs
+ * ({@code PaymentShiftCollections}) : nombre de courses d'un service payées en espèces, somme de leurs montants dus et
+ * somme des montants déclarés à l'encaissement, base de la remise de caisse créée à la fermeture du service (ADR 0012,
+ * {@code evenements-modules.md}, section 3.3).
+ *
+ * <p>Pas encore : contrôle et recalcul de la remise de caisse du service à l'encaissement ({@code CashHandovers} du
+ * module Chauffeurs, {@code 409 CASH_HANDOVER_ALREADY_VALIDATED}, L1-DRV-02, partie 2), annulation du paiement mobile
+ * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), lecture des paiements
+ * ({@code getPayment}, {@code listRidePayments}), courses non payées, paiement Wave, webhooks, remboursements, reçus,
+ * messages WebSocket.
  *
  * <p>Dépend du module Courses par son API publique ({@link sn.fidju.ride.RidePaymentUpdates},
- * {@link sn.fidju.ride.RideStatus}) et du paquet technique partagé ({@link sn.fidju.shared.CallingTablet},
- * {@link sn.fidju.shared.IdGenerator}). La dépendance au module Chauffeurs prévue par {@code evenements-modules.md}
- * (section 2) viendra avec la remise de caisse.
+ * {@link sn.fidju.ride.RideStatus}), du module Chauffeurs par la SPI qu'il implémente
+ * ({@link sn.fidju.driver.ShiftCollections} ; dépendance prévue par {@code evenements-modules.md}, section 2, sans
+ * cycle : {@code driver} ne dépend pas de {@code payment}) et du paquet technique partagé
+ * ({@link sn.fidju.shared.CallingTablet}, {@link sn.fidju.shared.IdGenerator}).
  */
-@ApplicationModule(displayName = "Paiement", allowedDependencies = {"shared", "ride"})
+@ApplicationModule(displayName = "Paiement", allowedDependencies = {"shared", "ride", "driver"})
 package sn.fidju.payment;
 
 import org.springframework.modulith.ApplicationModule;
