@@ -136,10 +136,16 @@ class CashHandoverValidationSchemaIntegrationTests {
                                 + " WHERE id = ?",
                         entry))
                 .isInstanceOf(DataAccessException.class)
+                .rootCause()
                 .hasMessageContaining(PERMISSION_DENIED);
         assertThatThrownBy(() -> jdbc.execute("TRUNCATE fidju.cash_handover_validations"))
                 .isInstanceOf(DataAccessException.class)
+                .rootCause()
                 .hasMessageContaining(PERMISSION_DENIED);
+        // La ligne écrite reste telle quelle.
+        assertThat(jdbc.queryForObject(
+                        "SELECT received_amount_xof FROM fidju.cash_handover_validations WHERE id = ?", Long.class, entry))
+                .isEqualTo(450L);
     }
 
     /** Le déploiement rejoue roles-coeur.sh, qui redonne UPDATE ; le démarrage du cœur le retire de nouveau. */
