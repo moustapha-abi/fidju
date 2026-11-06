@@ -200,7 +200,22 @@ jobs:
             echo "::warning::Connexion à GHCR impossible : l'image du fond de carte sera construite."
           infra/recette/images/image-carte.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/fidju-carte" "$FIDJU_CARTE_IMAGE"
           docker logout ghcr.io >/dev/null 2>&1 || true
-          docker run --rm --entrypoint cat "$FIDJU_CARTE_IMAGE" /srv/carte/source.json | tee -a "$GITHUB_STEP_SUMMARY"
+          # Résumé du job : emprise, nombre de tuiles et taille réelle du fichier PMTiles, puis
+          # provenance complète (source.json).
+          docker run --rm --entrypoint cat "$FIDJU_CARTE_IMAGE" /srv/carte/source.json > "$RUNNER_TEMP/carte-source.json"
+          cat "$RUNNER_TEMP/carte-source.json"
+          {
+            echo "### Fond de carte"
+            echo
+            jq -r '"- Emprise : ouest \(.emprise.ouest), sud \(.emprise.sud), est \(.emprise.est), nord \(.emprise.nord)",
+                   "- Tuiles : \(.tuiles) sur \(.tuiles_demandees // "?") demandées, zooms \(.zooms[0]) à \(.zooms[1])",
+                   "- Taille réelle de ziguinchor.pmtiles : \(.taille) octets (\(.taille / 1000000 * 100 | round / 100) Mo)"' \
+              "$RUNNER_TEMP/carte-source.json"
+            echo
+            echo '```json'
+            cat "$RUNNER_TEMP/carte-source.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Tirer les images tierces
         timeout-minutes: 10

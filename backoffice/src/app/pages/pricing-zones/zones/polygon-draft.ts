@@ -123,7 +123,7 @@ function onSegment(a: Position, b: Position, c: Position): boolean {
 }
 
 /** Les segments [p1, q1] et [p2, q2] se touchent ou se croisent. */
-function segmentsIntersect(p1: Position, q1: Position, p2: Position, q2: Position): boolean {
+export function segmentsIntersect(p1: Position, q1: Position, p2: Position, q2: Position): boolean {
   const o1 = orientation(p1, q1, p2);
   const o2 = orientation(p1, q1, q2);
   const o3 = orientation(p2, q2, p1);
@@ -136,14 +136,42 @@ function segmentsIntersect(p1: Position, q1: Position, p2: Position, q2: Positio
   return false;
 }
 
-/** Deux côtés non voisins de l'anneau se touchent ou se croisent. */
-function selfIntersects(ring: readonly Position[]): boolean {
+/**
+ * Deux côtés non voisins de l'anneau se touchent ou se croisent (côté `i` : du sommet `i` au
+ * sommet `i + 1`, le dernier revenant au premier ; voisins : `i` et `i + 1`, le premier et le
+ * dernier).
+ *
+ * Balayage trié sur la longitude : les côtés sont triés par leur bord ouest, et chaque côté n'est
+ * comparé qu'aux suivants dont le bord ouest ne dépasse pas son bord est, puis seulement si leurs
+ * latitudes se chevauchent aussi. Deux côtés qui se touchent ont un point commun, donc des
+ * boîtes englobantes (fermées) qui se chevauchent : le résultat est celui de la comparaison de
+ * toutes les paires, avec le même test (`segmentsIntersect`), sans son coût quadratique pour un
+ * contour importé de plusieurs dizaines de milliers de sommets (L1-TRK-04).
+ */
+export function selfIntersects(ring: readonly Position[]): boolean {
   const n = ring.length;
+  const west = new Float64Array(n);
+  const east = new Float64Array(n);
+  const south = new Float64Array(n);
+  const north = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    for (let j = i + 1; j < n; j++) {
-      const neighbours = j === i + 1 || (i === 0 && j === n - 1);
+    const [x1, y1] = ring[i];
+    const [x2, y2] = ring[(i + 1) % n];
+    west[i] = Math.min(x1, x2);
+    east[i] = Math.max(x1, x2);
+    south[i] = Math.min(y1, y2);
+    north[i] = Math.max(y1, y2);
+  }
+  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => west[a] - west[b]);
+  for (let k = 0; k < n; k++) {
+    const i = order[k];
+    for (let m = k + 1; m < n && west[order[m]] <= east[i]; m++) {
+      const j = order[m];
+      if (south[j] > north[i] || south[i] > north[j]) continue;
+      const [a, b] = i < j ? [i, j] : [j, i];
+      const neighbours = b === a + 1 || (a === 0 && b === n - 1);
       if (neighbours) continue;
-      if (segmentsIntersect(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) {
+      if (segmentsIntersect(ring[a], ring[(a + 1) % n], ring[b], ring[(b + 1) % n])) {
         return true;
       }
     }
@@ -203,6 +231,11 @@ export function boundsOf(positions: readonly Position[]): [Position, Position] |
   ];
 }
 
+/** Forme du tracé (sommets et trous), sans la sélection. */
+function shapeKey(draft: PolygonDraft): string {
+  return JSON.stringify([draft.vertices, draft.holes]);
+}
+
 /**
  * Tracé en cours, avec l'historique des modifications pour « Annuler la dernière action ». La
  * sélection d'un sommet n'entre pas dans l'historique.
@@ -216,9 +249,7 @@ export class PolygonEditor {
   readonly canUndo = computed(() => this.history().length > 0);
   readonly issues = computed(() => draftIssues(this.state()));
   /** Le tracé diffère de celui de départ (zone existante, ou tracé vide). */
-  readonly changed = computed(
-    () => JSON.stringify(this.state().vertices) !== JSON.stringify(this.initial.vertices),
-  );
+  readonly changed = computed(() => shapeKey(this.state()) !== shapeKey(this.initial));
 
   /** Repart d'un tracé : vide (nouvelle zone) ou celui d'une zone existante. */
   reset(draft: PolygonDraft = EMPTY_DRAFT): void {
@@ -237,6 +268,14 @@ export class PolygonEditor {
 
   remove(index: number): void {
     this.apply(removeVertex(this.state(), index));
+  }
+
+  /**
+   * Remplace tout le tracé par un contour importé (L1-TRK-04) : anneau extérieur seul, sans
+   * sommet choisi. « Annuler la dernière action » rétablit le tracé précédent, trous compris.
+   */
+  replace(vertices: readonly Position[]): void {
+    this.apply({ vertices: vertices.map(roundPosition), selected: null, holes: [] });
   }
 
   select(index: number | null): void {
@@ -258,7 +297,7 @@ export class PolygonEditor {
 
   private apply(next: PolygonDraft): void {
     const current = this.state();
-    if (next === current || JSON.stringify(next.vertices) === JSON.stringify(current.vertices)) {
+    if (next === current || shapeKey(next) === shapeKey(current)) {
       this.state.set(next);
       return;
     }

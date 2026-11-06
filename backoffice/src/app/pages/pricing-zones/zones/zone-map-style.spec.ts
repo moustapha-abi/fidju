@@ -5,7 +5,6 @@ import {
   draftFeatures,
   DRAFT_SOURCE,
   MAP_COLORS,
-  MAP_VIEW,
   zoneFeatures,
   zoneMapStyle,
   ZONES_SOURCE,
@@ -43,16 +42,6 @@ describe('Style de la carte des zones', () => {
     ]);
     expect(style.sources[ZONES_SOURCE]).toMatchObject({ type: 'geojson' });
     expect(style.sources[DRAFT_SOURCE]).toMatchObject({ type: 'geojson' });
-  });
-
-  it('cadre la vue sur Ziguinchor, dans l’emprise du fond de carte', () => {
-    const [[west, south], [east, north]] = MAP_VIEW.maxBounds;
-    const [lng, lat] = MAP_VIEW.center;
-
-    expect(lng).toBeGreaterThan(west);
-    expect(lng).toBeLessThan(east);
-    expect(lat).toBeGreaterThan(south);
-    expect(lat).toBeLessThan(north);
   });
 
   it('écrit l’attribution OpenStreetMap avec un lien, texte échappé', () => {

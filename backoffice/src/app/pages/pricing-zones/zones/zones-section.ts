@@ -200,6 +200,11 @@ export class ZonesSection implements OnInit {
     }
   }
 
+  /** Contour importé dans le tracé : la carte se cadre sur lui. */
+  protected contourImported(vertices: readonly Position[]): void {
+    this.map().fitPositions(vertices);
+  }
+
   protected vertexFocused(position: Position): void {
     this.map().centerOn(position);
   }

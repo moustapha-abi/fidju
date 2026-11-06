@@ -32,18 +32,6 @@ export const MAP_COLORS = {
   green: '#1b7a2e',
 } as const;
 
-/** Vue de Ziguinchor (README de la recette) : centre, emprise du fond de carte, zooms. */
-export const MAP_VIEW = {
-  center: [-16.27, 12.57] as Position,
-  maxBounds: [
-    [-16.35, 12.5],
-    [-16.19, 12.64],
-  ] as [Position, Position],
-  zoom: 13,
-  minZoom: 11,
-  maxZoom: 18,
-} as const;
-
 export const BASEMAP_SOURCE = 'protomaps';
 export const ZONES_SOURCE = 'fidju-zones';
 export const DRAFT_SOURCE = 'fidju-draft';
