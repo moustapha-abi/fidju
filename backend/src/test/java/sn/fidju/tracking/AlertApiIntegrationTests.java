@@ -618,6 +618,40 @@ class AlertApiIntegrationTests {
     }
 
     @Test
+    void aReplayRechecksTheTypeRightsWithTheCurrentRoles() throws Exception {
+        UUID manager = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        mvc.perform(acknowledge(A5, manager, "FLEET_MANAGER")
+                        .header("Idempotency-Key", key.toString())
+                        .content(commentBody("Vu")))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+        String row = acknowledgementRow(A5);
+        String stored = storedResponse(key);
+
+        // Même compte, rôle FLEET_MANAGER retiré, OPERATOR gardé : l'alerte OFF_DUTY_MOVEMENT ne lui est plus
+        // accessible, la réponse mémorisée (position, nom du chauffeur) n'est pas restituée.
+        expectProblem(mvc.perform(acknowledge(A5, manager, "OPERATOR")
+                                .header("Idempotency-Key", key.toString())
+                                .content(commentBody("Vu"))),
+                        404, "RESOURCE_NOT_FOUND")
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.acknowledgedBy").doesNotExist());
+        assertThat(acknowledgementRow(A5)).isEqualTo(row);
+        assertThat(storedResponse(key)).isEqualTo(stored);
+
+        // Rôle rendu : le rejeu restitue de nouveau la réponse mémorisée.
+        mvc.perform(acknowledge(A5, manager, "FLEET_MANAGER")
+                        .header("Idempotency-Key", key.toString())
+                        .content(commentBody("Vu")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.id").value(A5.toString()))
+                .andExpect(jsonPath("$.acknowledgedBy.role").value("FLEET_MANAGER"));
+        assertThat(acknowledgementRow(A5)).isEqualTo(row);
+    }
+
+    @Test
     void anInvalidIdempotencyKeyIsRefused() throws Exception {
         expectProblem(as("OPERATOR", post(acknowledgeRoute(A1)).header("Idempotency-Key", "pas-un-uuid")),
                         400, "VALIDATION_ERROR")
@@ -700,6 +734,15 @@ class AlertApiIntegrationTests {
                         + " acknowledgement_comment, resolved_at) FROM fidju.alerts WHERE id = ?",
                 String.class,
                 id);
+    }
+
+    /** Réponse mémorisée pour cette clé (code et corps), pour vérifier qu'elle n'a pas changé. */
+    private String storedResponse(UUID key) {
+        return jdbc.queryForObject(
+                "SELECT concat_ws('|', response_status, response_body) FROM fidju.tracking_idempotent_requests"
+                        + " WHERE idempotency_key = ?",
+                String.class,
+                key);
     }
 
     /** Ligne de l'alerte en base, colonnes de l'échéance et de l'état, pour vérifier qu'elle n'a pas changé. */

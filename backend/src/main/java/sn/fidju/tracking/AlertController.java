@@ -67,8 +67,10 @@ class AlertController {
         return idempotency.execute(
                 new AlertIdempotency.Call(
                         reader.userId(),
+                        reader.roles(),
                         idempotencyKey,
                         "acknowledgeAlert",
+                        alertId,
                         "alertId=" + alertId + "|" + acknowledgement.fingerprint(),
                         HttpStatus.OK.value(),
                         http.getRequestURI()),
