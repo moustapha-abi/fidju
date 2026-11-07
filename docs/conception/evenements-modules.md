@@ -133,7 +133,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | `MaintenanceDueChanged` | `maintenancePlanId`, `vehicleId`, `dueStatus`, `occurredAt` | réévaluation d'une échéance d'entretien : relevé de kilométrage (y compris de prise ou de fin de service et de correction), entretien enregistré, plan modifié ou désactivé, passage d'une date d'échéance (jour du fuseau `Africa/Dakar`, ADR 0015) | `tracking` : crée l'alerte `MAINTENANCE_DUE` à l'entrée dans le préavis, la ferme à sa sortie | après validation, enregistré |
 
-`tracking` relit l'échéance (`dueOdometerKm`, `dueDate`) par une lecture du plan dans `fleet`. Le registre des alertes vit dans `tracking`, qui dépend de `fleet` : `fleet` ne peut donc pas l'appeler sans cycle, d'où l'événement.
+`tracking` relit l'échéance (`dueOdometerKm`, `dueDate`) par une lecture du plan dans `fleet`, recopiée dans l'alerte à son ouverture. La nature de l'entretien (`label`, rendue dans `Alert.maintenancePlanLabel` depuis le contrat 3.6.0) n'est pas recopiée : `tracking` la lit dans `fleet`, par son API publique, à chaque rendu de l'alerte. Le registre des alertes vit dans `tracking`, qui dépend de `fleet` : `fleet` ne peut donc pas l'appeler sans cycle, d'où l'événement.
 
 ### 3.3 `driver` — chauffeurs, services, caisse, dossier, planning
 
