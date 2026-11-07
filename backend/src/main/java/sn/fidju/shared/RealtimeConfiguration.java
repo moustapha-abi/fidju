@@ -5,6 +5,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.messaging.simp.config.SimpleBrokerRegistration;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
@@ -30,7 +31,11 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
  * réponses REST (mêmes formats de dates et de nombres).
  *
  * <p>Origine de la poignée de main : réglage par défaut de Spring (même origine que le cœur, ou sans en-tête
- * {@code Origin}, cas des apps mobiles) ; le back-office de recette est servi sous le même nom que {@code /ws}.
+ * {@code Origin}, cas des apps mobiles). Le fonctionnement de ce réglage pour le back-office de recette reste à
+ * vérifier en recette, vérification suivie dans une issue.
+ *
+ * <p>Planificateur : celui du courtier ({@code messageBrokerTaskScheduler}) ne sert qu'aux battements de cœur et aux
+ * fermetures de session ; les tâches planifiées du cœur ont le leur ({@link SchedulingConfiguration}).
  */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSocketMessageBroker
@@ -61,9 +66,12 @@ class RealtimeConfiguration implements WebSocketMessageBrokerConfigurer {
 
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
-        registry.enableSimpleBroker(TOPIC_PREFIX)
-                .setHeartbeatValue(properties.heartbeat().toMillis())
-                .setTaskScheduler(brokerScheduler);
+        SimpleBrokerRegistration broker = registry.enableSimpleBroker(TOPIC_PREFIX);
+        broker.setHeartbeatValue(properties.heartbeat().toMillis());
+        broker.setTaskScheduler(brokerScheduler);
+        // Pas de filtre d'abonnement par l'en-tête « selector » : chaque abonné d'une destination reçoit tous ses
+        // messages, et aucune expression envoyée par un client n'est évaluée par le courtier.
+        broker.setSelectorHeaderName(null);
         registry.setPreservePublishOrder(true);
     }
 }

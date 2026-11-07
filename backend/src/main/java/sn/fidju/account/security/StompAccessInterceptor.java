@@ -1,6 +1,5 @@
 package sn.fidju.account.security;
 
-import java.security.Principal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
@@ -50,6 +49,8 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * <p><strong>{@code CONNECT}</strong>, contrôles dans cet ordre :
  *
  * <ol>
+ *   <li>session déjà authentifiée par un {@code CONNECT} : {@code FORBIDDEN} (aucun renouvellement de jeton sur une
+ *       session ouverte) ;
  *   <li>jeton de l'en-tête {@code Authorization: Bearer} absent, ou refusé par le même décodeur que l'API REST
  *       (signature, émetteur, audience, expiration, type de jeton, client émetteur) : {@code UNAUTHENTICATED} ;
  *   <li>sujet ({@code sub}) qui n'est pas un UUID : {@code FORBIDDEN}, comme l'API REST ;
@@ -61,7 +62,11 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  *   <li>jeton déjà expiré (dans la tolérance d'horloge du décodeur) : {@code TOKEN_EXPIRED}.
  * </ol>
  *
- * <p>La session admise porte l'authentification du jeton (rôles du contrat), et, pour {@code DRIVER}, la tablette
+ * <p>La session admise porte l'authentification du jeton dans ses attributs ({@link #AUTHENTICATION_ATTRIBUTE}) : c'est
+ * la seule source de l'appelant pour les trames suivantes, jamais le principal de la poignée de main HTTP (que la
+ * sécurité HTTP n'authentifie d'ailleurs pas sur {@code /ws}). Toute trame autre que {@code CONNECT},
+ * {@code DISCONNECT} et battement de cœur, sur une session sans {@code CONNECT} admis : {@code UNAUTHENTICATED}. Pour
+ * {@code DRIVER}, la session porte aussi la tablette
  * appelante dans ses attributs ({@link CallingTablet#REQUEST_ATTRIBUTE}). À l'heure d'expiration du jeton, le serveur
  * envoie une trame {@code ERROR} {@code TOKEN_EXPIRED} et ferme la session ; aucun renouvellement n'a lieu sur une
  * session ouverte.
@@ -87,6 +92,9 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     /** Destinations servies et rôles admis à s'y abonner (section 4) ; toute autre destination est refusée. */
     static final Map<String, Set<Role>> SUBSCRIBERS = Map.of(
             FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN));
+
+    /** Attribut de session posé au {@code CONNECT} admis : l'authentification du jeton. */
+    static final String AUTHENTICATION_ATTRIBUTE = StompAccessInterceptor.class.getName() + ".authentication";
 
     private static final String BEARER_PREFIX = "Bearer ";
 
@@ -132,14 +140,42 @@ final class StompAccessInterceptor implements ChannelInterceptor {
         }
         switch (type) {
             case CONNECT -> connect(message);
-            case SUBSCRIBE -> subscribe(headers);
-            case UNSUBSCRIBE, HEARTBEAT -> {
-                // Admis : un client ne fait que s'abonner et se désabonner.
+            case HEARTBEAT -> {
+                // Battement de cœur : admis à tout moment.
             }
             case DISCONNECT -> forget(SimpMessageHeaderAccessor.getSessionId(headers));
-            default -> throw refusal(Code.FORBIDDEN, "trame " + type + " d'un client", headers, null);
+            default -> {
+                // Toute autre trame exige une session authentifiée par CONNECT, jamais par la poignée de main HTTP.
+                Authentication authentication = connectedAuthentication(headers);
+                switch (type) {
+                    case SUBSCRIBE -> subscribe(headers, authentication);
+                    case UNSUBSCRIBE -> {
+                        // Admis : un client ne fait que s'abonner et se désabonner.
+                    }
+                    default -> throw refusal(
+                            Code.FORBIDDEN, "trame " + type + " d'un client", headers, userId(authentication));
+                }
+            }
         }
         return message;
+    }
+
+    /**
+     * Authentification posée par {@link #connect} dans les attributs de la session. Le principal que Spring associe à
+     * la session (en-tête {@code simpUser}) n'est jamais lu : sans {@code CONNECT}, ce serait celui de la poignée de
+     * main HTTP. Session sans {@code CONNECT} admis : {@code UNAUTHENTICATED}.
+     */
+    private static Authentication connectedAuthentication(MessageHeaders headers) {
+        Map<String, Object> attributes = SimpMessageHeaderAccessor.getSessionAttributes(headers);
+        Object authentication = attributes == null ? null : attributes.get(AUTHENTICATION_ATTRIBUTE);
+        if (authentication instanceof JwtAuthenticationToken token && token.isAuthenticated()) {
+            return token;
+        }
+        throw refusal(Code.UNAUTHENTICATED, "trame sans CONNECT authentifié", headers, null);
+    }
+
+    private static UUID userId(Authentication authentication) {
+        return UUID.fromString(authentication.getName());
     }
 
     // ---------------------------------------------------------------- CONNECT
@@ -147,8 +183,13 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     private void connect(Message<?> message) {
         MessageHeaders headers = message.getHeaders();
         StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
-        if (accessor == null) {
+        Map<String, Object> attributes = accessor == null ? null : accessor.getSessionAttributes();
+        if (attributes == null) {
             throw refusal(Code.UNAUTHENTICATED, "trame CONNECT illisible", headers, null);
+        }
+        if (attributes.get(AUTHENTICATION_ATTRIBUTE) instanceof Authentication connected) {
+            // Aucun renouvellement de jeton sur une session ouverte (section 1) : le client se reconnecte.
+            throw refusal(Code.FORBIDDEN, "second CONNECT sur une session ouverte", headers, userId(connected));
         }
         String token = bearerToken(accessor);
         if (token == null) {
@@ -191,12 +232,13 @@ final class StompAccessInterceptor implements ChannelInterceptor {
         }
 
         TabletIdentity tablet = outcome.tablet();
-        Map<String, Object> attributes = accessor.getSessionAttributes();
-        if (tablet != null && attributes != null) {
+        if (tablet != null) {
             attributes.put(
                     CallingTablet.REQUEST_ATTRIBUTE,
                     new CallingTablet(tablet.tabletId(), tablet.vehicleId(), tablet.associatedAt()));
         }
+        // Marque de la session authentifiée par CONNECT : seule source de l'appelant pour les trames suivantes.
+        attributes.put(AUTHENTICATION_ATTRIBUTE, authentication);
         accessor.setUser(authentication);
         scheduleExpiry(accessor.getSessionId(), expiresAt);
     }
@@ -264,12 +306,8 @@ final class StompAccessInterceptor implements ChannelInterceptor {
 
     // ---------------------------------------------------------------- SUBSCRIBE
 
-    private void subscribe(MessageHeaders headers) {
-        Principal user = SimpMessageHeaderAccessor.getUser(headers);
-        if (!(user instanceof Authentication authentication) || !authentication.isAuthenticated()) {
-            throw refusal(Code.UNAUTHENTICATED, "abonnement sans CONNECT authentifié", headers, null);
-        }
-        UUID userId = UUID.fromString(authentication.getName());
+    private void subscribe(MessageHeaders headers, Authentication authentication) {
+        UUID userId = userId(authentication);
         if (authentication instanceof JwtAuthenticationToken token) {
             Instant expiresAt = token.getToken().getExpiresAt();
             if (expiresAt == null || !expiresAt.isAfter(clock.instant())) {

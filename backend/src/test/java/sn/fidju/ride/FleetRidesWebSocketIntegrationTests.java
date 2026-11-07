@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import java.lang.reflect.Type;
+import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -49,8 +50,12 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.util.MimeTypeUtils;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
@@ -118,6 +123,7 @@ class FleetRidesWebSocketIntegrationTests {
     private ThreadPoolTaskScheduler clientScheduler;
     private WebSocketStompClient client;
     private final List<Connection> connections = new ArrayList<>();
+    private final List<RawSession> rawSessions = new ArrayList<>();
 
     private UUID operator;
     private UUID driver;
@@ -171,6 +177,11 @@ class FleetRidesWebSocketIntegrationTests {
             StompSession session = connection.connected.getNow(null);
             if (session != null && session.isConnected()) {
                 session.disconnect();
+            }
+        }
+        for (RawSession raw : rawSessions) {
+            if (raw.session != null && raw.session.isOpen()) {
+                raw.session.close();
             }
         }
         client.stop();
@@ -296,6 +307,50 @@ class FleetRidesWebSocketIntegrationTests {
 
         assertThat(connection.nextError()).isEqualTo("TOKEN_EXPIRED");
         awaitClosed(session);
+    }
+
+    // ---------------------------------------------------------------- session sans CONNECT, second CONNECT
+
+    /**
+     * Un client non navigateur peut poser {@code Authorization} sur la poignée de main : elle n'authentifie rien. Seule
+     * la trame {@code CONNECT} le fait ; un abonnement ou un envoi sans elle est refusé et la session fermée.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"SUBSCRIBE", "SEND", "UNSUBSCRIBE"})
+    void aFrameWithoutConnectIsRefusedEvenAfterAHandshakeWithAToken(String command) throws Exception {
+        RawSession raw = raw(TestTokens.tokenFor("OPERATOR").bearer());
+
+        raw.send(switch (command) {
+            case "SUBSCRIBE" -> frame("SUBSCRIBE", "id:0", "destination:" + FLEET_RIDES);
+            case "SEND" -> frame("SEND", "destination:" + FLEET_RIDES);
+            default -> frame("UNSUBSCRIBE", "id:0");
+        });
+
+        assertThat(raw.next("ERROR")).contains("message:UNAUTHENTICATED");
+        assertThat(raw.closed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isNotNull();
+    }
+
+    @Test
+    void aSubscribeWithoutConnectReceivesNoMessage() throws Exception {
+        RawSession raw = raw(null);
+
+        raw.send(frame("SUBSCRIBE", "id:0", "destination:" + FLEET_RIDES));
+
+        assertThat(raw.next("ERROR")).contains("message:UNAUTHENTICATED");
+        assertThat(raw.closed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isNotNull();
+    }
+
+    @Test
+    void aSecondConnectOnAnOpenSessionIsRefused() throws Exception {
+        RawSession raw = raw(null);
+        raw.send(connectFrame(TestTokens.tokenFor("OPERATOR").bearer()));
+        assertThat(raw.next("CONNECTED")).startsWith("CONNECTED");
+
+        // Aucun renouvellement de jeton sur une session ouverte (websocket.md, section 1).
+        raw.send(connectFrame(TestTokens.tokenFor("OPERATOR").bearer()));
+
+        assertThat(raw.next("ERROR")).contains("message:FORBIDDEN");
+        assertThat(raw.closed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isNotNull();
     }
 
     // ---------------------------------------------------------------- abonnements et envois
@@ -522,6 +577,66 @@ class FleetRidesWebSocketIntegrationTests {
 
     private static void awaitClosed(StompSession session) {
         await().atMost(WAIT).until(() -> !session.isConnected());
+    }
+
+    /** Session WebSocket sans client STOMP : trames écrites à la main, pour envoyer ce qu'un client STOMP refuserait. */
+    private RawSession raw(String handshakeAuthorization) throws Exception {
+        RawSession raw = new RawSession();
+        WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
+        if (handshakeAuthorization != null) {
+            headers.add(HttpHeaders.AUTHORIZATION, handshakeAuthorization);
+        }
+        raw.session = new StandardWebSocketClient()
+                .execute(raw, headers, URI.create("ws://localhost:" + port + "/ws"))
+                .get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        rawSessions.add(raw);
+        return raw;
+    }
+
+    private static String connectFrame(String authorization) {
+        return frame("CONNECT", "accept-version:1.2", "host:fidju", "Authorization:" + authorization, "heart-beat:0,0");
+    }
+
+    /** Trame STOMP 1.2 sans corps. */
+    private static String frame(String command, String... headers) {
+        StringBuilder frame = new StringBuilder(command).append('\n');
+        for (String header : headers) {
+            frame.append(header).append('\n');
+        }
+        return frame.append('\n').append('\u0000').toString();
+    }
+
+    private static final class RawSession extends TextWebSocketHandler {
+
+        final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        final CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        volatile WebSocketSession session;
+
+        @Override
+        protected void handleTextMessage(WebSocketSession webSocketSession, TextMessage message) {
+            frames.add(message.getPayload());
+        }
+
+        @Override
+        public void afterConnectionClosed(WebSocketSession webSocketSession, CloseStatus status) {
+            closed.complete(status);
+        }
+
+        void send(String frame) throws Exception {
+            session.sendMessage(new TextMessage(frame));
+        }
+
+        /** Prochaine trame de la commande, battements de cœur écartés. */
+        String next(String command) throws InterruptedException {
+            long deadline = System.nanoTime() + WAIT.toNanos();
+            while (System.nanoTime() < deadline) {
+                String frame = frames.poll(200, TimeUnit.MILLISECONDS);
+                if (frame != null && frame.startsWith(command + "\n")) {
+                    return frame;
+                }
+            }
+            throw new AssertionError("Aucune trame " + command + " reçue.");
+        }
     }
 
     /** Session STOMP côté client : trames {@code ERROR} reçues (en-tête {@code message}) et trame {@code CONNECTED}. */

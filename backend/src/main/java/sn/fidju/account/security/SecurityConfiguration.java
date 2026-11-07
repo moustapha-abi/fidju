@@ -2,6 +2,7 @@ package sn.fidju.account.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
@@ -36,6 +37,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import sn.fidju.account.Role;
@@ -90,8 +93,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code /api/v1/cash-handovers/*}{@code /cash-payments}, {@code FLEET_MANAGER} seul sous
  *       {@code /api/v1/cash-handovers/*}{@code /validate} ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
- *   <li>{@code GET /ws} : public, poignée de main du point de connexion STOMP ; le jeton est vérifié à la trame
- *       {@code CONNECT} par {@link StompAccessInterceptor} ({@code docs/api/websocket.md}, section 1) ;
+ *   <li>{@code GET /ws} : public, poignée de main du point de connexion STOMP, jamais authentifiée (un en-tête
+ *       {@code Authorization} y est ignoré) ; le jeton est vérifié à la trame {@code CONNECT} par
+ *       {@link StompAccessInterceptor} ({@code docs/api/websocket.md}, section 1) ;
  *   <li>tout le reste : refusé.
  * </ul>
  *
@@ -400,6 +404,9 @@ class SecurityConfiguration {
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
+                        // La poignée de main de /ws n'est jamais authentifiée, même si elle porte un en-tête
+                        // Authorization : seule la trame CONNECT authentifie une session STOMP.
+                        .bearerTokenResolver(bearerTokenResolverIgnoringWebSocketHandshake())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter(policy)))
                         .authenticationEntryPoint(problemResponses)
                         .accessDeniedHandler(problemResponses))
@@ -517,6 +524,25 @@ class SecurityConfiguration {
         } catch (URISyntaxException e) {
             return false;
         }
+    }
+
+    /**
+     * Lecture du jeton {@code Authorization: Bearer} de l'API REST, sauf sur la poignée de main de {@code /ws} : aucun
+     * jeton n'y est lu, la requête reste anonyme, et aucun principal HTTP n'est attaché à la session WebSocket. La
+     * session STOMP n'est authentifiée que par sa trame {@code CONNECT} ({@link StompAccessInterceptor}).
+     */
+    static BearerTokenResolver bearerTokenResolverIgnoringWebSocketHandshake() {
+        DefaultBearerTokenResolver standard = new DefaultBearerTokenResolver();
+        return request -> isWebSocketHandshake(request) ? null : standard.resolve(request);
+    }
+
+    static boolean isWebSocketHandshake(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        String path = contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)
+                ? uri.substring(contextPath.length())
+                : uri;
+        return WEBSOCKET_ENDPOINT.equals(path) || (WEBSOCKET_ENDPOINT + "/").equals(path);
     }
 
     static JwtAuthenticationConverter jwtAuthenticationConverter(ClientRolePolicy policy) {
