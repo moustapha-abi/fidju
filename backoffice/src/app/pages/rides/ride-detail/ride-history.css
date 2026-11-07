@@ -1,0 +1,111 @@
+/*
+ * Historique d'une course : frise verticale dans le volet de 460 px (pas de tableau à défiler).
+ * Fond, rayon et libellés du récapitulatif du détail (charte §5). Le trait et les points de la
+ * frise sont décoratifs : l'ordre est porté par la liste numérotée (`ol`).
+ */
+.events {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  list-style: none;
+}
+
+.event {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 0 14px 24px;
+  border-radius: 8px;
+}
+
+.event:last-child {
+  padding-bottom: 0;
+}
+
+/* Point de l'étape : noir cerclé de gris clair. */
+.event::before {
+  position: absolute;
+  top: 6px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--fj-black);
+  box-shadow: 0 0 0 3px var(--fj-border);
+  content: '';
+}
+
+/* Trait qui relie un point au suivant. */
+.event:not(:last-child)::after {
+  position: absolute;
+  top: 20px;
+  bottom: 0;
+  left: 6px;
+  width: 2px;
+  background: var(--fj-border-strong);
+  content: '';
+}
+
+/*
+ * Dernier changement de la course, une fois toutes les pages lues : point jaune cerclé de noir
+ * (marqueur de la charte §7). Tant qu'il reste une page, aucun point n'est mis en avant.
+ */
+.event-latest::before {
+  background: var(--fj-yellow);
+  box-shadow: 0 0 0 2px var(--fj-black);
+}
+
+.event:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 2px;
+}
+
+.event p {
+  margin: 0;
+}
+
+.event-time {
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.event-transition {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.event-arrow {
+  padding: 0 2px;
+  color: var(--fj-text-secondary);
+}
+
+.event-actor {
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.history-empty {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+}
+
+.history-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.history-more {
+  align-self: flex-start;
+}

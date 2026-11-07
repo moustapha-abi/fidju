@@ -194,7 +194,16 @@ describe('Courses : détail d’une course', () => {
     await settle();
   }
 
-  afterEach(() => http.verify());
+  function expectHistory(rideId: string): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${rideId}/events`);
+  }
+
+  afterEach(() => {
+    // L'historique, lu après la course, a sa propre suite de tests (`ride-history.spec.ts`) : les
+    // lectures que les tests du volet laissent en attente sont écartées ici.
+    http.match((r) => r.url.endsWith('/events'));
+    http.verify();
+  });
 
   describe('ouverture', () => {
     it('ouvre chaque course par sa date, nommée pour le lecteur d’écran', async () => {
@@ -492,6 +501,78 @@ describe('Courses : détail d’une course', () => {
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
       }
+    });
+  });
+
+  describe('historique', () => {
+    const CREATED_EVENT = {
+      id: 'e-1',
+      rideId: TO_ASSIGN.id,
+      sequence: 1,
+      fromStatus: null,
+      toStatus: 'DEMANDEE',
+      actor: { userId: null, role: 'SYSTEM', displayName: null },
+      position: null,
+      reason: null,
+      occurredAt: '2026-10-31T09:40:00Z',
+      recordedAt: '2026-10-31T09:40:01Z',
+    };
+
+    it('est lu une fois la course affichée, et placé après les étapes', async () => {
+      await render();
+      await open(TO_ASSIGN.id);
+      http.expectNone((r) => r.url.endsWith('/events'));
+
+      expectGetRide(TO_ASSIGN.id).flush(TO_ASSIGN);
+      await settle();
+      const request = expectHistory(TO_ASSIGN.id);
+      expect(request.request.params.get('limit')).toBe('20');
+      request.flush({ items: [CREATED_EVENT], nextCursor: null });
+      await settle();
+
+      const sections = Array.from(detail().querySelectorAll('section')).map((section) =>
+        text(section.querySelector('h3')),
+      );
+      expect(sections.at(-2)).toBe('Étapes');
+      expect(sections.at(-1)).toBe('Historique');
+      expect(text(drawer().querySelector('[data-testid="ride-event-transition"]'))).toBe(
+        'Course créée : Demandée',
+      );
+    });
+
+    it('n’est pas lu quand la course ne l’est pas (404)', async () => {
+      await render();
+      await open(ONGOING.id);
+      expectGetRide(ONGOING.id).flush(problem(404, 'RESOURCE_NOT_FOUND'), {
+        status: 404,
+        statusText: 'Not Found',
+      });
+      await settle();
+
+      http.expectNone((r) => r.url.endsWith('/events'));
+      expect(drawer().querySelector('[data-testid="ride-history"]')).toBeNull();
+    });
+
+    it('en échec, laisse le reste du volet affiché et le focus en place, une seule alerte', async () => {
+      await render();
+      await openWith(ONGOING.id, ONGOING);
+      const focused = document.activeElement;
+
+      expectHistory(ONGOING.id).flush(problem(500, 'INTERNAL_ERROR', { detail: 'stack trace' }), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+
+      expect(field('ride-detail-status')).toBe('En course');
+      expect(pairs('ride-detail-steps').length).toBeGreaterThan(0);
+      expect(document.activeElement).toBe(focused);
+      const alerts = drawer().querySelectorAll('[data-fj-error-alert]');
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0].getAttribute('data-fj-error-alert')).toBe('live');
+      expect(alerts[0].getAttribute('role')).toBe('alert');
+      expect(drawer().textContent).not.toContain('stack trace');
+      expect(hasButton('Réessayer', drawer())).toBe(true);
     });
   });
 

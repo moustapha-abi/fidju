@@ -1,0 +1,147 @@
+@if (allowed()) {
+  @let current = state();
+  <section
+    class="section"
+    aria-labelledby="ride-history-title"
+    data-testid="ride-history"
+    [attr.aria-busy]="current.kind === 'loading' || current.loadingMore"
+  >
+    <h3 class="section-title" id="ride-history-title">
+      {{ 'rides.detail.history.title' | translate }}
+    </h3>
+
+    <!-- Seule zone annoncée de la section : chargement, puis nombre de changements affichés. -->
+    <p class="visually-hidden" role="status" aria-live="polite" data-testid="ride-history-announce">
+      @if (announcement.current(); as notice) {
+        {{ notice.key | translate: notice.params }}
+      }
+    </p>
+
+    @switch (current.kind) {
+      @case ('loading') {
+        <div class="state" data-testid="ride-history-loading">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{ 'rides.detail.history.loading' | translate }}</p>
+        </div>
+      }
+      @case ('error') {
+        @if (current.error; as failure) {
+          <div class="history-error" data-testid="ride-history-error">
+            <!-- Message annoncé de lui-même : le focus reste où l'utilisateur l'a laissé. -->
+            <fj-error-alert
+              [error]="failure"
+              [messageOverride]="errorOverride(failure)"
+              [focusTarget]="false"
+            />
+            @if (failure.status === 401) {
+              <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+                {{ 'auth.expired.reconnect' | translate }}
+              </button>
+            } @else if (canRetry(failure)) {
+              <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+                {{ 'common.retry' | translate }}
+              </button>
+            }
+          </div>
+        }
+      }
+      @case ('loaded') {
+        @if (current.items.length === 0) {
+          <p class="history-empty" data-testid="ride-history-empty">
+            {{ 'rides.detail.history.empty' | translate }}
+          </p>
+        } @else {
+          <ol class="events" [attr.aria-label]="'rides.detail.history.listLabel' | translate">
+            @for (event of current.items; track event.id; let last = $last) {
+              @let name = authorName(event.actor);
+              <li
+                class="event"
+                tabindex="-1"
+                [class.event-latest]="last && !current.nextCursor"
+                [attr.data-ride-event]="event.sequence"
+              >
+                <p class="event-time" data-testid="ride-event-time">
+                  {{ event.occurredAt | fjDateTime }}
+                </p>
+                <p class="event-transition" data-testid="ride-event-transition">
+                  @if (event.fromStatus) {
+                    <!-- Flèche pour l'œil, phrase pour le lecteur d'écran. -->
+                    <span aria-hidden="true">
+                      {{ statusKey(event.fromStatus) | translate }}
+                      <span class="event-arrow">{{ 'rides.detail.history.arrow' | translate }}</span>
+                      {{ statusKey(event.toStatus) | translate }}
+                    </span>
+                    <span class="visually-hidden">{{
+                      'rides.detail.history.transitionSpoken'
+                        | translate
+                          : {
+                              from: (statusKey(event.fromStatus) | translate),
+                              to: (statusKey(event.toStatus) | translate),
+                            }
+                    }}</span>
+                  } @else {
+                    {{
+                      'rides.detail.history.created'
+                        | translate: { status: (statusKey(event.toStatus) | translate) }
+                    }}
+                  }
+                </p>
+                <p class="event-actor" data-testid="ride-event-actor">
+                  @if (name) {
+                    <!-- Nom reçu du serveur : interpolation seule, jamais innerHTML. -->
+                    {{
+                      'rides.detail.history.authorWithRole'
+                        | translate: { name: name, role: (roleKey(event.actor.role) | translate) }
+                    }}
+                  } @else {
+                    {{
+                      'rides.detail.history.author'
+                        | translate: { author: (roleKey(event.actor.role) | translate) }
+                    }}
+                  }
+                </p>
+              </li>
+            }
+          </ol>
+
+          @if (current.retry === 'more' && current.error; as failure) {
+            <div class="history-error" data-testid="ride-history-more-error">
+              <fj-error-alert
+                [error]="failure"
+                [messageOverride]="errorOverride(failure)"
+                [focusTarget]="false"
+              />
+              @if (failure.status === 401) {
+                <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+                  {{ 'auth.expired.reconnect' | translate }}
+                </button>
+              } @else if (canRetry(failure)) {
+                <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+                  {{ 'common.retry' | translate }}
+                </button>
+              }
+            </div>
+          }
+
+          @if (current.nextCursor) {
+            <button
+              #moreButton
+              type="button"
+              class="btn btn-secondary history-more"
+              data-testid="ride-history-more"
+              [fjBusy]="current.loadingMore"
+              (click)="loadMore()"
+            >
+              {{
+                (current.loadingMore
+                  ? 'rides.detail.history.loadingMore'
+                  : 'rides.detail.history.more'
+                ) | translate
+              }}
+            </button>
+          }
+        }
+      }
+    }
+  </section>
+}
