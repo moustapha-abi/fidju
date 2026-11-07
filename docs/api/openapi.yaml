@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.6.0
+  version: 3.6.1
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -1828,15 +1828,16 @@ paths:
           (ADR 0041, point 7). La trace ne recopie **jamais**
           le motif d'écart, ni aucun montant, ni les identifiants des paiements ou des courses
           rendus, ni le curseur (minimisation).
-        - **Une ligne par réponse `200`** : chaque page lue, y compris une page suivante demandée
-          par `cursor`, produit sa ligne ; aucun regroupement par consultation. Une requête refusée
+        - **Une ligne par réponse `200`** (décidé, ADR 0048, Q43 = A) : chaque page lue, y compris
+          une page suivante demandée par `cursor`, produit sa ligne ; aucun regroupement par
+          consultation. Une requête refusée
           (`400`, `401`, `403`, `404`) ne sert aucun encaissement et ne produit pas de ligne.
         - **Conservation** : 3 mois (`P3M`) après l'horodatage de la consultation, puis purge
           automatique.
         - **Lecture** : aucune route du contrat ne rend la trace au lot 1.
-        - **Échec d'écriture de la trace** (proposition de l'architecte, en attente de l'arbitrage
-          du product owner, question 42 de `docs/api/README.md`) : la lecture échoue par une erreur
-          serveur (5xx) et ne rend aucun encaissement, plutôt que de servir les motifs sans trace.
+        - **Échec d'écriture de la trace** (décidé, ADR 0048, Q42 = A) : la lecture échoue par une
+          erreur serveur (5xx) et ne rend aucun encaissement, plutôt que de servir les motifs sans
+          trace.
 
         Le motif d'écart n'est jamais écrit dans les journaux applicatifs ni dans les traces
         d'erreur ; seuls les identifiants de la remise et de l'appelant peuvent y figurer.
