@@ -52,8 +52,9 @@ import sn.fidju.shared.IdGenerator;
  * partie 4a), lu par l'API publique du module Flotte ({@link FleetService#getVehicle}).
  *
  * <p>Encaissements d'une remise ({@link #listPayments}, {@code listCashHandoverPayments}, partie 4a) : lus par la SPI
- * {@link ShiftCollections}, implémentée par le module Paiement ; consultation non journalisée, motif d'écart jamais
- * écrit dans un journal.
+ * {@link ShiftCollections}, implémentée par le module Paiement ; chaque page rendue laisse une ligne de trace d'accès
+ * limitée aux identifiants ({@link CashHandoverAccessTrace}, partie 6, contrat 3.5.1) ; motif d'écart jamais écrit dans
+ * un journal.
  *
  * <p>Journaux : identifiants de la remise, du service, du chauffeur et du valideur ({@code sub} des comptes), nombre de
  * courses payées en espèces et présence d'un écart ; jamais un nom, un numéro, un montant ni un commentaire.
@@ -73,6 +74,7 @@ class CashHandoverService implements CashHandovers {
     private final FleetService fleet;
     private final IdGenerator ids;
     private final EntityManager entityManager;
+    private final CashHandoverAccessTrace accessTrace;
     private final Clock clock;
 
     CashHandoverService(
@@ -83,6 +85,7 @@ class CashHandoverService implements CashHandovers {
             FleetService fleet,
             IdGenerator ids,
             EntityManager entityManager,
+            CashHandoverAccessTrace accessTrace,
             Clock clock) {
         this.handovers = handovers;
         this.validations = validations;
@@ -91,6 +94,7 @@ class CashHandoverService implements CashHandovers {
         this.fleet = fleet;
         this.ids = ids;
         this.entityManager = entityManager;
+        this.accessTrace = accessTrace;
         this.clock = clock;
     }
 
@@ -237,11 +241,17 @@ class CashHandoverService implements CashHandovers {
      * réussis des courses de son service, par heure d'encaissement croissante puis identifiant de paiement, pagination
      * par clé. Le contrôle des rôles ({@code FLEET_MANAGER}, {@code ADMIN}) est fait avant, par la sécurité.
      *
+     * <p>Trace d'accès (contrat 3.5.1, partie 6) : une page rendue écrit une ligne ({@link CashHandoverAccessTrace}) dans
+     * la même transaction, après la lecture ; une requête refusée ({@code 400}, {@code 404}) n'en écrit aucune. Si
+     * l'écriture ou la validation de la transaction échoue, l'exception remonte avant que la réponse soit écrite : la
+     * lecture échoue en erreur serveur, sans encaissement rendu.
+     *
+     * @param readerId appelant ({@code sub} du jeton), seul inscrit dans la trace avec la remise et l'heure
      * @throws DriverException {@code VALIDATION_ERROR} sur {@code cursor} ou {@code limit} invalide ;
      *     {@code 404 RESOURCE_NOT_FOUND} si la remise est inconnue
      */
-    @Transactional(readOnly = true)
-    public CashHandoverPaymentPage listPayments(UUID cashHandoverId, String cursor, Integer limit) {
+    @Transactional
+    public CashHandoverPaymentPage listPayments(UUID cashHandoverId, UUID readerId, String cursor, Integer limit) {
         int size = ShiftRules.pageLimit(limit);
         CashPaymentPosition after = CashHandoverPaymentCursor.read(cursor);
         CashHandoverEntity handover = handovers.findById(cashHandoverId)
@@ -250,7 +260,10 @@ class CashHandoverService implements CashHandovers {
         boolean more = found.size() > size;
         List<CashPaymentLine> items = more ? found.subList(0, size) : found;
         String next = more ? CashHandoverPaymentCursor.of(items.get(size - 1).position()) : null;
-        return new CashHandoverPaymentPage(items.stream().map(CashHandoverPayment::of).toList(), next);
+        CashHandoverPaymentPage page =
+                new CashHandoverPaymentPage(items.stream().map(CashHandoverPayment::of).toList(), next);
+        accessTrace.record(handover.getId(), readerId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
+        return page;
     }
 
     /** Filtres de {@code listCashHandovers} ; chacun est facultatif. */

@@ -140,9 +140,14 @@ fidju:
       client-secret: ${FIDJU_KC_BACKEND_CLIENT_SECRET:}
   # Conservation du journal des créneaux planifiés (sn.fidju.driver.PlannedShiftJournalPurge) : 12 mois après l'action,
   # fixé par l'ADR 0038 (point 3), valeur par défaut dans PlannedShiftJournalProperties. Purge une fois par heure.
+  # Conservation de la trace d'accès aux encaissements d'une remise de caisse (listCashHandoverPayments ;
+  # sn.fidju.driver.CashHandoverAccessTracePurge) : 3 mois après la consultation, fixé par l'ADR 0046 (point 6), valeur
+  # par défaut dans CashHandoverAccessTraceProperties. Purge une fois par heure.
   # driver:
   #   planned-shift-journal:
   #     retention: P12M
+  #   cash-handover-access-trace:
+  #     retention: P3M
   pricing:
     # Durée de validité d'une estimation du prix (createPriceEstimate, L1-RID-02). Pas de valeur par défaut : la valeur
     # reste à fixer par le product owner (issue #117). Vide, le cœur démarre (avertissement) mais toute estimation

@@ -177,3 +177,20 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Trace d'accès aux encaissements d'une remise de caisse (L1-DRV-02, partie 6, V27 ; même règle que
+-- planned_shift_changes). Une consultation est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et
+-- DELETE, perd UPDATE et TRUNCATE. DELETE est gardé parce que la purge des lignes de plus de 3 mois (ADR 0046, point 6 ;
+-- CashHandoverAccessTracePurge) est faite par le cœur, sous fidju_app, comme celle du journal des créneaux. Même avec
+-- les identifiants de fidju_app, l'appelant, la remise ou l'heure d'une consultation ne se réécrivent pas.
+--
+-- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
+-- une version antérieure à V27 (test de migration arrêté à une version cible). Une migration qui renommerait
+-- cash_handover_access_traces adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".cash_handover_access_traces') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handover_access_traces FROM fidju_app;
+    END IF;
+END
+$$;
