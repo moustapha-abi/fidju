@@ -30,9 +30,12 @@ import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerCo
  * session. Les messages sont écrits en JSON par le convertisseur de Spring Boot, avec l'{@code ObjectMapper} des
  * réponses REST (mêmes formats de dates et de nombres).
  *
- * <p>Origine de la poignée de main : réglage par défaut de Spring (même origine que le cœur, ou sans en-tête
- * {@code Origin}, cas des apps mobiles). Le fonctionnement de ce réglage pour le back-office de recette reste à
- * vérifier en recette, vérification suivie dans une issue.
+ * <p>Origine de la poignée de main : réglage par défaut de Spring, aucune origine ajoutée (même origine que le cœur, ou
+ * sans en-tête {@code Origin}, cas des apps mobiles) ; toute autre origine reçoit {@code 403}. Derrière le frontal
+ * HTTPS de la recette, qui transmet en HTTP, la requête n'est vue à l'adresse publique ({@code https://<domaine>})
+ * que grâce à {@code server.forward-headers-strategy: native} du profil {@code recette} : Tomcat ne lit
+ * {@code X-Forwarded-Proto} et {@code X-Forwarded-Host} que d'une adresse de proxy interne
+ * ({@code RecetteForwardedOriginIntegrationTests}).
  *
  * <p>Planificateur : celui du courtier ({@code messageBrokerTaskScheduler}) ne sert qu'aux battements de cœur et aux
  * fermetures de session ; les tâches planifiées du cœur ont le leur ({@link SchedulingConfiguration}).
