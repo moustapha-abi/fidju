@@ -33,7 +33,7 @@ Le chauffeur saisit un motif quand le montant encaissé en espèces diffère du 
 ### Motif d'une course annulée (issue #151)
 
 2. **Motif affiché au back-office dès le lot 1** (2 novembre 2026). Le motif d'une course annulée est affiché au back-office dès le lot 1, dans une vue de détail de la course. Cette vue est livrée et fusionnée (PR #179).
-3. **Gestionnaire de flotte** (3 novembre 2026, constat 3 de la conformité sur la PR #179). **Réponse : option A.** Le gestionnaire de flotte voit le motif d'annulation, comme le contrat le permet déjà. Cette lecture est mentionnée dans le registre des traitements et dans la note d'information des chauffeurs (à faire par l'agent `conformite`).
+3. **Gestionnaire de flotte** (3 novembre 2026, constat 3 de la conformité sur la PR #179). **Réponse : option A.** Le gestionnaire de flotte voit le motif d'annulation, comme le contrat le permet déjà. Cette lecture sera mentionnée dans le registre des traitements et dans la note d'information des chauffeurs (à faire par l'agent `conformite`).
 
 ### Motif d'écart et trace d'accès (issue #208, 6 novembre 2026)
 
@@ -61,6 +61,7 @@ Rien n'est décidé sur les points suivants.
 - **Q43**, granularité de la trace : une ligne par page lue (proposé) ou une ligne par consultation. Posée dans la PR #226, en attente de réponse.
 - **Durée de conservation des corps de réponse mémorisés** (`payment_idempotent_requests.response_body`) : non fixée.
 - Réserves hors PR notées dans la PR #179, non tranchées par cette ADR : journal d'audit de `getRide` par le support, minimisation de `cancelledBy` et du motif d'annulation par vue dans le contrat.
+- `getRide` n'a pas `ADMIN` dans ses rôles : l'administrateur ne voit pas le motif d'annulation au back-office. Non tranché, à soumettre au product owner titulaire.
 
 ## Conséquences
 
@@ -77,6 +78,7 @@ Rien n'est décidé sur les points suivants.
 ### Back-office
 
 - Rien de neuf : la vue de détail de la course avec le motif d'annulation est livrée (PR #179), l'écran de saisie d'un entretien réalisé suit déjà le contrat (PR #159), et le détail d'une remise avec ses encaissements et motifs d'écart est en cours (PR #221).
+- Réserve de la conformité (constat 8 de son avis sur la PR #221) : tant que la trace d'accès n'existe pas côté serveur, le détail d'une remise (PR #221) ne sert pas sur des données réelles de chauffeurs.
 
 ### Conformité
 
