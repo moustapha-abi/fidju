@@ -122,8 +122,24 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     private final TaskScheduler scheduler;
     private final MessageChannel clientOutbound;
 
-    /** Fermeture programmée de chaque session ouverte, à l'expiration de son jeton. */
-    private final Map<String, ScheduledFuture<?>> expiries = new ConcurrentHashMap<>();
+    /**
+     * Fermeture programmée de chaque session ouverte, à l'expiration de son jeton. L'entrée est posée avant la
+     * programmation de la tâche : une tâche qui se déclenche aussitôt (jeton expiré entre le contrôle et la
+     * programmation) trouve déjà sa session.
+     */
+    private final Map<String, Expiry> expiries = new ConcurrentHashMap<>();
+
+    /** Expiration d'une session : la tâche est posée après l'enregistrement de l'entrée dans {@link #expiries}. */
+    private static final class Expiry {
+        private volatile ScheduledFuture<?> task;
+
+        void cancel() {
+            ScheduledFuture<?> current = task;
+            if (current != null) {
+                current.cancel(false);
+            }
+        }
+    }
 
     StompAccessInterceptor(
             JwtDecoder decoder,
@@ -280,16 +296,21 @@ final class StompAccessInterceptor implements ChannelInterceptor {
         if (sessionId == null) {
             return;
         }
-        ScheduledFuture<?> task = scheduler.schedule(() -> expire(sessionId), expiresAt);
-        ScheduledFuture<?> previous = expiries.put(sessionId, task);
+        // Entrée enregistrée avant la programmation : la tâche peut se déclencher pendant schedule(...).
+        Expiry expiry = new Expiry();
+        Expiry previous = expiries.put(sessionId, expiry);
         if (previous != null) {
-            previous.cancel(false);
+            previous.cancel();
         }
+        expiry.task = scheduler.schedule(() -> expire(sessionId, expiry), expiresAt);
     }
 
-    /** Trame {@code ERROR} {@code TOKEN_EXPIRED} à la session ; Spring la ferme après l'envoi. */
-    private void expire(String sessionId) {
-        if (expiries.remove(sessionId) == null) {
+    /**
+     * Trame {@code ERROR} {@code TOKEN_EXPIRED} à la session ; Spring la ferme après l'envoi. Sans effet si l'entrée de
+     * cette expiration a déjà été retirée (session fermée, ou expiration remplacée).
+     */
+    private void expire(String sessionId, Expiry expiry) {
+        if (!expiries.remove(sessionId, expiry)) {
             return;
         }
         StompHeaderAccessor error = StompHeaderAccessor.create(StompCommand.ERROR);
@@ -305,14 +326,23 @@ final class StompAccessInterceptor implements ChannelInterceptor {
         }
     }
 
+    /**
+     * Retire l'expiration de la session et annule sa tâche si elle est déjà posée ; une tâche posée ensuite ne trouve
+     * plus son entrée et ne fait rien.
+     */
     private void forget(String sessionId) {
         if (sessionId == null) {
             return;
         }
-        ScheduledFuture<?> task = expiries.remove(sessionId);
-        if (task != null) {
-            task.cancel(false);
+        Expiry expiry = expiries.remove(sessionId);
+        if (expiry != null) {
+            expiry.cancel();
         }
+    }
+
+    /** Nombre d'expirations en attente, pour les tests. */
+    int pendingExpiries() {
+        return expiries.size();
     }
 
     // ---------------------------------------------------------------- SUBSCRIBE
