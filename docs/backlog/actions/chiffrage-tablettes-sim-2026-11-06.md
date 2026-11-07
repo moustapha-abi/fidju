@@ -72,7 +72,7 @@ Une tablette de rechange compte la tablette seule, plus l'IntelliSkin pour F1 (�
 
 ### Volume de données estimé par tablette [E]
 
-Les cadences d'envoi ne sont pas encore fixées dans le contrat d'API (`ReportingIntervals`). Hypothèses : 10 h de service par jour ; 4 h en course avec un envoi toutes les 5 s ; 6 h en service hors course avec un envoi toutes les 15 s ; 4 h hors service avec un envoi toutes les 60 s (ADR 0011) ; environ 1 Ko par envoi.
+Les cadences d'envoi ne sont pas encore fixées dans le contrat d'API (`ReportingIntervals`). Hypothèses : 10 h de service par jour ; 4 h en course avec un envoi toutes les 5 s ; 6 h en service hors course avec un envoi toutes les 15 s ; 4 h hors service avec un envoi toutes les 60 s (hypothèse : l'ADR 0011 ne fixe pas cette cadence) ; environ 1 Ko par envoi.
 
 | Poste | Volume par mois |
 | --- | --- |
