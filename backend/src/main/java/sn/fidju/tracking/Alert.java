@@ -12,12 +12,13 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
 /**
  * Schéma {@code Alert} du contrat, pour {@code listAlerts} et {@code getAlert} (L1-TRK-02, partie 1). Seuls les champs
  * des alertes produites aujourd'hui sont écrits ({@code TABLET_SILENT} ; {@code MAINTENANCE_DUE} avec
- * {@code maintenancePlanId}, {@code dueOdometerKm} et {@code dueDate}, L1-FLT-02, partie 6a) ; les champs propres aux
+ * {@code maintenancePlanId}, {@code dueOdometerKm} et {@code dueDate}, L1-FLT-02, partie 6a, et
+ * {@code maintenancePlanLabel}, contrat 3.6.0) ; les champs propres aux
  * autres types ({@code raisedBy}, {@code passenger}, {@code escalatedBySmsAt}, {@code driverDocumentId}), facultatifs,
  * viendront avec leurs stories.
  *
  * <p>Données personnelles et positions : {@link #toString()} ne montre ni le nom du chauffeur, ni une coordonnée, ni le
- * commentaire de l'accusé de réception.
+ * commentaire de l'accusé de réception ; ni la nature de l'entretien, valeur saisie.
  *
  * @param vehicle schéma {@code VehicleSummary}, {@code null} si l'alerte ne porte pas de véhicule
  * @param driver schéma {@code DriverSummary} (vue du back-office : identifiant, prénom, nom), {@code null} si l'alerte ne
@@ -27,6 +28,9 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * @param acknowledgedBy auteur de l'accusé de réception, {@code null} tant qu'il n'y en a pas ({@code acknowledgeAlert}
  *     viendra avec la partie suivante)
  * @param maintenancePlanId plan d'entretien concerné, pour une alerte {@code MAINTENANCE_DUE}
+ * @param maintenancePlanLabel nature de l'entretien dû (libellé actuel du plan {@code maintenancePlanId}, lu au moment
+ *     de la réponse, jamais recopié dans l'alerte ; contrat 3.6.0), pour une alerte {@code MAINTENANCE_DUE} ;
+ *     {@code null} pour les autres types
  * @param dueOdometerKm échéance par kilométrage du plan à l'ouverture d'une alerte {@code MAINTENANCE_DUE}
  * @param dueDate échéance par date du plan à l'ouverture d'une alerte {@code MAINTENANCE_DUE}
  */
@@ -46,6 +50,7 @@ record Alert(
         String acknowledgementComment,
         Instant resolvedAt,
         UUID maintenancePlanId,
+        String maintenancePlanLabel,
         Long dueOdometerKm,
         LocalDate dueDate) {
 

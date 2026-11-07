@@ -22,7 +22,8 @@
  * du chauffeur et lire les services ouverts (tablette silencieuse) ; {@link sn.fidju.driver.DriverAvailability#dutyOfVehicles}, {@link sn.fidju.driver.VehicleDuty} pour le
  * service ouvert et la course en cours d'un véhicule), du module Flotte ({@link sn.fidju.fleet.FleetService} : véhicules
  * triés par immatriculation ; {@link sn.fidju.fleet.MaintenancePlanService} et son événement
- * {@link sn.fidju.fleet.MaintenanceDueChanged} : échéance d'un plan d'entretien), du module Comptes ({@link sn.fidju.account.UserDirectory} : prénom et nom du chauffeur)
+ * {@link sn.fidju.fleet.MaintenanceDueChanged} : échéance d'un plan d'entretien, et nature des plans des alertes rendues,
+ * {@code planLabels}, contrat 3.6.0), du module Comptes ({@link sn.fidju.account.UserDirectory} : prénom et nom du chauffeur)
  * et du paquet technique partagé. La course en cours vient du module Courses à travers la SPI
  * {@link sn.fidju.driver.DriverRideActivity} du module Chauffeurs : {@code tracking} ne dépend pas de {@code ride}, qui
  * dépend de lui.
