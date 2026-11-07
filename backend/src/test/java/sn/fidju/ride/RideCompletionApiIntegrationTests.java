@@ -211,8 +211,9 @@ class RideCompletionApiIntegrationTests {
     void theAssignedDriverCompletesTheRideWithAJournalLineAndAnEvent() throws Exception {
         UUID ride = insertRide(driverA, V1, shiftA, "EN_COURSE");
         String occurredAt = "2026-11-07T08:24:59.123Z";
+        UUID key = UUID.randomUUID();
 
-        String body = complete(driverA, "DRIVER", ride, UUID.randomUUID(),
+        String body = complete(driverA, "DRIVER", ride, key,
                         "{\"position\":" + position() + ",\"occurredAt\":\"" + occurredAt + "\"}")
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -238,6 +239,21 @@ class RideCompletionApiIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
         // La position reçue n'est ni conservée ni renvoyée.
         assertThat(body).doesNotContain(String.valueOf(POSITION_LAT)).doesNotContain(String.valueOf(POSITION_LNG));
+        // Constat 10 de la revue de conformité (ADR 0019) : la réponse mémorisée avec la clé ne contient pas le numéro
+        // du client d'une course saisie par l'opérateur, ni sa position.
+        String stored = jdbc.queryForObject(
+                "SELECT response_body FROM fidju.ride_idempotent_requests"
+                        + " WHERE caller_id = ? AND idempotency_key = ? AND operation = 'completeRide'",
+                String.class,
+                driverA,
+                key);
+        assertThat(stored)
+                .contains(ride.toString())
+                .contains(CUSTOMER_NAME)
+                .doesNotContain(PHONE)
+                .doesNotContain("700000006")
+                .doesNotContain(String.valueOf(POSITION_LAT))
+                .doesNotContain(String.valueOf(POSITION_LNG));
 
         assertThat(jdbc.queryForMap("SELECT status, version, revision, announced_price_xof, amount_due_xof, paid_at"
                         + " FROM fidju.rides WHERE id = ?", ride))
