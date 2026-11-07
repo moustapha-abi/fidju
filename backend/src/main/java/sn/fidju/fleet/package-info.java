@@ -9,7 +9,8 @@
  * la sécurité du module Comptes à chaque requête {@code DRIVER} ou {@code TABLET}) ;
  * {@link sn.fidju.fleet.MaintenancePlanService} et ses types ({@link sn.fidju.fleet.MaintenancePlan},
  * {@link sn.fidju.fleet.MaintenanceDueStatus}, {@link sn.fidju.fleet.NewMaintenancePlan},
- * {@link sn.fidju.fleet.MaintenancePlanChanges}) ; {@link sn.fidju.fleet.MaintenanceRecordService} et ses types
+ * {@link sn.fidju.fleet.MaintenancePlanChanges}), dont la lecture groupée des libellés de plans
+ * ({@code planLabels}, pour {@code Alert.maintenancePlanLabel} du module {@code tracking}, contrat 3.6.0) ; {@link sn.fidju.fleet.MaintenanceRecordService} et ses types
  * ({@link sn.fidju.fleet.MaintenanceRecord}, {@link sn.fidju.fleet.NewMaintenanceRecord}) ;
  * {@link sn.fidju.fleet.OdometerReadingService} et ses types ({@link sn.fidju.fleet.OdometerReading},
  * {@link sn.fidju.fleet.OdometerReadingSource}, {@link sn.fidju.fleet.OdometerReadingStatus},

@@ -47,8 +47,8 @@ import sn.fidju.account.security.TestTokens;
  *
  * <p>Critère d'acceptation couvert : « Étant donné un entretien planifié, quand le kilométrage du véhicule atteint le
  * seuil […], alors une alerte « entretien dû » apparaît au back-office avec le véhicule, la nature de l'entretien et
- * l'échéance. » La nature de l'entretien ({@code label}) n'est pas dans le schéma {@code Alert} du contrat : le
- * back-office la lit par le plan ({@code maintenancePlanId}, {@code getMaintenancePlan}).
+ * l'échéance. » La nature de l'entretien est rendue dans l'alerte ({@code maintenancePlanLabel}, libellé actuel du plan,
+ * contrat 3.6.0), pour tous les rôles qui voient l'alerte.
  *
  * <p>Seuils et préavis des plans : valeurs d'essai saisies par le test, aucune valeur métier. Chaque étape attend la fin
  * des livraisons de l'événement ({@link TestMaintenanceDueAlerts#awaitDeliveries}), l'écouteur étant asynchrone.
@@ -115,6 +115,7 @@ class MaintenanceDueAlertIntegrationTests {
                 .andExpect(jsonPath("$.vehicle.plateNumber").value("ZG-MNT-1"))
                 .andExpect(jsonPath("$.vehicle.fleetNumber").value("T6"))
                 .andExpect(jsonPath("$.maintenancePlanId").value(plan))
+                .andExpect(jsonPath("$.maintenancePlanLabel").value("Vidange"))
                 .andExpect(jsonPath("$.dueOdometerKm").value(5_000))
                 .andExpect(jsonPath("$.dueDate").value(nullValue()))
                 .andExpect(jsonPath("$.driver").value(nullValue()))
@@ -287,6 +288,25 @@ class MaintenanceDueAlertIntegrationTests {
     }
 
     @Test
+    void aRenamedPlanKeepsItsAlertAndShowsItsNewLabel() throws Exception {
+        String plan = createPlan("Vidange", 5_000, 500, null);
+        recordReading(4_600);
+        String alert = maintenanceAlerts().get(0);
+
+        // updateMaintenancePlan sur le seul libellé : même échéance, même cycle, l'alerte reste ouverte.
+        as("FLEET_MANAGER", patch(PLANS + "/" + plan).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"label\":\"Vidange et filtre à huile\"}"))
+                .andExpect(status().isOk());
+        TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
+
+        assertThat(maintenanceAlerts()).containsExactly(alert);
+        as("OPERATOR", get(ALERTS + "/" + alert))
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.maintenancePlanLabel").value("Vidange et filtre à huile"))
+                .andExpect(jsonPath("$.dueOdometerKm").value(5_000));
+    }
+
+    @Test
     void anAcknowledgedAlertIsResolvedToo() throws Exception {
         String plan = createPlan("Vidange", 5_000, 500, null);
         recordReading(4_600);
@@ -313,8 +333,11 @@ class MaintenanceDueAlertIntegrationTests {
 
         as(role, get(ALERTS).param("type", "MAINTENANCE_DUE").param("vehicleId", VEHICLE.toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[*].id").value(contains(alert)));
-        as(role, get(ALERTS + "/" + alert)).andExpect(status().isOk());
+                .andExpect(jsonPath("$.items[*].id").value(contains(alert)))
+                .andExpect(jsonPath("$.items[*].maintenancePlanLabel").value(contains("Vidange")));
+        as(role, get(ALERTS + "/" + alert))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.maintenancePlanLabel").value("Vidange"));
     }
 
     @ParameterizedTest(name = "{0}")

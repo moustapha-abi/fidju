@@ -148,7 +148,8 @@ class AlertRulesTests {
         Alert alert = AlertService.view(
                 stored,
                 new VehicleView(stored.vehicleId(), "ZG-RULE-1", "T9"),
-                new DriverView(stored.driverId(), "Awa", "Diop"));
+                new DriverView(stored.driverId(), "Awa", "Diop"),
+                "Vidange");
 
         for (Object value : java.util.List.of(stored, alert, new Alert.Page(java.util.List.of(alert), null))) {
             assertThat(value.toString()).doesNotContain("Awa", "Diop", "5678901", "2345678", "Appel");
@@ -156,5 +157,36 @@ class AlertRulesTests {
         assertThat(alert.toString()).contains(id.toString(), "TABLET_SILENT", "ACKNOWLEDGED");
         assertThat(alert.acknowledgedBy()).isEqualTo(new Alert.ActorView(stored.acknowledgedById(), "OPERATOR", null));
         assertThat(alert.position()).isEqualTo(new GeoPoint(12.5678901, -16.2345678));
+        // Une alerte sans plan ne porte jamais de nature d'entretien, même si un libellé est passé.
+        assertThat(alert.maintenancePlanLabel()).isNull();
+    }
+
+    @Test
+    void aMaintenanceDueAlertCarriesTheCurrentLabelOfItsPlanButNotInToString() {
+        UUID planId = UUID.fromString("0190d0a0-0000-7000-8000-00000000c401");
+        StoredAlert stored = new StoredAlert(
+                UUID.fromString("0190d0a0-0000-7000-8000-00000000c003"),
+                AlertType.MAINTENANCE_DUE,
+                AlertStatus.OPEN,
+                UUID.randomUUID(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                STARTED,
+                null,
+                null,
+                null,
+                null,
+                null,
+                new AlertRepository.MaintenanceDue(planId, 5_000L, null, null));
+        Alert alert = AlertService.view(stored, null, null, "Révision freins");
+
+        assertThat(alert.maintenancePlanId()).isEqualTo(planId);
+        assertThat(alert.maintenancePlanLabel()).isEqualTo("Révision freins");
+        assertThat(alert.dueOdometerKm()).isEqualTo(5_000L);
+        // Journal : jamais la nature de l'entretien, valeur saisie.
+        assertThat(alert.toString()).doesNotContain("Révision");
     }
 }
