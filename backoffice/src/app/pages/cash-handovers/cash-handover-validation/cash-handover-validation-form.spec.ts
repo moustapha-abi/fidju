@@ -76,6 +76,8 @@ describe('Caisse : validation d’une remise', () => {
       handover?: CashHandover;
       items?: CashHandover[];
       nextCursor?: string | null;
+      /** Lecture des encaissements en échec : message `role="alert"` au-dessus du formulaire. */
+      paymentsFail?: boolean;
     } = {},
   ) {
     const handover = options.handover ?? PENDING;
@@ -103,7 +105,12 @@ describe('Caisse : validation d’une remise', () => {
     await settle();
     http.expectOne(`${LIST_URL}/${handover.id}`).flush(handover);
     await settle();
-    http.expectOne((r) => r.url === `${LIST_URL}/${handover.id}/cash-payments`).flush(NO_PAYMENTS);
+    const payments = http.expectOne((r) => r.url === `${LIST_URL}/${handover.id}/cash-payments`);
+    if (options.paymentsFail) {
+      payments.flush(problem(500, 'INTERNAL_ERROR'), { status: 500, statusText: 'Erreur' });
+    } else {
+      payments.flush(NO_PAYMENTS);
+    }
     http.expectOne(`/api/v1/shifts/${handover.shiftId}/summary`).flush(shiftSummary());
     await settle();
   }
@@ -711,6 +718,75 @@ describe('Caisse : validation d’une remise', () => {
           (button) => text(button) === 'Se reconnecter',
         ),
       ).toBe(true);
+    });
+  });
+
+  describe('annonces du volet (anomalie #128)', () => {
+    function drawerStatus(): string {
+      return text(el('[data-fj-drawer-status]'));
+    }
+
+    function validationAlert(): HTMLElement | null {
+      return el('[data-testid="cash-validate"] [data-fj-error-alert]');
+    }
+
+    it('même libellé sur le bouton occupé et dans l’annonce d’attente', async () => {
+      await openDetail();
+      await fillShortfall();
+      await confirm();
+
+      expect(field('cash-validate-confirm-button')).toBe('Enregistrement en cours…');
+      expect(drawerStatus()).toBe(field('cash-validate-confirm-button'));
+      expectValidate().flush(validated());
+      await settle();
+    });
+
+    it('échec : le message de la validation prend le focus et porte seul l’annonce', async () => {
+      await openDetail();
+      await fillShortfall();
+      await confirm();
+      expectValidate().error(new ProgressEvent('error'));
+      await settle();
+
+      const alert = validationAlert();
+      expect(text(alert)).toContain('Le serveur ne répond pas.');
+      expect(document.activeElement).toBe(alert);
+      expect(alert?.getAttribute('role')).toBe('group');
+      expect(root.querySelectorAll('[role="alert"]')).toHaveLength(0);
+      expect(drawerStatus()).toBe('');
+    });
+
+    it('encaissements en échec : le focus va au message de la validation, pas à celui des encaissements', async () => {
+      await openDetail({ paymentsFail: true });
+      // L'échec des encaissements s'est annoncé de lui-même, une fois.
+      const paymentsAlert = el('[data-testid="cash-payments-error"] [data-fj-error-alert]');
+      expect(paymentsAlert?.getAttribute('role')).toBe('alert');
+
+      await fillShortfall();
+      await confirm();
+      expectValidate().error(new ProgressEvent('error'));
+      await settle();
+
+      const alert = validationAlert();
+      expect(text(alert)).toContain('Le serveur ne répond pas.');
+      expect(document.activeElement).toBe(alert);
+      expect(document.activeElement).not.toBe(paymentsAlert);
+      expect(alert?.getAttribute('role')).toBe('group');
+      // Seul le message des encaissements, déjà annoncé, reste une zone d'alerte.
+      expect(Array.from(root.querySelectorAll('[role="alert"]'))).toEqual([paymentsAlert]);
+      expect(drawerStatus()).toBe('');
+    });
+
+    it('encaissements en échec puis validation réussie : le focus reste sur le message de succès', async () => {
+      await openDetail({ paymentsFail: true });
+      const paymentsAlert = el('[data-testid="cash-payments-error"] [data-fj-error-alert]');
+      await fillShortfall();
+      await confirm();
+      expectValidate().flush(validated());
+      await settle();
+
+      expect(document.activeElement).toBe(el('[data-testid="cash-validate-success"]'));
+      expect(document.activeElement).not.toBe(paymentsAlert);
     });
   });
 });

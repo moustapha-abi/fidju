@@ -20,6 +20,7 @@ import { RideApi } from '../../../api/ride-api.service';
 import { Ride } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
 import {
@@ -144,11 +145,9 @@ export class RideDetail implements OnInit {
         this.state.set({ kind: 'error', error: { ...toApiError(failure), fieldErrors: [] } });
         // Le message d'erreur porte seul l'annonce, par le focus (`ErrorAlert` dans un volet).
         this.announcement.set(null);
-        afterNextRender(
-          () =>
-            this.panel().nativeElement.querySelector<HTMLElement>('[data-fj-error-alert]')?.focus(),
-          { injector: this.injector },
-        );
+        afterNextRender(() => focusErrorAlertIn(this.panel().nativeElement)?.focus(), {
+          injector: this.injector,
+        });
       },
     });
   }

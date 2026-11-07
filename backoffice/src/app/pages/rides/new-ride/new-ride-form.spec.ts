@@ -559,6 +559,80 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       expectRides().flush({ items: [CREATED], nextCursor: null });
     });
 
+    describe('repères en échec, puis tarif ou création en échec (anomalie #128)', () => {
+      const LANDMARKS_URL = '/api/v1/places/landmarks';
+
+      /** Volet rempli, liste des repères du départ ouverte et lecture en échec. */
+      async function fillWithLandmarksFailure(): Promise<HTMLElement | null> {
+        await fill();
+        drawer()
+          .querySelector<HTMLButtonElement>('[data-testid="pickup-landmarks-toggle"]')
+          ?.click();
+        await settle();
+        http
+          .expectOne((r) => r.method === 'GET' && r.url === LANDMARKS_URL)
+          .error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+        const landmarksAlert = drawer().querySelector<HTMLElement>(
+          '[data-testid="pickup-landmarks"] [data-fj-error-alert]',
+        );
+        // L'échec des repères s'annonce de lui-même (`role="alert"`), une fois.
+        expect(landmarksAlert?.getAttribute('role')).toBe('alert');
+        return landmarksAlert;
+      }
+
+      function formAlert(): HTMLElement | undefined {
+        return Array.from(drawer().querySelectorAll<HTMLElement>('[data-fj-error-alert]')).find(
+          (alert) => !alert.closest('[data-testid="pickup-landmarks"]'),
+        );
+      }
+
+      it('tarif en échec : le focus va au message du tarif, pas à celui des repères', async () => {
+        await render();
+        const landmarksAlert = await fillWithLandmarksFailure();
+        await submit();
+        expectEstimate().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+
+        const alert = formAlert();
+        expect(text(alert)).toContain('Le serveur ne répond pas');
+        expect(document.activeElement).toBe(alert);
+        expect(document.activeElement).not.toBe(landmarksAlert);
+        expect(alert?.getAttribute('role')).toBe('group');
+        expect(Array.from(drawer().querySelectorAll('[role="alert"]'))).toEqual([landmarksAlert]);
+        expect(status()).toBe('');
+        expect(text(drawer().querySelector('[data-fj-drawer-status]'))).toBe('');
+      });
+
+      it('création en échec : le focus va au message de la création, seule annonce', async () => {
+        await render();
+        const landmarksAlert = await fillWithLandmarksFailure();
+        await submit();
+        expectEstimate().flush(priceEstimate(), { status: 201, statusText: 'Created' });
+        await settle();
+        await submit();
+        // Même libellé sur le bouton occupé et dans l'annonce du volet.
+        expect(text(drawer().querySelector('[data-fj-drawer-status]'))).toBe(
+          text(drawer().querySelector('button[type="submit"]')),
+        );
+        expectCreate().error(new ProgressEvent('error'), { status: 0, statusText: '' });
+        await settle();
+
+        const alert = formAlert();
+        expect(text(alert)).toContain('Le serveur ne répond pas');
+        expect(document.activeElement).toBe(alert);
+        expect(document.activeElement).not.toBe(landmarksAlert);
+        expect(Array.from(drawer().querySelectorAll('[role="alert"]'))).toEqual([landmarksAlert]);
+        expect(status()).toBe('');
+        expect(text(drawer().querySelector('[data-fj-drawer-status]'))).toBe('');
+
+        // Issue inconnue : la liste des courses est relue à la fermeture.
+        button('Fermer', drawer()).click();
+        await settle();
+        expectRides().flush({ items: [], nextCursor: null });
+      });
+    });
+
     it('signale sous le champ un numéro refusé, sans recopier le message du serveur', async () => {
       await render();
       await fillAndEstimate();

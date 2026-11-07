@@ -25,6 +25,7 @@ import { AuthService } from '../../../auth/auth.service';
 import { isBackofficeRole } from '../../../auth/roles';
 import { durationParts } from '../../../shared/dakar-time';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
 import { CashHandoverPayments } from '../cash-handover-payments/cash-handover-payments';
@@ -240,11 +241,9 @@ export class CashHandoverDetail implements OnInit {
         this.state.set({ kind: 'error', error: { ...toApiError(failure), fieldErrors: [] } });
         // Le message d'erreur porte seul l'annonce, par le focus (`ErrorAlert` dans un volet).
         this.announcement.set(null);
-        afterNextRender(
-          () =>
-            this.panel().nativeElement.querySelector<HTMLElement>('[data-fj-error-alert]')?.focus(),
-          { injector: this.injector },
-        );
+        afterNextRender(() => focusErrorAlertIn(this.panel().nativeElement)?.focus(), {
+          injector: this.injector,
+        });
       },
     });
   }

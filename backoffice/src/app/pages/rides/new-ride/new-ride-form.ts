@@ -38,6 +38,7 @@ import { Position } from '../../../api/zone.models';
 import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { FieldMessage } from '../../../shared/field-message';
 import { phoneDigits, phoneValidator, SENEGAL_PREFIX } from '../../../shared/phone';
 import { DakarDateTimePipe, IntegerPipe } from '../../../shared/format.pipes';
@@ -441,10 +442,13 @@ export class NewRideForm {
     );
   }
 
+  /**
+   * Focus sur le message de l'échec, qui porte seul son annonce. Le message des repères en échec
+   * (`role="alert"`, déjà annoncé) n'est jamais visé : le focus le relirait (anomalie #128).
+   */
   private focusErrorAlert(): void {
-    afterNextRender(
-      () => this.host.nativeElement.querySelector<HTMLElement>('[data-fj-error-alert]')?.focus(),
-      { injector: this.injector },
-    );
+    afterNextRender(() => focusErrorAlertIn(this.host.nativeElement)?.focus(), {
+      injector: this.injector,
+    });
   }
 }
