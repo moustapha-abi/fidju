@@ -41,8 +41,8 @@ import sn.fidju.shared.IdGenerator;
  *       traité de nouveau.
  * </ol>
  *
- * <p>Les réponses du module ne contiennent aucun secret (ni mot de passe ni jeton). Leur durée de conservation reste à
- * fixer (question ouverte du contrat, #115) : aucune purge n'est faite.
+ * <p>Les réponses du module ne contiennent aucun secret (ni mot de passe ni jeton). Conservation : 30 jours après la
+ * création, puis suppression (ADR 0047, point 6), par {@link AccountIdempotentResponsePurge}.
  */
 @Component
 class AccountIdempotency {
