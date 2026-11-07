@@ -203,6 +203,69 @@ final class RideViews {
         }
     }
 
+    /**
+     * Schéma {@code RideEvent} : une transition du journal d'une course, vue par {@code reader}.
+     *
+     * <ul>
+     *   <li>{@code actor} : rôle toujours ; {@code userId} seulement pour les lecteurs qui voient les comptes auteurs
+     *       ({@link RideReader#seesActorAccounts}), toujours {@code null} pour une action du système ;
+     *       {@code displayName} toujours {@code null}, comme dans {@link ActorView} ;
+     *   <li>{@code position} : toujours {@code null}, le journal n'a pas de colonne de position (V10) ;
+     *   <li>{@code reason} : motif d'annulation, sur l'événement vers {@code ANNULEE} seulement, relu sur la course
+     *       (V13) et servi aux mêmes lecteurs que {@code Ride.cancellation.reason} dans {@code getRide} (tout lecteur de
+     *       la course) ; {@code null} sur tout autre événement ;
+     *   <li>{@code occurredAt} : heure de l'appareil si elle a été fournie, sinon heure d'enregistrement par le serveur,
+     *       comme {@link RideStatusChanged#occurredAt()}.
+     * </ul>
+     *
+     * <p>Le motif est un texte libre : {@link #toString()} ne le montre pas.
+     */
+    record RideEventView(
+            UUID id,
+            UUID rideId,
+            long sequence,
+            RideStatus fromStatus,
+            RideStatus toStatus,
+            ActorView actor,
+            PointView position,
+            String reason,
+            Instant occurredAt,
+            Instant recordedAt) {
+
+        static RideEventView of(RideRepository.StoredRideEvent event, StoredRide ride, RideReader reader) {
+            StoredRide.Cancellation cancellation = ride.cancellation();
+            String reason = event.toStatus() == RideStatus.ANNULEE && cancellation != null
+                    ? cancellation.reason()
+                    : null;
+            UUID actorUserId = reader.seesActorAccounts() ? event.actorUserId() : null;
+            return new RideEventView(
+                    event.id(),
+                    event.rideId(),
+                    event.sequence(),
+                    event.fromStatus(),
+                    event.toStatus(),
+                    new ActorView(actorUserId, event.actorRole(), null),
+                    null,
+                    reason,
+                    event.occurredAt() != null ? event.occurredAt() : event.recordedAt(),
+                    event.recordedAt());
+        }
+
+        @Override
+        public String toString() {
+            return "RideEvent[id=" + id + ", rideId=" + rideId + ", sequence=" + sequence + ", fromStatus="
+                    + fromStatus + ", toStatus=" + toStatus + ", motif masqué]";
+        }
+    }
+
+    /** Schéma {@code RideEventPage} : {@code nextCursor} nul sur la dernière page. */
+    record RideEventPage(List<RideEventView> items, String nextCursor) {
+
+        RideEventPage {
+            items = List.copyOf(items);
+        }
+    }
+
     /** Schéma {@code RidePage} : {@code nextCursor} nul sur la dernière page. */
     record RidePage(List<RideView> items, String nextCursor) {
 

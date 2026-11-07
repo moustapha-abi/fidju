@@ -29,6 +29,8 @@ import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.pricing.FareService;
 import sn.fidju.pricing.PriceEstimates;
 import sn.fidju.ride.RideRepository.NewRideEvent;
+import sn.fidju.ride.RideViews.RideEventPage;
+import sn.fidju.ride.RideViews.RideEventView;
 import sn.fidju.ride.RideViews.RidePage;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
@@ -40,8 +42,8 @@ import sn.fidju.tracking.ServiceZones;
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
  * arrivée au point de prise en charge et démarrage de la course par le chauffeur (L1-RID-04, partie 3a),
- * annulation avec motif (L1-RID-04, partie 1), consultation d'une course et liste des courses ; bascule en dispatch
- * opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1) ; passage à {@code PAYEE}
+ * annulation avec motif (L1-RID-04, partie 1), consultation d'une course, de son journal des transitions (L1-RID-04)
+ * et liste des courses ; bascule en dispatch opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1) ; passage à {@code PAYEE}
  * sur un paiement réussi, demandé par le module {@code payment} ({@link RidePaymentUpdates}, L1-PAY-01, partie 1).
  *
  * <p>Les créations et l'annulation exigent une transaction en cours, celle de {@link RideIdempotency}, qui mémorise la
@@ -544,6 +546,36 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     @Transactional(readOnly = true)
     public Optional<RideView> find(UUID rideId, RideReader reader) {
         return rides.findById(rideId).filter(reader::canRead).map(ride -> view(ride, reader, new HashMap<>()));
+    }
+
+    /**
+     * Page du journal des transitions d'une course ({@code listRideEvents}), par rang ({@code sequence}) croissant.
+     * Paramètres contrôlés d'abord ({@code limit}, puis curseur, qui doit venir de la même course) ; puis la course est
+     * lue et son accès contrôlé exactement comme dans {@link #find} ({@code getRide}) : inconnue ou hors du périmètre
+     * du lecteur, vide, pour que les deux cas reçoivent la même réponse {@code 404 RESOURCE_NOT_FOUND}. La course et
+     * son journal sont lus dans la même transaction en lecture seule. Aucun journal applicatif : ni motif, ni compte.
+     *
+     * @return la page, ou vide si la course est inconnue ou hors du périmètre du lecteur
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur {@code cursor} ou {@code limit}
+     */
+    @Transactional(readOnly = true)
+    public Optional<RideEventPage> listEvents(UUID rideId, RideReader reader, String cursor, Integer limit) {
+        int size = RideRules.pageLimit(limit);
+        Long after = RideCursor.readEvents(cursor, rideId);
+        Optional<StoredRide> found = rides.findById(rideId).filter(reader::canRead);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        StoredRide ride = found.get();
+        List<RideRepository.StoredRideEvent> read = rides.findEventsPage(rideId, after == null ? 0 : after, size + 1);
+        boolean more = read.size() > size;
+        List<RideRepository.StoredRideEvent> served = more ? read.subList(0, size) : read;
+        List<RideEventView> items = new ArrayList<>(served.size());
+        for (RideRepository.StoredRideEvent event : served) {
+            items.add(RideEventView.of(event, ride, reader));
+        }
+        String next = more ? RideCursor.ofEvents(rideId, served.get(served.size() - 1).sequence()) : null;
+        return Optional.of(new RideEventPage(items, next));
     }
 
     /**
