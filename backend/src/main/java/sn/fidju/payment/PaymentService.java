@@ -82,12 +82,16 @@ class PaymentService {
      * <p>Pas encore : annulation du paiement mobile {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile
      * n'existe encore ; elle se placera avant l'écriture du paiement).
      *
-     * @param driverId chauffeur appelant ({@code sub} du jeton)
+     * <p>Réponse : le paiement vu par l'appelant ({@link PaymentView#of(StoredPayment, PaymentReader)}). Le chauffeur
+     * appelant est l'auteur de l'encaissement : le motif qu'il a saisi lui est rendu (question 40, contrat 3.5.0).
+     *
+     * @param reader chauffeur appelant ({@code sub} du jeton et autorités), auteur de l'encaissement
      * @param tablet tablette appelante
      * @param order corps déjà contrôlé
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = PaymentException.class)
-    public PaymentView recordCash(UUID driverId, CallingTablet tablet, CashPaymentOrder order) {
+    public PaymentView recordCash(PaymentReader reader, CallingTablet tablet, CashPaymentOrder order) {
+        UUID driverId = reader.userId();
         PayableRide ride = rides.lockForPayment(order.rideId())
                 .filter(found -> driverId.equals(found.driverId()) && tablet.isOn(found.vehicleId()))
                 .orElseThrow(PaymentException::rideNotFound);
@@ -137,6 +141,6 @@ class PaymentService {
                 payment.amountXof(),
                 payment.amountDueXof(),
                 payment.amountXof() != payment.amountDueXof() ? "oui" : "non");
-        return PaymentView.of(payment);
+        return PaymentView.of(payment, reader);
     }
 }

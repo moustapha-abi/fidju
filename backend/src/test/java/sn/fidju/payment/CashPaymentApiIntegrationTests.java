@@ -13,6 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Duration;
 import java.time.Instant;
@@ -101,6 +103,9 @@ class CashPaymentApiIntegrationTests {
 
     @Autowired
     private ApplicationEvents events;
+
+    @Autowired
+    private ObjectMapper mapper;
 
     private UUID driverA;
     private UUID driverB;
@@ -417,6 +422,33 @@ class CashPaymentApiIntegrationTests {
 
     // ---------------------------------------------------------------- idempotence
 
+    // ---------------------------------------------------------------- motif d'écart (question 40, contrat 3.5.0)
+
+    /**
+     * La réponse de recordCashPayment rend au chauffeur, auteur de l'encaissement, le motif qu'il a saisi ; sans motif,
+     * la clé est écrite à null (Payment.discrepancyReason). Le motif ne passe pas dans l'événement de la course, base
+     * des futurs messages du sujet de la course, qui ne le portent jamais.
+     */
+    @Test
+    void theAuthoringDriverGetsItsReasonBackAndTheRideEventNeverCarriesIt() throws Exception {
+        UUID withReason = insertHailed(driverA, V1, shiftA, "TERMINEE");
+        UUID withoutReason = insertHailed(driverA, V1, shiftA, "TERMINEE");
+
+        JsonNode reasoned = mapper.readTree(pay(driverA, T1, UUID.randomUUID(), body(withReason, 450, REASON))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+        JsonNode plain = mapper.readTree(pay(driverA, T1, UUID.randomUUID(), body(withoutReason, 500))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString());
+
+        assertThat(reasoned.get("discrepancyReason").asText()).isEqualTo(REASON);
+        assertThat(plain.has("discrepancyReason")).isTrue();
+        assertThat(plain.get("discrepancyReason").isNull()).isTrue();
+        assertThat(events.stream(RideStatusChanged.class))
+                .isNotEmpty()
+                .allSatisfy(event -> assertThat(mapper.writeValueAsString(event) + event).doesNotContain(REASON));
+    }
+
     @Test
     void replayingTheSameCashPaymentReturnsTheSameResponseWithoutADuplicate() throws Exception {
         UUID ride = insertHailed(driverA, V1, shiftA, "TERMINEE");
@@ -435,6 +467,8 @@ class CashPaymentApiIntegrationTests {
 
         assertThat(JsonPath.<Map<String, Object>>read(replayed, "$"))
                 .isEqualTo(JsonPath.<Map<String, Object>>read(first, "$"));
+        // La réponse rejouée, au même chauffeur auteur, garde son motif (question 40).
+        assertThat(JsonPath.<String>read(replayed, "$.discrepancyReason")).isEqualTo(REASON);
         assertThat(paymentCount()).isEqualTo(1);
         assertThat(eventCount(ride)).isEqualTo(1);
         assertThat(events.stream(RideStatusChanged.class).count()).isEqualTo(published);
