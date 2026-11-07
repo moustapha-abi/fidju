@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.Period;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -75,6 +76,9 @@ class CashHandoverAccessTraceIntegrationTests {
 
     @Autowired
     private CashHandoverAccessTracePurge purge;
+
+    @Autowired
+    private CashHandoverAccessTraceProperties properties;
 
     private UUID driver;
     private UUID handover;
@@ -271,6 +275,17 @@ class CashHandoverAccessTraceIntegrationTests {
     }
 
     // ---------------------------------------------------------------- conservation de 3 mois
+
+    /**
+     * Sans propriété {@code fidju.driver.cash-handover-access-trace.retention} (ni dans {@code application.yml}, ni dans
+     * ce test), le cœur démarré retient 3 mois (ADR 0046, point 6).
+     */
+    @Test
+    void theRetentionDefaultsToThreeMonthsInTheRunningCore() {
+        assertThat(properties.retention()).isEqualTo(Period.parse("P3M"));
+        Instant now = Instant.parse("2026-11-07T10:00:00Z");
+        assertThat(purge.cutoff(now)).isEqualTo(Instant.parse("2026-08-07T10:00:00Z"));
+    }
 
     @Test
     void linesOlderThanThreeMonthsArePurgedByTheAppRole() {
