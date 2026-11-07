@@ -393,6 +393,67 @@ describe('Demandes sans chauffeur : attribution manuelle', () => {
       await settle();
     });
 
+    it('même libellé sur le bouton occupé et dans l’annonce d’attente (anomalie #128)', async () => {
+      await load();
+      await open();
+      await choose('d-1');
+      await submit();
+
+      const status = text(drawer().querySelector('[data-fj-drawer-status]'));
+      expect(status).toBe('Enregistrement en cours…');
+      expect(hasButton(status, drawer())).toBe(true);
+      expectAssign().flush({ ...WAITING, status: 'ACCEPTEE' as RideStatus });
+      await settle();
+    });
+
+    it('échec : le message prend le focus et porte seul l’annonce (anomalie #128)', async () => {
+      await load();
+      await open();
+      await choose('d-1');
+      await submit();
+      expectAssign().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+
+      const alert = drawer().querySelector<HTMLElement>('[data-fj-error-alert]');
+      expect(text(alert)).toContain('Le serveur ne répond pas.');
+      expect(document.activeElement).toBe(alert);
+      expect(alert?.getAttribute('role')).toBe('group');
+      expect(drawer().querySelectorAll('[role="alert"]')).toHaveLength(0);
+      expect(text(drawer().querySelector('[data-fj-drawer-status]'))).toBe('');
+    });
+
+    it('suite des chauffeurs en échec, puis attribution refusée : une annonce par échec (anomalie #128)', async () => {
+      await load();
+      (root.querySelector('[data-assign-ride="r-1"]') as HTMLButtonElement).click();
+      await settle();
+      expectDrivers().flush({ items: [ALIOU], nextCursor: 'curseur-2' });
+      await settle();
+
+      button('Afficher plus de chauffeurs', drawer()).click();
+      await settle();
+      expectDrivers().flush(problem(500, 'INTERNAL_ERROR'), { status: 500, statusText: 'Erreur' });
+      await settle();
+      // L'échec de la suite de la liste s'annonce de lui-même, sans prendre le focus.
+      const listAlert = drawer().querySelector<HTMLElement>('[data-fj-error-alert]');
+      expect(listAlert?.getAttribute('role')).toBe('alert');
+      expect(document.activeElement).not.toBe(listAlert);
+
+      await choose('d-1');
+      await submit();
+      expectAssign().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+
+      const alerts = Array.from(drawer().querySelectorAll<HTMLElement>('[data-fj-error-alert]'));
+      expect(alerts).toHaveLength(2);
+      const assignAlert = alerts[1];
+      expect(text(assignAlert)).toContain('Le serveur ne répond pas.');
+      // Le focus va au message de l'attribution, pas au message de la liste déjà annoncé.
+      expect(document.activeElement).toBe(assignAlert);
+      expect(assignAlert.getAttribute('role')).toBe('group');
+      expect(Array.from(drawer().querySelectorAll('[role="alert"]'))).toEqual([listAlert]);
+      expect(text(drawer().querySelector('[data-fj-drawer-status]'))).toBe('');
+    });
+
     it('relit la liste à la fermeture après un échec d’issue inconnue', async () => {
       await load();
       await open();

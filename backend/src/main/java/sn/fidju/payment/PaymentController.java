@@ -52,17 +52,17 @@ class PaymentController {
             @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
             @RequestBody CashPaymentRequest request,
             HttpServletRequest http) {
-        UUID driverId = PaymentCaller.requiredUserId();
+        PaymentReader driver = PaymentCaller.currentReader();
         CallingTablet tablet = CallingTablet.required();
         CashPaymentOrder order = PaymentRules.cashPayment(request);
         return idempotency.execute(
                 new PaymentIdempotency.Call(
-                        driverId,
+                        driver.userId(),
                         idempotencyKey,
                         "recordCashPayment",
                         PaymentRules.fingerprint(order),
                         HttpStatus.CREATED.value(),
                         http.getRequestURI()),
-                () -> payments.recordCash(driverId, tablet, order));
+                () -> payments.recordCash(driver, tablet, order));
     }
 }

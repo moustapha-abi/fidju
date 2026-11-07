@@ -18,6 +18,10 @@ const NETWORK_ERROR: ApiError = { status: 0, code: null, fieldErrors: [], traceI
     @if (open()) {
       <fj-drawer title="Volet" [busy]="busy()" (closed)="open.set(false)">
         <input id="name" [attr.aria-invalid]="fieldRefused()" />
+        @if (sideError(); as failure) {
+          <!-- Liste annexe en échec, au-dessus du message de l'enregistrement. -->
+          <fj-error-alert id="side" [error]="failure" [focusTarget]="false" />
+        }
         @if (error(); as failure) {
           <fj-error-alert [error]="failure" />
         }
@@ -34,6 +38,7 @@ class Host {
   readonly busy = signal(false);
   readonly error = signal<ApiError | null>(null);
   readonly fieldRefused = signal(false);
+  readonly sideError = signal<ApiError | null>(null);
 }
 
 describe('Volet : annonce et focus pendant l’enregistrement', () => {
@@ -171,5 +176,29 @@ describe('Volet : annonce et focus pendant l’enregistrement', () => {
     await answer(() => host.open.set(false));
     expect(root.querySelector('dialog')).toBeNull();
     expect(document.activeElement).toBe(el('#opener'));
+  });
+
+  it('après un échec, ne place jamais le focus sur un message qui s’est annoncé seul', async () => {
+    host.sideError.set(NETWORK_ERROR);
+    await openAndSave();
+    const side = el('#side [data-fj-error-alert]');
+    expect(side.getAttribute('role')).toBe('alert');
+    await answer(() => host.error.set(NETWORK_ERROR));
+
+    const alerts = Array.from(root.querySelectorAll<HTMLElement>('[data-fj-error-alert]'));
+    const saveAlert = alerts.find((alert) => alert !== side);
+    // Le message de l'enregistrement, et lui seul, porte l'annonce par le focus (anomalie #128).
+    expect(document.activeElement).toBe(saveAlert);
+    expect(saveAlert?.getAttribute('role')).toBe('group');
+    expect(Array.from(root.querySelectorAll('[role="alert"]'))).toEqual([side]);
+    expect(status().textContent?.trim()).toBe('');
+  });
+
+  it('sans refus, ignore le message d’une liste annexe : fin annoncée, focus sur le bouton', async () => {
+    host.sideError.set(NETWORK_ERROR);
+    await openAndSave();
+    await answer();
+    expect(document.activeElement).toBe(el('#save'));
+    expect(status().textContent?.trim()).toBe('Enregistrement terminé.');
   });
 });

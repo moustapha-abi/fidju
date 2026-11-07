@@ -1397,8 +1397,7 @@
       "status": "Statut",
       "loadingValue": "Chargement…",
       "unknownDriver": "Chauffeur non trouvé",
-      "vehicleUnavailable": "Non disponible",
-      "vehicleRetryLabel": "Relire le véhicule du service fermé le {{at}}"
+      "vehicleUnavailable": "Non disponible"
     },
     "detail": {
       "actionLabel": "Voir la remise de caisse du service fermé le {{at}}",
@@ -1435,6 +1434,26 @@
       "rideCount": "Courses réalisées",
       "unpaidRides": "Courses non payées",
       "shiftError": "Le récapitulatif du service n'a pas pu être lu."
+    },
+    "payments": {
+      "title": "Encaissements en espèces",
+      "intro": "Une carte par course du service payée en espèces\u00a0: montant dû, montant déclaré par le chauffeur à l'encaissement, écart et motif saisi sur la tablette. Heures de Ziguinchor.",
+      "listLabel": "Encaissements en espèces de la remise, du plus ancien au plus récent",
+      "loading": "Chargement des encaissements en espèces…",
+      "loadingMore": "Chargement…",
+      "more": "Afficher plus d'encaissements",
+      "empty": "Aucune course de ce service n'a été payée en espèces.",
+      "countOne": "1 encaissement affiché sur {{total}}",
+      "countMany": "{{count}} encaissements affichés sur {{total}}",
+      "countOneNoTotal": "1 encaissement affiché",
+      "countManyNoTotal": "{{count}} encaissements affichés",
+      "collectedAt": "Encaissé le",
+      "due": "Montant dû",
+      "declared": "Montant déclaré",
+      "gap": "Écart",
+      "reason": "Motif",
+      "noReason": "Aucun motif saisi",
+      "notFound": "Les encaissements de cette remise sont introuvables. Fermez le volet, puis actualisez la liste."
     },
     "validate": {
       "title": "Valider la remise",

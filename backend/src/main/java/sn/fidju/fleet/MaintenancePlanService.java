@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +100,24 @@ public class MaintenancePlanService {
     public MaintenancePlan getPlan(UUID planId) {
         MaintenancePlanEntity plan = plans.findById(planId).orElseThrow(MaintenancePlanService::planNotFound);
         return plan.toView(odometerOf(plan.vehicleId()), today());
+    }
+
+    /**
+     * Nature de l'entretien ({@code label}) des plans demandés, lue en une seule requête, actifs, désactivés ou terminés
+     * compris. Sert au module {@code tracking} pour rendre {@code Alert.maintenancePlanLabel} (contrat 3.6.0,
+     * L1-FLT-02) : valeur actuelle du plan à chaque lecture, sans copie dans l'alerte. Un identifiant inconnu est absent
+     * de la table rendue. Rien n'est journalisé (la nature est une valeur saisie).
+     *
+     * @param planIds identifiants des plans ; vide : table vide, sans requête
+     * @return libellé de chaque plan connu, par identifiant
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> planLabels(Collection<UUID> planIds) {
+        if (planIds == null || planIds.isEmpty()) {
+            return Map.of();
+        }
+        return plans.findAllById(Set.copyOf(planIds)).stream()
+                .collect(Collectors.toUnmodifiableMap(MaintenancePlanEntity::getId, MaintenancePlanEntity::label));
     }
 
     /**

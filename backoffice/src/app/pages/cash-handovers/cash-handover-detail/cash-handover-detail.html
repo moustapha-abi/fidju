@@ -120,6 +120,10 @@
           }
         </section>
 
+        @if (canReadPayments()) {
+          <fj-cash-handover-payments [handover]="current" />
+        }
+
         @if (current.status === 'VALIDATED') {
           @if (outcome(); as done) {
             @if (done.kind === 'validated') {
@@ -229,23 +233,27 @@
                 }
               </dd>
             </div>
+            <!-- Véhicule porté par la remise : affiché sans attendre le récapitulatif du service. -->
+            <div class="recap-item">
+              <dt>{{ 'cash.detail.vehicle' | translate }}</dt>
+              <dd data-testid="cash-detail-vehicle">
+                @if (vehicleOf(current); as vehicle) {
+                  {{ vehicle.plateNumber }}
+                  @if (vehicle.fleetNumber) {
+                    <span class="recap-sub">{{
+                      'cash.table.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                    }}</span>
+                  }
+                } @else {
+                  {{ 'cash.table.vehicleUnavailable' | translate }}
+                }
+              </dd>
+            </div>
             @switch (shift().kind) {
               @case ('loaded') {
                 @let info = shift();
                 @if (info.kind === 'loaded') {
                   @let service = info.summary.shift;
-                  <div class="recap-item">
-                    <dt>{{ 'cash.detail.vehicle' | translate }}</dt>
-                    <dd data-testid="cash-detail-vehicle">
-                      {{ service.vehicle.plateNumber }}
-                      @if (service.vehicle.fleetNumber) {
-                        <span class="recap-sub">{{
-                          'cash.table.fleetNumber'
-                            | translate: { fleet: service.vehicle.fleetNumber }
-                        }}</span>
-                      }
-                    </dd>
-                  </div>
                   <div class="recap-item">
                     <dt>{{ 'cash.detail.startedAt' | translate }}</dt>
                     <dd>{{ service.startedAt | fjDateTime }}</dd>
@@ -282,13 +290,13 @@
               }
               @case ('error') {
                 <div class="recap-item">
-                  <dt>{{ 'cash.detail.vehicle' | translate }}</dt>
+                  <dt>{{ 'cash.detail.startedAt' | translate }}</dt>
                   <dd>{{ 'cash.table.vehicleUnavailable' | translate }}</dd>
                 </div>
               }
               @default {
                 <div class="recap-item">
-                  <dt>{{ 'cash.detail.vehicle' | translate }}</dt>
+                  <dt>{{ 'cash.detail.startedAt' | translate }}</dt>
                   <dd>{{ 'cash.table.loadingValue' | translate }}</dd>
                 </div>
               }

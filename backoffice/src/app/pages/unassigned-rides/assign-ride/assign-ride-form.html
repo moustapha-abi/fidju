@@ -114,7 +114,9 @@
           }
         </ul>
         @if (list.error; as failure) {
-          <fj-error-alert [error]="withoutFieldMessages(failure)" />
+          <!-- Suite de la liste en échec : message annoncé de lui-même, sans prise du focus. Le
+               volet ne le vise pas après une attribution refusée (anomalie #128). -->
+          <fj-error-alert [error]="withoutFieldMessages(failure)" [focusTarget]="false" />
         }
         @if (list.nextCursor) {
           <button

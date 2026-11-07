@@ -1,4 +1,11 @@
-import { CashHandover, Driver, PlannedShift, Shift, ShiftSummary } from '../app/api/driver.models';
+import {
+  CashHandover,
+  CashHandoverPayment,
+  Driver,
+  PlannedShift,
+  Shift,
+  ShiftSummary,
+} from '../app/api/driver.models';
 
 /**
  * Remise de caisse fictive conforme au schéma `CashHandover` du contrat (identifiants fictifs), à
@@ -9,6 +16,11 @@ export function cashHandover(overrides: Partial<CashHandover> = {}): CashHandove
     id: '0193f0c2-0000-7000-8000-0000000000f1',
     shiftId: '0193f0c2-0000-7000-8000-0000000000b1',
     driverId: '0193f0c2-0000-7000-8000-0000000000c1',
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000001',
+      plateNumber: 'DEMO-ZG-01',
+      fleetNumber: '01',
+    },
     status: 'PENDING_VALIDATION',
     cashRideCount: 4,
     expectedAmountXof: 1900,
@@ -19,6 +31,25 @@ export function cashHandover(overrides: Partial<CashHandover> = {}): CashHandove
     validatedBy: null,
     validatedAt: null,
     createdAt: '2026-10-29T15:05:30Z',
+    ...overrides,
+  };
+}
+
+/**
+ * Encaissement en espèces fictif conforme au schéma `CashHandoverPayment` du contrat (identifiants
+ * fictifs), sans écart : 500 FCFA dus, 500 FCFA déclarés.
+ */
+export function cashHandoverPayment(
+  overrides: Partial<CashHandoverPayment> = {},
+): CashHandoverPayment {
+  return {
+    paymentId: '0193f0c2-0000-7000-8000-0000000000d1',
+    rideId: '0193f0c2-0000-7000-8000-0000000000a1',
+    collectedAt: '2026-10-29T08:15:00Z',
+    amountDueXof: 500,
+    amountXof: 500,
+    discrepancyXof: 0,
+    discrepancyReason: null,
     ...overrides,
   };
 }

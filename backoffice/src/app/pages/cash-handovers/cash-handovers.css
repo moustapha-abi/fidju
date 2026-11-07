@@ -26,16 +26,14 @@
 }
 
 /* Reprise de la lecture des chauffeurs : bouton commun, zone cliquable d'au moins 48 px. */
-.drivers-error,
-.vehicle-error {
+.drivers-error {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
 }
 
-.detail-link,
-.retry-link {
+.detail-link {
   justify-content: flex-start;
   padding: 0;
   font-weight: 700;

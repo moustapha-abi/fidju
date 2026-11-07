@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.closeTo;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -46,7 +48,8 @@ import sn.fidju.account.security.TestTokens;
 import sn.fidju.tracking.AlertTestClockConfiguration.SettableClock;
 
 /**
- * Routes de lecture des alertes ({@code listAlerts}, {@code getAlert}, L1-TRK-02, partie 1) de bout en bout dans le
+ * Routes de lecture des alertes ({@code listAlerts}, {@code getAlert}, L1-TRK-02, partie 1 ; nature de l'entretien
+ * {@code maintenancePlanLabel}, contrat 3.6.0, L1-FLT-02) de bout en bout dans le
  * cœur : jetons signés localement et contrôles réels de la sécurité, contrôleur, service, API publiques des modules
  * Flotte et Comptes, et vraie base PostgreSQL avec PostGIS (Testcontainers).
  *
@@ -301,14 +304,47 @@ class AlertApiIntegrationTests {
                 .andExpect(jsonPath("$.vehicle.id").value(VB.toString()))
                 .andExpect(jsonPath("$.vehicle.plateNumber").value("ZG-ALR-B"))
                 .andExpect(jsonPath("$.maintenancePlanId").value(PLAN_B.toString()))
+                .andExpect(jsonPath("$.maintenancePlanLabel").value("Vidange"))
                 .andExpect(jsonPath("$.dueOdometerKm").value(5000))
                 .andExpect(jsonPath("$.dueDate").value("2026-12-01"))
                 .andExpect(jsonPath("$.driver").value(nullValue()));
         // Les autres alertes ne portent ni plan ni échéance.
         as("OPERATOR", get(ALERTS + "/" + A1))
                 .andExpect(jsonPath("$.maintenancePlanId").value(nullValue()))
+                .andExpect(jsonPath("$.maintenancePlanLabel").value(nullValue()))
                 .andExpect(jsonPath("$.dueOdometerKm").value(nullValue()))
                 .andExpect(jsonPath("$.dueDate").value(nullValue()));
+    }
+
+    // ---------------------------------------------------------------- nature de l'entretien (contrat 3.6.0)
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void everyReaderGetsTheMaintenanceLabelOnlyForTheMaintenanceDueAlert(String role) throws Exception {
+        as(role, get(ALERTS))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == '" + A3 + "')].maintenancePlanLabel").value(contains("Vidange")))
+                .andExpect(jsonPath("$.items[?(@.type != 'MAINTENANCE_DUE')].maintenancePlanLabel")
+                        .value(everyItem(nullValue())))
+                .andExpect(jsonPath("$.items[?(@.type != 'MAINTENANCE_DUE')]").value(not(empty())));
+        as(role, get(ALERTS + "/" + A3)).andExpect(jsonPath("$.maintenancePlanLabel").value("Vidange"));
+        as(role, get(ALERTS + "/" + A2)).andExpect(jsonPath("$.maintenancePlanLabel").value(nullValue()));
+    }
+
+    @Test
+    void theCurrentLabelOfThePlanIsRenderedNotACopyMadeAtTheOpening() throws Exception {
+        String before = alertRow(A3);
+        // Libellé corrigé dans le plan après l'ouverture de l'alerte (même effet que updateMaintenancePlan).
+        jdbc.update("UPDATE fidju.maintenance_plans SET label = 'Vidange et filtre à huile' WHERE id = ?", PLAN_B);
+
+        as("OPERATOR", get(ALERTS + "/" + A3))
+                .andExpect(jsonPath("$.maintenancePlanLabel").value("Vidange et filtre à huile"))
+                .andExpect(jsonPath("$.dueOdometerKm").value(5000))
+                .andExpect(jsonPath("$.dueDate").value("2026-12-01"));
+        as("SUPPORT", get(ALERTS).param("type", "MAINTENANCE_DUE"))
+                .andExpect(jsonPath("$.items[*].maintenancePlanLabel").value(contains("Vidange et filtre à huile")));
+        // L'alerte elle-même n'est pas touchée : aucune colonne ne recopie la nature de l'entretien.
+        assertThat(alertRow(A3)).isEqualTo(before);
     }
 
     @Test
@@ -318,6 +354,15 @@ class AlertApiIntegrationTests {
     }
 
     // ---------------------------------------------------------------- outils
+
+    /** Ligne de l'alerte en base, colonnes de l'échéance et de l'état, pour vérifier qu'elle n'a pas changé. */
+    private String alertRow(UUID id) {
+        return jdbc.queryForObject(
+                "SELECT concat_ws('|', status, maintenance_plan_id, due_odometer_km, due_date, acknowledged_at,"
+                        + " resolved_at) FROM fidju.alerts WHERE id = ?",
+                String.class,
+                id);
+    }
 
     private static String bearer(String role) {
         return bearer(role, UUID.randomUUID());

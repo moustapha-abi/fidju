@@ -227,6 +227,11 @@ class MaintenancePlanEntity implements Persistable<UUID> {
         return active;
     }
 
+    /** Nature de l'entretien. */
+    String label() {
+        return label;
+    }
+
     /**
      * Vrai si le plan est actif, non terminé, et si son échéance par date est dans son préavis ou atteinte à
      * {@code today} ({@link MaintenanceDueRules}, sans tenir compte du kilométrage). Faux sans échéance par date.

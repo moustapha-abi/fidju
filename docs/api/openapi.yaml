@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.5.0
+  version: 3.6.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -1819,9 +1819,27 @@ paths:
         support n'y ont pas accès (`403 FORBIDDEN`) ; le chauffeur suit sa caisse par
         `getShiftSummary` et `getCashHandover`.
 
-        Consultation non journalisée. Le motif d'écart n'est jamais écrit dans les journaux
-        applicatifs ni dans les traces d'erreur ; seuls les identifiants de la remise et de
-        l'appelant peuvent y figurer.
+        **Trace d'accès** (décisions écrites du product owner titulaire du 6 novembre 2026, issue
+        #208 ; depuis 3.5.1) : chaque consultation par le gestionnaire de flotte ou l'administrateur
+        laisse une trace, écrite par le cœur dans la base.
+        - **Contenu, limité aux identifiants** : qui a consulté (identifiant technique de
+          l'utilisateur, `sub` du jeton, jamais son nom, matricule, téléphone ou courriel), quelle
+          remise (`cashHandoverId`) et quand (horodatage UTC du cœur), comme la trace de `getUser`
+          (ADR 0041, point 7). La trace ne recopie **jamais**
+          le motif d'écart, ni aucun montant, ni les identifiants des paiements ou des courses
+          rendus, ni le curseur (minimisation).
+        - **Une ligne par réponse `200`** : chaque page lue, y compris une page suivante demandée
+          par `cursor`, produit sa ligne ; aucun regroupement par consultation. Une requête refusée
+          (`400`, `401`, `403`, `404`) ne sert aucun encaissement et ne produit pas de ligne.
+        - **Conservation** : 3 mois (`P3M`) après l'horodatage de la consultation, puis purge
+          automatique.
+        - **Lecture** : aucune route du contrat ne rend la trace au lot 1.
+        - **Échec d'écriture de la trace** (proposition de l'architecte, en attente de l'arbitrage
+          du product owner, question 42 de `docs/api/README.md`) : la lecture échoue par une erreur
+          serveur (5xx) et ne rend aucun encaissement, plutôt que de servir les motifs sans trace.
+
+        Le motif d'écart n'est jamais écrit dans les journaux applicatifs ni dans les traces
+        d'erreur ; seuls les identifiants de la remise et de l'appelant peuvent y figurer.
 
         Remise inconnue : `404 RESOURCE_NOT_FOUND`.
       x-roles: [FLEET_MANAGER, ADMIN]
@@ -2519,6 +2537,10 @@ paths:
           planning) touchent au contrôle de l'activité des chauffeurs salariés : `FLEET_MANAGER`
           seulement. L'ADR 0011 adresse l'alerte de circulation hors service au gestionnaire, et
           le parcours 4 du dossier lui signale la prise de service hors planning.
+
+        Une alerte `MAINTENANCE_DUE` porte le véhicule, le plan (`maintenancePlanId`), la nature
+        de l'entretien (`maintenancePlanLabel`) et l'échéance (`dueOdometerKm`, `dueDate`), pour
+        tous les rôles qui la voient (L1-FLT-02).
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -6896,6 +6918,19 @@ components:
           type: [string, 'null']
           format: uuid
           description: Plan d'entretien concerné, pour une alerte `MAINTENANCE_DUE`.
+        maintenancePlanLabel:
+          type: [string, 'null']
+          maxLength: 100
+          description: |
+            Nature de l'entretien dû (`MaintenancePlan.label`, par exemple vidange, freins), pour une
+            alerte `MAINTENANCE_DUE` : toujours renseignée pour ce type, `null` pour tous les autres.
+            Valeur actuelle du plan `maintenancePlanId` au moment de la réponse ou du message, et non
+            copie faite à l'ouverture de l'alerte comme l'échéance (`dueOdometerKm`, `dueDate`) : un
+            libellé corrigé par `updateMaintenancePlan` apparaît à la lecture suivante, sans message
+            `ALERT_UPDATED`. Rendue à tous les rôles qui voient l'alerte (`OPERATOR`,
+            `FLEET_MANAGER`, `SUPPORT`, `ADMIN`), y compris ceux qui ne lisent pas les plans
+            d'entretien (`OPERATOR`, `SUPPORT`). Aucune donnée personnelle : nature d'un entretien
+            de véhicule, saisie par le gestionnaire (contrat 3.6.0, L1-FLT-02).
         driverDocumentId:
           type: [string, 'null']
           format: uuid
