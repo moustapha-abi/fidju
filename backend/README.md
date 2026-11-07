@@ -543,7 +543,7 @@ L1-RID-03, partie 1 (course hélée), L1-RID-02, partie 2 (course saisie par l'o
 - **Champs encore nuls** dans `Ride` : `driver` (le prénom exigé par `DriverSummary` n'a pas encore de source ; la note du chauffeur, ADR 0033, n'est donc jamais servie), code promotionnel, échéance du paiement mobile (`mobilePaymentDeadlineAt`, L1-PAY-02), temps d'arrivée ; `finalPriceXof`, `paidAt` et `paymentStatus` ne sont renseignés que sur une course payée en espèces, et `finalPriceXof` (0) et `paidAt`, sans `paymentStatus`, sur une course à montant dû nul passée à `PAYEE` à la fin de course.
 - **Idempotence** (`RideIdempotency`) : même mécanisme que `ShiftIdempotency`, table `ride_idempotent_requests` ; clé obligatoire sur `createHailedRide`, `cancelRide`, `markRideArrived`, `startRide` et `completeRide`, facultative sur `createOperatorRide` (sans clé, rien n'est mémorisé et un renvoi crée une autre course) et sur `assignRideManually` (sans clé, rien n'est mémorisé et un renvoi reçoit `409 RIDE_NOT_AWAITING_OPERATOR`, sans seconde transition ; l'empreinte comprend la course visée et le chauffeur choisi). L'empreinte de `cancelRide`, `markRideArrived`, `startRide` et `completeRide` comprend la course visée et tout le corps (un corps absent vaut un corps vide ; pour `completeRide`, la destination, la position et l'heure du geste), et l'opération : une même clé ne sert pas à deux transitions. Pour `markRideArrived`, `startRide` et `completeRide`, l'empreinte comprend aussi la tablette appelante (comme `submitPositions`) : la même clé depuis une autre tablette reçoit `422 IDEMPOTENCY_KEY_REUSED`, jamais la réponse mémorisée (ADR 0040, point 5) ; au rejeu d'un succès, le statut actuel de la course est relu et `passenger.phoneNumber` est rendu nul s'il n'est plus `ACCEPTEE` ni `SUR_PLACE` (ADR 0019, constat B1 de la revue de conformité). La réponse mémorisée contient encore le numéro (il n'est seulement plus rejoué). La réponse mémorisée contient la course, donc son départ et son arrivée, pour une course saisie par l'opérateur le numéro et le nom du client, et pour une annulation le motif ; aucune purge (durée de conservation des clés : question ouverte du contrat).
 - **Positions et données personnelles** : jamais journalisées ; les `toString()` des objets qui portent un point, un libellé de lieu, un numéro, un nom ou une indication sont masqués.
-- **Pas encore** : `createPassengerRide` (L1-RID-01), `setRideDropoff`, échéance du paiement mobile et `PAYMENT_AWAITED` à la fin de course (L1-PAY-02), attribution automatique (L1-DSP-01), SMS au client, messages WebSocket (`RIDE_STATUS_CHANGED` sur `/topic/fleet/rides`), refus de `closeShift` pendant une course, codes promotionnels.
+- **Pas encore** : `createPassengerRide` (L1-RID-01), `setRideDropoff`, échéance du paiement mobile et `PAYMENT_AWAITED` à la fin de course (L1-PAY-02), attribution automatique (L1-DSP-01), SMS au client, messages WebSocket autres que `RIDE_STATUS_CHANGED` sur `/topic/fleet/rides` (`RIDE_UPDATED`, `PAYMENT_TIMEOUT`, `/topic/rides/{rideId}/status` ; voir « Temps réel »), refus de `closeShift` pendant une course, codes promotionnels.
 
 ### Routes (tag `ride` du contrat)
 
@@ -706,7 +706,9 @@ La résolution passe par l'API publique de `fleet` (`TabletDirectory.findByClien
 
 La révocation passe par la route `revokeTablet` (module Flotte, ci-dessus) ; `FleetApiIntegrationTests` vérifie qu'un jeton `DRIVER` admis avant la révocation et le jeton du compte de service de la tablette reçoivent `403 TABLET_REVOKED` dès la requête suivante.
 
-Pas encore : envoi hors service sous `TABLET` ; connexion STOMP et fermeture, à la révocation, des sessions WebSocket ouvertes avec les jetons de la tablette (le WebSocket n'existe pas encore) ; `403 ACCOUNT_DISABLED`.
+Les mêmes contrôles (`TabletEntryControls`) s'appliquent à la trame STOMP `CONNECT` (voir « Temps réel »).
+
+Pas encore : envoi hors service sous `TABLET` ; fermeture, à la révocation, des sessions WebSocket ouvertes avec les jetons de la tablette ; `403 ACCOUNT_DISABLED` sur l'API REST.
 
 ### Déclarer les rôles d'une route
 
@@ -757,6 +759,17 @@ Format Problem Details (RFC 9457), type `application/problem+json`, avec le cham
 | `FIDJU_KC_BACKEND_CLIENT_SECRET` | **aucun** | **secret** du client `fidju-backend`, obligatoire avec `keycloak` ; en recette, par le coffre du serveur ou un secret Docker (configtree, fichier `fidju.account.keycloak-admin.client-secret`), jamais dans le dépôt ni dans un journal (C22) |
 
 Les seuls secrets sont les mots de passe de la base hors développement et le secret du client `fidju-backend` ; ils ne sont jamais écrits dans le dépôt. Le fichier `backend/.env.example` reste à créer (voir la pull request) : il reprendra ce tableau avec les valeurs de développement publiques.
+
+## Temps réel (WebSocket STOMP)
+
+Contrat : `docs/api/websocket.md`. Première partie (L1-RID-04, issue #151) : courses en direct du back-office.
+
+- **Point de connexion** (`sn.fidju.shared.RealtimeConfiguration`) : `/ws`, STOMP sur WebSocket natif, sans SockJS ; courtier simple en mémoire sous `/topic` (ADR 0006), aucune destination d'application ; ordre de publication conservé par client ; battements de cœur dans les deux sens (`fidju.realtime.heartbeat.outgoing` et `.incoming`, 10 s par défaut : valeurs techniques à confirmer). La poignée de main `GET /ws` est publique ; origine : réglage par défaut de Spring (même origine, ou pas d'en-tête `Origin`). Messages en JSON avec l'`ObjectMapper` de Spring Boot (mêmes formats que REST).
+- **Connexion** (`sn.fidju.account.security.StompAccessInterceptor`), trame `CONNECT` avec `Authorization: Bearer <jeton>`, contrôles dans cet ordre : jeton absent ou refusé par le décodeur de l'API REST (`UNAUTHENTICATED`) ; `sub` qui n'est pas un UUID (`FORBIDDEN`) ; compte connu de l'annuaire du cœur et désactivé (`ACCOUNT_DISABLED`) ; contrôles d'entrée des jetons `DRIVER` et `TABLET` de l'API REST, `TabletEntryControls` (`FORBIDDEN`, `TABLET_IDENTITY_REQUIRED`, `TABLET_REVOKED`) ; rôle `TABLET` ou aucun rôle du contrat (`FORBIDDEN`) ; jeton déjà expiré dans la tolérance d'horloge du décodeur (`TOKEN_EXPIRED`). Un refus est une trame `ERROR` dont l'en-tête `message` porte le code, corps vide, puis la session est fermée (`sn.fidju.shared.RealtimeErrorHandler` ; toute autre erreur : `INTERNAL_ERROR`, sans détail). À l'heure d'expiration du jeton, le serveur envoie `ERROR` `TOKEN_EXPIRED` et ferme la session. La session d'un chauffeur porte sa tablette appelante (attribut de session).
+- **Abonnements** : contrôlés à chaque `SUBSCRIBE` d'après les rôles du jeton. Seule `/topic/fleet/rides` est servie (`OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`) ; toute autre destination, y compris celles du contrat pas encore servies, reçoit `ERROR` `FORBIDDEN`. L'abonnement du support est journalisé (compte, destination). Toute trame `SEND` (et `ACK`, `NACK`, transactions) : `FORBIDDEN`.
+- **Publication** (`sn.fidju.shared.RealtimePublisher`, enveloppe `type`, `messageId` UUID v7, `sentAt` UTC) : le module émetteur fige le contenu dans sa transaction et le message part après validation, dans l'ordre ; rien si la transaction est annulée ; rien n'entre au registre de publications. `RIDE_STATUS_CHANGED` sur `/topic/fleet/rides` (`sn.fidju.ride.RideRealtimeMessages`) à chaque transition de course, création comprise : `rideId`, `version`, `revision`, `origin`, `fromStatus`, `toStatus`, `actor` (`userId`, `role`, `SYSTEM` sans compte), `occurredAt`, et `ride`, la vue `Ride` de `getRide` pour le back-office (même construction, même minimisation, état après la transition, même `revision`).
+- **Journal** : code du refus, motif fixe, session et compte ; jamais le jeton ni la destination refusée ; jamais le contenu d'un message.
+- **Pas encore** : autres destinations (`/topic/fleet/positions`, `/topic/alerts…`, `/topic/rides/{rideId}/…`, `/user/queue/dispatch/offers`) et leurs contrôles par course ; `RIDE_UPDATED` (aucun changement hors statut réalisé) ; `PAYMENT_TIMEOUT` (L1-PAY-02) ; fermeture des sessions à la révocation d'une tablette ; limite de débit des `CONNECT` et `SUBSCRIBE` (`RATE_LIMITED`).
 
 ## Tests
 
@@ -842,7 +855,7 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 
 | Module | Rôle |
 | --- | --- |
-| `shared` | Paquet technique partagé, module ouvert : `CallingTablet` (tablette appelante de la requête, posée par la sécurité), `IdGenerator` (UUID v7), horloge `Clock` en UTC, fuseau métier `BusinessZone` (propriété `fidju.business-zone`, `Africa/Dakar` dans `application.yml` ; date du jour par `today(clock)`, ADR 0015 point 5), `PhoneNumber`, `Language`, `GeoPoint`. Aucune règle métier |
+| `shared` | Paquet technique partagé, module ouvert : `CallingTablet` (tablette appelante de la requête, posée par la sécurité), `IdGenerator` (UUID v7), horloge `Clock` en UTC, fuseau métier `BusinessZone` (propriété `fidju.business-zone`, `Africa/Dakar` dans `application.yml` ; date du jour par `today(clock)`, ADR 0015 point 5), `PhoneNumber`, `Language`, `GeoPoint` ; temps réel : point de connexion STOMP `/ws`, courtier en mémoire, enveloppe des messages (`RealtimePublisher`), voir « Temps réel ». Aucune règle métier |
 | `account` | Comptes, connexion par SMS, rôles ; contrôles d'entrée des jetons `DRIVER` et `TABLET`, d'après la fiche de la tablette lue par l'API publique de `fleet` (`TabletDirectory`) |
 | `pricing` | Tarif unique de la course et son historique, estimation du prix (`PriceEstimates`) ; plus tard codes promotionnels ; dépend de `shared` et de `tracking` (API publique `ServiceZones`) |
 | `ride` | Courses, cycle de statuts, journal des événements de course ; pour l'instant course hélée, course saisie par l'opérateur, consultation et liste, repères locaux (lecture) ; dépend de `account`, `driver`, `fleet`, `pricing` et `tracking` (API publique) et de `shared` |
@@ -858,7 +871,6 @@ Chaque module est un sous-paquet direct de `sn.fidju`, annoté `@ApplicationModu
 
 Ces dépendances, prévues au dossier de conception, arrivent avec la première story qui en a besoin :
 
-- WebSocket STOMP sous `/ws` ;
 - `backend/.env.example` pour les variables d'environnement (vérification des jetons, base, puis intégrations).
 
 ## Intégration continue

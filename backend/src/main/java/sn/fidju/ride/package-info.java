@@ -12,8 +12,10 @@
  * ({@code PUT /api/v1/dispatch/rides/{rideId}/assignment}) (L1-DSP-02, partie 1) ; liste des repères locaux
  * ({@code GET /api/v1/places/landmarks}, L1-RID-02, partie 4a : table {@code landmarks} en lecture seule, remplie par
  * la migration V20). Chaque transition de statut,
- * création comprise, écrit une ligne du journal des événements de course (table {@code ride_events}, en ajout seul) et
- * publie {@link sn.fidju.ride.RideStatusChanged}.
+ * création comprise, écrit une ligne du journal des événements de course (table {@code ride_events}, en ajout seul),
+ * publie {@link sn.fidju.ride.RideStatusChanged} et, après validation de la transaction, le message
+ * {@code RIDE_STATUS_CHANGED} sur {@code /topic/fleet/rides} (L1-RID-04, {@code docs/api/websocket.md}, section 3.2 ;
+ * {@link sn.fidju.ride.RideRealtimeMessages}).
  *
  * <p>API publique : l'événement {@link sn.fidju.ride.RideStatusChanged} et ses types ({@link sn.fidju.ride.RideStatus},
  * {@link sn.fidju.ride.RideOrigin}), selon {@code docs/conception/evenements-modules.md}, section 3.6 ; la bascule en
@@ -28,7 +30,8 @@
  * compte passager, destination d'une course hélée en cours ({@code setRideDropoff}), échéance du paiement mobile à la
  * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), attribution automatique
  * (L1-DSP-01 : en attendant, toute course qui entre en {@code RECHERCHE} bascule aussitôt chez l'opérateur), SMS au
- * client et notification du chauffeur attribué (L1-NOT-01), messages WebSocket, information du passager et du chauffeur
+ * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code RIDE_UPDATED},
+ * {@code PAYMENT_TIMEOUT}, destination {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), API
  * publique {@code RideQueries}, recherche de lieux ({@code searchPlaces}, qui attend le géocodeur auto-hébergé), contrôle du
  * {@code landmarkId} d'un lieu de course.

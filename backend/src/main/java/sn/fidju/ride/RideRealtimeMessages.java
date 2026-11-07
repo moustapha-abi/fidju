@@ -1,0 +1,99 @@
+package sn.fidju.ride;
+
+import java.time.Instant;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+import sn.fidju.fleet.FleetService;
+import sn.fidju.ride.RideViews.ActorView;
+import sn.fidju.ride.RideViews.RideView;
+import sn.fidju.ride.RideViews.VehicleSummary;
+import sn.fidju.shared.RealtimePublisher;
+
+/**
+ * Messages temps réel du module Courses ({@code docs/conception/evenements-modules.md}, section 4 et règle 8), publiés
+ * par le module lui-même à partir de son propre état, par le composant partagé {@link RealtimePublisher}.
+ *
+ * <p>Réalisé : {@code RIDE_STATUS_CHANGED} sur {@code /topic/fleet/rides} ({@code docs/api/websocket.md}, section
+ * 3.2), à chaque transition de statut, création comprise. Le message est construit dans la transaction de la
+ * transition, à partir de l'état de la course après cette transition (même {@code revision} que {@code data.ride}),
+ * puis envoyé après validation de la transaction ; rien n'est envoyé si elle est annulée. Deux transitions d'une même
+ * transaction (fin de course à montant dû nul, {@code TERMINEE} puis {@code PAYEE}) donnent deux messages, dans
+ * l'ordre, chacun avec son propre état. Ce n'est pas un écouteur de {@link RideStatusChanged} : un écouteur
+ * transactionnel entrerait au registre de publications, et un écouteur après validation relirait la course dans son
+ * dernier état, pas dans celui de la transition (règle 5 du même document).
+ *
+ * <p>{@code data.ride} est la vue {@code Ride} servie par {@code getRide} au back-office ({@link
+ * RideReader#FLEET_RIDES_AUDIENCE}, même construction {@link RideView#of}) : même minimisation ; le schéma {@code Ride}
+ * n'a pas de motif d'écart ({@code discrepancyReason}, propre au paiement). {@code data.actor} est l'auteur de la
+ * transition, compte compris (le back-office le reçoit aussi dans {@code listRideEvents}), {@code SYSTEM} sans compte
+ * pour une action du système.
+ *
+ * <p>Pas encore : {@code RIDE_UPDATED} (aucun changement hors statut n'est réalisé : {@code setRideDropoff} manque) ;
+ * {@code PAYMENT_TIMEOUT} (échéance du paiement mobile, L1-PAY-02) ; destination {@code /topic/rides/{rideId}/status}
+ * et ses vues par abonné.
+ */
+@Component
+class RideRealtimeMessages {
+
+    /** Courses en direct du back-office. */
+    static final String FLEET_RIDES = "/topic/fleet/rides";
+
+    static final String RIDE_STATUS_CHANGED = "RIDE_STATUS_CHANGED";
+
+    private static final String SYSTEM_ROLE = "SYSTEM";
+
+    private final RealtimePublisher publisher;
+    private final FleetService fleet;
+
+    RideRealtimeMessages(RealtimePublisher publisher, FleetService fleet) {
+        this.publisher = publisher;
+        this.fleet = fleet;
+    }
+
+    /**
+     * {@code RIDE_STATUS_CHANGED} de la transition {@code event}, avec la course {@code ride} dans son état après la
+     * transition. À appeler dans la transaction de la transition, après l'écriture de la course.
+     */
+    void statusChanged(RideStatusChanged event, StoredRide ride) {
+        // Le véhicule existe toujours : clé étrangère rides_vehicle_fk, et la flotte ne supprime aucun véhicule.
+        VehicleSummary vehicle =
+                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
+        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        RideStatusChangedData data = new RideStatusChangedData(
+                event.rideId(),
+                event.version(),
+                event.revision(),
+                event.origin(),
+                event.fromStatus(),
+                event.toStatus(),
+                event.actor() == null
+                        ? new ActorView(null, SYSTEM_ROLE, null)
+                        : new ActorView(event.actor().userId(), event.actor().role().name(), null),
+                event.occurredAt(),
+                view);
+        publisher.publishAfterCommit(FLEET_RIDES, RIDE_STATUS_CHANGED, data);
+    }
+
+    /**
+     * Contenu ({@code data}) de {@code RIDE_STATUS_CHANGED} ({@code websocket.md}, section 3.2) ; {@code revision} est
+     * celle de {@code ride}.
+     */
+    record RideStatusChangedData(
+            UUID rideId,
+            long version,
+            long revision,
+            RideOrigin origin,
+            RideStatus fromStatus,
+            RideStatus toStatus,
+            ActorView actor,
+            Instant occurredAt,
+            RideView ride) {
+
+        /** Ni lieux, ni client : identifiants et statuts seulement. */
+        @Override
+        public String toString() {
+            return "RideStatusChangedData[rideId=" + rideId + ", version=" + version + ", revision=" + revision
+                    + ", " + fromStatus + " -> " + toStatus + "]";
+        }
+    }
+}
