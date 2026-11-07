@@ -13,7 +13,13 @@ class AlertException extends RuntimeException {
         /** 400 : paramètre invalide. */
         VALIDATION_ERROR(400, "Requête invalide"),
         /** 404 : alerte inconnue, ou d'un type que l'appelant ne peut pas voir. */
-        RESOURCE_NOT_FOUND(404, "Ressource introuvable");
+        RESOURCE_NOT_FOUND(404, "Ressource introuvable"),
+        /** 409 : alerte qui n'est plus {@code OPEN} ({@code acknowledgeAlert}). */
+        ALERT_ALREADY_ACKNOWLEDGED(409, "Alerte déjà accusée"),
+        /** 409 : requête de même clé d'idempotence en cours de traitement. */
+        IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
+        /** 422 : même clé d'idempotence, requête différente. */
+        IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée");
 
         private final int httpStatus;
         private final String title;
@@ -34,6 +40,10 @@ class AlertException extends RuntimeException {
 
     static final String ALERT_NOT_FOUND = "Alerte inconnue.";
 
+    static final String ALREADY_ACKNOWLEDGED = "L'alerte a déjà été accusée.";
+
+    static final String ALREADY_RESOLVED = "L'alerte est close : elle ne peut plus être accusée.";
+
     private final Code code;
     private final String field;
 
@@ -49,6 +59,30 @@ class AlertException extends RuntimeException {
 
     static AlertException notFound() {
         return new AlertException(Code.RESOURCE_NOT_FOUND, null, ALERT_NOT_FOUND);
+    }
+
+    /**
+     * {@code 409 ALERT_ALREADY_ACKNOWLEDGED} : l'alerte n'est plus {@code OPEN}. Une alerte close ({@code RESOLVED})
+     * reçoit le même code, seul code du contrat pour une alerte qui ne peut plus être accusée, avec un {@code detail}
+     * propre (choix noté comme question ouverte, voir {@link AlertService#acknowledge}).
+     */
+    static AlertException alreadyAcknowledged(AlertStatus status) {
+        return new AlertException(
+                Code.ALERT_ALREADY_ACKNOWLEDGED,
+                null,
+                status == AlertStatus.RESOLVED ? ALREADY_RESOLVED : ALREADY_ACKNOWLEDGED);
+    }
+
+    static AlertException requestInProgress() {
+        return new AlertException(
+                Code.IDEMPOTENCY_REQUEST_IN_PROGRESS,
+                null,
+                "Une requête de même clé d'idempotence est en cours de traitement : réessayer plus tard.");
+    }
+
+    static AlertException keyReused() {
+        return new AlertException(
+                Code.IDEMPOTENCY_KEY_REUSED, null, "Cette clé d'idempotence a déjà servi pour une autre requête.");
     }
 
     Code code() {

@@ -9,23 +9,33 @@ import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -33,6 +43,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -75,6 +87,7 @@ import sn.fidju.tracking.AlertTestClockConfiguration.SettableClock;
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class, AlertTestClockConfiguration.class})
+@ExtendWith(OutputCaptureExtension.class)
 class AlertApiIntegrationTests {
 
     private static final String ALERTS = "/api/v1/alerts";
@@ -82,6 +95,7 @@ class AlertApiIntegrationTests {
     private static final Set<String> ALL_ROLES =
             Set.of("PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET");
     private static final Set<String> READERS = Set.of("OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN");
+    private static final Set<String> ACKNOWLEDGERS = Set.of("OPERATOR", "FLEET_MANAGER", "ADMIN");
 
     private static final UUID VA = UUID.fromString("0190d0a0-0000-7000-8000-00000000f101");
     private static final UUID VB = UUID.fromString("0190d0a0-0000-7000-8000-00000000f102");
@@ -107,6 +121,9 @@ class AlertApiIntegrationTests {
 
     @Autowired
     private SettableClock clock;
+
+    @Autowired
+    private AlertRepository alertRepository;
 
     private Instant t0;
     private UUID shiftA;
@@ -353,7 +370,324 @@ class AlertApiIntegrationTests {
         expectProblem(as("OPERATOR", get(ALERTS + "/pas-un-uuid")), 404, "RESOURCE_NOT_FOUND");
     }
 
+    // ---------------------------------------------------------------- accusé de réception (acknowledgeAlert)
+
+    static Stream<String> allRoles() {
+        return ALL_ROLES.stream().sorted();
+    }
+
+    @ParameterizedTest(name = "POST acknowledge en {0}")
+    @MethodSource("allRoles")
+    void onlyOperatorFleetManagerAndAdminCanAcknowledge(String role) throws Exception {
+        MockHttpServletResponse response = mvc.perform(post(acknowledgeRoute(A1))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(role)))
+                .andReturn()
+                .getResponse();
+
+        if (ACKNOWLEDGERS.contains(role)) {
+            assertThat(response.getStatus()).as("acknowledge en %s", role).isEqualTo(200);
+        } else {
+            // SUPPORT lit les alertes mais ne les accuse pas (x-roles de acknowledgeAlert).
+            assertThat(response.getStatus()).as("acknowledge en %s", role).isEqualTo(403);
+            assertThat((String) JsonPath.read(response.getContentAsString(), "$.code")).isEqualTo("FORBIDDEN");
+            assertThat(alertStatus(A1)).isEqualTo("OPEN");
+        }
+    }
+
+    @Test
+    void acknowledgingRequiresAToken() throws Exception {
+        expectProblem(mvc.perform(post(acknowledgeRoute(A1))), 401, "UNAUTHENTICATED");
+        assertThat(alertStatus(A1)).isEqualTo("OPEN");
+    }
+
+    @Test
+    void anOpenAlertIsAcknowledgedWithItsAuthorTimeAndComment(CapturedOutput output) throws Exception {
+        UUID operator = UUID.randomUUID();
+        String comment = "Chauffeur joint par téléphone : tablette éteinte, il la rallume.";
+
+        mvc.perform(acknowledge(A1, operator, "OPERATOR").content(commentBody(comment)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.id").value(A1.toString()))
+                .andExpect(jsonPath("$.type").value("TABLET_SILENT"))
+                .andExpect(jsonPath("$.status").value("ACKNOWLEDGED"))
+                .andExpect(jsonPath("$.acknowledgedAt").value(t0.toString()))
+                .andExpect(jsonPath("$.acknowledgedBy.userId").value(operator.toString()))
+                .andExpect(jsonPath("$.acknowledgedBy.role").value("OPERATOR"))
+                .andExpect(jsonPath("$.acknowledgedBy.displayName").value(nullValue()))
+                .andExpect(jsonPath("$.acknowledgementComment").value(comment))
+                .andExpect(jsonPath("$.resolvedAt").value(nullValue()))
+                .andExpect(jsonPath("$.vehicle.id").value(VA.toString()))
+                .andExpect(jsonPath("$.driver.firstName").value("Awa"));
+
+        // Journalisé en base : statut, auteur, rôle et heure UTC du serveur.
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT status, acknowledged_at, acknowledged_by_id, acknowledged_by_role, acknowledgement_comment"
+                        + " FROM fidju.alerts WHERE id = ?",
+                A1);
+        assertThat(row.get("status")).isEqualTo("ACKNOWLEDGED");
+        assertThat(((Timestamp) row.get("acknowledged_at")).toInstant()).isEqualTo(t0);
+        assertThat(row.get("acknowledged_by_id")).isEqualTo(operator);
+        assertThat(row.get("acknowledged_by_role")).isEqualTo("OPERATOR");
+        assertThat(row.get("acknowledgement_comment")).isEqualTo(comment);
+
+        // Relu par getAlert, comme par le back-office.
+        as("SUPPORT", get(ALERTS + "/" + A1))
+                .andExpect(jsonPath("$.status").value("ACKNOWLEDGED"))
+                .andExpect(jsonPath("$.acknowledgedBy.userId").value(operator.toString()))
+                .andExpect(jsonPath("$.acknowledgementComment").value(comment));
+
+        // Le journal cite l'alerte et l'auteur, jamais le commentaire.
+        assertThat(output.getAll()).contains("Alerte " + A1 + " (TABLET_SILENT) accusée par le compte " + operator);
+        assertThat(output.getAll()).doesNotContain("tablette éteinte");
+    }
+
+    @Test
+    void theBodyIsOptional() throws Exception {
+        mvc.perform(post(acknowledgeRoute(A3)).header(HttpHeaders.AUTHORIZATION, bearer("FLEET_MANAGER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACKNOWLEDGED"))
+                .andExpect(jsonPath("$.acknowledgedBy.role").value("FLEET_MANAGER"))
+                .andExpect(jsonPath("$.acknowledgementComment").value(nullValue()))
+                .andExpect(jsonPath("$.maintenancePlanLabel").value("Vidange"));
+        // Corps vide, ou commentaire fait seulement d'espaces : pas de commentaire.
+        as("ADMIN", post(acknowledgeRoute(A1)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acknowledgedBy.role").value("ADMIN"))
+                .andExpect(jsonPath("$.acknowledgementComment").value(nullValue()));
+        as("FLEET_MANAGER", post(acknowledgeRoute(A5)).contentType(MediaType.APPLICATION_JSON)
+                        .content(commentBody("   ")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acknowledgementComment").value(nullValue()));
+    }
+
+    @Test
+    void anAlreadyAcknowledgedAlertIsRefused() throws Exception {
+        UUID first = UUID.randomUUID();
+        mvc.perform(acknowledge(A1, first, "OPERATOR").content(commentBody("Premier")))
+                .andExpect(status().isOk());
+        String before = acknowledgementRow(A1);
+
+        expectProblem(mvc.perform(acknowledge(A1, UUID.randomUUID(), "FLEET_MANAGER").content(commentBody("Second"))),
+                        409, "ALERT_ALREADY_ACKNOWLEDGED")
+                .andExpect(jsonPath("$.detail").value(AlertException.ALREADY_ACKNOWLEDGED));
+        // Le même auteur non plus ne peut pas accuser deux fois (sans clé d'idempotence).
+        expectProblem(mvc.perform(acknowledge(A1, first, "OPERATOR")), 409, "ALERT_ALREADY_ACKNOWLEDGED");
+
+        assertThat(acknowledgementRow(A1)).isEqualTo(before).contains(first.toString()).contains("Premier");
+    }
+
+    @Test
+    void aResolvedAlertCannotBeAcknowledged() throws Exception {
+        String before = acknowledgementRow(A2);
+
+        expectProblem(as("OPERATOR", post(acknowledgeRoute(A2))), 409, "ALERT_ALREADY_ACKNOWLEDGED")
+                .andExpect(jsonPath("$.detail").value(AlertException.ALREADY_RESOLVED));
+
+        assertThat(acknowledgementRow(A2)).isEqualTo(before);
+        assertThat(alertStatus(A2)).isEqualTo("RESOLVED");
+    }
+
+    @Test
+    void restrictedTypesAreAcknowledgedOnlyByTheirRoles() throws Exception {
+        // OPERATOR : aucun type restreint ; ADMIN : le permis seulement ; rendu 404, comme getAlert.
+        for (UUID restricted : List.of(A4, A5, A6)) {
+            expectProblem(as("OPERATOR", post(acknowledgeRoute(restricted))), 404, "RESOURCE_NOT_FOUND");
+        }
+        expectProblem(as("ADMIN", post(acknowledgeRoute(A5))), 404, "RESOURCE_NOT_FOUND");
+        expectProblem(as("ADMIN", post(acknowledgeRoute(A6))), 404, "RESOURCE_NOT_FOUND");
+        // Un appelant OPERATOR et SUPPORT ne voit pas davantage le permis.
+        expectProblem(mvc.perform(post(acknowledgeRoute(A4))
+                        .header(HttpHeaders.AUTHORIZATION, bearerWithRoles("OPERATOR", "SUPPORT"))),
+                404, "RESOURCE_NOT_FOUND");
+        for (UUID restricted : List.of(A4, A5, A6)) {
+            assertThat(alertStatus(restricted)).isEqualTo("OPEN");
+        }
+
+        as("ADMIN", post(acknowledgeRoute(A4)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acknowledgedBy.role").value("ADMIN"));
+        as("FLEET_MANAGER", post(acknowledgeRoute(A5)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acknowledgedBy.role").value("FLEET_MANAGER"));
+        // Plusieurs rôles : le rôle retenu comme auteur est celui qui autorise l'accusé (FLEET_MANAGER ici, pas ADMIN).
+        mvc.perform(post(acknowledgeRoute(A6))
+                        .header(HttpHeaders.AUTHORIZATION, bearerWithRoles("ADMIN", "FLEET_MANAGER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acknowledgedBy.role").value("FLEET_MANAGER"));
+    }
+
+    @Test
+    void anUnknownAlertCannotBeAcknowledged() throws Exception {
+        expectProblem(as("OPERATOR", post(acknowledgeRoute(UUID.randomUUID()))), 404, "RESOURCE_NOT_FOUND");
+        expectProblem(as("OPERATOR", post(ALERTS + "/pas-un-uuid/acknowledge")), 404, "RESOURCE_NOT_FOUND");
+    }
+
+    @Test
+    void theCommentIsLimitedTo1000Characters() throws Exception {
+        expectProblem(as("OPERATOR", post(acknowledgeRoute(A1)).contentType(MediaType.APPLICATION_JSON)
+                                .content(commentBody("a".repeat(1001)))),
+                        400, "VALIDATION_ERROR")
+                .andExpect(jsonPath("$.errors[0].field").value("comment"))
+                .andExpect(jsonPath("$.detail").value(not(org.hamcrest.Matchers.containsString("aaaa"))));
+        expectProblem(as("OPERATOR", post(acknowledgeRoute(A1)).contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"comment\":\"ligne\\u0007\"}")),
+                        400, "VALIDATION_ERROR")
+                .andExpect(jsonPath("$.errors[0].field").value("comment"));
+        expectProblem(as("OPERATOR", post(acknowledgeRoute(A1)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\":")), 400, "VALIDATION_ERROR");
+        assertThat(alertStatus(A1)).isEqualTo("OPEN");
+
+        // 1000 caractères Unicode, dont des caractères hors du plan de base (deux unités UTF-16 chacun) : admis.
+        String longest = "é".repeat(500) + "🛺".repeat(500);
+        as("OPERATOR", post(acknowledgeRoute(A1)).contentType(MediaType.APPLICATION_JSON).content(commentBody(longest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acknowledgementComment").value(longest));
+    }
+
+    @Test
+    void aReplayWithTheSameKeyReturnsTheStoredResponse() throws Exception {
+        UUID operator = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        String first = mvc.perform(acknowledge(A1, operator, "OPERATOR")
+                        .header("Idempotency-Key", key.toString())
+                        .content(commentBody("Pris en charge")))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andReturn().getResponse().getContentAsString();
+        String row = acknowledgementRow(A1);
+        clock.advance(Duration.ofMinutes(1));
+
+        // Rejeu (renvoi depuis le back-office) : même réponse, rien n'est retraité.
+        String replayed = mvc.perform(acknowledge(A1, operator, "OPERATOR")
+                        .header("Idempotency-Key", key.toString())
+                        .content(commentBody("Pris en charge")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(JsonPath.<String>read(replayed, "$.acknowledgedAt")).isEqualTo(t0.toString());
+        assertThat(JsonPath.<String>read(replayed, "$.status")).isEqualTo(JsonPath.<String>read(first, "$.status"));
+        assertThat(JsonPath.<String>read(replayed, "$.acknowledgementComment")).isEqualTo("Pris en charge");
+        assertThat(acknowledgementRow(A1)).isEqualTo(row);
+
+        // Même clé, autre commentaire : 422, rien n'est traité.
+        expectProblem(mvc.perform(acknowledge(A1, operator, "OPERATOR")
+                                .header("Idempotency-Key", key.toString())
+                                .content(commentBody("Autre"))),
+                422, "IDEMPOTENCY_KEY_REUSED");
+        // Même clé, autre alerte : 422 aussi.
+        expectProblem(mvc.perform(acknowledge(A3, operator, "OPERATOR").header("Idempotency-Key", key.toString())),
+                422, "IDEMPOTENCY_KEY_REUSED");
+        assertThat(alertStatus(A3)).isEqualTo("OPEN");
+
+        // La clé est rattachée à l'appelant : la même clé d'un autre compte est une autre requête.
+        expectProblem(mvc.perform(acknowledge(A1, UUID.randomUUID(), "OPERATOR")
+                                .header("Idempotency-Key", key.toString())
+                                .content(commentBody("Pris en charge"))),
+                409, "ALERT_ALREADY_ACKNOWLEDGED");
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.tracking_idempotent_requests WHERE idempotency_key = ?",
+                        Integer.class, key))
+                .isEqualTo(2);
+    }
+
+    @Test
+    void aStoredRefusalIsReplayedToo() throws Exception {
+        UUID operator = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        expectProblem(mvc.perform(acknowledge(A2, operator, "OPERATOR").header("Idempotency-Key", key.toString())),
+                        409, "ALERT_ALREADY_ACKNOWLEDGED")
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+        expectProblem(mvc.perform(acknowledge(A2, operator, "OPERATOR").header("Idempotency-Key", key.toString())),
+                        409, "ALERT_ALREADY_ACKNOWLEDGED")
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+    }
+
+    @Test
+    void anInvalidIdempotencyKeyIsRefused() throws Exception {
+        expectProblem(as("OPERATOR", post(acknowledgeRoute(A1)).header("Idempotency-Key", "pas-un-uuid")),
+                        400, "VALIDATION_ERROR")
+                .andExpect(jsonPath("$.errors[0].field").value("Idempotency-Key"));
+        // Commentaire invalide avec une clé : refusé avant la clé, rien n'est mémorisé.
+        expectProblem(as("OPERATOR", post(acknowledgeRoute(A1)).header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(commentBody("a".repeat(1001)))),
+                400, "VALIDATION_ERROR");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.tracking_idempotent_requests", Integer.class))
+                .isZero();
+        assertThat(alertStatus(A1)).isEqualTo("OPEN");
+    }
+
+    @Test
+    void twoSimultaneousAcknowledgementsGiveOneSuccessAndOneConflict() throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Future<MockHttpServletResponse>> calls = Stream.of("OPERATOR", "FLEET_MANAGER")
+                    .map(role -> pool.submit(() -> {
+                        start.await();
+                        return mvc.perform(acknowledge(A1, UUID.randomUUID(), role)).andReturn().getResponse();
+                    }))
+                    .toList();
+            start.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<MockHttpServletResponse> call : calls) {
+                statuses.add(call.get(30, TimeUnit.SECONDS).getStatus());
+            }
+            assertThat(statuses).containsExactlyInAnyOrder(200, 409);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(alertStatus(A1)).isEqualTo("ACKNOWLEDGED");
+    }
+
+    @Test
+    void theConditionalUpdateAcknowledgesOnlyAnOpenAlert() {
+        UUID author = UUID.randomUUID();
+        assertThat(alertRepository.acknowledge(A1, t0, author, "OPERATOR", null)).isTrue();
+        // Deuxième mise à jour : l'alerte n'est plus OPEN, rien n'est modifié.
+        assertThat(alertRepository.acknowledge(A1, t0.plusSeconds(5), UUID.randomUUID(), "ADMIN", "x")).isFalse();
+        assertThat(alertRepository.acknowledge(A2, t0, author, "OPERATOR", null)).isFalse();
+        assertThat(acknowledgementRow(A1)).contains(author.toString()).doesNotContain("ADMIN");
+    }
+
     // ---------------------------------------------------------------- outils
+
+    /** Jeton du back-office qui porte plusieurs rôles du contrat. */
+    private static String bearerWithRoles(String... roles) {
+        return TestTokens.tokenFor(roles[0])
+                .claim("realm_access", Map.of("roles", List.of(roles)))
+                .subject(UUID.randomUUID().toString())
+                .bearer();
+    }
+
+    private static String acknowledgeRoute(UUID alert) {
+        return ALERTS + "/" + alert + "/acknowledge";
+    }
+
+    /** Accusé de réception de {@code alert} par le compte {@code subject}, sous le rôle {@code role}, corps JSON. */
+    private static MockHttpServletRequestBuilder acknowledge(UUID alert, UUID subject, String role) {
+        return post(acknowledgeRoute(alert))
+                .header(HttpHeaders.AUTHORIZATION, bearer(role, subject))
+                .contentType(MediaType.APPLICATION_JSON);
+    }
+
+    private static String commentBody(String comment) {
+        return "{\"comment\":\"" + comment + "\"}";
+    }
+
+    private String alertStatus(UUID id) {
+        return jdbc.queryForObject("SELECT status FROM fidju.alerts WHERE id = ?", String.class, id);
+    }
+
+    /** Colonnes de l'accusé de réception et de l'état, pour vérifier qu'elles n'ont pas changé. */
+    private String acknowledgementRow(UUID id) {
+        return jdbc.queryForObject(
+                "SELECT concat_ws('|', status, acknowledged_at, acknowledged_by_id, acknowledged_by_role,"
+                        + " acknowledgement_comment, resolved_at) FROM fidju.alerts WHERE id = ?",
+                String.class,
+                id);
+    }
 
     /** Ligne de l'alerte en base, colonnes de l'échéance et de l'état, pour vérifier qu'elle n'a pas changé. */
     private String alertRow(UUID id) {

@@ -189,4 +189,88 @@ class AlertRulesTests {
         // Journal : jamais la nature de l'entretien, valeur saisie.
         assertThat(alert.toString()).doesNotContain("Révision");
     }
+
+    // ---------------------------------------------------------------- accusé de réception
+
+    @Test
+    void theAcknowledgerRoleFollowsTheTypeRestrictions() {
+        for (AlertType common : EnumSet.of(
+                AlertType.TABLET_SILENT, AlertType.OUT_OF_ZONE, AlertType.SAFETY, AlertType.MAINTENANCE_DUE)) {
+            assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.OPERATOR))).contains(Role.OPERATOR);
+            assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.FLEET_MANAGER)))
+                    .contains(Role.FLEET_MANAGER);
+            assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.ADMIN))).contains(Role.ADMIN);
+            // SUPPORT lit les alertes mais ne les accuse pas.
+            assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.SUPPORT))).isEmpty();
+            assertThat(AlertVisibility.acknowledgerRole(common, Set.of(Role.DRIVER, Role.PASSENGER, Role.TABLET)))
+                    .isEmpty();
+        }
+
+        AlertType licence = AlertType.DRIVER_LICENSE_EXPIRING;
+        assertThat(AlertVisibility.acknowledgerRole(licence, Set.of(Role.OPERATOR, Role.SUPPORT))).isEmpty();
+        assertThat(AlertVisibility.acknowledgerRole(licence, Set.of(Role.FLEET_MANAGER))).contains(Role.FLEET_MANAGER);
+        assertThat(AlertVisibility.acknowledgerRole(licence, Set.of(Role.ADMIN))).contains(Role.ADMIN);
+
+        for (AlertType activity : EnumSet.of(AlertType.OFF_DUTY_MOVEMENT, AlertType.OFF_SCHEDULE_SHIFT)) {
+            assertThat(AlertVisibility.acknowledgerRole(activity, Set.of(Role.OPERATOR, Role.ADMIN))).isEmpty();
+            assertThat(AlertVisibility.acknowledgerRole(activity, Set.of(Role.FLEET_MANAGER)))
+                    .contains(Role.FLEET_MANAGER);
+            // Plusieurs rôles : le rôle retenu est celui qui autorise l'accusé.
+            assertThat(AlertVisibility.acknowledgerRole(activity, Set.of(Role.ADMIN, Role.FLEET_MANAGER)))
+                    .contains(Role.FLEET_MANAGER);
+        }
+        // Plusieurs rôles admis : ADMIN, puis FLEET_MANAGER, puis OPERATOR.
+        assertThat(AlertVisibility.acknowledgerRole(
+                        AlertType.TABLET_SILENT, Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.ADMIN)))
+                .contains(Role.ADMIN);
+        assertThat(AlertVisibility.acknowledgerRole(AlertType.TABLET_SILENT, Set.of(Role.OPERATOR, Role.FLEET_MANAGER)))
+                .contains(Role.FLEET_MANAGER);
+    }
+
+    @Test
+    void anAcknowledgerCanAlwaysSeeTheAlert() {
+        for (AlertType type : AlertType.values()) {
+            for (Role role : Role.values()) {
+                if (AlertVisibility.acknowledgerRole(type, Set.of(role)).isPresent()) {
+                    assertThat(AlertVisibility.isVisible(type, Set.of(role))).as("%s en %s", type, role).isTrue();
+                }
+            }
+        }
+    }
+
+    @Test
+    void theAcknowledgementCommentIsCheckedAndHidden() {
+        assertThat(AlertAcknowledgement.of(null).comment()).isNull();
+        assertThat(AlertAcknowledgement.of("").comment()).isNull();
+        assertThat(AlertAcknowledgement.of(" \n\t ").comment()).isNull();
+        assertThat(AlertAcknowledgement.of("Ligne 1\nLigne 2\tfin").comment()).isEqualTo("Ligne 1\nLigne 2\tfin");
+
+        String longest = "x".repeat(999) + "🛺";
+        assertThat(AlertAcknowledgement.of(longest).comment()).isEqualTo(longest);
+        assertThatThrownBy(() -> AlertAcknowledgement.of("x".repeat(1001)))
+                .isInstanceOfSatisfying(AlertException.class, e -> {
+                    assertThat(e.code()).isEqualTo(AlertException.Code.VALIDATION_ERROR);
+                    assertThat(e.field()).isEqualTo("comment");
+                    assertThat(e.getMessage()).doesNotContain("xxx");
+                });
+        assertThatThrownBy(() -> AlertAcknowledgement.of("bip\u0007"))
+                .isInstanceOfSatisfying(AlertException.class, e -> assertThat(e.field()).isEqualTo("comment"));
+
+        AlertAcknowledgement secret = AlertAcknowledgement.of("Numéro du chauffeur : 77 000 00 00");
+        assertThat(secret.toString()).doesNotContain("77 000").contains("masqué");
+        // L'empreinte distingue deux commentaires, et un commentaire de son absence.
+        assertThat(secret.fingerprint()).isNotEqualTo(AlertAcknowledgement.of("autre").fingerprint());
+        assertThat(AlertAcknowledgement.NONE.fingerprint()).isNotEqualTo(AlertAcknowledgement.of("-").fingerprint());
+        assertThat(new AlertController.AcknowledgementRequest("Numéro 77 000").toString()).doesNotContain("77 000");
+    }
+
+    @Test
+    void aResolvedAlertIsRefusedWithItsOwnDetail() {
+        assertThat(AlertException.alreadyAcknowledged(AlertStatus.ACKNOWLEDGED).getMessage())
+                .isEqualTo(AlertException.ALREADY_ACKNOWLEDGED);
+        AlertException resolved = AlertException.alreadyAcknowledged(AlertStatus.RESOLVED);
+        assertThat(resolved.code()).isEqualTo(AlertException.Code.ALERT_ALREADY_ACKNOWLEDGED);
+        assertThat(resolved.code().httpStatus()).isEqualTo(409);
+        assertThat(resolved.getMessage()).isEqualTo(AlertException.ALREADY_RESOLVED);
+    }
 }
