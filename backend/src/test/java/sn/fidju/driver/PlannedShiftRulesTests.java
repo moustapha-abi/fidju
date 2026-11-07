@@ -18,8 +18,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.access.AccessDeniedException;
+import sn.fidju.account.DirectoryUser;
+import sn.fidju.account.Role;
 import sn.fidju.fleet.Vehicle;
 import sn.fidju.fleet.VehicleStatus;
+import sn.fidju.shared.PhoneNumber;
 
 /** Règles du planning, curseur, rôle de l'auteur et entité, sans base ni contexte Spring. */
 class PlannedShiftRulesTests {
@@ -286,6 +289,84 @@ class PlannedShiftRulesTests {
         assertThatThrownBy(() -> PlannedShiftEntity.create(
                         UUID.randomUUID(), DRIVER, VEHICLE, TEN, TEN, null, UUID.randomUUID(), role, NINE))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // ---------------------------------------------------------------- chauffeur (issue #149)
+
+    @Test
+    void aSlotNeedsADriverAccountThatIsEnabled() {
+        assertThatThrownBy(() -> PlannedShiftRules.requirePlannableDriver(null))
+                .isInstanceOfSatisfying(DriverException.class, e -> {
+                    assertThat(e.code()).isEqualTo(DriverErrorCode.RESOURCE_NOT_FOUND);
+                    assertThat(e.code().httpStatus()).isEqualTo(404);
+                    assertThat(e.getMessage()).isEqualTo("Chauffeur inconnu.");
+                });
+        assertThatThrownBy(() -> PlannedShiftRules.requirePlannableDriver(driver("Ibrahima", "Manga", false)))
+                .isInstanceOfSatisfying(DriverException.class, e -> {
+                    assertThat(e.code()).isEqualTo(DriverErrorCode.DRIVER_NOT_AVAILABLE);
+                    assertThat(e.code().httpStatus()).isEqualTo(409);
+                    assertThat(e.code().title()).isEqualTo("Chauffeur non disponible");
+                    // Le détail ne reprend aucune donnée du compte.
+                    assertThat(e.getMessage()).doesNotContain("Ibrahima", "Manga", "MAT-R001", "+221");
+                });
+        assertThatCode(() -> PlannedShiftRules.requirePlannableDriver(driver("Lamine", "Sagna", true)))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void theDisplayNameIsTheFirstNameThenTheLastName() {
+        assertThat(PlannedShiftRules.displayName(driver("Lamine", "Sagna", true))).isEqualTo("Lamine Sagna");
+        assertThat(PlannedShiftRules.displayName(driver("Marie-Louise", "Diédhiou Sané", false)))
+                .isEqualTo("Marie-Louise Diédhiou Sané");
+    }
+
+    /** Revue de conformité C6 : nom du chauffeur pour un compte DRIVER seulement, nom de l'auteur pour le personnel. */
+    @Test
+    void namesAreGivenOnlyForTheMatchingKindOfAccount() {
+        assertThat(PlannedShiftRules.driverName(account(Set.of(Role.DRIVER)))).isEqualTo("Awa Diatta");
+        assertThat(PlannedShiftRules.driverName(account(Set.of(Role.DRIVER, Role.PASSENGER)))).isEqualTo("Awa Diatta");
+        assertThat(PlannedShiftRules.driverName(account(Set.of(Role.PASSENGER)))).isNull();
+        assertThat(PlannedShiftRules.driverName(account(Set.of(Role.FLEET_MANAGER)))).isNull();
+        assertThat(PlannedShiftRules.driverName(account(Set.of()))).isNull();
+
+        for (Role staff : List.of(Role.FLEET_MANAGER, Role.ADMIN, Role.OPERATOR, Role.SUPPORT, Role.DRIVER)) {
+            assertThat(PlannedShiftRules.authorName(account(Set.of(staff)))).as("%s", staff).isEqualTo("Awa Diatta");
+        }
+        assertThat(PlannedShiftRules.authorName(account(Set.of(Role.PASSENGER, Role.ADMIN)))).isEqualTo("Awa Diatta");
+        assertThat(PlannedShiftRules.authorName(account(Set.of(Role.PASSENGER)))).isNull();
+        assertThat(PlannedShiftRules.authorName(account(Set.of()))).isNull();
+    }
+
+    @Test
+    void theNamesOfAResponseDoNotPrintThemselves() {
+        PlannedShiftViews.Names names = new PlannedShiftViews.Names(
+                java.util.Map.of(DRIVER, "Lamine Sagna"), java.util.Map.of(VEHICLE, "Awa Diatta"));
+        assertThat(names.toString()).doesNotContain("Lamine", "Sagna", "Awa", "Diatta");
+        assertThat(PlannedShiftViews.Names.NONE.drivers()).isEmpty();
+        assertThat(PlannedShiftViews.Names.NONE.authors()).isEmpty();
+    }
+
+    private static DirectoryUser account(Set<Role> roles) {
+        return new DirectoryUser(
+                DRIVER, PhoneNumber.of("+221770000003"), "Awa", "Diatta", null, roles, true, null);
+    }
+
+    @Test
+    void theViewsDoNotPrintNames() {
+        PlannedShiftViews.Actor actor = new PlannedShiftViews.Actor(DRIVER, "FLEET_MANAGER", "Awa Diatta");
+        assertThat(actor.toString()).doesNotContain("Awa", "Diatta").contains(DRIVER.toString());
+    }
+
+    private static DirectoryUser driver(String firstName, String lastName, boolean enabled) {
+        return new DirectoryUser(
+                DRIVER,
+                PhoneNumber.of("+221770000002"),
+                firstName,
+                lastName,
+                null,
+                Set.of(Role.DRIVER),
+                enabled,
+                "MAT-R001");
     }
 
     private static Vehicle vehicle(VehicleStatus status) {
