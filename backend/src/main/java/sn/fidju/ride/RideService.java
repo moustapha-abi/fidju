@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.Role;
@@ -553,12 +554,15 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      * Paramètres contrôlés d'abord ({@code limit}, puis curseur, qui doit venir de la même course) ; puis la course est
      * lue et son accès contrôlé exactement comme dans {@link #find} ({@code getRide}) : inconnue ou hors du périmètre
      * du lecteur, vide, pour que les deux cas reçoivent la même réponse {@code 404 RESOURCE_NOT_FOUND}. La course et
-     * son journal sont lus dans la même transaction en lecture seule. Aucun journal applicatif : ni motif, ni compte.
+     * son journal sont lus dans une transaction en lecture seule, en isolation {@code REPEATABLE READ} : les deux
+     * requêtes voient le même instantané de la base. Sous {@code READ COMMITTED}, une annulation validée entre la lecture
+     * de la course et celle du journal ferait servir l'événement vers {@code ANNULEE} sans son motif, autrement que
+     * {@code getRide}. Aucun journal applicatif : ni motif, ni compte.
      *
      * @return la page, ou vide si la course est inconnue ou hors du périmètre du lecteur
      * @throws RideException {@code 400 VALIDATION_ERROR} sur {@code cursor} ou {@code limit}
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<RideEventPage> listEvents(UUID rideId, RideReader reader, String cursor, Integer limit) {
         int size = RideRules.pageLimit(limit);
         Long after = RideCursor.readEvents(cursor, rideId);
