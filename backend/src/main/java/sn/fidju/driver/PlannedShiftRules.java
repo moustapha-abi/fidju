@@ -1,6 +1,7 @@
 package sn.fidju.driver;
 
 import java.time.Instant;
+import sn.fidju.account.DirectoryUser;
 import sn.fidju.fleet.Vehicle;
 import sn.fidju.fleet.VehicleStatus;
 
@@ -55,6 +56,32 @@ final class PlannedShiftRules {
                     DriverErrorCode.VEHICLE_NOT_AVAILABLE,
                     "Le véhicule est sorti de la flotte : il ne peut pas recevoir de créneau.");
         }
+    }
+
+    /**
+     * Chauffeur d'un créneau à créer, ou nouveau chauffeur d'un créneau modifié (description de
+     * {@code createPlannedShift}) : {@code driver} vaut {@code null} si l'identifiant n'est pas celui d'un compte
+     * chauffeur ({@code UserDirectory.isDriverAccount} : inconnu, passager, compte back-office sans rôle {@code DRIVER},
+     * chauffeur sans profil), refusé par {@code 404 RESOURCE_NOT_FOUND} sans distinguer ces cas ; compte chauffeur
+     * désactivé : {@code 409 DRIVER_NOT_AVAILABLE}.
+     */
+    static void requirePlannableDriver(DirectoryUser driver) {
+        if (driver == null) {
+            throw new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Chauffeur inconnu.");
+        }
+        if (!driver.enabled()) {
+            throw new DriverException(
+                    DriverErrorCode.DRIVER_NOT_AVAILABLE,
+                    "Le compte du chauffeur est désactivé : il ne peut pas recevoir de créneau.");
+        }
+    }
+
+    /**
+     * Nom affiché d'un compte ({@code PlannedShift.driverName}, {@code Actor.displayName}) : prénom et nom, séparés
+     * par une espace.
+     */
+    static String displayName(DirectoryUser user) {
+        return user.firstName() + " " + user.lastName();
     }
 
     /**

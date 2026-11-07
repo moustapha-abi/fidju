@@ -21,6 +21,7 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -36,6 +37,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -115,8 +117,14 @@ class PlannedShiftApiIntegrationTests {
     @Autowired
     private SettableClock clock;
 
+    /** Comptes de l'annuaire écrits par le test, supprimés après lui. */
+    private final List<UUID> accounts = new ArrayList<>();
+
+    /** Gestionnaire de flotte « Awa Diatta ». */
     private UUID manager;
+    /** Chauffeur actif « Lamine Sagna ». */
     private UUID driverA;
+    /** Chauffeur actif « Moussa Badji ». */
     private UUID driverB;
 
     @BeforeEach
@@ -127,9 +135,10 @@ class PlannedShiftApiIntegrationTests {
         insertVehicle(V2, "ZG-602", null, "ACTIVE");
         insertVehicle(V_MAINTENANCE, "ZG-603", null, "MAINTENANCE");
         insertVehicle(V_RETIRED, "ZG-604", null, "RETIRED");
-        manager = UUID.randomUUID();
-        driverA = UUID.randomUUID();
-        driverB = UUID.randomUUID();
+        accounts.clear();
+        manager = insertAccount("Awa", "Diatta", "FLEET_MANAGER", true);
+        driverA = insertDriver("Lamine", "Sagna", true);
+        driverB = insertDriver("Moussa", "Badji", true);
         TestTablets.ensureRoleTablet(jdbc);
     }
 
@@ -137,6 +146,10 @@ class PlannedShiftApiIntegrationTests {
     @AfterEach
     void removePlannedShifts() {
         deleteAll();
+        for (UUID account : accounts) {
+            jdbc.update("DELETE FROM fidju.user_driver_profiles WHERE user_id = ?", account);
+            jdbc.update("DELETE FROM fidju.users WHERE id = ?", account);
+        }
     }
 
     private void deleteAll() {
@@ -240,7 +253,7 @@ class PlannedShiftApiIntegrationTests {
                 .andExpect(header().doesNotExist(ShiftIdempotency.REPLAYED_HEADER))
                 .andExpect(jsonPath("$.id").value(matchesPattern(UUID_V7)))
                 .andExpect(jsonPath("$.driverId").value(driverA.toString()))
-                .andExpect(jsonPath("$.driverName").value(nullValue()))
+                .andExpect(jsonPath("$.driverName").value("Lamine Sagna"))
                 .andExpect(jsonPath("$.vehicle.id").value(V1.toString()))
                 .andExpect(jsonPath("$.vehicle.plateNumber").value("ZG-601"))
                 .andExpect(jsonPath("$.vehicle.fleetNumber").value("T1"))
@@ -252,7 +265,11 @@ class PlannedShiftApiIntegrationTests {
                 .andExpect(jsonPath("$.note").value("Marché central"))
                 .andExpect(jsonPath("$.createdBy.userId").value(manager.toString()))
                 .andExpect(jsonPath("$.createdBy.role").value("FLEET_MANAGER"))
-                .andExpect(jsonPath("$.createdBy.displayName").value(nullValue()))
+                .andExpect(jsonPath("$.createdBy.displayName").value("Awa Diatta"))
+                // Ni numéro de téléphone ni matricule dans la vue.
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("+22170"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("MAT-P"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("PERMIS"))))
                 .andExpect(jsonPath("$.createdAt").value("2026-11-10T06:00:00Z")));
 
         Map<String, Object> row = jdbc.queryForMap(
@@ -266,17 +283,165 @@ class PlannedShiftApiIntegrationTests {
         asManager(get(PLANNED + "/" + id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
-                .andExpect(jsonPath("$.note").value("Marché central"));
+                .andExpect(jsonPath("$.note").value("Marché central"))
+                .andExpect(jsonPath("$.driverName").value("Lamine Sagna"))
+                .andExpect(jsonPath("$.createdBy.displayName").value("Awa Diatta"));
     }
 
     @Test
     void theAdministratorMayPlanToo() throws Exception {
-        UUID admin = UUID.randomUUID();
+        UUID admin = insertAccount("Fatou", "Sané", "ADMIN", true);
         create(admin, "ADMIN", body(driverA, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z", null))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.createdBy.userId").value(admin.toString()))
                 .andExpect(jsonPath("$.createdBy.role").value("ADMIN"))
+                .andExpect(jsonPath("$.createdBy.displayName").value("Fatou Sané"))
                 .andExpect(jsonPath("$.note").value(nullValue()));
+    }
+
+    /** Auteur absent de l'annuaire (compte Keycloak sans fiche locale) : le créneau est écrit, sans nom d'auteur. */
+    @Test
+    void anAuthorUnknownToTheDirectoryHasNoDisplayName() throws Exception {
+        UUID stranger = UUID.randomUUID();
+        create(stranger, "FLEET_MANAGER", body(driverA, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z", null))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.driverName").value("Lamine Sagna"))
+                .andExpect(jsonPath("$.createdBy.userId").value(stranger.toString()))
+                .andExpect(jsonPath("$.createdBy.displayName").value(nullValue()));
+    }
+
+    // ---------------------------------------------------------------- chauffeur vérifié (issue #149)
+
+    /**
+     * Description de {@code createPlannedShift} : chauffeur inconnu, ou identifiant qui n'est pas celui d'un compte
+     * chauffeur (passager, compte back-office, chauffeur sans profil), {@code 404 RESOURCE_NOT_FOUND} sans distinguer
+     * ces cas ; chauffeur désactivé, {@code 409 DRIVER_NOT_AVAILABLE}. Rien n'est écrit.
+     */
+    @Test
+    void anUnknownOrNonDriverOrDisabledDriverIsRefusedAtCreation() throws Exception {
+        UUID passenger = insertAccount("Binta", "Coly", "PASSENGER", true);
+        UUID withoutProfile = insertAccount("Ousmane", "Diédhiou", "DRIVER", true);
+        UUID disabled = insertDriver("Ibrahima", "Manga", false);
+
+        for (UUID notADriver : List.of(UUID.randomUUID(), passenger, manager, withoutProfile)) {
+            expectProblem(create(manager, "FLEET_MANAGER",
+                            body(notADriver, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z", null)),
+                    404, "RESOURCE_NOT_FOUND")
+                    .andExpect(jsonPath("$.detail").value("Chauffeur inconnu."))
+                    // Aucun nom du compte visé n'apparaît dans le refus.
+                    .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Coly"))))
+                    .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Diatta"))))
+                    .andExpect(content().string(org.hamcrest.Matchers.not(containsString("dhiou"))))
+                    .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Ousmane"))));
+        }
+        expectProblem(create(manager, "FLEET_MANAGER",
+                        body(disabled, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z", null)),
+                409, "DRIVER_NOT_AVAILABLE")
+                .andExpect(jsonPath("$.title").value("Chauffeur non disponible"))
+                .andExpect(jsonPath("$.detail").value(containsString("désactivé")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Manga"))));
+        assertPlannedShiftCount(0);
+        assertJournalCount(0);
+    }
+
+    /** Le chauffeur est contrôlé après le début dans le passé et avant le véhicule. */
+    @Test
+    void theDriverIsCheckedAfterTheStartAndBeforeTheVehicle() throws Exception {
+        UUID disabled = insertDriver("Ibrahima", "Manga", false);
+        expectProblem(create(manager, "FLEET_MANAGER",
+                        body(UUID.randomUUID(), V1, "2026-11-10T05:00:00Z", "2026-11-10T10:00:00Z", null)),
+                422, "PLANNED_SHIFT_START_IN_PAST");
+        expectProblem(create(manager, "FLEET_MANAGER",
+                        body(UUID.randomUUID(), UUID.randomUUID(), "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z",
+                                null)),
+                404, "RESOURCE_NOT_FOUND")
+                .andExpect(jsonPath("$.detail").value("Chauffeur inconnu."));
+        expectProblem(create(manager, "FLEET_MANAGER",
+                        body(disabled, V_RETIRED, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z", null)),
+                409, "DRIVER_NOT_AVAILABLE");
+        assertPlannedShiftCount(0);
+    }
+
+    @Test
+    void aDriverRefusalIsStoredWithItsKeyAndReplayed() throws Exception {
+        UUID disabled = insertDriver("Ibrahima", "Manga", false);
+        UUID key = UUID.randomUUID();
+        String json = body(disabled, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z", null);
+        expectProblem(createWithKey(key, json), 409, "DRIVER_NOT_AVAILABLE")
+                .andExpect(header().doesNotExist(ShiftIdempotency.REPLAYED_HEADER));
+        // Le chauffeur réactivé entre-temps ne change rien au renvoi de la même requête : réponse mémorisée.
+        jdbc.update("UPDATE fidju.users SET enabled = true WHERE id = ?", disabled);
+        expectProblem(createWithKey(key, json), 409, "DRIVER_NOT_AVAILABLE")
+                .andExpect(header().string(ShiftIdempotency.REPLAYED_HEADER, "true"));
+        assertPlannedShiftCount(0);
+        // Une nouvelle clé est traitée : le chauffeur, actif, reçoit le créneau.
+        createWithKey(UUID.randomUUID(), json)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.driverName").value("Ibrahima Manga"));
+    }
+
+    /** Nouveau chauffeur d'un créneau modifié : mêmes refus qu'à la création, et le créneau reste inchangé. */
+    @Test
+    void anUnknownOrNonDriverOrDisabledNewDriverIsRefusedAtUpdate() throws Exception {
+        String id = createdId(driverA, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z");
+        UUID passenger = insertAccount("Binta", "Coly", "PASSENGER", true);
+        UUID disabled = insertDriver("Ibrahima", "Manga", false);
+
+        for (UUID notADriver : List.of(UUID.randomUUID(), passenger, manager)) {
+            expectProblem(patchJson(id, "{\"driverId\":\"" + notADriver + "\"}"), 404, "RESOURCE_NOT_FOUND")
+                    .andExpect(jsonPath("$.detail").value("Chauffeur inconnu."));
+        }
+        expectProblem(patchJson(id, "{\"driverId\":\"" + disabled + "\",\"note\":\"Gare\"}"), 409,
+                        "DRIVER_NOT_AVAILABLE")
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Manga"))));
+
+        asManager(get(PLANNED + "/" + id))
+                .andExpect(jsonPath("$.driverId").value(driverA.toString()))
+                .andExpect(jsonPath("$.driverName").value("Lamine Sagna"))
+                .andExpect(jsonPath("$.note").value(nullValue()));
+        assertThat(journal(id)).hasSize(1);
+    }
+
+    @Test
+    void anUpdateDriverRefusalIsStoredWithItsKeyAndReplayed() throws Exception {
+        String id = createdId(driverA, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z");
+        UUID disabled = insertDriver("Ibrahima", "Manga", false);
+        UUID key = UUID.randomUUID();
+        for (int i = 0; i < 2; i++) {
+            ResultActions result = expectProblem(
+                    asManager(patch(PLANNED + "/" + id).header(KEY, key.toString())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"driverId\":\"" + disabled + "\"}")),
+                    409,
+                    "DRIVER_NOT_AVAILABLE");
+            if (i == 1) {
+                result.andExpect(header().string(ShiftIdempotency.REPLAYED_HEADER, "true"));
+            }
+        }
+        assertThat(journal(id)).hasSize(1);
+    }
+
+    /**
+     * Chauffeur inchangé désactivé après la planification : le contrat ne prévoit aucun refus à la modification
+     * (question ouverte de l'issue #149). Le créneau reste modifiable et annulable, comme pour un véhicule sorti de la
+     * flotte après coup ; la lecture le montre avec le nom du chauffeur.
+     */
+    @Test
+    void aSlotWhoseUnchangedDriverWasDisabledSinceStaysEditable() throws Exception {
+        String id = createdId(driverA, V1, "2026-11-10T08:00:00Z", "2026-11-10T12:00:00Z");
+        jdbc.update("UPDATE fidju.users SET enabled = false WHERE id = ?", driverA);
+
+        asManager(get(PLANNED + "/" + id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.driverName").value("Lamine Sagna"));
+        patchJson(id, "{\"note\":\"Gare\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.driverName").value("Lamine Sagna"));
+        // Le même chauffeur renvoyé dans le corps n'est pas un changement de chauffeur.
+        patchJson(id, "{\"driverId\":\"" + driverA + "\",\"note\":\"Marché\"}").andExpect(status().isOk());
+        // Il peut être remplacé par un chauffeur actif.
+        patchJson(id, "{\"driverId\":\"" + driverB + "\"}").andExpect(status().isOk())
+                .andExpect(jsonPath("$.driverName").value("Moussa Badji"));
+        assertThat(journal(id)).extracting(row -> row.get("action"))
+                .containsExactly("CREATED", "UPDATED", "UPDATED", "UPDATED");
     }
 
     static Stream<Arguments> invalidCreations() {
@@ -498,6 +663,8 @@ class PlannedShiftApiIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
                 .andExpect(jsonPath("$.driverId").value(driverB.toString()))
+                .andExpect(jsonPath("$.driverName").value("Moussa Badji"))
+                .andExpect(jsonPath("$.createdBy.displayName").value("Awa Diatta"))
                 .andExpect(jsonPath("$.vehicle.id").value(V2.toString()))
                 .andExpect(jsonPath("$.vehicle.plateNumber").value("ZG-602"))
                 .andExpect(jsonPath("$.startsAt").value("2026-11-10T09:00:00Z"))
@@ -791,7 +958,8 @@ class PlannedShiftApiIntegrationTests {
                 .andExpect(jsonPath("$.shiftId").value(nullValue()))
                 .andExpect(jsonPath("$.createdBy.userId").value(manager.toString()))
                 .andExpect(jsonPath("$.createdBy.role").value("FLEET_MANAGER"))
-                .andExpect(jsonPath("$.createdBy.displayName").value(nullValue()))
+                // Nom lu dans l'annuaire, jamais celui du corps.
+                .andExpect(jsonPath("$.createdBy.displayName").value("Awa Diatta"))
                 .andExpect(jsonPath("$.createdAt").value("2026-11-10T06:00:00Z")));
 
         assertThat(id).isNotEqualTo(forgedId.toString());
@@ -928,12 +1096,41 @@ class PlannedShiftApiIntegrationTests {
         String page = asManager(get(PLANNED).param("limit", "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[*].id").value(contains(first, second)))
+                .andExpect(jsonPath("$.items[*].driverName").value(contains("Lamine Sagna", "Moussa Badji")))
+                .andExpect(jsonPath("$.items[*].createdBy.displayName").value(contains("Awa Diatta", "Awa Diatta")))
                 .andExpect(jsonPath("$.nextCursor").value(notNullValue()))
                 .andReturn().getResponse().getContentAsString();
         String cursor = JsonPath.read(page, "$.nextCursor");
         asManager(get(PLANNED).param("limit", "2").param("cursor", cursor))
                 .andExpect(jsonPath("$.items[*].id").value(contains(third)))
+                .andExpect(jsonPath("$.items[*].driverName").value(contains("Lamine Sagna")))
                 .andExpect(jsonPath("$.nextCursor").value(nullValue()));
+    }
+
+    /**
+     * Noms de la liste lus en une requête par page dans l'annuaire, quel que soit le nombre de créneaux ; un chauffeur
+     * désactivé depuis garde son nom, un compte absent de l'annuaire n'en a pas.
+     */
+    @Test
+    void theListShowsTheNamesOfDriversAndAuthors() throws Exception {
+        UUID admin = insertAccount("Fatou", "Sané", "ADMIN", true);
+        idOf(create(admin, "ADMIN", body(driverB, V2, "2026-11-10T09:00:00Z", "2026-11-10T11:00:00Z", null))
+                .andExpect(status().isCreated()));
+        createdId(driverA, V1, "2026-11-10T08:00:00Z", "2026-11-10T10:00:00Z");
+        UUID stranger = UUID.randomUUID();
+        create(stranger, "FLEET_MANAGER", body(driverA, V1, "2026-11-10T16:00:00Z", "2026-11-10T18:00:00Z", null))
+                .andExpect(status().isCreated());
+        jdbc.update("UPDATE fidju.users SET enabled = false WHERE id = ?", driverA);
+
+        asManager(get(PLANNED))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].driverName")
+                        .value(contains("Lamine Sagna", "Moussa Badji", "Lamine Sagna")))
+                .andExpect(jsonPath("$.items[0].createdBy.displayName").value("Awa Diatta"))
+                .andExpect(jsonPath("$.items[1].createdBy.displayName").value("Fatou Sané"))
+                .andExpect(jsonPath("$.items[2].createdBy.displayName").value(nullValue()))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("+22170"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("MAT-P"))));
     }
 
     @Test
@@ -993,6 +1190,9 @@ class PlannedShiftApiIntegrationTests {
                 .andExpect(jsonPath("$.items[*].id").value(contains(current, next)))
                 .andExpect(jsonPath("$.items[0].status").value("PLANNED"))
                 .andExpect(jsonPath("$.items[0].vehicle.plateNumber").value("ZG-601"))
+                // Vue de la tablette : sans noms (question ouverte de l'issue #149).
+                .andExpect(jsonPath("$.items[0].driverName").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].createdBy.displayName").value(nullValue()))
                 .andExpect(jsonPath("$.nextCursor").value(nullValue()));
         asDriver(driverA, get(MINE).param("from", "2026-11-09T00:00:00Z").param("to", "2026-11-11T00:00:00Z"))
                 .andExpect(jsonPath("$.items[*].id").value(contains(past, current)))
@@ -1075,6 +1275,32 @@ class PlannedShiftApiIntegrationTests {
                         "https://fidju.sn/problems/" + code.toLowerCase(Locale.ROOT).replace('_', '-')))
                 .andExpect(jsonPath("$.title").value(notNullValue()))
                 .andExpect(jsonPath("$.detail").value(notNullValue()));
+    }
+
+    /** Compte chauffeur fictif (rôle {@code DRIVER} et profil chauffeur), écrit comme le ferait {@code createUser}. */
+    private UUID insertDriver(String firstName, String lastName, boolean enabled) {
+        UUID id = insertAccount(firstName, lastName, "DRIVER", enabled);
+        String employeeNumber = "MAT-P" + id.toString().substring(0, 8);
+        jdbc.update(
+                "INSERT INTO fidju.user_driver_profiles (user_id, employee_number, license_number) VALUES (?, ?, ?)",
+                id,
+                employeeNumber,
+                "PERMIS-FICTIF-" + employeeNumber);
+        return id;
+    }
+
+    /** Compte fictif d'un seul rôle, sans profil chauffeur ; numéro tiré au hasard (unique dans la table). */
+    private UUID insertAccount(String firstName, String lastName, String role, boolean enabled) {
+        UUID id = UUID.randomUUID();
+        String phone = "+22170" + ThreadLocalRandom.current().nextInt(1_000_000, 10_000_000);
+        Timestamp at = Timestamp.from(Instant.parse("2026-10-01T08:00:00Z"));
+        jdbc.update(
+                "INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
+                        + " created_by_id, updated_at, updated_by_id)"
+                        + " VALUES (?, ?, ?, ?, ARRAY[?]::varchar(20)[], ?, ?, ?, ?, ?)",
+                id, phone, firstName, lastName, role, enabled, at, id, at, id);
+        accounts.add(id);
+        return id;
     }
 
     private void insertVehicle(UUID id, String plate, String fleetNumber, String status) {

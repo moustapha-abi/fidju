@@ -7,7 +7,9 @@
  * <p>L1-DRV-04, partie 1 : planning des services (routes {@code /api/v1/planned-shifts},
  * {@code /api/v1/planned-shifts/{plannedShiftId}}, {@code /api/v1/planned-shifts/{plannedShiftId}/cancel} et
  * {@code /api/v1/driver/planned-shifts}), interne au module ({@code evenements-modules.md}, section 3.3), avec le
- * journal de ses créations, modifications et annulations.
+ * journal de ses créations, modifications et annulations. Le chauffeur d'un créneau est contrôlé dans l'annuaire du
+ * module Comptes (compte chauffeur, sinon {@code 404} ; désactivé, {@code 409 DRIVER_NOT_AVAILABLE}), qui fournit aussi
+ * les noms du chauffeur et de l'auteur des vues du back-office (issue #149).
  *
  * <p>L1-DRV-02, partie 1 : remise de caisse créée par le système à la fermeture du service, dans la transaction de
  * {@code closeShift} et sous le verrou du service, une par service, même sans course payée en espèces (ADR 0012 ; table

@@ -263,6 +263,18 @@ class StaffUserApiIntegrationTests {
         assertThat(keycloak.rolesOf(id)).containsExactlyInAnyOrder(Role.OPERATOR, Role.SUPPORT);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.user_driver_profiles", Integer.class)).isZero();
         assertThat(directory.findById(id).orElseThrow().employeeNumber()).isNull();
+
+        // Lecture groupée (issue #149) : les comptes connus, quels que soient leurs rôles ; un inconnu est absent.
+        String driverBody = createAsAdmin(DRIVER_BODY).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID driverId = UUID.fromString(JsonPath.read(driverBody, "$.id"));
+        assertThat(directory.findAllById(List.of(id, driverId, UUID.randomUUID())))
+                .extracting(DirectoryUser::id, DirectoryUser::lastName, DirectoryUser::employeeNumber)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(id, "Diatta", null),
+                        org.assertj.core.groups.Tuple.tuple(driverId, "Sané", "FDJ-0101"));
+        assertThat(directory.findAllById(List.of())).isEmpty();
+        assertThat(directory.findAllById(Set.of(UUID.randomUUID()))).isEmpty();
     }
 
     static Stream<Arguments> invalidBodies() {
