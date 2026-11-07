@@ -395,6 +395,19 @@ class AlertApiIntegrationTests {
     }
 
     @Test
+    void supportIsRefusedBeforeTheBodyAndTheKeyAreRead() throws Exception {
+        // Corps illisible et clé qui n'est pas un UUID : le refus du rôle passe avant toute lecture.
+        expectProblem(as("SUPPORT", post(acknowledgeRoute(A1))
+                                .header("Idempotency-Key", "pas-un-uuid")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"comment\":")),
+                403, "FORBIDDEN");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.tracking_idempotent_requests", Integer.class))
+                .isZero();
+        assertThat(alertStatus(A1)).isEqualTo("OPEN");
+    }
+
+    @Test
     void acknowledgingRequiresAToken() throws Exception {
         expectProblem(mvc.perform(post(acknowledgeRoute(A1))), 401, "UNAUTHENTICATED");
         assertThat(alertStatus(A1)).isEqualTo("OPEN");

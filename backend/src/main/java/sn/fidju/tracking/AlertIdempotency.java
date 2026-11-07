@@ -39,8 +39,10 @@ import sn.fidju.tracking.TrackingIdempotentRequestRepository.StoredResponse;
  *
  * <p>Les refus {@code IDEMPOTENCY_REQUEST_IN_PROGRESS} et {@code IDEMPOTENCY_KEY_REUSED} ne sont pas mémorisés.
  * L'empreinte de la requête est un SHA-256, pas le corps : le commentaire n'est pas gardé en clair dans la table des
- * clés. La réponse mémorisée est l'{@code Alert} rendue, qui contient le commentaire, comme l'alerte elle-même (aucun
- * secret). Durée de conservation des clés : question ouverte du contrat, aucune purge.
+ * clés. La réponse mémorisée est l'{@code Alert} rendue, avec les mêmes données que l'alerte elle-même (aucun secret)
+ * : le commentaire de l'accusé, le prénom et le nom du chauffeur, et la position de l'alerte avec son heure de mesure.
+ * Conservation : 30 jours puis suppression (ADR 0047, point 6) ; la purge n'est pas encore codée (#115) et doit couvrir
+ * cette table avant toute donnée réelle.
  */
 @Component
 class AlertIdempotency {
