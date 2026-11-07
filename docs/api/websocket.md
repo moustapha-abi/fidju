@@ -217,7 +217,7 @@ Type `ALERT_RAISED` (le même format sert à `ALERT_UPDATED`) :
 
 `data.alert` est l'objet `Alert` du contrat OpenAPI. Pour une alerte `TABLET_SILENT`, `position` est la dernière position connue et `raisedBy` vaut `null`.
 
-**Entretien dû** (`MAINTENANCE_DUE`, L1-FLT-02) : `vehicle`, `maintenancePlanId`, `dueOdometerKm` et `dueDate` décrivent l'échéance ; `driver`, `position` et `rideId` valent `null`. Fermée (`RESOLVED`) à l'enregistrement de l'entretien, à la désactivation du plan, ou quand une correction de kilométrage fait sortir l'échéance du préavis.
+**Entretien dû** (`MAINTENANCE_DUE`, L1-FLT-02) : `vehicle`, `maintenancePlanId`, `maintenancePlanLabel` (nature de l'entretien, libellé actuel du plan au moment du message ; contrat 3.6.0), `dueOdometerKm` et `dueDate` décrivent l'échéance ; `driver`, `position` et `rideId` valent `null`. Un libellé de plan modifié ne déclenche pas de `ALERT_UPDATED` : il apparaît au message suivant de l'alerte ou à la relecture REST. Fermée (`RESOLVED`) à l'enregistrement de l'entretien, à la désactivation du plan, ou quand une correction de kilométrage fait sortir l'échéance du préavis.
 
 Les valeurs des exemples (positions, heures) sont fictives.
 
