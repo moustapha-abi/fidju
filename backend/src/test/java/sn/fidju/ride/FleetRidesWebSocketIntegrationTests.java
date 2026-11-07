@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
+import java.io.IOException;
 import java.lang.reflect.Type;
 import java.net.URI;
 import java.sql.Timestamp;
@@ -181,7 +182,11 @@ class FleetRidesWebSocketIntegrationTests {
         }
         for (RawSession raw : rawSessions) {
             if (raw.session != null && raw.session.isOpen()) {
-                raw.session.close();
+                try {
+                    raw.session.close();
+                } catch (IOException e) {
+                    // Session déjà fermée par le serveur entre le test et le nettoyage : rien à faire.
+                }
             }
         }
         client.stop();
