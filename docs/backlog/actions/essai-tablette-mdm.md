@@ -2,6 +2,12 @@
 
 - Objet : vérifier sur une tablette réelle, avant toute commande en série, que ManageEngine Mobile Device Manager Plus, édition Free, en cloud sur le centre de données européen, tient les exigences E1 à E12 du comparatif du 6 novembre 2026 (`comparatif-mdm-2026-11-06.md`).
 - Décision : choix du product owner titulaire du 5 novembre 2026. ManageEngine Free est retenu sous réserve de cet essai. Les comptes MDM sont au nom d'ABI pendant le pilote, avec un compte nominatif du technicien et un transfert prévu à Kanuuren SUARL. Une seule tablette est achetée pour l'essai.
+- Arbitrages du product owner titulaire du 7 novembre 2026, sur l'avis de conformité de la PR #223 :
+  - mode « appareil perdu » gardé, aux conditions du constat 5d de l'avis (C9). Il n'est pas utilisé pendant l'essai, sauf test explicite sans chauffeur (test 12b) ;
+  - compte Google de réactivation (eFRP) : compte dédié détenu par ABI pendant le pilote, jamais personnel, avec second facteur, transféré à Kanuuren SUARL à la fin du pilote (H3) ;
+  - comptes MDM (H1, H2) transférés à Kanuuren SUARL à la fin du pilote ;
+  - service « Précision de la localisation Google » : coupé si l'essai montre que le premier point GPS reste bon sans lui (test 10) ;
+  - édition Professional non retenue pour l'instant : on reste en édition Free.
 - Tablette d'essai : Samsung Galaxy Tab Active5, référence SM-X306B (version avec carte SIM), avec une carte SIM de l'opérateur pressenti pour les tricycles (L0-H5, #14).
 - Références : ADR 0003, 0019, 0040 (points 7, 8, 9 et 12) et 0041 ; registre des traitements (ligne MDM) ; dossier CDP (M10) ; `infra/recette/README.md` (adresses de la recette).
 - Durée estimée : une journée de technicien pour la configuration et les tests 1 à 12, une demi-journée pour les tests 13 et 14, puis un contrôle à J+30 (section 6).
@@ -12,7 +18,15 @@
 - **Aucun secret dans le dépôt ni dans cette fiche.** Mots de passe, codes de verrouillage, identifiants des comptes Google : ils sont notés hors du dépôt, à l'endroit choisi par le product owner titulaire.
 - **Aucun client Keycloak de tablette en recette** tant que l'app chauffeur ne sait pas signer avec la clé du Keystore (ADR 0040, point 12). L'essai vérifie donc que la page de Keycloak s'ouvre et que le reste est bloqué, mais pas une connexion complète (test 5b, reporté).
 - **Données fictives uniquement.** Aucun compte de chauffeur réel et aucun numéro de passager réel. Les appels d'essai visent un téléphone de l'équipe.
-- **Preuves.** Pour chaque test, une photo de l'écran de la tablette ou une capture de la console, sans aucun identifiant de compte ni mot de passe visible. Les preuves sont rangées avec la fiche remplie, dans l'issue #13.
+- **Preuves.** Pour chaque test, une photo de l'écran de la tablette ou une capture de la console. Les preuves sont rangées avec la fiche remplie, dans l'issue #13. Avant de joindre une preuve, **masquer** (bande opaque, pas de flou) :
+  - l'IMEI et le numéro de série de la tablette ;
+  - l'ICCID et le numéro d'appel de la carte SIM ;
+  - le numéro du téléphone d'essai ;
+  - l'adresse du technicien et toute adresse de compte ;
+  - l'identifiant de l'entreprise Android Enterprise ;
+  - l'adresse et l'identifiant numérique du compte de réactivation ;
+  - tout mot de passe, code ou identifiant de compte.
+- **Code QR d'enrôlement.** Il contient un jeton d'enrôlement, et parfois le mot de passe du Wi-Fi. Il n'est **jamais photographié ni joint** à une issue, un message ou une preuve (section 4).
 - **Pendant l'essai de 30 jours, le compte ManageEngine est en version d'essai complète, avec les fonctions Professional.** Un test réussi pendant cette période ne prouve donc pas que l'édition Free le permet. Le contrôle de la section 6 rejoue les tests clés une fois le compte passé en édition Free.
 
 ## 1. Prérequis
@@ -20,7 +34,7 @@
 | N° | Prérequis | Qui | Fait |
 | --- | --- | --- | --- |
 | P1 | Tablette SM-X306B neuve, chargée, avec son câble ; version d'Android et date du correctif de sécurité relevées sur la boîte ou au premier démarrage | Technicien d'ABI | - [ ] |
-| P2 | Carte SIM active avec voix, données et SMS, numéro connu du testeur, code PIN désactivé ou noté hors du dépôt | [H] product owner titulaire ou personne désignée | - [ ] |
+| P2 | Carte SIM active avec voix, données et SMS, **au nom de Kanuuren SUARL ou d'ABI**, jamais au nom personnel d'un membre de l'équipe ; numéro connu du testeur ; code PIN désactivé ou noté hors du dépôt | [H] product owner titulaire ou personne désignée | - [ ] |
 | P3 | Un téléphone de l'équipe pour recevoir et passer les appels et les SMS d'essai | Technicien d'ABI | - [ ] |
 | P4 | Wi-Fi disponible pour l'enrôlement (nom et mot de passe connus du technicien, hors du dépôt) | Technicien d'ABI | - [ ] |
 | P5 | **App d'essai** `sn.fidju.essaimdm`, version 1 puis version 2 (section 1.1) | Agent `mobile`, sur issue | - [ ] |
@@ -48,41 +62,60 @@ Contenu de l'app d'essai, en un seul écran, en paysage, avec des textes de test
 
 À faire dans cet ordre, avant de toucher à la tablette. Chaque geste est fait par le product owner titulaire ou par la personne qu'il désigne. Aucun agent ne le fait, même en brouillon.
 
+### Exigences minimales des trois comptes (H1, H2, H3)
+
+Le compte ManageEngine peut verrouiller, effacer ou installer une app en silence sur toutes les tablettes. Le compte Google de liaison tient l'entreprise Android Enterprise. Le compte de réactivation débloque une tablette réinitialisée. Ils sont traités comme un accès d'administration de production :
+
+1. **Second facteur par application d'authentification ou par clé de sécurité.** Jamais par SMS. Aucun numéro de téléphone n'est déclaré comme second facteur.
+2. **Codes de secours** imprimés ou notés à la création, remis au **product owner titulaire**, qui les garde hors du dépôt, hors des issues et hors de toute messagerie.
+3. **Adresse et téléphone de récupération professionnels** : boîte d'ABI (ou de Kanuuren SUARL après transfert) et ligne professionnelle, jamais une adresse ou un téléphone personnels.
+4. **Aucun partage des identifiants**, et chaque action est imputable à une seule personne. Le compte ManageEngine est nominatif au technicien : une personne qui a besoin d'une action dans la console la demande au technicien. En urgence seulement, le product owner titulaire peut reprendre le compte avec les codes de secours. Il note cet usage dans #13 (date, auteur, motif), puis applique le point 6 (changement du mot de passe et du second facteur).
+5. **Journal d'audit.** Au contrôle J+30 (section 6), relire le journal des actions de la console ManageEngine et l'activité de sécurité des deux comptes Google. Exporter et conserver le journal de la console, si l'édition Free le permet, à l'endroit choisi par le product owner titulaire, hors du dépôt.
+6. **Départ du technicien.** Le jour même, le product owner titulaire, avec les codes de secours :
+   - change le mot de passe et remplace le second facteur des comptes que le technicien utilisait ;
+   - fait passer le compte ManageEngine à l'adresse professionnelle du technicien suivant, si Zoho le permet (à vérifier pendant l'essai), sinon le garde sous son contrôle jusqu'à la désignation du suivant ;
+   - vérifie dans le journal d'audit les dernières actions du technicien sortant ;
+   - régénère les codes de secours et le code QR d'enrôlement.
+7. **Transfert à Kanuuren SUARL à la fin du pilote** (arbitrage du 7 novembre 2026) pour les trois comptes. La procédure de transfert sans réenrôlement est à établir pendant l'essai (section 7, point 1).
+
+- [ ] Les trois comptes respectent les points 1 à 4, vérifiés le jour de leur création
+
 ### H1. Compte Zoho et ManageEngine MDM sur le centre de données européen
 
 1. Ouvrir l'inscription à ManageEngine MDM Plus Cloud depuis le site européen (console attendue : `mdm.manageengine.eu`).
 2. Créer le compte avec l'**adresse professionnelle nominative du technicien d'ABI** (compte d'ABI pendant le pilote), et non une adresse personnelle ni une adresse partagée.
 3. **Pays et centre de données.** Le pays est présélectionné d'après l'adresse IP, et il détermine le centre de données. Avant de valider, vérifier que le compte sera créé sur le centre **Europe** (Amsterdam et Dublin). En cas de doute, s'arrêter et demander au support de ManageEngine plutôt que de créer un second compte.
 4. Lire et accepter les conditions de Zoho et de ManageEngine. Garder leur version datée ou une capture pour le dossier CDP (M10).
-5. Activer la validation en deux étapes sur le compte Zoho.
+5. Activer la validation en deux étapes sur le compte Zoho, par application d'authentification ou clé de sécurité. Déclarer une adresse et un téléphone de récupération professionnels. Remettre les codes de secours au product owner titulaire.
 6. Relever pour l'issue #13 :
    - l'adresse de la console après connexion ;
    - le centre de données indiqué dans les réglages du compte ;
    - l'édition affichée (« Trial » puis « Free ») et la date de fin de l'essai.
 
 - [ ] Compte créé sur le centre Europe, preuve jointe (capture sans identifiant)
-- [ ] Validation en deux étapes active
+- [ ] Validation en deux étapes active, sans SMS ; codes de secours remis au product owner titulaire
 - [ ] Conditions acceptées et conservées pour le dossier CDP
 
 ### H2. Liaison Android Enterprise (Managed Google Play)
 
 1. Dans la console : Enrollment, puis Android, puis Android Enterprise, et « Configure ».
-2. Se connecter avec un **compte Google dédié à cette liaison**, au nom d'ABI pendant le pilote, avec validation en deux étapes. Ce ne doit être ni un compte personnel ni le compte du titulaire des stores (`contact@fidju.sn`, ADR 0036).
+2. Se connecter avec un **compte Google dédié à cette liaison**, au nom d'ABI pendant le pilote, qui respecte les exigences minimales ci-dessus (second facteur par application ou clé de sécurité, codes de secours au product owner titulaire, récupération professionnelle). Ce ne doit être ni un compte personnel ni le compte du titulaire des stores (`contact@fidju.sn`, ADR 0036).
 3. Accepter le contrat de Managed Google Play.
 4. Relever le nom de l'entreprise Android Enterprise créée.
 
-Point à trancher avant la mise en série (voir section 7) : comment l'entreprise Android Enterprise sera transférée à Kanuuren SUARL. Si le compte Google de liaison ne peut pas être transmis, un changement de liaison obligerait sans doute à réenrôler toutes les tablettes.
+Le transfert à Kanuuren SUARL est fixé à la fin du pilote (arbitrage du 7 novembre 2026). Reste à établir avant la mise en série (section 7) : comment le faire. Si le compte Google de liaison ne peut pas être transmis, un changement de liaison obligerait sans doute à réenrôler toutes les tablettes.
 
 - [ ] Liaison faite, nom de l'entreprise relevé
 - [ ] Compte Google de liaison noté hors du dépôt, avec sa méthode de récupération
 
 ### H3. Compte Google de réactivation (eFRP)
 
-1. Créer ou désigner un **compte Google réservé à la réactivation des tablettes**, avec validation en deux étapes. Ses identifiants sont gardés par le product owner titulaire, et accessibles au technicien seulement en cas de besoin.
+1. Créer un **compte Google dédié à la réactivation des tablettes, détenu par ABI pendant le pilote** (arbitrage du 7 novembre 2026), jamais un compte personnel ni un compte déjà utilisé à autre chose. Il respecte les exigences minimales ci-dessus. Ses identifiants sont gardés par le product owner titulaire, et remis au technicien seulement le temps d'une réactivation, notée dans #13. Il est transféré à Kanuuren SUARL à la fin du pilote.
 2. Relever son identifiant numérique de compte (21 chiffres), selon la marche décrite par ManageEngine : page de l'API Google People, `userId` égal à `me`, connexion avec ce compte.
 3. Remettre au technicien l'adresse et l'identifiant numérique pour le profil eFRP (étape C8). Le mot de passe n'est pas dans la console.
 
-- [ ] Compte de réactivation prêt, identifiant numérique relevé
+- [ ] Compte de réactivation dédié, détenu par ABI, prêt ; identifiant numérique relevé
+- [ ] Second facteur sans SMS, codes de secours remis au product owner titulaire
 - [ ] Identifiants disponibles le jour du test 14 (sans eux, la tablette d'essai reste bloquée)
 
 ### H4. Publication de l'app d'essai comme app privée
@@ -94,6 +127,14 @@ Point à trancher avant la mise en série (voir section 7) : comment l'entrepris
 
 - [ ] App d'essai version 1 publiée et visible dans le dépôt d'apps de la console
 - [ ] Chrome approuvé
+
+### H5. Compte Google de test pour le test 14
+
+1. Créer un **compte Google de test dédié à l'essai**, sans aucune donnée, au nom d'ABI, avec une adresse de récupération professionnelle. Il sert seulement à vérifier qu'un compte autre que celui de réactivation est refusé au test 14.
+2. Ce n'est le compte personnel de personne, ni l'un des comptes H2 ou H3.
+3. Il est supprimé à la fin de l'essai (section 6 bis).
+
+- [ ] Compte de test dédié créé, noté hors du dépôt
 
 ## 3. Configuration cible dans la console
 
@@ -129,10 +170,15 @@ La liste exacte des paquets de téléphonie Samsung est relevée dans la console
 - Débogage USB : interdit. Installation depuis des sources inconnues : interdite. Transfert de fichiers par USB : interdit.
 - Réinitialisation d'usine depuis les paramètres : interdite.
 - Ajout d'utilisateurs ou de comptes : interdit. Démarrage en mode sans échec : interdit, si la console le propose.
-- **SMS** : envoi et réception désactivés, si la console le propose. Voir la question 4 de la section 7 sur les SMS de secours.
+- **SMS** : envoi et réception désactivés, si la console le propose. Voir le point 4 de la section 7 sur les SMS de secours.
 - Appels sortants : **autorisés**. Les bloquer empêcherait l'appel lancé par l'app.
-- Capture d'écran : autorisée pendant l'essai pour les preuves, à interdire en série.
-- Localisation de l'appareil : **activée**, en haute précision, pour l'app. Autorisation de position accordée d'office à `sn.fidju.essaimdm` (permissions d'exécution).
+- Capture d'écran : autorisée pendant l'essai pour les preuves, **interdite en série**.
+- Localisation de l'appareil : **activée** pour l'app, avec autorisation de position accordée d'office à `sn.fidju.essaimdm` (permissions d'exécution). Le service « Précision de la localisation Google » est mesuré avec et sans au test 10, puis coupé si le premier point reste bon sans lui (arbitrage du 7 novembre 2026).
+- « Localiser mon appareil » de Google, et son équivalent Samsung s'il est présent : **inactifs**. Vérifiés au test 10.
+- **Minimisation** (constat 11 de l'avis de conformité de la PR #223), pendant l'essai comme en série :
+  - vue et prise en main à distance de l'écran (Remote View, Remote Control) : **désactivées** pour le groupe, si la console le permet ; à défaut, jamais utilisées et relevées au test 11 ;
+  - apprentissage du clavier (texte prédictif personnalisé, mots appris, envoi de données de saisie) : **désactivé**, par la console ou par la configuration gérée du clavier Samsung si elle le permet. Sinon, relevé comme écart au test 11 ;
+  - règles de Chrome de minimisation : voir C7.
 - Mises à jour du système : fenêtre nocturne, par exemple de 2 h à 4 h, si l'édition Free le permet.
 
 ### C5. Date et heure (E6)
@@ -168,6 +214,10 @@ Configuration gérée de l'app Chrome dans la console :
 | `DeveloperToolsAvailability` | `2` | — |
 | `DownloadRestrictions` | `3` (tout téléchargement bloqué) | — |
 | `SearchSuggestEnabled` | `false` | — |
+| `MetricsReportingEnabled` | `false` | Aucune statistique d'usage envoyée à Google |
+| `UrlKeyedAnonymizedDataCollectionEnabled` | `false` | Aucune adresse visitée envoyée à Google |
+| `SpellCheckServiceEnabled` | `false` | Aucune saisie envoyée au correcteur en ligne |
+| `TranslateEnabled` | `false` | Aucune page envoyée au service de traduction |
 
 En série, la liste autorisée prendra l'adresse de Keycloak de production.
 
@@ -178,12 +228,29 @@ En série, la liste autorisée prendra l'adresse de Keycloak de production.
 
 ### C9. Localisation propre à la MDM (E11)
 
-- Geo-tracking et historique des positions : **désactivés** pour le groupe « Essai FIDJU ».
-- Mode « appareil perdu » : non utilisé pendant l'essai. Son usage en cas de vol reste à cadrer avec l'agent `conformite`.
+- Geo-tracking et historique des positions : **désactivés au niveau du compte**, dans les réglages généraux de la console, et pas seulement pour le groupe « Essai FIDJU ». À faire **avant l'enrôlement** (section 4).
+- **Capture du réglage** jointe à #13, avec les champs de la section 0 masqués.
+- Revérifiés au contrôle J+30 (section 6).
+- Relever si le mode « appareil perdu » **exige d'activer la géolocalisation de tout le parc**. Si c'est le cas, le mode est exclu (condition ci-dessous) et le test 12b n'est pas fait.
+
+**Mode « appareil perdu »** : gardé par l'arbitrage du 7 novembre 2026, aux conditions du constat 5d de l'avis de conformité de la PR #223 :
+
+1. seulement pour une tablette **déclarée volée ou perdue et déjà révoquée** (ADR 0040, point 9 ; ADR 0041, point 1) ;
+2. sur **décision écrite du gestionnaire de flotte ou du gérant de Kanuuren SUARL**, jamais du seul technicien ;
+3. **jamais pendant un service ouvert**, ni pour contrôler un chauffeur ;
+4. auteur, motif, début et fin **consignés** ;
+5. position communiquée **seulement au gérant** et, le cas échéant, **aux forces de l'ordre** ;
+6. **historique supprimé** à la clôture ;
+7. **exclu** si la console exige la géolocalisation de tout le parc pour ce mode.
+
+Pendant l'essai, il n'est pas utilisé, sauf le test 12b, fait explicitement, sans chauffeur.
 
 ## 4. Enrôlement
 
+0. Vérifier que la géolocalisation est coupée au niveau du compte et que sa capture est jointe à #13 (C9). Sinon, ne pas enrôler.
 1. Dans la console : Enrollment, Android, Android Enterprise, puis afficher le **code QR d'enrôlement** du groupe « Essai FIDJU ». Y inclure le Wi-Fi si la console le propose.
+   - Le code QR est affiché à l'écran de la console et lu directement par la tablette. Il n'est **jamais photographié, imprimé, joint ni envoyé** par messagerie.
+   - S'il a circulé (photo, envoi, impression oubliée), le **régénérer** dans la console avant tout nouvel enrôlement, ce qui invalide l'ancien.
 2. Tablette neuve allumée : sur le premier écran d'accueil, **toucher six fois** au même endroit. Le lecteur de code QR s'ouvre.
 3. Se connecter au Wi-Fi si la tablette le demande, puis lire le code QR.
 4. Accepter les écrans d'Android Enterprise. La tablette télécharge l'agent ManageEngine et devient appareil entièrement géré.
@@ -209,6 +276,7 @@ Pour chaque test : cocher la case, noter le résultat observé, joindre la preuv
 | 10 | Position GPS de l'app, localisation MDM coupée | oui |
 | 11 | Données visibles dans la console | non (relevé pour la conformité) |
 | 12 | Verrouillage à distance | oui |
+| 12b | Mode « appareil perdu », test explicite sans chauffeur | non (facultatif) |
 | 13 | Effacement à distance | oui |
 | 14 | Réinitialisation hors console, réactivation bloquée par l'eFRP | oui |
 
@@ -309,19 +377,47 @@ L'effacement du journal d'appels par l'app à la fin de chaque course (ADR 0019)
 
 ### Test 10. Position GPS de l'app, localisation MDM coupée (E11)
 
-1. À l'extérieur, ouvrir l'app d'essai.
-   - Attendu : une position est obtenue, sans demande d'autorisation à l'écran. Noter le délai de première position et la précision.
-2. Dans la console, page de l'appareil.
+Mesures à l'extérieur, au même endroit, tablette redémarrée avant chaque série pour partir sans position en mémoire. Trois essais par série.
+
+1. **Avec** « Précision de la localisation Google » activé : ouvrir l'app d'essai et noter le délai de première position et la précision.
+   - Attendu : une position est obtenue, sans demande d'autorisation à l'écran.
+2. **Sans** ce service (coupé par la console si elle le propose ; sinon, noter comment le réglage a été changé) : mêmes mesures.
+3. Comparer. Critère proposé de « premier point bon » : moins de 60 secondes à l'extérieur et une précision de 20 m ou mieux.
+   - Si le premier point reste bon sans le service : **le laisser coupé** dans la configuration cible (C4), comme l'a décidé le product owner titulaire le 7 novembre 2026.
+   - Sinon : le **signaler à l'agent `conformite`** avec les mesures. Ce flux vers Google (relevés Wi-Fi et d'antennes) devra alors entrer au registre et dans la note d'information des chauffeurs. Aucune décision n'est prise seul.
+4. Vérifier que « Localiser mon appareil » de Google, et son équivalent Samsung s'il existe, est **inactif** (état relevé dans la console ou dans le volet des applications de la console).
+5. Dans la console, page de l'appareil, et dans tout écran de carte ou d'historique.
    - Attendu : **aucune position** ni aucun historique de position de la tablette dans la console.
 
-- [ ] Réussi — Résultat observé : ______
+| Série | Délai de première position (3 essais) | Précision |
+| --- | --- | --- |
+| Avec « Précision de la localisation Google » | ______ | ______ |
+| Sans | ______ | ______ |
+
+- [ ] Réussi — Résultat observé, et choix retenu pour le service : ______
 
 ### Test 11. Données visibles dans la console (E12, relevé pour la conformité)
 
-Relever, sans les recopier dans la fiche, la **liste des types de données** que la console affiche pour la tablette : modèle, numéro de série, IMEI, numéro de la carte SIM, opérateur, applications installées, adresse IP, autres.
+Relever, sans les recopier dans la fiche, la **liste des types de données** que la console affiche ou garde pour la tablette. Cocher chaque type vu :
+
+- [ ] modèle, numéro de série, IMEI
+- [ ] **ICCID** de la carte SIM (numéro gravé sur la carte)
+- [ ] **numéro d'appel** de la carte SIM. C'est le numéro que voit le passager quand la tablette l'appelle (ADR 0019).
+- [ ] **IMSI** (identifiant de l'abonné)
+- [ ] opérateur, réseau, itinérance
+- [ ] adresse IP, réseau Wi-Fi (nom, adresse matérielle)
+- [ ] version d'Android, correctif de sécurité, versions des apps, applications installées
+- [ ] état de conformité, dernière connexion
+- [ ] journal des actions faites depuis la console (verrouillage, effacement, appareil perdu)
+- [ ] autres : ______
+
+Relever aussi :
+
+- [ ] si la console active ou exige **Samsung Knox** (enrôlement Knox, licence Knox, agent Knox installé) : dans ce cas, Samsung devient un destinataire possible de données de la tablette ;
+- [ ] si la vue ou la prise en main à distance de l'écran, et l'apprentissage du clavier, ont pu être désactivés (C4). Sinon, l'écart est noté ici.
 
 - Attendu : la liste est remise à l'agent `conformite` pour le registre des traitements et le dossier CDP (M10).
-- [ ] Liste remise — Types de données relevés : ______
+- [ ] Liste remise — Remarques : ______
 
 ### Test 12. Verrouillage à distance (E9)
 
@@ -331,6 +427,20 @@ Relever, sans les recopier dans la fiche, la **liste des types de données** que
    - Attendu : retour au kiosque.
 
 - [ ] Réussi — Résultat observé (délai) : ______
+
+### Test 12b. Mode « appareil perdu » (facultatif, sans chauffeur)
+
+À faire seulement si la console **n'exige pas** la géolocalisation de tout le parc pour ce mode (C9), et sur **décision écrite du product owner titulaire** de faire ce test, notée dans #13. La tablette d'essai n'est utilisée par aucun chauffeur, et aucun service n'est ouvert.
+
+1. Noter dans #13 : auteur, motif (« test de l'essai MDM »), heure de début.
+2. Activer le mode « appareil perdu » depuis la console.
+   - Attendu : la tablette affiche le message de perte et se bloque. Noter si la console affiche une position, et à qui.
+3. Désactiver le mode, noter l'heure de fin dans #13.
+4. Supprimer l'historique de position de l'appareil dans la console, si elle en a gardé un.
+   - Attendu : la console ne montre plus aucune position, et la géolocalisation reste coupée au niveau du compte (C9).
+5. Toute position relevée pendant le test n'est ni photographiée ni jointe à #13.
+
+- [ ] Fait (ou non fait, avec la raison) — Résultat observé : ______
 
 ### Test 13. Effacement à distance (E9, ADR 0040 point 9)
 
@@ -346,7 +456,7 @@ Relever, sans les recopier dans la fiche, la **liste des types de données** que
 Ce test simule un voleur qui réinitialise la tablette par ses boutons. **Ne le lancer que si le profil eFRP est appliqué (C8) et que les identifiants du compte de réactivation sont disponibles (H3).**
 
 1. Tablette éteinte : démarrer en mode de récupération par la combinaison de boutons de Samsung, puis « Wipe data / factory reset ».
-2. Au redémarrage, à l'étape de vérification du compte, essayer un compte Google quelconque de l'équipe.
+2. Au redémarrage, à l'étape de vérification du compte, essayer le **compte Google de test dédié** (H5). N'utiliser aucun compte personnel.
    - Attendu : **refusé**.
 3. Essayer sans compte (passer l'étape).
    - Attendu : impossible.
@@ -367,12 +477,32 @@ Ce test simule un voleur qui réinitialise la tablette par ses boutons. **Ne le 
 - [ ] Test 12 rejoué (verrouillage)
 - [ ] Commande d'effacement toujours proposée par la console (sans la lancer, sauf si l'on veut rejouer le test 13)
 - [ ] Profil eFRP toujours appliqué
+- [ ] Géolocalisation toujours **coupée au niveau du compte** (C9) : nouvelle capture du réglage jointe à #13
+- [ ] **Aucune position** ni aucun historique de position de la tablette dans la console (page de l'appareil, cartes, rapports)
+- [ ] « Précision de la localisation Google » dans l'état retenu au test 10 ; « Localiser mon appareil » toujours inactif
+- [ ] **Journal d'audit** de la console relu (aucune action inattendue) et exporté, s'il est exportable, à l'endroit choisi par le product owner titulaire, hors du dépôt
+- [ ] Activité de sécurité des comptes Google de liaison (H2) et de réactivation (H3) relue
+- [ ] Second facteur sans SMS toujours en place sur les trois comptes (H1, H2, H3)
 
-Si une fonction disparaît en édition Free, le noter et le signaler au product owner titulaire : passage à l'édition Professional (de l'ordre de 24 USD par appareil et par an en cloud) ou repli sur AppTec360 (comparatif, section 9).
+Si une fonction disparaît en édition Free, le noter et le signaler au product owner titulaire. L'édition Professional n'est pas retenue pour l'instant (arbitrage du 7 novembre 2026) : la suite (nouvelle décision ou repli sur AppTec360, comparatif, section 9) revient au product owner titulaire.
+
+## 6 bis. Fin de l'essai
+
+À faire après le contrôle J+30, ou plus tôt si l'essai est arrêté.
+
+1. **Tablette.**
+   - Si elle rejoint un tricycle : la réinitialiser, créer sa fiche `Tablet` au back-office, puis la réenrôler par un **nouveau** code QR sous son **identifiant de série**, c'est-à-dire l'identifiant FIDJU de sa fiche (C1). Son client Keycloak est créé ensuite par le technicien (ADR 0040, point 8).
+   - Sinon : la réinitialiser et la ranger, désenrôlée, avec la protection eFRP en place.
+2. **Console.** Supprimer la fiche de l'appareil `essai-01`. Retirer l'app d'essai `sn.fidju.essaimdm` des groupes. Relever si une app privée peut être retirée de Managed Google Play, sinon la laisser indisponible.
+3. **Comptes.** Supprimer le compte Google de test (H5). Garder les comptes H1, H2 et H3, qui servent au pilote.
+4. **Issue #13.** Retirer les preuves devenues inutiles (photos d'écrans intermédiaires, doublons). Ne garder que la fiche remplie, les captures des réglages C9, et les preuves des tests bloquants, toutes masquées selon la section 0.
+5. **Carte SIM d'essai.** La réaffecter à un tricycle ou la suspendre, selon la décision du product owner titulaire.
+
+- [ ] Fin d'essai faite — Date : ______
 
 ## 7. Points à suivre pendant l'essai
 
-1. **Transfert à Kanuuren SUARL.** Vérifier avec le support de ManageEngine comment transférer le compte et l'entreprise Android Enterprise sans réenrôler les tablettes. Si c'est impossible, prévoir un compte de liaison transmissible dès la mise en série.
+1. **Transfert à Kanuuren SUARL à la fin du pilote** (arbitrage du 7 novembre 2026). Vérifier avec le support de ManageEngine comment transférer le compte (H1) et l'entreprise Android Enterprise (H2) sans réenrôler les tablettes, et comment transmettre le compte de réactivation (H3) sans changer le profil eFRP. Si c'est impossible, prévoir des comptes transmissibles dès la mise en série.
 2. **Identifiant de paquet de l'app chauffeur.** Vérifier si la publication de `sn.fidju.chauffeur` comme app privée depuis la console empêcherait sa publication future depuis la Play Console de Kanuuren SUARL (question 4 du comparatif).
 3. **Permission d'écriture du journal d'appels** pour une app privée distribuée par la MDM : chiffrage par l'agent `mobile` (ADR 0019).
 4. **SMS de secours.** Le dossier de conception prévoit des SMS de secours (§7). S'ils doivent atteindre la tablette, la désactivation des SMS (C4) est à revoir : le choix revient au product owner titulaire.
@@ -385,10 +515,11 @@ La commande en série de Galaxy Tab Active5 SM-X306B est proposée au product ow
 1. Les tests 1, 2, 3, 4, 5a, 6, 7, 8, 9, 10, 12, 13 et 14 sont réussis, preuves jointes.
 2. La tablette passe des appels vocaux sur la carte SIM de l'opérateur retenu, avec un son correct (test 6).
 3. Aucun chemin ne mène au composeur complet, au journal d'appels ni aux SMS (test 7). Une autorisation du composeur en « masqué » est acceptable seulement si le test 7 reste réussi.
-4. Le contrôle à J+30 confirme que l'édition Free garde ces fonctions, ou bien le product owner titulaire accepte par écrit le passage à une édition payante.
-5. Le centre de données Europe est confirmé, la localisation propre à la MDM est coupée (test 10), et la liste des données du test 11 est remise à l'agent `conformite`.
-6. La version d'Android et la date du correctif de sécurité relevées sont récentes, et le constructeur assure encore des mises à jour pour ce modèle. Ce point est à vérifier sur la page de Samsung au moment de la commande.
-7. Les points 1 et 2 de la section 7 ont une réponse : transfert à Kanuuren et identifiant de paquet de l'app chauffeur.
+4. Le contrôle à J+30 confirme que l'édition Free garde ces fonctions. L'édition Professional n'étant pas retenue pour l'instant (arbitrage du 7 novembre 2026), tout manque relevé en édition Free revient au product owner titulaire avant la commande.
+5. Le centre de données Europe est confirmé. La localisation propre à la MDM est coupée au niveau du compte, captures jointes avant l'enrôlement et à J+30 (C9, section 6). Le choix sur « Précision de la localisation Google » est fait, ou signalé à l'agent `conformite` (test 10). La liste des données du test 11 est remise à l'agent `conformite`.
+6. Les exigences minimales des trois comptes sont en place, et le journal d'audit a été relu à J+30 (section 2, section 6).
+7. La version d'Android et la date du correctif de sécurité relevées sont récentes, et le constructeur assure encore des mises à jour pour ce modèle. Ce point est à vérifier sur la page de Samsung au moment de la commande.
+8. Les points 1 et 2 de la section 7 ont une réponse : transfert à Kanuuren et identifiant de paquet de l'app chauffeur.
 
 Les critères physiques (fixation antivol, alimentation câblée, lisibilité au soleil, tenue à la chaleur et à la poussière) relèvent du technicien terrain et de l'issue #13. Ils ne sont pas couverts par cette fiche.
 
