@@ -52,6 +52,13 @@ export interface Alert {
   resolvedAt?: DateTimeUtc | null;
   escalatedBySmsAt?: DateTimeUtc | null;
   maintenancePlanId?: Uuid | null;
+  /**
+   * Nature de l'entretien dû (`MaintenancePlan.label`, 100 caractères au plus) d'une alerte
+   * `MAINTENANCE_DUE`, `null` pour les autres types. Libellé actuel du plan au moment de la
+   * réponse, rendu à tous les rôles qui voient l'alerte, y compris ceux qui ne lisent pas les
+   * plans d'entretien (`OPERATOR`, `SUPPORT`) ; contrat 3.6.0, L1-FLT-02.
+   */
+  maintenancePlanLabel?: string | null;
   driverDocumentId?: Uuid | null;
   dueOdometerKm?: number | null;
   dueDate?: string | null;

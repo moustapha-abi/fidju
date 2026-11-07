@@ -67,11 +67,6 @@
         <p>{{ 'maintenanceDue.empty' | translate }}</p>
       </div>
     } @else {
-      @if (labelsFailed()) {
-        <p class="labels-failed" data-testid="maintenance-due-labels-failed">
-          {{ 'maintenanceDue.labelsFailed' | translate }}
-        </p>
-      }
       <ul
         class="due-list"
         data-testid="maintenance-due-list"
@@ -100,16 +95,14 @@
                 >{{ statusKey(alert) | translate }}</span
               >
             </div>
-            @if (canSeePlans() && labels()) {
-              <p class="due-line due-nature" data-testid="due-nature">
+            <p class="due-line due-nature" data-testid="due-nature">
+              @if (natureOf(alert); as nature) {
                 <span class="visually-hidden">{{ 'maintenanceDue.natureLabel' | translate }}</span>
-                @if (labelOf(alert); as label) {
-                  {{ label }}
-                } @else {
-                  <span class="muted">{{ 'maintenanceDue.natureUnknown' | translate }}</span>
-                }
-              </p>
-            }
+                {{ nature }}
+              } @else {
+                <span class="muted">{{ 'maintenanceDue.natureUnknown' | translate }}</span>
+              }
+            </p>
             <p class="due-line due-time" data-testid="due-deadline">
               @for (line of dueLines(alert); track line.key) {
                 <span class="line">{{ line.key | translate: line.params }}</span>

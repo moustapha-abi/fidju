@@ -1407,6 +1407,10 @@ describe('Véhicules et tablettes', () => {
       await settle();
 
       expect(root.querySelectorAll('[data-testid="maintenance-due-list"] li')).toHaveLength(1);
+      // Nature de l'entretien lue dans l'alerte (contrat 3.6.0), sans accès aux plans.
+      expect(root.querySelector('[data-testid="due-nature"]')?.textContent).toContain(
+        'Vidange (démo)',
+      );
       expect(root.querySelector('[data-testid="due-show-plan"]')).toBeNull();
       expect(
         rows(sections()[0])[1].querySelector('[data-testid="vehicle-maintenance-due"]'),
