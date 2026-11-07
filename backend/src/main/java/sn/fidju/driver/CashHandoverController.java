@@ -31,7 +31,9 @@ import sn.fidju.shared.CallingTablet;
  *
  * <p>Encaissements d'une remise ({@code listCashHandoverPayments}) : rôles {@code FLEET_MANAGER} et {@code ADMIN}
  * ({@code DRIVER} reçoit {@code 403}, comme l'opérateur et le support au filtre de sécurité) ; remise inconnue,
- * {@code 404 RESOURCE_NOT_FOUND}. Consultation non journalisée.
+ * {@code 404 RESOURCE_NOT_FOUND}. Chaque réponse {@code 200} laisse une ligne de trace d'accès (appelant, remise,
+ * heure ; contrat 3.5.1), écrite par {@link CashHandoverService#listPayments} dans la transaction de la lecture ; un échec
+ * d'écriture fait échouer la lecture en erreur serveur, sans encaissement rendu.
  *
  * <p>Validation : rôle {@code FLEET_MANAGER} seul ({@code ADMIN} et {@code DRIVER} reçoivent {@code 403}).
  * {@code Idempotency-Key} est facultatif (paramètre {@code IdempotencyKeyOptional} du contrat) : présent, la réponse
@@ -88,7 +90,7 @@ class CashHandoverController {
             @PathVariable("cashHandoverId") UUID cashHandoverId,
             @RequestParam(name = "cursor", required = false) String cursor,
             @RequestParam(name = "limit", required = false) Integer limit) {
-        return handovers.listPayments(cashHandoverId, cursor, limit);
+        return handovers.listPayments(cashHandoverId, DriverActor.requiredUserId(), cursor, limit);
     }
 
     /**

@@ -152,7 +152,8 @@ class CashHandoverPaymentsApiIntegrationTests {
     /**
      * Un élément par course du service payée en espèces, avec montant dû, montant déclaré, écart et motif ; ni la course
      * non payée, ni le paiement mobile, ni l'encaissement d'un autre service. Nombre et sommes égaux à ceux de la remise ;
-     * aucune donnée du passager ; consultation non journalisée et motif jamais journalisé.
+     * aucune donnée du passager ; motif jamais journalisé (trace d'accès :
+     * {@link CashHandoverAccessTraceIntegrationTests}).
      */
     @Test
     void theListGivesEachCashPaymentOfTheShiftConsistentWithTheHandover(CapturedOutput output) throws Exception {
@@ -227,7 +228,7 @@ class CashHandoverPaymentsApiIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[*].paymentId").value(contains(expectedOrder.toArray(String[]::new))));
 
-        // Consultation non journalisée ; motif jamais dans les journaux.
+        // Motif jamais dans les journaux applicatifs.
         assertThat(output.getAll()).doesNotContain(REASON);
     }
 
