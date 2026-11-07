@@ -8,10 +8,19 @@ import {
   OperatorRideCreate,
   Ride,
   RideCancellation,
+  RideEventPage,
   RideOrigin,
   RidePage,
   RideStatus,
 } from './ride.models';
+
+/** Paramètres de `listRideEvents` ; les valeurs absentes ou vides ne sont pas envoyées. */
+export interface RideEventQuery {
+  /** Curseur opaque renvoyé dans `nextCursor` de la page précédente. */
+  cursor?: string;
+  /** De 1 à 100 ; 20 par défaut côté serveur. */
+  limit?: number;
+}
 
 /**
  * Paramètres de `listRides` utilisés par le back-office ; les valeurs absentes ou vides ne sont pas
@@ -62,6 +71,17 @@ export class RideApi {
    */
   getRide(rideId: Uuid): Observable<Ride> {
     return this.http.get<Ride>(`${API_BASE}/rides/${encodeURIComponent(rideId)}`);
+  }
+
+  /**
+   * `listRideEvents` : une page des transitions de la course, par ordre chronologique croissant
+   * (`sequence`). Rôles au back-office : OPERATOR, FLEET_MANAGER et SUPPORT, comme `getRide` ;
+   * course inconnue ou hors de portée : 404.
+   */
+  listRideEvents(rideId: Uuid, query: RideEventQuery = {}): Observable<RideEventPage> {
+    return this.http.get<RideEventPage>(`${API_BASE}/rides/${encodeURIComponent(rideId)}/events`, {
+      params: toParams(query),
+    });
   }
 
   /**

@@ -983,6 +983,32 @@
         "completedAt": "Terminée le",
         "paidAt": "Payée le",
         "cancelledAt": "Annulée le"
+      },
+      "history": {
+        "title": "Historique",
+        "listLabel": "Changements de statut de la course, du plus ancien au plus récent",
+        "loading": "Chargement de l'historique…",
+        "loadingMore": "Chargement…",
+        "more": "Afficher plus",
+        "empty": "Aucun changement de statut enregistré pour cette course.",
+        "notFound": "L'historique de cette course n'est pas disponible.",
+        "countOne": "1 changement de statut affiché.",
+        "countMany": "{{count}} changements de statut affichés.",
+        "created": "Course créée\u00a0: {{status}}",
+        "arrow": "→",
+        "transitionSpoken": "De «\u00a0{{from}}\u00a0» à «\u00a0{{to}}\u00a0»",
+        "author": "Auteur\u00a0: {{author}}",
+        "authorWithRole": "Auteur\u00a0: {{name}} ({{role}})",
+        "actorRole": {
+          "PASSENGER": "Passager",
+          "DRIVER": "Chauffeur",
+          "OPERATOR": "Opérateur d'exploitation",
+          "FLEET_MANAGER": "Gestionnaire de flotte",
+          "SUPPORT": "Support client",
+          "ADMIN": "Administrateur",
+          "SYSTEM": "Système",
+          "unknown": "Auteur inconnu"
+        }
       }
     },
     "paymentMethod": {

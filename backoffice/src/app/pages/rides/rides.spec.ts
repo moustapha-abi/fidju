@@ -732,6 +732,11 @@ describe('Courses : liste', () => {
         .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
         .flush(OPERATOR);
       await settle();
+      // L'historique de la course, lu une fois la course affichée.
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
 
       await tick();
       await tick();

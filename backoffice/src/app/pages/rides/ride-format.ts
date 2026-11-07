@@ -1,5 +1,13 @@
+import { Actor } from '../../api/fleet.models';
 import { ACTOR_ROLES, isExactAmount } from '../../api/pricing.models';
 import { PAYMENT_METHODS, Place, Ride, RIDE_ORIGINS, RIDE_STATUSES } from '../../api/ride.models';
+import { BackofficeRole } from '../../auth/roles';
+
+/**
+ * Rôles du back-office qui lisent l'historique d'une course (`x-roles` de `listRideEvents` réduits
+ * au back-office ; accès identique à `getRide`, ADMIN refusé).
+ */
+export const RIDE_HISTORY_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'];
 
 /** Numéro sénégalais E.164 du contrat (`PhoneNumber`). */
 const SENEGAL_PHONE = /^\+221(\d{2})(\d{3})(\d{2})(\d{2})$/;
@@ -67,4 +75,24 @@ export function rideCancelledByKey(role: string | null | undefined): string {
   return role && (ACTOR_ROLES as readonly string[]).includes(role)
     ? `rides.detail.cancelledByRole.${role}`
     : 'rides.detail.cancelledByRole.unknown';
+}
+
+/** Clé de traduction du rôle de l'auteur d'un événement de l'historique (« Système » pour SYSTEM). */
+export function rideHistoryRoleKey(role: string | null | undefined): string {
+  return role && (ACTOR_ROLES as readonly string[]).includes(role)
+    ? `rides.detail.history.actorRole.${role}`
+    : 'rides.detail.history.actorRole.unknown';
+}
+
+/**
+ * Nom de l'auteur d'un événement de l'historique, d'après `Actor.displayName` seulement, ou `null`
+ * pour n'afficher que le rôle. Jamais pour le système, ni pour un passager : le volet ne montre pas
+ * le client (constat 1 de la revue de conformité du détail). Jamais `userId`.
+ */
+export function rideHistoryAuthorName(actor: Actor | null | undefined): string | null {
+  if (!actor || actor.role === 'SYSTEM' || actor.role === 'PASSENGER') {
+    return null;
+  }
+  const name = typeof actor.displayName === 'string' ? actor.displayName.trim() : '';
+  return name || null;
 }

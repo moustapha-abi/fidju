@@ -127,6 +127,46 @@ describe('RideApi', () => {
     http.expectOne('/api/v1/rides/a%2Fb').flush(ride());
   });
 
+  describe('historique d’une course (listRideEvents)', () => {
+    const EVENTS_URL = '/api/v1/rides/0193f0c2-0000-7000-8000-0000000000d1/events';
+
+    it('lit la première page en GET, sans curseur ni corps', async () => {
+      const result = firstValueFrom(
+        api.listRideEvents('0193f0c2-0000-7000-8000-0000000000d1', { limit: 20 }),
+      );
+
+      const request = http.expectOne((r) => r.url === EVENTS_URL);
+      expect(request.request.method).toBe('GET');
+      expect(request.request.body).toBeNull();
+      expect(request.request.params.keys()).toEqual(['limit']);
+      expect(request.request.params.get('limit')).toBe('20');
+      request.flush({ items: [], nextCursor: 'curseur-2' });
+
+      expect(await result).toEqual({ items: [], nextCursor: 'curseur-2' });
+    });
+
+    it('envoie le curseur de la page suivante et la taille de page', () => {
+      api
+        .listRideEvents('0193f0c2-0000-7000-8000-0000000000d1', {
+          cursor: 'curseur-2',
+          limit: 20,
+        })
+        .subscribe();
+
+      const request = http.expectOne((r) => r.url === EVENTS_URL);
+      expect(request.request.urlWithParams).toBe(`${EVENTS_URL}?cursor=curseur-2&limit=20`);
+      request.flush({ items: [], nextCursor: null });
+    });
+
+    it('n’envoie aucun paramètre absent ou vide, et encode l’identifiant', () => {
+      api.listRideEvents('a/b', { cursor: '' }).subscribe();
+
+      const request = http.expectOne('/api/v1/rides/a%2Fb/events');
+      expect(request.request.params.keys()).toEqual([]);
+      request.flush({ items: [], nextCursor: null });
+    });
+  });
+
   it('annule une course en POST avec le motif et la clé d’idempotence (cancelRide)', async () => {
     const result = firstValueFrom(
       api.cancelRide('0193f0c2-0000-7000-8000-0000000000d1', { reason: 'Motif (démo)' }, 'cle-1'),

@@ -205,3 +205,33 @@ export const RIDE_CANCELLATION_LIMITS = {
 export interface RidePage extends PageInfo {
   items: Ride[];
 }
+
+/**
+ * `components.schemas.RideEvent` (`listRideEvents`) : une transition de la course, journalisée par
+ * le cœur. Recopié du contrat, mais l'historique du back-office n'affiche que l'ordre
+ * (`sequence`), `fromStatus`, `toStatus`, `occurredAt` et l'auteur (nom affiché ou rôle) : ni
+ * `position` (position GPS), ni `actor.userId`, ni `recordedAt`, ni `reason` (le motif d'une
+ * annulation reste dans le bloc « Annulation » du détail).
+ */
+export interface RideEvent {
+  id: Uuid;
+  rideId: Uuid;
+  /** Rang de l'événement dans la course (à partir de 1) ; égal à `Ride.version` après lui. */
+  sequence: number;
+  /** Absent (ou `null`) pour l'événement de création. */
+  fromStatus?: RideStatus | null;
+  toStatus: RideStatus;
+  actor: Actor;
+  position?: Point | null;
+  /** Motif (annulation). Texte libre : jamais affiché dans l'historique. */
+  reason?: string | null;
+  /** Heure de l'action (heure de l'appareil si fournie). */
+  occurredAt: DateTimeUtc;
+  /** Heure d'enregistrement par le serveur. */
+  recordedAt: DateTimeUtc;
+}
+
+/** `components.schemas.RideEventPage` : ordre chronologique croissant (`sequence`). */
+export interface RideEventPage extends PageInfo {
+  items: RideEvent[];
+}
