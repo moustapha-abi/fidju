@@ -96,6 +96,14 @@ fidju:
   #   resubmission:
   #     interval: 1m
   #     older-than: 1m
+  # Temps réel STOMP sous /ws (docs/api/websocket.md, section 1 ; sn.fidju.shared.RealtimeProperties). Battements de
+  # cœur activés dans les deux sens : intervalle d'envoi par le serveur et intervalle attendu du client. Valeurs
+  # techniques par défaut (10s et 10s), pas des valeurs décidées : à confirmer par l'architecte. Une durée nulle ou
+  # négative empêche le démarrage. Détail : backend/README.md, « Temps réel (WebSocket STOMP) ».
+  # realtime:
+  #   heartbeat:
+  #     outgoing: 10s
+  #     incoming: 10s
   # Vérification des jetons Keycloak (L1-ACC-02, issue #50). Détail : backend/README.md, « Sécurité ».
   security:
     oidc:

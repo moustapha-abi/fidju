@@ -90,6 +90,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code /api/v1/cash-handovers/*}{@code /cash-payments}, {@code FLEET_MANAGER} seul sous
  *       {@code /api/v1/cash-handovers/*}{@code /validate} ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
+ *   <li>{@code GET /ws} : public, poignée de main du point de connexion STOMP ; le jeton est vérifié à la trame
+ *       {@code CONNECT} par {@link StompAccessInterceptor} ({@code docs/api/websocket.md}, section 1) ;
  *   <li>tout le reste : refusé.
  * </ul>
  *
@@ -121,6 +123,9 @@ class SecurityConfiguration {
     static final String TOKEN_TYPE_CLAIM = "typ";
 
     static final String ACCESS_TOKEN_TYPE = "Bearer";
+
+    /** Point de connexion STOMP ({@code docs/api/websocket.md}, section 1). */
+    static final String WEBSOCKET_ENDPOINT = "/ws";
 
     private static final String KEYCLOAK_CERTS_PATH = "/protocol/openid-connect/certs";
 
@@ -321,8 +326,7 @@ class SecurityConfiguration {
             HttpSecurity http,
             ProblemResponses problemResponses,
             ClientRolePolicy policy,
-            TabletDirectory tabletDirectory,
-            FidjuSecurityProperties properties)
+            TabletEntryControls tabletEntryControls)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -333,6 +337,9 @@ class SecurityConfiguration {
                         // Une erreur déjà décidée par un filtre ou un contrôleur garde son statut.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Poignée de main du point de connexion STOMP : le jeton est vérifié à la trame CONNECT
+                        // (StompAccessInterceptor), un navigateur ne pouvant pas poser l'en-tête Authorization ici.
+                        .requestMatchers(HttpMethod.GET, WEBSOCKET_ENDPOINT).permitAll()
                         // Flotte (C57) : refus au filtre, avant toute lecture du corps ou des paramètres, pour les
                         // rôles qui n'ont aucune route sous ces chemins ; @PreAuthorize précise ensuite chaque route.
                         .requestMatchers(FLEET_PATHS).hasAnyRole(FLEET_ROLES)
@@ -403,10 +410,7 @@ class SecurityConfiguration {
                 // la route. Construit ici, pas déclaré comme bean : il ne doit pas être enregistré une seconde fois
                 // comme filtre de servlet hors de la chaîne de sécurité.
                 .addFilterAfter(
-                        new CallingTabletFilter(
-                                tabletDirectory,
-                                new ServiceAccountTokens(properties.serviceAccountClientClaim()),
-                                problemResponses),
+                        new CallingTabletFilter(tabletEntryControls, problemResponses),
                         BearerTokenAuthenticationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
@@ -416,6 +420,16 @@ class SecurityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .anonymous(anonymous -> {});
         return http.build();
+    }
+
+    /**
+     * Contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET}, communs à l'API REST ({@link CallingTabletFilter})
+     * et à la connexion STOMP ({@link StompAccessInterceptor}).
+     */
+    @Bean
+    TabletEntryControls tabletEntryControls(TabletDirectory tabletDirectory, FidjuSecurityProperties properties) {
+        return new TabletEntryControls(
+                tabletDirectory, new ServiceAccountTokens(properties.serviceAccountClientClaim()));
     }
 
     @Bean
