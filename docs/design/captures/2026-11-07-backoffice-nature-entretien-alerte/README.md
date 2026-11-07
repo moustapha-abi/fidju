@@ -6,8 +6,7 @@ L1-FLT-02 (issue #112) : la section « Entretiens dus » de « Véhicules et tab
 | --- | --- |
 | `01-operateur-nature-entretien-1280.png` | Opérateur d'exploitation : deux alertes, chacune avec la nature de l'entretien en gras (« Vidange moteur (démo) » pour `DEMO-ZG-01`, « À traiter » ; « Plaquettes de frein avant (démo) » pour `DEMO-ZG-03`, « Prise en charge »). Pas de « Voir le plan d'entretien » (plans réservés au gestionnaire de flotte et à l'administrateur) ; aucune requête vers `/api/v1/maintenance-plans` |
 | `02-gestionnaire-nature-entretien-1280.png` | Gestionnaire de flotte : mêmes cartes, même nature, avec « Voir le plan d'entretien » en bas de chaque carte |
-
-Libellé absent (`null` ou vide, hors contrat pour ce type) : ligne « Nature de l'entretien non indiquée », sans graisse, en #6E5200 sur #FEF3CD (6,59:1) ; couvert par les tests unitaires, sans capture.
+| `03-support-nature-non-indiquee-1280.png` | Support client : `DEMO-ZG-01` avec sa nature (« Vidange moteur (démo) ») ; `DEMO-ZG-03` reçue avec `maintenancePlanLabel: null` (hors contrat pour ce type) : l'alerte reste affichée, avec la ligne « Nature de l'entretien non indiquée », sans graisse, en #6E5200 sur #FEF3CD (6,59:1). Pas de « Voir le plan d'entretien » ; aucune requête vers `/api/v1/maintenance-plans` |
 
 ## Mesures dans Chromium
 
