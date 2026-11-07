@@ -21,7 +21,7 @@ Le point du 6 novembre posait sept décisions : la fusion de quatre PR `validati
 
 ## Questions ouvertes
 
-- **`pricing_idempotent_requests`** : l'ADR 0035 fixe sa suppression à 24 heures après `created_at`. Le point 6 (« tous modules ») ne dit pas s'il remplace cette durée. Tant que le product owner titulaire n'a pas répondu, l'ADR 0035 s'applique à cette table et le point 6 aux autres.
+- **`pricing_idempotent_requests`** : l'ADR 0035 fixe sa suppression à 24 heures après `created_at`. Tranché par l'ADR 0048 (point 6) : les 24 heures sont maintenues pour cette table, le point 6 s'applique aux autres.
 - Avis du juriste sur la durée de 30 jours : recommandé avant toute donnée réelle (réserve du point du 6 novembre).
 
 ## Conséquences
