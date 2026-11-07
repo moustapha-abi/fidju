@@ -65,7 +65,11 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * <p>La session admise porte l'authentification du jeton dans ses attributs ({@link #AUTHENTICATION_ATTRIBUTE}) : c'est
  * la seule source de l'appelant pour les trames suivantes, jamais le principal de la poignée de main HTTP (que la
  * sécurité HTTP n'authentifie d'ailleurs pas sur {@code /ws}). Toute trame autre que {@code CONNECT},
- * {@code DISCONNECT} et battement de cœur, sur une session sans {@code CONNECT} admis : {@code UNAUTHENTICATED}. Pour
+ * {@code DISCONNECT} et battement de cœur, sur une session sans {@code CONNECT} admis : {@code UNAUTHENTICATED}. En
+ * pratique, Spring refuse déjà toute trame autre que {@code CONNECT} avant un {@code CONNECT} admis, ainsi qu'un second
+ * {@code CONNECT}, avant que la trame n'atteigne cet intercepteur ; le code du document est alors posé par le
+ * gestionnaire d'erreur du paquet partagé ({@code sn.fidju.shared.RealtimeErrorHandler}). Les branches de cet
+ * intercepteur restent la défense si ce comportement de Spring change. Pour
  * {@code DRIVER}, la session porte aussi la tablette
  * appelante dans ses attributs ({@link CallingTablet#REQUEST_ATTRIBUTE}). À l'heure d'expiration du jeton, le serveur
  * envoie une trame {@code ERROR} {@code TOKEN_EXPIRED} et ferme la session ; aucun renouvellement n'a lieu sur une

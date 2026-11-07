@@ -54,6 +54,58 @@ class RealtimeErrorHandlerTests {
         assertThat(error.getPayload()).isEmpty();
     }
 
+    /**
+     * Refus de Spring avant le canal entrant ({@code StompSubProtocolHandler}) : trame sans identifiant de session et
+     * {@link IllegalStateException}, dont le texte n'est jamais repris.
+     */
+    @ParameterizedTest
+    @EnumSource(value = StompCommand.class, names = {"SUBSCRIBE", "SEND", "UNSUBSCRIBE", "DISCONNECT"})
+    void aFrameRefusedBySpringBeforeAnyConnectIsUnauthenticated(StompCommand command) {
+        Message<byte[]> error = handler.handleClientMessageProcessingError(
+                clientFrame(command, null), new IllegalStateException("Unknown session: s-1"));
+
+        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(error, StompHeaderAccessor.class);
+        assertThat(accessor.getMessage()).isEqualTo("UNAUTHENTICATED");
+        assertThat(error.getPayload()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = StompCommand.class, names = {"CONNECT", "STOMP"})
+    void aSecondConnectRefusedBySpringIsForbidden(StompCommand command) {
+        Message<byte[]> error = handler.handleClientMessageProcessingError(
+                clientFrame(command, null), new IllegalStateException("Session already exists"));
+
+        StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(error, StompHeaderAccessor.class);
+        assertThat(accessor.getMessage()).isEqualTo("FORBIDDEN");
+    }
+
+    @Test
+    void anErrorOnAFrameAlreadyHandedToTheChannelRevealsNothing() {
+        assertThat(RealtimeErrorHandler.codeOf(
+                        clientFrame(StompCommand.SUBSCRIBE, "s-1"), new IllegalStateException("détail interne")))
+                .isEqualTo(RealtimeErrorHandler.INTERNAL_ERROR);
+        assertThat(RealtimeErrorHandler.codeOf(
+                        clientFrame(StompCommand.SUBSCRIBE, null), new IllegalArgumentException("détail interne")))
+                .isEqualTo(RealtimeErrorHandler.INTERNAL_ERROR);
+    }
+
+    @Test
+    void aRefusalOnAFrameWithoutSessionKeepsItsCode() {
+        assertThat(RealtimeErrorHandler.codeOf(
+                        clientFrame(StompCommand.CONNECT, null),
+                        new RealtimeRefusal(RealtimeRefusal.Code.ACCOUNT_DISABLED)))
+                .isEqualTo("ACCOUNT_DISABLED");
+    }
+
+    private static Message<byte[]> clientFrame(StompCommand command, String sessionId) {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(command);
+        if (sessionId != null) {
+            accessor.setSessionId(sessionId);
+        }
+        accessor.setLeaveMutable(true);
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+    }
+
     @Test
     void theReceiptOfTheRefusedFrameIsAcknowledged() {
         StompHeaderAccessor subscribe = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
