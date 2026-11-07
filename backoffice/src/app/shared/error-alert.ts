@@ -3,6 +3,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 
 import { ApiError, errorMessageKey } from '../api/problem';
 import { Drawer } from './drawer';
+import { ErrorAnnouncement } from './error-focus';
 
 let nextId = 0;
 
@@ -17,6 +18,10 @@ let nextId = 0;
  *   message (`tabindex="-1"`) : c'est ce focus qui l'annonce. Le message n'est alors pas une zone
  *   d'alerte, sinon il serait lu deux fois (à son apparition, puis au focus) ; c'est un groupe
  *   nommé par le message, décrit par les erreurs de champ et la référence de trace.
+ *
+ * L'attribut `data-fj-error-alert` dit lequel des deux : `focus` ou `live`. Le volet et les
+ * formulaires ne placent le focus que sur un message `focus` (`FOCUS_ERROR_ALERT`), jamais sur
+ * un message qui s'est déjà annoncé seul (lecture d'une liste annexe en échec, par exemple).
  */
 @Component({
   selector: 'fj-error-alert',
@@ -25,7 +30,7 @@ let nextId = 0;
     <div
       class="alert alert-error"
       tabindex="-1"
-      data-fj-error-alert
+      [attr.data-fj-error-alert]="announcement()"
       [attr.role]="announcedByFocus() ? 'group' : 'alert'"
       [attr.aria-labelledby]="announcedByFocus() ? messageId : null"
       [attr.aria-describedby]="announcedByFocus() ? describedBy() : null"
@@ -75,6 +80,9 @@ export class ErrorAlert {
   private readonly inDrawer = inject(Drawer, { optional: true }) !== null;
 
   protected readonly announcedByFocus = computed(() => this.focusTarget() ?? this.inDrawer);
+  protected readonly announcement = computed<ErrorAnnouncement>(() =>
+    this.announcedByFocus() ? 'focus' : 'live',
+  );
 
   protected readonly describedBy = computed(() => {
     const ids = [

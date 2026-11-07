@@ -21,6 +21,7 @@ import { User } from '../../../api/account.models';
 import { ApiError, toApiError } from '../../../api/problem';
 import { AuthService } from '../../../auth/auth.service';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { DakarDateTimePipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
 import { formatPhoneNumber } from '../../rides/ride-format';
@@ -128,11 +129,9 @@ export class AccountDetail implements OnInit {
         }
         // Le message d'erreur porte seul l'annonce, par le focus (`ErrorAlert` dans un volet).
         this.announcement.set(null);
-        afterNextRender(
-          () =>
-            this.panel().nativeElement.querySelector<HTMLElement>('[data-fj-error-alert]')?.focus(),
-          { injector: this.injector },
-        );
+        afterNextRender(() => focusErrorAlertIn(this.panel().nativeElement)?.focus(), {
+          injector: this.injector,
+        });
       },
     });
   }

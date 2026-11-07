@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ApiError } from '../api/problem';
 import { provideI18n } from '../i18n/i18n';
 import { ErrorAlert } from './error-alert';
+import { FOCUS_ERROR_ALERT, focusErrorAlertIn } from './error-focus';
 
 const REFUSED: ApiError = {
   status: 400,
@@ -87,5 +88,16 @@ describe('Message d’échec (fj-error-alert)', () => {
     expect(textOf(alert().getAttribute('aria-labelledby'))).toBe(
       'Le serveur ne répond pas. Vérifiez la connexion, puis réessayez.',
     );
+  });
+
+  it('dit aux écrans s’il attend le focus : seul ce message est visé (anomalie #128)', async () => {
+    expect(alert().getAttribute('data-fj-error-alert')).toBe('live');
+    expect(focusErrorAlertIn(root)).toBeNull();
+
+    fixture.componentInstance.focusTarget.set(true);
+    await fixture.whenStable();
+    expect(alert().getAttribute('data-fj-error-alert')).toBe('focus');
+    expect(alert().matches(FOCUS_ERROR_ALERT)).toBe(true);
+    expect(focusErrorAlertIn(root)).toBe(alert());
   });
 });

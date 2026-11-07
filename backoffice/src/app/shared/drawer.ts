@@ -16,6 +16,8 @@ import {
 import { DOCUMENT } from '@angular/common';
 import { TranslatePipe } from '@ngx-translate/core';
 
+import { focusErrorAlertIn } from './error-focus';
+
 let nextId = 0;
 
 /**
@@ -37,7 +39,8 @@ let nextId = 0;
  *   refusé s'il n'y a pas de message général, sauf si le formulaire l'a déjà placé sur un champ
  *   refusé ; le refus est annoncé par ce focus seul : le message d'un volet n'est pas une zone
  *   d'alerte (`role="group"`, voir `ErrorAlert`), et la zone d'annonce est vidée. Une seule
- *   annonce de l'échec (anomalie #128) ;
+ *   annonce de l'échec (anomalie #128) ; le message d'une liste annexe en échec (encaissements,
+ *   repères, suite des chauffeurs : `role="alert"`, déjà annoncé) n'est jamais visé ;
  * - à la fermeture, le focus revient à l'élément qui a ouvert le volet.
  */
 @Component({
@@ -148,9 +151,10 @@ export class Drawer implements OnDestroy {
       return;
     }
     const body = this.body().nativeElement;
+    // Seul un message annoncé par le focus convient : un message `role="alert"` (liste annexe en
+    // échec) s'est déjà annoncé seul, et le focus le relirait (anomalie #128).
     const target =
-      body.querySelector<HTMLElement>('[data-fj-error-alert]') ??
-      body.querySelector<HTMLElement>('[aria-invalid="true"]');
+      focusErrorAlertIn(body) ?? body.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (!target) {
       this.announcement.set('drawer.announce.done');
       return;

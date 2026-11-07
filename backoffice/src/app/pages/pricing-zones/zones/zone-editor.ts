@@ -32,6 +32,7 @@ import {
 } from '../../../api/zone.models';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { focusErrorAlertIn } from '../../../shared/error-focus';
 import { FieldMessage } from '../../../shared/field-message';
 import { trimmed } from '../../../shared/form-helpers';
 import {
@@ -426,10 +427,10 @@ export class ZoneEditor implements OnInit {
     // d'annonce est vidée (anomalie #128).
     this.announcement.set(null);
     afterNextRender(
-      () =>
-        this.errorAlert()
-          ?.nativeElement.querySelector<HTMLElement>('[data-fj-error-alert]')
-          ?.focus(),
+      () => {
+        const host = this.errorAlert()?.nativeElement;
+        (host ? focusErrorAlertIn(host) : null)?.focus();
+      },
       { injector: this.injector },
     );
   }
