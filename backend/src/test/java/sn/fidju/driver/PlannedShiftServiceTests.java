@@ -226,6 +226,36 @@ class PlannedShiftServiceTests {
         verify(directory, never()).findById(any());
     }
 
+    /**
+     * Revue de conformité C6 : un créneau historique enregistré avec l'identifiant d'un passager n'affiche pas son nom ;
+     * l'auteur n'a de nom que s'il est du personnel. Un même compte peut être chauffeur d'un créneau sans que son nom
+     * serve d'auteur ailleurs, et inversement.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void namesAreKeptOnlyForTheMatchingKindOfAccount() {
+        UUID passenger = UUID.randomUUID();
+        PlannedShiftEntity passengerSlot = PlannedShiftEntity.create(
+                UUID.randomUUID(), passenger, VEHICLE, EIGHT, NOON, null, passenger,
+                PlannedShiftAuthorRole.FLEET_MANAGER, NOW.minusSeconds(3_600));
+        // Créneau dont le « chauffeur » est le compte du gestionnaire (sans rôle DRIVER).
+        PlannedShiftEntity managerAsDriver = storedSlot(managerId);
+        TypedQuery<PlannedShiftEntity> query = mock(TypedQuery.class);
+        when(entityManager.createQuery(anyString(), eq(PlannedShiftEntity.class))).thenReturn(query);
+        when(query.setMaxResults(anyInt())).thenReturn(query);
+        when(query.getResultList()).thenReturn(List.of(passengerSlot, managerAsDriver));
+        when(directory.findAllById(anyCollection())).thenReturn(List.of(
+                user(passenger, "Binta", "Coly", Role.PASSENGER, true),
+                user(managerId, "Awa", "Diatta", Role.FLEET_MANAGER, true)));
+
+        PlannedShiftPage page = service.list(new PlannedShiftFilter(null, null, null, null, null), null, null);
+
+        assertThat(page.items()).extracting(PlannedShift::driverName).containsExactly(null, null);
+        assertThat(page.items()).extracting(item -> item.createdBy().displayName())
+                .containsExactly(null, "Awa Diatta");
+        verify(directory, times(1)).findAllById(anyCollection());
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void theTabletViewHasNoNamesAndDoesNotReadTheDirectory() {

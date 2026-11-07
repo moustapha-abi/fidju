@@ -310,6 +310,41 @@ class PlannedShiftApiIntegrationTests {
                 .andExpect(jsonPath("$.createdBy.displayName").value(nullValue()));
     }
 
+    /**
+     * Revue de conformité C6 : un créneau historique dont le « chauffeur » est un passager ou un compte back-office sans
+     * rôle {@code DRIVER} n'affiche pas son nom ; un auteur passager seul n'a pas de nom, un auteur du personnel en a
+     * un. Vrai pour la lecture d'un créneau comme pour la liste.
+     */
+    @Test
+    void historicSlotsShowNamesOnlyForDriverAccountsAndStaffAuthors() throws Exception {
+        UUID passenger = insertAccount("Binta", "Coly", "PASSENGER", true);
+        UUID operator = insertAccount("Khady", "Faye", "OPERATOR", true);
+        String passengerSlot = insertPlannedSlot(passenger, V1, "2026-11-10T08:00:00Z", "2026-11-10T10:00:00Z",
+                passenger);
+        String managerSlot = insertPlannedSlot(manager, V2, "2026-11-10T09:00:00Z", "2026-11-10T11:00:00Z",
+                operator);
+
+        asManager(get(PLANNED + "/" + passengerSlot))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.driverId").value(passenger.toString()))
+                .andExpect(jsonPath("$.driverName").value(nullValue()))
+                .andExpect(jsonPath("$.createdBy.userId").value(passenger.toString()))
+                .andExpect(jsonPath("$.createdBy.displayName").value(nullValue()))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Coly"))));
+        asManager(get(PLANNED + "/" + managerSlot))
+                .andExpect(jsonPath("$.driverName").value(nullValue()))
+                .andExpect(jsonPath("$.createdBy.displayName").value("Khady Faye"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Diatta"))));
+        asManager(get(PLANNED))
+                .andExpect(jsonPath("$.items[*].id").value(contains(passengerSlot, managerSlot)))
+                .andExpect(jsonPath("$.items[0].driverName").value(nullValue()))
+                .andExpect(jsonPath("$.items[0].createdBy.displayName").value(nullValue()))
+                .andExpect(jsonPath("$.items[1].driverName").value(nullValue()))
+                .andExpect(jsonPath("$.items[1].createdBy.displayName").value("Khady Faye"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Coly"))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Diatta"))));
+    }
+
     // ---------------------------------------------------------------- chauffeur vérifié (issue #149)
 
     /**
@@ -1311,6 +1346,25 @@ class PlannedShiftApiIntegrationTests {
                 plate,
                 fleetNumber,
                 status);
+    }
+
+    /**
+     * Créneau à venir inséré directement, avec un chauffeur et un auteur quelconques : seul moyen de reproduire un
+     * créneau historique enregistré avant le contrôle du chauffeur (issue #149).
+     */
+    private String insertPlannedSlot(UUID driver, UUID vehicle, String startsAt, String endsAt, UUID author) {
+        UUID id = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.planned_shifts (id, driver_id, vehicle_id, starts_at, ends_at, status,"
+                        + " created_by_id, created_by_role, created_at) VALUES (?, ?, ?, ?::timestamptz,"
+                        + " ?::timestamptz, 'PLANNED', ?, 'FLEET_MANAGER', now())",
+                id,
+                driver,
+                vehicle,
+                startsAt,
+                endsAt,
+                author);
+        return id.toString();
     }
 
     /** Créneau commencé, inséré directement : la prise de service sur un créneau arrive avec la partie 2. */

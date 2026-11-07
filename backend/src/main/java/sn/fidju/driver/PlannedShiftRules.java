@@ -1,7 +1,10 @@
 package sn.fidju.driver;
 
 import java.time.Instant;
+import java.util.EnumSet;
+import java.util.Set;
 import sn.fidju.account.DirectoryUser;
+import sn.fidju.account.Role;
 import sn.fidju.fleet.Vehicle;
 import sn.fidju.fleet.VehicleStatus;
 
@@ -82,6 +85,27 @@ final class PlannedShiftRules {
      */
     static String displayName(DirectoryUser user) {
         return user.firstName() + " " + user.lastName();
+    }
+
+    /** Rôles du personnel (schéma {@code StaffRole}) : tous sauf {@code PASSENGER} et l'identité {@code TABLET}. */
+    static final Set<Role> STAFF_ROLES =
+            EnumSet.of(Role.DRIVER, Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN);
+
+    /**
+     * {@code PlannedShift.driverName} : nom affiché d'un compte au rôle {@code DRIVER}, sinon {@code null}. Défense en
+     * profondeur (revue de conformité C6) : un créneau enregistré avec l'identifiant d'un autre compte (passager, par
+     * exemple, avant le contrôle de l'issue #149) n'affiche pas son nom.
+     */
+    static String driverName(DirectoryUser user) {
+        return user.roles().contains(Role.DRIVER) ? displayName(user) : null;
+    }
+
+    /**
+     * {@code createdBy.displayName} : nom affiché d'un compte du personnel ({@link #STAFF_ROLES}), sinon {@code null}
+     * (passager seul ; revue de conformité C6).
+     */
+    static String authorName(DirectoryUser user) {
+        return user.roles().stream().anyMatch(STAFF_ROLES::contains) ? displayName(user) : null;
     }
 
     /**

@@ -23,6 +23,7 @@ import sn.fidju.account.UserDirectory;
 import sn.fidju.driver.PlannedShiftEntity.Snapshot;
 import sn.fidju.driver.PlannedShiftJournal.Action;
 import sn.fidju.driver.PlannedShiftJournal.Author;
+import sn.fidju.driver.PlannedShiftViews.Names;
 import sn.fidju.driver.PlannedShiftViews.PlannedShift;
 import sn.fidju.driver.PlannedShiftViews.PlannedShiftPage;
 import sn.fidju.driver.ShiftViews.VehicleSummary;
@@ -71,7 +72,8 @@ import sn.fidju.shared.IdGenerator;
  *
  * <p>Noms : les vues du back-office (écritures, {@code getPlannedShift}, {@code listPlannedShifts}) portent
  * {@code driverName} et {@code createdBy.displayName} (prénom et nom), lus par {@link UserDirectory#findAllById} en une
- * requête par réponse, page comprise. La vue de la tablette ({@code listMyPlannedShifts}) les laisse à {@code null}.
+ * requête par réponse, page comprise ; {@code driverName} seulement pour un compte au rôle {@code DRIVER},
+ * {@code createdBy.displayName} seulement pour un compte du personnel (revue de conformité C6). La vue de la tablette ({@code listMyPlannedShifts}) les laisse à {@code null}.
  * Ni numéro de téléphone ni matricule ne sont exposés.
  */
 @Service
@@ -322,7 +324,7 @@ class PlannedShiftService {
         boolean more = found.size() > size;
         List<PlannedShiftEntity> items = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
-        Map<UUID, String> names = withNames ? displayNames(items) : Map.of();
+        Names names = withNames ? displayNames(items) : Names.NONE;
         List<PlannedShift> views = items.stream()
                 .map(plannedShift -> PlannedShift.of(
                         plannedShift,
@@ -379,19 +381,32 @@ class PlannedShiftService {
      * Noms affichés des chauffeurs et des auteurs de ces créneaux, lus dans l'annuaire en une seule requête. Un compte
      * absent de l'annuaire n'a pas de nom ({@code null} dans la vue).
      */
-    private Map<UUID, String> displayNames(List<PlannedShiftEntity> items) {
-        Set<UUID> userIds = new HashSet<>();
+    private Names displayNames(List<PlannedShiftEntity> items) {
+        Set<UUID> driverIds = new HashSet<>();
+        Set<UUID> authorIds = new HashSet<>();
         for (PlannedShiftEntity plannedShift : items) {
-            userIds.add(plannedShift.driverId());
-            userIds.add(plannedShift.createdById());
+            driverIds.add(plannedShift.driverId());
+            authorIds.add(plannedShift.createdById());
         }
-        Map<UUID, String> names = new HashMap<>();
-        if (!userIds.isEmpty()) {
-            for (DirectoryUser user : directory.findAllById(userIds)) {
-                names.put(user.id(), PlannedShiftRules.displayName(user));
+        if (items.isEmpty()) {
+            return Names.NONE;
+        }
+        Set<UUID> userIds = new HashSet<>(driverIds);
+        userIds.addAll(authorIds);
+        Map<UUID, String> drivers = new HashMap<>();
+        Map<UUID, String> authors = new HashMap<>();
+        for (DirectoryUser user : directory.findAllById(userIds)) {
+            // Nom retenu seulement pour l'usage qui convient au compte (revue de conformité C6).
+            String driverName = PlannedShiftRules.driverName(user);
+            if (driverIds.contains(user.id()) && driverName != null) {
+                drivers.put(user.id(), driverName);
+            }
+            String authorName = PlannedShiftRules.authorName(user);
+            if (authorIds.contains(user.id()) && authorName != null) {
+                authors.put(user.id(), authorName);
             }
         }
-        return names;
+        return new Names(drivers, authors);
     }
 
     private VehicleSummary vehicleSummary(UUID vehicleId) {

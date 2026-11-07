@@ -20,7 +20,10 @@ enum DriverErrorCode {
     SHIFT_ALREADY_OPEN(409, "Service déjà ouvert"),
     /** 409 : action qui exige un service ouvert. */
     NO_OPEN_SHIFT(409, "Aucun service ouvert"),
-    /** 409 : chauffeur désactivé, qui ne peut pas recevoir de créneau ({@code createPlannedShift}). */
+    /**
+     * 409 : compte chauffeur désactivé, qui ne peut pas recevoir de créneau : chauffeur d'un créneau créé
+     * ({@code createPlannedShift}) ou nouveau chauffeur d'un créneau modifié ({@code updatePlannedShift}).
+     */
     DRIVER_NOT_AVAILABLE(409, "Chauffeur non disponible"),
     /** 409 : créneau qui chevauche un autre créneau du chauffeur ou du véhicule. */
     PLANNED_SHIFT_CONFLICT(409, "Créneau en conflit avec le planning"),
