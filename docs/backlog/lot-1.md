@@ -16,6 +16,8 @@ Story ajoutée par décision du product owner titulaire du 1er novembre 2026 : L
 
 Décision du product owner titulaire du 2 novembre 2026 intégrée : la liste « Courses » du back-office se relit toute seule toutes les 30 secondes, puis passera au temps réel (critère ajouté à L1-RID-04).
 
+Décisions du product owner titulaire des 2, 3 et 6 novembre 2026 consignées : ADR 0046. Un seul champ « Description » pour l'entretien réalisé (L1-FLT-02) ; motif d'une course annulée affiché au back-office dans la vue de détail de la course, gestionnaire de flotte compris (critère ajouté à L1-RID-04) ; motif d'écart du chauffeur réservé au chauffeur auteur, au gestionnaire de flotte et à l'administrateur, trace d'accès aux encaissements d'une remise conservée 3 mois (critères ajoutés à L1-DRV-02).
+
 Décisions du product owner titulaire du 5 novembre 2026 (soir) intégrées : ADR 0043. Sur « Flotte en direct », un tricycle hors service reste affiché, grisé, à la dernière position de son service ; `SUPPORT` et `ADMIN` gardent le suivi en direct (constat C5) (critère ajouté à L1-TRK-01). Suite du même soir intégrée : ADR 0044. Le nom du nouveau chauffeur affiché au dernier point du service précédent est accepté tel quel ; la réponse C5 vaut aussi pour les sujets WebSocket `/topic/fleet/positions` et `/topic/rides/{rideId}/driver-position`.
 
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
@@ -175,7 +177,7 @@ Critères d'acceptation
 - Étant donné un entretien planifié, quand le kilométrage du véhicule atteint le seuil ou que la date est atteinte, alors une alerte « entretien dû » apparaît au back-office avec le véhicule, la nature de l'entretien et l'échéance.
 - Étant donné un véhicule à entretenir, quand le gestionnaire le passe au statut `MAINTENANCE`, alors il n'est plus proposé au dispatch (L1-DSP-01) ni à l'attribution manuelle (L1-DSP-02).
 - Étant donné un véhicule avec une course en cours, quand le gestionnaire tente de le passer en `MAINTENANCE`, alors le changement est refusé jusqu'à la fin de la course.
-- Étant donné un entretien réalisé, quand le gestionnaire l'enregistre (date, kilométrage, nature, commentaire) et remet le véhicule au statut `ACTIVE`, alors l'entretien rejoint l'historique du véhicule, consultable au back-office.
+- Étant donné un entretien réalisé, quand le gestionnaire l'enregistre (date, kilométrage, description, en un seul champ, ADR 0046) et remet le véhicule au statut `ACTIVE`, alors l'entretien rejoint l'historique du véhicule, consultable au back-office.
 - Chaque changement de statut de véhicule est journalisé (qui, quand, ancien et nouveau statut).
 - Étant donné une tablette sans réseau, quand le chauffeur saisit le kilométrage, alors le relevé est mis en file avec l'ouverture ou la fermeture du service et renvoyé au retour du réseau, sans doublon.
 
@@ -443,6 +445,7 @@ Critères d'acceptation
 - Étant donné une course qui passe à `TERMINEE`, alors le passager et le chauffeur voient le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; la course passe à `PAYEE` à l'encaissement en espèces (L1-PAY-01) ou à la confirmation du paiement mobile (L1-PAY-02).
 - Une course terminée et non payée reste au statut `TERMINEE` (ADR 0009).
 - Back-office, liste « Courses » (décision du product owner titulaire du 2 novembre 2026) : étant donné la liste ouverte, alors elle est relue automatiquement toutes les 30 secondes, comme « Demandes sans chauffeur », et à tout moment avec « Actualiser » ; la relecture est suspendue tant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et l'introduction de la page le dit. Quand le cœur publiera `/topic/fleet/rides` (`docs/api/websocket.md`, section 3.2), la liste passera aux mises à jour poussées, la relecture toutes les 30 secondes restant le repli pendant une coupure.
+- Back-office, motif d'annulation (ADR 0046, décisions du product owner titulaire des 2 et 3 novembre 2026) : étant donné une course `ANNULEE`, quand l'opérateur, le gestionnaire de flotte ou le support ouvre sa vue de détail, alors le motif d'annulation (`Ride.cancellation.reason`) y est affiché. Comme sur l'écran de la PR #179 (`backoffice/README.md`), il est accompagné du rôle de l'auteur, du statut au moment de l'annulation (`fromStatus`, s'il est servi, ce champ n'étant pas requis au contrat) et de l'heure. Le motif est lu par `getRide`, dont les rôles au back-office sont l'opérateur (`OPERATOR`), le gestionnaire de flotte (`FLEET_MANAGER`) et le support (`SUPPORT`) ; le gestionnaire de flotte voit le motif (option A du 3 novembre 2026).
 
 ## Paiement
 
@@ -562,8 +565,14 @@ Critères d'acceptation
 - Étant donné une remise à valider, quand le gestionnaire saisit le montant remis en FCFA entiers, alors l'écart (montant remis moins montant attendu) est calculé ; un écart non nul exige un commentaire avant validation.
 - La validation est journalisée (qui, quand, montant attendu, montant remis, écart, commentaire).
 - Le back-office liste les remises à valider.
+- Motif d'écart (ADR 0046, arbitrage de la question 40 du 6 novembre 2026) : le motif d'écart saisi par le chauffeur à l'encaissement (`Payment.discrepancyReason`, 500 caractères au plus) n'est rendu qu'au chauffeur auteur de l'encaissement, au gestionnaire de flotte et à l'administrateur. Il est absent pour le passager, l'opérateur et le support, ainsi que des messages du sujet de la course (test d'API par rôle et test des messages).
+- Trace d'accès (ADR 0046, décision du 6 novembre 2026) : étant donné un gestionnaire de flotte ou un administrateur, quand il consulte les encaissements et les motifs d'écart d'une remise (`listCashHandoverPayments`), alors une trace d'accès est enregistrée avec les seuls identifiants (qui a consulté, quelle remise, quand) ; elle ne recopie jamais le motif.
+- La trace d'accès est conservée 3 mois, puis purgée (ADR 0046).
 
 Questions ouvertes
+- Échec d'écriture de la trace d'accès (Q42, PR #226) : refuser la lecture par une erreur 5xx (proposé) ou servir et alerter. À trancher par le product owner titulaire.
+- Granularité de la trace d'accès (Q43, PR #226) : une ligne par page lue (proposé) ou une par consultation. À trancher par le product owner titulaire.
+- Durée de conservation des corps de réponse mémorisés (`payment_idempotent_requests.response_body`) : non fixée.
 - Correction d'une remise après validation : interdite, ou possible par l'administrateur avec journalisation.
 - Remboursement en espèces (L1-PAY-03) d'une course déjà comptée dans une remise validée : effet sur la caisse à préciser.
 
