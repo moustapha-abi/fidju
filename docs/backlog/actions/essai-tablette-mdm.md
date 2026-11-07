@@ -68,7 +68,7 @@ Le compte ManageEngine peut verrouiller, effacer ou installer une app en silence
 
 1. **Second facteur par application d'authentification ou par clé de sécurité.** Jamais par SMS. Aucun numéro de téléphone n'est déclaré comme second facteur.
 2. **Codes de secours** imprimés ou notés à la création, remis au **product owner titulaire**, qui les garde hors du dépôt, hors des issues et hors de toute messagerie.
-3. **Adresse et téléphone de récupération professionnels** : boîte d'ABI (ou de Kanuuren SUARL après transfert) et ligne professionnelle, jamais une adresse ou un téléphone personnels.
+3. **Récupération** : par les codes de secours et une adresse professionnelle (boîte d'ABI, ou de Kanuuren SUARL après transfert), jamais personnelle. **Aucun téléphone de récupération ni numéro de connexion** : un code envoyé par SMS rouvrirait la voie exclue au point 1. Si un service impose un numéro, une ligne professionnelle dédiée, jamais la SIM d'une tablette ni un numéro publié.
 4. **Aucun partage des identifiants**, et chaque action est imputable à une seule personne. Le compte ManageEngine est nominatif au technicien : une personne qui a besoin d'une action dans la console la demande au technicien. En urgence seulement, le product owner titulaire peut reprendre le compte avec les codes de secours. Il note cet usage dans #13 (date, auteur, motif), puis applique le point 6 (changement du mot de passe et du second facteur).
 5. **Journal d'audit.** Au contrôle J+30 (section 6), relire le journal des actions de la console ManageEngine et l'activité de sécurité des deux comptes Google. Exporter et conserver le journal de la console, si l'édition Free le permet, à l'endroit choisi par le product owner titulaire, hors du dépôt.
 6. **Départ du technicien.** Le jour même, le product owner titulaire, avec les codes de secours :
@@ -86,7 +86,7 @@ Le compte ManageEngine peut verrouiller, effacer ou installer une app en silence
 2. Créer le compte avec l'**adresse professionnelle nominative du technicien d'ABI** (compte d'ABI pendant le pilote), et non une adresse personnelle ni une adresse partagée.
 3. **Pays et centre de données.** Le pays est présélectionné d'après l'adresse IP, et il détermine le centre de données. Avant de valider, vérifier que le compte sera créé sur le centre **Europe** (Amsterdam et Dublin). En cas de doute, s'arrêter et demander au support de ManageEngine plutôt que de créer un second compte.
 4. Lire et accepter les conditions de Zoho et de ManageEngine. Garder leur version datée ou une capture pour le dossier CDP (M10).
-5. Activer la validation en deux étapes sur le compte Zoho, par application d'authentification ou clé de sécurité. Déclarer une adresse et un téléphone de récupération professionnels. Remettre les codes de secours au product owner titulaire.
+5. Activer la validation en deux étapes sur le compte Zoho, par application d'authentification ou clé de sécurité. Déclarer une adresse de récupération professionnelle, sans téléphone de récupération (point 3). Remettre les codes de secours au product owner titulaire.
 6. Relever pour l'issue #13 :
    - l'adresse de la console après connexion ;
    - le centre de données indiqué dans les réglages du compte ;
@@ -110,7 +110,7 @@ Le transfert à Kanuuren SUARL est fixé à la fin du pilote (arbitrage du 7 nov
 
 ### H3. Compte Google de réactivation (eFRP)
 
-1. Créer un **compte Google dédié à la réactivation des tablettes, détenu par ABI pendant le pilote** (arbitrage du 7 novembre 2026), jamais un compte personnel ni un compte déjà utilisé à autre chose. Il respecte les exigences minimales ci-dessus. Ses identifiants sont gardés par le product owner titulaire, et remis au technicien seulement le temps d'une réactivation, notée dans #13. Il est transféré à Kanuuren SUARL à la fin du pilote.
+1. Créer un **compte Google dédié à la réactivation des tablettes, détenu par ABI pendant le pilote** (arbitrage du 7 novembre 2026), jamais un compte personnel ni un compte déjà utilisé à autre chose. Il respecte les exigences minimales ci-dessus. Ses identifiants sont gardés par le product owner titulaire. Pour une réactivation, il donne au technicien le mot de passe seulement pour cette réactivation, et le code du second facteur au moment de la connexion ; il change le mot de passe le jour même. La remise, sa date et son motif sont notés dans #13. Il est transféré à Kanuuren SUARL à la fin du pilote.
 2. Relever son identifiant numérique de compte (21 chiffres), selon la marche décrite par ManageEngine : page de l'API Google People, `userId` égal à `me`, connexion avec ce compte.
 3. Remettre au technicien l'adresse et l'identifiant numérique pour le profil eFRP (étape C8). Le mot de passe n'est pas dans la console.
 
@@ -239,7 +239,7 @@ En série, la liste autorisée prendra l'adresse de Keycloak de production.
 2. sur **décision écrite du gestionnaire de flotte ou du gérant de Kanuuren SUARL**, jamais du seul technicien ;
 3. **jamais pendant un service ouvert**, ni pour contrôler un chauffeur ;
 4. auteur, motif, début et fin **consignés** ;
-5. position communiquée **seulement au gérant** et, le cas échéant, **aux forces de l'ordre** ;
+5. position vue par le technicien d'ABI qui exécute la commande, et communiquée **seulement au gérant** et, le cas échéant, **aux forces de l'ordre** ;
 6. **historique supprimé** à la clôture ;
 7. **exclu** si la console exige la géolocalisation de tout le parc pour ce mode.
 
