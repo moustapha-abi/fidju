@@ -124,6 +124,6 @@ class RideEventViewTests {
                 ride.shiftId(), ride.pickup(), ride.dropoff(), ride.fareId(), ride.announcedPriceXof(),
                 ride.discountXof(), ride.amountDueXof(), ride.paymentMethod(), ride.customer(), ride.priceEstimateId(),
                 ride.driverNote(), ride.createdAt(), ride.acceptedAt(), ride.arrivedAt(), ride.startedAt(),
-                new StoredRide.Cancellation(DRIVER, Role.DRIVER, REASON, RideStatus.ACCEPTEE, NOW));
+                ride.completedAt(), new StoredRide.Cancellation(DRIVER, Role.DRIVER, REASON, RideStatus.ACCEPTEE, NOW));
     }
 }

@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -65,15 +66,20 @@ class RideRepository {
             + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId"
             + " WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
 
+    /** Destination d'une course (point, libellé et repère), remplacée à la fin d'une course hélée. */
+    private static final String UPDATE_DROPOFF = "UPDATE fidju.rides SET dropoff_point = " + POINT.formatted("dropoff")
+            + ", dropoff_label = :dropoffLabel, dropoff_landmark_id = :dropoffLandmarkId WHERE id = :id";
+
     private static final String INSERT_EVENT = "INSERT INTO fidju.ride_events"
             + " (id, ride_id, sequence, from_status, to_status, actor_user_id, actor_role, occurred_at, recorded_at)"
             + " VALUES (:id, :rideId, :sequence, :fromStatus, :toStatus, :actorUserId, :actorRole, :occurredAt,"
             + " :recordedAt)";
 
     /**
-     * Colonnes d'une course. L'heure d'arrivée au point de prise en charge ({@code Ride.arrivedAt}) est l'heure de
-     * réception de la dernière transition vers {@code SUR_PLACE} écrite dans le journal des événements de course (index
-     * unique {@code ride_events_ride_sequence_uk}) : aucune colonne propre, aucune migration.
+     * Colonnes d'une course. L'heure d'arrivée au point de prise en charge ({@code Ride.arrivedAt}) et l'heure de fin de
+     * course ({@code Ride.completedAt}) sont les heures de réception de la dernière transition vers {@code SUR_PLACE},
+     * et vers {@code TERMINEE}, écrites dans le journal des événements de course (index unique
+     * {@code ride_events_ride_sequence_uk}) : aucune colonne propre, aucune migration.
      */
     private static final String RIDE_COLUMNS = "SELECT id, origin, status, version, revision, driver_id, vehicle_id,"
             + " shift_id, ST_Y(pickup_point::geometry) AS pickup_lat, ST_X(pickup_point::geometry) AS pickup_lng,"
@@ -82,7 +88,9 @@ class RideRepository {
             + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
             + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id, driver_note,"
             + " created_at, accepted_at, (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
-            + " AND e.to_status = 'SUR_PLACE' ORDER BY e.sequence DESC LIMIT 1) AS arrived_at, started_at, cancelled_at,"
+            + " AND e.to_status = 'SUR_PLACE' ORDER BY e.sequence DESC LIMIT 1) AS arrived_at, started_at,"
+            + " (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
+            + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1) AS completed_at, cancelled_at,"
             + " cancelled_by_user_id, cancelled_by_role,"
             + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id"
             + " FROM fidju.rides";
@@ -245,14 +253,40 @@ class RideRepository {
                         Types.VARCHAR)
                 .addValue("finalPriceXof", paid == null ? null : paid.finalPriceXof(), Types.BIGINT)
                 .addValue("paidAt", paid == null ? null : utc(paid.at()), Types.TIMESTAMP_WITH_TIMEZONE)
-                // Seul un paiement réussi est enregistré sur la course dans cette partie (L1-PAY-01).
-                .addValue("paymentStatus", paid == null ? null : PAYMENT_SUCCEEDED, Types.VARCHAR)
+                // Seul un paiement réussi est enregistré sur la course (L1-PAY-01) ; une course à montant dû nul passée
+                // à PAYEE sans paiement n'a ni dernier paiement ni statut de paiement.
+                .addValue("paymentStatus", paymentStatus(paid), Types.VARCHAR)
                 .addValue("lastPaymentId", paid == null ? null : paid.paymentId(), Types.OTHER)
                 .addValue("fromStatus", from.status().name())
                 .addValue("fromRevision", from.revision()));
         if (updated != 1) {
             throw new IllegalStateException("Course " + to.id() + " modifiée pendant sa transition.");
         }
+        if (!Objects.equals(from.dropoff(), to.dropoff())) {
+            updateDropoff(to.id(), to.dropoff());
+        }
+    }
+
+    /**
+     * Statut du dernier paiement écrit sur la course : {@code SUCCEEDED} pour un paiement réussi, {@code null} sans
+     * paiement (course non payée, ou course à montant dû nul passée à {@code PAYEE} sans paiement).
+     */
+    static String paymentStatus(StoredRide.Paid paid) {
+        return paid == null || paid.paymentId() == null ? null : PAYMENT_SUCCEEDED;
+    }
+
+    /**
+     * Destination saisie par le chauffeur d'une course hélée à la fin de course ({@code completeRide}), écrite dans la
+     * transaction de la transition, course déjà verrouillée ; le point, le libellé et le repère sont remplacés ensemble
+     * (contrainte rides_dropoff_place_ck, V10).
+     */
+    private void updateDropoff(UUID id, Place dropoff) {
+        jdbc.update(UPDATE_DROPOFF, new MapSqlParameterSource()
+                .addValue("id", id)
+                .addValue("dropoffLat", dropoff == null ? null : dropoff.point().lat(), Types.DOUBLE)
+                .addValue("dropoffLng", dropoff == null ? null : dropoff.point().lng(), Types.DOUBLE)
+                .addValue("dropoffLabel", dropoff == null ? null : dropoff.label(), Types.VARCHAR)
+                .addValue("dropoffLandmarkId", dropoff == null ? null : dropoff.landmarkId(), Types.OTHER));
     }
 
     void insert(NewRideEvent event) {
@@ -439,6 +473,7 @@ class RideRepository {
                 instant(rs, "accepted_at"),
                 instant(rs, "arrived_at"),
                 instant(rs, "started_at"),
+                instant(rs, "completed_at"),
                 cancellation(rs),
                 paid(rs));
     }

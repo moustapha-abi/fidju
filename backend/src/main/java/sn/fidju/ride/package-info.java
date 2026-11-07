@@ -5,7 +5,8 @@
  * l'opérateur ({@code POST /api/v1/operator/rides}, L1-RID-02, partie 2), annulation avec motif
  * ({@code POST /api/v1/rides/{rideId}/cancel}, L1-RID-04, partie 1), arrivée au point de prise en charge et démarrage
  * de la course par le chauffeur ({@code POST /api/v1/rides/{rideId}/arrive} et {@code POST /api/v1/rides/{rideId}/start},
- * L1-RID-04, partie 3a), consultation d'une course
+ * L1-RID-04, partie 3a), fin de course par le chauffeur ({@code POST /api/v1/rides/{rideId}/complete}, L1-RID-04,
+ * partie 3b : passage aussitôt à {@code PAYEE} si le montant dû est nul), consultation d'une course
  * ({@code GET /api/v1/rides/{rideId}}) et liste des courses ({@code GET /api/v1/rides}) ; bascule en dispatch
  * opérateur, file des demandes sans chauffeur ({@code GET /api/v1/dispatch/unassigned-rides}) et attribution manuelle
  * ({@code PUT /api/v1/dispatch/rides/{rideId}/assignment}) (L1-DSP-02, partie 1) ; liste des repères locaux
@@ -24,7 +25,8 @@
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Pas encore : commande depuis l'app passager ({@code createPassengerRide}, L1-RID-01) et lien d'une course à un
- * compte passager, destination et fin de course ({@code setRideDropoff}, {@code completeRide}), attribution automatique
+ * compte passager, destination d'une course hélée en cours ({@code setRideDropoff}), échéance du paiement mobile à la
+ * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), attribution automatique
  * (L1-DSP-01 : en attendant, toute course qui entre en {@code RECHERCHE} bascule aussitôt chez l'opérateur), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), messages WebSocket, information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), API
