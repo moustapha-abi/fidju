@@ -1,6 +1,7 @@
 package sn.fidju.tracking;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -10,7 +11,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +43,8 @@ class AlertServiceTests {
     private final FleetService fleet = mock(FleetService.class);
     private final MaintenancePlanService plans = mock(MaintenancePlanService.class);
     private final UserDirectory users = mock(UserDirectory.class);
-    private final AlertService service = new AlertService(alerts, fleet, plans, users);
+    private final AlertService service =
+            new AlertService(alerts, fleet, plans, users, Clock.fixed(AT.plusSeconds(60), ZoneOffset.UTC));
 
     @Test
     @SuppressWarnings("unchecked")
@@ -86,6 +90,54 @@ class AlertServiceTests {
         // Libellé corrigé dans le plan : la lecture suivante le rend, rien n'est recopié dans l'alerte.
         when(plans.planLabels(anyCollection())).thenReturn(Map.of(plan, "Vidange et filtre"));
         assertThat(service.get(OPERATOR, due.id()).maintenancePlanLabel()).isEqualTo("Vidange et filtre");
+    }
+
+    // ---------------------------------------------------------------- accusé de réception
+
+    @Test
+    void acknowledgeWritesTheAuthorItsRoleAndTheServerTime() {
+        StoredAlert open = silent(10);
+        StoredAlert acknowledged = withStatus(open, AlertStatus.ACKNOWLEDGED);
+        when(alerts.find(open.id())).thenReturn(Optional.of(open), Optional.of(acknowledged));
+        when(alerts.acknowledge(any(), any(), any(), any(), any())).thenReturn(true);
+
+        Alert alert = service.acknowledge(OPERATOR, open.id(), AlertAcknowledgement.of("Pris en charge"));
+
+        verify(alerts).acknowledge(open.id(), AT.plusSeconds(60), OPERATOR.userId(), "OPERATOR", "Pris en charge");
+        assertThat(alert.status()).isEqualTo(AlertStatus.ACKNOWLEDGED);
+    }
+
+    @Test
+    void anInvisibleTypeIsNotFoundAndNothingIsWritten() {
+        StoredAlert licence = new StoredAlert(UUID.randomUUID(), AlertType.DRIVER_LICENSE_EXPIRING, AlertStatus.OPEN,
+                null, null, null, null, null, null, AT, null, null, null, null, null, null);
+        when(alerts.find(licence.id())).thenReturn(Optional.of(licence));
+
+        assertThatThrownBy(() -> service.acknowledge(OPERATOR, licence.id(), AlertAcknowledgement.NONE))
+                .isInstanceOfSatisfying(AlertException.class,
+                        e -> assertThat(e.code()).isEqualTo(AlertException.Code.RESOURCE_NOT_FOUND));
+        verify(alerts, never()).acknowledge(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void anAlertAcknowledgedOrResolvedMeanwhileIsAConflict() {
+        // Lue OPEN, mais close par le retour des positions avant la mise à jour conditionnelle.
+        StoredAlert open = silent(10);
+        when(alerts.find(open.id())).thenReturn(Optional.of(open), Optional.of(withStatus(open, AlertStatus.RESOLVED)));
+        when(alerts.acknowledge(any(), any(), any(), any(), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> service.acknowledge(OPERATOR, open.id(), AlertAcknowledgement.NONE))
+                .isInstanceOfSatisfying(AlertException.class, e -> {
+                    assertThat(e.code()).isEqualTo(AlertException.Code.ALERT_ALREADY_ACKNOWLEDGED);
+                    assertThat(e.getMessage()).isEqualTo(AlertException.ALREADY_RESOLVED);
+                });
+    }
+
+    private static StoredAlert withStatus(StoredAlert alert, AlertStatus status) {
+        return new StoredAlert(alert.id(), alert.type(), status, alert.vehicleId(), alert.driverId(), alert.shiftId(),
+                alert.rideId(), alert.position(), alert.positionRecordedAt(), alert.createdAt(),
+                status == AlertStatus.OPEN ? null : AT, null, null, null,
+                status == AlertStatus.RESOLVED ? AT : null, alert.maintenanceDue());
     }
 
     private static StoredAlert maintenanceDue(UUID planId, long secondsAgo) {
