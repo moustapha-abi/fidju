@@ -568,11 +568,11 @@ Critères d'acceptation
 - Motif d'écart (ADR 0046, arbitrage de la question 40 du 6 novembre 2026) : le motif d'écart saisi par le chauffeur à l'encaissement (`Payment.discrepancyReason`, 500 caractères au plus) n'est rendu qu'au chauffeur auteur de l'encaissement, au gestionnaire de flotte et à l'administrateur. Il est absent pour le passager, l'opérateur et le support, ainsi que des messages du sujet de la course (test d'API par rôle et test des messages).
 - Trace d'accès (ADR 0046, décision du 6 novembre 2026) : étant donné un gestionnaire de flotte ou un administrateur, quand il consulte les encaissements et les motifs d'écart d'une remise (`listCashHandoverPayments`), alors une trace d'accès est enregistrée avec les seuls identifiants (qui a consulté, quelle remise, quand) ; elle ne recopie jamais le motif.
 - La trace d'accès est conservée 3 mois, puis purgée (ADR 0046).
+- Échec d'écriture de la trace (ADR 0048, Q42 = A) : la lecture est refusée par une erreur 5xx ; aucun encaissement ni motif n'est servi sans trace.
+- Granularité de la trace (ADR 0048, Q43 = A) : une ligne de trace par page lue (réponse 200).
 
 Questions ouvertes
-- Échec d'écriture de la trace d'accès (Q42, PR #226) : refuser la lecture par une erreur 5xx (proposé) ou servir et alerter. À trancher par le product owner titulaire.
-- Granularité de la trace d'accès (Q43, PR #226) : une ligne par page lue (proposé) ou une par consultation. À trancher par le product owner titulaire.
-- Durée de conservation des corps de réponse mémorisés (`payment_idempotent_requests.response_body`) : non fixée.
+- ~~Durée de conservation des corps de réponse mémorisés (`payment_idempotent_requests.response_body`)~~ : levée par l'ADR 0047, point 6 (30 jours, puis suppression).
 - Correction d'une remise après validation : interdite, ou possible par l'administrateur avec journalisation.
 - Remboursement en espèces (L1-PAY-03) d'une course déjà comptée dans une remise validée : effet sur la caisse à préciser.
 
