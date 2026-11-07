@@ -84,7 +84,7 @@ class RideDriverTransitionRulesTests {
         StoredRide unassigned = new StoredRide(
                 UUID.randomUUID(), RideOrigin.OPERATEUR, RideStatus.DISPATCH_OPERATEUR, 3L, 3L, null, null, null,
                 new Place(new GeoPoint(0.1, 0.2), null, null), null, UUID.randomUUID(), 500L, 0L, 500L,
-                PaymentMethod.CASH, customer(), UUID.randomUUID(), null, CREATED, null, null, null, null);
+                PaymentMethod.CASH, customer(), UUID.randomUUID(), null, CREATED, null, null, null, null, null);
 
         assertThat(RideRules.isAssignedDriverOnCallingVehicle(
                         new RideReader(DRIVER, Set.of(Role.DRIVER), VEHICLE), unassigned))
@@ -240,7 +240,7 @@ class RideDriverTransitionRulesTests {
                 UUID.randomUUID(), RideOrigin.OPERATEUR, status, 4L, 4L, DRIVER, VEHICLE, SHIFT,
                 new Place(new GeoPoint(0.1, 0.2), null, null), new Place(new GeoPoint(0.3, 0.4), null, null),
                 UUID.randomUUID(), 500L, 0L, 500L, PaymentMethod.CASH, customer(), UUID.randomUUID(), null, CREATED,
-                ACCEPTED, null, status == RideStatus.EN_COURSE ? NOW : null, cancellation);
+                ACCEPTED, null, status == RideStatus.EN_COURSE ? NOW : null, null, cancellation);
     }
 
     private static Customer customer() {

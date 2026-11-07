@@ -13,8 +13,9 @@ import sn.fidju.shared.PhoneNumber;
 
 /**
  * Règles de {@code createHailedRide}, {@code createOperatorRide}, {@code listRides}, {@code cancelRide},
- * {@code markRideArrived} et {@code startRide} reprises du contrat (opérations, schémas {@code HailedRideCreate},
- * {@code OperatorRideCreate}, {@code RideCancellation}, {@code RideTransition},
+ * {@code markRideArrived}, {@code startRide} et {@code completeRide} reprises du contrat (opérations, schémas
+ * {@code HailedRideCreate}, {@code OperatorRideCreate}, {@code RideCancellation}, {@code RideTransition},
+ * {@code RideCompletion},
  * {@code Place}, {@code Point}, {@code Ride}) et de l'ADR 0015. Aucun prix, délai, tolérance ni zone n'est fixé ici :
  * le prix vient du module Tarification, la zone de service du module Suivi.
  *
@@ -394,6 +395,70 @@ final class RideRules {
         return new StringBuilder()
                 .append("rideId=").append(rideId)
                 .append("|tabletId=").append(tabletId == null ? "-" : tabletId)
+                .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
+                .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
+                .toString();
+    }
+
+    /**
+     * Vrai si le chauffeur peut terminer la course ({@code completeRide}) : depuis {@code EN_COURSE} seulement (contrat,
+     * tableau des transitions du tag {@code ride} ; section 6 du dossier : « {@code EN_COURSE --> TERMINEE} ») ; tout
+     * autre statut reçoit {@code 409 INVALID_RIDE_TRANSITION}.
+     */
+    static boolean mayComplete(RideStatus status) {
+        return status == RideStatus.EN_COURSE;
+    }
+
+    /**
+     * Vrai si la fin de course exige une destination dans le corps ({@code completeRide} : « Pour une course hélée sans
+     * destination, {@code dropoff} est obligatoire », {@code 422 DROPOFF_REQUIRED}) : course hélée sans destination
+     * enregistrée, corps sans destination.
+     */
+    static boolean completionNeedsDropoff(StoredRide ride, RideCompletionOrder order) {
+        return ride.origin() == RideOrigin.HELEE && ride.dropoff() == null && order.dropoff() == null;
+    }
+
+    /**
+     * Vrai si la course terminée passe aussitôt à {@code PAYEE}, sans paiement : montant dû nul (contrat, tag
+     * {@code payment} et opération {@code completeRide} : « Si le montant dû est nul, la course passe aussitôt à
+     * {@code PAYEE} »). Le montant dû est le prix annoncé moins la réduction, fixés à la création de la course
+     * (contrainte rides_amounts_ck, V10) ; aucune valeur n'est fixée ici.
+     */
+    static boolean isSettledAtCompletion(StoredRide ride) {
+        return ride.amountDueXof() == 0L;
+    }
+
+    /**
+     * Corps {@code RideCompletion}, facultatif : {@code dropoff} facultatif au format {@code Place} (point obligatoire
+     * s'il est donné, libellé d'au plus 200 caractères) ; {@code position} facultative au format {@code Point} ;
+     * {@code occurredAt} facultatif, contrôlé dans son seul format à la lecture du corps. Un corps absent vaut un corps
+     * vide.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static RideCompletionOrder completion(RideCompletionRequest body) {
+        if (body == null) {
+            return RideCompletionOrder.EMPTY;
+        }
+        Place dropoff = dropoff(body.dropoff());
+        GeoPoint position = body.position() == null ? null : point("position", body.position());
+        return new RideCompletionOrder(dropoff, position, truncated(body.occurredAt()));
+    }
+
+    /**
+     * Forme canonique d'une fin de course pour l'idempotence : la course visée, la tablette appelante (comme
+     * {@link #fingerprint(UUID, UUID, RideTransitionOrder)}, ADR 0040 point 5), la destination, la position et l'heure
+     * du geste (l'opération est ajoutée par {@link RideIdempotency}). Un corps absent et un corps vide sont la même
+     * requête. Seule son empreinte SHA-256 est conservée, jamais cette forme.
+     *
+     * @param tabletId tablette appelante, ou {@code null} si aucune n'est résolue
+     */
+    static String fingerprint(UUID rideId, UUID tabletId, RideCompletionOrder order) {
+        GeoPoint position = order.position();
+        return new StringBuilder()
+                .append("rideId=").append(rideId)
+                .append("|tabletId=").append(tabletId == null ? "-" : tabletId)
+                .append("|dropoff=").append(order.dropoff() == null ? "-" : canonical(order.dropoff()))
                 .append("|position=").append(position == null ? "-" : position.lat() + "," + position.lng())
                 .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
                 .toString();

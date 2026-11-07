@@ -71,8 +71,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code GET /api/v1/rides/{rideId}/events} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER},
  *       {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
- *       {@code OPERATOR} ; {@code POST /api/v1/rides/{rideId}/arrive} et {@code POST /api/v1/rides/{rideId}/start} : en
- *       plus, le rôle {@code DRIVER} ; vérifiés par le filtre de la même façon ;
+ *       {@code OPERATOR} ; {@code POST /api/v1/rides/{rideId}/arrive}, {@code POST /api/v1/rides/{rideId}/start} et
+ *       {@code POST /api/v1/rides/{rideId}/complete} : en plus, le rôle {@code DRIVER} ; vérifiés par le filtre de la
+ *       même façon ;
  *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
@@ -226,9 +227,12 @@ class SecurityConfiguration {
     static final String RIDE_CANCEL_PATH = "/api/v1/rides/*/cancel";
 
     /**
-     * Transitions du chauffeur ({@code markRideArrived} et {@code startRide}, L1-RID-04) : {@code x-roles: [DRIVER]}.
+     * Transitions du chauffeur ({@code markRideArrived}, {@code startRide} et {@code completeRide}, L1-RID-04) :
+     * {@code x-roles: [DRIVER]}.
      */
-    static final String[] RIDE_DRIVER_TRANSITION_PATHS = {"/api/v1/rides/*/arrive", "/api/v1/rides/*/start"};
+    static final String[] RIDE_DRIVER_TRANSITION_PATHS = {
+        "/api/v1/rides/*/arrive", "/api/v1/rides/*/start", "/api/v1/rides/*/complete"
+    };
 
     /** {@code x-roles} de {@code cancelRide}. */
     static final String[] RIDE_CANCEL_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};

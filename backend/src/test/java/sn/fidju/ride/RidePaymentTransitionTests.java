@@ -65,7 +65,7 @@ class RidePaymentTransitionTests {
         assertThatThrownBy(() -> new StoredRide(
                         finished.id(), finished.origin(), RideStatus.TERMINEE, 2L, 2L, DRIVER, VEHICLE, SHIFT,
                         finished.pickup(), null, finished.fareId(), 500L, 0L, 500L, finished.paymentMethod(), null,
-                        null, null, finished.createdAt(), null, null, finished.startedAt(), null, paid))
+                        null, null, finished.createdAt(), null, null, finished.startedAt(), null, null, paid))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new StoredRide.Paid(UUID.randomUUID(), -1L, NOW))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -109,6 +109,6 @@ class RidePaymentTransitionTests {
         return new StoredRide(
                 hailed.id(), hailed.origin(), status, 3L, 4L, DRIVER, VEHICLE, SHIFT, hailed.pickup(), null,
                 hailed.fareId(), 500L, 0L, 500L, hailed.paymentMethod(), null, null, null, hailed.createdAt(), null,
-                null, hailed.startedAt(), cancellation);
+                null, hailed.startedAt(), null, cancellation);
     }
 }

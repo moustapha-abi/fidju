@@ -171,7 +171,8 @@ class OperatorDispatchRulesTests {
         return new StoredRide(
                 hailed.id(), RideOrigin.OPERATEUR, status, 2L, 2L, null, null, null, hailed.pickup(),
                 hailed.dropoff(), hailed.fareId(), hailed.announcedPriceXof(), hailed.discountXof(),
-                hailed.amountDueXof(), hailed.paymentMethod(), null, null, null, CREATED, null, null, null, null);
+                hailed.amountDueXof(), hailed.paymentMethod(), null, null, null, CREATED, null, null, null, null,
+                null);
     }
 
     private static void assertRefusedOnCursor(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {

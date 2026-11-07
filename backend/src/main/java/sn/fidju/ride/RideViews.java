@@ -116,10 +116,13 @@ final class RideViews {
      *       du chauffeur ({@code driver.averageRating}, ADR 0033) n'est donc jamais servie, ni dans les autres vues, ni
      *       dans la file des demandes sans chauffeur et l'attribution manuelle (L1-DSP-02) ;
      *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
-     *   <li>{@code mobilePaymentDeadlineAt} : paiement mobile non réalisé (L1-PAY-02). {@code finalPriceXof},
-     *       {@code paidAt} et {@code paymentStatus} ({@code SUCCEEDED}) ne sont renseignés que sur une course payée par
-     *       un encaissement en espèces (L1-PAY-01, partie 1) ; aucun paiement n'existe avant {@code TERMINEE} (ADR
-     *       0009) ;
+     *   <li>{@code mobilePaymentDeadlineAt} : paiement mobile non réalisé (L1-PAY-02) ; même une course en mode mobile
+     *       terminée ({@code completeRide}) n'a pas d'échéance, faute du paramètre {@code mobilePaymentTimeoutSeconds}
+     *       (valeur non fixée, ADR 0009). {@code finalPriceXof}, {@code paidAt} et {@code paymentStatus}
+     *       ({@code SUCCEEDED}) ne sont renseignés que sur une course payée par un encaissement en espèces (L1-PAY-01,
+     *       partie 1) ; une course à montant dû nul passée à {@code PAYEE} à la fin de course a un prix final nul et
+     *       {@code paidAt}, sans {@code paymentStatus} (aucun paiement) ; aucun paiement n'existe avant
+     *       {@code TERMINEE} (ADR 0009) ;
      *   <li>{@code pickupEtaSeconds} et les horodatages des étapes non encore réalisées.
      * </ul>
      *
@@ -183,7 +186,7 @@ final class RideViews {
                     ride.amountDueXof(),
                     paid == null ? null : paid.finalPriceXof(),
                     ride.paymentMethod(),
-                    paid == null ? null : RideRepository.PAYMENT_SUCCEEDED,
+                    RideRepository.paymentStatus(paid),
                     null,
                     null,
                     CancellationView.of(cancellation),
@@ -191,7 +194,7 @@ final class RideViews {
                     ride.acceptedAt(),
                     ride.arrivedAt(),
                     ride.startedAt(),
-                    null,
+                    ride.completedAt(),
                     paid == null ? null : paid.at(),
                     cancellation == null ? null : cancellation.at());
         }

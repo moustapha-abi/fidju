@@ -58,8 +58,8 @@ import sn.fidju.ride.RideStatusChanged;
  * Encaissement en espèces d'une course terminée ({@code recordCashPayment}, L1-PAY-01, partie 1) de bout en bout dans
  * le cœur : jetons signés localement et contrôles réels de la sécurité (tablette appelante comprise), contrôleur,
  * idempotence, service du module Paiement, passage à {@code PAYEE} par l'API publique du module Courses, et vraie base
- * PostgreSQL avec PostGIS (Testcontainers). La fin de course ({@code completeRide}) n'est pas encore réalisée : les
- * courses sont écrites directement en base au statut voulu.
+ * PostgreSQL avec PostGIS (Testcontainers). Les courses sont écrites directement en base au statut voulu (la fin de
+ * course, {@code completeRide}, a ses propres tests dans le module Courses).
  *
  * <p>Chaque test part de tables de courses et de paiements vides, avec deux véhicules actifs, leurs tablettes et un
  * service ouvert par chauffeur, et laisse ces tables vides.

@@ -25,9 +25,8 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Idempotence des opérations de modification du module ({@code createHailedRide}, {@code cancelRide},
- * {@code markRideArrived} et {@code startRide}, clé obligatoire ; {@code createOperatorRide}, clé facultative : voir
- * {@link #executeWithoutKey}), selon la section
- * « Idempotence » du contrat. Même mécanisme que celui du module {@code driver} ({@code ShiftIdempotency}), propre au
+ * {@code markRideArrived}, {@code startRide} et {@code completeRide}, clé obligatoire ; {@code createOperatorRide}, clé
+ * facultative : voir {@link #executeWithoutKey}), selon la section « Idempotence » du contrat. Même mécanisme que celui du module {@code driver} ({@code ShiftIdempotency}), propre au
  * module en attendant le mécanisme commun de {@code sn.fidju.shared} (issue #115), qui remplacera les deux.
  *
  * <p>La clé est rattachée à l'appelant (le {@code sub} du jeton) : la même clé envoyée par un autre appelant est une
@@ -45,8 +44,8 @@ import sn.fidju.shared.IdGenerator;
  * </ol>
  *
  * <p>Le rejeu d'une réponse de succès peut être adapté à l'état actuel ({@link Call#onReplay}) : le rejeu de
- * {@code markRideArrived} ou {@code startRide} ne redonne jamais le numéro du client au chauffeur si la course n'est
- * plus {@code ACCEPTEE} ou {@code SUR_PLACE} (ADR 0019).
+ * {@code markRideArrived}, {@code startRide} ou {@code completeRide} ne redonne jamais le numéro du client au chauffeur
+ * si la course n'est plus {@code ACCEPTEE} ou {@code SUR_PLACE} (ADR 0019).
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée. La réponse mémorisée est l'objet {@code Ride} renvoyé, qui
  * contient le départ et l'arrivée de la course, et pour une course saisie par l'opérateur le numéro et le nom du
@@ -94,9 +93,9 @@ class RideIdempotency {
      * @param successStatus code HTTP de la réponse de succès
      * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur
      * @param onReplay appliqué au corps d'une réponse de succès mémorisée avant de la rejouer, dans la transaction du
-     *     rejeu ({@code markRideArrived}, {@code startRide} : périmètre actuel de l'appelant revérifié, puis retrait du
-     *     numéro du client selon le statut actuel de la course, ADR 0019) ; une {@link RideException} levée ici est rendue
-     *     comme refus, sans être mémorisée ; identité pour les autres opérations
+     *     rejeu ({@code markRideArrived}, {@code startRide}, {@code completeRide} : périmètre actuel de l'appelant
+     *     revérifié, puis retrait du numéro du client selon le statut actuel de la course, ADR 0019) ; une
+     *     {@link RideException} levée ici est rendue comme refus, sans être mémorisée ; identité pour les autres opérations
      */
     record Call(
             UUID callerId,

@@ -18,12 +18,17 @@ enum RideErrorCode {
     RIDE_NOT_CANCELLABLE(409, "Course non annulable"),
     /** 409 : course qui n'est pas au statut {@code DISPATCH_OPERATEUR} ({@code assignRideManually}). */
     RIDE_NOT_AWAITING_OPERATOR(409, "Course hors attente d'attribution"),
-    /** 409 : transition interdite depuis le statut courant ({@code markRideArrived}, {@code startRide}). */
+    /**
+     * 409 : transition interdite depuis le statut courant ({@code markRideArrived}, {@code startRide},
+     * {@code completeRide}).
+     */
     INVALID_RIDE_TRANSITION(409, "Transition de course interdite"),
     /** 409 : chauffeur hors service, occupé, ou dont le véhicule n'est pas {@code ACTIVE}. */
     DRIVER_NOT_AVAILABLE(409, "Chauffeur non disponible"),
     /** 422 : même clé d'idempotence, requête différente. */
     IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
+    /** 422 : course hélée terminée sans destination ({@code completeRide}). */
+    DROPOFF_REQUIRED(422, "Destination obligatoire"),
     /** 422 : départ ou arrivée hors zone de service. */
     OUTSIDE_SERVICE_AREA(422, "Hors zone de service"),
     /** 422 : estimation de prix expirée ou antérieure à une modification du tarif. */

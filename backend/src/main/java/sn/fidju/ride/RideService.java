@@ -42,7 +42,7 @@ import sn.fidju.tracking.ServiceZones;
 
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
- * arrivée au point de prise en charge et démarrage de la course par le chauffeur (L1-RID-04, partie 3a),
+ * arrivée au point de prise en charge, démarrage et fin de la course par le chauffeur (L1-RID-04, parties 3a et 3b),
  * annulation avec motif (L1-RID-04, partie 1), consultation d'une course, de son journal des transitions (L1-RID-04)
  * et liste des courses ; bascule en dispatch opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1) ; passage à {@code PAYEE}
  * sur un paiement réussi, demandé par le module {@code payment} ({@link RidePaymentUpdates}, L1-PAY-01, partie 1).
@@ -301,9 +301,90 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     }
 
     /**
+     * Fin de course par le chauffeur ({@code completeRide}, L1-RID-04, partie 3b) : {@code EN_COURSE} →
+     * {@code TERMINEE}, dans cet ordre :
+     *
+     * <ol>
+     *   <li>course lue et verrouillée jusqu'à la fin de la transaction ({@link RideRepository#lockById}), comme pour
+     *       {@link #driverTransition} : une autre transition, un encaissement ou une annulation de la même course
+     *       attend, puis relit l'état validé ;
+     *   <li>course inconnue, attribuée à un autre chauffeur, ou rattachée à un autre véhicule que celui de la tablette
+     *       appelante : {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide} ;
+     *   <li>statut autre que {@code EN_COURSE} : {@code 409 INVALID_RIDE_TRANSITION} ;
+     *   <li>course hélée sans destination, corps sans destination ({@link RideRules#completionNeedsDropoff}) :
+     *       {@code 422 DROPOFF_REQUIRED} ;
+     *   <li>course écrite au statut {@code TERMINEE}, avec la destination du corps pour une course hélée
+     *       ({@link StoredRide#completed}) ; prix annoncé, réduction et montant dû inchangés (ADR 0007 et 0009) ;
+     *       {@code version} et {@code revision} avancées de 1 ; transition écrite dans le journal des événements de
+     *       course (chauffeur auteur, heure de réception, heure du geste si elle est fournie) ; événement
+     *       {@link RideStatusChanged} publié. L'heure de fin de course ({@code completedAt}) est l'heure de réception de
+     *       cette transition ;
+     *   <li>montant dû nul ({@link RideRules#isSettledAtCompletion}) : la course passe aussitôt de {@code TERMINEE} à
+     *       {@code PAYEE}, sans paiement (contrat, opération {@code completeRide}) ; seconde transition, action du
+     *       système ({@code SYSTEM}), journalisée et publiée dans la même transaction. Sinon la course reste
+     *       {@code TERMINEE} jusqu'à un paiement réussi ({@link RidePaymentUpdates}), et y reste si elle n'est jamais
+     *       payée (ADR 0009).
+     * </ol>
+     *
+     * <p>Hors de cette partie (L1-PAY-02, paramètres non fixés) : échéance du paiement mobile
+     * ({@code mobilePaymentDeadlineAt}, toujours nulle) et message {@code PAYMENT_AWAITED} ; une course en mode mobile
+     * se termine comme une autre. Pas encore : messages WebSocket, push et SMS (l'événement suffit à leurs futurs
+     * consommateurs). Aucune règle de distance, de durée ni de zone pour la destination : ni le contrat ni le dossier
+     * n'en fixent pour la fin de course.
+     *
+     * <p>Minimisation : la position facultative du corps n'a ni colonne ni journal ; la destination n'est jamais
+     * journalisée.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView complete(UUID rideId, RideReader reader, RideCompletionOrder order) {
+        StoredRide ride = rides.lockById(rideId)
+                .filter(found -> RideRules.isAssignedDriverOnCallingVehicle(reader, found))
+                .orElseThrow(RideException::notFound);
+        if (!RideRules.mayComplete(ride.status())) {
+            throw new RideException(
+                    RideErrorCode.INVALID_RIDE_TRANSITION,
+                    "La course est au statut " + ride.status() + " ; cette action attend le statut "
+                            + RideStatus.EN_COURSE + ".");
+        }
+        if (RideRules.completionNeedsDropoff(ride, order)) {
+            throw new RideException(
+                    RideErrorCode.DROPOFF_REQUIRED, "Indiquez la destination de la course hélée pour la terminer.");
+        }
+
+        Instant now = now();
+        StoredRide completed = ride.completed(order.dropoff(), now);
+        rides.updateStatus(ride, completed);
+        RideStatusChanged.Actor driver = new RideStatusChanged.Actor(reader.userId(), Role.DRIVER);
+        recordTransition(ride, completed, driver, order.occurredAt(), now);
+        log.info(
+                "Course {} passée de {} à {} par le chauffeur {} (véhicule {}) : version {}, révision {}.",
+                completed.id(),
+                ride.status(),
+                completed.status(),
+                reader.userId(),
+                completed.vehicleId(),
+                completed.version(),
+                completed.revision());
+        if (!RideRules.isSettledAtCompletion(completed)) {
+            return view(completed, reader, new HashMap<>());
+        }
+
+        StoredRide settled = completed.settledWithoutPayment(now);
+        rides.updateStatus(completed, settled);
+        recordTransition(completed, settled, null, null, now);
+        log.info(
+                "Course {} à montant dû nul passée à PAYEE sans paiement : version {}, révision {}.",
+                settled.id(),
+                settled.version(),
+                settled.revision());
+        return view(settled, reader, new HashMap<>());
+    }
+
+    /**
      * Statut actuel de la course, relu sans verrou dans la transaction en cours, si l'appelant en est encore le
      * chauffeur attribué sur le véhicule de sa tablette appelante ({@link RideRules#isAssignedDriverOnCallingVehicle}) ;
-     * vide sinon, ou si elle est inconnue. Sert au rejeu idempotent de {@code markRideArrived} et {@code startRide} : la
+     * vide sinon, ou si elle est inconnue. Sert au rejeu idempotent de {@code markRideArrived}, {@code startRide} et
+     * {@code completeRide} : la
      * réponse mémorisée n'est rendue qu'à un appelant qui a encore accès à la course, et sans le numéro du client si la
      * course n'est plus {@code ACCEPTEE} ou {@code SUR_PLACE} (ADR 0019).
      */

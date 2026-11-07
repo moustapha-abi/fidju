@@ -28,10 +28,13 @@ import sn.fidju.shared.GeoPoint;
  * @param arrivedAt heure de réception du passage à {@code SUR_PLACE} ({@code markRideArrived}), {@code null} avant ;
  *     sans colonne propre, elle est relue dans le journal des événements de course ({@link RideRepository})
  * @param startedAt heure de réception du passage à {@code EN_COURSE}, {@code null} avant
+ * @param completedAt heure de réception du passage à {@code TERMINEE} ({@code completeRide}), {@code null} avant ; sans
+ *     colonne propre, elle est relue dans le journal des événements de course ({@link RideRepository}), comme
+ *     {@code arrivedAt}
  * @param cancellation annulation, renseignée si et seulement si la course est {@code ANNULEE}
- * @param paid paiement réussi qui a fait passer la course à {@code PAYEE} (migration V21), renseigné seulement pour une
- *     course {@code PAYEE} ; {@code null} pour toute autre course, et pour une course {@code PAYEE} écrite sans
- *     paiement par le cœur (aucune route ne le fait encore ; voir la contrainte rides_paid_ck de V21)
+ * @param paid passage à {@code PAYEE} (migration V21), renseigné seulement pour une course {@code PAYEE} : paiement
+ *     réussi, ou, pour une course à montant dû nul, passage sans paiement à la fin de course
+ *     ({@link #settledWithoutPayment}, sans identifiant de paiement) ; {@code null} pour toute autre course
  */
 record StoredRide(
         UUID id,
@@ -56,6 +59,7 @@ record StoredRide(
         Instant acceptedAt,
         Instant arrivedAt,
         Instant startedAt,
+        Instant completedAt,
         Cancellation cancellation,
         Paid paid) {
 
@@ -99,6 +103,7 @@ record StoredRide(
             Instant acceptedAt,
             Instant arrivedAt,
             Instant startedAt,
+            Instant completedAt,
             Cancellation cancellation) {
         this(
                 id,
@@ -123,6 +128,7 @@ record StoredRide(
                 acceptedAt,
                 arrivedAt,
                 startedAt,
+                completedAt,
                 cancellation,
                 null);
     }
@@ -132,7 +138,8 @@ record StoredRide(
      * {@code paymentStatus} à {@code SUCCEEDED} ; migration V21).
      *
      * @param paymentId paiement réussi, dernier paiement de la course ; jamais {@code null} pour un paiement enregistré
-     *     par {@link StoredRide#paid}
+     *     par {@link StoredRide#paid} ; {@code null} pour une course à montant dû nul passée à {@code PAYEE} sans
+     *     paiement ({@link StoredRide#settledWithoutPayment})
      * @param finalPriceXof prix effectivement payé : pour un encaissement en espèces, le montant encaissé
      * @param at heure de réception du paiement réussi par le serveur
      */
@@ -208,6 +215,7 @@ record StoredRide(
                 null,
                 null,
                 now,
+                null,
                 null);
     }
 
@@ -243,6 +251,7 @@ record StoredRide(
                 estimate.estimateId(),
                 order.note(),
                 now,
+                null,
                 null,
                 null,
                 null,
@@ -316,6 +325,7 @@ record StoredRide(
                 now,
                 arrivedAt,
                 startedAt,
+                completedAt,
                 null,
                 null);
     }
@@ -346,6 +356,99 @@ record StoredRide(
             throw new IllegalStateException("Course " + id + " : démarrage impossible au statut " + this.status + ".");
         }
         return moved(RideStatus.EN_COURSE, null, arrivedAt, now);
+    }
+
+    /**
+     * La même course terminée par son chauffeur ({@code completeRide}, L1-RID-04) : statut {@code TERMINEE}, heure de
+     * fin de course ; {@code version} et {@code revision} avancent de 1. Prix annoncé, réduction et montant dû ne
+     * changent pas (ADR 0007 et 0009, L1-RID-03).
+     *
+     * <p>Destination : pour une course hélée ({@code HELEE}), celle du corps est enregistrée si elle est donnée (elle
+     * remplace une destination déjà saisie, comme le ferait {@code setRideDropoff}) ; pour une autre origine, la
+     * destination reste celle de la commande et {@code dropoff} est ignoré.
+     *
+     * @param dropoff destination du corps, déjà contrôlée, ou {@code null}
+     * @param now heure de réception par le serveur
+     * @throws IllegalStateException si la course n'est pas {@code EN_COURSE} ({@link RideRules#mayComplete}), ou si une
+     *     course hélée resterait sans destination ({@link RideRules#completionNeedsDropoff})
+     */
+    StoredRide completed(Place dropoff, Instant now) {
+        if (!RideRules.mayComplete(this.status)) {
+            throw new IllegalStateException(
+                    "Course " + id + " : fin de course impossible au statut " + this.status + ".");
+        }
+        Place finalDropoff = origin == RideOrigin.HELEE && dropoff != null ? dropoff : this.dropoff;
+        if (origin == RideOrigin.HELEE && finalDropoff == null) {
+            throw new IllegalStateException("Course hélée " + id + " : fin de course sans destination.");
+        }
+        return new StoredRide(
+                id,
+                origin,
+                RideStatus.TERMINEE,
+                version + 1,
+                revision + 1,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                finalDropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                arrivedAt,
+                startedAt,
+                now,
+                null,
+                null);
+    }
+
+    /**
+     * La même course terminée à montant dû nul, passée aussitôt à {@code PAYEE} sans paiement (contrat, opération
+     * {@code completeRide} et tag {@code payment}) : prix final nul, heure de passage à {@code PAYEE}, aucun dernier
+     * paiement ni statut de paiement ; {@code version} et {@code revision} avancent de 1.
+     *
+     * @param now heure de réception par le serveur
+     * @throws IllegalStateException si la course n'est pas {@code TERMINEE} ou si son montant dû n'est pas nul
+     *     ({@link RideRules#isSettledAtCompletion})
+     */
+    StoredRide settledWithoutPayment(Instant now) {
+        if (this.status != RideStatus.TERMINEE || !RideRules.isSettledAtCompletion(this)) {
+            throw new IllegalStateException(
+                    "Course " + id + " : passage à PAYEE sans paiement impossible (statut " + this.status + ").");
+        }
+        return new StoredRide(
+                id,
+                origin,
+                RideStatus.PAYEE,
+                version + 1,
+                revision + 1,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                dropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                arrivedAt,
+                startedAt,
+                completedAt,
+                null,
+                new Paid(null, 0L, now));
     }
 
     /**
@@ -384,6 +487,7 @@ record StoredRide(
                 acceptedAt,
                 arrivedAt,
                 startedAt,
+                completedAt,
                 null,
                 new Paid(paymentId, finalPriceXof, now));
     }
@@ -416,6 +520,7 @@ record StoredRide(
                 acceptedAt,
                 arrivedAt,
                 startedAt,
+                completedAt,
                 cancellation,
                 paid);
     }
