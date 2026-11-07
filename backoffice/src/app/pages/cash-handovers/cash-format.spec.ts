@@ -10,6 +10,7 @@ import {
   gapOf,
   parseReceivedAmount,
   receivedAmountValidator,
+  vehicleOf,
 } from './cash-format';
 
 describe('Caisse : mise en forme', () => {
@@ -73,5 +74,13 @@ describe('Caisse : mise en forme', () => {
     expect(parseReceivedAmount('1800,5')).toBeNull();
     expect(parseReceivedAmount('9007199254740993')).toBeNull();
     expect(parseReceivedAmount(1800)).toBeNull();
+  });
+
+  it('lit le véhicule porté par la remise, sinon rien', () => {
+    const vehicle = { id: 'v-1', plateNumber: 'DEMO-ZG-01', fleetNumber: null };
+    expect(vehicleOf({ vehicle })).toBe(vehicle);
+    expect(vehicleOf({})).toBeNull();
+    expect(vehicleOf({ vehicle: null })).toBeNull();
+    expect(vehicleOf({ vehicle: { id: 'v-1', plateNumber: '  ' } })).toBeNull();
   });
 });

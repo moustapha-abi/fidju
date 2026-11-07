@@ -7,20 +7,22 @@ import {
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRouteSnapshot, provideRouter } from '@angular/router';
 
-import { cashHandover, driver, shift, shiftSummary } from '../../../testing/driver-fixtures';
+import {
+  cashHandover,
+  cashHandoverPayment,
+  driver,
+  shift,
+  shiftSummary,
+} from '../../../testing/driver-fixtures';
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem } from '../../../testing/fleet-fixtures';
-import { CashHandover, Driver, ShiftSummary } from '../../api/driver.models';
+import { CashHandover, Driver } from '../../api/driver.models';
 import { roleGuard } from '../../auth/auth.guards';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { CASH_HANDOVER_READ_ROLES } from './cash-format';
-import {
-  CASH_HANDOVER_PAGE_SIZE,
-  CashHandovers,
-  SHIFT_SUMMARY_CONCURRENCY,
-} from './cash-handovers';
+import { CASH_HANDOVER_PAGE_SIZE, CashHandovers } from './cash-handovers';
 
 const LIST_URL = '/api/v1/cash-handovers';
 const DRIVERS_URL = '/api/v1/drivers';
@@ -43,6 +45,7 @@ const SECOND = cashHandover({
   id: '0193f0c2-0000-7000-8000-0000000000f2',
   shiftId: '0193f0c2-0000-7000-8000-0000000000b2',
   driverId: AWA.id,
+  vehicle: { id: 'v-2', plateNumber: 'DEMO-ZG-02', fleetNumber: '02' },
   cashRideCount: 0,
   expectedAmountXof: 0,
   declaredAmountXof: 0,
@@ -67,6 +70,9 @@ const VALIDATED = cashHandover({
   validatedBy: { userId: 'u-1', role: 'FLEET_MANAGER', displayName: 'Gestionnaire démo' },
   validatedAt: '2026-10-29T16:10:00Z',
 });
+
+/** Page d'encaissements vide : le détail lit les encaissements pour le gestionnaire et l'administrateur. */
+const NO_PAYMENTS = { items: [], nextCursor: null };
 
 /** Texte visible, un espace entre deux éléments (la ligne secondaire est un bloc à part). */
 function text(node: Element | null | undefined): string {
@@ -122,18 +128,18 @@ describe('Caisse : remises de caisse', () => {
     return `/api/v1/shifts/${shiftId}/summary`;
   }
 
-  function flushSummaries(summaries: ShiftSummary[]) {
-    for (const summary of summaries) {
-      http.expectOne(summaryUrl(summary.shift.id)).flush(summary);
-    }
+  /** Lecture des encaissements d'une remise (`listCashHandoverPayments`), paramètres compris. */
+  function expectPayments(handoverId: string): TestRequest {
+    return http.expectOne(
+      (r) => r.method === 'GET' && r.url === `${LIST_URL}/${handoverId}/cash-payments`,
+    );
   }
 
-  /** Page rendue : chauffeurs, première page et récapitulatifs des services lus. */
+  /** Page rendue : chauffeurs et première page lus ; aucun service relu pour les véhicules. */
   async function render(
     items: CashHandover[] = [PENDING, SECOND],
     options: {
       drivers?: Driver[];
-      summaries?: ShiftSummary[];
       nextCursor?: string | null;
       roles?: readonly BackofficeRole[];
     } = {},
@@ -142,8 +148,6 @@ describe('Caisse : remises de caisse', () => {
     await settle();
     expectDrivers().flush({ items: options.drivers ?? [MODOU, AWA], nextCursor: null });
     expectList().flush({ items, nextCursor: options.nextCursor ?? null });
-    await settle();
-    flushSummaries(options.summaries ?? [shiftSummary(), SECOND_SUMMARY].slice(0, items.length));
     await settle();
   }
 
@@ -272,56 +276,28 @@ describe('Caisse : remises de caisse', () => {
       expect(labels.some((label) => /^valider/i.test(label))).toBe(false);
     });
 
-    it('lit le véhicule de chaque service, quelques services à la fois', async () => {
+    it('affiche le véhicule porté par chaque remise, sans relire les services', async () => {
       const items = Array.from({ length: 6 }, (_, index) =>
         cashHandover({ id: `f-${index}`, shiftId: `s-${index}` }),
       );
-      create();
-      await settle();
-      expectDrivers().flush({ items: [MODOU], nextCursor: null });
-      expectList().flush({ items, nextCursor: null });
-      await settle();
+      await render(items);
 
-      const first = http.match((r) => r.url.endsWith('/summary'));
-      expect(first).toHaveLength(SHIFT_SUMMARY_CONCURRENCY);
-      expect(text(rows()[0].querySelector('[data-testid="cash-vehicle"]'))).toBe('Chargement…');
-      for (const request of first) {
-        const id = request.request.url.split('/')[4];
-        request.flush(shiftSummary({ shift: shift({ id }) }));
-      }
-      const rest = http.match((r) => r.url.endsWith('/summary'));
-      expect(rest).toHaveLength(2);
-      for (const request of rest) {
-        request.flush(shiftSummary({ shift: shift({ id: request.request.url.split('/')[4] }) }));
-      }
-      await settle();
+      expect(http.match((r) => r.url.endsWith('/summary'))).toHaveLength(0);
       expect(text(rows()[5].querySelector('[data-testid="cash-vehicle"]'))).toBe(
         'DEMO-ZG-01 N° 01',
       );
     });
 
-    it('signale un véhicule non lu sans bloquer la liste, et le relit à la demande', async () => {
-      create();
-      await settle();
-      expectDrivers().flush({ items: [MODOU], nextCursor: null });
-      expectList().flush({ items: [PENDING], nextCursor: null });
-      await settle();
-      http
-        .expectOne(summaryUrl(PENDING.shiftId))
-        .flush(problem(503, 'SERVICE_UNAVAILABLE'), { status: 503, statusText: 'Indisponible' });
-      await settle();
+    it('affiche un véhicule sans numéro de parc, et dit qu’un véhicule absent n’est pas disponible', async () => {
+      const withoutFleet = cashHandover({
+        vehicle: { id: 'v-3', plateNumber: 'DEMO-ZG-03', fleetNumber: null },
+      });
+      const missing = { ...SECOND, vehicle: undefined } as unknown as CashHandover;
+      await render([withoutFleet, missing]);
 
-      const cell = rows()[0].querySelector('[data-testid="cash-vehicle"]');
-      expect(text(cell)).toBe('Non disponible Réessayer');
-      expect(text(rows()[0].querySelector('[data-testid="cash-expected"]'))).toBe('1 900 FCFA');
-
-      cell?.querySelector('button')?.click();
-      await settle();
-      http.expectOne(summaryUrl(PENDING.shiftId)).flush(shiftSummary());
-      await settle();
-      expect(text(rows()[0].querySelector('[data-testid="cash-vehicle"]'))).toBe(
-        'DEMO-ZG-01 N° 01',
-      );
+      expect(text(rows()[0].querySelector('[data-testid="cash-vehicle"]'))).toBe('DEMO-ZG-03');
+      expect(text(rows()[1].querySelector('[data-testid="cash-vehicle"]'))).toBe('Non disponible');
+      expect(text(rows()[1].querySelector('[data-testid="cash-expected"]'))).toBe('0 FCFA');
     });
 
     it('garde la liste quand les chauffeurs ne sont pas lus, et le dit', async () => {
@@ -329,8 +305,6 @@ describe('Caisse : remises de caisse', () => {
       await settle();
       expectDrivers().flush(problem(503, 'X'), { status: 503, statusText: 'Indisponible' });
       expectList().flush({ items: [PENDING], nextCursor: null });
-      await settle();
-      flushSummaries([shiftSummary()]);
       await settle();
 
       expect(text(rows()[0].querySelector('[data-testid="cash-driver"]'))).toBe(
@@ -399,14 +373,12 @@ describe('Caisse : remises de caisse', () => {
       expect(request.request.params.has('status')).toBe(false);
       request.flush({ items: [VALIDATED], nextCursor: null });
       await settle();
-      flushSummaries([shiftSummary()]);
-      await settle();
 
       expect(text(rows()[0].querySelector('[data-testid="cash-status"]'))).toBe('Validée');
     });
 
     it('ajoute la page suivante avec le curseur et les mêmes filtres', async () => {
-      await render([PENDING], { nextCursor: 'curseur-2', summaries: [shiftSummary()] });
+      await render([PENDING], { nextCursor: 'curseur-2' });
 
       button('Afficher plus')?.click();
       await settle();
@@ -415,15 +387,13 @@ describe('Caisse : remises de caisse', () => {
       expect(request.request.params.get('status')).toBe('PENDING_VALIDATION');
       request.flush({ items: [SECOND], nextCursor: null });
       await settle();
-      flushSummaries([SECOND_SUMMARY]);
-      await settle();
 
       expect(rows()).toHaveLength(2);
       expect(button('Afficher plus')).toBeUndefined();
     });
 
     it('garde les lignes lues quand la page suivante échoue, et la relit', async () => {
-      await render([PENDING], { nextCursor: 'curseur-2', summaries: [shiftSummary()] });
+      await render([PENDING], { nextCursor: 'curseur-2' });
 
       button('Afficher plus')?.click();
       await settle();
@@ -497,6 +467,7 @@ describe('Caisse : remises de caisse', () => {
       expect(root.querySelector('[data-testid="cash-detail-loading"]')).not.toBeNull();
       http.expectOne(`${LIST_URL}/${PENDING.id}`).flush(PENDING);
       await settle();
+      expectPayments(PENDING.id).flush(NO_PAYMENTS);
       http.expectOne(summaryUrl(PENDING.shiftId)).flush(shiftSummary());
       await settle();
 
@@ -530,10 +501,11 @@ describe('Caisse : remises de caisse', () => {
     });
 
     it('n’affiche aucun avertissement quand le montant déclaré égale le montant attendu', async () => {
-      await render([SECOND], { summaries: [SECOND_SUMMARY] });
+      await render([SECOND]);
       await open();
       http.expectOne(`${LIST_URL}/${SECOND.id}`).flush(SECOND);
       await settle();
+      expectPayments(SECOND.id).flush(NO_PAYMENTS);
       http.expectOne(summaryUrl(SECOND.shiftId)).flush(SECOND_SUMMARY);
       await settle();
 
@@ -543,10 +515,11 @@ describe('Caisse : remises de caisse', () => {
     });
 
     it('montre la validation d’une remise validée, commentaire en texte brut', async () => {
-      await render([VALIDATED], { summaries: [shiftSummary()] });
+      await render([VALIDATED]);
       await open();
       http.expectOne(`${LIST_URL}/${VALIDATED.id}`).flush(VALIDATED);
       await settle();
+      expectPayments(VALIDATED.id).flush(NO_PAYMENTS);
       http.expectOne(summaryUrl(VALIDATED.shiftId)).flush(shiftSummary());
       await settle();
 
@@ -577,10 +550,11 @@ describe('Caisse : remises de caisse', () => {
         discrepancyXof: 0,
         comment: null,
       };
-      await render([exact], { summaries: [shiftSummary()] });
+      await render([exact]);
       await open();
       http.expectOne(`${LIST_URL}/${exact.id}`).flush(exact);
       await settle();
+      expectPayments(exact.id).flush(NO_PAYMENTS);
       http.expectOne(summaryUrl(exact.shiftId)).flush(shiftSummary());
       await settle();
 
@@ -595,10 +569,11 @@ describe('Caisse : remises de caisse', () => {
 
     it('nomme l’auteur par son rôle quand le nom manque', async () => {
       const unnamed = { ...VALIDATED, validatedBy: { role: 'ADMIN' as const } };
-      await render([unnamed], { summaries: [shiftSummary()] });
+      await render([unnamed]);
       await open();
       http.expectOne(`${LIST_URL}/${unnamed.id}`).flush(unnamed);
       await settle();
+      expectPayments(unnamed.id).flush(NO_PAYMENTS);
       http.expectOne(summaryUrl(unnamed.shiftId)).flush(shiftSummary());
       await settle();
 
@@ -606,7 +581,7 @@ describe('Caisse : remises de caisse', () => {
     });
 
     it('remise introuvable (404) : message propre, sans « Réessayer »', async () => {
-      await render([PENDING], { summaries: [shiftSummary()] });
+      await render([PENDING]);
       await open();
       http
         .expectOne(`${LIST_URL}/${PENDING.id}`)
@@ -619,7 +594,7 @@ describe('Caisse : remises de caisse', () => {
     });
 
     it('refus 403 : message de droits, sans « Réessayer »', async () => {
-      await render([PENDING], { summaries: [shiftSummary()] });
+      await render([PENDING]);
       await open();
       http
         .expectOne(`${LIST_URL}/${PENDING.id}`)
@@ -633,7 +608,7 @@ describe('Caisse : remises de caisse', () => {
     });
 
     it('erreur du serveur : « Réessayer » relit la remise', async () => {
-      await render([PENDING], { summaries: [shiftSummary()] });
+      await render([PENDING]);
       await open();
       http
         .expectOne(`${LIST_URL}/${PENDING.id}`)
@@ -644,22 +619,26 @@ describe('Caisse : remises de caisse', () => {
       await settle();
       http.expectOne(`${LIST_URL}/${PENDING.id}`).flush(PENDING);
       await settle();
+      expectPayments(PENDING.id).flush(NO_PAYMENTS);
       http.expectOne(summaryUrl(PENDING.shiftId)).flush(shiftSummary());
       await settle();
       expect(field('cash-detail-expected')).toBe('1 900 FCFA');
     });
 
     it('garde la remise quand le service n’est pas lu, et le relit à la demande', async () => {
-      await render([PENDING], { summaries: [shiftSummary()] });
+      await render([PENDING]);
       await open();
       http.expectOne(`${LIST_URL}/${PENDING.id}`).flush(PENDING);
       await settle();
+      expectPayments(PENDING.id).flush(NO_PAYMENTS);
       http
         .expectOne(summaryUrl(PENDING.shiftId))
         .flush(problem(503, 'X'), { status: 503, statusText: 'Indisponible' });
       await settle();
 
       expect(field('cash-detail-expected')).toBe('1 900 FCFA');
+      // Le véhicule vient de la remise : il reste affiché quand le service n'est pas lu.
+      expect(field('cash-detail-vehicle')).toBe('DEMO-ZG-01 N° 01');
       expect(field('cash-detail-shift-error')).toContain(
         'Le récapitulatif du service n’a pas pu être lu.'.replace('’', "'"),
       );
@@ -672,13 +651,68 @@ describe('Caisse : remises de caisse', () => {
       expect(field('cash-detail-vehicle')).toBe('DEMO-ZG-01 N° 01');
     });
 
+    it('montre le véhicule de la remise sans attendre le récapitulatif du service', async () => {
+      const other = cashHandover({
+        vehicle: { id: 'v-9', plateNumber: 'DEMO-ZG-09', fleetNumber: '09' },
+      });
+      await render([other]);
+      await open();
+      http.expectOne(`${LIST_URL}/${other.id}`).flush(other);
+      await settle();
+      expectPayments(other.id).flush(NO_PAYMENTS);
+
+      expect(field('cash-detail-vehicle')).toBe('DEMO-ZG-09 N° 09');
+      http.expectOne(summaryUrl(other.shiftId)).flush(shiftSummary());
+      await settle();
+      expect(field('cash-detail-vehicle')).toBe('DEMO-ZG-09 N° 09');
+    });
+
+    it('montre les encaissements en espèces au gestionnaire de flotte, sous les espèces du service', async () => {
+      await render([PENDING]);
+      await open();
+      http.expectOne(`${LIST_URL}/${PENDING.id}`).flush(PENDING);
+      await settle();
+      expectPayments(PENDING.id).flush({
+        items: [
+          cashHandoverPayment({
+            amountDueXof: 600,
+            amountXof: 500,
+            discrepancyXof: -100,
+            discrepancyReason: 'Le passager n’avait que 500 FCFA (démo).',
+          }),
+        ],
+        nextCursor: null,
+      });
+      http.expectOne(summaryUrl(PENDING.shiftId)).flush(shiftSummary());
+      await settle();
+
+      const section = root.querySelector('[data-testid="cash-payments"]');
+      expect(section).not.toBeNull();
+      expect(text(section?.querySelector('[data-testid="cash-payment-gap"]'))).toBe(
+        'Manque de 100 FCFA',
+      );
+      expect(text(section?.querySelector('[data-testid="cash-payment-reason"]'))).toBe(
+        'Le passager n’avait que 500 FCFA (démo).',
+      );
+      // Ordre du détail : espèces du service, encaissements, puis validation.
+      const cash = root.querySelector('[data-testid="cash-detail-amounts"]');
+      const form = root.querySelector('[data-testid="cash-validate"]');
+      expect(
+        cash && section && cash.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        form && section && section.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
     it('rend le focus au bouton de la ligne à la fermeture', async () => {
-      await render([PENDING], { summaries: [shiftSummary()] });
+      await render([PENDING]);
       const opener = rows()[0].querySelector<HTMLButtonElement>('[data-cash-detail]');
       opener?.focus();
       await open();
       http.expectOne(`${LIST_URL}/${PENDING.id}`).flush(PENDING);
       await settle();
+      expectPayments(PENDING.id).flush(NO_PAYMENTS);
       http.expectOne(summaryUrl(PENDING.shiftId)).flush(shiftSummary());
       await settle();
 

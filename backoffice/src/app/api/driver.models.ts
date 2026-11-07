@@ -1,6 +1,6 @@
 /**
  * Types des services (tag `driver` de `docs/api/openapi.yaml`, version 2.1.0 ; créneaux planifiés :
- * version 3.1.0), recopiés champ pour champ : mêmes noms, mêmes champs obligatoires, `null` là où
+ * version 3.1.0 ; véhicule et encaissements d'une remise de caisse : version 3.5.0), recopiés champ pour champ : mêmes noms, mêmes champs obligatoires, `null` là où
  * le contrat déclare `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord,
  * puis ici.
  */
@@ -189,6 +189,8 @@ export interface CashHandover {
   id: Uuid;
   shiftId: Uuid;
   driverId: Uuid;
+  /** Véhicule du service (`Shift.vehicle`), toujours présent depuis 3.4.0. */
+  vehicle: VehicleSummary;
   status: CashHandoverStatus;
   /** Nombre de courses du service payées en espèces. */
   cashRideCount: number;
@@ -225,4 +227,49 @@ export const CASH_HANDOVER_VALIDATION_LIMITS = {
 /** `components.schemas.CashHandoverPage`. */
 export interface CashHandoverPage extends PageInfo {
   items: CashHandover[];
+}
+
+/**
+ * `components.schemas.CashHandoverPayment` (`listCashHandoverPayments`, FLEET_MANAGER et ADMIN) :
+ * encaissement en espèces compté dans une remise de caisse. Aucune donnée du passager : la course
+ * n'est désignée que par son identifiant. Montants en francs CFA entiers.
+ */
+export interface CashHandoverPayment {
+  /** Paiement en espèces réussi (`Payment.id`, méthode `CASH`). */
+  paymentId: Uuid;
+  /** Course du service payée en espèces. */
+  rideId: Uuid;
+  /** Heure d'enregistrement de l'encaissement par le serveur (`Payment.completedAt`). */
+  collectedAt: DateTimeUtc;
+  /** Montant dû de la course (prix annoncé moins la réduction), positif ou nul. */
+  amountDueXof: number;
+  /** Montant déclaré par le chauffeur à l'encaissement, positif ou nul. */
+  amountXof: number;
+  /** `amountXof - amountDueXof`, calculé par le serveur ; négatif si le chauffeur a déclaré moins. */
+  discrepancyXof: number;
+  /**
+   * Motif d'écart saisi par le chauffeur, tel quel (500 caractères au plus) ; `null` s'il n'en a
+   * saisi aucun. Texte libre : affiché par interpolation seule, jamais journalisé.
+   */
+  discrepancyReason: string | null;
+}
+
+/**
+ * Encaissement gardé par le back-office : les seuls champs de `CashHandoverPayment` que l'écran
+ * affiche (`paymentId` sert de clé de suivi). Tout autre champ reçu, `rideId` compris, est écarté
+ * à la lecture (`DriverApi.listCashHandoverPayments`), avant tout affichage.
+ */
+export type CashPaymentLine = Pick<
+  CashHandoverPayment,
+  | 'paymentId'
+  | 'collectedAt'
+  | 'amountDueXof'
+  | 'amountXof'
+  | 'discrepancyXof'
+  | 'discrepancyReason'
+>;
+
+/** `components.schemas.CashHandoverPaymentPage`, éléments réduits aux champs affichés. */
+export interface CashHandoverPaymentPage extends PageInfo {
+  items: CashPaymentLine[];
 }

@@ -173,32 +173,15 @@
                 }
               </td>
               <td data-testid="cash-vehicle">
-                @let info = shiftOf(item);
-                @if (info.kind === 'loaded') {
-                  <span class="strong">{{ info.summary.shift.vehicle.plateNumber }}</span>
-                  @if (info.summary.shift.vehicle.fleetNumber) {
+                @if (vehicleOf(item); as vehicle) {
+                  <span class="strong">{{ vehicle.plateNumber }}</span>
+                  @if (vehicle.fleetNumber) {
                     <span class="sub">{{
-                      'cash.table.fleetNumber'
-                        | translate: { fleet: info.summary.shift.vehicle.fleetNumber }
+                      'cash.table.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
                     }}</span>
                   }
-                } @else if (info.kind === 'error') {
-                  <span class="vehicle-error">
-                    <span class="muted">{{ 'cash.table.vehicleUnavailable' | translate }}</span>
-                    <button
-                      type="button"
-                      class="btn btn-link retry-link"
-                      [attr.aria-label]="
-                        'cash.table.vehicleRetryLabel'
-                          | translate: { at: (item.createdAt | fjDateTime) }
-                      "
-                      (click)="retryShift(item.shiftId)"
-                    >
-                      {{ 'common.retry' | translate }}
-                    </button>
-                  </span>
                 } @else {
-                  <span class="muted">{{ 'cash.table.loadingValue' | translate }}</span>
+                  <span class="muted">{{ 'cash.table.vehicleUnavailable' | translate }}</span>
                 }
               </td>
               <td class="num" data-testid="cash-rides">
