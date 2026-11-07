@@ -70,8 +70,9 @@ import sn.fidju.account.security.TestTokens;
  *
  * <p>Couvre {@code docs/api/websocket.md} : connexion refusée sans jeton, avec un jeton invalide, un jeton
  * {@code TABLET}, un compte désactivé ou un chauffeur hors tablette de la flotte ; expiration du jeton en cours de
- * session ; abonnement à {@code /topic/fleet/rides} admis pour les quatre rôles du back-office et refusé pour les autres
- * et pour toute autre destination ; trame {@code SEND} refusée ; message {@code RIDE_STATUS_CHANGED} conforme après une
+ * session ; abonnement à {@code /topic/fleet/rides} admis pour {@code OPERATOR}, {@code FLEET_MANAGER} et
+ * {@code SUPPORT}, refusé pour {@code ADMIN} (en attente d'arbitrage, ADR 0046), pour les autres rôles et pour toute
+ * autre destination ; trame {@code SEND} refusée ; message {@code RIDE_STATUS_CHANGED} conforme après une
  * annulation par l'opérateur et à la création d'une course saisie par l'opérateur.
  *
  * <p>Abonnement effectif : un message témoin ({@code PROBE}) est publié sur la destination jusqu'à sa réception, avant
@@ -361,7 +362,7 @@ class FleetRidesWebSocketIntegrationTests {
     // ---------------------------------------------------------------- abonnements et envois
 
     @ParameterizedTest
-    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT"})
     void theBackOfficeRolesSubscribeToFleetRides(String role) throws Exception {
         Connection connection = connect(TestTokens.tokenFor(role).bearer());
         StompSession session = connection.session();
@@ -372,6 +373,18 @@ class FleetRidesWebSocketIntegrationTests {
         awaitSubscribed(inbox);
         assertThat(connection.errors).isEmpty();
         assertThat(session.isConnected()).isTrue();
+    }
+
+    /** {@code ADMIN} écarté en attente de l'arbitrage du product owner titulaire (ADR 0046, PR #241). */
+    @Test
+    void anAdminCannotSubscribeToFleetRides() throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("ADMIN").bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(FLEET_RIDES, new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
     }
 
     @Test

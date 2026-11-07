@@ -72,9 +72,9 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * session ouverte.
  *
  * <p><strong>{@code SUBSCRIBE}</strong> : contrôlé à chaque trame d'après les rôles du jeton. Seule
- * {@code /topic/fleet/rides} est servie dans cette partie, pour {@code OPERATOR}, {@code FLEET_MANAGER},
- * {@code SUPPORT} et {@code ADMIN} ; toute autre destination, y compris celles du document pas encore servies, est
- * refusée ({@code FORBIDDEN}). L'abonnement du support est journalisé (section 4).
+ * {@code /topic/fleet/rides} est servie dans cette partie, pour {@code OPERATOR}, {@code FLEET_MANAGER} et
+ * {@code SUPPORT} (voir {@link #SUBSCRIBERS} pour {@code ADMIN}) ; toute autre destination, y compris celles du
+ * document pas encore servies, est refusée ({@code FORBIDDEN}). L'abonnement du support est journalisé (section 4).
  *
  * <p><strong>{@code SEND}</strong> et toute autre trame d'un client ({@code ACK}, {@code NACK}, transactions) :
  * {@code FORBIDDEN}. {@code UNSUBSCRIBE}, {@code DISCONNECT} et battements de cœur passent.
@@ -89,9 +89,16 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     /** Courses en direct du back-office ({@code websocket.md}, section 3.2). */
     static final String FLEET_RIDES = "/topic/fleet/rides";
 
-    /** Destinations servies et rôles admis à s'y abonner (section 4) ; toute autre destination est refusée. */
+    /**
+     * Destinations servies et rôles admis à s'y abonner (section 4) ; toute autre destination est refusée.
+     *
+     * <p>{@code ADMIN} est écarté de {@code /topic/fleet/rides}, en attente de l'arbitrage du product owner titulaire
+     * (ADR 0046, question laissée ouverte ; revue de la PR #241), alors que {@code websocket.md} section 4 le liste :
+     * les messages portent la course complète (numéro du client, motif d'annulation) et la lecture REST des courses
+     * ({@code RideController.READ_ROLES}) exclut {@code ADMIN}. Lecture la plus restrictive, sans trancher la règle.
+     */
     static final Map<String, Set<Role>> SUBSCRIBERS = Map.of(
-            FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN));
+            FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT));
 
     /** Attribut de session posé au {@code CONNECT} admis : l'authentification du jeton. */
     static final String AUTHENTICATION_ATTRIBUTE = StompAccessInterceptor.class.getName() + ".authentication";
