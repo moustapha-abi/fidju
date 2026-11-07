@@ -12,7 +12,7 @@ Le point du 7 novembre posait sept décisions. Les décisions 1 à 6 ont reçu l
 ## Décision
 
 1. **PR #225** (motif d'écart réservé dans le cœur, L1-DRV-02 partie 5) : accord de fusion. Fusionnée le 7 novembre 2026 (`5bb046e`).
-2. **PR #221** (encaissements et véhicule dans le détail d'une remise, partie 4b) : accord de fusion. Fusionnée le 7 novembre 2026 (`40150d5`). L'écran ne sert pas sur des données réelles de chauffeurs tant que la trace d'accès et sa purge ne sont pas codées.
+2. **PR #221** (encaissements et véhicule dans le détail d'une remise, partie 4b) : accord de fusion. Fusionnée le 7 novembre 2026 (`40150d5`). L'écran ne sert pas sur des données réelles de chauffeurs tant que la trace d'accès n'est pas codée ; la purge de la trace est ajoutée à cette condition par la réserve 12 de l'avis de conformité sur la PR #228.
 3. **PR #226** (contrat 3.5.1, trace d'accès de `listCashHandoverPayments`) : accord de fusion. Fusionnée le 7 novembre 2026 (`6788d22`).
    - **Q42 : A.** Si l'écriture de la trace échoue, la lecture est refusée (réponse 5xx) ; aucun encaissement ni motif n'est servi sans trace.
    - **Q43 : A.** Une ligne de trace par page lue (réponse 200).
