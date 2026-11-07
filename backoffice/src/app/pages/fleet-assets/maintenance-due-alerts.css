@@ -13,13 +13,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Nature non lue : texte #6E5200 sur fond blanc (7,3:1), jamais le rouge réservé aux erreurs. */
-.labels-failed {
-  margin: 0 0 12px;
-  color: var(--fj-on-yellow-light);
-  font-weight: 600;
-}
-
 /* Trois tricycles au pilote : les cartes tiennent sur une rangée à 1280 px, sans défilement. */
 .due-list {
   display: grid;
@@ -95,6 +88,11 @@
 .due-nature {
   font-weight: 700;
   font-size: 0.9375rem;
+}
+
+/* Nature non indiquée : même ligne, sans graisse, en #6E5200 (6,59:1 sur #FEF3CD). */
+.due-nature .muted {
+  font-weight: 400;
 }
 
 .due-time {

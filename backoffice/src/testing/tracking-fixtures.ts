@@ -75,6 +75,7 @@ export function maintenanceDueAlert(overrides: Partial<Alert> = {}): Alert {
     resolvedAt: null,
     escalatedBySmsAt: null,
     maintenancePlanId: 'p1',
+    maintenancePlanLabel: 'Vidange (démo)',
     driverDocumentId: null,
     dueOdometerKm: 12500,
     dueDate: '2026-11-20',

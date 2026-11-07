@@ -8,16 +8,15 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
-import { maintenancePlan, problem } from '../../../testing/fleet-fixtures';
+import { problem } from '../../../testing/fleet-fixtures';
 import { maintenanceDueAlert } from '../../../testing/tracking-fixtures';
 import { Alert } from '../../api/alert.models';
-import { MaintenancePlan } from '../../api/fleet.models';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { MaintenanceDueAlerts, MaintenancePlanTarget } from './maintenance-due-alerts';
 
-/** Échéance par kilométrage et par date, ouverte le 6 novembre à 09:15 (UTC = Dakar). */
+/** « Vidange (démo) », échéance par kilométrage et par date, ouverte le 6 novembre à 09:15. */
 const A1 = maintenanceDueAlert();
 /** Échéance par date seule, prise en charge, véhicule sans numéro. */
 const A2 = maintenanceDueAlert({
@@ -25,6 +24,7 @@ const A2 = maintenanceDueAlert({
   status: 'ACKNOWLEDGED',
   vehicle: { id: 'v2', plateNumber: 'DEMO-ZG-02', fleetNumber: null },
   maintenancePlanId: 'p2',
+  maintenancePlanLabel: 'Freins (démo)',
   dueOdometerKm: null,
   dueDate: '2026-11-10',
   createdAt: '2026-11-03T23:30:00Z',
@@ -33,8 +33,8 @@ const A2 = maintenanceDueAlert({
 /** Close entre-temps : jamais affichée. */
 const RESOLVED = maintenanceDueAlert({ id: 'a3', status: 'RESOLVED' });
 
-const P1 = maintenancePlan({ id: 'p1', vehicleId: 'v1', label: 'Vidange (démo)' });
-const P2 = maintenancePlan({ id: 'p2', vehicleId: 'v2', label: 'Freins (démo)' });
+/** Libellé absent (hors contrat pour ce type) : repli sobre. */
+const NO_LABEL = maintenanceDueAlert({ id: 'a4', maintenancePlanLabel: null });
 
 describe('Entretiens dus', () => {
   let fixture: ComponentFixture<MaintenanceDueAlerts>;
@@ -73,18 +73,10 @@ describe('Entretiens dus', () => {
     return http.expectOne((r) => r.method === 'GET' && r.url === '/api/v1/alerts');
   }
 
-  function expectPlans(): TestRequest {
-    return http.expectOne((r) => r.method === 'GET' && r.url === '/api/v1/maintenance-plans');
-  }
-
-  async function load(
-    alerts: Alert[] = [A1, A2],
-    plans: MaintenancePlan[] | null = [P1, P2],
-  ): Promise<void> {
+  async function load(alerts: Alert[] = [A1, A2]): Promise<void> {
     expectAlerts().flush({ items: alerts, nextCursor: null });
-    if (plans) {
-      expectPlans().flush({ items: plans, nextCursor: null });
-    }
+    // La nature vient de l'alerte : aucune lecture des plans, quel que soit le rôle.
+    http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
     await settle();
   }
 
@@ -128,7 +120,7 @@ describe('Entretiens dus', () => {
   afterEach(() => http.verify());
 
   describe('gestionnaire de flotte', () => {
-    it('lit les alertes MAINTENANCE_DUE ouvertes ou prises en charge, et la nature des entretiens', async () => {
+    it('lit les alertes MAINTENANCE_DUE ouvertes ou prises en charge, sans lire les plans', async () => {
       await render(['FLEET_MANAGER']);
       expect(root.textContent).toContain('Chargement des entretiens dus…');
 
@@ -138,10 +130,8 @@ describe('Entretiens dus', () => {
       expect(request.request.params.get('limit')).toBe('100');
       expect(request.request.params.has('vehicleId')).toBe(false);
       request.flush({ items: [A1, A2, RESOLVED], nextCursor: null });
-      // Une seule lecture de tous les plans, jamais une requête par alerte.
-      const plans = expectPlans();
-      expect(plans.request.params.keys()).toEqual(['limit']);
-      plans.flush({ items: [P1, P2], nextCursor: null });
+      // La nature est portée par l'alerte (contrat 3.6.0) : aucune lecture des plans.
+      http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
       await settle();
 
       expect(cards()).toHaveLength(2);
@@ -170,6 +160,7 @@ describe('Entretiens dus', () => {
 
       expect(vehicleOf(second)).toEqual(['DEMO-ZG-02']);
       expect(field(second, 'due-status')).toBe('Prise en charge');
+      expect(field(second, 'due-nature')).toBe("Nature de l'entretien\u00a0: Freins (démo)");
       expect(field(second, 'due-deadline')).toBe('Échéance à la date du 10/11/2026');
       // 23:30 UTC = 23:30 à Dakar, quel que soit le fuseau du poste.
       expect(field(second, 'due-since')).toBe('Alerte depuis le 03/11/2026 · 23:30');
@@ -195,23 +186,27 @@ describe('Entretiens dus', () => {
       expect(cards()).toHaveLength(2);
       expect(root.querySelector('[data-testid="due-show-plan"]')).toBeNull();
       expect(field(cards()[1], 'due-vehicle')).toBe('Véhicule inconnu');
-      expect(field(cards()[0], 'due-nature')).toContain("Nature de l'entretien non trouvée");
+      // La nature reste lue dans l'alerte, même sans plan rattaché.
+      expect(field(cards()[0], 'due-nature')).toBe("Nature de l'entretien\u00a0: Vidange (démo)");
     });
 
-    it('affiche les alertes sans la nature si les plans ne sont pas lus', async () => {
+    it('affiche « nature non indiquée » quand l’alerte n’a pas de libellé, sans masquer l’alerte', async () => {
       await render(['FLEET_MANAGER']);
-      expectAlerts().flush({ items: [A1], nextCursor: null });
-      expectPlans().flush(problem(500, 'INTERNAL_ERROR'), {
-        status: 500,
-        statusText: 'Server Error',
-      });
-      await settle();
+      await load([
+        NO_LABEL,
+        maintenanceDueAlert({ id: 'a5', maintenancePlanLabel: '   ' }),
+        maintenanceDueAlert({ id: 'a6', maintenancePlanLabel: undefined }),
+      ]);
 
-      expect(cards()).toHaveLength(1);
-      expect(root.querySelector('[data-testid="maintenance-due-labels-failed"]')).not.toBeNull();
-      expect(root.querySelector('[data-testid="due-nature"]')).toBeNull();
-      // L'accès au plan reste possible : il ne dépend que de l'alerte.
-      expect(root.querySelector('[data-testid="due-show-plan"]')).not.toBeNull();
+      expect(cards()).toHaveLength(3);
+      for (const card of cards()) {
+        // Pas de préfixe « Nature de l'entretien : » répété devant le repli.
+        expect(field(card, 'due-nature')).toBe("Nature de l'entretien non indiquée");
+        expect(card.querySelector('[data-testid="due-nature"] .muted')).not.toBeNull();
+        expect(field(card, 'due-deadline')).toContain('12\u202f500\u00a0km');
+      }
+      // L'accès au plan ne dépend que de l'identifiant du plan et du véhicule.
+      expect(root.querySelectorAll('[data-testid="due-show-plan"]')).toHaveLength(3);
     });
 
     it('donne au tableau des véhicules ceux qui ont un entretien dû', async () => {
@@ -224,22 +219,41 @@ describe('Entretiens dus', () => {
 
   describe('rôles', () => {
     for (const role of ['OPERATOR', 'SUPPORT'] as const) {
-      it(`montre les alertes à ${role}, sans nature ni accès aux plans (réservés)`, async () => {
+      it(`montre à ${role} les alertes avec la nature de l'entretien, sans accès aux plans (réservés)`, async () => {
         await render([role]);
-        await load([A1], null);
-        http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
+        await load([A1, A2]);
 
-        expect(cards()).toHaveLength(1);
+        expect(cards()).toHaveLength(2);
         expect(vehicleOf(cards()[0])).toEqual(['DEMO-ZG-01', 'n° 01']);
+        expect(field(cards()[0], 'due-nature')).toBe("Nature de l'entretien\u00a0: Vidange (démo)");
+        expect(field(cards()[1], 'due-nature')).toBe("Nature de l'entretien\u00a0: Freins (démo)");
         expect(field(cards()[0], 'due-deadline')).toContain('12\u202f500\u00a0km');
-        expect(root.querySelector('[data-testid="due-nature"]')).toBeNull();
         expect(root.querySelector('[data-testid="due-show-plan"]')).toBeNull();
+      });
+
+      it(`montre à ${role} le repli quand le libellé manque`, async () => {
+        await render([role]);
+        await load([NO_LABEL]);
+
+        expect(field(cards()[0], 'due-nature')).toBe("Nature de l'entretien non indiquée");
+        expect(root.querySelector('[data-testid="due-show-plan"]')).toBeNull();
+      });
+
+      it(`ne lit jamais les plans pour ${role}, même à la relecture`, async () => {
+        await render([role]);
+        await load([A1]);
+        fixture.componentInstance.refresh();
+        await load([A1]);
+        button('Actualiser la liste des entretiens dus').click();
+        await settle();
+        await load([A1]);
+        http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
       });
     }
 
     it('montre la nature et l’accès au plan à l’administrateur', async () => {
       await render(['ADMIN']);
-      await load([A1], [P1]);
+      await load([A1]);
 
       expect(field(cards()[0], 'due-nature')).toContain('Vidange (démo)');
       expect(root.querySelector('[data-testid="due-show-plan"]')).not.toBeNull();
@@ -260,7 +274,7 @@ describe('Entretiens dus', () => {
   describe('états', () => {
     it('affiche l’état vide', async () => {
       await render(['FLEET_MANAGER']);
-      await load([], []);
+      await load([]);
 
       expect(text(root.querySelector('[data-testid="maintenance-due-empty"]'))).toBe(
         "Aucun entretien dû pour l'instant.",
@@ -279,7 +293,7 @@ describe('Entretiens dus', () => {
       expect(text(error)).toContain("Les entretiens dus n'ont pas pu être lus.");
       button('Réessayer').click();
       await settle();
-      await load([A1], null);
+      await load([A1]);
       expect(cards()).toHaveLength(1);
     });
 
@@ -289,8 +303,7 @@ describe('Entretiens dus', () => {
         status: 401,
         statusText: 'Unauthorized',
       });
-      // La lecture des plans, partie avec celle des alertes, est abandonnée.
-      expect(expectPlans().cancelled).toBe(true);
+      http.expectNone((r) => r.url === '/api/v1/maintenance-plans');
       await settle();
 
       expect(root.querySelector('[data-testid="maintenance-due-error"]')).not.toBeNull();
@@ -345,7 +358,6 @@ describe('Entretiens dus', () => {
 
       fixture.componentInstance.refresh();
       const first = expectAlerts();
-      expectPlans();
       fixture.componentInstance.refresh();
       expect(first.cancelled).toBe(true);
       await load([]);

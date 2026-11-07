@@ -10,11 +10,10 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
-import { catchError, forkJoin, map, Observable, of, Subscription } from 'rxjs';
+import { Subscription } from 'rxjs';
 
 import { AlertApi } from '../../api/alert-api.service';
 import { ACTIVE_ALERT_STATUSES, Alert, AlertType } from '../../api/alert.models';
-import { FleetApi } from '../../api/fleet-api.service';
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
@@ -55,9 +54,6 @@ interface Notice {
   readonly params?: Record<string, string>;
 }
 
-/** Nature des entretiens par plan ; `null` : non lue (rôle sans accès aux plans, ou échec). */
-type PlanLabels = ReadonlyMap<string, string> | null;
-
 const INITIAL: DueAlertsState = { kind: 'loading', items: [], error: null };
 
 function isAccessRefusal(error: ApiError | null): boolean {
@@ -80,12 +76,12 @@ function isActiveMaintenanceDue(alert: Alert): boolean {
  * silencieuses de « Flotte en direct ».
  *
  * Rôles : la section suit `listAlerts` (les quatre rôles du back-office) et ne s'affiche pas, sans
- * requête, pour un compte sans aucun de ces rôles. La nature de l'entretien et « Voir le plan
- * d'entretien » viennent des plans d'entretien, réservés au gestionnaire de flotte et à
- * l'administrateur (`listMaintenancePlans`) : les autres rôles voient l'alerte sans eux, et
- * `listMaintenancePlans` n'est jamais appelée pour eux. Le schéma `Alert` ne porte pas la nature :
- * elle est relue dans les plans (une lecture de toutes les pages, jamais une requête par alerte).
- * Un échec de cette seule lecture laisse les alertes affichées, sans la nature, avec un message.
+ * requête, pour un compte sans aucun de ces rôles. La nature de l'entretien vient de l'alerte
+ * elle-même (`Alert.maintenancePlanLabel`, contrat 3.6.0) : les quatre rôles la voient, sans
+ * aucune lecture des plans d'entretien. Seul « Voir le plan d'entretien » reste réservé au
+ * gestionnaire de flotte et à l'administrateur, qui ont accès aux plans (`listMaintenancePlans`).
+ * Libellé absent (`null` ou vide, hors contrat pour ce type) : une ligne sobre « nature non
+ * indiquée », sans masquer l'alerte.
  *
  * Lecture : à l'ouverture de la page, avec « Actualiser », et quand la page le demande par
  * `refresh()` (entretien enregistré, relevé saisi ou corrigé, plan modifié). Pas de minuteur : la
@@ -109,7 +105,6 @@ export class MaintenanceDueAlerts implements OnInit {
   readonly planRequested = output<MaintenancePlanTarget>();
 
   private readonly alerts = inject(AlertApi);
-  private readonly fleet = inject(FleetApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private request?: Subscription;
@@ -118,9 +113,6 @@ export class MaintenanceDueAlerts implements OnInit {
   protected readonly canSeePlans = computed(() => this.auth.hasAnyRole(MAINTENANCE_ROLES));
 
   protected readonly state = signal<DueAlertsState>(INITIAL);
-  protected readonly labels = signal<PlanLabels>(null);
-  /** Lecture des plans échouée : alertes affichées sans la nature de l'entretien. */
-  protected readonly labelsFailed = signal(false);
   protected readonly readAt = signal<Date | null>(null);
   /** Lecture en cours alors qu'une liste est déjà affichée. */
   protected readonly reading = signal(false);
@@ -181,10 +173,9 @@ export class MaintenanceDueAlerts implements OnInit {
     }
   }
 
-  /** Nature de l'entretien du plan de l'alerte, si les plans ont été lus et le plan trouvé. */
-  protected labelOf(alert: Alert): string | null {
-    const planId = alert.maintenancePlanId;
-    return planId ? (this.labels()?.get(planId) ?? null) : null;
+  /** Nature de l'entretien portée par l'alerte ; `null` si le serveur ne l'indique pas. */
+  protected natureOf(alert: Alert): string | null {
+    return alert.maintenancePlanLabel?.trim() || null;
   }
 
   protected statusKey(alert: Alert): string {
@@ -194,8 +185,8 @@ export class MaintenanceDueAlerts implements OnInit {
   }
 
   /**
-   * Lit les alertes et, pour le gestionnaire de flotte et l'administrateur, la nature des
-   * entretiens. Une lecture en cours est abandonnée : sa réponse ne remplace jamais la nouvelle.
+   * Lit les alertes, nature de l'entretien comprise. Une lecture en cours est abandonnée : sa
+   * réponse ne remplace jamais la nouvelle.
    */
   private read(announce: boolean): void {
     this.request?.unsubscribe();
@@ -207,50 +198,31 @@ export class MaintenanceDueAlerts implements OnInit {
     if (announce) {
       this.announcement.set(null);
     }
-    this.request = forkJoin([
-      this.alerts.listAllAlerts({
+    this.request = this.alerts
+      .listAllAlerts({
         status: ACTIVE_ALERT_STATUSES,
         type: [MAINTENANCE_DUE_ALERT_TYPE],
-      }),
-      this.planLabels(),
-    ]).subscribe({
-      next: ([items, labels]) => {
-        this.reading.set(false);
-        this.readAt.set(new Date());
-        this.labels.set(labels === 'failed' ? null : labels);
-        this.labelsFailed.set(labels === 'failed');
-        this.state.set({
-          kind: 'loaded',
-          items: items.filter(isActiveMaintenanceDue),
-          error: null,
-        });
-        if (announce) {
-          this.announcement.set(this.summary());
-        }
-      },
-      error: (failure: unknown) => {
-        this.reading.set(false);
-        this.labels.set(null);
-        this.labelsFailed.set(false);
-        this.announcement.set(null);
-        // Le message (`role="alert"`) s'annonce de lui-même.
-        this.state.set({ kind: 'error', items: [], error: toApiError(failure) });
-      },
-    });
-  }
-
-  /**
-   * Nature des entretiens par plan, lue seulement pour les rôles qui ont accès aux plans. Un
-   * échec n'empêche pas d'afficher les alertes.
-   */
-  private planLabels(): Observable<PlanLabels | 'failed'> {
-    if (!this.canSeePlans()) {
-      return of(null);
-    }
-    return this.fleet.listAllMaintenancePlans().pipe(
-      map((plans) => new Map(plans.map((plan) => [plan.id, plan.label])) as PlanLabels),
-      catchError(() => of('failed' as const)),
-    );
+      })
+      .subscribe({
+        next: (items) => {
+          this.reading.set(false);
+          this.readAt.set(new Date());
+          this.state.set({
+            kind: 'loaded',
+            items: items.filter(isActiveMaintenanceDue),
+            error: null,
+          });
+          if (announce) {
+            this.announcement.set(this.summary());
+          }
+        },
+        error: (failure: unknown) => {
+          this.reading.set(false);
+          this.announcement.set(null);
+          // Le message (`role="alert"`) s'annonce de lui-même.
+          this.state.set({ kind: 'error', items: [], error: toApiError(failure) });
+        },
+      });
   }
 
   private summary(): Notice {
