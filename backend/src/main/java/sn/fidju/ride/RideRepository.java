@@ -98,6 +98,15 @@ class RideRepository {
     /** Courses de la file des demandes sans chauffeur (index partiel rides_awaiting_operator_idx, V15). */
     private static final String SELECT_AWAITING_OPERATOR = RIDE_COLUMNS + " WHERE status = 'DISPATCH_OPERATEUR'";
 
+    /**
+     * Page du journal d'une course ({@code listRideEvents}) : rang strictement supérieur à {@code :after}, par rang
+     * croissant (index unique {@code ride_events_ride_sequence_uk}, V10). Le motif d'annulation n'est pas dans le
+     * journal : il est relu sur la course (V13).
+     */
+    private static final String SELECT_EVENTS_PAGE = "SELECT id, ride_id, sequence, from_status, to_status,"
+            + " actor_user_id, actor_role, occurred_at, recorded_at FROM fidju.ride_events"
+            + " WHERE ride_id = :rideId AND sequence > :after ORDER BY sequence LIMIT :size";
+
     private static final String ACTIVE_RIDE_OF_DRIVER = "SELECT EXISTS (SELECT 1 FROM fidju.rides"
             + " WHERE driver_id = :driverId AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE'))";
 
@@ -115,6 +124,24 @@ class RideRepository {
 
     /** Événement de course à écrire dans le journal (schéma {@code RideEvent}). */
     record NewRideEvent(
+            UUID id,
+            UUID rideId,
+            long sequence,
+            RideStatus fromStatus,
+            RideStatus toStatus,
+            UUID actorUserId,
+            String actorRole,
+            Instant occurredAt,
+            Instant recordedAt) {}
+
+    /**
+     * Ligne lue du journal des événements de course (table {@code ride_events}, V10).
+     *
+     * @param actorUserId auteur, {@code null} pour une action du système
+     * @param actorRole rôle de l'auteur ({@code Actor.role} du contrat, {@code SYSTEM} compris)
+     * @param occurredAt heure de l'action sur l'appareil, {@code null} si elle n'a pas été fournie
+     */
+    record StoredRideEvent(
             UUID id,
             UUID rideId,
             long sequence,
@@ -338,6 +365,34 @@ class RideRepository {
         sql.append(" ORDER BY created_at, id LIMIT :size");
         parameters.addValue("size", size);
         return jdbc.query(sql.toString(), parameters, RideRepository::ride);
+    }
+
+    /**
+     * Page de {@code listRideEvents} : événements de la course de rang strictement supérieur à {@code afterSequence}
+     * (0 pour la première page), par rang croissant.
+     *
+     * @param size nombre maximal d'événements lus
+     */
+    List<StoredRideEvent> findEventsPage(UUID rideId, long afterSequence, int size) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("rideId", rideId)
+                .addValue("after", afterSequence)
+                .addValue("size", size);
+        return jdbc.query(SELECT_EVENTS_PAGE, parameters, RideRepository::event);
+    }
+
+    private static StoredRideEvent event(ResultSet rs, int row) throws SQLException {
+        String fromStatus = rs.getString("from_status");
+        return new StoredRideEvent(
+                rs.getObject("id", UUID.class),
+                rs.getObject("ride_id", UUID.class),
+                rs.getLong("sequence"),
+                fromStatus == null ? null : RideStatus.valueOf(fromStatus),
+                RideStatus.valueOf(rs.getString("to_status")),
+                rs.getObject("actor_user_id", UUID.class),
+                rs.getString("actor_role"),
+                instant(rs, "occurred_at"),
+                instant(rs, "recorded_at"));
     }
 
     private static StoredRide ride(ResultSet rs, int row) throws SQLException {

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import sn.fidju.ride.RideViews.RideEventPage;
 import sn.fidju.ride.RideViews.RidePage;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.shared.CallingTablet;
@@ -26,8 +27,8 @@ import sn.fidju.shared.GeoPoint;
 
 /**
  * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createOperatorRide},
- * {@code cancelRide}, {@code markRideArrived}, {@code startRide}, {@code getRide} et {@code listRides}. Les rôles
- * reprennent l'extension {@code x-roles} de chaque opération ; ils sont aussi vérifiés par le filtre de sécurité, avant
+ * {@code cancelRide}, {@code markRideArrived}, {@code startRide}, {@code getRide}, {@code listRideEvents} et
+ * {@code listRides}. Les rôles reprennent l'extension {@code x-roles} de chaque opération ; ils sont aussi vérifiés par le filtre de sécurité, avant
  * toute lecture de la requête ({@code SecurityConfiguration}). Les erreurs sont rendues par
  * {@link RideProblemHandler} ; celles des créations, de l'annulation et des transitions du chauffeur sont rendues, et
  * mémorisées avec la clé d'idempotence quand elle est fournie, par {@link RideIdempotency}.
@@ -57,7 +58,7 @@ class RideController {
     /** {@code x-roles} de {@code cancelRide}. */
     static final String CANCEL_ROLES = "hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR')";
 
-    /** {@code x-roles} de {@code getRide} et de {@code listRides}. */
+    /** {@code x-roles} de {@code getRide}, de {@code listRideEvents} et de {@code listRides}. */
     static final String READ_ROLES = "hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR', 'FLEET_MANAGER', 'SUPPORT')";
 
     private final RideService rides;
@@ -243,6 +244,22 @@ class RideController {
     public RideView getRide(@PathVariable("rideId") UUID rideId) {
         RideReader reader = RideCaller.reader();
         return rides.find(rideId, reader).orElseThrow(RideException::notFound);
+    }
+
+    /**
+     * {@code listRideEvents} : 200 et une page du journal des transitions de la course (schéma {@code RideEventPage}),
+     * par {@code sequence} croissant. {@code limit} ou {@code cursor} invalide (curseur d'une autre course compris) :
+     * {@code 400 VALIDATION_ERROR}. Course inconnue ou hors du périmètre de l'appelant : même réponse
+     * {@code 404 RESOURCE_NOT_FOUND} que {@code getRide}.
+     */
+    @GetMapping("/api/v1/rides/{rideId}/events")
+    @PreAuthorize(READ_ROLES)
+    public RideEventPage listRideEvents(
+            @PathVariable("rideId") UUID rideId,
+            @RequestParam(name = "cursor", required = false) String cursor,
+            @RequestParam(name = "limit", required = false) Integer limit) {
+        RideReader reader = RideCaller.reader();
+        return rides.listEvents(rideId, reader, cursor, limit).orElseThrow(RideException::notFound);
     }
 
     /** {@code listRides} : 200 et une page de courses (schéma {@code RidePage}), par création décroissante. */
