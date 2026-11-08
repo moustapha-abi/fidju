@@ -180,16 +180,16 @@ describe('Comptes : désactivation et réactivation', () => {
       const confirmation = byTestId('account-status-confirm', drawer()) as HTMLElement;
       expect(document.activeElement).toBe(confirmation);
       expect(confirmation.getAttribute('role')).toBe('group');
-      expect(text(confirmation.querySelector('h4'))).toBe('Désactiver le compte de Aliou Démo ?');
+      expect(text(confirmation.querySelector('h4'))).toBe('Désactiver le compte « Aliou Démo » ?');
       expect(confirmation.getAttribute('aria-labelledby')).toBe(
         confirmation.querySelector('h4')?.id,
       );
       expect(confirmation.getAttribute('aria-describedby')).toBe('account-status-effect');
       expect(text(byTestId('account-status-effect', drawer()))).toBe(
-        "La désactivation ferme aussitôt toutes les sessions ouvertes de ce compte, et toute nouvelle connexion est refusée, au back-office comme sur la tablette, jusqu'à sa réactivation.",
+        "La désactivation ferme aussitôt toutes les sessions ouvertes de ce compte, et toute nouvelle connexion est refusée jusqu'à sa réactivation.",
       );
       expect(text(byTestId('account-status-driver-note', drawer()))).toBe(
-        "Un chauffeur en course ne peut pas être désactivé : le serveur refuse tant que sa course n'est pas terminée.",
+        'La connexion à la tablette est refusée elle aussi. Un chauffeur en course ne peut pas être désactivé : attendez la fin de sa course.',
       );
       expect(hasButton('Ne pas désactiver', confirmation)).toBe(true);
       expect(hasButton('Désactiver le compte', confirmation)).toBe(true);
@@ -233,9 +233,8 @@ describe('Comptes : désactivation et réactivation', () => {
 
       expect(byTestId('account-status-confirm', drawer())).toBeNull();
       expect(text(byTestId('account-detail-state', drawer()))).toBe('Désactivé');
-      expect(text(byTestId('account-status-current', drawer()))).toBe(
-        'Ce compte est désactivé : toute connexion est refusée.',
-      );
+      // Pas de doublon : la ligne d'état revient seulement quand le message disparaît.
+      expect(byTestId('account-status-current', drawer())).toBeNull();
       const notice = byTestId('account-status-notice', drawer());
       expect(text(notice)).toBe(
         'Compte désactivé : ses sessions sont fermées et toute nouvelle connexion est refusée.',
@@ -276,7 +275,7 @@ describe('Comptes : désactivation et réactivation', () => {
       await click(button('Réactiver le compte', drawer()));
       const confirmation = byTestId('account-status-confirm', drawer()) as HTMLElement;
       expect(document.activeElement).toBe(confirmation);
-      expect(text(confirmation.querySelector('h4'))).toBe('Réactiver le compte de Awa Démo ?');
+      expect(text(confirmation.querySelector('h4'))).toBe('Réactiver le compte « Awa Démo » ?');
       expect(text(byTestId('account-status-effect', drawer()))).toBe(
         'Le compte pourra de nouveau se connecter avec ses identifiants habituels. Ses rôles ne changent pas.',
       );
@@ -315,6 +314,8 @@ describe('Comptes : désactivation et réactivation', () => {
       expect(document.activeElement).toBe(errorAlert());
       expect(drawerStatus()).toBe('');
       expect(drawer().textContent).not.toMatch(/active ride|RIDE_IN_PROGRESS/);
+      // Le refus dit déjà ce que rappelait la note chauffeur : elle est masquée.
+      expect(byTestId('account-status-driver-note', drawer())).toBeNull();
       expect(text(byTestId('account-detail-state', drawer()))).toBe('Actif');
       expect(rowState(DRIVER.id)).toBe('Actif');
 
@@ -376,28 +377,67 @@ describe('Comptes : désactivation et réactivation', () => {
       expect(rowState(DRIVER.id)).toBe('Désactivé');
     });
 
-    it('coupure réseau : message propre à l’action, sans changer l’état affiché', async () => {
+    it('coupure réseau : message propre à l’action, état inchangé, renvoi avec la même clé', async () => {
       await render();
       await openDetail(OPERATOR);
       await click(button('Réactiver le compte', drawer()));
       await confirm('Réactiver le compte');
 
-      expectAction(OPERATOR.id, 'activate').error(new ProgressEvent('error'), {
-        status: 0,
-        statusText: '',
-      });
+      const first = expectAction(OPERATOR.id, 'activate');
+      const firstKey = first.request.headers.get('Idempotency-Key');
+      first.error(new ProgressEvent('error'), { status: 0, statusText: '' });
       await settle();
 
       expect(text(errorAlert())).toBe(
-        "Le serveur ne répond pas : la réactivation n'est peut-être pas enregistrée. Vérifiez la connexion, puis réessayez ; un nouvel essai ne réactive pas le compte deux fois.",
+        "La réactivation n'est peut-être pas enregistrée : vérifiez la connexion, puis réessayez. Un nouvel essai ne réactive pas le compte deux fois.",
       );
       expect(text(byTestId('account-detail-state', drawer()))).toBe('Désactivé');
       expect(hasButton('Réactiver le compte', drawer())).toBe(true);
+
+      // Le serveur a pu traiter la demande : le renvoi garde la clé (contrat, « Idempotence »).
+      await confirm('Réactiver le compte');
+      const second = expectAction(OPERATOR.id, 'activate');
+      expect(second.request.headers.get('Idempotency-Key')).toBe(firstKey);
+      second.error(new ProgressEvent('error'), { status: 0, statusText: '' });
+      await settle();
 
       await click(button('Fermer', drawer()));
       expectList().flush({ items: [DRIVER, OPERATOR], nextCursor: null });
       await settle();
     });
+
+    for (const [status, code, message] of [
+      [
+        429,
+        'RATE_LIMITED',
+        'Trop de demandes en peu de temps. Patientez un instant, puis réessayez.',
+      ],
+      [
+        409,
+        'IDEMPOTENCY_REQUEST_IN_PROGRESS',
+        'La demande précédente est encore en cours de traitement. Réessayez dans un instant.',
+      ],
+    ] as const) {
+      it(`${status} ${code} : rien de mémorisé, renvoi avec la même clé`, async () => {
+        await render();
+        await openDetail(DRIVER);
+        await click(button('Désactiver le compte', drawer()));
+        await confirm('Désactiver le compte');
+
+        const first = expectAction(DRIVER.id, 'deactivate');
+        const firstKey = first.request.headers.get('Idempotency-Key');
+        await fail(first, status, code);
+        expect(text(errorAlert())).toBe(message);
+        expect(document.activeElement).toBe(errorAlert());
+
+        await confirm('Désactiver le compte');
+        const second = expectAction(DRIVER.id, 'deactivate');
+        expect(second.request.headers.get('Idempotency-Key')).toBe(firstKey);
+        second.flush({ ...DRIVER, enabled: false });
+        await settle();
+        expect(text(byTestId('account-detail-state', drawer()))).toBe('Désactivé');
+      });
+    }
 
     it('compte introuvable (404) : message, plus d’envoi possible, liste relue à la fermeture', async () => {
       await render();

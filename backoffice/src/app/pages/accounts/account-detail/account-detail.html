@@ -162,14 +162,17 @@
                 (accessLost)="accessLost.emit($event)"
               />
             } @else {
-              <p class="note" data-testid="account-status-current">
-                {{
-                  (current.enabled
-                    ? 'accounts.status.currentEnabled'
-                    : 'accounts.status.currentDisabled'
-                  ) | translate
-                }}
-              </p>
+              <!-- État en une ligne, sauf quand le message du changement le dit déjà. -->
+              @if (!statusNotice()) {
+                <p class="note" data-testid="account-status-current">
+                  {{
+                    (current.enabled
+                      ? 'accounts.status.currentEnabled'
+                      : 'accounts.status.currentDisabled'
+                    ) | translate
+                  }}
+                </p>
+              }
               <div>
                 <button
                   #statusAction

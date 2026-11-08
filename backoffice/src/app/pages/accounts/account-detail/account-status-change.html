@@ -19,7 +19,8 @@
     <p class="alert alert-info" id="account-status-effect" data-testid="account-status-effect">
       {{ textKeys().effect | translate }}
     </p>
-    @if (driverNote()) {
+    <!-- Note masquée quand le refus « chauffeur en course » la remplace. -->
+    @if (driverNote() && !rideInProgress()) {
       <p class="form-text" data-testid="account-status-driver-note">
         {{ 'accounts.status.deactivate.driverNote' | translate }}
       </p>

@@ -5,11 +5,11 @@ Story L1-ACC-02, partie « désactivation et réactivation depuis le back-office
 | Fichier | État |
 | --- | --- |
 | `01-detail-compte-actif-bouton-desactiver-1280x800.png` | Détail d'un chauffeur actif, section « Accès au compte » : « Ce compte peut se connecter. » et « Désactiver le compte » (zone de 48 px), focus clavier dessus |
-| `02-confirmation-desactivation-1280x800.png` | Confirmation dans le volet : question avec le nom du compte, effet (sessions fermées aussitôt, toute nouvelle connexion refusée au back-office comme sur la tablette, jusqu'à la réactivation), rappel du refus pour un chauffeur en course ; « Ne pas désactiver » et « Désactiver le compte » |
-| `03-compte-desactive-1280x800.png` | Désactivation enregistrée (réponse 200 simulée) : état « Désactivé » dans le détail, message « Compte désactivé : ses sessions sont fermées et toute nouvelle connexion est refusée. », annoncé une fois par le volet ; « Réactiver le compte » reçoit le focus |
+| `02-confirmation-desactivation-1280x800.png` | Confirmation dans le volet : « Désactiver le compte « Aliou Démo » ? », effet commun à tous les comptes (sessions fermées aussitôt, toute nouvelle connexion refusée jusqu'à la réactivation), puis note réservée aux chauffeurs (connexion à la tablette refusée aussi ; un chauffeur en course ne peut pas être désactivé, attendre la fin de sa course) ; « Ne pas désactiver » et « Désactiver le compte » |
+| `03-compte-desactive-1280x800.png` | Désactivation validée au clavier (Entrée) et enregistrée (réponse 200 simulée) : état « Désactivé » dans le détail, message « Compte désactivé : ses sessions sont fermées et toute nouvelle connexion est refusée. », annoncé une fois par le volet, sans la ligne d'état en double ; « Réactiver le compte » reçoit le focus, anneau de focus visible (`:focus-visible`, contour plein de 3 px) |
 | `04-liste-compte-desactive-1280x800.png` | Volet fermé : la ligne du compte porte l'état « Désactivé », sans relecture de la liste (aucun filtre d'état appliqué) |
-| `05-refus-409-chauffeur-en-course-1280x800.png` | Chauffeur en course (réponse `409 RIDE_IN_PROGRESS` simulée) : message en clair qui prend le focus, « Réessayez après la fin de la course » ; état inchangé, nouvel essai possible avec une clé d'idempotence neuve |
-| `06-confirmation-reactivation-1280x800.png` | Compte désactivé : confirmation de la réactivation (connexion de nouveau possible avec les identifiants habituels, rôles inchangés) ; « Ne pas réactiver » et « Réactiver le compte » |
+| `05-refus-409-chauffeur-en-course-1280x800.png` | Chauffeur en course (réponse `409 RIDE_IN_PROGRESS` simulée) : message en clair qui prend le focus, « Réessayez après la fin de la course » ; la note chauffeur, redondante avec ce refus, est masquée ; état inchangé, nouvel essai possible avec une clé d'idempotence neuve |
+| `06-confirmation-reactivation-1280x800.png` | Compte désactivé : « Réactiver le compte « Ousmane Démo » ? » (connexion de nouveau possible avec les identifiants habituels, rôles inchangés) ; « Ne pas réactiver » et « Réactiver le compte » |
 
 ## Méthode
 

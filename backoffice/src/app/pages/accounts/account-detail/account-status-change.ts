@@ -37,6 +37,11 @@ function isOutcomeUnknown(error: ApiError): boolean {
   );
 }
 
+/** Refus de désactiver un chauffeur en course. */
+function isRideInProgress(error: ApiError | null): boolean {
+  return error?.status === 409 && error.code === 'RIDE_IN_PROGRESS';
+}
+
 /**
  * Refus définitif depuis ce volet : action interdite au compte connecté (`403`) ou compte
  * disparu (`404`). Il ne reste qu'à fermer le volet.
@@ -122,6 +127,9 @@ export class AccountStatusChange {
     () => this.deactivating() && this.user().roles.includes('DRIVER'),
   );
 
+  /** Refus `409 RIDE_IN_PROGRESS` affiché : il dit déjà ce que rappelle la note chauffeur. */
+  protected readonly rideInProgress = computed(() => isRideInProgress(this.error()));
+
   private readonly group = viewChild.required<ElementRef<HTMLElement>>('group');
 
   constructor() {
@@ -161,7 +169,7 @@ export class AccountStatusChange {
    * du code ou du statut (`fj-error-alert`). Aucun texte reçu du serveur n'est affiché.
    */
   protected messageKey(error: ApiError): string | null {
-    if (error.status === 409 && error.code === 'RIDE_IN_PROGRESS') {
+    if (isRideInProgress(error)) {
       return 'accounts.status.rideInProgress';
     }
     if (error.status === 403 && (error.code === null || error.code === 'FORBIDDEN')) {
@@ -175,8 +183,9 @@ export class AccountStatusChange {
         ? 'accounts.status.deactivate.network'
         : 'accounts.status.activate.network';
     }
-    if (isOutcomeUnknown(error)) {
-      // 5xx, 429, requête encore en cours : le changement a pu être enregistré.
+    if (error.status >= 500) {
+      // Erreur du serveur : le changement a pu être enregistré. Après un 429 ou une requête
+      // encore en cours, le message du code (« patientez », « encore en cours ») convient mieux.
       return this.deactivating()
         ? 'accounts.status.deactivate.uncertain'
         : 'accounts.status.activate.uncertain';
