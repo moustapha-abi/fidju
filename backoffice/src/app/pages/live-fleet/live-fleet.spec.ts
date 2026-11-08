@@ -1390,6 +1390,27 @@ describe('Flotte en direct', () => {
         http.expectNone((r) => r.url === ALERTS_URL);
       });
 
+      it('réunit dans une annonce deux alertes poussées à moins de 100 ms (#263)', async () => {
+        await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+        await goLiveWith([WITH_POSITION]);
+
+        realtime.pushAlert({ ...WITH_POSITION, status: 'RESOLVED' }, 'ALERT_UPDATED');
+        realtime.pushAlert(WITHOUT_POSITION);
+        realtime.pushAlert(WITHOUT_POSITION);
+        await settle();
+
+        expect(alertRows().map((item) => item.dataset['alert'])).toEqual(['a-2']);
+        const said = await alertsAnnounced();
+        expect(said).toBe(
+          'Tablettes silencieuses mises à jour : DEMO-ZG-02 : alerte close ; DEMO-ZG-03 : tablette silencieuse.',
+        );
+        for (const hidden of ['Fatou', 'Moussa', 'DÉMO', '12.', '-16.', '+221']) {
+          expect(said).not.toContain(hidden);
+        }
+        badgeRereads();
+        http.expectNone((r) => r.url === ALERTS_URL);
+      });
+
       it('ignore les autres types d’alerte de /topic/alerts', async () => {
         await load([ON_RIDE, AVAILABLE], ['OPERATOR'], []);
         await goLiveWith([]);

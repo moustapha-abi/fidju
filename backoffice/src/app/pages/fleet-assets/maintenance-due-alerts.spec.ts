@@ -558,6 +558,70 @@ describe('Entretiens dus', () => {
         );
       });
 
+      it('réunit dans une annonce deux messages poussés à moins de 100 ms', async () => {
+        await render(['FLEET_MANAGER']);
+        await load();
+        await goLive();
+        expect(await announced()).toBe('2 entretiens dus.');
+
+        realtime.pushAlert({
+          ...A5,
+          driver: { id: 'd9', firstName: 'Awa', lastName: 'Démo' },
+          position: { lat: 12.5655, lng: -16.2701 },
+        });
+        realtime.pushAlert({ ...A1, status: 'RESOLVED' }, 'ALERT_UPDATED');
+        await settle();
+
+        const said = await announced();
+        expect(said).toBe(
+          `Entretiens dus mis à jour${NBSP}: DEMO-ZG-01${NBSP}: entretien dû fermé${NBSP}; DEMO-ZG-03${NBSP}: entretien dû.`,
+        );
+        for (const hidden of ['Awa', 'Démo', '12.5655', '-16.2701', 'Vidange', 'Pneus']) {
+          expect(said).not.toContain(hidden);
+        }
+
+        // Annonce écrite : le changement suivant ne reprend pas les précédents.
+        realtime.pushAlert({ ...A5, status: 'RESOLVED' }, 'ALERT_UPDATED');
+        await settle();
+        expect(await announced()).toBe(
+          `Entretiens dus mis à jour${NBSP}: DEMO-ZG-03${NBSP}: entretien dû fermé.`,
+        );
+      });
+
+      it('annonce dans l’ordre un plan remplacé : fermeture puis ouverture du même véhicule', async () => {
+        await render(['FLEET_MANAGER']);
+        await load();
+        await goLive();
+        expect(await announced()).toBe('2 entretiens dus.');
+
+        // `Action.REPLACE` côté cœur : l'alerte de l'ancienne échéance est fermée et une nouvelle
+        // est ouverte pour le même véhicule, coup sur coup ; le message rejoué n'ajoute rien.
+        const replacement = { ...A1, id: 'a6', createdAt: '2026-11-07T08:00:00Z' };
+        realtime.pushAlert({ ...A1, status: 'RESOLVED' }, 'ALERT_UPDATED');
+        realtime.pushAlert(replacement);
+        realtime.pushAlert(replacement);
+        await settle();
+
+        expect(ids()).toEqual(['a6', 'a2']);
+        expect(await announced()).toBe(
+          `Entretiens dus mis à jour${NBSP}: DEMO-ZG-01${NBSP}: entretien dû fermé${NBSP}; DEMO-ZG-01${NBSP}: entretien dû.`,
+        );
+      });
+
+      it('n’annonce rien quand des messages rapprochés se compensent', async () => {
+        await render(['FLEET_MANAGER']);
+        await load();
+        await goLive();
+        expect(await announced()).toBe('2 entretiens dus.');
+
+        realtime.pushAlert(A5);
+        realtime.pushAlert({ ...A5, status: 'RESOLVED' }, 'ALERT_UPDATED');
+        await settle();
+
+        expect(ids()).toEqual([A1.id, 'a2']);
+        expect(await announced()).toBe('');
+      });
+
       it('n’annonce ni une prise en charge faite ailleurs, ni un message ignoré', async () => {
         await render(['FLEET_MANAGER']);
         await load();

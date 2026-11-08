@@ -25,7 +25,7 @@ import { AlertFeed, applyAlert } from '../../realtime/alert-feed';
 import { ALERTS_TOPIC, RealtimeEnvelope, RealtimeService } from '../../realtime/realtime.service';
 import { Drawer } from '../../shared/drawer';
 import { DakarDateTimePipe, formatDakarDateTime } from '../../shared/format.pipes';
-import { LiveMessage } from '../../shared/live-message';
+import { ListChangeAnnouncer, ListChanges, LiveMessage } from '../../shared/live-message';
 import {
   ALERT_ACKNOWLEDGE_ROLES,
   acknowledgementComment,
@@ -171,6 +171,11 @@ export class MaintenanceDueAlerts implements OnInit {
   /** Lecture en cours alors qu'une liste est déjà affichée. */
   protected readonly reading = signal(false);
   protected readonly announcement = new LiveMessage<Notice>();
+  /** Changements rapprochés (moins de `ANNOUNCE_DELAY_MS`) réunis en une annonce (#263). */
+  private readonly changeAnnouncer = new ListChangeAnnouncer<Alert, Notice>(
+    this.announcement,
+    (changes) => this.changesNotice(changes),
+  );
 
   /** Véhicules qui ont un entretien dû : badge sur leur ligne du tableau des véhicules. */
   readonly dueVehicleIds = computed(
@@ -421,31 +426,31 @@ export class MaintenanceDueAlerts implements OnInit {
   }
 
   /**
-   * Entretiens dus apparus puis fermés entre deux listes, annoncés en une phrase par la zone polie
+   * Entretiens dus fermés puis apparus entre deux listes, annoncés en une phrase par la zone polie
    * de la section, par immatriculation seulement (ni nom, ni coordonnée, ni commentaire), comme les
-   * « Tablettes silencieuses ». Une prise en charge (alerte toujours affichée) n'est pas annoncée
-   * ici : elle l'est par le poste qui la fait. Rien si aucune alerte n'est apparue ni n'a disparu.
+   * « Tablettes silencieuses ». Les changements poussés à moins de `ANNOUNCE_DELAY_MS` d'intervalle
+   * (fermeture puis ouverture d'un plan remplacé, plusieurs plans réévalués ensemble) sont réunis
+   * dans la même annonce, sans doublon (`ListChangeAnnouncer`). Une prise en charge (alerte
+   * toujours affichée) n'est pas annoncée ici : elle l'est par le poste qui la fait. Rien si aucune
+   * alerte n'est apparue ni n'a disparu.
    */
   private announceChanges(before: readonly Alert[], after: readonly Alert[]): void {
-    const beforeIds = new Set(before.map((alert) => alert.id));
-    const afterIds = new Set(after.map((alert) => alert.id));
+    this.changeAnnouncer.announce(before, after);
+  }
+
+  /** Fermés puis apparus : un plan remplacé se lit dans l'ordre, état final en dernier. */
+  private changesNotice({ raised, closed }: ListChanges<Alert>): Notice {
     const t = (key: string, params: Record<string, string>) =>
       this.translate.instant(key, params) as string;
     const changes = [
-      ...after
-        .filter((alert) => !beforeIds.has(alert.id))
-        .map((alert) => t('maintenanceDue.announce.raised', { plate: this.plateOf(alert) })),
-      ...before
-        .filter((alert) => !afterIds.has(alert.id))
-        .map((alert) => t('maintenanceDue.announce.closed', { plate: this.plateOf(alert) })),
+      ...closed.map((alert) => t('maintenanceDue.announce.closed', { plate: this.plateOf(alert) })),
+      ...raised.map((alert) => t('maintenanceDue.announce.raised', { plate: this.plateOf(alert) })),
     ];
-    if (changes.length > 0) {
-      this.announcement.set({
-        key: 'maintenanceDue.announce.changed',
-        // Espace insécable devant le point-virgule (#177).
-        params: { changes: changes.join(' ; ') },
-      });
-    }
+    return {
+      key: 'maintenanceDue.announce.changed',
+      // Espace insécable devant le point-virgule (#177).
+      params: { changes: changes.join('\u00a0; ') },
+    };
   }
 
   /**
