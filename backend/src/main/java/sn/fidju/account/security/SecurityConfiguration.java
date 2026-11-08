@@ -2,6 +2,7 @@ package sn.fidju.account.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
@@ -36,6 +37,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import sn.fidju.account.Role;
@@ -90,6 +93,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code /api/v1/cash-handovers/*}{@code /cash-payments}, {@code FLEET_MANAGER} seul sous
  *       {@code /api/v1/cash-handovers/*}{@code /validate} ;
  *   <li>{@code /actuator/health/**} : public (sondes des conteneurs) ;
+ *   <li>{@code GET /ws} : public, poignée de main du point de connexion STOMP, jamais authentifiée (un en-tête
+ *       {@code Authorization} y est ignoré) ; le jeton est vérifié à la trame {@code CONNECT} par
+ *       {@link StompAccessInterceptor} ({@code docs/api/websocket.md}, section 1) ;
  *   <li>tout le reste : refusé.
  * </ul>
  *
@@ -121,6 +127,9 @@ class SecurityConfiguration {
     static final String TOKEN_TYPE_CLAIM = "typ";
 
     static final String ACCESS_TOKEN_TYPE = "Bearer";
+
+    /** Point de connexion STOMP ({@code docs/api/websocket.md}, section 1). */
+    static final String WEBSOCKET_ENDPOINT = "/ws";
 
     private static final String KEYCLOAK_CERTS_PATH = "/protocol/openid-connect/certs";
 
@@ -327,8 +336,7 @@ class SecurityConfiguration {
             HttpSecurity http,
             ProblemResponses problemResponses,
             ClientRolePolicy policy,
-            TabletDirectory tabletDirectory,
-            FidjuSecurityProperties properties)
+            TabletEntryControls tabletEntryControls)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -339,6 +347,9 @@ class SecurityConfiguration {
                         // Une erreur déjà décidée par un filtre ou un contrôleur garde son statut.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+                        // Poignée de main du point de connexion STOMP : le jeton est vérifié à la trame CONNECT
+                        // (StompAccessInterceptor), un navigateur ne pouvant pas poser l'en-tête Authorization ici.
+                        .requestMatchers(HttpMethod.GET, WEBSOCKET_ENDPOINT).permitAll()
                         // Flotte (C57) : refus au filtre, avant toute lecture du corps ou des paramètres, pour les
                         // rôles qui n'ont aucune route sous ces chemins ; @PreAuthorize précise ensuite chaque route.
                         .requestMatchers(FLEET_PATHS).hasAnyRole(FLEET_ROLES)
@@ -401,6 +412,9 @@ class SecurityConfiguration {
                         .requestMatchers("/api/**").hasAnyRole(contractRolesExceptTablet)
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth2 -> oauth2
+                        // La poignée de main de /ws n'est jamais authentifiée, même si elle porte un en-tête
+                        // Authorization : seule la trame CONNECT authentifie une session STOMP.
+                        .bearerTokenResolver(bearerTokenResolverIgnoringWebSocketHandshake())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter(policy)))
                         .authenticationEntryPoint(problemResponses)
                         .accessDeniedHandler(problemResponses))
@@ -411,10 +425,7 @@ class SecurityConfiguration {
                 // la route. Construit ici, pas déclaré comme bean : il ne doit pas être enregistré une seconde fois
                 // comme filtre de servlet hors de la chaîne de sécurité.
                 .addFilterAfter(
-                        new CallingTabletFilter(
-                                tabletDirectory,
-                                new ServiceAccountTokens(properties.serviceAccountClientClaim()),
-                                problemResponses),
+                        new CallingTabletFilter(tabletEntryControls, problemResponses),
                         BearerTokenAuthenticationFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
@@ -424,6 +435,16 @@ class SecurityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .anonymous(anonymous -> {});
         return http.build();
+    }
+
+    /**
+     * Contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET}, communs à l'API REST ({@link CallingTabletFilter})
+     * et à la connexion STOMP ({@link StompAccessInterceptor}).
+     */
+    @Bean
+    TabletEntryControls tabletEntryControls(TabletDirectory tabletDirectory, FidjuSecurityProperties properties) {
+        return new TabletEntryControls(
+                tabletDirectory, new ServiceAccountTokens(properties.serviceAccountClientClaim()));
     }
 
     @Bean
@@ -511,6 +532,25 @@ class SecurityConfiguration {
         } catch (URISyntaxException e) {
             return false;
         }
+    }
+
+    /**
+     * Lecture du jeton {@code Authorization: Bearer} de l'API REST, sauf sur la poignée de main de {@code /ws} : aucun
+     * jeton n'y est lu, la requête reste anonyme, et aucun principal HTTP n'est attaché à la session WebSocket. La
+     * session STOMP n'est authentifiée que par sa trame {@code CONNECT} ({@link StompAccessInterceptor}).
+     */
+    static BearerTokenResolver bearerTokenResolverIgnoringWebSocketHandshake() {
+        DefaultBearerTokenResolver standard = new DefaultBearerTokenResolver();
+        return request -> isWebSocketHandshake(request) ? null : standard.resolve(request);
+    }
+
+    static boolean isWebSocketHandshake(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        String contextPath = request.getContextPath();
+        String path = contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)
+                ? uri.substring(contextPath.length())
+                : uri;
+        return WEBSOCKET_ENDPOINT.equals(path) || (WEBSOCKET_ENDPOINT + "/").equals(path);
     }
 
     static JwtAuthenticationConverter jwtAuthenticationConverter(ClientRolePolicy policy) {

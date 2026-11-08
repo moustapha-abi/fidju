@@ -3,6 +3,14 @@
 # Base : rien ici. Le service `coeur` fournit SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME (fidju_app) et
 # SPRING_FLYWAY_USER (fidju_migration) ; les mots de passe arrivent par SPRING_CONFIG_IMPORT=configtree:/run/secrets/,
 # fichiers spring.datasource.password et spring.flyway.password (secrets Docker).
+server:
+  # Le frontal Caddy (infra/recette/caddy/Caddyfile, reverse_proxy coeur:8080) termine TLS et transmet en HTTP, avec
+  # X-Forwarded-For, X-Forwarded-Proto et X-Forwarded-Host (réglage par défaut de reverse_proxy, qui ne reprend pas
+  # ceux du client). « native » : la valve RemoteIpValve de Tomcat ne lit ces en-têtes que d'une adresse de proxy
+  # interne (réseau privé ou boucle locale, liste par défaut server.tomcat.remoteip.internal-proxies), ici le réseau
+  # Docker. La requête est alors vue en https://<domaine> : le contrôle « même origine » de la poignée de main /ws
+  # admet le back-office servi sur ce domaine (RealtimeConfiguration).
+  forward-headers-strategy: native
 fidju:
   security:
     oidc:

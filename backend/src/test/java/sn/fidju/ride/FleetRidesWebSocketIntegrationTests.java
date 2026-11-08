@@ -1,0 +1,722 @@
+package sn.fidju.ride;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
+import java.io.IOException;
+import java.lang.reflect.Type;
+import java.net.URI;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.stomp.StompFrameHandler;
+import org.springframework.messaging.simp.stomp.StompHeaders;
+import org.springframework.messaging.simp.stomp.StompSession;
+import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.util.MimeTypeUtils;
+import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.TextMessage;
+import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.handler.TextWebSocketHandler;
+import org.springframework.web.socket.messaging.WebSocketStompClient;
+import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestTablets;
+import sn.fidju.account.security.TestJwtDecoderConfiguration;
+import sn.fidju.account.security.TestTokens;
+
+/**
+ * Temps réel, première partie (L1-RID-04, issue #151) de bout en bout : vrai serveur sur un port aléatoire, client
+ * STOMP sur WebSocket natif ({@link WebSocketStompClient}), jetons signés localement et contrôles réels de la sécurité,
+ * vraie base PostgreSQL avec PostGIS (Testcontainers).
+ *
+ * <p>Couvre {@code docs/api/websocket.md} : connexion refusée sans jeton, avec un jeton invalide, un jeton
+ * {@code TABLET}, un compte désactivé ou un chauffeur hors tablette de la flotte ; expiration du jeton en cours de
+ * session ; abonnement à {@code /topic/fleet/rides} admis pour {@code OPERATOR}, {@code FLEET_MANAGER} et
+ * {@code SUPPORT}, refusé pour {@code ADMIN} (en attente d'arbitrage, ADR 0046), pour les autres rôles et pour toute
+ * autre destination ; trame {@code SEND} refusée ; message {@code RIDE_STATUS_CHANGED} conforme après une
+ * annulation par l'opérateur et à la création d'une course saisie par l'opérateur.
+ *
+ * <p>Abonnement effectif : un message témoin ({@code PROBE}) est publié sur la destination jusqu'à sa réception, avant
+ * toute transition ; les témoins sont ignorés ensuite.
+ *
+ * <p><strong>Données de test fictives</strong> : points arbitraires autour du point 0, 0, numéros de test
+ * ({@code +22170000000x}), noms et motifs inventés qui ne désignent personne.
+ */
+@SpringBootTest(
+        webEnvironment = WebEnvironment.RANDOM_PORT,
+        properties = {
+            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
+            // Valeur d'essai des tests (aucune valeur décidée, issue #117), comme OperatorRideApiIntegrationTests.
+            "fidju.pricing.estimate-validity=10m"
+        })
+@AutoConfigureMockMvc
+@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+class FleetRidesWebSocketIntegrationTests {
+
+    private static final String FLEET_RIDES = "/topic/fleet/rides";
+    private static final String PROBE = "PROBE";
+    private static final Duration WAIT = Duration.ofSeconds(15);
+    private static final String UTC_INSTANT = "\\d{4}-\\d{2}-\\d{2}T[0-9:.]+Z";
+
+    private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000005e1");
+    private static final UUID T1 = UUID.fromString("0190d0a0-0000-7000-8000-0000000005f1");
+
+    /** Données de test fictives : carré arbitraire de 1 degré de côté autour de (0,5 ; 0,5). */
+    private static final String TEST_SERVICE_SQUARE =
+            "{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}";
+
+    private static final String PHONE = "+221700000008";
+    private static final String CUSTOMER_NAME = "Client Fictif Temps Réel";
+    private static final String REASON = "Motif fictif d'annulation temps réel";
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private SimpMessagingTemplate broker;
+
+    private ThreadPoolTaskScheduler clientScheduler;
+    private WebSocketStompClient client;
+    private final List<Connection> connections = new ArrayList<>();
+    private final List<RawSession> rawSessions = new ArrayList<>();
+
+    private UUID operator;
+    private UUID driver;
+    private UUID shift;
+
+    @BeforeEach
+    void aServiceZoneAndADriverOnShift() {
+        emptyRideTables();
+        jdbc.update("DELETE FROM fidju.zones");
+        jdbc.update(
+                "INSERT INTO fidju.zones (id, name, type, geometry, created_at, updated_at) VALUES (?,"
+                        + " 'Zone de test fictive', 'SERVICE', ST_SetSRID(ST_GeomFromGeoJSON(?), 4326)::geography,"
+                        + " now(), now())",
+                UUID.randomUUID(),
+                TEST_SERVICE_SQUARE);
+        jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        jdbc.update("DELETE FROM fidju.cash_handovers");
+        jdbc.update("DELETE FROM fidju.shifts");
+        jdbc.update("DELETE FROM fidju.maintenance_plans");
+        jdbc.update("DELETE FROM fidju.tablets");
+        jdbc.update("DELETE FROM fidju.odometer_readings");
+        jdbc.update("DELETE FROM fidju.vehicles");
+        jdbc.update(
+                "INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status, created_at)"
+                        + " VALUES (?, 'ZG-701', 'Modèle fictif', 3, 1000, 'ACTIVE', now())",
+                V1);
+        TestTablets.insert(jdbc, T1, V1);
+        TestTablets.ensureRoleTablet(jdbc);
+        operator = UUID.randomUUID();
+        driver = UUID.randomUUID();
+        shift = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
+                        + " VALUES (?, ?, ?, 'OPEN', '2026-10-31T06:00:00Z', 1000)",
+                shift,
+                driver,
+                V1);
+
+        clientScheduler = new ThreadPoolTaskScheduler();
+        clientScheduler.setPoolSize(2);
+        clientScheduler.setThreadNamePrefix("stomp-client-test-");
+        clientScheduler.initialize();
+        client = new WebSocketStompClient(new StandardWebSocketClient());
+        client.setTaskScheduler(clientScheduler);
+    }
+
+    @AfterEach
+    void closeSessionsAndLeaveNoRide() {
+        for (Connection connection : connections) {
+            StompSession session = connection.connected.getNow(null);
+            if (session != null && session.isConnected()) {
+                session.disconnect();
+            }
+        }
+        for (RawSession raw : rawSessions) {
+            if (raw.session != null && raw.session.isOpen()) {
+                try {
+                    raw.session.close();
+                } catch (IOException e) {
+                    // Session déjà fermée par le serveur entre le test et le nettoyage : rien à faire.
+                }
+            }
+        }
+        client.stop();
+        clientScheduler.shutdown();
+        // L'écouteur de la bascule (module dispatch) tourne dans un autre fil : ses livraisons sont terminées avant de
+        // vider les tables.
+        await().atMost(WAIT).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.event_publication p WHERE EXISTS (SELECT 1 FROM fidju.rides r"
+                                + " WHERE p.serialized_event LIKE '%' || r.id::text || '%')",
+                        Integer.class))
+                .isZero());
+        emptyRideTables();
+    }
+
+    private void emptyRideTables() {
+        jdbc.update("DELETE FROM fidju.ride_events");
+        jdbc.update("DELETE FROM fidju.rides");
+        jdbc.update("DELETE FROM fidju.ride_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.pricing_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.price_estimates");
+    }
+
+    // ---------------------------------------------------------------- connexion
+
+    @Test
+    void connectWithoutATokenIsRefused() throws Exception {
+        Connection connection = connect(null);
+
+        assertThat(connection.nextError()).isEqualTo("UNAUTHENTICATED");
+        assertThat(connection.connected).isNotCompleted();
+    }
+
+    static Stream<String> invalidAuthorizations() {
+        return Stream.of(
+                "Bearer jeton-illisible",
+                "Basic " + TestTokens.tokenFor("OPERATOR").bearer().substring("Bearer ".length()),
+                // Client émetteur inconnu : refusé par le même décodeur que l'API REST.
+                TestTokens.token("client-inconnu", "OPERATOR").bearer());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidAuthorizations")
+    void connectWithAnInvalidTokenIsRefused(String authorization) throws Exception {
+        Connection connection = connect(authorization);
+
+        assertThat(connection.nextError()).isEqualTo("UNAUTHENTICATED");
+        assertThat(connection.connected).isNotCompleted();
+    }
+
+    static Stream<String> tabletAuthorizations() {
+        return Stream.of(
+                // Compte de service de la tablette (rôle TABLET) : la tablette n'ouvre aucune session.
+                TestTokens.tokenFor("TABLET").bearer(),
+                // Jeton portant à la fois DRIVER et TABLET.
+                TestTokens.token(TestTokens.tabletClient(TestTokens.ROLE_TABLET), "DRIVER", "TABLET").bearer());
+    }
+
+    @ParameterizedTest
+    @MethodSource("tabletAuthorizations")
+    void aTabletTokenOpensNoSession(String authorization) throws Exception {
+        Connection connection = connect(authorization);
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        assertThat(connection.connected).isNotCompleted();
+    }
+
+    @Test
+    void aDriverOutsideAFleetTabletIsRefused() throws Exception {
+        Connection connection = connect(TestTokens.token("fidju-driver-app", "DRIVER").bearer());
+
+        assertThat(connection.nextError()).isEqualTo("TABLET_IDENTITY_REQUIRED");
+        assertThat(connection.connected).isNotCompleted();
+    }
+
+    @Test
+    void aDriverOnAFleetTabletConnectsButCannotSubscribeToFleetRides() throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("DRIVER").bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(FLEET_RIDES, new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    @Test
+    void aDisabledAccountIsRefused() throws Exception {
+        UUID disabled = UUID.randomUUID();
+        Timestamp at = Timestamp.from(Instant.parse("2026-10-01T08:00:00Z"));
+        jdbc.update(
+                "INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
+                        + " created_by_id, updated_at, updated_by_id)"
+                        + " VALUES (?, '+221700000098', 'Prénom fictif', 'Nom fictif', ARRAY['OPERATOR']::varchar(20)[],"
+                        + " false, ?, ?, ?, ?)",
+                disabled, at, disabled, at, disabled);
+        try {
+            Connection connection =
+                    connect(TestTokens.tokenFor("OPERATOR").subject(disabled.toString()).bearer());
+
+            assertThat(connection.nextError()).isEqualTo("ACCOUNT_DISABLED");
+            assertThat(connection.connected).isNotCompleted();
+        } finally {
+            jdbc.update("DELETE FROM fidju.users WHERE id = ?", disabled);
+        }
+    }
+
+    @Test
+    void theServerAnnouncesHeartbeatsInBothDirections() throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("OPERATOR").bearer());
+        connection.session();
+
+        // Valeurs par défaut de fidju.realtime.heartbeat (10 s dans chaque sens), négociées avec celles du client.
+        assertThat(connection.connectedHeaders.getHeartbeat()).containsExactly(10_000L, 10_000L);
+    }
+
+    @Test
+    void theSessionIsClosedWhenTheTokenExpires() throws Exception {
+        String authorization = TestTokens.tokenFor("OPERATOR")
+                .claim("exp", Date.from(Instant.now().plusSeconds(3)))
+                .bearer();
+        Connection connection = connect(authorization);
+        StompSession session = connection.session();
+
+        assertThat(connection.nextError()).isEqualTo("TOKEN_EXPIRED");
+        awaitClosed(session);
+    }
+
+    // ---------------------------------------------------------------- session sans CONNECT, second CONNECT
+
+    /**
+     * Un client non navigateur peut poser {@code Authorization} sur la poignée de main : elle n'authentifie rien. Seule
+     * la trame {@code CONNECT} le fait ; un abonnement ou un envoi sans elle est refusé et la session fermée.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"SUBSCRIBE", "SEND", "UNSUBSCRIBE"})
+    void aFrameWithoutConnectIsRefusedEvenAfterAHandshakeWithAToken(String command) throws Exception {
+        RawSession raw = raw(TestTokens.tokenFor("OPERATOR").bearer());
+
+        raw.send(switch (command) {
+            case "SUBSCRIBE" -> frame("SUBSCRIBE", "id:0", "destination:" + FLEET_RIDES);
+            case "SEND" -> frame("SEND", "destination:" + FLEET_RIDES);
+            default -> frame("UNSUBSCRIBE", "id:0");
+        });
+
+        assertThat(raw.next("ERROR")).contains("message:UNAUTHENTICATED");
+        assertThat(raw.closed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isNotNull();
+    }
+
+    @Test
+    void aSubscribeWithoutConnectReceivesNoMessage() throws Exception {
+        RawSession raw = raw(null);
+
+        raw.send(frame("SUBSCRIBE", "id:0", "destination:" + FLEET_RIDES));
+
+        assertThat(raw.next("ERROR")).contains("message:UNAUTHENTICATED");
+        assertThat(raw.closed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isNotNull();
+    }
+
+    @Test
+    void aSecondConnectOnAnOpenSessionIsRefused() throws Exception {
+        RawSession raw = raw(null);
+        raw.send(connectFrame(TestTokens.tokenFor("OPERATOR").bearer()));
+        assertThat(raw.next("CONNECTED")).startsWith("CONNECTED");
+
+        // Aucun renouvellement de jeton sur une session ouverte (websocket.md, section 1).
+        raw.send(connectFrame(TestTokens.tokenFor("OPERATOR").bearer()));
+
+        assertThat(raw.next("ERROR")).contains("message:FORBIDDEN");
+        assertThat(raw.closed.get(WAIT.toSeconds(), TimeUnit.SECONDS)).isNotNull();
+    }
+
+    // ---------------------------------------------------------------- abonnements et envois
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT"})
+    void theBackOfficeRolesSubscribeToFleetRides(String role) throws Exception {
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
+        StompSession session = connection.session();
+
+        Inbox inbox = new Inbox();
+        session.subscribe(FLEET_RIDES, inbox);
+
+        awaitSubscribed(inbox);
+        assertThat(connection.errors).isEmpty();
+        assertThat(session.isConnected()).isTrue();
+    }
+
+    /** {@code ADMIN} écarté en attente de l'arbitrage du product owner titulaire (ADR 0046, PR #241). */
+    @Test
+    void anAdminCannotSubscribeToFleetRides() throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("ADMIN").bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(FLEET_RIDES, new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    @Test
+    void aPassengerCannotSubscribeToFleetRides() throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("PASSENGER").bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(FLEET_RIDES, new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "/topic/inconnue",
+        // Destinations du contrat pas encore servies dans cette partie.
+        "/topic/fleet/positions",
+        "/topic/alerts",
+        "/topic/rides/0190d0a0-0000-7000-8000-000000000001/status",
+        "/user/queue/dispatch/offers"
+    })
+    void anyOtherDestinationIsRefused(String destination) throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("OPERATOR").bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(destination, new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    @Test
+    void aSendFrameIsRefused() throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("OPERATOR").bearer());
+        StompSession session = connection.session();
+
+        session.send(FLEET_RIDES, "{\"type\":\"RIDE_STATUS_CHANGED\"}".getBytes(UTF_8));
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    // ---------------------------------------------------------------- RIDE_STATUS_CHANGED
+
+    @Test
+    void aCancellationByTheOperatorIsPushedWithTheRideSeenByTheBackOffice() throws Exception {
+        UUID ride = insertAcceptedOperatorRide();
+        Inbox inbox = subscribedInbox("OPERATOR");
+
+        as(operator, "OPERATOR", post("/api/v1/rides/" + ride + "/cancel")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + REASON + "\"}"))
+                .andExpect(status().isOk());
+
+        Frame frame = inbox.next("RIDE_STATUS_CHANGED");
+        assertThat(frame.headers().getContentType().isCompatibleWith(MimeTypeUtils.APPLICATION_JSON)).isTrue();
+        assertThat(frame.body()).doesNotContain("discrepancyReason");
+        JsonNode message = JSON.readTree(frame.body());
+        assertEnvelope(message);
+        JsonNode data = message.get("data");
+        assertThat(data.get("rideId").asText()).isEqualTo(ride.toString());
+        assertThat(data.get("version").asLong()).isEqualTo(2);
+        assertThat(data.get("revision").asLong()).isEqualTo(2);
+        assertThat(data.get("origin").asText()).isEqualTo("OPERATEUR");
+        assertThat(data.get("fromStatus").asText()).isEqualTo("ACCEPTEE");
+        assertThat(data.get("toStatus").asText()).isEqualTo("ANNULEE");
+        assertThat(data.get("actor").get("userId").asText()).isEqualTo(operator.toString());
+        assertThat(data.get("actor").get("role").asText()).isEqualTo("OPERATOR");
+        assertThat(data.get("occurredAt").asText()).matches(UTC_INSTANT);
+
+        JsonNode pushed = data.get("ride");
+        assertThat(pushed.get("revision").asLong()).isEqualTo(data.get("revision").asLong());
+        assertThat(pushed.get("status").asText()).isEqualTo("ANNULEE");
+        assertThat(pushed.get("cancellation").get("reason").asText()).isEqualTo(REASON);
+        assertThat(pushed.get("vehicle").get("plateNumber").asText()).isEqualTo("ZG-701");
+        assertThat(pushed.get("passenger").get("phoneNumber").asText()).isEqualTo(PHONE);
+        // Même vue que getRide pour le back-office : même construction, même minimisation.
+        assertThat(pushed).isEqualTo(getRide(ride));
+    }
+
+    @Test
+    void theCreationOfAnOperatorRideAndItsHandOverArePushedInOrder() throws Exception {
+        Inbox inbox = subscribedInbox("FLEET_MANAGER");
+
+        String created = createOperatorRide();
+        String ride = JsonPath.read(created, "$.id");
+
+        JsonNode demanded = JSON.readTree(inbox.next("RIDE_STATUS_CHANGED").body()).get("data");
+        JsonNode searching = JSON.readTree(inbox.next("RIDE_STATUS_CHANGED").body()).get("data");
+        JsonNode handedOver = JSON.readTree(inbox.next("RIDE_STATUS_CHANGED").body()).get("data");
+
+        assertThat(demanded.get("rideId").asText()).isEqualTo(ride);
+        assertThat(demanded.get("fromStatus").isNull()).isTrue();
+        assertThat(demanded.get("toStatus").asText()).isEqualTo("DEMANDEE");
+        assertThat(demanded.get("actor").get("role").asText()).isEqualTo("OPERATOR");
+        assertThat(demanded.get("ride").get("status").asText()).isEqualTo("DEMANDEE");
+        assertThat(demanded.get("ride").get("revision").asLong()).isEqualTo(demanded.get("revision").asLong());
+
+        assertThat(searching.get("fromStatus").asText()).isEqualTo("DEMANDEE");
+        assertThat(searching.get("toStatus").asText()).isEqualTo("RECHERCHE");
+        assertThat(searching.get("actor").get("role").asText()).isEqualTo("SYSTEM");
+        assertThat(searching.get("actor").get("userId").isNull()).isTrue();
+        assertThat(searching.get("ride").get("status").asText()).isEqualTo("RECHERCHE");
+        assertThat(searching.get("revision").asLong()).isGreaterThan(demanded.get("revision").asLong());
+
+        assertThat(handedOver.get("fromStatus").asText()).isEqualTo("RECHERCHE");
+        assertThat(handedOver.get("toStatus").asText()).isEqualTo("DISPATCH_OPERATEUR");
+        assertThat(handedOver.get("ride").get("status").asText()).isEqualTo("DISPATCH_OPERATEUR");
+        assertThat(handedOver.get("revision").asLong()).isGreaterThan(searching.get("revision").asLong());
+    }
+
+    // ---------------------------------------------------------------- outils
+
+    private static void assertEnvelope(JsonNode message) {
+        assertThat(message.get("type").asText()).isEqualTo("RIDE_STATUS_CHANGED");
+        assertThat(UUID.fromString(message.get("messageId").asText()).version()).isEqualTo(7);
+        assertThat(message.get("sentAt").asText()).matches(UTC_INSTANT);
+        assertThat(message.has("data")).isTrue();
+    }
+
+    /** Course saisie par l'opérateur, attribuée au chauffeur sur V1, écrite directement (version et révision à 1). */
+    private UUID insertAcceptedOperatorRide() {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
+                        + " created_at) VALUES (?, 'OPERATEUR', 'ACCEPTEE', 1, 1, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH', ?, ?, 'fr', ?,"
+                        + " now())",
+                id,
+                driver,
+                V1,
+                shift,
+                fare,
+                PHONE,
+                CUSTOMER_NAME,
+                UUID.randomUUID());
+        return id;
+    }
+
+    /** Course saisie par l'opérateur {@link #operator} par les vraies routes : estimation puis création. */
+    private String createOperatorRide() throws Exception {
+        String point = "{\"lat\":0.42,\"lng\":0.73}";
+        String dropoff = "{\"lat\":0.51,\"lng\":0.62}";
+        String estimate = as(operator, "OPERATOR", post("/api/v1/pricing/estimates")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pickup\":" + point + ",\"dropoff\":" + dropoff + ",\"customerPhone\":\"" + PHONE
+                                + "\"}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String body = "{\"priceEstimateId\":\"" + JsonPath.read(estimate, "$.id") + "\","
+                + "\"customerPhone\":\"" + PHONE + "\",\"customerName\":\"" + CUSTOMER_NAME + "\","
+                + "\"pickup\":{\"point\":" + point + "},\"dropoff\":{\"point\":" + dropoff + "}}";
+        return as(operator, "OPERATOR", post("/api/v1/operator/rides")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    private JsonNode getRide(UUID ride) throws Exception {
+        String body = as(operator, "OPERATOR", get("/api/v1/rides/" + ride))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        return JSON.readTree(body);
+    }
+
+    private ResultActions as(UUID subject, String role, MockHttpServletRequestBuilder request) throws Exception {
+        return mvc.perform(request.header(
+                HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).subject(subject.toString()).bearer()));
+    }
+
+    private Connection connect(String authorization) {
+        Connection connection = new Connection();
+        StompHeaders headers = new StompHeaders();
+        if (authorization != null) {
+            headers.add(HttpHeaders.AUTHORIZATION, authorization);
+        }
+        connections.add(connection);
+        client.connectAsync("ws://localhost:" + port + "/ws", new WebSocketHttpHeaders(), headers, connection);
+        return connection;
+    }
+
+    /** Session du rôle abonnée à {@code /topic/fleet/rides}, abonnement effectif au courtier. */
+    private Inbox subscribedInbox(String role) throws Exception {
+        StompSession session = connect(TestTokens.tokenFor(role).bearer()).session();
+        Inbox inbox = new Inbox();
+        session.subscribe(FLEET_RIDES, inbox);
+        awaitSubscribed(inbox);
+        return inbox;
+    }
+
+    /** Publie un message témoin sur la destination jusqu'à sa réception : l'abonnement est alors effectif. */
+    private void awaitSubscribed(Inbox inbox) {
+        await().atMost(WAIT).pollInterval(Duration.ofMillis(200)).until(() -> {
+            broker.convertAndSend(FLEET_RIDES, Map.of("type", PROBE));
+            Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
+            return frame != null && frame.body().contains(PROBE);
+        });
+    }
+
+    private static void awaitClosed(StompSession session) {
+        await().atMost(WAIT).until(() -> !session.isConnected());
+    }
+
+    /** Session WebSocket sans client STOMP : trames écrites à la main, pour envoyer ce qu'un client STOMP refuserait. */
+    private RawSession raw(String handshakeAuthorization) throws Exception {
+        RawSession raw = new RawSession();
+        WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
+        if (handshakeAuthorization != null) {
+            headers.add(HttpHeaders.AUTHORIZATION, handshakeAuthorization);
+        }
+        raw.session = new StandardWebSocketClient()
+                .execute(raw, headers, URI.create("ws://localhost:" + port + "/ws"))
+                .get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        rawSessions.add(raw);
+        return raw;
+    }
+
+    private static String connectFrame(String authorization) {
+        return frame("CONNECT", "accept-version:1.2", "host:fidju", "Authorization:" + authorization, "heart-beat:0,0");
+    }
+
+    /** Trame STOMP 1.2 sans corps. */
+    private static String frame(String command, String... headers) {
+        StringBuilder frame = new StringBuilder(command).append('\n');
+        for (String header : headers) {
+            frame.append(header).append('\n');
+        }
+        return frame.append('\n').append('\u0000').toString();
+    }
+
+    private static final class RawSession extends TextWebSocketHandler {
+
+        final BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        final CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
+        volatile WebSocketSession session;
+
+        @Override
+        protected void handleTextMessage(WebSocketSession webSocketSession, TextMessage message) {
+            frames.add(message.getPayload());
+        }
+
+        @Override
+        public void afterConnectionClosed(WebSocketSession webSocketSession, CloseStatus status) {
+            closed.complete(status);
+        }
+
+        void send(String frame) throws Exception {
+            session.sendMessage(new TextMessage(frame));
+        }
+
+        /** Prochaine trame de la commande, battements de cœur écartés. */
+        String next(String command) throws InterruptedException {
+            long deadline = System.nanoTime() + WAIT.toNanos();
+            while (System.nanoTime() < deadline) {
+                String frame = frames.poll(200, TimeUnit.MILLISECONDS);
+                if (frame != null && frame.startsWith(command + "\n")) {
+                    return frame;
+                }
+            }
+            throw new AssertionError("Aucune trame " + command + " reçue.");
+        }
+    }
+
+    /** Session STOMP côté client : trames {@code ERROR} reçues (en-tête {@code message}) et trame {@code CONNECTED}. */
+    private static final class Connection extends StompSessionHandlerAdapter {
+
+        final CompletableFuture<StompSession> connected = new CompletableFuture<>();
+        final BlockingQueue<String> errors = new LinkedBlockingQueue<>();
+        volatile StompHeaders connectedHeaders;
+
+        @Override
+        public void afterConnected(StompSession session, StompHeaders headers) {
+            connectedHeaders = headers;
+            connected.complete(session);
+        }
+
+        @Override
+        public Type getPayloadType(StompHeaders headers) {
+            return byte[].class;
+        }
+
+        @Override
+        public void handleFrame(StompHeaders headers, Object payload) {
+            String code = headers.getFirst("message");
+            errors.add(code == null ? "" : code);
+        }
+
+        StompSession session() throws Exception {
+            return connected.get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        }
+
+        String nextError() throws InterruptedException {
+            return errors.poll(WAIT.toSeconds(), TimeUnit.SECONDS);
+        }
+    }
+
+    private record Frame(StompHeaders headers, String body) {}
+
+    /** Messages reçus sur un abonnement, corps en texte. */
+    private static final class Inbox implements StompFrameHandler {
+
+        final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
+
+        @Override
+        public Type getPayloadType(StompHeaders headers) {
+            return byte[].class;
+        }
+
+        @Override
+        public void handleFrame(StompHeaders headers, Object payload) {
+            frames.add(new Frame(headers, new String((byte[]) payload, UTF_8)));
+        }
+
+        /** Prochain message du type, les témoins et autres types écartés. */
+        Frame next(String type) throws Exception {
+            long deadline = System.nanoTime() + WAIT.toNanos();
+            while (System.nanoTime() < deadline) {
+                Frame frame = frames.poll(200, TimeUnit.MILLISECONDS);
+                if (frame != null && type.equals(JSON.readTree(frame.body()).path("type").asText())) {
+                    return frame;
+                }
+            }
+            throw new AssertionError("Aucun message " + type + " reçu.");
+        }
+    }
+}
