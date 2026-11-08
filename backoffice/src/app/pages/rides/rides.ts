@@ -36,6 +36,7 @@ import {
   KnownRides,
   mergeFirstPage,
   newerRide,
+  oldestCreatedAt,
   rideFromFleetMessage,
 } from './ride-feed';
 import {
@@ -79,6 +80,8 @@ interface RidesState {
   readonly kind: 'loading' | 'loaded' | 'error';
   readonly items: readonly Ride[];
   readonly nextCursor: string | null;
+  /** Borne des pages lues (`oldestCreatedAt`) : une course poussée plus ancienne attend « Afficher plus ». */
+  readonly pageBound: string | null;
   /** Échec du premier chargement ou d'« Afficher plus ». */
   readonly error: ApiError | null;
   /** Requête à relancer après un échec : première page ou page suivante. */
@@ -96,6 +99,7 @@ const INITIAL_RIDES: RidesState = {
   kind: 'loading',
   items: [],
   nextCursor: null,
+  pageBound: null,
   error: null,
   retry: 'first',
   loadingMore: false,
@@ -180,9 +184,10 @@ export class Rides implements OnInit {
   /** Session ouverte pendant une lecture commencée avant elle : nouvelle lecture à sa réponse. */
   private resyncAfterRead = false;
   /**
-   * Resynchronisation due : posée à chaque ouverture de session, levée seulement par une lecture
-   * réussie de la première page commencée après elle. Tant qu'elle est due, le minuteur la
-   * réessaie en direct (une relecture de reconnexion a pu échouer, et rien n'est rejoué).
+   * Resynchronisation due : posée à chaque ouverture de session et à chaque message retenu par un
+   * volet ouvert (ajout ou retrait), levée seulement par une lecture réussie de la première page
+   * commencée après elle. Tant qu'elle est due, le minuteur la réessaie en direct (une relecture de
+   * reconnexion ou de fermeture du volet a pu échouer, et rien n'est rejoué).
    */
   private resyncDue = false;
   private pushAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
@@ -343,7 +348,7 @@ export class Rides implements OnInit {
       .subscribe({
         next: (page) => {
           const items = this.known.reconcilePage(page.items, this.applied);
-          this.firstPageRead(items, page.nextCursor);
+          this.firstPageRead(items, page.nextCursor, oldestCreatedAt(page.items));
           this.firstPageVerified();
           this.announce(this.summary(items.length));
           this.readDone();
@@ -375,6 +380,7 @@ export class Rides implements OnInit {
             ...latest,
             items: [...latest.items, ...this.known.reconcilePage(page.items, this.applied)],
             nextCursor: page.nextCursor,
+            pageBound: oldestCreatedAt(page.items, latest.pageBound),
             loadingMore: false,
             extraPages: true,
           });
@@ -580,8 +586,9 @@ export class Rides implements OnInit {
    * Tour du minuteur : la première page est relue sans effacer la liste si rien ne s'y oppose
    * (volet ouvert, lecture en cours, y compris une relecture automatique précédente encore sans
    * réponse, plusieurs pages, onglet masqué). En mises à jour poussées, pas de relecture
-   * périodique : seule une resynchronisation encore due (relecture de reconnexion en échec) est
-   * réessayée, avec les mêmes suspensions sauf « plusieurs pages » (elle ramène à la première page).
+   * périodique : seule une resynchronisation encore due (relecture de reconnexion ou de fermeture
+   * du volet en échec) est réessayée, avec les mêmes suspensions sauf « plusieurs pages » (elle
+   * ramène à la première page).
    */
   private tick(): void {
     if (this.live()) {
@@ -660,7 +667,7 @@ export class Rides implements OnInit {
             shown.items,
             this.known.reconcilePage(page.items, this.applied),
           );
-          this.firstPageRead(items, page.nextCursor);
+          this.firstPageRead(items, page.nextCursor, oldestCreatedAt(page.items));
           if (backToFirstPage) {
             this.announce(this.backToFirstPage(items.length));
           } else if (!sameRides(before, items)) {
@@ -765,10 +772,14 @@ export class Rides implements OnInit {
       const outcome = applyPushedRide(items, ride, {
         filters: this.applied,
         nextCursor: state.nextCursor,
+        pageBound: state.pageBound,
         holdRows: this.drawerOpen(),
       });
       if (outcome.resync) {
+        // Relecture à la fermeture du volet, due jusqu'à une lecture réussie : si elle échoue, le
+        // minuteur la réessaie en direct, comme une resynchronisation de reconnexion.
         this.resyncAfterDrawer = true;
+        this.resyncDue = true;
       }
       if (outcome.change !== 'none') {
         items = outcome.items;
@@ -812,9 +823,13 @@ export class Rides implements OnInit {
     this.announcement.set(notice);
   }
 
-  private firstPageRead(items: readonly Ride[], nextCursor: string | null): void {
+  private firstPageRead(
+    items: readonly Ride[],
+    nextCursor: string | null,
+    pageBound: string | null,
+  ): void {
     this.readAt.set(new Date());
-    this.rides.set({ ...INITIAL_RIDES, kind: 'loaded', items, nextCursor });
+    this.rides.set({ ...INITIAL_RIDES, kind: 'loaded', items, nextCursor, pageBound });
   }
 
   /**

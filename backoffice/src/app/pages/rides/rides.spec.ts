@@ -1298,6 +1298,91 @@ describe('Courses : liste', () => {
       expect(rows()).toHaveLength(3);
     });
 
+    it('volet ouvert : la relecture de fermeture en échec est réessayée au tour suivant, puis plus de relecture', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      root.querySelector<HTMLElement>(`[data-ride-detail="${HAILED.id}"]`)?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${HAILED.id}`)
+        .flush(HAILED);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${HAILED.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+
+      // Nouvelle course retenue par le volet.
+      const created = ride({ id: 'r-4', revision: 1, createdAt: '2026-10-31T10:25:00Z' });
+      await push(created);
+      expect(rows()).toHaveLength(2);
+
+      Array.from(root.querySelectorAll<HTMLButtonElement>('dialog button'))
+        .find((item) => text(item) === 'Fermer')
+        ?.click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+      // Relecture de fermeture en échec : la liste reste, sans la nouvelle course.
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      expect(rows()).toHaveLength(2);
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 - 1);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      // Tour suivant : nouvelle tentative, toujours en direct.
+      vi.advanceTimersByTime(1);
+      await settle();
+      expect(root.querySelector('[data-testid="rides-mode"]')?.getAttribute('data-mode')).toBe(
+        'live',
+      );
+      const retry = expectRides();
+      expect(retry.request.params.keys()).toEqual(['limit']);
+      retry.flush({ items: [created, HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(3);
+
+      // Relecture faite : plus de relecture en direct.
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 3);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('filtre avec pages suivantes : une liste vidée accepte une nouvelle course récente, pas une plus ancienne que les pages lues', async () => {
+      const searching = ride({
+        id: 'r-6',
+        status: 'RECHERCHE',
+        revision: 2,
+        createdAt: '2026-10-31T10:20:00Z',
+      });
+      await load([HAILED, OPERATOR]);
+      await chooseStatus('RECHERCHE');
+      await submitFilters();
+      expectRides().flush({ items: [searching], nextCursor: 'curseur-2' });
+      await settle();
+      await goLive([searching], 'curseur-2');
+
+      // La seule course affichée sort du filtre : liste vide, d'autres pages restent.
+      await push({ ...searching, status: 'ACCEPTEE', revision: 3 });
+      expect(rows()).toHaveLength(0);
+
+      // Nouvelle course du filtre, plus récente que les pages lues : ajoutée.
+      await push(
+        ride({ id: 'r-7', status: 'RECHERCHE', revision: 1, createdAt: '2026-10-31T10:30:00Z' }),
+      );
+      expect(rows()).toHaveLength(1);
+      expect(root.querySelector('[data-ride-row="r-7"]')).not.toBeNull();
+
+      // Plus ancienne que la plus ancienne course lue : laissée à « Afficher plus ».
+      await push(
+        ride({ id: 'r-8', status: 'RECHERCHE', revision: 1, createdAt: '2026-10-31T08:00:00Z' }),
+      );
+      expect(rows()).toHaveLength(1);
+      expect(root.querySelector('[data-ride-row="r-8"]')).toBeNull();
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
     it('plusieurs pages : les messages s’appliquent, et la reconnexion revient à la première page, annoncée', async () => {
       await load([HAILED, OPERATOR], 'curseur-2');
       await goLive([HAILED, OPERATOR], 'curseur-2');
