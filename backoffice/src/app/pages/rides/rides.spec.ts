@@ -23,6 +23,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
+import { KnownRides } from './ride-feed';
 import { formatPhoneNumber } from './ride-format';
 import { FLEET_RIDES_TOPIC } from '../../realtime/realtime.service';
 import {
@@ -1465,6 +1466,132 @@ describe('Courses : liste', () => {
       // Un état plus récent qui correspond de nouveau au filtre n'est pas bloqué.
       await push({ ...searching, revision: 5 });
       expect(rows()).toHaveLength(1);
+    });
+
+    /** Mémoire interne de la page (dernier état connu et messages en attente), lue par le test. */
+    function memory(): { known: KnownRides; received: Map<string, Ride> } {
+      return fixture.componentInstance as unknown as {
+        known: KnownRides;
+        received: Map<string, Ride>;
+      };
+    }
+
+    it('course hors du filtre reçue par message : ni client, ni chauffeur, ni lieu, ni motif gardés', async () => {
+      const searching = ride({
+        id: 'r-6',
+        status: 'RECHERCHE',
+        revision: 2,
+        createdAt: '2026-10-31T10:20:00Z',
+      });
+      await load([HAILED, OPERATOR]);
+      await chooseStatus('RECHERCHE');
+      await submitFilters();
+      expectRides().flush({ items: [searching], nextCursor: null });
+      await settle();
+      await goLive([searching]);
+
+      const cancelled = ride({
+        id: 'r-8',
+        status: 'ANNULEE',
+        revision: 7,
+        passenger: { id: null, displayName: 'Client DÉMO', phoneNumber: '+221770000009' },
+        driver: { id: 'd-1', firstName: 'Modou', lastName: 'DÉMO' },
+        cancellation: {
+          cancelledBy: { userId: null, role: 'OPERATOR' },
+          reason: 'Motif DÉMO',
+          cancelledAt: '2026-10-31T10:25:00Z',
+        },
+        createdAt: '2026-10-31T10:15:00Z',
+      });
+      await push(cancelled);
+      expect(rows()).toHaveLength(1);
+
+      const { known, received } = memory();
+      expect(received.size).toBe(0);
+      const kept = known.get('r-8');
+      expect(Object.keys(kept ?? {}).sort()).toEqual(['createdAt', 'id', 'revision', 'status']);
+      expect(JSON.stringify(kept)).not.toMatch(/DÉMO|221770000009|Motif|Gare|Hôpital/);
+      // La course affichée non plus : l'état complet n'est que dans la ligne.
+      expect(Object.keys(known.get('r-6') ?? {}).sort()).toEqual([
+        'createdAt',
+        'id',
+        'revision',
+        'status',
+      ]);
+      // La projection suffit à écarter un état plus ancien de la course filtrée.
+      await push({ ...cancelled, status: 'RECHERCHE', revision: 6 });
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('relecture REST plus ancienne qu’une course connue dans le filtre et non affichée : retirée, puis relue au tour suivant', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      // Le cœur rend OPERATOR plus récente (révision supérieure), puis l'opérateur choisit un
+      // autre filtre : la ligne disparaît, seule la projection reste.
+      await push(newer(OPERATOR, { status: 'RECHERCHE' }));
+      await chooseStatus('EN_COURSE');
+      await submitFilters();
+      expectRides().flush({ items: [HAILED], nextCursor: null });
+      await settle();
+      await chooseStatus('');
+      await submitFilters();
+      // Réponse plus ancienne que la projection (révision d'avant le message) : pas affichée.
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(1);
+      expect(cell(0, 'ride-status')).toBe('En course');
+
+      // La resynchronisation est due : le minuteur relit la première page, à jour.
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      expectRides().flush({
+        items: [HAILED, newer(OPERATOR, { status: 'RECHERCHE' })],
+        nextCursor: null,
+      });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(cell(1, 'ride-status')).toBe("Recherche d'un chauffeur");
+      // Lecture réussie : plus de relecture en direct.
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('« Actualiser » servi plus ancien qu’une ligne affichée : la ligne garde son état poussé, sans relecture', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+
+      button('Actualiser').click();
+      await settle();
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('vide le dernier état connu et les messages en attente à la destruction de la page', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      await push(newer(PAID, { status: 'ANNULEE' }));
+      button('Actualiser').click();
+      await settle();
+      // Message reçu pendant la lecture : en attente de sa réponse.
+      await push(newer(HAILED, { status: 'TERMINEE' }));
+      const { known, received } = memory();
+      expect(known.size).toBeGreaterThan(0);
+      expect(received.size).toBe(1);
+      const pending = expectRides();
+
+      fixture.destroy();
+
+      expect(pending.cancelled).toBe(true);
+      expect(known.size).toBe(0);
+      expect(received.size).toBe(0);
     });
 
     it('une relecture REST plus récente que le dernier message l’emporte, et l’ancien message reste ignoré', async () => {
