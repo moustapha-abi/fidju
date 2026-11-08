@@ -38,8 +38,9 @@ import sn.fidju.shared.IdGenerator;
  * </ol>
  *
  * <p>Les refus {@code IDEMPOTENCY_REQUEST_IN_PROGRESS} et {@code IDEMPOTENCY_KEY_REUSED} ne sont pas mémorisés. Les
- * réponses du module ne contiennent aucun secret. Leur durée de conservation reste à fixer (question ouverte du
- * contrat) : aucune purge n'est faite.
+ * réponses du module ne contiennent aucun secret ; celles du planning portent la note libre et les noms du chauffeur
+ * et de l'auteur. Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6 ; issue #238), par
+ * {@link DriverIdempotentResponsePurge}.
  */
 @Component
 class ShiftIdempotency {

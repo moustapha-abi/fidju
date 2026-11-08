@@ -148,6 +148,28 @@ fidju:
   #     retention: P12M
   #   cash-handover-access-trace:
   #     retention: P3M
+  # Conservation des réponses mémorisées des routes idempotentes (tables <module>_idempotent_requests ;
+  # sn.fidju.<module>.<Module>IdempotentResponsePurge) : 30 jours après la création, fixé par l'ADR 0047 (point 6), pour
+  # account, driver, payment, ride et tracking ; 24 heures pour pricing (ADR 0035, point 3, maintenu par l'ADR 0048,
+  # point 6). Valeurs par défaut dans <Module>IdempotentResponseProperties. Purge une fois par heure.
+  # account:
+  #   idempotent-responses:
+  #     retention: 30d
+  # driver:
+  #   idempotent-responses:
+  #     retention: 30d
+  # payment:
+  #   idempotent-responses:
+  #     retention: 30d
+  # pricing:
+  #   idempotent-responses:
+  #     retention: 24h
+  # ride:
+  #   idempotent-responses:
+  #     retention: 30d
+  # tracking:
+  #   idempotent-responses:
+  #     retention: 30d
   pricing:
     # Durée de validité d'une estimation du prix (createPriceEstimate, L1-RID-02). Pas de valeur par défaut : la valeur
     # reste à fixer par le product owner (issue #117). Vide, le cœur démarre (avertissement) mais toute estimation
