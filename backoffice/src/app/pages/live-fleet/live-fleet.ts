@@ -103,11 +103,11 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * (`SilentTabletAlerts`), relu au même rythme, et dernière position connue de chaque alerte
  * dessinée sur la carte par un cercle en pointillé ; choisir une alerte centre la carte sur cette
  * position. Le panneau annonce lui-même les tablettes devenues silencieuses ou de nouveau actives :
- * la liste des véhicules ne les annonce plus, pour ne pas les dire deux fois.
+ * la liste des véhicules ne les annonce plus, pour ne pas les dire deux fois. Chaque alerte à
+ * traiter porte « Prendre en charge » (`acknowledgeAlert`), sauf pour le support.
  *
  * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », demandes
- * sans chauffeur, remises de caisse, autres alertes, « Prendre en charge » (`acknowledgeAlert`,
- * pas encore servi) et bouton « Appeler ».
+ * sans chauffeur, remises de caisse, autres alertes et bouton « Appeler ».
  */
 @Component({
   selector: 'fj-live-fleet',

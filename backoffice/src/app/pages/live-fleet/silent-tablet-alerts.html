@@ -1,6 +1,9 @@
 <section class="alerts-block" aria-labelledby="silent-alerts-title" data-testid="silent-alerts">
   <div class="alerts-head">
-    <h2 id="silent-alerts-title" class="block-title">{{ 'liveFleet.alerts.title' | translate }}</h2>
+    <!-- Titre ciblable : le focus y revient si l'alerte d'un volet fermé a disparu. -->
+    <h2 id="silent-alerts-title" class="block-title" tabindex="-1">
+      {{ 'liveFleet.alerts.title' | translate }}
+    </h2>
     <div class="read-at" data-testid="silent-alerts-summary">
       @if (store.state().kind === 'loaded' && store.readAt()) {
         <p>
@@ -56,7 +59,8 @@
     <ul class="alert-list" data-testid="silent-alerts-list">
       @for (alert of state.items; track alert.id) {
         @let located = !!alert.position;
-        <li>
+        @let toAcknowledge = alert.status === 'OPEN' && canAcknowledge();
+        <li class="alert-item" [class.alert-item-selected]="selectedId() === alert.id">
           <!-- Ligne entière cliquable (zone de plus de 48 px), toujours un bouton : le focus ne se
                perd pas quand une position arrive ou disparaît à la relecture. -->
           <button
@@ -114,8 +118,60 @@
               }
             </span>
           </button>
+          @if (alert.status === 'ACKNOWLEDGED' || toAcknowledge) {
+            <div class="alert-extra">
+              @if (alert.status === 'ACKNOWLEDGED') {
+                @let ack = ackLine(alert);
+                <p class="alert-line alert-time ack-line" data-testid="alert-ack">
+                  {{ ack.key | translate: ack.params }}
+                </p>
+                @if (acknowledgementComment(alert); as comment) {
+                  <div class="ack-comment-block">
+                    <p class="ack-comment-label">{{ 'liveFleet.alerts.ackComment' | translate }}</p>
+                    <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+                    <p class="ack-comment" data-testid="alert-ack-comment">{{ comment }}</p>
+                  </div>
+                }
+              }
+              @if (toAcknowledge) {
+                <button
+                  type="button"
+                  class="btn btn-dark btn-small ack-button"
+                  data-testid="alert-ack-open"
+                  [attr.data-ack-alert]="alert.id"
+                  [attr.aria-label]="
+                    'liveFleet.alerts.acknowledgeLabel' | translate: { plate: plateOf(alert) }
+                  "
+                  (click)="openAcknowledgement(alert)"
+                >
+                  {{ 'liveFleet.alerts.acknowledge' | translate }}
+                </button>
+              }
+            </div>
+          }
         </li>
       }
     </ul>
+  }
+
+  @if (acknowledging(); as target) {
+    <fj-drawer
+      [title]="'alertAck.title' | translate"
+      [subtitle]="
+        'liveFleet.alerts.acknowledgeSubtitle'
+          | translate: { plate: plateOf(target), at: time(target.createdAt) }
+      "
+      [busy]="acknowledgeBusy()"
+      (closed)="closeAcknowledgement()"
+    >
+      <fj-alert-acknowledgement-form
+        [alert]="target"
+        (acknowledged)="acknowledged($event)"
+        (cancelled)="closeAcknowledgement()"
+        (busy)="acknowledgeBusy.set($event)"
+        (stale)="staleAcknowledgement()"
+        (uncertain)="uncertainAcknowledgement()"
+      />
+    </fj-drawer>
   }
 </section>
