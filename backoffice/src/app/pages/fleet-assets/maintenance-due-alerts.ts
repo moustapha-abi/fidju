@@ -100,6 +100,11 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * l'élément qui avait le focus, le focus va à la carte de l'alerte, ou au titre de la section si
  * la carte a disparu (`keepFocus`).
  *
+ * Annonces (zone polie de la section, #263) : le résultat d'une lecture demandée (ouverture,
+ * « Actualiser »), une prise en charge faite depuis la section, et les entretiens dus apparus ou
+ * fermés, qu'ils viennent d'un message ou d'une relecture de repli, par immatriculation seulement.
+ * Rien n'est annoncé quand une relecture ne change pas la liste.
+ *
  * Lecture : à l'ouverture de la page, avec « Actualiser », à chaque abonnement, et quand la page
  * le demande par `refresh()` (entretien enregistré, relevé saisi ou corrigé, plan modifié). Pas de
  * minuteur, en direct comme en repli : la page n'en a pas, et une relecture périodique
@@ -372,6 +377,10 @@ export class MaintenanceDueAlerts implements OnInit {
           if (this.announcePending) {
             this.announcePending = false;
             this.announcement.set(this.summary());
+          } else if (shown.kind === 'loaded') {
+            // Relecture sans annonce de résultat (resynchronisation, demande de la page) : seuls les
+            // entretiens dus apparus ou fermés sont annoncés ; rien si la liste n'a pas changé.
+            this.announceChanges(shown.items, items);
           }
         },
         error: (failure: unknown) => {
@@ -387,7 +396,8 @@ export class MaintenanceDueAlerts implements OnInit {
 
   /**
    * Message de `/topic/alerts` : appliqué aussitôt à la liste affichée s'il est plus récent que
-   * l'état connu, sans annonce (comme une relecture demandée par la page). Sans liste affichée, il
+   * l'état connu ; un entretien dû apparu ou fermé est annoncé (`announceChanges`), une prise en
+   * charge faite ailleurs ne l'est pas. Sans liste affichée, il
    * attend la réponse de la lecture en cours, ou il est abandonné si aucune lecture n'est en cours.
    */
   private receive(message: RealtimeEnvelope): void {
@@ -404,8 +414,37 @@ export class MaintenanceDueAlerts implements OnInit {
     const focused =
       active instanceof HTMLElement && this.host.nativeElement.contains(active) ? active : null;
     this.state.set({ ...state, items: outcome.items });
+    this.announceChanges(state.items, outcome.items);
     if (focused) {
       this.keepFocus(focused);
+    }
+  }
+
+  /**
+   * Entretiens dus apparus puis fermés entre deux listes, annoncés en une phrase par la zone polie
+   * de la section, par immatriculation seulement (ni nom, ni coordonnée, ni commentaire), comme les
+   * « Tablettes silencieuses ». Une prise en charge (alerte toujours affichée) n'est pas annoncée
+   * ici : elle l'est par le poste qui la fait. Rien si aucune alerte n'est apparue ni n'a disparu.
+   */
+  private announceChanges(before: readonly Alert[], after: readonly Alert[]): void {
+    const beforeIds = new Set(before.map((alert) => alert.id));
+    const afterIds = new Set(after.map((alert) => alert.id));
+    const t = (key: string, params: Record<string, string>) =>
+      this.translate.instant(key, params) as string;
+    const changes = [
+      ...after
+        .filter((alert) => !beforeIds.has(alert.id))
+        .map((alert) => t('maintenanceDue.announce.raised', { plate: this.plateOf(alert) })),
+      ...before
+        .filter((alert) => !afterIds.has(alert.id))
+        .map((alert) => t('maintenanceDue.announce.closed', { plate: this.plateOf(alert) })),
+    ];
+    if (changes.length > 0) {
+      this.announcement.set({
+        key: 'maintenanceDue.announce.changed',
+        // Espace insécable devant le point-virgule (#177).
+        params: { changes: changes.join(' ; ') },
+      });
     }
   }
 

@@ -44,6 +44,22 @@ describe('Style de la carte des zones', () => {
     expect(style.sources[DRAFT_SOURCE]).toMatchObject({ type: 'geojson' });
   });
 
+  it('sans nom de zone sur la carte quand l’écran le donne ailleurs (« Flotte en direct », #263)', () => {
+    const ids = zoneMapStyle(ORIGIN, { zoneLabels: false }).layers.map((layer) => layer.id);
+
+    expect(ids).not.toContain('zones-label');
+    expect(ids.slice(-5)).toEqual([
+      'zones-fill',
+      'zones-line-service',
+      'zones-line-forbidden',
+      'draft-fill',
+      'draft-line',
+    ]);
+    expect(zoneMapStyle(ORIGIN, { zoneLabels: true }).layers.map((layer) => layer.id)).toContain(
+      'zones-label',
+    );
+  });
+
   it('écrit l’attribution OpenStreetMap avec un lien, texte échappé', () => {
     expect(attributionHtml("© les contributeurs d'OpenStreetMap")).toBe(
       '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">' +

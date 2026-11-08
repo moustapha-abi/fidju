@@ -302,11 +302,26 @@ describe('Flotte en direct', () => {
       expect(map.fitted).toHaveLength(1);
     });
 
+    it('nomme la zone de service dans la légende, hors de la carte (#263)', async () => {
+      await load();
+
+      // La carte n'écrit plus le nom au centre de la zone (`zoneLabels: false`) : la légende le
+      // donne, sans la zone interdite.
+      const legend = root.querySelector('[data-testid="live-fleet-legend-zone"]');
+      expect(legend?.textContent?.trim()).toBe('Zone de service : Zone de démonstration');
+      expect(visible(root.querySelector('[data-testid="live-fleet-legend"]'))).not.toContain(
+        'Zone interdite',
+      );
+    });
+
     it('garde les tricycles si la zone de service ne se lit pas, et le dit', async () => {
       await render();
       expectZones().flush(null, { status: 503, statusText: 'Service Unavailable' });
       expectPositions().flush({ items: [ON_RIDE], nextCursor: null });
       await settle();
+      expect(text(root.querySelector('[data-testid="live-fleet-legend-zone"]'))).toBe(
+        'Zone de service',
+      );
 
       expect(rows()).toHaveLength(1);
       expect(map.markers).toHaveLength(1);
