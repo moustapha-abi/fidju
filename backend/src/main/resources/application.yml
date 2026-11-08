@@ -55,6 +55,22 @@ spring:
 server:
   port: ${PORT:8080}
 
+# Journaux du temps réel STOMP (issue #243, constat 8 de la revue de conformité de la PR #241). Aux niveaux DEBUG et
+# TRACE, ces catégories de Spring écrivent les en-têtes natifs des trames STOMP, dont l'en-tête Authorization de la
+# trame CONNECT : le jeton OIDC du back-office finirait dans les journaux. Fixées explicitement à INFO pour tout profil,
+# sans héritage d'un niveau plus bas (racine ou catégorie parente). Le profil recette les fixe de nouveau
+# (application-recette.yml). Ne jamais les descendre sous INFO hors du poste du développeur ; contrôle :
+# sn.fidju.shared.RealtimeLogLevelsTests. Détail : backend/README.md, « Temps réel (WebSocket STOMP) ».
+logging:
+  level:
+    org.springframework.messaging: INFO
+    org.springframework.messaging.simp: INFO
+    org.springframework.web.socket: INFO
+    org.springframework.web.socket.messaging: INFO
+    # Journal de repli de Spring (SimpLogging) : StompDecoder et les canaux du courtier y écrivent quand leur propre
+    # journal n'est pas actif. Sans niveau explicite, il hériterait de org.springframework.web (groupe « web », trace).
+    org.springframework.web.SimpLogging: INFO
+
 management:
   endpoints:
     web:

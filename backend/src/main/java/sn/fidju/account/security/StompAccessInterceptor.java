@@ -96,10 +96,10 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     /**
      * Destinations servies et rôles admis à s'y abonner (section 4) ; toute autre destination est refusée.
      *
-     * <p>{@code ADMIN} est écarté de {@code /topic/fleet/rides}, en attente de l'arbitrage du product owner titulaire
-     * (ADR 0046, question laissée ouverte ; revue de la PR #241), alors que {@code websocket.md} section 4 le liste :
-     * les messages portent la course complète (numéro du client, motif d'annulation) et la lecture REST des courses
-     * ({@code RideController.READ_ROLES}) exclut {@code ADMIN}. Lecture la plus restrictive, sans trancher la règle.
+     * <p>{@code ADMIN} ne reçoit pas {@code /topic/fleet/rides} (contrat 3.7.0, {@code websocket.md} sections 3.2 et
+     * 4) : les messages portent l'objet {@code Ride} complet de {@code getRide}, motif d'annulation compris, et
+     * l'administrateur ne lit pas {@code getRide} (ADR 0048, point 4 : « l'administrateur ne voit pas le motif
+     * d'annulation d'une course » ; {@code RideController.READ_ROLES} exclut {@code ADMIN}).
      */
     static final Map<String, Set<Role>> SUBSCRIBERS = Map.of(
             FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT));

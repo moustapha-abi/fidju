@@ -375,7 +375,7 @@ class FleetRidesWebSocketIntegrationTests {
         assertThat(session.isConnected()).isTrue();
     }
 
-    /** {@code ADMIN} écarté en attente de l'arbitrage du product owner titulaire (ADR 0046, PR #241). */
+    /** {@code ADMIN} ne reçoit pas {@code /topic/fleet/rides} (ADR 0048, point 4 ; contrat 3.7.0). */
     @Test
     void anAdminCannotSubscribeToFleetRides() throws Exception {
         Connection connection = connect(TestTokens.tokenFor("ADMIN").bearer());

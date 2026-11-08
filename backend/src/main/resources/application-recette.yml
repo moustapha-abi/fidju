@@ -11,6 +11,18 @@ server:
   # Docker. La requête est alors vue en https://<domaine> : le contrôle « même origine » de la poignée de main /ws
   # admet le back-office servi sur ce domaine (RealtimeConfiguration).
   forward-headers-strategy: native
+# Journaux du temps réel (issue #243, constat 8) : en DEBUG ou TRACE, ces catégories écrivent les en-têtes natifs de la
+# trame STOMP CONNECT, dont le jeton du back-office (en-tête Authorization). Écrites ici aussi, et pas seulement dans
+# application.yml, pour que la recette ne dépende d'aucun réglage commun. Jamais sous INFO en recette : contrôle par
+# sn.fidju.shared.RealtimeLogLevelsTests. Une variable LOGGING_LEVEL_… du service coeur ne doit pas les descendre.
+logging:
+  level:
+    org.springframework.messaging: INFO
+    org.springframework.messaging.simp: INFO
+    org.springframework.web.socket: INFO
+    org.springframework.web.socket.messaging: INFO
+    # Journal de repli de StompDecoder et des canaux du courtier (SimpLogging), enfant de org.springframework.web.
+    org.springframework.web.SimpLogging: INFO
 fidju:
   security:
     oidc:
