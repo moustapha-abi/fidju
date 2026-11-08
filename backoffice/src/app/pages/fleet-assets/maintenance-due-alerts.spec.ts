@@ -8,6 +8,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
 import { maintenanceDueAlert } from '../../../testing/tracking-fixtures';
 import { Alert } from '../../api/alert.models';
@@ -42,9 +43,11 @@ describe('Entretiens dus', () => {
   let root: HTMLElement;
   let auth: FakeAuthService;
   let requested: MaintenancePlanTarget[];
+  let realtime: FakeRealtimeService;
 
   async function render(roles: readonly BackofficeRole[]) {
     auth = new FakeAuthService(roles);
+    realtime = new FakeRealtimeService();
     TestBed.configureTestingModule({
       imports: [MaintenanceDueAlerts],
       providers: [
@@ -53,6 +56,7 @@ describe('Entretiens dus', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(auth),
+        provideFakeRealtime(realtime),
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -377,6 +381,166 @@ describe('Entretiens dus', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('mises à jour poussées (/topic/alerts)', () => {
+    const NBSP = ' ';
+    /** Nouvel entretien dû, ouvert après A1. */
+    const A5 = maintenanceDueAlert({
+      id: 'a5',
+      vehicle: { id: 'v3', plateNumber: 'DEMO-ZG-03', fleetNumber: '03' },
+      maintenancePlanId: 'p3',
+      maintenancePlanLabel: 'Pneus (démo)',
+      createdAt: '2026-11-07T08:00:00Z',
+    });
+
+    function intro(): string {
+      return text(root.querySelector('[data-testid="maintenance-due-intro"]'));
+    }
+
+    /** Session ouverte : la section se resynchronise par REST. */
+    async function goLive(alerts: Alert[] = [A1, A2]) {
+      realtime.open();
+      await settle();
+      expectAlerts().flush({ items: alerts, nextCursor: null });
+      await settle();
+    }
+
+    function ids(): (string | undefined)[] {
+      return cards().map((card) => card.dataset['alert']);
+    }
+
+    it('s’abonne à /topic/alerts et dit dans l’introduction quand la liste se met à jour', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      expect(realtime.watched).toEqual(['/topic/alerts']);
+      expect(intro()).toBe(
+        `Alertes «${NBSP}entretien dû${NBSP}» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan. Les heures sont celles de Dakar. La liste est lue à l'ouverture de la page, après un changement d'entretien ou de kilométrage, et à la demande avec «${NBSP}Actualiser${NBSP}».`,
+      );
+
+      await goLive();
+      expect(intro()).toContain(
+        `Chaque alerte ouverte, prise en charge ou close s'affiche dès qu'elle change, et «${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
+      );
+      expect(intro()).not.toContain('La liste est lue à l');
+
+      fixture.destroy();
+      expect(realtime.listeners).toBe(0);
+    });
+
+    it('ne s’abonne pas pour un compte sans rôle de lecture des alertes', async () => {
+      await render([]);
+      realtime.open();
+      await settle();
+      expect(realtime.watched).toEqual([]);
+      http.expectNone((r) => r.url === '/api/v1/alerts');
+    });
+
+    it('ALERT_RAISED : le nouvel entretien dû apparaît à sa place, sans relecture', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      await goLive();
+
+      realtime.pushAlert(A5);
+      await settle();
+
+      expect(ids()).toEqual(['a5', A1.id, 'a2']);
+      expect(field(cards()[0], 'due-nature')).toContain('Pneus (démo)');
+      expect(text(root.querySelector('[data-testid="maintenance-due-count"]'))).toBe('3');
+      expect(fixture.componentInstance.dueVehicleIds().has('v3')).toBe(true);
+      http.expectNone((r) => r.url === '/api/v1/alerts');
+    });
+
+    it('ALERT_UPDATED : prise en charge depuis un autre poste affichée sans relecture (rôle et heure)', async () => {
+      await render(['OPERATOR']);
+      await load();
+      await goLive();
+      expect(cards()[0].querySelector('[data-testid="due-ack-open"]')).not.toBeNull();
+
+      realtime.pushAlert(
+        {
+          ...A1,
+          status: 'ACKNOWLEDGED',
+          acknowledgedAt: '2026-11-07T09:42:00Z',
+          acknowledgedBy: { userId: 'u-fm', role: 'FLEET_MANAGER', displayName: 'Nom' },
+          acknowledgementComment: 'Garage prévenu (démo)',
+        },
+        'ALERT_UPDATED',
+      );
+      await settle();
+
+      expect(field(cards()[0], 'due-status')).toBe('Prise en charge');
+      expect(field(cards()[0], 'due-ack')).toBe(
+        'Prise en charge le 07/11/2026 · 09:42 · Gestionnaire de flotte',
+      );
+      expect(field(cards()[0], 'due-ack-comment')).toBe('Garage prévenu (démo)');
+      expect(cards()[0].querySelector('[data-testid="due-ack-open"]')).toBeNull();
+      expect(text(root)).not.toContain('Nom');
+      http.expectNone((r) => r.url === '/api/v1/alerts');
+    });
+
+    it('RESOLVED : l’entretien enregistré disparaît, et le badge du véhicule avec lui', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      await goLive();
+
+      realtime.pushAlert({ ...A1, status: 'RESOLVED' }, 'ALERT_UPDATED');
+      await settle();
+
+      expect(ids()).toEqual(['a2']);
+      expect(fixture.componentInstance.dueVehicleIds().has('v1')).toBe(false);
+    });
+
+    it('ignore un message plus ancien et les autres types d’alerte', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      await goLive();
+
+      // A2 est déjà prise en charge : un ALERT_RAISED en retard ne la rouvre pas.
+      realtime.pushAlert({ ...A2, status: 'OPEN', acknowledgedAt: null });
+      for (const type of ['TABLET_SILENT', 'OUT_OF_ZONE', 'SAFETY'] as const) {
+        realtime.pushAlert(maintenanceDueAlert({ id: `autre-${type}`, type }));
+      }
+      await settle();
+
+      expect(ids()).toEqual([A1.id, 'a2']);
+      expect(field(cards()[1], 'due-status')).toBe('Prise en charge');
+    });
+
+    it('se resynchronise à la reconnexion et garde un message reçu pendant la lecture', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      await goLive();
+      realtime.drop();
+      await settle();
+      expect(intro()).toContain('La liste est lue à l');
+
+      realtime.open();
+      await settle();
+      const resync = expectAlerts();
+      realtime.pushAlert(A5);
+      await settle();
+      // Réponse construite avant le message, sans A1 close pendant la coupure.
+      resync.flush({ items: [A2], nextCursor: null });
+      await settle();
+
+      expect(ids()).toEqual(['a5', 'a2']);
+    });
+
+    it('annonce une seule fois le résultat du chargement quand la session s’ouvre pendant celui-ci', async () => {
+      await render(['FLEET_MANAGER']);
+      realtime.open();
+      await settle();
+      // Le chargement de l'ouverture est abandonné au profit de la resynchronisation.
+      const requests = http.match((r) => r.url === '/api/v1/alerts');
+      expect(requests).toHaveLength(2);
+      expect(requests[0].cancelled).toBe(true);
+      requests[1].flush({ items: [A1, A2], nextCursor: null });
+      await settle();
+
+      expect(cards()).toHaveLength(2);
+      expect(await announced()).toBe('2 entretiens dus.');
     });
   });
 

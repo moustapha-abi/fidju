@@ -311,7 +311,11 @@
   },
   "maintenanceDue": {
     "title": "Entretiens dus",
-    "intro": "Alertes «\u00a0entretien dû\u00a0» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan. La liste est lue à l'ouverture de la page, après un changement d'entretien ou de kilométrage, et à la demande avec «\u00a0Actualiser\u00a0». Les heures sont celles de Dakar.",
+    "intro": "Alertes «\u00a0entretien dû\u00a0» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan. Les heures sont celles de Dakar.",
+    "mode": {
+      "live": "Chaque alerte ouverte, prise en charge ou close s'affiche dès qu'elle change, et «\u00a0Actualiser\u00a0» relit la liste à tout moment.",
+      "fallback": "La liste est lue à l'ouverture de la page, après un changement d'entretien ou de kilométrage, et à la demande avec «\u00a0Actualiser\u00a0»."
+    },
     "loading": "Chargement des entretiens dus…",
     "loadFailed": "Les entretiens dus n'ont pas pu être lus.",
     "empty": "Aucun entretien dû pour l'instant.",
@@ -1298,10 +1302,10 @@
     "intro": "Position et état de chaque tricycle. Choisissez un véhicule pour centrer la carte sur lui.",
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque nouvelle position s'affiche dès sa réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte est relue toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque nouvelle position et chaque tablette devenue silencieuse ou de nouveau active s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte et les tablettes silencieuses sont relues toutes les {{seconds}}\u00a0secondes.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
-      "fallback": "Le direct est indisponible\u00a0: les positions et l'état des véhicules sont relus toutes les {{seconds}}\u00a0secondes.",
+      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules et les tablettes silencieuses sont relus toutes les {{seconds}}\u00a0secondes.",
       "announceLive": "Positions en direct rétablies\u00a0: chaque nouvelle position s'affiche dès sa réception.",
       "announceFallback": "Positions en direct interrompues\u00a0: la flotte est relue toutes les {{seconds}}\u00a0secondes."
     },
@@ -1373,6 +1377,9 @@
       "readAtNone": "Liste lue à {{at}}",
       "readAtOne": "1\u00a0alerte · liste lue à {{at}}",
       "readAtMany": "{{count}}\u00a0alertes · liste lue à {{at}}",
+      "liveNone": "Liste à jour en direct",
+      "liveOne": "1\u00a0alerte · à jour en direct",
+      "liveMany": "{{count}}\u00a0alertes · à jour en direct",
       "autoFailed": "La dernière relecture des alertes a échoué\u00a0: la liste affichée peut ne plus être à jour.",
       "empty": "Aucune tablette silencieuse",
       "centerHint": "Centre la carte sur la dernière position connue.",

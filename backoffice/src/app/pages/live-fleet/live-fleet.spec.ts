@@ -29,7 +29,11 @@ import { roleGuard } from '../../auth/auth.guards';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
-import { FLEET_POSITIONS_TOPIC, REALTIME_DESTINATION_ROLES } from '../../realtime/realtime.service';
+import {
+  ALERTS_TOPIC,
+  FLEET_POSITIONS_TOPIC,
+  REALTIME_DESTINATION_ROLES,
+} from '../../realtime/realtime.service';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { FLEET_MAP_FACTORY } from './fleet-map-adapter';
 import {
@@ -1294,6 +1298,118 @@ describe('Flotte en direct', () => {
         expect(alertRows()).toHaveLength(1);
       },
     );
+
+    describe('mises à jour poussées (/topic/alerts)', () => {
+      /** Session ouverte : resynchronisation des véhicules et des alertes, puis direct. */
+      async function goLiveWith(alerts: Alert[]) {
+        realtime.open();
+        await settle();
+        expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+        expectAlerts().flush({ items: alerts, nextCursor: null });
+        await settle();
+        // Badge « Tablette silencieuse » relu si les véhicules en alerte ont changé.
+        badgeRereads();
+      }
+
+      /** Relectures de la liste des véhicules lancées pour le badge, sans objet pour le test. */
+      function badgeRereads() {
+        for (const request of http.match((r) => r.url === POSITIONS_URL)) {
+          request.flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+        }
+      }
+
+      it('dit « à jour en direct » sous le titre et ne relit plus les alertes au minuteur', async () => {
+        await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+        expect(visible(panel().querySelector('[data-testid="silent-alerts-summary"]'))).toBe(
+          '1 alerte · liste lue à 10:42:05',
+        );
+
+        await goLiveWith([WITH_POSITION, WITHOUT_POSITION]);
+        expect(visible(panel().querySelector('[data-testid="silent-alerts-summary"]'))).toBe(
+          '2 alertes · à jour en direct',
+        );
+
+        await tick();
+        http.expectNone((r) => r.url === ALERTS_URL);
+      });
+
+      it('affiche, met à jour et retire une alerte poussée, sans relecture, et l’annonce', async () => {
+        await load([ON_RIDE, AVAILABLE], ['OPERATOR'], []);
+        await goLiveWith([]);
+
+        realtime.pushAlert(WITH_POSITION);
+        await settle();
+        expect(alertRows().map((item) => item.dataset['alert'])).toEqual(['a-1']);
+        expect(alertPart('a-1', 'alert-status')).toBe('À traiter');
+        expect(map.alerts.map((item) => item.id)).toEqual(['a-1']);
+        expect(await alertsAnnounced()).toBe(
+          'Tablettes silencieuses mises à jour : DEMO-ZG-02 : tablette silencieuse.',
+        );
+        badgeRereads();
+
+        realtime.pushAlert(
+          {
+            ...WITH_POSITION,
+            status: 'ACKNOWLEDGED',
+            acknowledgedAt: '2026-11-05T10:42:00Z',
+            acknowledgedBy: { userId: 'u-fm', role: 'FLEET_MANAGER', displayName: 'Nom' },
+            acknowledgementComment: 'Chauffeur joint (démo)',
+          },
+          'ALERT_UPDATED',
+        );
+        await settle();
+        expect(alertPart('a-1', 'alert-status')).toBe('Prise en charge');
+        expect(
+          visible(alertRow('a-1').closest('li')?.querySelector('[data-testid="alert-ack"]')),
+        ).toBe('Prise en charge à 10:42:00 · Gestionnaire de flotte');
+        expect(text(panel())).not.toContain('Nom');
+
+        realtime.pushAlert({ ...WITH_POSITION, status: 'RESOLVED' }, 'ALERT_UPDATED');
+        await settle();
+        expect(alertRows()).toHaveLength(0);
+        expect(map.alerts).toHaveLength(0);
+        expect(await alertsAnnounced()).toBe(
+          'Tablettes silencieuses mises à jour : DEMO-ZG-02 : alerte close.',
+        );
+        badgeRereads();
+        http.expectNone((r) => r.url === ALERTS_URL);
+      });
+
+      it('ignore les autres types d’alerte de /topic/alerts', async () => {
+        await load([ON_RIDE, AVAILABLE], ['OPERATOR'], []);
+        await goLiveWith([]);
+
+        for (const type of ['OUT_OF_ZONE', 'SAFETY', 'MAINTENANCE_DUE'] as const) {
+          realtime.pushAlert(silentAlert({ id: `autre-${type}`, type }));
+        }
+        await settle();
+
+        expect(alertRows()).toHaveLength(0);
+        expect(text(panel().querySelector('[data-testid="silent-alerts-empty"]'))).toBe(
+          'Aucune tablette silencieuse',
+        );
+      });
+
+      it('relit les alertes toutes les 5 s pendant une coupure, puis les resynchronise à la reconnexion', async () => {
+        await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [WITH_POSITION]);
+        await goLiveWith([WITH_POSITION]);
+
+        realtime.drop();
+        await settle();
+        await tick();
+        expectAlerts().flush({ items: [WITH_POSITION, WITHOUT_POSITION], nextCursor: null });
+        badgeRereads();
+        await settle();
+        expect(alertRows()).toHaveLength(2);
+        expect(visible(panel().querySelector('[data-testid="silent-alerts-summary"]'))).toBe(
+          '2 alertes · liste lue à 10:42:10',
+        );
+
+        // Alerte close pendant la coupure : la resynchronisation la retire.
+        await goLiveWith([WITHOUT_POSITION]);
+        expect(alertRows().map((item) => item.dataset['alert'])).toEqual(['a-2']);
+      });
+    });
   });
 
   describe('mises à jour poussées (/topic/fleet/positions)', () => {
@@ -1356,10 +1472,11 @@ describe('Flotte en direct', () => {
       return map.markers.find((item) => item.id === vehicleId);
     }
 
-    it('s’abonne à /topic/fleet/positions à l’ouverture et se désabonne à la sortie de la page', async () => {
+    it('s’abonne à /topic/fleet/positions et /topic/alerts à l’ouverture et se désabonne à la sortie de la page', async () => {
       await load();
-      expect(realtime.watched).toEqual([FLEET_POSITIONS_TOPIC]);
-      expect(realtime.listeners).toBe(1);
+      // Le panneau des tablettes silencieuses suit /topic/alerts (`SilentTabletAlertsStore`).
+      expect([...realtime.watched].sort()).toEqual([FLEET_POSITIONS_TOPIC, ALERTS_TOPIC].sort());
+      expect(realtime.listeners).toBe(2);
 
       fixture.destroy();
 
@@ -1380,7 +1497,7 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.getAttribute('data-mode')).toBe('pending');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-pending');
       expect(text(modeLine())).toBe(
-        `Connexion au direct… Le direct est indisponible${NBSP}: les positions et l'état des véhicules sont relus toutes les 5${NBSP}secondes.`.replace(
+        `Connexion au direct… Le direct est indisponible${NBSP}: les positions, l'état des véhicules et les tablettes silencieuses sont relus toutes les 5${NBSP}secondes.`.replace(
           /\s+/g,
           ' ',
         ),
@@ -1391,7 +1508,7 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.getAttribute('data-mode')).toBe('live');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-live');
       expect(text(modeLine())).toBe(
-        `En direct Chaque nouvelle position s'affiche dès sa réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes. Si la connexion est coupée, la flotte est relue toutes les 5${NBSP}secondes.`.replace(
+        `En direct Chaque nouvelle position et chaque tablette devenue silencieuse ou de nouveau active s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes. Si la connexion est coupée, la flotte et les tablettes silencieuses sont relues toutes les 5${NBSP}secondes.`.replace(
           /\s+/g,
           ' ',
         ),
@@ -1597,22 +1714,24 @@ describe('Flotte en direct', () => {
       http.expectNone((r) => r.url === POSITIONS_URL);
     });
 
-    it(`arrête la relecture toutes les ${LIVE_FLEET_REFRESH_SECONDS} s en direct, garde celle des alertes et contrôle l’état toutes les ${LIVE_FLEET_LIVE_CHECK_SECONDS} s`, async () => {
+    it(`arrête la relecture toutes les ${LIVE_FLEET_REFRESH_SECONDS} s en direct, celle des alertes comprise, et contrôle l’état toutes les ${LIVE_FLEET_LIVE_CHECK_SECONDS} s`, async () => {
       await load();
       await goLive();
+      // Resynchronisation des tablettes silencieuses à l'abonnement de /topic/alerts.
+      expectAlerts().flush({ items: [], nextCursor: null });
+      await settle();
 
       for (let elapsed = LIVE_FLEET_REFRESH_SECONDS; elapsed < LIVE_FLEET_LIVE_CHECK_SECONDS;) {
         await tick();
         elapsed += LIVE_FLEET_REFRESH_SECONDS;
         http.expectNone((r) => r.url === POSITIONS_URL);
-        // Les tablettes silencieuses restent relues à chaque tour.
-        expectAlerts().flush({ items: [], nextCursor: null });
-        await settle();
+        // Les tablettes silencieuses sont poussées par /topic/alerts : plus de relecture.
+        http.expectNone((r) => r.url === ALERTS_URL);
       }
 
       // Relecture de contrôle : un service fermé passe hors service, sans position poussée.
       await tick();
-      expectAlerts().flush({ items: [], nextCursor: null });
+      http.expectNone((r) => r.url === ALERTS_URL);
       expectPositions().flush({
         items: [ON_RIDE, { ...AVAILABLE, availability: 'OFF_DUTY', shiftId: null }, NO_POSITION],
         nextCursor: null,
@@ -1625,12 +1744,11 @@ describe('Flotte en direct', () => {
     it('relit les véhicules dès que la liste des tablettes silencieuses change, pour leur badge', async () => {
       await load();
       await goLive();
+      expectAlerts().flush({ items: [], nextCursor: null });
+      await settle();
 
-      await tick();
-      expectAlerts().flush({
-        items: [silentAlert({ id: 'a-1', vehicle: AVAILABLE.vehicle })],
-        nextCursor: null,
-      });
+      // Alerte poussée par /topic/alerts.
+      realtime.pushAlert(silentAlert({ id: 'a-1', vehicle: AVAILABLE.vehicle }));
       await settle();
 
       expectPositions().flush({
@@ -1641,14 +1759,29 @@ describe('Flotte en direct', () => {
       expect(part('v-2', 'vehicle-silent')).toBe('Tablette silencieuse');
       expect(marker('v-2')?.dimmed).toBe(true);
 
-      // Mêmes alertes au tour suivant : pas de nouvelle relecture.
-      await tick();
-      expectAlerts().flush({
-        items: [silentAlert({ id: 'a-1', vehicle: AVAILABLE.vehicle })],
-        nextCursor: null,
-      });
+      // Même véhicule, alerte prise en charge : pas de nouvelle relecture.
+      realtime.pushAlert(
+        silentAlert({
+          id: 'a-1',
+          vehicle: AVAILABLE.vehicle,
+          status: 'ACKNOWLEDGED',
+          acknowledgedAt: '2026-11-05T10:42:00Z',
+          acknowledgedBy: { role: 'OPERATOR' },
+        }),
+        'ALERT_UPDATED',
+      );
       await settle();
       http.expectNone((r) => r.url === POSITIONS_URL);
+
+      // Alerte close (retour des positions) : le badge est relu.
+      realtime.pushAlert(
+        silentAlert({ id: 'a-1', vehicle: AVAILABLE.vehicle, status: 'RESOLVED' }),
+        'ALERT_UPDATED',
+      );
+      await settle();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(part('v-2', 'vehicle-silent')).toBe('');
     });
 
     it('reprend la relecture pendant une coupure, puis relit l’état à la reconnexion et revient au direct', async () => {

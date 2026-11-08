@@ -21,6 +21,8 @@ import { ACTIVE_ALERT_STATUSES, Alert, AlertType } from '../../api/alert.models'
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
+import { AlertFeed, applyAlert } from '../../realtime/alert-feed';
+import { ALERTS_TOPIC, RealtimeEnvelope, RealtimeService } from '../../realtime/realtime.service';
 import { Drawer } from '../../shared/drawer';
 import { DakarDateTimePipe, formatDakarDateTime } from '../../shared/format.pipes';
 import { LiveMessage } from '../../shared/live-message';
@@ -71,14 +73,6 @@ function isAccessRefusal(error: ApiError | null): boolean {
   return error?.status === 401 || error?.status === 403;
 }
 
-/** Le serveur filtre déjà par type et par statut ; le filtre est répété ici par prudence. */
-function isActiveMaintenanceDue(alert: Alert): boolean {
-  return (
-    alert.type === MAINTENANCE_DUE_ALERT_TYPE &&
-    (ACTIVE_ALERT_STATUSES as readonly string[]).includes(alert.status)
-  );
-}
-
 /**
  * « Entretiens dus » (L1-FLT-02, partie 6c), en tête de « Véhicules et tablettes » : une carte
  * par alerte `MAINTENANCE_DUE` ouverte (`OPEN`) ou prise en charge (`ACKNOWLEDGED`), avec le
@@ -94,12 +88,26 @@ function isActiveMaintenanceDue(alert: Alert): boolean {
  * Libellé absent (`null` ou vide, hors contrat pour ce type) : une ligne sobre « nature non
  * indiquée », sans masquer l'alerte.
  *
- * Lecture : à l'ouverture de la page, avec « Actualiser », et quand la page le demande par
- * `refresh()` (entretien enregistré, relevé saisi ou corrigé, plan modifié). Pas de minuteur : la
- * page n'en a pas, et une relecture périodique renouvellerait la session sans geste de
- * l'utilisateur (30 minutes sans activité, ADR 0034, point 2). Le serveur ouvre et ferme les
- * alertes après coup (traitement asynchrone) : une alerte peut n'apparaître ou ne disparaître
- * qu'à la lecture suivante. Un refus (401, 403) efface la liste.
+ * Mises à jour poussées (L1-TRK-02) : abonnement à `/topic/alerts` (`docs/api/websocket.md`,
+ * section 3.3) à la création de la section, pour les rôles qui la voient, désabonnement à sa
+ * destruction. Chaque `ALERT_RAISED` ou `ALERT_UPDATED` d'une alerte `MAINTENANCE_DUE` est
+ * appliqué aussitôt, sans relecture (`AlertFeed`) : une nouvelle alerte apparaît, une alerte prise
+ * en charge (depuis ce poste ou un autre) prend son statut, son heure, le rôle de son auteur et
+ * son commentaire, une alerte close (`RESOLVED`) disparaît. Un état plus ancien que celui déjà
+ * appliqué est ignoré ; les autres types d'alerte le sont aussi, sans erreur. À chaque abonnement
+ * (première connexion, reconnexion), la liste est relue sans être effacée et fusionnée avec les
+ * messages reçus pendant la lecture (resynchronisation, section 5).
+ *
+ * Lecture : à l'ouverture de la page, avec « Actualiser », à chaque abonnement, et quand la page
+ * le demande par `refresh()` (entretien enregistré, relevé saisi ou corrigé, plan modifié). Pas de
+ * minuteur, en direct comme en repli : la page n'en a pas, et une relecture périodique
+ * renouvellerait la session sans geste de l'utilisateur (30 minutes sans activité, ADR 0034,
+ * point 2). En repli, le serveur ouvrant et fermant les alertes après coup (traitement
+ * asynchrone), une alerte peut n'apparaître ou ne disparaître qu'à la lecture suivante. Un refus
+ * (401, 403) efface la liste. L'introduction dit lequel des deux modes est actif.
+ *
+ * Minimisation : seuls les champs affichés sont gardés (`projectAlert`), en mémoire de la section,
+ * jamais dans le navigateur ; tout est vidé à sa destruction.
  *
  * Prise en charge (`acknowledgeAlert`, L1-TRK-02) : chaque alerte `OPEN` porte « Prendre en
  * charge » pour les rôles du contrat (`ALERT_ACKNOWLEDGE_ROLES` : opérateur, gestionnaire de
@@ -132,9 +140,15 @@ export class MaintenanceDueAlerts implements OnInit {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly document = inject(DOCUMENT);
   private readonly injector = inject(Injector);
+  private readonly realtime = inject(RealtimeService);
+  private readonly feed = new AlertFeed([MAINTENANCE_DUE_ALERT_TYPE]);
   private request?: Subscription;
+  /** Une lecture abandonnée devait annoncer son résultat : la suivante l'annonce à sa place. */
+  private announcePending = false;
 
   protected readonly allowed = computed(() => this.auth.hasAnyRole(ALERT_READ_ROLES));
+  /** Alertes poussées par `/topic/alerts` : phrase « en direct » de l'introduction. */
+  protected readonly live = computed(() => this.realtime.modeOf(ALERTS_TOPIC)() === 'live');
   protected readonly canSeePlans = computed(() => this.auth.hasAnyRole(MAINTENANCE_ROLES));
   /** « Prendre en charge » proposé au compte (rôles du contrat de `acknowledgeAlert`). */
   protected readonly canAcknowledge = computed(() => this.auth.hasAnyRole(ALERT_ACKNOWLEDGE_ROLES));
@@ -166,9 +180,21 @@ export class MaintenanceDueAlerts implements OnInit {
   protected readonly acknowledgementComment = acknowledgementComment;
 
   constructor() {
+    const subscriptions = new Subscription();
+    if (this.allowed()) {
+      // Abonnement ouvert (première connexion, reconnexion) : liste relue et fusionnée, après
+      // l'abonnement pour ne rien manquer entre les deux (section 5).
+      subscriptions.add(this.realtime.connectedTo(ALERTS_TOPIC).subscribe(() => this.refresh()));
+      subscriptions.add(
+        this.realtime.watch(ALERTS_TOPIC).subscribe((message) => this.receive(message)),
+      );
+    }
     inject(DestroyRef).onDestroy(() => {
+      subscriptions.unsubscribe();
       this.announcement.cancel();
       this.request?.unsubscribe();
+      // Mémoire de la section vidée : aucune alerte reçue ne lui survit.
+      this.feed.clear();
     });
   }
 
@@ -314,10 +340,12 @@ export class MaintenanceDueAlerts implements OnInit {
 
   /**
    * Lit les alertes, nature de l'entretien comprise. Une lecture en cours est abandonnée : sa
-   * réponse ne remplace jamais la nouvelle.
+   * réponse ne remplace jamais la nouvelle, qui annonce son résultat à sa place si elle devait le
+   * faire. La réponse est fusionnée avec les messages reçus pendant la lecture (`AlertFeed`).
    */
   private read(announce: boolean): void {
     this.request?.unsubscribe();
+    this.announcePending ||= announce;
     if (this.state().kind !== 'loaded') {
       this.state.set(INITIAL);
     } else {
@@ -326,25 +354,27 @@ export class MaintenanceDueAlerts implements OnInit {
     if (announce) {
       this.announcement.set(null);
     }
+    this.feed.beginRead();
     this.request = this.alerts
       .listAllAlerts({
         status: ACTIVE_ALERT_STATUSES,
         type: [MAINTENANCE_DUE_ALERT_TYPE],
       })
       .subscribe({
-        next: (items) => {
+        next: (response) => {
+          const shown = this.state();
+          const items = this.feed.reconcile(response, shown.kind === 'loaded' ? shown.items : []);
           this.reading.set(false);
           this.readAt.set(new Date());
-          this.state.set({
-            kind: 'loaded',
-            items: items.filter(isActiveMaintenanceDue),
-            error: null,
-          });
-          if (announce) {
+          this.state.set({ kind: 'loaded', items, error: null });
+          if (this.announcePending) {
+            this.announcePending = false;
             this.announcement.set(this.summary());
           }
         },
         error: (failure: unknown) => {
+          this.feed.endRead();
+          this.announcePending = false;
           this.reading.set(false);
           this.announcement.set(null);
           // Le message (`role="alert"`) s'annonce de lui-même.
@@ -354,17 +384,34 @@ export class MaintenanceDueAlerts implements OnInit {
   }
 
   /**
+   * Message de `/topic/alerts` : appliqué aussitôt à la liste affichée s'il est plus récent que
+   * l'état connu, sans annonce (comme une relecture demandée par la page). Sans liste affichée, il
+   * attend la réponse de la lecture en cours, ou il est abandonné si aucune lecture n'est en cours.
+   */
+  private receive(message: RealtimeEnvelope): void {
+    const alert = this.feed.accept(message);
+    const state = this.state();
+    if (!alert || state.kind !== 'loaded') {
+      return;
+    }
+    const outcome = applyAlert(state.items, alert);
+    if (outcome.change !== 'none') {
+      this.state.set({ ...state, items: outcome.items });
+    }
+  }
+
+  /**
    * Alerte rendue par le serveur après une prise en charge : elle remplace la carte affichée (ou
-   * la retire si elle n'est plus à suivre), sans attendre la relecture.
+   * la retire si elle n'est plus à suivre), sans attendre la relecture. Ignorée si un état plus
+   * avancé a déjà été appliqué (alerte close entre-temps).
    */
   private replace(alert: Alert): void {
     const state = this.state();
-    if (state.kind !== 'loaded') {
+    const retained = state.kind === 'loaded' ? this.feed.remember(alert) : null;
+    if (!retained) {
       return;
     }
-    const items = state.items
-      .map((item) => (item.id === alert.id ? alert : item))
-      .filter(isActiveMaintenanceDue);
+    const { items } = applyAlert(state.items, retained);
     this.state.set({ ...state, items });
   }
 

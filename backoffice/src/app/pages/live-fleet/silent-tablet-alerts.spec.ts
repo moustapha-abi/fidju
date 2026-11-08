@@ -9,6 +9,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
 import { silentAlert } from '../../../testing/tracking-fixtures';
 import { Alert } from '../../api/alert.models';
@@ -84,6 +85,7 @@ describe('Tablettes silencieuses : prise en charge', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(new FakeAuthService(roles)),
+        provideFakeRealtime(new FakeRealtimeService()),
       ],
     });
     http = TestBed.inject(HttpTestingController);

@@ -29,7 +29,15 @@
       }
     </div>
 
-    <p class="block-intro">{{ 'maintenanceDue.intro' | translate }}</p>
+    <!-- Introduction, puis quand la liste se met à jour : en direct, ou à la lecture (repli). -->
+    <p
+      class="block-intro"
+      data-testid="maintenance-due-intro"
+      [attr.data-mode]="live() ? 'live' : 'read'"
+    >
+      {{ 'maintenanceDue.intro' | translate }}
+      {{ (live() ? 'maintenanceDue.mode.live' : 'maintenanceDue.mode.fallback') | translate }}
+    </p>
 
     <!-- Zone annoncée de la section : résultat d'une lecture demandée (ouverture, « Actualiser »).
          Jamais de nom de chauffeur. Prise en charge enregistrée. -->

@@ -27,16 +27,23 @@ export const FLEET_RIDES_TOPIC = '/topic/fleet/rides';
 export const FLEET_POSITIONS_TOPIC = '/topic/fleet/positions';
 
 /**
+ * Alertes du back-office : tablette silencieuse, sortie de zone, sécurité, entretien dû
+ * (`docs/api/websocket.md`, section 3.3).
+ */
+export const ALERTS_TOPIC = '/topic/alerts';
+
+/**
  * Rôles admis à s'abonner, par destination (`docs/api/websocket.md`, section 4) : ceux que le cœur
  * accepte (`StompAccessInterceptor`, PR #241). `ADMIN` n'est pas admis sur `/topic/fleet/rides` :
  * le cœur le refuse (`FORBIDDEN`, puis fermeture), comme il refuse `listRides` et `getRide` à ce
  * rôle. `/topic/fleet/positions` est ouvert à tout le back-office, comme `listLatestVehiclePositions`
- * (ADR 0043 et 0044, constat C5). Sans rôle admis pour aucune destination demandée, le service
- * n'ouvre aucune connexion. Ce n'est qu'un confort : le cœur reste la seule garantie.
+ * (ADR 0043 et 0044, constat C5). `/topic/alerts` l'est aussi, comme `listAlerts` (section 3.3,
+ * PR #259). Sans rôle admis pour aucune destination demandée, le service n'ouvre aucune connexion. Ce n'est qu'un confort : le cœur reste la seule garantie.
  */
 export const REALTIME_DESTINATION_ROLES: Readonly<Record<string, readonly BackofficeRole[]>> = {
   [FLEET_RIDES_TOPIC]: ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'],
   [FLEET_POSITIONS_TOPIC]: BACKOFFICE_ROLES,
+  [ALERTS_TOPIC]: BACKOFFICE_ROLES,
 };
 
 /**

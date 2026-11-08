@@ -28,7 +28,7 @@ import { driverName, formatPositionTime, positionAge } from './live-fleet-format
 import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
 
 /**
- * Panneau « Tablettes silencieuses » de la « Flotte en direct » (L1-TRK-02, partie 2) : une ligne
+ * Panneau « Tablettes silencieuses » de la « Flotte en direct » (L1-TRK-02) : une ligne
  * par alerte `TABLET_SILENT` ouverte ou prise en charge, avec le véhicule (immatriculation et
  * numéro), le chauffeur (prénom et nom de `DriverSummary`, rien d'autre), l'heure de début de
  * l'alerte et l'heure de la dernière position connue, dans le fuseau `Africa/Dakar`. Choisir une
@@ -179,11 +179,16 @@ export class SilentTabletAlerts {
     };
   }
 
+  /**
+   * Résumé sous le titre : en direct, la liste est à jour sans relecture (« à jour en direct ») ;
+   * sinon, heure de la dernière lecture.
+   */
   protected readAtKey(count: number): string {
+    const prefix = this.store.live() ? 'liveFleet.alerts.live' : 'liveFleet.alerts.readAt';
     if (count === 0) {
-      return 'liveFleet.alerts.readAtNone';
+      return `${prefix}None`;
     }
-    return count === 1 ? 'liveFleet.alerts.readAtOne' : 'liveFleet.alerts.readAtMany';
+    return count === 1 ? `${prefix}One` : `${prefix}Many`;
   }
 
   protected readAtText(): string {

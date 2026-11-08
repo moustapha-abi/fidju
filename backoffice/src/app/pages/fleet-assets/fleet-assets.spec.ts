@@ -8,6 +8,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { maintenancePlan, problem, tablet, vehicle } from '../../../testing/fleet-fixtures';
 import { maintenanceDueAlert } from '../../../testing/tracking-fixtures';
 import { Tablet, Vehicle } from '../../api/fleet.models';
@@ -47,6 +48,8 @@ describe('Véhicules et tablettes', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(auth),
+        // « Entretiens dus » s'abonne à /topic/alerts : aucun WebSocket dans les tests.
+        provideFakeRealtime(new FakeRealtimeService()),
       ],
     });
     http = TestBed.inject(HttpTestingController);
