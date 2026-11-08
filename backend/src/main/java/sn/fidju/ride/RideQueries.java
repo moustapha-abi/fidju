@@ -39,7 +39,8 @@ public interface RideQueries {
      *       {@code getRide} leur sert (numéro du client compris) ;
      *   <li>{@link #ADMIN} : administrateur sans autre rôle du back-office, absent des {@code x-roles} de
      *       {@code getRide} (ADR 0048, point 4) : même vue, mais sans le numéro du client ({@code passenger.phoneNumber}
-     *       à {@code null}), lecture la plus restrictive tant que le contrat ne dit rien de plus.
+     *       à {@code null}, nom conservé), lecture la plus restrictive. Ce masquage est un choix ouvert soumis au
+     *       product owner titulaire (option A, recommandée par la conformité), non tranché ici.
      * </ul>
      */
     enum Viewer {

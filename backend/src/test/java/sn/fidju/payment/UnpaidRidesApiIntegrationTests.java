@@ -267,6 +267,7 @@ class UnpaidRidesApiIntegrationTests {
                 .andExpect(jsonPath("$.items[0].ride.passenger.phoneNumber").value(PHONE));
         list("ADMIN", "")
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].ride.passenger.displayName").value(CUSTOMER))
                 .andExpect(jsonPath("$.items[0].ride.passenger.phoneNumber").value(nullValue()));
         // Opérateur et administrateur à la fois : vue du back-office.
         mvc.perform(get(UNPAID).header(
