@@ -142,7 +142,8 @@ describe('Courses : historique d’une course', () => {
   /** Texte visible d'une ligne (sans la phrase réservée au lecteur d'écran). */
   function visible(row: Element | undefined, testId: string): string {
     const node = row?.querySelector(`[data-testid="${testId}"]`)?.cloneNode(true) as
-      HTMLElement | undefined;
+      | HTMLElement
+      | undefined;
     node?.querySelectorAll('.visually-hidden').forEach((hidden) => hidden.remove());
     return text(node);
   }
@@ -150,7 +151,8 @@ describe('Courses : historique d’une course', () => {
   /** Phrase lue par le lecteur d'écran (sans ce qui est masqué par `aria-hidden`). */
   function spoken(row: Element | undefined, testId: string): string {
     const node = row?.querySelector(`[data-testid="${testId}"]`)?.cloneNode(true) as
-      HTMLElement | undefined;
+      | HTMLElement
+      | undefined;
     node?.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
     return text(node);
   }
@@ -236,7 +238,9 @@ describe('Courses : historique d’une course', () => {
       const [created, search, toOperator, accepted, cancelled] = rows();
       expect(visible(created, 'ride-event-time')).toBe('31/10/2026 · 09:40');
       expect(visible(cancelled, 'ride-event-time')).toBe('31/10/2026 · 09:52');
-      expect(visible(search, 'ride-event-transition')).toBe("Demandée → Recherche d'un chauffeur");
+      expect(visible(search, 'ride-event-transition')).toBe(
+        "Demandée → Recherche d'un chauffeur",
+      );
       expect(visible(toOperator, 'ride-event-transition')).toBe(
         "Recherche d'un chauffeur → À attribuer",
       );
