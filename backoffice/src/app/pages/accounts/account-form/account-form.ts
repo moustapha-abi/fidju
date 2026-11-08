@@ -2,9 +2,12 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   ElementRef,
   inject,
   Injector,
+  input,
+  OnInit,
   output,
   signal,
   viewChild,
@@ -18,24 +21,28 @@ import {
 } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
+import { Observable } from 'rxjs';
 
 import { AccountApi } from '../../../api/account-api.service';
 import {
   ACCOUNT_LIMITS,
   Language,
   LANGUAGES,
+  STAFF_ROLES,
   StaffRole,
   User,
   UserCreate,
+  UserUpdate,
 } from '../../../api/account.models';
 import { IdempotencyKey } from '../../../api/idempotency';
 import { ApiError, toApiError } from '../../../api/problem';
 import { AuthService } from '../../../auth/auth.service';
+import { BackofficeRole } from '../../../auth/roles';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { FieldMessage } from '../../../shared/field-message';
 import { noEdgeSpaces, trimmed } from '../../../shared/form-helpers';
-import { phoneValidator, SENEGAL_PREFIX, toE164 } from '../../../shared/phone';
+import { phoneDigits, phoneValidator, SENEGAL_PREFIX, toE164 } from '../../../shared/phone';
 import { accountRoleKey } from '../account-format';
 
 /**
@@ -97,13 +104,92 @@ function isOutcomeUnknown(error: ApiError): boolean {
   );
 }
 
-/** Message général propre à un code de `createUser`, à la place du message par défaut. */
+/** Message général propre à un code de `createUser` ou `updateUser`, à la place du défaut. */
 const MESSAGE_OVERRIDES: Record<string, string> = {
   USER_ALREADY_EXISTS: 'accounts.create.errors.userAlreadyExists',
   INVALID_PHONE_NUMBER: 'accounts.create.errors.invalidPhoneNumber',
   DRIVER_PROFILE_REQUIRED: 'accounts.create.errors.driverProfileRequired',
   IDEMPOTENCY_KEY_REUSED: 'accounts.create.errors.keyReused',
 };
+
+/** Rôles du contrat (`x-roles`) de `updateUser` : l'administrateur seul. */
+export const ACCOUNT_UPDATE_ROLES: readonly BackofficeRole[] = ['ADMIN'];
+
+/** Saisie du formulaire utile au corps de `updateUser`. */
+export interface AccountUpdateInput {
+  readonly firstName: string;
+  readonly lastName: string;
+  readonly phoneNumber: string;
+  readonly email: string;
+  readonly roles: readonly StaffRole[];
+  readonly employeeNumber: string;
+  readonly licenseNumber: string;
+}
+
+/**
+ * Corps `UserUpdate` des seuls champs changés par rapport au compte affiché : textes sans espaces
+ * autour (sauf le matricule, envoyé tel que saisi), courriel vidé envoyé à `null`, rôles comparés
+ * sans tenir compte de l'ordre, profil chauffeur envoyé entier s'il change, et seulement avec le
+ * rôle Chauffeur coché. Objet vide : rien à enregistrer.
+ */
+export function accountUpdateBody(user: User, value: AccountUpdateInput): UserUpdate {
+  const body: UserUpdate = {};
+  const firstName = value.firstName.trim();
+  if (firstName !== user.firstName) {
+    body.firstName = firstName;
+  }
+  const lastName = value.lastName.trim();
+  if (lastName !== user.lastName) {
+    body.lastName = lastName;
+  }
+  const phoneNumber = toE164(value.phoneNumber);
+  if (phoneNumber !== user.phoneNumber) {
+    body.phoneNumber = phoneNumber;
+  }
+  const email = value.email.trim();
+  if (email !== (user.email ?? '')) {
+    body.email = email === '' ? null : email;
+  }
+  const currentRoles = STAFF_ROLES.filter((role) => user.roles.includes(role));
+  const roles = STAFF_ROLES.filter((role) => value.roles.includes(role));
+  if (roles.join() !== currentRoles.join()) {
+    body.roles = roles;
+  }
+  if (roles.includes('DRIVER')) {
+    const driverProfile = {
+      employeeNumber: value.employeeNumber,
+      licenseNumber: value.licenseNumber.trim(),
+    };
+    const current = user.driverProfile;
+    if (
+      !current ||
+      current.employeeNumber !== driverProfile.employeeNumber ||
+      current.licenseNumber !== driverProfile.licenseNumber
+    ) {
+      body.driverProfile = driverProfile;
+    }
+  }
+  return body;
+}
+
+/** Message propre à la modification, quand l'écran en sait plus que le statut seul. */
+function updateMessageKey(error: ApiError): string | null {
+  if (error.status === 403 && (error.code === null || error.code === 'FORBIDDEN')) {
+    return 'accounts.edit.errors.forbidden';
+  }
+  if (error.status === 404) {
+    return 'accounts.edit.errors.notFound';
+  }
+  if (error.status === 0) {
+    return 'accounts.edit.errors.network';
+  }
+  if (error.status >= 500) {
+    // Erreur du serveur : la modification a pu être enregistrée. Après un 429 ou une requête
+    // encore en cours, le message du code (« patientez », « encore en cours ») convient mieux.
+    return 'accounts.edit.errors.uncertain';
+  }
+  return null;
+}
 
 /**
  * « Créer un compte » (L1-ACC-02, partie 2c) : compte chauffeur ou back-office envoyé par
@@ -121,6 +207,14 @@ const MESSAGE_OVERRIDES: Record<string, string> = {
  *
  * L'envoi porte une `Idempotency-Key` : la même tant que le même corps est renvoyé après une
  * coupure, une nouvelle dès que la saisie change ou après un refus mémorisé.
+ *
+ * Avec `user`, le même formulaire modifie ce compte (`updateUser`, issue #83) : champs préremplis,
+ * seuls les champs changés envoyés (`PATCH`), courriel vidé envoyé à `null`, rien d'envoyé sans
+ * changement (« Aucune modification à enregistrer. »). La langue n'est pas proposée : elle est
+ * absente de `UserUpdate`. Le rôle Administrateur n'est ni proposé ni retiré : un compte qui l'a
+ * le garde dans `roles`. Une clé d'idempotence par compte et par corps, gardée pour un renvoi
+ * après une coupure ou une erreur du serveur ; un formulaire rouvert part d'une clé neuve. Après
+ * un refus `403` ou `404`, il ne reste qu'à revenir au détail.
  */
 @Component({
   selector: 'fj-account-form',
@@ -129,13 +223,20 @@ const MESSAGE_OVERRIDES: Record<string, string> = {
   styleUrl: './account-form.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class AccountForm {
+export class AccountForm implements OnInit {
+  /** Compte à modifier ; absent pour une création. Lu une fois, à l'ouverture du formulaire. */
+  readonly user = input<User | null>(null);
+
   readonly saved = output<User>();
   readonly cancelled = output<void>();
   /** Création en cours : le parent empêche la fermeture du volet. */
   readonly busy = output<boolean>();
   /** Échec dont l'issue est inconnue : le compte a pu être créé ; le parent relit la liste. */
   readonly uncertain = output<void>();
+  /** Modification : compte disparu (`404`) ; la liste sera relue. */
+  readonly stale = output<void>();
+  /** Modification : session expirée (`401`) ou droit refusé (`403`) ; la page efface la liste. */
+  readonly accessLost = output<ApiError>();
 
   private readonly api = inject(AccountApi);
   private readonly auth = inject(AuthService);
@@ -187,6 +288,16 @@ export class AccountForm {
   protected readonly error = signal<ApiError | null>(null);
   /** Champs désignés par le dernier refus du serveur ; une nouvelle saisie efface la marque. */
   protected readonly refused = signal<ReadonlySet<RefusableField>>(new Set());
+  /** Modification : formulaire envoyé sans aucun champ changé. */
+  protected readonly unchanged = signal(false);
+  /** Modification refusée sans recours depuis ce formulaire (`403`, `404`). */
+  protected readonly closedOut = signal(false);
+
+  protected readonly editing = computed(() => this.user() !== null);
+  /** Modification d'un compte administrateur : ce rôle est gardé, hors des cases proposées. */
+  protected readonly keepsAdmin = computed(() => this.user()?.roles.includes('ADMIN') ?? false);
+  /** Dernier corps de modification envoyé : désigne les champs d'un refus `USER_ALREADY_EXISTS`. */
+  private lastUpdate: UserUpdate | null = null;
 
   private readonly firstNameInput = viewChild.required<ElementRef<HTMLInputElement>>('firstName');
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -209,6 +320,41 @@ export class AccountForm {
       control.valueChanges.subscribe(() => this.clearRefusal(name));
     }
     afterNextRender(() => this.firstNameInput().nativeElement.focus());
+  }
+
+  /** Modification : formulaire prérempli avec le compte affiché. */
+  ngOnInit(): void {
+    const user = this.user();
+    if (!user) {
+      return;
+    }
+    const controls = this.form.controls;
+    // Langue absente de `UserUpdate` : ni proposée, ni envoyée.
+    controls.language.disable({ emitEvent: false });
+    if (user.roles.includes('ADMIN')) {
+      // Le rôle Administrateur, gardé, suffit au minimum d'un rôle.
+      controls.roles.clearValidators();
+    }
+    const profile = user.driverProfile;
+    controls.employeeNumber.setValue(profile?.employeeNumber ?? '', { emitEvent: false });
+    controls.licenseNumber.setValue(profile?.licenseNumber ?? '', { emitEvent: false });
+    this.form.patchValue({
+      firstName: user.firstName,
+      lastName: user.lastName,
+      // Les 9 chiffres groupés comme l'exemple de l'aide (77 000 00 00) ; espaces ignorés à l'envoi.
+      phoneNumber: phoneDigits(user.phoneNumber).replace(
+        /^(\d{2})(\d{3})(\d{2})(\d{2})$/,
+        '$1 $2 $3 $4',
+      ),
+      email: user.email ?? '',
+      roles: {
+        DRIVER: user.roles.includes('DRIVER'),
+        OPERATOR: user.roles.includes('OPERATOR'),
+        FLEET_MANAGER: user.roles.includes('FLEET_MANAGER'),
+        SUPPORT: user.roles.includes('SUPPORT'),
+      },
+    });
+    controls.roles.updateValueAndValidity();
   }
 
   protected isRefused(field: RefusableField): boolean {
@@ -253,25 +399,47 @@ export class AccountForm {
   }
 
   protected messageOverride(error: ApiError): string | null {
-    return (error.code && MESSAGE_OVERRIDES[error.code]) || null;
+    return (
+      (this.editing() ? updateMessageKey(error) : null) ??
+      ((error.code && MESSAGE_OVERRIDES[error.code]) || null)
+    );
   }
 
   protected submit(): void {
-    if (this.saving()) {
+    if (this.saving() || this.closedOut()) {
       return;
     }
+    this.unchanged.set(false);
     if (this.form.invalid) {
       this.error.set(null);
       this.form.markAllAsTouched();
       this.focusFirstInvalid();
       return;
     }
-    const body = this.createBody();
+    const user = this.user();
+    if (!user) {
+      const body = this.createBody();
+      this.send(this.api.createUser(body, this.key.for(body)));
+      return;
+    }
+    const body = this.updateBody(user);
+    if (Object.keys(body).length === 0) {
+      // Rien à envoyer : le message (`role="status"`) s'annonce seul, le focus reste en place.
+      this.error.set(null);
+      this.refused.set(new Set());
+      this.unchanged.set(true);
+      return;
+    }
+    this.lastUpdate = body;
+    this.send(this.api.updateUser(user.id, body, this.key.for({ userId: user.id, body })));
+  }
+
+  private send(request: Observable<User>): void {
     this.saving.set(true);
     this.busy.emit(true);
     this.error.set(null);
     this.refused.set(new Set());
-    this.api.createUser(body, this.key.for(body)).subscribe({
+    request.subscribe({
       next: (user) => {
         this.key.reset();
         this.saving.set(false);
@@ -285,7 +453,15 @@ export class AccountForm {
         if (isOutcomeUnknown(error)) {
           this.uncertain.emit();
         }
+        const editing = this.editing();
+        if (editing && error.status === 404) {
+          this.stale.emit();
+        }
+        this.closedOut.set(editing && (error.status === 403 || error.status === 404));
         this.showError(error);
+        if (editing && (error.status === 401 || error.status === 403)) {
+          this.accessLost.emit({ ...error, fieldErrors: [] });
+        }
         // Après le rendu du refus : le volet place le focus sur le message ou le champ refusé.
         this.busy.emit(false);
       },
@@ -294,6 +470,15 @@ export class AccountForm {
 
   protected reconnect(): void {
     this.auth.login(this.router.url);
+  }
+
+  private updateBody(user: User): UserUpdate {
+    const value = this.form.getRawValue();
+    const roles: StaffRole[] = CREATABLE_ROLES.filter((role) => value.roles[role]);
+    if (user.roles.includes('ADMIN')) {
+      roles.push('ADMIN');
+    }
+    return accountUpdateBody(user, { ...value, roles });
   }
 
   private createBody(): UserCreate {
@@ -338,6 +523,16 @@ export class AccountForm {
         fields.add('employeeNumber');
         break;
       case 'USER_ALREADY_EXISTS':
+        if (this.editing()) {
+          // Le serveur ne vérifie que les valeurs changées : seuls leurs champs sont désignés.
+          if (this.lastUpdate?.phoneNumber !== undefined) {
+            fields.add('phoneNumber');
+          }
+          if (typeof this.lastUpdate?.email === 'string') {
+            fields.add('email');
+          }
+          break;
+        }
         fields.add('phoneNumber');
         if (this.form.controls.email.value.trim()) {
           fields.add('email');

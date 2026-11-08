@@ -25,7 +25,7 @@ import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
 import { LiveMessage } from '../../shared/live-message';
 import { accountEmployeeNumber, accountName, accountRoleKey } from './account-format';
-import { AccountDetail, statusNoticeKey } from './account-detail/account-detail';
+import { AccountChange, AccountDetail } from './account-detail/account-detail';
 import { AccountForm } from './account-form/account-form';
 
 /** Rôles du contrat (`x-roles`) de `listUsers` et de `getUser` : l'administrateur seul. */
@@ -70,8 +70,9 @@ interface Notice {
 /**
  * « Comptes » (L1-ACC-02, parties 2b et 2c) : annuaire des comptes chauffeurs et back-office,
  * réservé à l'administrateur, et création d'un compte dans un volet (« Créer un compte »,
- * `createUser`). Le volet de détail désactive ou réactive un compte (`deactivateUser`,
- * `activateUser`, issue #83) ; la ligne du compte prend alors l'état renvoyé par le serveur.
+ * `createUser`). Le volet de détail modifie (`updateUser`), désactive ou réactive un compte
+ * (`deactivateUser`, `activateUser`, issue #83) ; la ligne du compte prend alors le compte renvoyé
+ * par le serveur.
  *
  * La liste est lue page par page (`listUsers`), de la création la plus récente à la plus ancienne
  * (tri du serveur), filtrée par rôle et par état (actif, désactivé). Elle ne montre que ce qui
@@ -115,9 +116,12 @@ export class Accounts implements OnInit {
 
   /** Compte dont le volet de détail est ouvert. */
   protected readonly detailing = signal<User | null>(null);
-  /** Désactivation ou réactivation en cours dans le volet de détail : il ne peut pas être fermé. */
+  /**
+   * Modification, désactivation ou réactivation en cours dans le volet de détail : il ne peut pas
+   * être fermé.
+   */
   protected readonly savingStatus = signal(false);
-  /** Message annoncé par le volet de détail après un changement d'état réussi. */
+  /** Message annoncé par le volet de détail après une modification ou un changement d'état. */
   protected readonly statusDone = signal<string | null>(null);
   /**
    * Liste à relire à la fermeture du détail : changement d'état d'issue inconnue, compte
@@ -282,18 +286,21 @@ export class Accounts implements OnInit {
   }
 
   /**
-   * Compte désactivé ou réactivé depuis le détail : sa ligne prend l'état renvoyé par le serveur.
-   * Avec un filtre d'état, le compte peut ne plus y correspondre : la liste est relue à la
-   * fermeture du volet.
+   * Compte modifié, désactivé ou réactivé depuis le détail : sa ligne, et le sous-titre du volet,
+   * prennent le compte renvoyé par le serveur. Avec un filtre (rôle ou état), le compte peut ne
+   * plus y correspondre : la liste est relue à la fermeture du volet.
    */
-  protected accountChanged(updated: User): void {
-    this.statusDone.set(statusNoticeKey(updated));
+  protected accountChanged({ user: updated, notice }: AccountChange): void {
+    this.statusDone.set(notice);
     const state = this.accounts();
     this.accounts.set({
       ...state,
       items: state.items.map((item) => (item.id === updated.id ? updated : item)),
     });
-    if (this.applied.enabled !== undefined) {
+    if (this.detailing()?.id === updated.id) {
+      this.detailing.set(updated);
+    }
+    if (this.applied.enabled !== undefined || this.applied.role !== undefined) {
       this.reloadAfterDetail = true;
     }
   }

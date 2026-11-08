@@ -1302,6 +1302,24 @@
         "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
       }
     },
+    "edit": {
+      "open": "Modifier le compte",
+      "title": "Modifier le compte",
+      "intro": "Corrigez l'identité, les coordonnées ou les rôles du compte. Seuls les champs modifiés sont enregistrés.",
+      "emailHelp": "Videz le champ pour effacer le courriel du compte.",
+      "rolesHelpAdmin": "Ce compte garde son rôle Administrateur, qui ne se modifie pas depuis cet écran.",
+      "sessionNote": "Ajouter un rôle du back-office à ce compte ferme ses sessions ouvertes.",
+      "employeeNumberHelp": "Le matricule est l'identifiant de connexion du chauffeur à la tablette\u00a0: le modifier change cet identifiant. Il est enregistré tel que saisi.",
+      "submit": "Enregistrer les modifications",
+      "back": "Retour au détail",
+      "saved": "Compte modifié.",
+      "errors": {
+        "forbidden": "Votre compte n'a pas le droit de modifier un compte\u00a0: seul l'administrateur le peut.",
+        "notFound": "Ce compte est introuvable. Fermez le volet\u00a0: la liste des comptes sera relue.",
+        "uncertain": "La modification n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne l'enregistre pas deux fois.",
+        "network": "La modification n'est peut-être pas enregistrée\u00a0: vérifiez la connexion, puis réessayez. Un nouvel essai ne l'enregistre pas deux fois."
+      }
+    },
     "status": {
       "section": "Accès au compte",
       "currentEnabled": "Ce compte peut se connecter.",

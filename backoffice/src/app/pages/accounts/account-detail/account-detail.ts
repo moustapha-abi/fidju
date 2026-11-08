@@ -27,7 +27,18 @@ import { DakarDateTimePipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
 import { formatPhoneNumber } from '../../rides/ride-format';
 import { accountLanguageKey, accountRoleKey } from '../account-format';
+import { ACCOUNT_UPDATE_ROLES, AccountForm } from '../account-form/account-form';
 import { ACCOUNT_STATUS_ROLES, AccountStatusChange } from './account-status-change';
+
+/** Compte changé depuis le détail, et message annoncé par le volet. */
+export interface AccountChange {
+  readonly user: User;
+  /** Clé de `fr.json` du message affiché et annoncé après le changement. */
+  readonly notice: string;
+}
+
+/** Message affiché, et annoncé par le volet, après une modification réussie. */
+export const EDIT_NOTICE_KEY = 'accounts.edit.saved';
 
 type DetailState =
   | { readonly kind: 'loading' }
@@ -43,6 +54,10 @@ type DetailState =
  * un compte désactivé, après une confirmation qui dit l'effet (`AccountStatusChange`). Après le
  * succès, le détail montre le compte renvoyé par le serveur et la page met sa ligne à jour.
  *
+ * Modification (L1-ACC-02, issue #83) : « Modifier le compte » remplace le récapitulatif par le
+ * formulaire prérempli (`AccountForm` avec `user`, `updateUser`). Après le succès, le détail
+ * montre le compte renvoyé, le volet annonce « Compte modifié. » et le focus revient au bouton.
+ *
  * Affiche les champs du schéma `User` utiles à l'administrateur : identité, rôles, état,
  * coordonnées (numéro, courriel), langue, profil chauffeur (matricule, numéro de permis) et date
  * de création (fuseau `Africa/Dakar`). Jamais l'identifiant technique du compte. Les textes reçus
@@ -54,7 +69,7 @@ type DetailState =
  */
 @Component({
   selector: 'fj-account-detail',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, AccountStatusChange],
+  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, AccountStatusChange, AccountForm],
   templateUrl: './account-detail.html',
   styleUrl: './account-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -67,13 +82,16 @@ export class AccountDetail implements OnInit {
    * derrière le volet, comme après un échec de première lecture.
    */
   readonly accessLost = output<ApiError>();
-  /** Compte désactivé ou réactivé : compte renvoyé par le serveur, pour la ligne de la liste. */
-  readonly changed = output<User>();
-  /** Changement d'état en cours : le volet ne peut pas être fermé. */
+  /**
+   * Compte modifié, désactivé ou réactivé : compte renvoyé par le serveur, pour la ligne de la
+   * liste, et message annoncé par le volet.
+   */
+  readonly changed = output<AccountChange>();
+  /** Modification ou changement d'état en cours : le volet ne peut pas être fermé. */
   readonly busy = output<boolean>();
   /**
-   * Changement d'état d'issue inconnue (coupure, erreur du serveur) ou compte disparu : la liste
-   * est relue à la fermeture du volet.
+   * Modification ou changement d'état d'issue inconnue (coupure, erreur du serveur) ou compte
+   * disparu : la liste est relue à la fermeture du volet.
    */
   readonly listOutdated = output<void>();
 
@@ -90,6 +108,12 @@ export class AccountDetail implements OnInit {
   protected readonly state = signal<DetailState>({ kind: 'loading' });
   /** Action « Désactiver » ou « Réactiver » offerte au compte connecté (contrat, `x-roles`). */
   protected readonly canChangeStatus = computed(() => this.auth.hasAnyRole(ACCOUNT_STATUS_ROLES));
+  /** Action « Modifier le compte » offerte au compte connecté (contrat, `x-roles`). */
+  protected readonly canEdit = computed(() => this.auth.hasAnyRole(ACCOUNT_UPDATE_ROLES));
+  /** Formulaire de modification ouvert à la place du récapitulatif. */
+  protected readonly editing = signal(false);
+  /** Message affiché après une modification réussie ; annoncé par le volet. */
+  protected readonly editNotice = signal<string | null>(null);
   /** Confirmation du changement d'état ouverte. */
   protected readonly confirming = signal(false);
   /** Message affiché après un changement d'état réussi ; annoncé par le volet. */
@@ -99,6 +123,7 @@ export class AccountDetail implements OnInit {
 
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
   private readonly statusAction = viewChild<ElementRef<HTMLButtonElement>>('statusAction');
+  private readonly editAction = viewChild<ElementRef<HTMLButtonElement>>('editAction');
 
   constructor() {
     // À l'ouverture, le focus va au détail, qui reste en place quel que soit l'état.
@@ -123,9 +148,55 @@ export class AccountDetail implements OnInit {
     this.auth.login(this.router.url);
   }
 
+  /** « Modifier le compte » : le formulaire prérempli remplace le récapitulatif. */
+  protected openEdit(): void {
+    this.statusNotice.set(null);
+    this.editNotice.set(null);
+    this.confirming.set(false);
+    this.editing.set(true);
+  }
+
+  /** Formulaire refermé sans enregistrement : le focus revient à « Modifier le compte ». */
+  protected cancelEdit(): void {
+    this.editing.set(false);
+    this.focusEditAction();
+  }
+
+  /**
+   * Modification enregistrée : le détail montre le compte renvoyé, la page met sa ligne à jour,
+   * et le focus revient à « Modifier le compte ». Le volet annonce le message affiché.
+   */
+  protected edited(updated: User): void {
+    this.editing.set(false);
+    this.state.set({ kind: 'loaded', user: updated });
+    this.editNotice.set(EDIT_NOTICE_KEY);
+    this.changed.emit({ user: updated, notice: EDIT_NOTICE_KEY });
+    this.focusEditAction();
+  }
+
+  /** Focus sur « Modifier le compte », le haut du détail (et son message) remis en vue. */
+  private focusEditAction(): void {
+    afterNextRender(
+      () => {
+        this.editAction()?.nativeElement.focus({ preventScroll: true });
+        // Le volet défile jusqu'en haut : titre, message et bouton visibles ensemble.
+        let scroller = this.panel().nativeElement.parentElement;
+        while (scroller && scroller.tagName !== 'BODY') {
+          scroller.scrollTop = 0;
+          if (scroller.tagName === 'DIALOG') {
+            break;
+          }
+          scroller = scroller.parentElement;
+        }
+      },
+      { injector: this.injector },
+    );
+  }
+
   /** « Désactiver le compte » ou « Réactiver le compte » : la confirmation prend le focus. */
   protected openConfirm(): void {
     this.statusNotice.set(null);
+    this.editNotice.set(null);
     this.confirming.set(true);
   }
 
@@ -143,8 +214,9 @@ export class AccountDetail implements OnInit {
   protected statusChanged(updated: User): void {
     this.confirming.set(false);
     this.state.set({ kind: 'loaded', user: updated });
-    this.statusNotice.set(statusNoticeKey(updated));
-    this.changed.emit(updated);
+    const notice = statusNoticeKey(updated);
+    this.statusNotice.set(notice);
+    this.changed.emit({ user: updated, notice });
     this.focusStatusAction();
   }
 
@@ -165,7 +237,9 @@ export class AccountDetail implements OnInit {
   private load(): void {
     this.request?.unsubscribe();
     this.confirming.set(false);
+    this.editing.set(false);
     this.statusNotice.set(null);
+    this.editNotice.set(null);
     this.state.set({ kind: 'loading' });
     this.announcement.set('accounts.detail.loading');
     this.request = this.accountApi.getUser(this.userId()).subscribe({
