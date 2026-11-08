@@ -401,6 +401,62 @@ class RideRepository {
     }
 
     /**
+     * Courses non payées ({@link RideQueries#findUnpaidRides}) : {@code TERMINEE} et sans paiement réussi (même règle
+     * que {@link RideShiftStatistics#counts}), triées par heure de fin de course croissante ({@code ended_at} : heure
+     * de réception de la dernière transition vers {@code TERMINEE}, ou heure de création à défaut) puis par identifiant
+     * croissant, strictement après {@code after} s'il est donné. {@code from} inclus et {@code to} exclu portent sur
+     * la même heure. Peu de courses restent {@code TERMINEE} (elles en sortent au paiement) : aucun index propre.
+     *
+     * @param size nombre maximal de courses lues
+     */
+    List<UnpaidRideRow> findUnpaidPage(RideQueries.UnpaidRideCriteria criteria, RideQueries.UnpaidRidePosition after,
+            int size) {
+        StringBuilder inner = new StringBuilder(RIDE_COLUMNS)
+                .append(" WHERE status = 'TERMINEE' AND payment_status IS DISTINCT FROM '")
+                .append(PAYMENT_SUCCEEDED)
+                .append("'");
+        MapSqlParameterSource parameters = new MapSqlParameterSource();
+        if (criteria.driverId() != null) {
+            inner.append(" AND driver_id = :driverId");
+            parameters.addValue("driverId", criteria.driverId());
+        }
+        if (criteria.shiftId() != null) {
+            inner.append(" AND shift_id = :shiftId");
+            parameters.addValue("shiftId", criteria.shiftId());
+        }
+        if (criteria.paymentMethod() != null) {
+            inner.append(" AND payment_method = :paymentMethod");
+            parameters.addValue("paymentMethod", criteria.paymentMethod());
+        }
+        StringBuilder sql = new StringBuilder("SELECT * FROM (SELECT unpaid.*,")
+                .append(" COALESCE(unpaid.completed_at, unpaid.created_at) AS ended_at FROM (")
+                .append(inner)
+                .append(") unpaid) ended WHERE TRUE");
+        if (criteria.from() != null) {
+            sql.append(" AND ended_at >= :from");
+            parameters.addValue("from", utc(criteria.from()), Types.TIMESTAMP_WITH_TIMEZONE);
+        }
+        if (criteria.to() != null) {
+            sql.append(" AND ended_at < :to");
+            parameters.addValue("to", utc(criteria.to()), Types.TIMESTAMP_WITH_TIMEZONE);
+        }
+        if (after != null) {
+            sql.append(" AND (ended_at, id) > (:afterEndedAt, :afterId)");
+            parameters.addValue("afterEndedAt", utc(after.endedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+            parameters.addValue("afterId", after.rideId());
+        }
+        sql.append(" ORDER BY ended_at, id LIMIT :size");
+        parameters.addValue("size", size);
+        return jdbc.query(
+                sql.toString(),
+                parameters,
+                (rs, row) -> new UnpaidRideRow(ride(rs, row), instant(rs, "ended_at")));
+    }
+
+    /** Course non payée lue, avec sa clé de tri. */
+    record UnpaidRideRow(StoredRide ride, Instant endedAt) {}
+
+    /**
      * Page de {@code listUnassignedRides} : courses {@code DISPATCH_OPERATEUR}, triées par heure de création croissante
      * puis par identifiant croissant, strictement après {@code after} s'il est donné.
      *

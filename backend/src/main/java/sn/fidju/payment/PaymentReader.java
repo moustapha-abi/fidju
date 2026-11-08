@@ -27,9 +27,29 @@ record PaymentReader(UUID userId, Set<String> authorities) {
     static final String FLEET_MANAGER_AUTHORITY = "ROLE_FLEET_MANAGER";
     static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
 
+    static final String OPERATOR_AUTHORITY = "ROLE_OPERATOR";
+    static final String SUPPORT_AUTHORITY = "ROLE_SUPPORT";
+
     PaymentReader {
         Objects.requireNonNull(userId, "userId");
         authorities = Set.copyOf(authorities);
+    }
+
+    /**
+     * Vrai si l'appelant porte l'un des rôles du back-office de {@code getRide} ({@code OPERATOR},
+     * {@code FLEET_MANAGER}, {@code SUPPORT}) : la vue {@code Ride} de {@code listUnpaidRides} est la leur. Un
+     * administrateur sans autre de ces rôles reçoit la vue sans le numéro du client
+     * ({@link sn.fidju.ride.RideQueries.Viewer#ADMIN}).
+     */
+    boolean seesBackOfficeRide() {
+        return authorities.contains(OPERATOR_AUTHORITY)
+                || authorities.contains(FLEET_MANAGER_AUTHORITY)
+                || authorities.contains(SUPPORT_AUTHORITY);
+    }
+
+    /** Vrai si l'appelant porte le rôle {@code SUPPORT} : son accès aux courses servies est journalisé. */
+    boolean isSupport() {
+        return authorities.contains(SUPPORT_AUTHORITY);
     }
 
     /**
