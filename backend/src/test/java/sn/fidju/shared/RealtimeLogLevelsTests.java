@@ -41,7 +41,10 @@ class RealtimeLogLevelsTests {
             "org.springframework.messaging",
             "org.springframework.messaging.simp",
             "org.springframework.web.socket",
-            "org.springframework.web.socket.messaging");
+            "org.springframework.web.socket.messaging",
+            // Journal de repli (SimpLogging.forLogName) de StompDecoder et des canaux du courtier quand leur journal
+            // n'est pas actif ; en TRACE, StompDecoder y écrit tous les en-têtes natifs (seul passcode est masqué).
+            "org.springframework.web.SimpLogging");
 
     private static final Set<LogLevel> TOO_VERBOSE = Set.of(LogLevel.TRACE, LogLevel.DEBUG);
 
@@ -104,6 +107,29 @@ class RealtimeLogLevelsTests {
     }
 
     @Test
+    void aVerboseWebParentWithoutAnExplicitSimpLoggingLevelIsAViolation() {
+        MockEnvironment environment = new MockEnvironment()
+                .withProperty("logging.level.root", "TRACE")
+                .withProperty("logging.level.org.springframework.web", "TRACE");
+        PROTECTED_CATEGORIES.stream()
+                .filter(category -> !category.equals("org.springframework.web.SimpLogging"))
+                .forEach(category -> environment.setProperty("logging.level." + category, "INFO"));
+
+        assertThat(violations(environment))
+                .containsExactly("org.springframework.web.SimpLogging : aucun niveau explicite");
+    }
+
+    @Test
+    void anEmptyLevelIsAMissingExplicitLevel() {
+        MockEnvironment environment = allAtInfo()
+                .withProperty("logging.level.org.springframework.messaging", "")
+                .withProperty("logging.level.org.example.unrelated", " ");
+
+        assertThat(violations(environment))
+                .containsExactly("org.springframework.messaging : aucun niveau explicite");
+    }
+
+    @Test
     void aVerboseParentOrSiblingIsNotAViolation() {
         MockEnvironment environment = allAtInfo()
                 .withProperty("logging.level.root", "TRACE")
@@ -140,11 +166,16 @@ class RealtimeLogLevelsTests {
 
         List<String> violations = new ArrayList<>();
         for (String category : PROTECTED_CATEGORIES) {
-            if (!levels.containsKey(category)) {
+            // Une valeur vide (LOGGING_LEVEL_…=) rend la catégorie à l'héritage de son parent : pas de niveau explicite.
+            String value = levels.get(category);
+            if (value == null || value.isBlank()) {
                 violations.add(category + " : aucun niveau explicite");
             }
         }
         levels.forEach((name, value) -> {
+            if (value == null || value.isBlank()) {
+                return;
+            }
             LogLevel level = parse(value);
             if (!TOO_VERBOSE.contains(level)) {
                 return;

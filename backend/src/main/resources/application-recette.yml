@@ -21,6 +21,8 @@ logging:
     org.springframework.messaging.simp: INFO
     org.springframework.web.socket: INFO
     org.springframework.web.socket.messaging: INFO
+    # Journal de repli de StompDecoder et des canaux du courtier (SimpLogging), enfant de org.springframework.web.
+    org.springframework.web.SimpLogging: INFO
 fidju:
   security:
     oidc:

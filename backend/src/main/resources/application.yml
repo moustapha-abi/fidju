@@ -67,6 +67,9 @@ logging:
     org.springframework.messaging.simp: INFO
     org.springframework.web.socket: INFO
     org.springframework.web.socket.messaging: INFO
+    # Journal de repli de Spring (SimpLogging) : StompDecoder et les canaux du courtier y écrivent quand leur propre
+    # journal n'est pas actif. Sans niveau explicite, il hériterait de org.springframework.web (groupe « web », trace).
+    org.springframework.web.SimpLogging: INFO
 
 management:
   endpoints:
