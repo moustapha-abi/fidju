@@ -104,12 +104,12 @@ Les agents ne demandent pas à Codex de modifier la pull request (`@codex addres
 ## Fusion et actions humaines (ADR 0008)
 
 - **Fusion dans `main`** : seul l'agent `product-owner` fusionne, quand la revue Codex est faite sur le dernier commit sans remarque P0 ou P1 ouverte, que chaque fil a une réponse, que la CI est verte et que la grille est cochée. Les autres agents ne fusionnent pas.
-- **Pull requests `validation-humaine`** : fusion seulement après la revue de l'agent `conformite` et l'accord écrit du product owner titulaire.
+- **Pull requests `validation-humaine`** : fusion seulement après la revue de l'agent `conformite` et l'accord écrit du product owner titulaire. Cet accord est donné d'avance (ADR 0049) quand toutes les conditions de fusion sont réunies ; il n'est demandé que si la pull request porte un choix ouvert entre deux options ou plus.
 - **Actions humaines du backlog** : l'agent `product-owner` les pilote. Il prépare options, recommandation, messages et dossiers ; le product owner titulaire choisit ou fait le seul geste qu'aucun agent ne peut faire.
 
 ## Points de contrôle humains : ce qu'aucun agent ne fait
 
-- Fusionner une pull request `validation-humaine` sans l'accord écrit du product owner titulaire.
+- Fusionner une pull request `validation-humaine` sans l'accord écrit du product owner titulaire (accord permanent de l'ADR 0049, sauf choix ouvert).
 - Payer, signer, accepter des conditions ou prouver une identité (comptes des stores, contrats des opérateurs de paiement, commande de serveur, CDP, commune). Les agents préparent jusqu'au dernier geste.
 - Créer, lire ou committer des secrets réels : clés API de paiement, mots de passe, jetons, certificats de production. Les secrets vivent hors du dépôt ; le dépôt ne contient que des fichiers `.env.example`.
 - Déployer en production, publier sur Google Play ou l'App Store, envoyer des SMS ou des notifications à de vrais utilisateurs.
