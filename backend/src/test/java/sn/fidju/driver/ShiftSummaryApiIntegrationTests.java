@@ -21,18 +21,22 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
@@ -56,6 +60,7 @@ import sn.fidju.account.security.TestTokens;
 @SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@ExtendWith(OutputCaptureExtension.class)
 class ShiftSummaryApiIntegrationTests {
 
     private static final String SHIFTS = "/api/v1/driver/shifts";
@@ -77,6 +82,7 @@ class ShiftSummaryApiIntegrationTests {
 
     private static final String REASON = "Motif fictif d'ecart de recapitulatif";
     private static final String PHONE = "+221700000008";
+    private static final String CUSTOMER_NAME = "Client Fictif Recapitulatif";
 
     private static final Set<String> ALL_ROLES =
             Set.of("PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET");
@@ -259,7 +265,8 @@ class ShiftSummaryApiIntegrationTests {
                 .andExpect(jsonPath("$.cashCollectedXof").value(1_400))
                 .andExpect(jsonPath("$.mobileMoneyCollectedXof").value(500))
                 .andExpect(jsonPath("$.unpaidRideCount").value(1))
-                .andExpect(jsonPath("$.cashHandoverId").value(nullValue()));
+                .andExpect(jsonPath("$.cashHandoverId").value(nullValue()))
+                .andExpect(noPersonalData());
 
         // Le service de l'autre chauffeur ne voit que sa propre course.
         asDriver(driverB, T2, get(summary(shiftB)))
@@ -308,6 +315,7 @@ class ShiftSummaryApiIntegrationTests {
                 .andExpect(jsonPath("$.unpaidRideCount").value(1))
                 .andExpect(jsonPath("$.mobileMoneyCollectedXof").value(500))
                 .andExpect(jsonPath("$.cashCollectedXof").value(1_400))
+                .andExpect(noPersonalData())
                 .andReturn().getResponse().getContentAsString();
         String handoverId = JsonPath.read(closing, "$.cashHandoverId");
         assertThat(handoverId).isNotNull();
@@ -332,13 +340,52 @@ class ShiftSummaryApiIntegrationTests {
                     .andExpect(jsonPath("$.ridesByOrigin.HELEE").value(3))
                     .andExpect(jsonPath("$.cancelledRideCount").value(1))
                     .andExpect(jsonPath("$.mobileMoneyCollectedXof").value(500))
-                    .andExpect(jsonPath("$.unpaidRideCount").value(1));
+                    .andExpect(jsonPath("$.unpaidRideCount").value(1))
+                    .andExpect(noPersonalData());
         }
         assertThat(expected.longValue()).isEqualTo(1_400L);
         // Le chauffeur relit son service fermé depuis la tablette du véhicule.
         asDriver(driverA, T1, get(summary(shiftA)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.cashHandoverId").value(handoverId));
+                .andExpect(jsonPath("$.cashHandoverId").value(handoverId))
+                .andExpect(noPersonalData());
+    }
+
+    /** Tablette enregistrée mais associée à aucun véhicule : le chauffeur ne voit pas son service. */
+    @Test
+    void aDriverOnAFreeTabletDoesNotReadHisShift() throws Exception {
+        UUID freeTablet = TestTablets.insertFree(jdbc);
+
+        expectProblem(asDriver(driverA, freeTablet, get(summary(shiftA))), 404, "RESOURCE_NOT_FOUND");
+    }
+
+    /**
+     * Journaux : la lecture du récapitulatif, au back-office comme sur la tablette, n'écrit ni le motif d'écart, ni le
+     * numéro, ni le nom du client des courses du service.
+     */
+    @Test
+    void readingTheSummaryLogsNoPersonalData(CapturedOutput output) throws Exception {
+        rideActivityOfShiftAWithoutActiveRide();
+        // Seule la sortie des deux lectures est examinée, pas celle de la préparation.
+        int before = output.getAll().length();
+
+        asRole("FLEET_MANAGER", get(summary(shiftA))).andExpect(status().isOk());
+        asDriver(driverA, T1, get(summary(shiftA))).andExpect(status().isOk());
+
+        assertThat(output.getAll().substring(before))
+                .doesNotContain(REASON)
+                .doesNotContain(PHONE)
+                .doesNotContain(PHONE.substring(4))
+                .doesNotContain(CUSTOMER_NAME);
+    }
+
+    /** Le récapitulatif ne porte aucune donnée d'une course ni d'un paiement : ni motif, ni client, ni passager. */
+    private static ResultMatcher noPersonalData() {
+        return ResultMatcher.matchAll(
+                jsonPath("$..discrepancyReason").doesNotExist(),
+                jsonPath("$..customerPhone").doesNotExist(),
+                jsonPath("$..customerName").doesNotExist(),
+                jsonPath("$..passengerId").doesNotExist());
     }
 
     /**
@@ -529,7 +576,7 @@ class ShiftSummaryApiIntegrationTests {
                 discount,
                 500 - discount,
                 operator ? PHONE : null,
-                operator ? "Client Fictif Recapitulatif" : null,
+                operator ? CUSTOMER_NAME : null,
                 operator ? "fr" : null,
                 operator ? UUID.randomUUID() : null,
                 cancelled ? Timestamp.from(Instant.now()) : null,
