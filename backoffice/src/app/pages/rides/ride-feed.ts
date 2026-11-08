@@ -1,0 +1,216 @@
+import { Ride, RIDE_STATUSES, RideStatus } from '../../api/ride.models';
+import { RealtimeEnvelope } from '../../realtime/realtime.service';
+
+/**
+ * Types de `/topic/fleet/rides` qui portent l'état complet d'une course (`data.ride`) et sa
+ * `revision` (`docs/api/websocket.md`, sections 2 et 3.2). `RIDE_UPDATED` n'est pas encore publié
+ * par le cœur ; il se fusionne de la même façon. Les autres types (`PAYMENT_TIMEOUT`) sont ignorés.
+ */
+const RIDE_STATE_TYPES = new Set(['RIDE_STATUS_CHANGED', 'RIDE_UPDATED']);
+
+/**
+ * Course portée par un message de `/topic/fleet/rides`, ou `null` : type sans état de course,
+ * contenu incomplet, ou `data.revision` / `data.rideId` qui ne correspondent pas à `data.ride`.
+ */
+export function rideFromFleetMessage(message: RealtimeEnvelope): Ride | null {
+  if (!RIDE_STATE_TYPES.has(message.type)) {
+    return null;
+  }
+  const { ride, revision, rideId } = message.data;
+  if (ride === null || typeof ride !== 'object' || Array.isArray(ride)) {
+    return null;
+  }
+  const candidate = ride as Partial<Ride>;
+  if (
+    typeof candidate.id !== 'string' ||
+    candidate.id === '' ||
+    !Number.isSafeInteger(candidate.revision) ||
+    typeof candidate.createdAt !== 'string' ||
+    Number.isNaN(Date.parse(candidate.createdAt)) ||
+    !(RIDE_STATUSES as readonly unknown[]).includes(candidate.status)
+  ) {
+    return null;
+  }
+  if (revision !== undefined && revision !== candidate.revision) {
+    return null;
+  }
+  if (rideId !== undefined && rideId !== candidate.id) {
+    return null;
+  }
+  return candidate as Ride;
+}
+
+/**
+ * Règle de fusion de la section 2 : l'état reçu ne remplace l'état affiché que si sa `revision` est
+ * strictement supérieure. `version` n'ordonne pas.
+ */
+export function newerRide(shown: Ride | undefined, incoming: Ride): Ride {
+  return shown !== undefined && shown.revision >= incoming.revision ? shown : incoming;
+}
+
+/** Filtres de la liste vérifiables sur la course elle-même (le statut, seul filtre de la page). */
+export interface RideFeedFilters {
+  readonly status?: readonly RideStatus[];
+}
+
+export function matchesFilters(ride: Ride, filters: RideFeedFilters): boolean {
+  return !filters.status || filters.status.length === 0 || filters.status.includes(ride.status);
+}
+
+/** Contexte de la liste affichée au moment du message. */
+export interface RideFeedContext {
+  readonly filters: RideFeedFilters;
+  /** Curseur de la page suivante : `null` si toutes les courses du filtre sont affichées. */
+  readonly nextCursor: string | null;
+  /**
+   * Un volet est ouvert : aucune ligne n'est ajoutée ni retirée derrière lui. La ligne affichée
+   * prend quand même le nouvel état, et la liste est relue à la fermeture du volet.
+   */
+  readonly holdRows: boolean;
+}
+
+export interface RideFeedOutcome {
+  readonly items: readonly Ride[];
+  /** `none` : message ignoré (plus ancien, sans rapport avec la liste, ou au-delà des pages lues). */
+  readonly change: 'none' | 'updated' | 'added' | 'removed';
+  /** La liste doit être relue dès que possible (ajout ou retrait retenus par un volet ouvert). */
+  readonly resync: boolean;
+}
+
+/**
+ * Applique l'état d'une course reçu par `/topic/fleet/rides` à la liste affichée (de la plus
+ * récemment créée à la plus ancienne, comme `listRides`) :
+ *
+ * - **course affichée** : remplacée si sa `revision` est plus récente, sinon message ignoré ; si elle
+ *   ne correspond plus au filtre, elle sort de la liste (volet ouvert : gardée avec son nouvel état,
+ *   relecture à la fermeture) ;
+ * - **course absente** : ignorée si elle ne correspond pas au filtre ; sinon ajoutée à sa place
+ *   par date de création, si cette place est dans les pages déjà lues (au-delà, « Afficher plus »
+ *   la lira) ; volet ouvert : relecture à la fermeture.
+ */
+export function applyPushedRide(
+  items: readonly Ride[],
+  incoming: Ride,
+  context: RideFeedContext,
+): RideFeedOutcome {
+  const index = items.findIndex((item) => item.id === incoming.id);
+  const matches = matchesFilters(incoming, context.filters);
+  if (index >= 0) {
+    if (newerRide(items[index], incoming) !== incoming) {
+      return { items, change: 'none', resync: false };
+    }
+    if (!matches && !context.holdRows) {
+      return { items: items.filter((_, at) => at !== index), change: 'removed', resync: false };
+    }
+    return {
+      items: items.map((item, at) => (at === index ? incoming : item)),
+      change: 'updated',
+      resync: !matches,
+    };
+  }
+  if (!matches) {
+    return { items, change: 'none', resync: false };
+  }
+  const created = Date.parse(incoming.createdAt);
+  const position = items.findIndex((item) => Date.parse(item.createdAt) < created);
+  if (position < 0 && context.nextCursor !== null) {
+    // Plus ancienne que toutes les courses lues, alors que d'autres pages restent à lire.
+    return { items, change: 'none', resync: false };
+  }
+  if (context.holdRows) {
+    return { items, change: 'none', resync: true };
+  }
+  const at = position < 0 ? items.length : position;
+  return {
+    items: [...items.slice(0, at), incoming, ...items.slice(at)],
+    change: 'added',
+    resync: false,
+  };
+}
+
+/**
+ * Relecture de la première page fusionnée avec la liste affichée (resynchronisation, section 5) :
+ * chaque course de la page garde l'état affiché s'il est plus récent (message reçu pendant la
+ * lecture). Le résultat ne contient que la page relue : avec plusieurs pages affichées, les pages
+ * suivantes, que le courtier ne rejoue pas et qu'aucune lecture n'a vérifiées, sont abandonnées
+ * (retour à la première page, annoncé par la page).
+ */
+export function mergeFirstPage(shown: readonly Ride[], page: readonly Ride[]): Ride[] {
+  const known = new Map(shown.map((item) => [item.id, item]));
+  // À `revision` égale, l'état est le même (section 2) : la page relue est prise telle quelle.
+  return page.map((item) => {
+    const kept = known.get(item.id);
+    return kept !== undefined && kept.revision > item.revision ? kept : item;
+  });
+}
+
+/** Nombre de courses dont le dernier état connu est gardé (`KnownRides`). */
+export const KNOWN_RIDES_LIMIT = 1_000;
+
+/**
+ * Dernier état connu de chaque course, quelle que soit sa provenance (message ou réponse REST) et
+ * qu'elle soit affichée ou non : c'est l'état R de la règle de fusion (section 2). Une course sortie
+ * de la liste (filtre) garde ainsi sa `revision`, et un état plus ancien reçu ensuite ne la fait
+ * pas réapparaître. Taille bornée (`KNOWN_RIDES_LIMIT`) : la course touchée le moins récemment est
+ * oubliée la première.
+ */
+export class KnownRides {
+  private readonly states = new Map<string, Ride>();
+
+  constructor(private readonly limit = KNOWN_RIDES_LIMIT) {}
+
+  get size(): number {
+    return this.states.size;
+  }
+
+  get(rideId: string): Ride | undefined {
+    return this.states.get(rideId);
+  }
+
+  /**
+   * Réponse REST (course relue, ou renvoyée par une action) : elle est retenue si sa `revision` est
+   * supérieure ou égale à l'état connu (à `revision` égale, l'état est le même et la réponse est
+   * prise telle quelle, comme `mergeFirstPage`) ; sinon l'état connu, plus récent, est gardé. Rend
+   * l'état retenu.
+   */
+  remember(ride: Ride): Ride {
+    const known = this.states.get(ride.id);
+    const kept = known !== undefined && known.revision > ride.revision ? known : ride;
+    this.store(kept);
+    return kept;
+  }
+
+  /**
+   * Message reçu (règles 2 et 3) : `true` et état retenu si sa `revision` est strictement
+   * supérieure à l'état connu ; `false` s'il est plus ancien ou identique, à ignorer.
+   */
+  accept(ride: Ride): boolean {
+    const known = this.states.get(ride.id);
+    if (known !== undefined && known.revision >= ride.revision) {
+      return false;
+    }
+    this.store(ride);
+    return true;
+  }
+
+  /**
+   * Page REST reçue : chaque course passe par `remember` (une réponse n'est jamais bloquée par un
+   * état plus ancien ou identique ; un état connu plus récent la remplace), et une course dont
+   * l'état retenu ne correspond plus au filtre sort de la page.
+   */
+  reconcilePage(items: readonly Ride[], filters: RideFeedFilters): Ride[] {
+    return items.map((item) => this.remember(item)).filter((item) => matchesFilters(item, filters));
+  }
+
+  /** État retenu, placé en dernier (le plus récemment touché) ; la plus ancienne course sort. */
+  private store(ride: Ride): void {
+    this.states.delete(ride.id);
+    this.states.set(ride.id, ride);
+    if (this.states.size > this.limit) {
+      const oldest = this.states.keys().next().value;
+      if (oldest !== undefined) {
+        this.states.delete(oldest);
+      }
+    }
+  }
+}

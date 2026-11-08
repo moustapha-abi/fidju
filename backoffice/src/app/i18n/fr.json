@@ -854,7 +854,16 @@
     }
   },
   "rides": {
-    "intro": "Toutes les courses, de la plus récente à la plus ancienne\u00a0: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+    "intro": "Toutes les courses, de la plus récente à la plus ancienne\u00a0: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar.",
+    "mode": {
+      "liveLabel": "En direct",
+      "live": "Chaque changement de course s'affiche dès qu'il a lieu. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
+      "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
+      "pendingLabel": "Connexion au direct…",
+      "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
+      "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de course s'affiche dès qu'il a lieu.",
+      "announceFallback": "Mises à jour en direct interrompues\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes."
+    },
     "title": "Liste des courses",
     "caption": "Courses, de la plus récemment créée à la plus ancienne",
     "loading": "Chargement des courses…",
@@ -867,6 +876,12 @@
       "changedNone": "Liste relue\u00a0: plus aucune course affichée.",
       "changedOne": "Liste relue\u00a0: la page a changé, 1 course affichée.",
       "changedMany": "Liste relue\u00a0: la page a changé, {{count}} courses affichées.",
+      "pushedNone": "Liste mise à jour en direct\u00a0: plus aucune course affichée.",
+      "pushedOne": "Liste mise à jour en direct\u00a0: 1 course affichée.",
+      "pushedMany": "Liste mise à jour en direct\u00a0: {{count}} courses affichées.",
+      "firstPageNone": "Liste resynchronisée avec le direct\u00a0: retour à la première page, plus aucune course affichée.",
+      "firstPageOne": "Liste resynchronisée avec le direct\u00a0: retour à la première page, 1 course affichée.",
+      "firstPageMany": "Liste resynchronisée avec le direct\u00a0: retour à la première page, {{count}} courses affichées.",
       "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées\u00a0: utilisez «\u00a0Actualiser\u00a0»."
     },
     "refresh": "Actualiser",

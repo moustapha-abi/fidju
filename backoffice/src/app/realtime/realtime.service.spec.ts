@@ -1,0 +1,509 @@
+import { TestBed } from '@angular/core/testing';
+import { of, Subscription } from 'rxjs';
+
+import { FakeAuthService, provideFakeAuth } from '../../testing/fake-auth';
+import { APP_LOCATION } from '../auth/app-location';
+import { BackofficeRole } from '../auth/roles';
+import {
+  FLEET_RIDES_TOPIC,
+  parseEnvelope,
+  REALTIME_TIMING,
+  RealtimeEnvelope,
+  RealtimeService,
+} from './realtime.service';
+import {
+  realtimeUrl,
+  STOMP_CLIENT_FACTORY,
+  StompClientLike,
+  StompClientOptions,
+  stompjsClientFactory,
+} from './stomp-client';
+
+/** Faux client STOMP : aucune connexion, le test joue les trames du serveur. */
+class FakeStompClient implements StompClientLike {
+  activated = 0;
+  deactivated = 0;
+  readonly subscriptions = new Map<string, (body: string) => void>();
+  readonly unsubscribed: string[] = [];
+
+  constructor(readonly options: StompClientOptions) {}
+
+  activate(): void {
+    this.activated += 1;
+  }
+
+  deactivate(): void {
+    this.deactivated += 1;
+  }
+
+  subscribe(destination: string, onMessage: (body: string) => void) {
+    this.subscriptions.set(destination, onMessage);
+    return { unsubscribe: () => this.unsubscribed.push(destination) };
+  }
+
+  /** Trame `CONNECTED`. */
+  connected(): void {
+    this.options.onConnected();
+  }
+
+  /** Trame `ERROR` avec son code, puis fermeture par le serveur. */
+  refuse(code: string): void {
+    this.options.onRefused(code);
+    this.options.onClosed();
+  }
+
+  /** Coupure du réseau ou battements de cœur perdus. */
+  lost(): void {
+    this.options.onClosed();
+  }
+
+  message(destination: string, body: unknown): void {
+    this.subscriptions.get(destination)?.(typeof body === 'string' ? body : JSON.stringify(body));
+  }
+}
+
+function envelope(messageId: string, data: Record<string, unknown> = { rideId: 'r-1' }) {
+  return { type: 'RIDE_STATUS_CHANGED', messageId, sentAt: '2026-10-31T10:30:00Z', data };
+}
+
+describe('RealtimeService', () => {
+  let auth: FakeAuthService;
+  let clients: FakeStompClient[];
+  let service: RealtimeService;
+  let received: RealtimeEnvelope[];
+  let sessions: number;
+  let subscriptions: Subscription[];
+
+  function setup(roles: readonly BackofficeRole[] = ['OPERATOR'], random = () => 1) {
+    auth = new FakeAuthService(roles);
+    clients = [];
+    received = [];
+    sessions = 0;
+    subscriptions = [];
+    TestBed.configureTestingModule({
+      providers: [
+        provideFakeAuth(auth),
+        {
+          provide: APP_LOCATION,
+          useValue: { origin: 'https://recette.example', search: '', assign: vi.fn() },
+        },
+        {
+          provide: STOMP_CLIENT_FACTORY,
+          useValue: (options: StompClientOptions) => {
+            const client = new FakeStompClient(options);
+            clients.push(client);
+            return client;
+          },
+        },
+        {
+          provide: REALTIME_TIMING,
+          useValue: { firstRetryMs: 1_000, maxRetryMs: 8_000, downGraceMs: 5_000, random },
+        },
+      ],
+    });
+    service = TestBed.inject(RealtimeService);
+    subscriptions.push(service.connected.subscribe(() => (sessions += 1)));
+  }
+
+  function watch(destination = FLEET_RIDES_TOPIC): Subscription {
+    const subscription = service.watch(destination).subscribe((message) => received.push(message));
+    subscriptions.push(subscription);
+    return subscription;
+  }
+
+  function last(): FakeStompClient {
+    const client = clients[clients.length - 1];
+    if (!client) {
+      throw new Error('Aucun client STOMP créé');
+    }
+    return client;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    subscriptions.forEach((subscription) => subscription.unsubscribe());
+    vi.useRealTimers();
+  });
+
+  it('ouvre /ws en wss sur l’origine de la page, jeton dans CONNECT, puis s’abonne', () => {
+    setup();
+    auth.accessToken.mockReturnValue(of('jeton-a'));
+    watch();
+
+    expect(clients).toHaveLength(1);
+    expect(last().options.url).toBe('wss://recette.example/ws');
+    expect(last().options.url).not.toContain('jeton');
+    expect(last().options.accessToken).toBe('jeton-a');
+    expect(last().activated).toBe(1);
+    expect(service.mode()).toBe('pending');
+    // Pas d'abonnement avant la trame CONNECTED.
+    expect(last().subscriptions.size).toBe(0);
+
+    last().connected();
+
+    expect(Array.from(last().subscriptions.keys())).toEqual([FLEET_RIDES_TOPIC]);
+    expect(service.mode()).toBe('live');
+    expect(sessions).toBe(1);
+  });
+
+  it('prend ws:// sur une page servie en HTTP (poste de développement)', () => {
+    expect(realtimeUrl('http://localhost:4200')).toBe('ws://localhost:4200/ws');
+    expect(realtimeUrl('https://recette.example')).toBe('wss://recette.example/ws');
+  });
+
+  it('n’ouvre aucune connexion pour l’administrateur seul : repli tout de suite', () => {
+    setup(['ADMIN']);
+    watch();
+
+    expect(clients).toHaveLength(0);
+    expect(auth.accessToken).not.toHaveBeenCalled();
+    expect(service.mode()).toBe('fallback');
+    vi.advanceTimersByTime(60_000);
+    expect(clients).toHaveLength(0);
+  });
+
+  it('ouvre la connexion pour le gestionnaire de flotte et le support', () => {
+    setup(['FLEET_MANAGER']);
+    watch();
+    expect(clients).toHaveLength(1);
+    subscriptions.forEach((subscription) => subscription.unsubscribe());
+    TestBed.resetTestingModule();
+
+    setup(['SUPPORT', 'ADMIN']);
+    watch();
+    expect(clients).toHaveLength(1);
+  });
+
+  it('ne se connecte pas sans jeton et réessaie plus tard', () => {
+    setup();
+    auth.accessToken.mockReturnValue(of(''));
+    watch();
+    expect(clients).toHaveLength(0);
+
+    auth.accessToken.mockReturnValue(of('jeton-b'));
+    vi.advanceTimersByTime(1_000);
+    expect(clients).toHaveLength(1);
+    expect(last().options.accessToken).toBe('jeton-b');
+  });
+
+  it('se reconnecte après une coupure avec un délai croissant, plafonné, et un jeton relu', () => {
+    setup();
+    watch();
+    last().connected();
+    auth.accessToken.mockClear();
+
+    const delays = [1_000, 2_000, 4_000, 8_000, 8_000];
+    for (const [attempt, delay] of delays.entries()) {
+      last().lost();
+      expect(last().deactivated).toBe(1);
+      const before = clients.length;
+      vi.advanceTimersByTime(delay - 1);
+      expect(clients).toHaveLength(before);
+      vi.advanceTimersByTime(1);
+      expect(clients).toHaveLength(before + 1);
+      expect(auth.accessToken).toHaveBeenCalledTimes(attempt + 1);
+    }
+
+    // Une session ouverte remet le délai à son premier palier.
+    last().connected();
+    last().lost();
+    vi.advanceTimersByTime(1_000);
+    expect(clients).toHaveLength(delays.length + 2);
+  });
+
+  it('tire une part aléatoire du délai : entre la moitié et la totalité du palier', () => {
+    setup(['OPERATOR'], () => 0);
+    watch();
+    last().lost();
+    vi.advanceTimersByTime(499);
+    expect(clients).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(clients).toHaveLength(2);
+  });
+
+  it('réessaie aussitôt au retour du réseau', () => {
+    setup();
+    watch();
+    last().lost();
+    expect(clients).toHaveLength(1);
+
+    window.dispatchEvent(new Event('online'));
+
+    expect(clients).toHaveLength(2);
+  });
+
+  it('TOKEN_EXPIRED : nouveau CONNECT aussitôt avec le jeton du moment, puis délai si le refus se répète', () => {
+    setup();
+    auth.accessToken.mockReturnValue(of('jeton-ancien'));
+    watch();
+    last().connected();
+
+    auth.accessToken.mockReturnValue(of('jeton-renouvele'));
+    last().refuse('TOKEN_EXPIRED');
+
+    expect(clients).toHaveLength(2);
+    expect(last().options.accessToken).toBe('jeton-renouvele');
+    // Coupure courte : l'affichage reste en direct.
+    expect(service.mode()).toBe('live');
+
+    // Le nouveau CONNECT est refusé de même : plus de tentative immédiate.
+    last().refuse('TOKEN_EXPIRED');
+    expect(clients).toHaveLength(2);
+    vi.advanceTimersByTime(1_000);
+    expect(clients).toHaveLength(3);
+
+    last().connected();
+    expect(sessions).toBe(2);
+    expect(service.mode()).toBe('live');
+  });
+
+  it('FORBIDDEN : repli tout de suite et plus aucune tentative', () => {
+    setup();
+    watch();
+    last().refuse('FORBIDDEN');
+
+    expect(service.mode()).toBe('fallback');
+    vi.advanceTimersByTime(120_000);
+    window.dispatchEvent(new Event('online'));
+    expect(clients).toHaveLength(1);
+  });
+
+  it('ACCOUNT_DISABLED : repli tout de suite et plus aucune tentative', () => {
+    setup();
+    watch();
+    last().refuse('ACCOUNT_DISABLED');
+
+    expect(service.mode()).toBe('fallback');
+    vi.advanceTimersByTime(120_000);
+    window.dispatchEvent(new Event('online'));
+    expect(clients).toHaveLength(1);
+  });
+
+  it('UNAUTHENTICATED deux fois de suite : plus aucune tentative', () => {
+    setup();
+    watch();
+    last().refuse('UNAUTHENTICATED');
+    vi.advanceTimersByTime(1_000);
+    expect(clients).toHaveLength(2);
+
+    last().refuse('UNAUTHENTICATED');
+    expect(service.mode()).toBe('fallback');
+    vi.advanceTimersByTime(120_000);
+    expect(clients).toHaveLength(2);
+  });
+
+  it('RATE_LIMITED : nouvelle tentative avec le délai croissant', () => {
+    setup();
+    watch();
+    last().refuse('RATE_LIMITED');
+    vi.advanceTimersByTime(1_000);
+    expect(clients).toHaveLength(2);
+  });
+
+  it('passe en repli après 5 s sans session, et revient en direct à la reconnexion', () => {
+    setup();
+    watch();
+    // Première connexion qui n'aboutit pas.
+    vi.advanceTimersByTime(4_999);
+    expect(service.mode()).toBe('pending');
+    vi.advanceTimersByTime(1);
+    expect(service.mode()).toBe('fallback');
+
+    clients[clients.length - 1].connected();
+    expect(service.mode()).toBe('live');
+
+    last().lost();
+    vi.advanceTimersByTime(4_999);
+    expect(service.mode()).toBe('live');
+    vi.advanceTimersByTime(1);
+    expect(service.mode()).toBe('fallback');
+
+    last().connected();
+    expect(service.mode()).toBe('live');
+    expect(sessions).toBe(2);
+    // Réabonnement à chaque session : le serveur ne garde rien d'une session à l'autre.
+    expect(Array.from(last().subscriptions.keys())).toEqual([FLEET_RIDES_TOPIC]);
+  });
+
+  it('transmet les messages de la destination et écarte les doublons et les corps illisibles', () => {
+    setup();
+    watch();
+    last().connected();
+
+    last().message(FLEET_RIDES_TOPIC, envelope('m-1'));
+    last().message(FLEET_RIDES_TOPIC, envelope('m-1'));
+    last().message(FLEET_RIDES_TOPIC, 'pas du JSON');
+    last().message(FLEET_RIDES_TOPIC, { type: 'RIDE_STATUS_CHANGED', data: {} });
+    last().message(FLEET_RIDES_TOPIC, envelope('m-2'));
+
+    expect(received.map((message) => message.messageId)).toEqual(['m-1', 'm-2']);
+  });
+
+  it('n’écrit rien dans la console : ni jeton, ni trame, ni contenu', () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => undefined),
+    );
+    setup();
+    auth.accessToken.mockReturnValue(of('jeton-secret'));
+    watch();
+    last().connected();
+    last().message(FLEET_RIDES_TOPIC, envelope('m-1', { ride: { passenger: 'Client DÉMO' } }));
+    last().message(FLEET_RIDES_TOPIC, '{illisible');
+    last().refuse('TOKEN_EXPIRED');
+    last().refuse('FORBIDDEN');
+
+    spies.forEach((spy) => {
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+  });
+
+  it('ferme la session au départ du dernier abonné, sans nouvelle tentative', () => {
+    setup();
+    const first = watch();
+    const second = watch();
+    last().connected();
+
+    first.unsubscribe();
+    expect(last().deactivated).toBe(0);
+    second.unsubscribe();
+
+    expect(last().unsubscribed).toEqual([FLEET_RIDES_TOPIC]);
+    expect(last().deactivated).toBe(1);
+    expect(service.mode()).toBe('pending');
+    // Fermeture voulue : aucun rappel de l'ancien client ne relance quoi que ce soit.
+    last().lost();
+    vi.advanceTimersByTime(120_000);
+    expect(clients).toHaveLength(1);
+  });
+});
+
+describe('parseEnvelope', () => {
+  it('lit l’enveloppe commune de la section 2', () => {
+    expect(parseEnvelope(JSON.stringify(envelope('m-1')))).toEqual(envelope('m-1'));
+  });
+
+  it('refuse un corps qui n’est pas une enveloppe', () => {
+    expect(parseEnvelope('null')).toBeNull();
+    expect(parseEnvelope('[]')).toBeNull();
+    expect(parseEnvelope(JSON.stringify({ ...envelope('m-1'), messageId: '' }))).toBeNull();
+    expect(parseEnvelope(JSON.stringify({ ...envelope('m-1'), data: [] }))).toBeNull();
+    expect(parseEnvelope(JSON.stringify({ ...envelope('m-1'), sentAt: 3 }))).toBeNull();
+  });
+});
+
+describe('stompjsClientFactory', () => {
+  /** WebSocket simulé : relève l'adresse et les trames envoyées, sans réseau. */
+  class RecordingSocket {
+    static last: RecordingSocket | undefined;
+    readonly sent: string[] = [];
+    readyState = 0;
+    binaryType = 'blob';
+    onopen: ((event: unknown) => void) | null = null;
+    onclose: ((event: unknown) => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
+    onmessage: ((event: unknown) => void) | null = null;
+
+    constructor(
+      readonly url: string,
+      readonly protocols: string[],
+    ) {
+      RecordingSocket.last = this;
+    }
+
+    send(frame: string): void {
+      this.sent.push(frame);
+    }
+
+    close(): void {
+      this.readyState = 3;
+    }
+  }
+
+  const original = globalThis.WebSocket;
+
+  afterEach(() => {
+    globalThis.WebSocket = original;
+  });
+
+  it('envoie le jeton dans la trame CONNECT, battements de cœur 10 s / 10 s, jamais dans l’URL', async () => {
+    RecordingSocket.last = undefined;
+    globalThis.WebSocket = RecordingSocket as unknown as typeof WebSocket;
+    const client = stompjsClientFactory({
+      url: 'wss://recette.example/ws',
+      accessToken: 'jeton-de-test',
+      onConnected: vi.fn(),
+      onRefused: vi.fn(),
+      onClosed: vi.fn(),
+    });
+    client.activate();
+    // L'ouverture du WebSocket suit une étape asynchrone de la bibliothèque.
+    await vi.waitFor(() => expect(RecordingSocket.last).toBeDefined());
+
+    const socket = RecordingSocket.last as RecordingSocket | undefined;
+    if (!socket) {
+      throw new Error('WebSocket non créé');
+    }
+    expect(socket.url).toBe('wss://recette.example/ws');
+    expect(socket.protocols).toContain('v12.stomp');
+    socket.readyState = 1;
+    socket.onopen?.({});
+
+    const connect = socket.sent.join('');
+    expect(connect.startsWith('CONNECT\n')).toBe(true);
+    expect(connect).toContain('Authorization:Bearer jeton-de-test\n');
+    expect(connect).toContain('heart-beat:10000,10000\n');
+    expect(connect).toContain('accept-version:1.2');
+    client.deactivate();
+  });
+
+  it('arrête l’exception d’un rappel d’abonnement : rien dans la console, session ouverte', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => undefined),
+    );
+    RecordingSocket.last = undefined;
+    globalThis.WebSocket = RecordingSocket as unknown as typeof WebSocket;
+    const onConnected = vi.fn();
+    const onClosed = vi.fn();
+    const client = stompjsClientFactory({
+      url: 'wss://recette.example/ws',
+      accessToken: 'jeton-de-test',
+      onConnected,
+      onRefused: vi.fn(),
+      onClosed,
+    });
+    client.activate();
+    await vi.waitFor(() => expect(RecordingSocket.last).toBeDefined());
+    const socket = RecordingSocket.last as RecordingSocket | undefined;
+    if (!socket) {
+      throw new Error('WebSocket non créé');
+    }
+    socket.readyState = 1;
+    socket.onopen?.({});
+    socket.onmessage?.({ data: 'CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\0' });
+    expect(onConnected).toHaveBeenCalledOnce();
+
+    const onMessage = vi.fn(() => {
+      throw new Error('rappel en échec');
+    });
+    client.subscribe('/topic/fleet/rides', onMessage);
+    const subscribe = socket.sent.find((sent) => sent.startsWith('SUBSCRIBE'));
+    const id = /\nid:([^\n]+)/.exec(subscribe ?? '')?.[1];
+    socket.onmessage?.({
+      data: `MESSAGE\ndestination:/topic/fleet/rides\nsubscription:${id}\nmessage-id:m-1\ncontent-type:application/json\n\n{"client":"Client DÉMO"}\0`,
+    });
+
+    expect(onMessage).toHaveBeenCalledOnce();
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(socket.readyState).toBe(1);
+    expect(socket.sent.some((sent) => sent.startsWith('DISCONNECT'))).toBe(false);
+    spies.forEach((spy) => {
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+    client.deactivate();
+  });
+});
