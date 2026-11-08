@@ -4,12 +4,11 @@
  * déclare `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord, puis ici.
  *
  * Volontairement absents, parce qu'aucun écran du back-office ne les affiche encore :
- * `passenger` (passager d'une alerte `SAFETY`, avec son numéro), `raisedBy`, `acknowledgedBy` et
- * `acknowledgementComment` (texte libre). Le chauffeur reprend `DriverSummary` sans note ni numéro
- * (`ride.models.ts`).
+ * `passenger` (passager d'une alerte `SAFETY`, avec son numéro) et `raisedBy`. Le chauffeur
+ * reprend `DriverSummary` sans note ni numéro (`ride.models.ts`).
  */
 import { VehicleSummary } from './driver.models';
-import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
+import { Actor, DateTimeUtc, PageInfo, Uuid } from './fleet.models';
 import { DriverSummary, Point } from './ride.models';
 
 /** `components.schemas.AlertType`. */
@@ -49,6 +48,16 @@ export interface Alert {
   positionRecordedAt?: DateTimeUtc | null;
   createdAt: DateTimeUtc;
   acknowledgedAt?: DateTimeUtc | null;
+  /**
+   * Auteur de la prise en charge (`acknowledgeAlert`) : le back-office n'en affiche que le rôle,
+   * jamais l'identifiant ni le nom.
+   */
+  acknowledgedBy?: Actor | null;
+  /**
+   * Commentaire facultatif de la prise en charge : texte libre, rendu par l'interpolation
+   * d'Angular seule (jamais `innerHTML`), jamais journalisé ni gardé dans le navigateur.
+   */
+  acknowledgementComment?: string | null;
   resolvedAt?: DateTimeUtc | null;
   escalatedBySmsAt?: DateTimeUtc | null;
   maintenancePlanId?: Uuid | null;
@@ -68,3 +77,11 @@ export interface Alert {
 export interface AlertPage extends PageInfo {
   items: Alert[];
 }
+
+/** `components.schemas.AlertAcknowledgement` : corps facultatif de `acknowledgeAlert`. */
+export interface AlertAcknowledgement {
+  comment?: string;
+}
+
+/** `maxLength` de `AlertAcknowledgement.comment`, compté en caractères Unicode comme le serveur. */
+export const ALERT_ACKNOWLEDGEMENT_COMMENT_MAX = 1000;

@@ -77,10 +77,24 @@
 }
 
 /*
- * Ligne d'alerte : fond jaune clair et contour jaune (avertissement de la charte, comme le badge
+ * Carte d'alerte : fond jaune clair et contour jaune (avertissement de la charte, comme le badge
  * « Tablette silencieuse »), texte noir (16,6:1 sur #FEF3CD). Jamais le rouge, réservé aux
- * alertes de sécurité et aux erreurs.
+ * alertes de sécurité et aux erreurs. La carte porte la ligne cliquable (centrer la carte) et,
+ * en dessous, la prise en charge : deux contrôles distincts, jamais un bouton dans un bouton.
  */
+.alert-item {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--fj-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+/* Alerte choisie : contour noir épais autour de toute la carte. */
+.alert-item-selected {
+  box-shadow: inset 0 0 0 3px var(--fj-black);
+}
+
 .alert {
   display: flex;
   flex-direction: column;
@@ -90,8 +104,7 @@
   padding: 12px 14px;
   border: 0;
   border-radius: 14px;
-  background: var(--fj-yellow-light);
-  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+  background: transparent;
   color: var(--fj-text);
   font: inherit;
   text-align: left;
@@ -106,9 +119,41 @@
   cursor: default;
 }
 
-/* Alerte choisie : contour noir épais. */
-.alert-selected {
-  box-shadow: inset 0 0 0 3px var(--fj-black);
+/* Prise en charge, sous la ligne cliquable. */
+.alert-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 14px 12px;
+}
+
+.ack-line {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Commentaire libre : fond blanc (texte noir 18,4:1), retours à la ligne gardés, coupure partout. */
+.ack-comment-block {
+  align-self: stretch;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fj-surface);
+}
+
+.ack-comment-label {
+  margin: 0 0 2px;
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.ack-comment {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .alert-head {
@@ -169,4 +214,9 @@
 .muted,
 .age {
   color: var(--fj-on-yellow-light);
+}
+
+/* Titre qui reçoit le focus après la fermeture d'un volet dont l'alerte a disparu. */
+.block-title:focus {
+  outline: none;
 }

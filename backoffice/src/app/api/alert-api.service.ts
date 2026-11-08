@@ -2,8 +2,9 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { EMPTY, expand, Observable, reduce } from 'rxjs';
 
-import { Alert, AlertPage, AlertStatus, AlertType } from './alert.models';
-import { API_BASE } from './http-options';
+import { Alert, AlertAcknowledgement, AlertPage, AlertStatus, AlertType } from './alert.models';
+import { Uuid } from './fleet.models';
+import { API_BASE, idempotencyHeaders } from './http-options';
 
 /** Filtres de `listAlerts`. */
 export interface AlertQuery {
@@ -48,8 +49,8 @@ function alertParams(query: AlertQuery): HttpParams {
 /**
  * Client des alertes (tag `tracking` de `docs/api/openapi.yaml`). Rôles (`x-roles`) de
  * `listAlerts` et `getAlert` : OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN ; le serveur retire de la
- * réponse les types qu'un rôle ne peut pas voir. `getAlert` n'a pas encore d'usage à l'écran, et
- * `acknowledgeAlert` n'est pas encore servi par le cœur.
+ * réponse les types qu'un rôle ne peut pas voir. `getAlert` n'a pas encore d'usage à l'écran.
+ * `acknowledgeAlert` : OPERATOR, FLEET_MANAGER, ADMIN (`ALERT_ACKNOWLEDGE_ROLES`).
  */
 @Injectable({ providedIn: 'root' })
 export class AlertApi {
@@ -77,6 +78,23 @@ export class AlertApi {
         return this.listAlerts({ ...query, cursor, limit: ALERT_PAGE_SIZE });
       }),
       reduce((items, page) => [...items, ...page.items], [] as Alert[]),
+    );
+  }
+
+  /**
+   * `acknowledgeAlert` : passe l'alerte `OPEN` à `ACKNOWLEDGED` et rend l'alerte à jour. Sans
+   * commentaire, le corps est vide (`{}`). La clé `Idempotency-Key` est gardée par l'appelant pour
+   * un renvoi après une coupure.
+   */
+  acknowledgeAlert(
+    alertId: Uuid,
+    body: AlertAcknowledgement,
+    idempotencyKey?: string,
+  ): Observable<Alert> {
+    return this.http.post<Alert>(
+      `${API_BASE}/alerts/${encodeURIComponent(alertId)}/acknowledge`,
+      body,
+      { headers: idempotencyHeaders(idempotencyKey) },
     );
   }
 }

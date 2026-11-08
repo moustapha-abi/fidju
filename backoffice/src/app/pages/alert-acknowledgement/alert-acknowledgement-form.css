@@ -1,0 +1,22 @@
+:host {
+  display: block;
+}
+
+.form .form-text {
+  color: var(--fj-text-muted);
+  font-size: 0.9375rem;
+}
+
+/* Compteur de caractères : chiffres alignés ; au-delà de la limite, rouge de l'erreur (6,0:1). */
+.count {
+  font-variant-numeric: tabular-nums;
+}
+
+.count-over {
+  color: var(--fj-red);
+  font-weight: 600;
+}
+
+.form .alert {
+  margin: 0;
+}
