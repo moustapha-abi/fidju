@@ -145,7 +145,7 @@ class AlertRulesTests {
                 "Appel à Awa Diop sans réponse",
                 null,
                 null);
-        Alert alert = AlertService.view(
+        Alert alert = AlertViews.view(
                 stored,
                 new VehicleView(stored.vehicleId(), "ZG-RULE-1", "T9"),
                 new DriverView(stored.driverId(), "Awa", "Diop"),
@@ -181,7 +181,7 @@ class AlertRulesTests {
                 null,
                 null,
                 new AlertRepository.MaintenanceDue(planId, 5_000L, null, null));
-        Alert alert = AlertService.view(stored, null, null, "Révision freins");
+        Alert alert = AlertViews.view(stored, null, null, "Révision freins");
 
         assertThat(alert.maintenancePlanId()).isEqualTo(planId);
         assertThat(alert.maintenancePlanLabel()).isEqualTo("Révision freins");

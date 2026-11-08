@@ -56,6 +56,11 @@ import sn.fidju.tracking.AlertRepository.StoredAlert;
  * partiel, insertion {@code ON CONFLICT DO NOTHING}). Le nom de la classe et de la méthode forment l'identifiant de
  * l'écouteur au registre : les renommer laisserait sans écouteur les livraisons en attente.
  *
+ * <p><b>Temps réel</b> ({@link AlertMessages}, {@code websocket.md}, section 3.3) : {@code ALERT_UPDATED} pour l'alerte
+ * fermée, puis {@code ALERT_RAISED} pour l'alerte ouverte, sur {@code /topic/alerts}, envoyés après la validation de la
+ * transaction de l'écouteur ; rien si elle est annulée (la livraison est alors rejouée et refait la décision). Un
+ * événement livré deux fois ne change rien la seconde fois et ne publie donc rien.
+ *
  * <p>Journal : identifiants de l'alerte, du plan et du véhicule ; ni la nature de l'entretien ni une valeur saisie.
  */
 @Component
@@ -67,12 +72,19 @@ class MaintenanceDueAlerts {
     private final AlertRepository alerts;
     private final IdGenerator ids;
     private final Clock clock;
+    private final AlertMessages messages;
 
-    MaintenanceDueAlerts(MaintenancePlanService plans, AlertRepository alerts, IdGenerator ids, Clock clock) {
+    MaintenanceDueAlerts(
+            MaintenancePlanService plans,
+            AlertRepository alerts,
+            IdGenerator ids,
+            Clock clock,
+            AlertMessages messages) {
         this.plans = plans;
         this.alerts = alerts;
         this.ids = ids;
         this.clock = clock;
+        this.messages = messages;
     }
 
     /** Ce qu'une réévaluation fait de l'alerte du plan. */
@@ -126,6 +138,7 @@ class MaintenanceDueAlerts {
             if (alerts.resolve(alertId, now)) {
                 log.info("Alerte {} « entretien dû » close : plan {} du véhicule {} ({}).", alertId, planId,
                         plan.vehicleId(), plan.dueStatus());
+                messages.updated(alertId);
             }
         }
         if (action == Action.OPEN || action == Action.REPLACE) {
@@ -134,6 +147,7 @@ class MaintenanceDueAlerts {
                     new AlertRepository.NewMaintenanceDueAlert(alertId, plan.vehicleId(), planDue, now))) {
                 log.info("Alerte {} « entretien dû » ouverte : plan {} du véhicule {} ({}).", alertId, planId,
                         plan.vehicleId(), plan.dueStatus());
+                messages.raised(alertId);
             }
         }
     }

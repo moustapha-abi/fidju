@@ -36,12 +36,18 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * (ADR 0043 et 0044, C5) ; {@code PASSENGER}, {@code DRIVER} et {@code TABLET} refusés ({@code FORBIDDEN}). Le rôle
  * {@code TABLET} n'ouvre en pratique aucune session (refus au {@code CONNECT}, test d'intégration) : ce test vérifie
  * aussi la défense au {@code SUBSCRIBE}.
+ *
+ * <p>{@code /topic/alerts} (sections 3.3 et 4, L1-TRK-02) : mêmes quatre rôles admis, mêmes refus ; correspondance exacte
+ * de la destination, les destinations réservées {@code /topic/alerts/driver-records} et
+ * {@code /topic/alerts/driver-activity} (sections 3.7 et 3.8, pas encore servies) restent refusées, même aux rôles qui
+ * les recevront.
  */
 class StompAccessInterceptorSubscribeTests {
 
     private static final Instant NOW = Instant.parse("2026-11-08T10:00:00Z");
     private static final String FLEET_POSITIONS = "/topic/fleet/positions";
     private static final String FLEET_RIDES = "/topic/fleet/rides";
+    private static final String ALERTS = "/topic/alerts";
 
     private final StompAccessInterceptor interceptor = new StompAccessInterceptor(
             token -> {
@@ -90,6 +96,47 @@ class StompAccessInterceptorSubscribeTests {
                         subscribe(Role.OPERATOR, FLEET_POSITIONS + "/0190d0a0-0000-7000-8000-000000000001"),
                         mock(MessageChannel.class)))
                 .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
+    // ---------------------------------------------------------------- /topic/alerts
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void theBackOfficeRolesSubscribeToAlerts(Role role) {
+        Message<byte[]> subscribe = subscribe(role, ALERTS);
+
+        assertThat(interceptor.preSend(subscribe, mock(MessageChannel.class))).isSameAs(subscribe);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"PASSENGER", "DRIVER", "TABLET"})
+    void theOtherRolesCannotSubscribeToAlerts(Role role) {
+        assertThatThrownBy(() -> interceptor.preSend(subscribe(role, ALERTS), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
+    /** Les quatre rôles du contrat, et eux seuls : la table des abonnés suit la section 4. */
+    @Test
+    void theSubscribersOfAlertsAreTheFourBackOfficeRoles() {
+        assertThat(StompAccessInterceptor.SUBSCRIBERS.get(ALERTS))
+                .containsExactlyInAnyOrder(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN);
+    }
+
+    /**
+     * Destinations réservées des sections 3.7 et 3.8, pas encore servies, et toute destination voisine : refusées, même
+     * pour {@code FLEET_MANAGER} et {@code ADMIN} ; {@code /topic/alerts} ne vaut pas préfixe.
+     */
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void theReservedAndNeighbouringAlertDestinationsAreRefused(Role role) {
+        for (String destination : List.of(
+                ALERTS + "/driver-records", ALERTS + "/driver-activity", ALERTS + "/", "/topic/alerts*", "/topic/alert",
+                "/topic/alerts/" + UUID.randomUUID())) {
+            assertThatThrownBy(() -> interceptor.preSend(subscribe(role, destination), mock(MessageChannel.class)))
+                    .as(destination)
+                    .isInstanceOfSatisfying(
+                            RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+        }
     }
 
     private static Message<byte[]> subscribe(Role role, String destination) {

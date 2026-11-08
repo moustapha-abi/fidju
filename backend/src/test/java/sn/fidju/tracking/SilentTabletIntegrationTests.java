@@ -130,6 +130,9 @@ class SilentTabletIntegrationTests {
     @Autowired
     private IdGenerator ids;
 
+    @Autowired
+    private AlertMessages alertMessages;
+
     private Instant t0;
 
     @BeforeEach
@@ -665,7 +668,8 @@ class SilentTabletIntegrationTests {
             }
         };
         return new SilentTabletAlerts(
-                stale, positionRepository, alertRepository, trackingProperties, ids, clock, transactionManager);
+                stale, positionRepository, alertRepository, trackingProperties, ids, clock, transactionManager,
+                alertMessages);
     }
 
     private void expectSilent(boolean silent) throws Exception {

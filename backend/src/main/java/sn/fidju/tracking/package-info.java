@@ -7,8 +7,11 @@
  * l'événement {@link sn.fidju.fleet.MaintenanceDueChanged} du module Flotte (L1-FLT-02, partie 6a) ; message temps réel
  * {@code VEHICLE_POSITION} sur {@code /topic/fleet/positions} (L1-TRK-01, partie temps réel), publié par le module
  * lui-même après validation du lot ({@code FleetPositionMessages}, par {@link sn.fidju.shared.RealtimePublisher}, sans
- * événement ni registre de publications), points en service seulement (ADR 0011). Plus tard : positions
- * hors service (rôle {@code TABLET}), purge, autres alertes.
+ * événement ni registre de publications), points en service seulement (ADR 0011) ; messages {@code ALERT_RAISED} et
+ * {@code ALERT_UPDATED} sur {@code /topic/alerts} (L1-TRK-02), à la création et à chaque changement de statut d'une
+ * alerte, avec la vue de {@code getAlert} ({@code AlertMessages}, même mécanisme), types réservés à certains rôles
+ * jamais publiés sur cette destination. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres
+ * alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}). Service, dépôts, contrôleurs des routes
@@ -18,7 +21,9 @@
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
  * la tablette non tranchée), API publique {@code PositionQueries}, SPI {@code VehiclePositionObserver}
  * ({@code DRIVER_POSITION} du module Courses), purge par catégorie (partie 2), alertes de sortie de zone et de
- * circulation hors service (parties suivantes de L1-TRK-03), diffusion des alertes sur {@code /topic/alerts}.
+ * circulation hors service (parties suivantes de L1-TRK-03), destinations réservées des alertes
+ * {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} ({@code websocket.md}, sections 3.7 et
+ * 3.8).
  *
  * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module
  * Chauffeurs ({@link sn.fidju.driver.ShiftQueries}, {@link sn.fidju.driver.ShiftPeriod} pour rattacher un lot au service

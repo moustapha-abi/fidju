@@ -51,6 +51,11 @@ import sn.fidju.tracking.PositionRepository.LatestPosition;
  * serveur. La fermeture du service ne ferme pas l'alerte (question ouverte 2 de l'issue #202) : une alerte restée
  * ouverte d'un service fermé bloque la création d'une nouvelle alerte sur ce véhicule jusqu'à l'arrivée de ses positions.
  *
+ * <p><strong>Temps réel</strong> ({@link AlertMessages}, {@code websocket.md}, section 3.3) : {@code ALERT_RAISED} à la
+ * création, {@code ALERT_UPDATED} à la fermeture, sur {@code /topic/alerts}, avec la vue de {@code getAlert} ; envoyés
+ * après la validation de la transaction qui crée ou ferme l'alerte (celle de la détection, ou celle qui enregistre les
+ * positions), rien si elle est annulée. Une création sans effet (alerte déjà ouverte) ne publie rien.
+ *
  * <p><strong>Concurrence entre détection et fermeture</strong> : sans précaution, une détection et un envoi de positions
  * du même véhicule qui se croisent pourraient laisser une alerte ouverte malgré le retour des positions (la détection ne
  * voit pas les positions non encore validées, la fermeture ne voit pas l'alerte non encore validée). Les deux chemins
@@ -134,6 +139,7 @@ class SilentTabletAlerts {
     private final IdGenerator ids;
     private final Clock clock;
     private final TransactionTemplate transaction;
+    private final AlertMessages messages;
 
     SilentTabletAlerts(
             ShiftQueries shifts,
@@ -142,7 +148,8 @@ class SilentTabletAlerts {
             TrackingProperties properties,
             IdGenerator ids,
             Clock clock,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            AlertMessages messages) {
         this.shifts = shifts;
         this.positions = positions;
         this.alerts = alerts;
@@ -150,6 +157,7 @@ class SilentTabletAlerts {
         this.ids = ids;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.messages = messages;
     }
 
     @Scheduled(fixedDelayString = CHECK_INTERVAL, initialDelayString = CHECK_INTERVAL)
@@ -222,6 +230,8 @@ class SilentTabletAlerts {
             log.info("Alerte {} « tablette silencieuse » ouverte : véhicule {}, service {}, chauffeur {}, aucune"
                             + " position reçue depuis {}.",
                     alertId, shift.vehicleId(), shift.shiftId(), shift.driverId(), reference);
+            // ALERT_RAISED sur /topic/alerts, envoyé après la validation de cette transaction.
+            messages.raised(alertId);
         }
         return inserted;
     }
@@ -238,6 +248,8 @@ class SilentTabletAlerts {
         alerts.lockTabletSilent(vehicleId);
         for (UUID alertId : alerts.resolveTabletSilent(vehicleId, receivedAt)) {
             log.info("Alerte {} « tablette silencieuse » close : positions reçues du véhicule {}.", alertId, vehicleId);
+            // ALERT_UPDATED sur /topic/alerts, envoyé après la validation des positions ; rien si elles sont annulées.
+            messages.updated(alertId);
         }
     }
 

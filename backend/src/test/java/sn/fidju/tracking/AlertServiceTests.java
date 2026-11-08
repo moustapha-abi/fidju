@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -43,8 +44,9 @@ class AlertServiceTests {
     private final FleetService fleet = mock(FleetService.class);
     private final MaintenancePlanService plans = mock(MaintenancePlanService.class);
     private final UserDirectory users = mock(UserDirectory.class);
-    private final AlertService service =
-            new AlertService(alerts, fleet, plans, users, Clock.fixed(AT.plusSeconds(60), ZoneOffset.UTC));
+    private final AlertMessages messages = mock(AlertMessages.class);
+    private final AlertService service = new AlertService(
+            alerts, new AlertViews(fleet, plans, users), messages, Clock.fixed(AT.plusSeconds(60), ZoneOffset.UTC));
 
     @Test
     @SuppressWarnings("unchecked")
@@ -105,6 +107,8 @@ class AlertServiceTests {
 
         verify(alerts).acknowledge(open.id(), AT.plusSeconds(60), OPERATOR.userId(), "OPERATOR", "Pris en charge");
         assertThat(alert.status()).isEqualTo(AlertStatus.ACKNOWLEDGED);
+        // ALERT_UPDATED préparé avec la vue même de la réponse (websocket.md, section 3.3).
+        verify(messages).updated(alert);
     }
 
     @Test
@@ -117,6 +121,7 @@ class AlertServiceTests {
                 .isInstanceOfSatisfying(AlertException.class,
                         e -> assertThat(e.code()).isEqualTo(AlertException.Code.RESOURCE_NOT_FOUND));
         verify(alerts, never()).acknowledge(any(), any(), any(), any(), any());
+        verifyNoInteractions(messages);
     }
 
     @Test
@@ -131,6 +136,8 @@ class AlertServiceTests {
                     assertThat(e.code()).isEqualTo(AlertException.Code.ALERT_ALREADY_ACKNOWLEDGED);
                     assertThat(e.getMessage()).isEqualTo(AlertException.ALREADY_RESOLVED);
                 });
+        // Refus : rien n'a changé, aucun message.
+        verifyNoInteractions(messages);
     }
 
     private static StoredAlert withStatus(StoredAlert alert, AlertStatus status) {

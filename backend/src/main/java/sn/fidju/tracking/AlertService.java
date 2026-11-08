@@ -3,13 +3,8 @@ package sn.fidju.tracking;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -17,29 +12,16 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.Role;
-import sn.fidju.account.UserDirectory;
-import sn.fidju.fleet.FleetErrorCode;
-import sn.fidju.fleet.FleetException;
-import sn.fidju.fleet.FleetService;
-import sn.fidju.fleet.MaintenancePlanService;
-import sn.fidju.fleet.Vehicle;
 import sn.fidju.tracking.AlertRepository.StoredAlert;
-import sn.fidju.tracking.VehicleLiveStatus.DriverView;
-import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
 
 /**
  * Lecture des alertes, {@code listAlerts} et {@code getAlert} (L1-TRK-02, partie 1), et accusé de réception,
  * {@code acknowledgeAlert} ({@link #acknowledge}). Les types d'alerte qu'un appelant voit ou accuse dépendent de ses
  * rôles ({@link AlertVisibility}).
  *
- * <p>Le véhicule ({@code VehicleSummary}) est lu par l'API publique du module Flotte ({@link FleetService}), le prénom et
- * le nom du chauffeur par l'annuaire des comptes ({@link UserDirectory}), au moment de la lecture. Un chauffeur inconnu
- * de l'annuaire donne {@code driver} nul ({@code DriverSummary.firstName} est requis).
- *
- * <p>La nature de l'entretien d'une alerte {@code MAINTENANCE_DUE} ({@code maintenancePlanLabel}, contrat 3.6.0) est le
- * libellé actuel du plan, lu par l'API publique du module Flotte ({@link MaintenancePlanService#planLabels}) en une
- * seule lecture groupée pour toute la page, et non une copie faite à l'ouverture ({@code
- * docs/conception/evenements-modules.md}, section 3.2). Un libellé modifié apparaît à la lecture suivante.
+ * <p>La vue {@code Alert} (véhicule, chauffeur, nature de l'entretien) est construite par {@link AlertViews}, la même
+ * projection que les messages de {@code /topic/alerts} ({@link AlertMessages}). Un accusé de réception publie
+ * {@code ALERT_UPDATED} après la validation de la transaction, pour les types publiés sur cette destination.
  *
  * <p>Les lectures ne journalisent rien. L'accusé de réception journalise l'alerte, son type, l'auteur (identifiant du
  * compte) et son rôle ; jamais le commentaire, ni un nom, ni une coordonnée.
@@ -56,21 +38,14 @@ class AlertService {
     static final int MAX_LIMIT = 100;
 
     private final AlertRepository alerts;
-    private final FleetService fleet;
-    private final MaintenancePlanService plans;
-    private final UserDirectory users;
+    private final AlertViews views;
+    private final AlertMessages messages;
     private final Clock clock;
 
-    AlertService(
-            AlertRepository alerts,
-            FleetService fleet,
-            MaintenancePlanService plans,
-            UserDirectory users,
-            Clock clock) {
+    AlertService(AlertRepository alerts, AlertViews views, AlertMessages messages, Clock clock) {
         this.alerts = alerts;
-        this.fleet = fleet;
-        this.plans = plans;
-        this.users = users;
+        this.views = views;
+        this.messages = messages;
         this.clock = clock;
     }
 
@@ -114,7 +89,10 @@ class AlertService {
         }
         log.info("Alerte {} ({}) accusée par le compte {} ({}).", alertId, alert.type(), reader.userId(), role.name());
         StoredAlert acknowledged = alerts.find(alertId).orElseThrow(AlertException::notFound);
-        return views(List.of(acknowledged)).get(0);
+        Alert view = views.view(acknowledged);
+        // Même vue que la réponse, envoyée après la validation ; rien pour un type réservé (AlertMessages).
+        messages.updated(view);
+        return view;
     }
 
     /**
@@ -148,7 +126,7 @@ class AlertService {
             StoredAlert last = items.get(items.size() - 1);
             next = AlertCursor.of(last.createdAt(), last.id());
         }
-        return new Alert.Page(views(items), next);
+        return new Alert.Page(views.views(items), next);
     }
 
     /** {@code getAlert} : alerte inconnue ou d'un type que l'appelant ne voit pas, {@code 404 RESOURCE_NOT_FOUND}. */
@@ -156,7 +134,7 @@ class AlertService {
         StoredAlert alert = alerts.find(alertId)
                 .filter(found -> AlertVisibility.isVisible(found.type(), reader.roles()))
                 .orElseThrow(AlertException::notFound);
-        return views(List.of(alert)).get(0);
+        return views.view(alert);
     }
 
     /** Taille de page : {@value #DEFAULT_LIMIT} par défaut, de 1 à {@value #MAX_LIMIT}. */
@@ -168,76 +146,5 @@ class AlertService {
             throw AlertException.invalid("limit", "Le paramètre limit doit être compris entre 1 et " + MAX_LIMIT + ".");
         }
         return limit;
-    }
-
-    private List<Alert> views(List<StoredAlert> stored) {
-        Map<UUID, Optional<VehicleView>> vehicles = new HashMap<>();
-        Map<UUID, Optional<DriverView>> drivers = new HashMap<>();
-        // Libellés des plans de la page en une seule lecture (pas une lecture par alerte).
-        List<UUID> planIds = stored.stream()
-                .map(StoredAlert::maintenanceDue)
-                .filter(Objects::nonNull)
-                .map(AlertRepository.MaintenanceDue::planId)
-                .distinct()
-                .toList();
-        Map<UUID, String> labels = planIds.isEmpty() ? Map.of() : plans.planLabels(planIds);
-        List<Alert> views = new ArrayList<>(stored.size());
-        for (StoredAlert alert : stored) {
-            VehicleView vehicle = alert.vehicleId() == null
-                    ? null
-                    : vehicles.computeIfAbsent(alert.vehicleId(), this::vehicle).orElse(null);
-            DriverView driver = alert.driverId() == null
-                    ? null
-                    : drivers.computeIfAbsent(alert.driverId(), this::driver).orElse(null);
-            String label = alert.maintenanceDue() == null ? null : labels.get(alert.maintenanceDue().planId());
-            views.add(view(alert, vehicle, driver, label));
-        }
-        return views;
-    }
-
-    /**
-     * Vue {@code Alert} d'une alerte lue en base, sans accès à la base.
-     *
-     * @param maintenancePlanLabel libellé actuel du plan, retenu seulement pour une alerte qui porte un plan
-     *     ({@code MAINTENANCE_DUE}) ; ignoré sinon
-     */
-    static Alert view(StoredAlert alert, VehicleView vehicle, DriverView driver, String maintenancePlanLabel) {
-        return new Alert(
-                alert.id(),
-                alert.type(),
-                alert.status(),
-                vehicle,
-                driver,
-                alert.rideId(),
-                alert.shiftId(),
-                alert.position(),
-                alert.positionRecordedAt(),
-                alert.createdAt(),
-                alert.acknowledgedAt(),
-                alert.acknowledgedById() == null
-                        ? null
-                        : new Alert.ActorView(alert.acknowledgedById(), alert.acknowledgedByRole(), null),
-                alert.acknowledgementComment(),
-                alert.resolvedAt(),
-                alert.maintenanceDue() == null ? null : alert.maintenanceDue().planId(),
-                alert.maintenanceDue() == null ? null : maintenancePlanLabel,
-                alert.maintenanceDue() == null ? null : alert.maintenanceDue().dueOdometerKm(),
-                alert.maintenanceDue() == null ? null : alert.maintenanceDue().dueDate());
-    }
-
-    private Optional<VehicleView> vehicle(UUID vehicleId) {
-        try {
-            Vehicle vehicle = fleet.getVehicle(vehicleId);
-            return Optional.of(new VehicleView(vehicle.id(), vehicle.plateNumber(), vehicle.fleetNumber()));
-        } catch (FleetException e) {
-            if (e.code() == FleetErrorCode.RESOURCE_NOT_FOUND) {
-                return Optional.empty();
-            }
-            throw e;
-        }
-    }
-
-    private Optional<DriverView> driver(UUID driverId) {
-        return users.findById(driverId).map(user -> new DriverView(user.id(), user.firstName(), user.lastName()));
     }
 }

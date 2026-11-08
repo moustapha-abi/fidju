@@ -1,0 +1,722 @@
+package sn.fidju.tracking;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.lang.reflect.Type;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.stomp.StompFrameHandler;
+import org.springframework.messaging.simp.stomp.StompHeaders;
+import org.springframework.messaging.simp.stomp.StompSession;
+import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.messaging.WebSocketStompClient;
+import sn.fidju.TestDatabaseConfiguration;
+import sn.fidju.TestMaintenanceDueAlerts;
+import sn.fidju.TestTablets;
+import sn.fidju.account.Role;
+import sn.fidju.account.security.TestJwtDecoderConfiguration;
+import sn.fidju.account.security.TestTokens;
+import sn.fidju.shared.CallingTablet;
+
+/**
+ * Alertes du back-office sur {@code /topic/alerts} ({@code docs/api/websocket.md}, sections 3.3 et 4 ; L1-TRK-02, issue
+ * #202) de bout en bout : vrai serveur sur un port aléatoire, client STOMP sur WebSocket natif, jetons signés localement
+ * et contrôles réels de la sécurité, vraie base PostgreSQL avec TimescaleDB et PostGIS (Testcontainers).
+ *
+ * <p>Couvre : abonnement admis pour {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} et {@code ADMIN}, refusé
+ * pour {@code PASSENGER} et {@code DRIVER} ({@code FORBIDDEN} au {@code SUBSCRIBE}) et pour {@code TABLET} (aucune
+ * session), destinations réservées des sections 3.7 et 3.8 refusées (pas encore servies) ; {@code ALERT_RAISED} à la
+ * création d'une alerte « tablette silencieuse » (détection appelée par le test, la tâche planifiée ne passe pas pendant
+ * les tests) et {@code ALERT_UPDATED} à son accusé de réception ({@code acknowledgeAlert}) puis à sa fermeture
+ * automatique au retour des positions ({@code submitPositions}), chaque fois égal à la vue de {@code getAlert} ;
+ * {@code ALERT_RAISED} et {@code ALERT_UPDATED} de l'alerte « entretien dû » (écouteur asynchrone du module Flotte) ;
+ * rien pour une création sans effet, un rejeu, les types réservés ({@code DRIVER_LICENSE_EXPIRING},
+ * {@code OFF_DUTY_MOVEMENT}, {@code OFF_SCHEDULE_SHIFT}), ni quand la transaction est annulée ; ni coordonnée, ni nom, ni
+ * numéro, ni commentaire dans les journaux en {@code DEBUG} ; rien au registre de publications.
+ *
+ * <p>« Aucun message » se vérifie par un message témoin publié ensuite sur la destination : le canal du courtier est
+ * synchrone et les messages d'un client gardent l'ordre de publication ({@code preservePublishOrder}), donc le premier
+ * message reçu après l'action est le témoin si l'action n'a rien publié. Seuls comptent les messages qui concernent les
+ * données du test (véhicule, chauffeur) : une alerte d'un autre test resté en base ne fausse rien.
+ *
+ * <p>Délai de la tablette silencieuse : VALEUR D'ESSAI, pas une valeur décidée (issue #202, question 1). Seuils
+ * d'entretien : valeurs d'essai. <strong>Données de test fictives</strong> : coordonnées, noms, numéro et commentaire
+ * inventés, reconnaissables.
+ */
+@SpringBootTest(
+        webEnvironment = WebEnvironment.RANDOM_PORT,
+        properties = {
+            "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
+            // Valeurs de test, pas des valeurs décidées (comme SilentTabletIntegrationTests).
+            "fidju.tracking.max-batch-size=10",
+            "fidju.tracking.silent-tablet-threshold-seconds=300"
+        })
+@AutoConfigureMockMvc
+@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@ExtendWith(OutputCaptureExtension.class)
+class AlertsWebSocketIntegrationTests {
+
+    private static final String ALERTS_TOPIC = "/topic/alerts";
+    private static final String ALERTS = "/api/v1/alerts";
+    private static final String POSITIONS = "/api/v1/tracking/positions";
+    private static final String ALERT_RAISED = "ALERT_RAISED";
+    private static final String ALERT_UPDATED = "ALERT_UPDATED";
+    private static final String PROBE = "PROBE";
+    private static final String END = "END_OF_TEST";
+    private static final Duration WAIT = Duration.ofSeconds(15);
+    private static final String UTC_INSTANT = "\\d{4}-\\d{2}-\\d{2}T[0-9:.]+Z";
+
+    private static final UUID V1 = UUID.fromString("0190d0a0-0000-7000-8000-000000004a01");
+    private static final UUID T1 = UUID.fromString("0190d0a0-0000-7000-8000-000000004b01");
+    private static final UUID DRIVER = UUID.fromString("0190d0a0-0000-7000-8000-000000004c01");
+    private static final String DRIVER_PHONE = "+221770004567";
+    private static final String FIRST_NAME = "Prénomfictif";
+    private static final String LAST_NAME = "Nomfictif";
+    private static final String COMMENT = "Commentaire témoin fictif";
+
+    /** Dernière position du service : ses décimales ne doivent apparaître dans aucun journal. */
+    private static final double LAT = 12.5671234;
+    private static final double LNG = -16.2781234;
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** Journaux passés en {@code DEBUG} le temps du test des journaux, puis remis à leur valeur héritée. */
+    private static final List<String> DEBUG_LOGGERS =
+            List.of("sn.fidju", "org.springframework.web", "org.springframework.jdbc");
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private SimpMessagingTemplate broker;
+
+    @Autowired
+    private SilentTabletAlerts silentTablets;
+
+    @Autowired
+    private PositionService positionService;
+
+    @Autowired
+    private AlertService alertService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private LoggingSystem loggingSystem;
+
+    private ThreadPoolTaskScheduler clientScheduler;
+    private WebSocketStompClient client;
+    private final List<Connection> connections = new ArrayList<>();
+
+    private Instant now;
+    private UUID shift;
+
+    /** Véhicule en service, tablette associée, dernière position du service reçue il y a dix minutes : silencieux. */
+    @BeforeEach
+    void aSilentVehicle() {
+        emptyTables();
+        now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        jdbc.update("INSERT INTO fidju.vehicles (id, plate_number, fleet_number, model, seat_capacity, odometer_km,"
+                + " status, created_at) VALUES (?, 'ZG-RT-ALR', '4', 'Modèle fictif', 3, 1000, 'ACTIVE', now())", V1);
+        TestTablets.insert(jdbc, T1, V1);
+        TestTablets.ensureRoleTablet(jdbc);
+        Timestamp at = Timestamp.from(now.minus(1, ChronoUnit.DAYS));
+        jdbc.update("INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
+                        + " created_by_id, updated_at, updated_by_id)"
+                        + " VALUES (?, ?, ?, ?, ARRAY['DRIVER']::varchar(20)[], true, ?, ?, ?, ?)",
+                DRIVER, DRIVER_PHONE, FIRST_NAME, LAST_NAME, at, DRIVER, at, DRIVER);
+        shift = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
+                        + " VALUES (?, ?, ?, 'OPEN', ?::timestamptz, 0)",
+                shift,
+                DRIVER,
+                V1,
+                now.minusSeconds(3600).toString());
+        jdbc.update(
+                "INSERT INTO fidju.vehicle_positions (vehicle_id, source, recorded_at, received_at, point, speed_mps,"
+                        + " heading_degrees, accuracy_meters, on_duty, shift_id) VALUES (?, 'TABLET', ?::timestamptz,"
+                        + " ?::timestamptz, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 1.0, 10.0, 5.0, true, ?)",
+                V1,
+                now.minusSeconds(605).toString(),
+                now.minusSeconds(600).toString(),
+                LNG,
+                LAT,
+                shift);
+
+        clientScheduler = new ThreadPoolTaskScheduler();
+        clientScheduler.setPoolSize(2);
+        clientScheduler.setThreadNamePrefix("stomp-client-test-");
+        clientScheduler.initialize();
+        client = new WebSocketStompClient(new StandardWebSocketClient());
+        client.setTaskScheduler(clientScheduler);
+    }
+
+    @AfterEach
+    void closeSessions() {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
+        for (Connection connection : connections) {
+            StompSession session = connection.connected.getNow(null);
+            if (session != null && session.isConnected()) {
+                session.disconnect();
+            }
+        }
+        client.stop();
+        clientScheduler.shutdown();
+        emptyTables();
+    }
+
+    private void emptyTables() {
+        TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
+        jdbc.update("DELETE FROM fidju.alerts WHERE vehicle_id = ? OR driver_id = ?", V1, DRIVER);
+        jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
+        jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", V1);
+        jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL"
+                + " WHERE vehicle_id = ?", V1);
+        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", V1);
+        jdbc.update("DELETE FROM fidju.maintenance_records WHERE vehicle_id = ?", V1);
+        jdbc.update("DELETE FROM fidju.maintenance_plans WHERE vehicle_id = ?", V1);
+        jdbc.update("DELETE FROM fidju.cash_handovers WHERE shift_id IN"
+                + " (SELECT id FROM fidju.shifts WHERE vehicle_id = ?)", V1);
+        jdbc.update("DELETE FROM fidju.shifts WHERE vehicle_id = ?", V1);
+        jdbc.update("DELETE FROM fidju.tablets WHERE id = ?", T1);
+        jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", V1);
+        jdbc.update("DELETE FROM fidju.users WHERE id = ?", DRIVER);
+    }
+
+    // ---------------------------------------------------------------- abonnements (section 4)
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void theBackOfficeRolesSubscribeToAlerts(String role) throws Exception {
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
+        StompSession session = connection.session();
+
+        Inbox inbox = new Inbox();
+        session.subscribe(ALERTS_TOPIC, inbox);
+
+        awaitSubscribed(inbox);
+        assertThat(connection.errors).isEmpty();
+        assertThat(session.isConnected()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PASSENGER", "DRIVER"})
+    void theOtherRolesCannotSubscribeToAlerts(String role) throws Exception {
+        Connection connection = connect(TestTokens.tokenFor(role).bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(ALERTS_TOPIC, new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    /** Le rôle {@code TABLET} n'a accès à aucune destination : il n'ouvre même pas de session. */
+    @Test
+    void aTabletTokenOpensNoSession() throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("TABLET").bearer());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        assertThat(connection.connected).isNotCompleted();
+    }
+
+    /** Sections 3.7 et 3.8 : destinations réservées pas encore servies, refusées même au gestionnaire de flotte. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/topic/alerts/driver-records", "/topic/alerts/driver-activity"})
+    void theReservedAlertDestinationsAreNotServedYet(String destination) throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("FLEET_MANAGER").bearer());
+        StompSession session = connection.session();
+
+        session.subscribe(destination, new Inbox());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        awaitClosed(session);
+    }
+
+    // ---------------------------------------------------------------- tablette silencieuse
+
+    /**
+     * Cycle complet, vu par un abonné {@code SUPPORT} : création, accusé de réception, fermeture au retour des
+     * positions ; un message à chaque étape, égal à la vue de {@code getAlert}, et rien d'autre.
+     */
+    @Test
+    void aSilentTabletIsRaisedThenUpdatedOnAcknowledgementAndOnTheReturnOfPositions() throws Exception {
+        Inbox inbox = subscribedInbox("SUPPORT");
+        int publications = publicationCount();
+
+        assertThat(silentTablets.detect()).isGreaterThanOrEqualTo(1);
+
+        Frame raised = inbox.next(ALERT_RAISED);
+        JsonNode message = JSON.readTree(raised.body());
+        assertThat(UUID.fromString(message.get("messageId").asText()).version()).isEqualTo(7);
+        assertThat(message.get("sentAt").asText()).matches(UTC_INSTANT);
+        JsonNode alert = message.get("data").get("alert");
+        String alertId = alert.get("id").asText();
+        assertThat(alert.get("type").asText()).isEqualTo("TABLET_SILENT");
+        assertThat(alert.get("status").asText()).isEqualTo("OPEN");
+        assertThat(alert.get("vehicle").get("id").asText()).isEqualTo(V1.toString());
+        assertThat(alert.get("driver").get("id").asText()).isEqualTo(DRIVER.toString());
+        assertThat(alert.get("shiftId").asText()).isEqualTo(shift.toString());
+        assertThat(alert.get("position").get("lat").asDouble()).isEqualTo(LAT);
+        assertThat(alert.get("position").get("lng").asDouble()).isEqualTo(LNG);
+        assertThat(message.get("data").size()).as("data ne porte que l'alerte").isEqualTo(1);
+        // Exactement la vue de getAlert, pour l'abonné SUPPORT comme pour les autres rôles de lecture.
+        assertThat(alert).isEqualTo(getAlert("SUPPORT", alertId)).isEqualTo(getAlert("ADMIN", alertId));
+        assertThat(alertsOf(listAlerts("OPERATOR"), alertId)).containsExactly(alert);
+
+        // Seconde détection : l'alerte existe déjà, aucune création, aucun message.
+        silentTablets.detect();
+        assertNothingElse(inbox);
+
+        // Accusé de réception (avec clé d'idempotence) : ALERT_UPDATED égal à la réponse et à getAlert.
+        UUID key = UUID.randomUUID();
+        JsonNode response = acknowledge("OPERATOR", alertId, key);
+        JsonNode acknowledged = alertOf(inbox.next(ALERT_UPDATED));
+        assertThat(acknowledged.get("status").asText()).isEqualTo("ACKNOWLEDGED");
+        assertThat(acknowledged.get("acknowledgementComment").asText()).isEqualTo(COMMENT);
+        assertThat(acknowledged).isEqualTo(response).isEqualTo(getAlert("SUPPORT", alertId));
+        // Rejeu de la même requête : réponse mémorisée, aucun nouveau message.
+        acknowledge("OPERATOR", alertId, key);
+        assertNothingElse(inbox);
+
+        // Retour des positions : fermeture automatique, ALERT_UPDATED égal à getAlert.
+        submit(now.minusSeconds(1)).andExpect(status().isOk());
+        JsonNode resolved = alertOf(inbox.next(ALERT_UPDATED));
+        assertThat(resolved.get("id").asText()).isEqualTo(alertId);
+        assertThat(resolved.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(resolved.get("resolvedAt").asText()).matches(UTC_INSTANT);
+        assertThat(resolved).isEqualTo(getAlert("SUPPORT", alertId));
+        // Un nouveau lot ne ferme plus rien : aucun message.
+        submit(now).andExpect(status().isOk());
+        assertNothingElse(inbox);
+
+        // Aucune alerte n'entre au registre de publications des événements.
+        assertThat(publicationCount()).isEqualTo(publications);
+    }
+
+    /** Détection, accusé de réception et fermeture annulés : ni écriture, ni message. */
+    @Test
+    void nothingIsPushedWhenTheTransactionIsRolledBack() throws Exception {
+        Inbox inbox = subscribedInbox("OPERATOR");
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        // Détection annulée : la transaction de la détection rejoint celle du test.
+        transaction.executeWithoutResult(status -> {
+            assertThat(silentTablets.detect()).isGreaterThanOrEqualTo(1);
+            status.setRollbackOnly();
+        });
+        assertThat(alertCount()).isZero();
+        assertNothingElse(inbox);
+
+        silentTablets.detect();
+        String alertId = alertOf(inbox.next(ALERT_RAISED)).get("id").asText();
+
+        // Accusé de réception annulé.
+        transaction.executeWithoutResult(status -> {
+            Alert alert = alertService.acknowledge(
+                    new AlertReader(UUID.randomUUID(), Set.of(Role.OPERATOR)),
+                    UUID.fromString(alertId),
+                    AlertAcknowledgement.of(COMMENT));
+            assertThat(alert.status()).isEqualTo(AlertStatus.ACKNOWLEDGED);
+            status.setRollbackOnly();
+        });
+        assertThat(alertStatus(alertId)).isEqualTo("OPEN");
+        assertNothingElse(inbox);
+
+        // Lot de positions annulé : l'alerte reste ouverte.
+        CallingTablet tablet = new CallingTablet(T1, V1, TestTablets.ASSOCIATED_AT);
+        PositionBatch batch = new PositionBatch(shift, List.of(new SubmittedPoint(
+                0, now.minusSeconds(1), LAT, LNG, PositionSource.TABLET, 6.4, 182.0, 8.0)));
+        transaction.executeWithoutResult(status -> {
+            assertThat(positionService.submitAsDriver(DRIVER, tablet, batch).acceptedCount()).isEqualTo(1);
+            status.setRollbackOnly();
+        });
+        assertThat(alertStatus(alertId)).isEqualTo("OPEN");
+        assertNothingElse(inbox);
+    }
+
+    // ---------------------------------------------------------------- entretien dû
+
+    /**
+     * Plan périodique entretenu alors que l'échéance suivante est déjà dans le préavis : {@code ALERT_RAISED} à
+     * l'ouverture, puis {@code ALERT_UPDATED} de l'ancienne alerte (close) et {@code ALERT_RAISED} de la nouvelle, avec
+     * la nature de l'entretien, comme {@code getAlert}.
+     */
+    @Test
+    void aMaintenanceDueAlertIsRaisedThenReplacedWithTheViewOfGetAlert() throws Exception {
+        Inbox inbox = subscribedInbox("ADMIN");
+        String plan = createPlan("Graissage", 5_000, 500, 300L);
+
+        recordReading(4_600);
+        JsonNode first = alertOf(inbox.next(ALERT_RAISED));
+        assertThat(first.get("type").asText()).isEqualTo("MAINTENANCE_DUE");
+        assertThat(first.get("maintenancePlanId").asText()).isEqualTo(plan);
+        assertThat(first.get("maintenancePlanLabel").asText()).isEqualTo("Graissage");
+        assertThat(first.get("dueOdometerKm").asLong()).isEqualTo(5_000L);
+        assertThat(first).isEqualTo(getAlert("OPERATOR", first.get("id").asText()));
+
+        // Échéance suivante : 4 800 + 300 = 5 100 km, déjà dans le préavis de 500 km.
+        recordMaintenance(plan, 4_800);
+        JsonNode closed = alertOf(inbox.next(ALERT_UPDATED));
+        assertThat(closed.get("id")).isEqualTo(first.get("id"));
+        assertThat(closed.get("status").asText()).isEqualTo("RESOLVED");
+        assertThat(closed).isEqualTo(getAlert("OPERATOR", first.get("id").asText()));
+        JsonNode second = alertOf(inbox.next(ALERT_RAISED));
+        assertThat(second.get("id")).isNotEqualTo(first.get("id"));
+        assertThat(second.get("dueOdometerKm").asLong()).isEqualTo(5_100L);
+        assertThat(second).isEqualTo(getAlert("SUPPORT", second.get("id").asText()));
+        // Une fermeture et une ouverture, rien d'autre.
+        assertNothingElse(inbox);
+    }
+
+    // ---------------------------------------------------------------- types réservés (sections 3.7 et 3.8)
+
+    /**
+     * Alertes réservées à certains rôles, accusées par le gestionnaire de flotte, qui les voit par REST : jamais
+     * publiées sur {@code /topic/alerts}, ni pour un abonné {@code FLEET_MANAGER}, ni pour un abonné {@code SUPPORT}.
+     */
+    @Test
+    void theRestrictedAlertsAreNeverPushedOnTopicAlerts() throws Exception {
+        Inbox manager = subscribedInbox("FLEET_MANAGER");
+        Inbox support = subscribedInbox("SUPPORT");
+        List<String> restricted = new ArrayList<>();
+        for (String type : List.of("DRIVER_LICENSE_EXPIRING", "OFF_DUTY_MOVEMENT", "OFF_SCHEDULE_SHIFT")) {
+            UUID id = UUID.randomUUID();
+            boolean withVehicle = !"DRIVER_LICENSE_EXPIRING".equals(type);
+            boolean withPosition = "OFF_DUTY_MOVEMENT".equals(type);
+            jdbc.update(
+                    "INSERT INTO fidju.alerts (id, type, status, vehicle_id, driver_id, position,"
+                            + " position_recorded_at, created_at) VALUES (?, ?, 'OPEN', ?, ?,"
+                            + " ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?::timestamptz, ?::timestamptz)",
+                    id,
+                    type,
+                    withVehicle ? V1 : null,
+                    DRIVER,
+                    withPosition ? LNG : null,
+                    withPosition ? LAT : null,
+                    withPosition ? now.minusSeconds(120).toString() : null,
+                    now.minusSeconds(60).toString());
+            restricted.add(id.toString());
+        }
+
+        for (String id : restricted) {
+            assertThat(acknowledge("FLEET_MANAGER", id, null).get("status").asText()).isEqualTo("ACKNOWLEDGED");
+        }
+
+        assertNothingElse(manager);
+        assertNothingElse(support);
+    }
+
+    // ---------------------------------------------------------------- journaux
+
+    /**
+     * Journaux en {@code DEBUG} pendant la création, l'accusé de réception (avec commentaire) et la fermeture d'une
+     * alerte, et leur diffusion : ni coordonnée, ni nom, ni numéro, ni commentaire n'y apparaît.
+     */
+    @Test
+    void noCoordinateNorPersonalDataIsLoggedWhileAlertsArePushed(CapturedOutput output) throws Exception {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, LogLevel.DEBUG));
+        Inbox inbox = subscribedInbox("OPERATOR");
+
+        silentTablets.detect();
+        Frame raised = inbox.next(ALERT_RAISED);
+        String alertId = alertOf(raised).get("id").asText();
+        acknowledge("OPERATOR", alertId, UUID.randomUUID());
+        Frame acknowledged = inbox.next(ALERT_UPDATED);
+        submit(now.minusSeconds(1)).andExpect(status().isOk());
+        inbox.next(ALERT_UPDATED);
+
+        // Les messages portent bien les valeurs témoins : leur absence des journaux n'est pas due à leur absence.
+        assertThat(raised.body()).contains(String.valueOf(LAT)).contains(FIRST_NAME).contains(LAST_NAME);
+        assertThat(acknowledged.body()).contains(COMMENT);
+        assertThat(output.getAll())
+                .doesNotContain(String.valueOf(LAT))
+                .doesNotContain(String.valueOf(LNG).substring(1))
+                .doesNotContain(FIRST_NAME)
+                .doesNotContain(LAST_NAME)
+                .doesNotContain(DRIVER_PHONE.substring(4))
+                .doesNotContain(COMMENT);
+    }
+
+    // ---------------------------------------------------------------- outils
+
+    /**
+     * Publie un témoin sur la destination et vérifie que le prochain message reçu qui concerne les données du test est
+     * ce témoin : rien n'a été publié pour elles entre-temps.
+     */
+    private void assertNothingElse(Inbox inbox) throws Exception {
+        String marker = UUID.randomUUID().toString();
+        broker.convertAndSend(ALERTS_TOPIC, Map.of("type", END, "marker", marker));
+        long deadline = System.nanoTime() + WAIT.toNanos();
+        while (System.nanoTime() < deadline) {
+            Frame frame = inbox.frames.poll(200, TimeUnit.MILLISECONDS);
+            if (frame == null) {
+                continue;
+            }
+            if (frame.body().contains(marker)) {
+                return;
+            }
+            assertThat(concernsThisTest(frame)).as("message inattendu : %s", frame.body()).isFalse();
+        }
+        throw new AssertionError("Témoin non reçu.");
+    }
+
+    /** Message qui porte le véhicule ou le chauffeur du test (les témoins d'abonnement n'en portent pas). */
+    private static boolean concernsThisTest(Frame frame) {
+        return frame.body().contains(V1.toString()) || frame.body().contains(DRIVER.toString());
+    }
+
+    private static JsonNode alertOf(Frame frame) throws Exception {
+        return JSON.readTree(frame.body()).get("data").get("alert");
+    }
+
+    private JsonNode getAlert(String role, String alertId) throws Exception {
+        return JSON.readTree(as(role, get(ALERTS + "/" + alertId))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    private JsonNode listAlerts(String role) throws Exception {
+        return JSON.readTree(as(role, get(ALERTS).param("vehicleId", V1.toString()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    private static List<JsonNode> alertsOf(JsonNode page, String alertId) {
+        List<JsonNode> found = new ArrayList<>();
+        page.get("items").forEach(item -> {
+            if (alertId.equals(item.get("id").asText())) {
+                found.add(item);
+            }
+        });
+        return found;
+    }
+
+    private String alertStatus(String alertId) {
+        return jdbc.queryForObject("SELECT status FROM fidju.alerts WHERE id = ?", String.class,
+                UUID.fromString(alertId));
+    }
+
+    private int alertCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM fidju.alerts WHERE vehicle_id = ?", Integer.class, V1);
+    }
+
+    /** {@code acknowledgeAlert} avec le commentaire témoin ; {@code key} facultative ; rend l'alerte de la réponse. */
+    private JsonNode acknowledge(String role, String alertId, UUID key) throws Exception {
+        MockHttpServletRequestBuilder request = post(ALERTS + "/" + alertId + "/acknowledge")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"comment\":\"" + COMMENT + "\"}");
+        if (key != null) {
+            request.header("Idempotency-Key", key.toString());
+        }
+        return JSON.readTree(as(role, request)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    /** Un point du chauffeur, sous son service, depuis la tablette de V1, avec une nouvelle clé d'idempotence. */
+    private ResultActions submit(Instant recordedAt) throws Exception {
+        String point = "{\"recordedAt\":\"" + recordedAt + "\",\"point\":{\"lat\":" + LAT + ",\"lng\":" + LNG + "},"
+                + "\"source\":\"TABLET\",\"speedMetersPerSecond\":6.4,\"headingDegrees\":182.0,\"accuracyMeters\":8.0}";
+        return mvc.perform(post(POSITIONS)
+                .header(HttpHeaders.AUTHORIZATION, TestTokens.driverOn(T1).subject(DRIVER.toString()).bearer())
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"shiftId\":\"" + shift + "\",\"points\":[" + point + "]}"));
+    }
+
+    private String createPlan(String label, long dueOdometerKm, int noticeKm, long intervalKm) throws Exception {
+        String body = "{\"vehicleId\":\"" + V1 + "\",\"label\":\"" + label + "\",\"dueOdometerKm\":" + dueOdometerKm
+                + ",\"noticeKm\":" + noticeKm + ",\"intervalKm\":" + intervalKm + "}";
+        String id = JSON.readTree(as("FLEET_MANAGER", post("/api/v1/maintenance-plans")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
+                        .andExpect(status().isCreated())
+                        .andReturn().getResponse().getContentAsString())
+                .get("id").asText();
+        TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
+        return id;
+    }
+
+    private void recordReading(long odometerKm) throws Exception {
+        as("FLEET_MANAGER", post("/api/v1/vehicles/" + V1 + "/odometer-readings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"odometerKm\":" + odometerKm + "}"))
+                .andExpect(status().isCreated());
+        TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
+    }
+
+    private void recordMaintenance(String plan, long odometerKm) throws Exception {
+        String performedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString();
+        as("FLEET_MANAGER", post("/api/v1/maintenance-records")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"vehicleId\":\"" + V1 + "\",\"maintenancePlanId\":\"" + plan
+                                + "\",\"performedAt\":\"" + performedAt + "\",\"odometerKm\":" + odometerKm
+                                + ",\"description\":\"Entretien réalisé\"}"))
+                .andExpect(status().isCreated());
+        TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
+    }
+
+    /**
+     * Requête sous le rôle, avec un {@code sub} fixe par rôle : un rejeu sous la même {@code Idempotency-Key} vient du
+     * même appelant.
+     */
+    private ResultActions as(String role, MockHttpServletRequestBuilder request) throws Exception {
+        String subject = UUID.nameUUIDFromBytes(("alerts-ws-" + role).getBytes(UTF_8)).toString();
+        return mvc.perform(request.header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).subject(subject).bearer()));
+    }
+
+    private int publicationCount() {
+        return jdbc.queryForObject("SELECT count(*) FROM fidju.event_publication", Integer.class);
+    }
+
+    private Connection connect(String authorization) {
+        Connection connection = new Connection();
+        StompHeaders headers = new StompHeaders();
+        if (authorization != null) {
+            headers.add(HttpHeaders.AUTHORIZATION, authorization);
+        }
+        connections.add(connection);
+        client.connectAsync("ws://localhost:" + port + "/ws", new WebSocketHttpHeaders(), headers, connection);
+        return connection;
+    }
+
+    /** Session du rôle abonnée à {@code /topic/alerts}, abonnement effectif au courtier. */
+    private Inbox subscribedInbox(String role) throws Exception {
+        StompSession session = connect(TestTokens.tokenFor(role).bearer()).session();
+        Inbox inbox = new Inbox();
+        session.subscribe(ALERTS_TOPIC, inbox);
+        awaitSubscribed(inbox);
+        return inbox;
+    }
+
+    /** Publie un message témoin sur la destination jusqu'à sa réception : l'abonnement est alors effectif. */
+    private void awaitSubscribed(Inbox inbox) {
+        await().atMost(WAIT).pollInterval(Duration.ofMillis(200)).until(() -> {
+            broker.convertAndSend(ALERTS_TOPIC, Map.of("type", PROBE));
+            Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
+            return frame != null && frame.body().contains(PROBE);
+        });
+    }
+
+    private static void awaitClosed(StompSession session) {
+        await().atMost(WAIT).until(() -> !session.isConnected());
+    }
+
+    /** Session STOMP côté client : trames {@code ERROR} reçues (en-tête {@code message}) et trame {@code CONNECTED}. */
+    private static final class Connection extends StompSessionHandlerAdapter {
+
+        final CompletableFuture<StompSession> connected = new CompletableFuture<>();
+        final BlockingQueue<String> errors = new LinkedBlockingQueue<>();
+
+        @Override
+        public void afterConnected(StompSession session, StompHeaders headers) {
+            connected.complete(session);
+        }
+
+        @Override
+        public Type getPayloadType(StompHeaders headers) {
+            return byte[].class;
+        }
+
+        @Override
+        public void handleFrame(StompHeaders headers, Object payload) {
+            String code = headers.getFirst("message");
+            errors.add(code == null ? "" : code);
+        }
+
+        StompSession session() throws Exception {
+            return connected.get(WAIT.toSeconds(), TimeUnit.SECONDS);
+        }
+
+        String nextError() throws InterruptedException {
+            return errors.poll(WAIT.toSeconds(), TimeUnit.SECONDS);
+        }
+    }
+
+    private record Frame(StompHeaders headers, String body) {}
+
+    /** Messages reçus sur un abonnement, corps en texte. */
+    private static final class Inbox implements StompFrameHandler {
+
+        final BlockingQueue<Frame> frames = new LinkedBlockingQueue<>();
+
+        @Override
+        public Type getPayloadType(StompHeaders headers) {
+            return byte[].class;
+        }
+
+        @Override
+        public void handleFrame(StompHeaders headers, Object payload) {
+            frames.add(new Frame(headers, new String((byte[]) payload, UTF_8)));
+        }
+
+        /** Prochain message du type qui concerne les données du test, les témoins et autres messages écartés. */
+        Frame next(String type) throws Exception {
+            long deadline = System.nanoTime() + WAIT.toNanos();
+            while (System.nanoTime() < deadline) {
+                Frame frame = frames.poll(200, TimeUnit.MILLISECONDS);
+                if (frame != null
+                        && type.equals(JSON.readTree(frame.body()).path("type").asText())
+                        && concernsThisTest(frame)) {
+                    return frame;
+                }
+            }
+            throw new AssertionError("Aucun message " + type + " reçu.");
+        }
+    }
+}
