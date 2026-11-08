@@ -89,11 +89,14 @@ class StaffUserController {
                 () -> users.create(user, authorId));
     }
 
-    /** {@code getUser}. */
+    /**
+     * {@code getUser} : chaque réponse {@code 200} est journalisée avec le {@code sub} de l'appelant, le compte consulté et
+     * l'heure ({@link StaffUserService#get}).
+     */
     @GetMapping(USER)
     @PreAuthorize(ADMIN_ONLY)
     public User getUser(@PathVariable("userId") UUID userId) {
-        return users.get(userId);
+        return users.get(userId, requiredUserId());
     }
 
     private String canonical(NewStaffUser user) {
