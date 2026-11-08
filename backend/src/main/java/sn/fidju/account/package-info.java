@@ -7,7 +7,9 @@
  * {@link sn.fidju.account.OtpErrorCode}) ; annuaire des comptes {@link sn.fidju.account.UserDirectory} et
  * {@link sn.fidju.account.DirectoryUser} (L1-ACC-02), avec la liste des comptes chauffeurs triée par nom
  * ({@link sn.fidju.account.UserDirectory#findDriversByName}, {@link sn.fidju.account.DriverSelection}), lue par le
- * module Chauffeurs pour {@code listDrivers} (L1-DSP-02). Entités, dépôts, paramètres, routes d'administration des comptes
+ * module Chauffeurs pour {@code listDrivers} (L1-DSP-02) ; SPI {@link sn.fidju.account.AccountDeactivationGuard}
+ * (chauffeur en course, refus de sa désactivation par {@code 409 RIDE_IN_PROGRESS}), implémentée par le module
+ * Chauffeurs. Entités, dépôts, paramètres, routes d'administration des comptes
  * et client d'administration Keycloak restent en visibilité package ; la vérification des jetons est dans le
  * sous-paquet interne {@code security}.
  *
@@ -18,7 +20,9 @@
  * {@link sn.fidju.fleet.TabletIdentity}), jamais par ses classes internes ; elle pose la tablette admise sur la requête
  * ({@link sn.fidju.shared.CallingTablet}). Elle contrôle aussi les trames STOMP reçues ({@code docs/api/websocket.md},
  * sections 1 et 4) : jeton à la trame {@code CONNECT}, mêmes contrôles que l'API REST, autorisation de chaque
- * {@code SUBSCRIBE}, refus de toute trame {@code SEND}.
+ * {@code SUBSCRIBE}, refus de toute trame {@code SEND}. Elle refuse enfin, sur l'API REST comme à la trame
+ * {@code CONNECT}, le jeton d'un compte désactivé ({@code 403 ACCOUNT_DISABLED}), d'après l'annuaire du module relu à
+ * chaque requête.
  */
 @ApplicationModule(displayName = "Comptes")
 package sn.fidju.account;

@@ -23,6 +23,7 @@ class AccountException extends RuntimeException {
         IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
         USER_ALREADY_EXISTS(409, "Compte déjà existant"),
         EMPLOYEE_NUMBER_ALREADY_EXISTS(409, "Matricule déjà utilisé"),
+        RIDE_IN_PROGRESS(409, "Course en cours"),
         IDEMPOTENCY_KEY_REUSED(422, "Clé d'idempotence déjà utilisée"),
         DRIVER_PROFILE_REQUIRED(422, "Profil chauffeur obligatoire");
 

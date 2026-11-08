@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -26,6 +27,8 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
             String username, String firstName, String lastName, String email, Instant createdAt, Set<Role> roles) {}
 
     private final Map<UUID, Account> accounts = new HashMap<>();
+    private final Set<UUID> disabled = new HashSet<>();
+    private final Map<UUID, Integer> logouts = new HashMap<>();
     private final Clock clock;
 
     /** @param clock heure de création des comptes, comme le {@code createdTimestamp} de Keycloak */
@@ -76,9 +79,42 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
                         entry.getValue().roles()));
     }
 
+    /**
+     * Retient l'état demandé, que le compte soit connu ou non du faux fournisseur : ses comptes étant perdus au
+     * redémarrage, un compte de l'annuaire local peut lui être inconnu en développement.
+     */
+    @Override
+    public synchronized void setEnabled(UUID userId, boolean enabled) {
+        if (enabled) {
+            disabled.remove(userId);
+        } else {
+            disabled.add(userId);
+        }
+        log.info("Faux Keycloak : compte {} {} (aucun compte réel).", userId, enabled ? "réactivé" : "désactivé");
+    }
+
+    /** Compte les déconnexions demandées, que le compte soit connu ou non (voir {@link #setEnabled}). */
+    @Override
+    public synchronized void logout(UUID userId) {
+        logouts.merge(userId, 1, Integer::sum);
+        log.info("Faux Keycloak : sessions du compte {} révoquées (aucune session réelle).", userId);
+    }
+
     @Override
     public synchronized void deleteUser(UUID userId) {
         accounts.remove(userId);
+        disabled.remove(userId);
+        logouts.remove(userId);
+    }
+
+    /** Faux si le compte a été désactivé et pas réactivé depuis (pour les tests). */
+    synchronized boolean isEnabled(UUID userId) {
+        return !disabled.contains(userId);
+    }
+
+    /** Nombre de déconnexions demandées pour ce compte (pour les tests). */
+    synchronized int logoutsOf(UUID userId) {
+        return logouts.getOrDefault(userId, 0);
     }
 
     /** Compte présent (pour les tests). */
@@ -100,5 +136,7 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
     /** Oublie tous les comptes (pour les tests). */
     synchronized void clear() {
         accounts.clear();
+        disabled.clear();
+        logouts.clear();
     }
 }

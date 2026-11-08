@@ -19,6 +19,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -51,7 +52,11 @@ class StaffUserAccessTraceTests {
         users = mock(StaffUserRepository.class);
         trace = mock(StaffUserAccessTrace.class);
         service = new StaffUserService(
-                users, mock(KeycloakAdminJournal.class), trace, Clock.fixed(NOW, ZoneOffset.UTC));
+                users,
+                mock(KeycloakAdminJournal.class),
+                trace,
+                new StaticListableBeanFactory().getBeanProvider(AccountDeactivationGuard.class),
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     // ---------------------------------------------------------------- écriture de la ligne par le service

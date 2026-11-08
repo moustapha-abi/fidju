@@ -50,8 +50,10 @@
  * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service par origine, annulées et non payées), implémentées
  * par le module Courses, et la SPI {@link sn.fidju.driver.ShiftCollections} (encaissements en espèces d'un service, base
  * de la remise de caisse, et paiements mobiles réussis du service), implémentée par le module Paiement. Implémente les SPI
- * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.ShiftOdometerCorrections} du module Flotte. Entités,
- * dépôts, services, contrôleur et corps de requête et de réponse restent en visibilité package.
+ * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.ShiftOdometerCorrections} du module Flotte, et la
+ * SPI {@link sn.fidju.account.AccountDeactivationGuard} du module Comptes (chauffeur en course : refus de sa
+ * désactivation, L1-ACC-02). Entités, dépôts, services, contrôleur et corps de requête et de réponse restent en
+ * visibilité package.
  *
  * <p>L1-DSP-02, partie 2a : liste des chauffeurs avec leur disponibilité et leur véhicule (route
  * {@code /api/v1/drivers}, {@code listDrivers}), lue dans l'annuaire du module Comptes.
@@ -64,7 +66,8 @@
  * {@link sn.fidju.fleet.VehicleStatus}, {@link sn.fidju.fleet.VehicleShiftGuard},
  * {@link sn.fidju.fleet.OdometerReadingService}, {@link sn.fidju.fleet.ShiftOdometerCorrections}), du module Comptes par son API
  * publique ({@link sn.fidju.account.UserDirectory}, {@link sn.fidju.account.DirectoryUser},
- * {@link sn.fidju.account.DriverSelection} ; dépendance prévue par {@code evenements-modules.md}, section 2) et du
+ * {@link sn.fidju.account.DriverSelection}, {@link sn.fidju.account.AccountDeactivationGuard} ; dépendance prévue par
+ * {@code evenements-modules.md}, section 2) et du
  * paquet technique partagé.
  */
 @ApplicationModule(displayName = "Chauffeurs", allowedDependencies = {"shared", "fleet", "account"})

@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -22,7 +23,8 @@ import sn.fidju.account.StaffUserViews.UserPage;
 
 /**
  * Comptes chauffeurs et back-office (L1-ACC-02, partie 2a) : création dans Keycloak et dans la table locale, lecture,
- * liste, et annuaire public {@link UserDirectory}. Chaque lecture d'un compte par {@code getUser} est journalisée
+ * liste, désactivation et réactivation ({@link #deactivate}, {@link #activate}), et annuaire public
+ * {@link UserDirectory}. Chaque lecture d'un compte par {@code getUser} est journalisée
  * ({@link #get}, {@link StaffUserAccessTrace} ; ADR 0041, point 7) ; les lectures de l'annuaire par les autres modules
  * ne le sont pas.
  *
@@ -64,13 +66,19 @@ class StaffUserService implements UserDirectory {
     private final StaffUserRepository users;
     private final KeycloakAdminJournal keycloak;
     private final StaffUserAccessTrace accessTrace;
+    private final ObjectProvider<AccountDeactivationGuard> deactivationGuards;
     private final Clock clock;
 
     StaffUserService(
-            StaffUserRepository users, KeycloakAdminJournal keycloak, StaffUserAccessTrace accessTrace, Clock clock) {
+            StaffUserRepository users,
+            KeycloakAdminJournal keycloak,
+            StaffUserAccessTrace accessTrace,
+            ObjectProvider<AccountDeactivationGuard> deactivationGuards,
+            Clock clock) {
         this.users = users;
         this.keycloak = keycloak;
         this.accessTrace = accessTrace;
+        this.deactivationGuards = deactivationGuards;
         this.clock = clock;
     }
 
@@ -132,6 +140,92 @@ class StaffUserService implements UserDirectory {
         User user = users.findStaffById(userId).map(StaffUserService::view).orElseThrow(AccountException::notFound);
         accessTrace.record(userId, readerId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
         return user;
+    }
+
+    /**
+     * {@code deactivateUser} : compte chauffeur ou back-office désactivé dans la table locale et dans Keycloak, puis ses
+     * sessions Keycloak révoquées. Ses jetons d'accès déjà émis sont ensuite refusés par le cœur
+     * ({@code 403 ACCOUNT_DISABLED}, {@code sn.fidju.account.security}), qui lit l'état actif dans la table locale.
+     *
+     * <p>Dans une transaction :
+     *
+     * <ol>
+     *   <li>ligne du compte verrouillée ({@code 404 RESOURCE_NOT_FOUND} si le compte est inconnu ou n'est qu'un
+     *       passager, comme {@code getUser}) ;
+     *   <li>chauffeur en course ({@link AccountDeactivationGuard}) : {@code 409 RIDE_IN_PROGRESS}, rien n'est changé ;
+     *   <li>compte local marqué inactif (s'il ne l'était pas déjà), avec l'auteur et l'heure ;
+     *   <li>compte désactivé dans Keycloak, puis sessions révoquées, chaque appel inscrit au journal d'audit
+     *       ({@link KeycloakAdminJournal}), réussi ou non.
+     * </ol>
+     *
+     * <p><b>Échec de Keycloak</b> (désactivation ou révocation des sessions : erreur, délai, réponse perdue, ou toute
+     * autre {@link RuntimeException} levée pendant ces deux appels, pas seulement {@link KeycloakAdminException}) : le
+     * refus local ne dépend jamais de Keycloak. La transaction est validée avec le compte local inactif, et les jetons
+     * déjà émis sont refusés dès cette validation ; la requête échoue en erreur serveur
+     * ({@link IncompleteOperationException}), réponse jamais mémorisée par la clé d'idempotence. On garde le compte
+     * inactif même quand c'est la désactivation dans Keycloak qui échoue : sa réponse a pu être perdue après son
+     * traitement, et un compte actif dans la table locale mais désactivé dans Keycloak laisserait passer ses jetons. Au
+     * pire, le compte reste actif dans Keycloak avec ses sessions jusqu'au renvoi : il peut encore s'y connecter, mais
+     * le cœur refuse tous ses jetons.
+     *
+     * <p><b>Renvoi</b> (avec ou sans la même clé) sur un compte déjà inactif : la ligne locale n'est pas réécrite (auteur
+     * et heure de la désactivation gardés), les deux appels à Keycloak sont refaits (sans effet s'ils l'ont déjà été),
+     * puis {@code 200}. Aucun chemin ne rend le compte actif : seul {@link #activate} le fait.
+     *
+     * @param authorId administrateur ({@code sub} du jeton)
+     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} ou {@code 409 RIDE_IN_PROGRESS} (rien n'est changé)
+     * @throws IncompleteOperationException échec pendant les appels à Keycloak, compte local inactif validé ; cause :
+     *     l'échec d'origine ({@link KeycloakAdminException} ou autre {@link RuntimeException})
+     */
+    @Transactional(noRollbackFor = {AccountException.class, IncompleteOperationException.class})
+    public User deactivate(UUID userId, UUID authorId) {
+        StoredUser user = users.lockStaffById(userId).orElseThrow(AccountException::notFound);
+        if (user.roles().contains(Role.DRIVER) && hasRideInProgress(userId)) {
+            log.info("Désactivation refusée (RIDE_IN_PROGRESS) : compte {}, auteur {}.", userId, authorId);
+            throw new AccountException(
+                    AccountException.Code.RIDE_IN_PROGRESS,
+                    "Ce chauffeur a une course en cours : il ne peut pas être désactivé avant la fin de la course.");
+        }
+        if (user.enabled()) {
+            users.updateEnabled(userId, false, authorId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
+        }
+        try {
+            // Seuls les appels à Keycloak, chacun journalisé : tout échec (KeycloakAdminException ou autre
+            // RuntimeException, du client HTTP par exemple) garde le compte local inactif.
+            keycloak.setEnabled(authorId, userId, false);
+            keycloak.logout(authorId, userId);
+        } catch (RuntimeException e) {
+            log.error("Désactivation du compte {} par {} inachevée dans Keycloak : compte inactif dans le cœur (jetons"
+                    + " refusés), désactivation ou révocation des sessions à reprendre par un renvoi.", userId, authorId);
+            throw new IncompleteOperationException(
+                    "Désactivation inachevée dans Keycloak : compte inactif dans le cœur, à renvoyer.", e);
+        }
+        log.info("Compte {} désactivé par {}.", userId, authorId);
+        return view(users.findById(userId).orElseThrow());
+    }
+
+    /**
+     * {@code activateUser} : compte chauffeur ou back-office réactivé dans la table locale et dans Keycloak. L'appel à
+     * Keycloak est refait même pour un compte déjà actif. Un échec de Keycloak annule la transaction : le compte local
+     * reste inactif, et ses jetons restent refusés.
+     *
+     * @param authorId administrateur ({@code sub} du jeton)
+     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} si le compte est inconnu ou n'est qu'un passager
+     * @throws KeycloakAdminException échec de Keycloak
+     */
+    @Transactional(noRollbackFor = AccountException.class)
+    public User activate(UUID userId, UUID authorId) {
+        StoredUser user = users.lockStaffById(userId).orElseThrow(AccountException::notFound);
+        if (!user.enabled()) {
+            users.updateEnabled(userId, true, authorId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
+        }
+        keycloak.setEnabled(authorId, userId, true);
+        log.info("Compte {} réactivé par {}.", userId, authorId);
+        return view(users.findById(userId).orElseThrow());
+    }
+
+    private boolean hasRideInProgress(UUID driverId) {
+        return deactivationGuards.orderedStream().anyMatch(guard -> guard.hasRideInProgress(driverId));
     }
 
     /**

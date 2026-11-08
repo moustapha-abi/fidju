@@ -93,6 +93,23 @@ interface KeycloakAdmin {
     void assignRealmRoles(UUID userId, Set<Role> roles);
 
     /**
+     * Active ou désactive le compte ({@code enabled} de Keycloak). Un compte désactivé ne peut plus se connecter ni
+     * renouveler ses jetons ; ses jetons d'accès déjà émis restent valables jusqu'à leur expiration, d'où le refus
+     * {@code 403 ACCOUNT_DISABLED} du cœur. Ne touche à aucun autre champ du compte. Sans effet si le compte est déjà
+     * dans l'état demandé.
+     *
+     * @throws KeycloakAdminException compte inconnu de Keycloak ({@code 404}), ou échec de Keycloak
+     */
+    void setEnabled(UUID userId, boolean enabled);
+
+    /**
+     * Révoque toutes les sessions du compte dans Keycloak (déconnexion) : ses jetons de renouvellement ne servent plus.
+     *
+     * @throws KeycloakAdminException compte inconnu de Keycloak ({@code 404}), ou échec de Keycloak
+     */
+    void logout(UUID userId);
+
+    /**
      * Supprime le compte ; un compte déjà absent n'est pas une erreur.
      *
      * @throws KeycloakAdminException échec de Keycloak

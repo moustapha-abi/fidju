@@ -34,9 +34,9 @@ import org.springframework.web.util.UriUtils;
  * confidentiel {@code fidju-backend} (jeton obtenu par {@code client_credentials}).
  *
  * <p>Droits nécessaires au compte de service (rôles du client {@code realm-management}) : {@code manage-users} (création,
- * attribution des rôles, suppression) et {@code view-users} (recherche d'un compte par nom d'utilisateur, lecture de ses
- * rôles et des rôles de royaume qui lui sont attribuables, {@code role-mappings/realm/available}, qui évite le droit
- * {@code view-realm}).
+ * attribution des rôles, suppression, désactivation et réactivation, révocation des sessions) et {@code view-users}
+ * (recherche d'un compte par nom d'utilisateur, lecture d'un compte et de ses rôles et des rôles de royaume qui lui sont
+ * attribuables, {@code role-mappings/realm/available}, qui évite le droit {@code view-realm}).
  *
  * <p><b>Secrets</b> (C22) : le secret du client n'est envoyé qu'au point de jeton, dans le corps du formulaire ; ni lui,
  * ni le jeton d'accès, ni le corps d'une réponse de Keycloak ne sont journalisés ni recopiés dans un message d'erreur.
@@ -49,6 +49,8 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
 
     private static final ParameterizedTypeReference<List<RealmRole>> ROLE_LIST = new ParameterizedTypeReference<>() {};
     private static final ParameterizedTypeReference<List<UserRepresentation>> USER_LIST =
+            new ParameterizedTypeReference<>() {};
+    private static final ParameterizedTypeReference<LinkedHashMap<String, Object>> REPRESENTATION =
             new ParameterizedTypeReference<>() {};
 
     private final RestClient rest;
@@ -213,6 +215,55 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
                     .toBodilessEntity();
         } catch (RestClientException e) {
             throw failure("attribution des rôles", e);
+        }
+    }
+
+    /**
+     * Lit le compte ({@code GET .../users/{id}}), puis le renvoie tel quel avec le seul champ {@code enabled} changé
+     * ({@code PUT .../users/{id}}) : renvoyer la représentation entière évite qu'une mise à jour partielle efface un
+     * champ du compte (nom, courriel, attributs). La représentation n'est gardée qu'en mémoire, le temps de l'appel ;
+     * elle n'est ni journalisée ni recopiée dans un message d'erreur.
+     */
+    @Override
+    public void setEnabled(UUID userId, boolean enabled) {
+        URI user = URI.create(adminRealmUrl + "/users/" + userId);
+        Map<String, Object> representation;
+        try {
+            representation = rest.get().uri(user).headers(bearer()).retrieve().body(REPRESENTATION);
+        } catch (RestClientException e) {
+            throw failure("lecture du compte", e);
+        }
+        if (representation == null) {
+            throw new KeycloakAdminException("Keycloak n'a pas renvoyé le compte.", (Integer) null);
+        }
+        if (Boolean.valueOf(enabled).equals(representation.get("enabled"))) {
+            return;
+        }
+        representation.put("enabled", enabled);
+        try {
+            rest.put()
+                    .uri(user)
+                    .headers(bearer())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(representation)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientException e) {
+            throw failure(enabled ? "réactivation du compte" : "désactivation du compte", e);
+        }
+    }
+
+    /** {@code POST .../users/{id}/logout} : supprime toutes les sessions du compte. */
+    @Override
+    public void logout(UUID userId) {
+        try {
+            rest.post()
+                    .uri(URI.create(adminRealmUrl + "/users/" + userId + "/logout"))
+                    .headers(bearer())
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientException e) {
+            throw failure("révocation des sessions", e);
         }
     }
 

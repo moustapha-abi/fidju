@@ -152,6 +152,28 @@ class StaffUserRepository {
     }
 
     /**
+     * Compte chauffeur ou back-office de cet identifiant, verrouillé jusqu'à la fin de la transaction
+     * ({@code SELECT ... FOR UPDATE} de la ligne du compte) : désactivations et réactivations d'un même compte en série.
+     */
+    Optional<StoredUser> lockStaffById(UUID id) {
+        return jdbc.query(SELECT + " WHERE u.id = :id AND " + STAFF_ONLY + " FOR UPDATE OF u",
+                        new MapSqlParameterSource("id", id), ROW_MAPPER)
+                .stream()
+                .findFirst();
+    }
+
+    /** Change l'état actif du compte, avec l'auteur et l'heure de la modification. */
+    void updateEnabled(UUID id, boolean enabled, UUID authorId, Instant now) {
+        jdbc.update("UPDATE fidju.users SET enabled = :enabled, updated_at = :at, updated_by_id = :authorId"
+                        + " WHERE id = :id",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("enabled", enabled)
+                        .addValue("at", now.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE)
+                        .addValue("authorId", authorId));
+    }
+
+    /**
      * Comptes chauffeurs et back-office, du plus récent au plus ancien (date de création, puis identifiant, tous deux
      * décroissants), après {@code after} s'il est donné.
      */

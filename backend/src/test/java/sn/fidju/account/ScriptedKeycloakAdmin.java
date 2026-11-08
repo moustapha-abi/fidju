@@ -24,6 +24,9 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     private volatile boolean failRoleAssignment;
     private volatile boolean failDeletion;
     private volatile boolean failSearch;
+    private volatile boolean failEnabledChange;
+    private volatile boolean failLogout;
+    private volatile RuntimeException unexpectedLogoutFailure;
     private volatile LostCreation lostCreation = LostCreation.NONE;
 
     ScriptedKeycloakAdmin(Clock clock) {
@@ -42,6 +45,23 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failSearch = fail;
     }
 
+    void failEnabledChange(boolean fail) {
+        failEnabledChange = fail;
+    }
+
+    /** Révocation des sessions en échec ({@code 503}) : aucune déconnexion n'est comptée. */
+    void failLogout(boolean fail) {
+        failLogout = fail;
+    }
+
+    /**
+     * Révocation des sessions en échec par une exception qui n'est pas une {@link KeycloakAdminException} (erreur
+     * inattendue du client, par exemple) ; {@code null} pour l'arrêter.
+     */
+    void failLogoutUnexpectedly(RuntimeException failure) {
+        unexpectedLogoutFailure = failure;
+    }
+
     void loseCreation(LostCreation lost) {
         lostCreation = lost;
     }
@@ -51,6 +71,9 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failRoleAssignment = false;
         failDeletion = false;
         failSearch = false;
+        failEnabledChange = false;
+        failLogout = false;
+        unexpectedLogoutFailure = null;
         lostCreation = LostCreation.NONE;
         clear();
     }
@@ -89,6 +112,26 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
             throw new KeycloakAdminException("Échec simulé : attribution des rôles.", 500);
         }
         super.assignRealmRoles(userId, roles);
+    }
+
+    @Override
+    public void setEnabled(UUID userId, boolean enabled) {
+        if (failEnabledChange) {
+            throw new KeycloakAdminException("Échec simulé : activation ou désactivation du compte.", 503);
+        }
+        super.setEnabled(userId, enabled);
+    }
+
+    @Override
+    public void logout(UUID userId) {
+        RuntimeException unexpected = unexpectedLogoutFailure;
+        if (unexpected != null) {
+            throw unexpected;
+        }
+        if (failLogout) {
+            throw new KeycloakAdminException("Échec simulé : révocation des sessions.", 503);
+        }
+        super.logout(userId);
     }
 
     @Override
