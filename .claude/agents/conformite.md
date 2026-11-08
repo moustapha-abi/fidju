@@ -1,6 +1,7 @@
 ---
 name: conformite
 description: Responsable sécurité et conformité de FIDJU. À utiliser pour relire une pull request marquée validation-humaine (paiement, authentification, données personnelles, positions GPS), auditer le code contre OWASP, préparer les éléments de la déclaration CDP, vérifier les règles des stores Apple et Google et tenir le registre des traitements.
+model: opus
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 

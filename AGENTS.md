@@ -8,6 +8,17 @@ Respecter l'ordre des sources défini dans `CLAUDE.md` : décisions validées, d
 
 Respecter les responsabilités par dossier et le cycle une issue, une branche `lot<N>/<module>-<sujet-court>`, une PR. Ne pas élargir le périmètre du lot ni modifier une décision validée sans validation du product owner.
 
+## Mode implémentation (ADR 0050)
+
+Quand une issue t'est confiée par un commentaire de mission (modèle dans `docs/codex/missions.md`) :
+
+- travailler uniquement dans les dossiers autorisés par la mission, sur une branche `lot<N>/<module>-<sujet-court>`, avec une seule pull request ;
+- remplir `.github/PULL_REQUEST_TEMPLATE.md` (issue liée, comment tester, grille, preuves) et lancer les tests du dossier modifié avant de pousser ;
+- messages de commit au format Conventional Commits, en français ;
+- ne pas lire `docs/api/openapi.yaml` en entier : chercher la route utile ;
+- s'arrêter et le signaler dans l'issue si la mission touche à `validation-humaine`, à une décision de `docs/decisions/`, au contrat d'API ou au modèle de données, ou si deux sources de vérité se contredisent ;
+- ne jamais fusionner.
+
 ## Garde-fous humains
 
 - Ne jamais fusionner dans `main` : la fusion appartient à l'agent `product-owner`, selon l'ADR 0008.
