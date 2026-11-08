@@ -376,10 +376,12 @@ class StaffUserUpdateApiIntegrationTests {
                 .isEqualTo("FLEET_MANAGER,SUPPORT");
         assertThat(auditTrail()).endsWith(
                 "REMOVE_REALM_ROLES|SUCCEEDED|" + operator + "|" + admin + "|" + at + "|{OPERATOR}",
+                // Rôle du back-office ajouté : sessions révoquées avant l'ajout, puis après (session ouverte entre les
+                // deux) ; le rôle n'est obtenu qu'à une nouvelle connexion avec double facteur (ADR 0020).
+                "LOGOUT_USER|SUCCEEDED|" + operator + "|" + admin + "|" + at + "|null",
                 "ASSIGN_REALM_ROLES|SUCCEEDED|" + operator + "|" + admin + "|" + at + "|{FLEET_MANAGER,SUPPORT}",
-                // Rôle du back-office ajouté : sessions révoquées, nouvelle connexion avec double facteur (ADR 0020).
                 "LOGOUT_USER|SUCCEEDED|" + operator + "|" + admin + "|" + at + "|null");
-        assertThat(keycloak.logoutsOf(operator)).isEqualTo(1);
+        assertThat(keycloak.logoutsOf(operator)).isEqualTo(2);
         // Liste filtrée par rôle : à jour.
         asAdmin(get(USERS + "?role=SUPPORT"))
                 .andExpect(jsonPath("$.items[0].id").value(operator.toString()));
@@ -457,37 +459,40 @@ class StaffUserUpdateApiIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"roles\":[\"DRIVER\",\"OPERATOR\"]}"))
                 .andExpect(status().isOk());
-        assertThat(keycloak.logoutsOf(driver)).isEqualTo(1);
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(2);
         assertThat(auditTrail()).last().asString().startsWith("LOGOUT_USER|SUCCEEDED|" + driver + "|" + admin);
 
         asAdmin(patch(USERS + "/" + driver)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"roles\":[\"DRIVER\"]}"))
                 .andExpect(status().isOk());
-        assertThat(keycloak.logoutsOf(driver)).isEqualTo(1);
-        assertThat(auditTrail()).filteredOn(line -> line.startsWith("LOGOUT_USER")).hasSize(1);
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(2);
+        assertThat(auditTrail()).filteredOn(line -> line.startsWith("LOGOUT_USER")).hasSize(2);
     }
 
     /**
-     * Révocation des sessions en échec après l'ajout d'un rôle du back-office : erreur serveur, rien d'écrit dans le
-     * cœur ni mémorisé ; le renvoi avec la même clé refait l'attribution (rôle déjà attribué ignoré) et la révocation.
+     * Première révocation des sessions en échec, avant l'ajout d'un rôle du back-office : erreur serveur, aucun rôle
+     * ajouté dans Keycloak, rien d'écrit dans le cœur ni mémorisé ; le renvoi avec la même clé révoque, ajoute,
+     * révoque de nouveau et répond {@code 200}.
      */
     @Test
-    void aLogoutFailureAfterAddingABackOfficeRoleWritesNothingAndTheRetryRevokes() throws Exception {
+    void aFailureOfTheFirstLogoutAddsNoRoleAndTheRetryConverges() throws Exception {
         UUID driver = createdId(DRIVER_BODY);
         UUID key = UUID.randomUUID();
         String body = "{\"roles\":[\"DRIVER\",\"ADMIN\"]}";
+        int assignmentsBefore = assignments();
         keycloak.failLogout(true);
 
         assertThatThrownBy(() -> asAdmin(patch(USERS + "/" + driver).header(KEY, key.toString())
                         .contentType(MediaType.APPLICATION_JSON).content(body)))
                 .hasRootCauseInstanceOf(KeycloakAdminException.class);
-        assertThat(jdbc.queryForObject(
-                        "SELECT array_to_string(roles, ',') FROM fidju.users WHERE id = ?", String.class, driver))
-                .isEqualTo("DRIVER");
+        assertThat(rolesInTable(driver)).isEqualTo("DRIVER");
         assertThat(changes()).isEmpty();
         assertThat(storedResponses()).isZero();
         assertThat(keycloak.logoutsOf(driver)).isZero();
+        assertThat(keycloak.rolesOf(driver)).containsExactly(Role.DRIVER);
+        assertThat(assignments()).isEqualTo(assignmentsBefore);
+        assertThat(auditTrail()).noneMatch(line -> line.startsWith("REMOVE_REALM_ROLES"));
         assertThat(auditTrail()).last().asString().startsWith("LOGOUT_USER|FAILED|" + driver);
 
         keycloak.failLogout(false);
@@ -496,8 +501,87 @@ class StaffUserUpdateApiIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(header().doesNotExist("Idempotent-Replayed"))
                 .andExpect(jsonPath("$.roles[1]").value("ADMIN"));
-        assertThat(keycloak.logoutsOf(driver)).isEqualTo(1);
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(2);
         assertThat(keycloak.rolesOf(driver)).containsExactlyInAnyOrder(Role.DRIVER, Role.ADMIN);
+        assertThat(storedResponses()).isEqualTo(1);
+    }
+
+    /**
+     * Seconde révocation en échec, après l'ajout : le rôle du back-office ajouté est retiré par compensation
+     * ({@code REMOVE_REALM_ROLES}), rien n'est écrit ni mémorisé ; le renvoi avec la même clé converge ({@code 200},
+     * rôle en place, sessions révoquées après l'ajout).
+     */
+    @Test
+    void aFailureOfTheSecondLogoutRemovesTheAddedRoleAndTheRetryConverges() throws Exception {
+        UUID driver = createdId(DRIVER_BODY);
+        UUID key = UUID.randomUUID();
+        String body = "{\"roles\":[\"DRIVER\",\"ADMIN\"]}";
+        Instant at = START.plus(Duration.ofMinutes(3));
+        clock.set(at);
+        keycloak.failLogoutFromCall(2);
+
+        assertThatThrownBy(() -> asAdmin(patch(USERS + "/" + driver).header(KEY, key.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body)))
+                .hasRootCauseInstanceOf(KeycloakAdminException.class);
+        assertThat(keycloak.rolesOf(driver)).containsExactly(Role.DRIVER);
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(1);
+        assertThat(auditTrail()).endsWith(
+                "LOGOUT_USER|SUCCEEDED|" + driver + "|" + admin + "|" + at + "|null",
+                "ASSIGN_REALM_ROLES|SUCCEEDED|" + driver + "|" + admin + "|" + at + "|{ADMIN}",
+                "LOGOUT_USER|FAILED|" + driver + "|" + admin + "|" + at + "|null",
+                "REMOVE_REALM_ROLES|SUCCEEDED|" + driver + "|" + admin + "|" + at + "|{ADMIN}");
+        assertThat(rolesInTable(driver)).isEqualTo("DRIVER");
+        assertThat(changes()).isEmpty();
+        assertThat(storedResponses()).isZero();
+
+        keycloak.failLogoutFromCall(0);
+        clock.advance(Duration.ofMinutes(1));
+        asAdmin(patch(USERS + "/" + driver).header(KEY, key.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.roles[1]").value("ADMIN"));
+        assertThat(keycloak.rolesOf(driver)).containsExactlyInAnyOrder(Role.DRIVER, Role.ADMIN);
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(3);
+        assertThat(auditTrail()).last().asString().startsWith("LOGOUT_USER|SUCCEEDED|" + driver);
+        assertThat(rolesInTable(driver)).isEqualTo("DRIVER,ADMIN");
+        assertThat(changes()).singleElement().asString().endsWith("|{roles}");
+        assertThat(storedResponses()).isEqualTo(1);
+    }
+
+    /**
+     * Compensation en échec à son tour : erreur serveur, rien d'écrit ni mémorisé, journal {@code ERROR} avec les
+     * identifiants et les noms des rôles à retirer à la main (aucune donnée personnelle) ; le renvoi converge.
+     */
+    @Test
+    void aFailedCompensationIsLoggedForManualFollowUp(CapturedOutput output) throws Exception {
+        UUID driver = createdId(DRIVER_BODY);
+        UUID key = UUID.randomUUID();
+        String body = "{\"roles\":[\"DRIVER\",\"ADMIN\"]}";
+        keycloak.failLogoutFromCall(2);
+        keycloak.failRoleRemoval(true);
+
+        assertThatThrownBy(() -> asAdmin(patch(USERS + "/" + driver).header(KEY, key.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body)))
+                .hasRootCauseInstanceOf(KeycloakAdminException.class);
+        // Risque résiduel : le rôle reste dans Keycloak, sessions non révoquées après l'ajout.
+        assertThat(keycloak.rolesOf(driver)).containsExactlyInAnyOrder(Role.DRIVER, Role.ADMIN);
+        assertThat(auditTrail()).last().asString().startsWith("REMOVE_REALM_ROLES|FAILED|" + driver);
+        assertThat(rolesInTable(driver)).isEqualTo("DRIVER");
+        assertThat(changes()).isEmpty();
+        assertThat(storedResponses()).isZero();
+        assertThat(output.getAll())
+                .contains("Compensation impossible : le compte Keycloak " + driver + " (modification par " + admin)
+                .contains("back-office [ADMIN]")
+                .doesNotContain("+221770000401", "chauffeur.u4@fidju.test", "PrenomU4", "NomU4", "FDJ-U401");
+
+        keycloak.failLogoutFromCall(0);
+        keycloak.failRoleRemoval(false);
+        asAdmin(patch(USERS + "/" + driver).header(KEY, key.toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk());
+        assertThat(keycloak.rolesOf(driver)).containsExactlyInAnyOrder(Role.DRIVER, Role.ADMIN);
+        assertThat(auditTrail()).last().asString().startsWith("LOGOUT_USER|SUCCEEDED|" + driver);
         assertThat(storedResponses()).isEqualTo(1);
     }
 
@@ -776,6 +860,17 @@ class StaffUserUpdateApiIntegrationTests {
 
     private String firstName(UUID id) {
         return jdbc.queryForObject("SELECT first_name FROM fidju.users WHERE id = ?", String.class, id);
+    }
+
+    private String rolesInTable(UUID id) {
+        return jdbc.queryForObject(
+                "SELECT array_to_string(roles, ',') FROM fidju.users WHERE id = ?", String.class, id);
+    }
+
+    /** Lignes {@code ASSIGN_REALM_ROLES} du journal d'audit, réussies ou non. */
+    private int assignments() {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM fidju.keycloak_admin_calls WHERE action = 'ASSIGN_REALM_ROLES'", Integer.class);
     }
 
     private int storedResponses() {

@@ -30,10 +30,12 @@ import sn.fidju.account.StaffUserViews.User;
  *       ({@code 409 USER_ALREADY_EXISTS}) ;
  *   <li>appels à Keycloak, chacun inscrit au journal d'audit ({@link KeycloakAdminJournal}), et seulement s'il y a
  *       quelque chose à changer : nom d'utilisateur, prénom, nom, courriel ({@code UPDATE_USER}) ; rôles retirés
- *       ({@code REMOVE_REALM_ROLES}) ; rôles ajoutés ({@code ASSIGN_REALM_ROLES}) ; si un rôle du back-office
- *       ({@link #BACK_OFFICE_ROLES}) est ajouté, sessions Keycloak révoquées ({@code LOGOUT_USER}), pour que le rôle ne
- *       soit obtenu qu'à une nouvelle connexion avec le double facteur (ADR 0020). Un nom d'utilisateur ou un courriel
- *       déjà pris dans Keycloak seul donne les mêmes refus {@code 409} que la table locale ;
+ *       ({@code REMOVE_REALM_ROLES}) ; si un rôle du back-office ({@link #BACK_OFFICE_ROLES}) va être ajouté,
+ *       sessions Keycloak révoquées ({@code LOGOUT_USER}) <em>avant</em> l'ajout ; rôles ajoutés
+ *       ({@code ASSIGN_REALM_ROLES}) ; puis, pour un rôle du back-office, sessions révoquées de nouveau (session ouverte
+ *       entre les deux appels). Le rôle n'est ainsi obtenu qu'à une nouvelle connexion avec le double facteur
+ *       (ADR 0020). Un nom d'utilisateur ou un courriel déjà pris dans Keycloak seul donne les mêmes refus {@code 409}
+ *       que la table locale ;
  *   <li>écriture locale (auteur et heure dans {@code updated_by_id} et {@code updated_at}), puis une ligne du journal des
  *       modifications ({@link StaffUserChangeTrace} : compte, auteur, heure, noms des champs changés).
  * </ol>
@@ -50,9 +52,12 @@ import sn.fidju.account.StaffUserViews.User;
  * en erreur serveur, jamais mémorisée par la clé d'idempotence, et le renvoi (même clé ou sans clé) refait tous les
  * appels, qui sont sans effet s'ils ont déjà été faits. Les appels sont ordonnés pour que l'état laissé dans Keycloak
  * par un échec en cours de route n'accorde jamais plus de droits que l'ancien ou le nouvel état : identité d'abord (le
- * seul appel qui peut être refusé en {@code 409}, avant tout changement de rôle), puis retraits, puis ajouts. Au pire,
- * Keycloak a déjà la nouvelle identité ou moins de rôles que la table locale jusqu'au renvoi. Aucune compensation n'est
- * tentée : elle pourrait échouer à son tour, et le renvoi converge.
+ * seul appel qui peut être refusé en {@code 409}, avant tout changement de rôle), puis retraits, puis révocation des
+ * sessions (pour un rôle du back-office), puis ajouts, puis seconde révocation. Avant l'ajout, au pire, Keycloak a déjà
+ * la nouvelle identité ou moins de rôles que la table locale jusqu'au renvoi, sans compensation (le renvoi converge).
+ * Un échec de l'ajout ou de la seconde révocation déclenche une compensation en meilleur effort : les rôles du
+ * back-office ajoutés sont retirés dans Keycloak ({@code REMOVE_REALM_ROLES}), pour qu'une session ouverte sans double
+ * facteur ne les garde pas ; si elle échoue aussi, un journal {@code ERROR} signale le compte à reprendre à la main.
  *
  * <p>Un refus métier ({@link AccountException}) est toujours décidé avant toute écriture, locale ou dans Keycloak :
  * la transaction est validée (pour la mémorisation par clé d'idempotence) sans rien laisser derrière elle.
@@ -123,20 +128,33 @@ class StaffUserUpdateService {
                 throw keycloakFailure(userId, authorId, e);
             }
         }
+        Set<Role> backOfficeRolesAdded = backOfficeRoles(result.rolesAdded());
         try {
             if (!result.rolesRemoved().isEmpty()) {
                 keycloak.removeRealmRoles(authorId, userId, result.rolesRemoved());
             }
-            if (!result.rolesAdded().isEmpty()) {
-                keycloak.assignRealmRoles(authorId, userId, result.rolesAdded());
-            }
-            if (result.rolesAdded().stream().anyMatch(BACK_OFFICE_ROLES::contains)) {
+            if (!backOfficeRolesAdded.isEmpty()) {
                 // Double facteur du back-office (ADR 0020) : une session ouverte sans lui (tablette du chauffeur) ne
-                // doit pas obtenir, au renouvellement de ses jetons, un rôle du back-office.
+                // doit pas obtenir, au renouvellement de ses jetons, un rôle du back-office. La révocation doit
+                // réussir avant tout nouveau privilège : un échec ici arrête tout, aucun rôle n'est ajouté.
                 keycloak.logout(authorId, userId);
             }
         } catch (RuntimeException e) {
             throw keycloakFailure(userId, authorId, e);
+        }
+        if (!result.rolesAdded().isEmpty()) {
+            try {
+                keycloak.assignRealmRoles(authorId, userId, result.rolesAdded());
+                if (!backOfficeRolesAdded.isEmpty()) {
+                    // Ferme une session ouverte entre la première révocation et l'ajout.
+                    keycloak.logout(authorId, userId);
+                }
+            } catch (RuntimeException e) {
+                // L'ajout a pu être appliqué (réponse perdue) ou l'a été (seconde révocation en échec) : les rôles du
+                // back-office ajoutés sont retirés, pour qu'aucune session ouverte sans double facteur ne les garde.
+                compensateBackOfficeRoles(userId, authorId, backOfficeRolesAdded);
+                throw keycloakFailure(userId, authorId, e);
+            }
         }
 
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
@@ -147,6 +165,33 @@ class StaffUserUpdateService {
         log.info("Compte {} modifié par {} : champs changés {}.", userId, authorId,
                 result.changed().stream().map(StaffUserUpdate.Field::contractName).toList());
         return StaffUserService.view(users.findById(userId).orElseThrow());
+    }
+
+    private static Set<Role> backOfficeRoles(Set<Role> roles) {
+        EnumSet<Role> backOffice = EnumSet.noneOf(Role.class);
+        roles.stream().filter(BACK_OFFICE_ROLES::contains).forEach(backOffice::add);
+        return backOffice;
+    }
+
+    /**
+     * Compensation en meilleur effort : retire dans Keycloak les rôles du back-office que cette modification vient
+     * d'ajouter ({@code REMOVE_REALM_ROLES}, au journal d'audit). Ne lève jamais d'exception : l'échec d'origine reste
+     * celui que la requête renvoie. Un échec de la compensation est journalisé en {@code ERROR} (identifiants du compte
+     * et de l'auteur, noms des rôles), à reprendre à la main.
+     */
+    private void compensateBackOfficeRoles(UUID userId, UUID authorId, Set<Role> backOfficeRolesAdded) {
+        if (backOfficeRolesAdded.isEmpty()) {
+            return;
+        }
+        try {
+            keycloak.removeRealmRoles(authorId, userId, backOfficeRolesAdded);
+        } catch (RuntimeException e) {
+            log.error("Compensation impossible : le compte Keycloak {} (modification par {}) garde peut-être les rôles du"
+                            + " back-office {} sans que ses sessions soient révoquées ; rôles à retirer ou sessions à"
+                            + " révoquer à la main, ou modification à renvoyer ({}).",
+                    userId, authorId, backOfficeRolesAdded.stream().map(Role::name).sorted().toList(),
+                    e.getClass().getSimpleName());
+        }
     }
 
     /** Journalise l'échec (identifiants seulement) et le renvoie tel quel : la transaction est annulée. */
