@@ -1701,8 +1701,9 @@ describe('Flotte en direct', () => {
       await settle();
       const resync = expectPositions();
 
-      // Reçu pendant la lecture : attend sa réponse.
+      // Reçu pendant la lecture, liste déjà affichée : appliqué aussitôt.
       await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+      expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
       resync.flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
       await settle();
 
@@ -1718,6 +1719,99 @@ describe('Flotte en direct', () => {
       expectPositions().flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
       await settle();
       expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+    });
+
+    /** Relecture de contrôle lancée en direct, réponse retenue. */
+    async function startLiveCheck(): Promise<TestRequest> {
+      vi.advanceTimersByTime(LIVE_FLEET_LIVE_CHECK_SECONDS * 1000);
+      await settle();
+      http
+        .match((r) => r.url === ALERTS_URL)
+        .forEach((request) => request.flush({ items: [], nextCursor: null }));
+      await settle();
+      return expectPositions();
+    }
+
+    it('déplace le repère aussitôt pendant une relecture de contrôle lente, et la réponse plus ancienne ne le fait pas reculer (L1-TRK-01)', async () => {
+      await load();
+      await goLive();
+      const check = await startLiveCheck();
+
+      // Réponse REST retenue : la position poussée s'affiche sans attendre (critère des 10 s).
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:30Z', { availability: 'AVAILABLE' }));
+      expect(marker('v-1')).toMatchObject({
+        position: [MOVED.lng, MOVED.lat],
+        state: 'AVAILABLE',
+        title: 'DEMO-ZG-01 · Disponible · position de 10:42:30',
+      });
+      expect(part('v-1', 'vehicle-position')).toContain('10:42:30');
+      expect(await announced()).toBe('Flotte mise à jour : DEMO-ZG-01 : disponible.');
+      // Jamais deux lectures à la fois.
+      http.expectNone((r) => r.url === POSITIONS_URL);
+
+      // Réponse partie avant le message, plus ancienne : le repère ne recule pas, rien de réannoncé.
+      check.flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(marker('v-1')).toMatchObject({ position: [MOVED.lng, MOVED.lat], state: 'AVAILABLE' });
+      expect(part('v-1', 'vehicle-position')).toContain('10:42:30');
+      expect(part('v-1', 'vehicle-state')).toBe('Disponible');
+      expect(await announced()).toBe('Flotte mise à jour : DEMO-ZG-01 : disponible.');
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('relit après la relecture en cours, sans lecture en parallèle, pour un message qui demande une relecture', async () => {
+      await load();
+      await goLive();
+      const check = await startLiveCheck();
+
+      // Autre chauffeur pendant la relecture : rien d'appliqué, aucune deuxième requête.
+      await push(
+        positionOf(AVAILABLE, '2026-11-05T10:42:30Z', { driverId: 'd-7', shiftId: 's-7' }),
+      );
+      expect(part('v-2', 'vehicle-driver')).toBe('Fatou Démo');
+      expect(marker('v-2')?.position).toEqual([-16.2801, 12.5598]);
+      http.expectNone((r) => r.url === POSITIONS_URL);
+
+      // Réponse partie avant le nouveau service : relecture aussitôt après.
+      check.flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(part('v-2', 'vehicle-driver')).toBe('Fatou Démo');
+      expectPositions().flush({
+        items: [
+          ON_RIDE,
+          {
+            ...AVAILABLE,
+            driver: { id: 'd-7', firstName: 'Moussa', lastName: 'Démo' },
+            shiftId: 's-7',
+            lastPosition: { recordedAt: '2026-11-05T10:42:30Z', point: MOVED },
+          },
+          NO_POSITION,
+        ],
+        nextCursor: null,
+      });
+      await settle();
+      expect(part('v-2', 'vehicle-driver')).toBe('Moussa Démo');
+      expect(marker('v-2')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('attend la fin de la première lecture pour appliquer un message, sans liste à mettre à jour', async () => {
+      await render();
+      expectZones().flush({ items: [SERVICE_ZONE], nextCursor: null });
+      expectAlerts().flush({ items: [], nextCursor: null });
+      const first = expectPositions();
+
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+      expect(rows()).toHaveLength(0);
+      expect(map.markers).toHaveLength(0);
+
+      // Réponse plus ancienne que le message : le point poussé s'applique à la liste lue.
+      first.flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(3);
+      expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      expect(part('v-1', 'vehicle-position')).toContain('10:42:03');
+      http.expectNone((r) => r.url === POSITIONS_URL);
     });
 
     it('réessaie au tour suivant une resynchronisation en échec, abonnement toujours ouvert', async () => {

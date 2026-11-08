@@ -167,7 +167,10 @@ export class LiveFleet implements OnInit {
   private silentRequest = false;
   /** Dernière position poussée retenue pour chaque véhicule (règle 5 de la section 2). */
   private readonly known = new KnownPositions();
-  /** Positions reçues pendant une lecture, appliquées à sa réponse (la plus récente par véhicule). */
+  /**
+   * Positions reçues sans liste affichée (lecture en cours), appliquées à sa réponse (la plus
+   * récente par véhicule).
+   */
   private readonly received = new Map<string, VehiclePositionUpdate>();
   /**
    * Resynchronisation due : posée à chaque abonnement et à chaque message qui demande une relecture
@@ -499,21 +502,29 @@ export class LiveFleet implements OnInit {
   }
 
   /**
-   * Positions reçues appliquées à la liste affichée (`applyPushedPosition`). Pendant une lecture,
-   * elles attendent sa réponse ; liste en échec, elles sont abandonnées (la lecture suivante rend
-   * les positions enregistrées par le cœur). Un déplacement n'est pas annoncé ; un changement
-   * d'état l'est, comme après une relecture.
+   * Positions reçues appliquées à la liste affichée (`applyPushedPosition`). Liste affichée, elles
+   * s'appliquent aussitôt, même pendant une relecture en arrière-plan (contrôle, resynchronisation) :
+   * une requête REST lente ne fige pas la carte (L1-TRK-01). Leur copie dans `known` est fusionnée
+   * avec la réponse (`read`), qui ne fait donc pas reculer le repère ; un message à relire
+   * (véhicule inconnu, autre chauffeur) demande une relecture après la lecture en cours
+   * (`resyncAfterRead`), jamais en parallèle. Sans liste affichée (premier chargement, « Réessayer »,
+   * relecture après un échec), elles attendent la réponse ; liste en échec sans lecture, elles sont
+   * abandonnées (la lecture suivante rend les positions enregistrées par le cœur). Un déplacement
+   * n'est pas annoncé ; un changement d'état l'est, comme après une relecture.
    */
   private applyReceived(): void {
-    if (this.received.size === 0 || this.reading()) {
+    if (this.received.size === 0) {
+      return;
+    }
+    const state = this.fleet();
+    if (state.kind !== 'loaded') {
+      if (!this.reading()) {
+        this.received.clear();
+      }
       return;
     }
     const pending = Array.from(this.received.values());
     this.received.clear();
-    const state = this.fleet();
-    if (state.kind !== 'loaded') {
-      return;
-    }
     let items = state.items;
     let resync = false;
     for (const update of pending) {
