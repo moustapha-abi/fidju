@@ -547,7 +547,8 @@ class UnpaidRidesApiIntegrationTests {
 
     /**
      * Course écrite directement. {@code version} est le nombre d'événements de son journal : la séquence d'un événement
-     * est la version de la course qu'il produit, la transition suivante prend donc {@code version + 1}.
+     * est la version de la course qu'il produit, la transition suivante prend donc {@code version + 1}. La révision est
+     * écrite égale à la version ({@code rides_revision_ck} : {@code revision >= version}).
      */
     private UUID insertRide(
             String origin, String status, String method, UUID driver, UUID vehicle, UUID shift, long version) {
@@ -562,7 +563,7 @@ class UnpaidRidesApiIntegrationTests {
                         + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
                         + " created_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role,"
                         + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, payment_status)"
-                        + " VALUES (?, ?, ?, ?, 1, ?, ?, ?,"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?,"
                         + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
                         + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, ?, ?, ?, ?, ?,"
                         + " '2026-11-05T07:00:00Z', '2026-11-05T07:00:00Z', CASE WHEN ? THEN now() END, ?, ?, ?, ?,"
@@ -570,6 +571,7 @@ class UnpaidRidesApiIntegrationTests {
                 id,
                 origin,
                 status,
+                version,
                 version,
                 driver,
                 vehicle,
