@@ -75,10 +75,11 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * envoie une trame {@code ERROR} {@code TOKEN_EXPIRED} et ferme la session ; aucun renouvellement n'a lieu sur une
  * session ouverte.
  *
- * <p><strong>{@code SUBSCRIBE}</strong> : contrôlé à chaque trame d'après les rôles du jeton. Seule
- * {@code /topic/fleet/rides} est servie dans cette partie, pour {@code OPERATOR}, {@code FLEET_MANAGER} et
- * {@code SUPPORT} (voir {@link #SUBSCRIBERS} pour {@code ADMIN}) ; toute autre destination, y compris celles du
- * document pas encore servies, est refusée ({@code FORBIDDEN}). L'abonnement du support est journalisé (section 4).
+ * <p><strong>{@code SUBSCRIBE}</strong> : contrôlé à chaque trame d'après les rôles du jeton. Destinations servies
+ * ({@link #SUBSCRIBERS}) : {@code /topic/fleet/rides}, pour {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}
+ * ({@code ADMIN} refusé) ; {@code /topic/fleet/positions}, pour {@code OPERATOR}, {@code FLEET_MANAGER},
+ * {@code SUPPORT} et {@code ADMIN}. Toute autre destination, y compris celles du document pas encore servies, est
+ * refusée ({@code FORBIDDEN}). L'abonnement du support est journalisé (section 4).
  *
  * <p><strong>{@code SEND}</strong> et toute autre trame d'un client ({@code ACK}, {@code NACK}, transactions) :
  * {@code FORBIDDEN}. {@code UNSUBSCRIBE}, {@code DISCONNECT} et battements de cœur passent.
@@ -93,6 +94,9 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     /** Courses en direct du back-office ({@code websocket.md}, section 3.2). */
     static final String FLEET_RIDES = "/topic/fleet/rides";
 
+    /** Positions de la flotte pour la carte « Flotte en direct » ({@code websocket.md}, section 3.1). */
+    static final String FLEET_POSITIONS = "/topic/fleet/positions";
+
     /**
      * Destinations servies et rôles admis à s'y abonner (section 4) ; toute autre destination est refusée.
      *
@@ -100,9 +104,14 @@ final class StompAccessInterceptor implements ChannelInterceptor {
      * 4) : les messages portent l'objet {@code Ride} complet de {@code getRide}, motif d'annulation compris, et
      * l'administrateur ne lit pas {@code getRide} (ADR 0048, point 4 : « l'administrateur ne voit pas le motif
      * d'annulation d'une course » ; {@code RideController.READ_ROLES} exclut {@code ADMIN}).
+     *
+     * <p>{@code /topic/fleet/positions} : les quatre rôles du back-office, comme {@code listLatestVehiclePositions}
+     * (ADR 0043, point 2, et ADR 0044, point 2 : la réponse C5 vaut aussi pour ce sujet). {@code PASSENGER} et
+     * {@code DRIVER} sont refusés ; {@code TABLET} n'ouvre aucune session.
      */
     static final Map<String, Set<Role>> SUBSCRIBERS = Map.of(
-            FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT));
+            FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT),
+            FLEET_POSITIONS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN));
 
     /** Attribut de session posé au {@code CONNECT} admis : l'authentification du jeton. */
     static final String AUTHENTICATION_ATTRIBUTE = StompAccessInterceptor.class.getName() + ".authentication";
