@@ -68,7 +68,9 @@
                     <!-- Flèche pour l'œil, phrase pour le lecteur d'écran. -->
                     <span aria-hidden="true">
                       {{ statusKey(event.fromStatus) | translate }}
-                      <span class="event-arrow">{{ 'rides.detail.history.arrow' | translate }}</span>
+                      <span class="event-arrow">{{
+                        'rides.detail.history.arrow' | translate
+                      }}</span>
                       {{ statusKey(event.toStatus) | translate }}
                     </span>
                     <span class="visually-hidden">{{

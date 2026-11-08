@@ -168,6 +168,8 @@ export class Rides implements OnInit {
 
   /** Mises à jour poussées actives : la relecture toutes les 30 secondes est arrêtée. */
   protected readonly live = computed(() => this.realtime.mode() === 'live');
+  /** Mode affiché : connexion en cours (`pending`), en direct (`live`) ou relecture (`fallback`). */
+  protected readonly mode = this.realtime.mode;
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
   protected readonly modeAnnouncement = new LiveMessage<Notice>();
   /** Dernier mode établi, `null` tant que la première connexion n'a pas abouti ni échoué. */

@@ -534,12 +534,24 @@ describe('Courses : liste', () => {
       createdAt: '2026-10-31T10:20:00Z',
     });
 
-    it(`l’introduction annonce la relecture toutes les ${RIDES_REFRESH_SECONDS} secondes et ses suspensions`, async () => {
+    it(`l’introduction, puis la ligne du mode, annoncent la relecture toutes les ${RIDES_REFRESH_SECONDS} secondes et ses suspensions`, async () => {
       await load();
+      realtime.drop();
+      await settle();
 
-      const intro = typed(root.querySelector('.page-intro'));
+      const intro = typed(root.querySelector('[data-testid="rides-intro"]'));
       expect(intro).toBe(
-        `Toutes les courses, de la plus récente à la plus ancienne${NBSP}: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar. Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s La liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
+        `Toutes les courses, de la plus récente à la plus ancienne${NBSP}: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar.`,
+      );
+      // Le badge n'est plus dans le paragraphe d'introduction.
+      expect(root.querySelector('.page-intro .badge')).toBeNull();
+      const mode = root.querySelector('p.page-mode[data-testid="rides-mode"]');
+      expect(mode?.getAttribute('data-mode')).toBe('fallback');
+      expect(typed(mode?.querySelector('.mode-badge'))).toBe(
+        `Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s`,
+      );
+      expect(typed(mode?.querySelector('.mode-badge + span'))).toBe(
+        `Le direct est indisponible${NBSP}: la liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
       );
     });
 
@@ -974,10 +986,14 @@ describe('Courses : liste', () => {
 
     it('dit le mode actif dans l’introduction et n’annonce que ses changements', async () => {
       await load([HAILED, OPERATOR]);
-      expect(root.querySelector('[data-testid="rides-mode"]')?.getAttribute('data-mode')).toBe(
-        'fallback',
+      // Attente de la première connexion : badge neutre, relecture en attendant.
+      const pending = root.querySelector('[data-testid="rides-mode"]');
+      expect(pending?.getAttribute('data-mode')).toBe('pending');
+      expect(pending?.querySelector('.mode-badge')?.classList).toContain('mode-pending');
+      expect(pending?.querySelector('.mode-fallback')).toBeNull();
+      expect(modeText()).toBe(
+        `Connexion au direct… Le direct est indisponible${NBSP}: la liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
       );
-      expect(modeText()).toMatch(new RegExp(`^Relecture toutes les ${RIDES_REFRESH_SECONDS}`));
 
       // Premier mode établi à l'ouverture de la page : déjà dit par l'introduction, pas annoncé.
       await goLive([HAILED, OPERATOR]);
@@ -985,13 +1001,16 @@ describe('Courses : liste', () => {
         'live',
       );
       expect(modeText()).toBe(
-        `En direct Chaque changement de course s'affiche dès qu'il a lieu, sans relire la liste, et «${NBSP}Actualiser${NBSP}» la relit à tout moment. Si la connexion est coupée, la liste est de nouveau relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes.`,
+        `En direct Chaque changement de course s'affiche dès qu'il a lieu. «${NBSP}Actualiser${NBSP}» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes.`,
       );
       expect(await modeAnnounced()).toBe('');
 
       realtime.drop();
       await settle();
-      expect(modeText()).toMatch(/^Relecture toutes les/);
+      expect(root.querySelector('[data-testid="rides-mode"]')?.getAttribute('data-mode')).toBe(
+        'fallback',
+      );
+      expect(modeText()).toMatch(/^Relecture toutes les 30\u00a0s Le direct est indisponible/);
       expect(await modeAnnounced()).toBe(
         `Mises à jour en direct interrompues : la liste est relue toutes les ${RIDES_REFRESH_SECONDS} secondes.`,
       );

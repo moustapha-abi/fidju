@@ -59,7 +59,15 @@ export function stompjsClientFactory(options: StompClientOptions): StompClientLi
     activate: () => client.activate(),
     deactivate: () => void client.deactivate().catch(() => undefined),
     subscribe: (destination, onMessage) =>
-      client.subscribe(destination, (message) => onMessage(message.body)),
+      client.subscribe(destination, (message) => {
+        // Une exception du rappel remonterait à la bibliothèque, qui l'écrit dans la console avec
+        // la trame : elle est arrêtée ici, sans aucun journal, et la session reste ouverte.
+        try {
+          onMessage(message.body);
+        } catch {
+          // Ignorée : aucun journal.
+        }
+      }),
   };
 }
 

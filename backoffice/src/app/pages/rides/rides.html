@@ -7,22 +7,28 @@
       </button>
     }
   </div>
-  <!-- Le mode actif (mises à jour en direct ou relecture toutes les 30 s) est dit dans
-       l'introduction ; son changement est annoncé une fois par la zone polie ci-dessous, jamais à
-       chaque message reçu. -->
-  <p class="page-intro" data-testid="rides-intro">
-    {{ 'rides.intro' | translate }}
-    <span class="mode" data-testid="rides-mode" [attr.data-mode]="live() ? 'live' : 'fallback'">
-      @if (live()) {
+  <p class="page-intro" data-testid="rides-intro">{{ 'rides.intro' | translate }}</p>
+  <!-- Mode actif (connexion en cours, mises à jour en direct ou relecture toutes les 30 s) ; son
+       changement est annoncé une fois par la zone polie ci-dessous, jamais à chaque message reçu. -->
+  <p class="page-mode" data-testid="rides-mode" [attr.data-mode]="mode()">
+    @switch (mode()) {
+      @case ('live') {
         <span class="badge mode-badge mode-live">{{ 'rides.mode.liveLabel' | translate }}</span>
-        {{ 'rides.mode.live' | translate: { seconds: refreshSeconds } }}
-      } @else {
+        &ngsp;<span>{{ 'rides.mode.live' | translate: { seconds: refreshSeconds } }}</span>
+      }
+      @case ('pending') {
+        <span class="badge mode-badge mode-pending">{{
+          'rides.mode.pendingLabel' | translate
+        }}</span>
+        &ngsp;<span>{{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
+      }
+      @default {
         <span class="badge mode-badge mode-fallback">{{
           'rides.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
         }}</span>
-        {{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}
+        &ngsp;<span>{{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
       }
-    </span>
+    }
   </p>
   <p class="visually-hidden" role="status" aria-live="polite" data-testid="rides-mode-announce">
     @if (modeAnnouncement.current(); as current) {

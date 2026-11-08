@@ -271,6 +271,17 @@ describe('RealtimeService', () => {
     expect(clients).toHaveLength(1);
   });
 
+  it('ACCOUNT_DISABLED : repli tout de suite et plus aucune tentative', () => {
+    setup();
+    watch();
+    last().refuse('ACCOUNT_DISABLED');
+
+    expect(service.mode()).toBe('fallback');
+    vi.advanceTimersByTime(120_000);
+    window.dispatchEvent(new Event('online'));
+    expect(clients).toHaveLength(1);
+  });
+
   it('UNAUTHENTICATED deux fois de suite : plus aucune tentative', () => {
     setup();
     watch();
@@ -446,6 +457,53 @@ describe('stompjsClientFactory', () => {
     expect(connect).toContain('Authorization:Bearer jeton-de-test\n');
     expect(connect).toContain('heart-beat:10000,10000\n');
     expect(connect).toContain('accept-version:1.2');
+    client.deactivate();
+  });
+
+  it('arrête l’exception d’un rappel d’abonnement : rien dans la console, session ouverte', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((name) =>
+      vi.spyOn(console, name).mockImplementation(() => undefined),
+    );
+    RecordingSocket.last = undefined;
+    globalThis.WebSocket = RecordingSocket as unknown as typeof WebSocket;
+    const onConnected = vi.fn();
+    const onClosed = vi.fn();
+    const client = stompjsClientFactory({
+      url: 'wss://recette.example/ws',
+      accessToken: 'jeton-de-test',
+      onConnected,
+      onRefused: vi.fn(),
+      onClosed,
+    });
+    client.activate();
+    await vi.waitFor(() => expect(RecordingSocket.last).toBeDefined());
+    const socket = RecordingSocket.last as RecordingSocket | undefined;
+    if (!socket) {
+      throw new Error('WebSocket non créé');
+    }
+    socket.readyState = 1;
+    socket.onopen?.({});
+    socket.onmessage?.({ data: 'CONNECTED\nversion:1.2\nheart-beat:0,0\n\n\0' });
+    expect(onConnected).toHaveBeenCalledOnce();
+
+    const onMessage = vi.fn(() => {
+      throw new Error('rappel en échec');
+    });
+    client.subscribe('/topic/fleet/rides', onMessage);
+    const subscribe = socket.sent.find((sent) => sent.startsWith('SUBSCRIBE'));
+    const id = /\nid:([^\n]+)/.exec(subscribe ?? '')?.[1];
+    socket.onmessage?.({
+      data: `MESSAGE\ndestination:/topic/fleet/rides\nsubscription:${id}\nmessage-id:m-1\ncontent-type:application/json\n\n{"client":"Client DÉMO"}\0`,
+    });
+
+    expect(onMessage).toHaveBeenCalledOnce();
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(socket.readyState).toBe(1);
+    expect(socket.sent.some((sent) => sent.startsWith('DISCONNECT'))).toBe(false);
+    spies.forEach((spy) => {
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
     client.deactivate();
   });
 });

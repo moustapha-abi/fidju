@@ -7,7 +7,11 @@ import { BackofficeRole } from '../../auth/roles';
  * Rôles du back-office qui lisent l'historique d'une course (`x-roles` de `listRideEvents` réduits
  * au back-office ; accès identique à `getRide`, ADMIN refusé).
  */
-export const RIDE_HISTORY_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'];
+export const RIDE_HISTORY_ROLES: readonly BackofficeRole[] = [
+  'OPERATOR',
+  'FLEET_MANAGER',
+  'SUPPORT',
+];
 
 /** Numéro sénégalais E.164 du contrat (`PhoneNumber`). */
 const SENEGAL_PHONE = /^\+221(\d{2})(\d{3})(\d{2})(\d{2})$/;
