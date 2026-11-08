@@ -4,9 +4,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import sn.fidju.account.Role;
+import sn.fidju.shared.CallingTablet;
 
 /**
- * Lecteur d'une remise de caisse ({@code getCashHandover}, {@code listCashHandovers}) et son périmètre (ADR 0012,
+ * Lecteur d'une remise de caisse ({@code getCashHandover}, {@code listCashHandovers}) ou du récapitulatif d'un service
+ * ({@code getShiftSummary}, même périmètre appliqué au service) et son périmètre (ADR 0012,
  * conséquences ; contrat, section « Sécurité et rôles ») :
  *
  * <ul>
@@ -45,11 +47,32 @@ record CashHandoverReader(UUID userId, boolean backOffice, UUID callingVehicleId
      * @param shiftVehicleId véhicule du service de la remise
      */
     boolean canRead(CashHandoverEntity handover, UUID shiftVehicleId) {
+        return canReadShift(handover.driverId(), shiftVehicleId);
+    }
+
+    /**
+     * Vrai si le service de ce chauffeur, sur ce véhicule, est dans le périmètre du lecteur : même règle que pour une
+     * remise, appliquée au récapitulatif d'un service ({@code getShiftSummary}).
+     *
+     * @param shiftDriverId chauffeur du service
+     * @param shiftVehicleId véhicule du service
+     */
+    boolean canReadShift(UUID shiftDriverId, UUID shiftVehicleId) {
         if (backOffice) {
             return true;
         }
-        return userId.equals(handover.driverId())
+        return userId.equals(shiftDriverId)
                 && callingVehicleId != null
                 && callingVehicleId.equals(shiftVehicleId);
+    }
+
+    /**
+     * Lecteur de la requête en cours. Pour un chauffeur, le véhicule vient de la tablette appelante posée par la sécurité
+     * du cœur, jamais d'une donnée de la requête ; sans tablette résolue, rien n'est visible.
+     */
+    static CashHandoverReader ofCurrentRequest() {
+        UUID userId = DriverActor.requiredUserId();
+        UUID callingVehicle = CallingTablet.current().map(CallingTablet::vehicleId).orElse(null);
+        return of(userId, DriverActor.currentAuthorities(), callingVehicle);
     }
 }

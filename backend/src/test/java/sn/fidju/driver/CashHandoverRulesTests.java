@@ -13,6 +13,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import sn.fidju.driver.CashHandoverViews.CashHandover;
 import sn.fidju.driver.ShiftCollections.CashCollection;
+import sn.fidju.driver.ShiftRideStatistics.ShiftRideCounts;
 import sn.fidju.driver.ShiftViews.Shift;
 import sn.fidju.driver.ShiftViews.ShiftSummary;
 import sn.fidju.driver.ShiftViews.VehicleSummary;
@@ -86,7 +87,8 @@ class CashHandoverRulesTests {
         Shift shift = new Shift(SHIFT, DRIVER, new VehicleSummary(VEHICLE, "ZG-001", null), ShiftStatus.CLOSED,
                 CLOSED_AT.minusSeconds(36_000), CLOSED_AT, 1_000L, 1_010L, null, false);
 
-        ShiftSummary summary = ShiftSummary.closed(shift, handover);
+        ShiftSummary summary = ShiftSummary.of(
+                shift, ShiftRideCounts.NONE, handover.expectedAmountXof(), 0L, handover.getId());
 
         assertThat(summary.shift()).isEqualTo(shift);
         assertThat(summary.cashHandoverId()).isEqualTo(HANDOVER);

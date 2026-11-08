@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import sn.fidju.driver.ShiftRideStatistics.ShiftRideCounts;
 import sn.fidju.fleet.Vehicle;
 
 /** Corps de réponse des routes du module, à la forme des schémas du contrat. */
@@ -54,14 +55,15 @@ final class ShiftViews {
     record RidesByOrigin(
             @JsonProperty("APP") int app, @JsonProperty("OPERATEUR") int operator, @JsonProperty("HELEE") int hailed) {
 
-        static final RidesByOrigin NONE = new RidesByOrigin(0, 0, 0);
+        static RidesByOrigin of(ShiftRideCounts rides) {
+            return new RidesByOrigin(rides.appRideCount(), rides.operatorRideCount(), rides.hailedRideCount());
+        }
     }
 
     /**
-     * Schéma {@code ShiftSummary}. Les compteurs de courses ({@code rideCount}, {@code ridesByOrigin},
-     * {@code cancelledRideCount}, {@code unpaidRideCount}) restent à zéro tant que le module Courses ne les fournit pas
-     * ({@code ShiftRideStatistics}, {@code evenements-modules.md}, section 3.3), et {@code mobileMoneyCollectedXof} tant
-     * que le paiement mobile n'existe pas (L1-PAY-02).
+     * Schéma {@code ShiftSummary}. Les compteurs de courses viennent du module Courses ({@link ShiftRideStatistics}),
+     * les paiements mobiles du module Paiement ({@link ShiftCollections#mobileMoneyOf}) ; les espèces à remettre sont
+     * calculées par {@link ShiftSummaries}, comme le montant attendu de la remise de caisse (ADR 0012).
      */
     record ShiftSummary(
             Shift shift,
@@ -74,12 +76,30 @@ final class ShiftViews {
             UUID cashHandoverId) {
 
         /**
-         * Récapitulatif de la fermeture ({@code closeShift}) : identifiant de la remise de caisse créée (ADR 0012) et
-         * espèces à remettre, égales à son montant attendu ({@code cashCollectedXof} du contrat).
+         * Récapitulatif d'un service : {@code rideCount} est la somme des courses terminées ou payées des trois
+         * origines.
+         *
+         * @param cashHandoverId remise de caisse du service, {@code null} tant qu'il est ouvert
+         * @throws IllegalArgumentException si un montant est négatif
          */
-        static ShiftSummary closed(Shift shift, CashHandoverEntity handover) {
+        static ShiftSummary of(
+                Shift shift,
+                ShiftRideCounts rides,
+                long cashCollectedXof,
+                long mobileMoneyCollectedXof,
+                UUID cashHandoverId) {
+            if (cashCollectedXof < 0 || mobileMoneyCollectedXof < 0) {
+                throw new IllegalArgumentException("Montants négatifs.");
+            }
             return new ShiftSummary(
-                    shift, 0, RidesByOrigin.NONE, 0, handover.expectedAmountXof(), 0L, 0, handover.getId());
+                    shift,
+                    rides.completedRideCount(),
+                    RidesByOrigin.of(rides),
+                    rides.cancelledRideCount(),
+                    cashCollectedXof,
+                    mobileMoneyCollectedXof,
+                    rides.unpaidRideCount(),
+                    cashHandoverId);
         }
     }
 

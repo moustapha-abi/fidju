@@ -21,7 +21,9 @@
  * la course à payer, verrouillée, et le passage à {@code PAYEE} sur un paiement réussi
  * ({@link sn.fidju.ride.RidePaymentUpdates}), appelés par le module {@code payment} dans sa transaction (L1-PAY-01,
  * partie 1 : prix final, heure du paiement et dernier paiement, colonnes de la migration V21).
- * Implémente la SPI {@link sn.fidju.driver.DriverRideActivity} du module Chauffeurs (course active d'un chauffeur).
+ * Implémente les SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et
+ * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service pour son récapitulatif : terminées ou payées par
+ * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Pas encore : commande depuis l'app passager ({@code createPassengerRide}, L1-RID-01) et lien d'une course à un

@@ -15,10 +15,20 @@ import java.util.UUID;
  * directement sans cycle ({@code payment} dépend de {@code ride}, qui dépend de {@code driver} ;
  * {@code evenements-modules.md}, section 1, règle 3).
  *
- * <p>Pas encore : total des paiements mobiles réussis du service ({@code mobileMoneyCollectedXof}), qui viendra avec le
- * paiement Wave (L1-PAY-02).
+ * <p>Donne aussi le total des paiements mobiles réussis du service ({@link #mobileMoneyOf}, champ
+ * {@code mobileMoneyCollectedXof} du récapitulatif), nul tant que le paiement Wave (L1-PAY-02) n'écrit aucun paiement
+ * mobile.
  */
 public interface ShiftCollections {
+
+    /**
+     * Total des paiements mobiles réussis des courses du service (moyen autre que {@code CASH}, statut
+     * {@code SUCCEEDED}), en francs CFA entiers : information du récapitulatif, rien à remettre. Lu dans la transaction de
+     * l'appelant.
+     *
+     * @return 0 si aucune course du service n'a de paiement mobile réussi
+     */
+    long mobileMoneyOf(UUID shiftId);
 
     /**
      * Encaissements en espèces réussis des courses du service. Lu dans la transaction de l'appelant : à la fermeture du

@@ -17,7 +17,6 @@ import sn.fidju.driver.CashHandoverService.CashHandoverFilter;
 import sn.fidju.driver.CashHandoverViews.CashHandover;
 import sn.fidju.driver.CashHandoverViews.CashHandoverPage;
 import sn.fidju.driver.CashHandoverViews.CashHandoverPaymentPage;
-import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes des remises de caisse (tag {@code driver} du contrat, L1-DRV-02) : {@code listCashHandovers},
@@ -137,13 +136,8 @@ class CashHandoverController {
         }
     }
 
-    /**
-     * Lecteur de la requête en cours. Pour un chauffeur, le véhicule vient de la tablette appelante posée par la sécurité
-     * du cœur, jamais d'une donnée de la requête ; sans tablette résolue, aucune remise n'est visible.
-     */
+    /** Lecteur de la requête en cours ({@link CashHandoverReader#ofCurrentRequest}). */
     private static CashHandoverReader reader() {
-        UUID userId = DriverActor.requiredUserId();
-        UUID callingVehicle = CallingTablet.current().map(CallingTablet::vehicleId).orElse(null);
-        return CashHandoverReader.of(userId, DriverActor.currentAuthorities(), callingVehicle);
+        return CashHandoverReader.ofCurrentRequest();
     }
 }

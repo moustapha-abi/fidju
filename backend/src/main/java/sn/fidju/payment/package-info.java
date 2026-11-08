@@ -11,7 +11,8 @@
  * <p>L1-DRV-02, partie 1 : implémente la SPI {@link sn.fidju.driver.ShiftCollections} du module Chauffeurs
  * ({@code PaymentShiftCollections}) : nombre de courses d'un service payées en espèces, somme de leurs montants dus et
  * somme des montants déclarés à l'encaissement, base de la remise de caisse créée à la fermeture du service (ADR 0012,
- * {@code evenements-modules.md}, section 3.3).
+ * {@code evenements-modules.md}, section 3.3) ; et, pour le récapitulatif d'un service (L1-DRV-01,
+ * {@code getShiftSummary}), le total de ses paiements mobiles réussis ({@code PaymentRules.mobileMoneyCollected}).
  *
  * <p>L1-DRV-02, partie 2 : à l'encaissement en espèces, appel de l'API publique {@link sn.fidju.driver.CashHandovers} du
  * module Chauffeurs dans la même transaction : verrou du service de la course, refus si sa remise de caisse est validée
