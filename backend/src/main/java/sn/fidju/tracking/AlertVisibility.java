@@ -1,12 +1,14 @@
 package sn.fidju.tracking;
 
 import java.util.EnumSet;
+import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import sn.fidju.account.Role;
 
 /**
  * Types d'alerte visibles d'un appelant selon ses rôles, d'après les descriptions de {@code listAlerts},
- * {@code getAlert} et {@code acknowledgeAlert} du contrat (ce dernier viendra avec la partie suivante) :
+ * {@code getAlert} et {@code acknowledgeAlert} du contrat :
  *
  * <ul>
  *   <li>{@link AlertType#DRIVER_LICENSE_EXPIRING} (dossier chauffeur) : {@code FLEET_MANAGER} et {@code ADMIN} ;
@@ -18,15 +20,44 @@ import sn.fidju.account.Role;
  *
  * <p>Un appelant qui a plusieurs rôles voit l'union de ce que voit chacun. Une alerte invisible est filtrée de la liste,
  * même demandée par le filtre {@code type}, et rendue {@code 404 RESOURCE_NOT_FOUND} par {@code getAlert}, pour ne pas
- * révéler son existence. Seul {@link AlertType#TABLET_SILENT} est produit aujourd'hui : la règle est en place pour les
- * types restreints que les stories suivantes produiront.
+ * révéler son existence. Les types restreints ne sont pas encore produits (seuls {@link AlertType#TABLET_SILENT} et
+ * {@link AlertType#MAINTENANCE_DUE} le sont) : la règle est en place pour les stories qui les produiront.
+ *
+ * <p>Accusé de réception ({@code acknowledgeAlert}, {@code x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]}, sans
+ * {@code SUPPORT}) : mêmes restrictions par type ; une alerte que l'appelant ne peut pas accuser est rendue
+ * {@code 404 RESOURCE_NOT_FOUND}, comme {@code getAlert} ({@link #acknowledgerRole}).
  */
 final class AlertVisibility {
 
     /** Rôles de lecture des alertes ({@code x-roles} de {@code listAlerts} et {@code getAlert}). */
     static final Set<Role> READERS = EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN);
 
+    /** Rôles de l'accusé de réception ({@code x-roles} de {@code acknowledgeAlert}). */
+    static final Set<Role> ACKNOWLEDGERS = EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.ADMIN);
+
+    /**
+     * Ordre de préférence du rôle retenu comme auteur ({@code acknowledgedBy.role}) quand l'appelant a plusieurs rôles
+     * admis : {@code ADMIN}, puis {@code FLEET_MANAGER}, puis {@code OPERATOR} (même principe que l'auteur d'un créneau
+     * du planning, module {@code driver}).
+     */
+    private static final List<Role> ACKNOWLEDGER_PREFERENCE = List.of(Role.ADMIN, Role.FLEET_MANAGER, Role.OPERATOR);
+
     private AlertVisibility() {}
+
+    /**
+     * Rôle sous lequel un appelant de ces rôles peut accuser réception d'une alerte de ce type, celui qui est journalisé
+     * comme auteur ; vide s'il ne le peut pas.
+     */
+    static Optional<Role> acknowledgerRole(AlertType type, Set<Role> roles) {
+        return ACKNOWLEDGER_PREFERENCE.stream()
+                .filter(roles::contains)
+                .filter(role -> switch (type) {
+                    case DRIVER_LICENSE_EXPIRING -> role == Role.FLEET_MANAGER || role == Role.ADMIN;
+                    case OFF_DUTY_MOVEMENT, OFF_SCHEDULE_SHIFT -> role == Role.FLEET_MANAGER;
+                    case TABLET_SILENT, OUT_OF_ZONE, SAFETY, MAINTENANCE_DUE -> ACKNOWLEDGERS.contains(role);
+                })
+                .findFirst();
+    }
 
     /** Vrai si un appelant de ces rôles peut voir une alerte de ce type. */
     static boolean isVisible(AlertType type, Set<Role> roles) {

@@ -16,8 +16,10 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +40,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -95,6 +98,12 @@ class EstimateApiIntegrationTests {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private NamedParameterJdbcTemplate namedJdbc;
+
+    @Autowired
+    private PricingIdempotentResponseProperties idempotentResponseProperties;
 
     @BeforeEach
     void initialFareNoEstimateAndATestServiceZone() {
@@ -378,6 +387,53 @@ class EstimateApiIntegrationTests {
         assertEstimateCount(1);
     }
 
+    /**
+     * Après la purge des réponses mémorisées (24 heures, ADR 0035 et 0048 ; {@link PricingIdempotentResponsePurge}),
+     * la même clé est traitée comme une nouvelle requête (constat C4 de la conformité). L'horloge de la purge est réglée
+     * sur l'heure de création de la réponse mémorisée : la table est vidée avant chaque test de cette classe, rien
+     * d'autre n'y est touché.
+     */
+    @Test
+    void afterThePurgeTheSameKeyIsProcessedAsANewRequest() throws Exception {
+        String sub = UUID.randomUUID().toString();
+        UUID key = UUID.randomUUID();
+        String first = as(sub, "PASSENGER", estimate(key, body(INSIDE, INSIDE_TOO)))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist(EstimateIdempotency.REPLAYED_HEADER))
+                .andReturn().getResponse().getContentAsString();
+        Instant storedAt = jdbc.queryForObject(
+                "SELECT created_at FROM fidju.pricing_idempotent_requests", Timestamp.class).toInstant();
+
+        // Purge à la limite exacte (création + 24 h) : la réponse est gardée, le renvoi est rejoué.
+        assertThat(purgeAt(storedAt.plus(Duration.ofHours(24)))).isZero();
+        String replayed = as(sub, "PASSENGER", estimate(key, body(INSIDE, INSIDE_TOO)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(EstimateIdempotency.REPLAYED_HEADER, "true"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(replayed).isEqualTo(first);
+        assertEstimateCount(1);
+
+        // Purge 1 ms au-delà : la réponse est supprimée, l'estimation reste.
+        assertThat(purgeAt(storedAt.plus(Duration.ofHours(24)).plusMillis(1))).isEqualTo(1);
+        assertStoredResponseCount(0);
+        assertEstimateCount(1);
+
+        // Même clé, même corps : requête traitée à nouveau, nouvelle estimation, sans en-tête de rejeu.
+        String again = as(sub, "PASSENGER", estimate(key, body(INSIDE, INSIDE_TOO)))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist(EstimateIdempotency.REPLAYED_HEADER))
+                .andExpect(jsonPath("$.id").value(matchesPattern(UUID_V7)))
+                .andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(again, "$.id")).isNotEqualTo(JsonPath.read(first, "$.id"));
+        assertEstimateCount(2);
+        // La nouvelle réponse est mémorisée à son tour : un renvoi suivant est rejoué.
+        assertStoredResponseCount(1);
+        as(sub, "PASSENGER", estimate(key, body(INSIDE, INSIDE_TOO)))
+                .andExpect(status().isCreated())
+                .andExpect(header().string(EstimateIdempotency.REPLAYED_HEADER, "true"));
+        assertEstimateCount(2);
+    }
+
     @Test
     void theSameKeyWithAnotherBodyIsRefusedWithoutProcessing() throws Exception {
         String sub = UUID.randomUUID().toString();
@@ -541,6 +597,13 @@ class EstimateApiIntegrationTests {
     private void assertEstimateCount(int expected) {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.price_estimates", Integer.class))
                 .isEqualTo(expected);
+    }
+
+    /** Purge des réponses mémorisées du module, configurée comme dans le cœur, à l'heure donnée. */
+    private int purgeAt(Instant now) {
+        return new PricingIdempotentResponsePurge(
+                        namedJdbc, idempotentResponseProperties, Clock.fixed(now, ZoneOffset.UTC))
+                .purge();
     }
 
     private void assertStoredResponseCount(int expected) {

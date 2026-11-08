@@ -1,10 +1,29 @@
-import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  Injector,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 import { Alert } from '../../api/alert.models';
 import { errorMessageKey } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
+import { Drawer } from '../../shared/drawer';
+import {
+  ALERT_ACKNOWLEDGE_ROLES,
+  acknowledgementComment,
+  acknowledgerRoleKey,
+} from '../alert-acknowledgement/alert-acknowledgement';
+import { AlertAcknowledgementForm } from '../alert-acknowledgement/alert-acknowledgement-form';
 import { driverName, formatPositionTime, positionAge } from './live-fleet-format';
 import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
 
@@ -16,13 +35,20 @@ import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
  * alerte centre la carte sur sa dernière position connue ; une alerte sans position l'écrit
  * (« Dernière position inconnue ») et ne déplace pas la carte.
  *
- * Aucune coordonnée brute affichée. Les textes reçus du serveur passent par l'interpolation
- * d'Angular, jamais par `innerHTML`. Pas de bouton « Prendre en charge » : `acknowledgeAlert`
- * n'est pas encore servi par le cœur.
+ * Prise en charge (`acknowledgeAlert`) : chaque alerte `OPEN` porte « Prendre en charge » pour
+ * les rôles du contrat (`ALERT_ACKNOWLEDGE_ROLES` : opérateur, gestionnaire de flotte,
+ * administrateur ; pas le support). Le bouton ouvre un volet avec un commentaire facultatif.
+ * Après succès, la ligne prend l'alerte rendue par le serveur (« Prise en charge », rôle de
+ * l'auteur, heure à Dakar, commentaire), la prise en charge est annoncée, le focus va à la ligne
+ * de l'alerte et la liste est relue. Après un refus qui dit que l'alerte a changé (`409`, `404`)
+ * ou un échec d'issue inconnue, la liste est relue.
+ *
+ * Aucune coordonnée brute affichée. Les textes reçus du serveur (commentaire compris) passent par
+ * l'interpolation d'Angular, jamais par `innerHTML`.
  */
 @Component({
   selector: 'fj-silent-tablet-alerts',
-  imports: [TranslatePipe],
+  imports: [TranslatePipe, Drawer, AlertAcknowledgementForm],
   templateUrl: './silent-tablet-alerts.html',
   styleUrl: './silent-tablet-alerts.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -31,6 +57,10 @@ export class SilentTabletAlerts {
   protected readonly store = inject(SilentTabletAlertsStore);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
+  private readonly translate = inject(TranslateService);
 
   /** Heure de référence des anciennetés, avancée par l'écran à chaque tour du minuteur. */
   readonly now = input.required<Date>();
@@ -41,11 +71,73 @@ export class SilentTabletAlerts {
 
   protected readonly errorKey = errorMessageKey;
   protected readonly driverName = driverName;
+  private readonly acknowledgerRoleKey = acknowledgerRoleKey;
+  protected readonly acknowledgementComment = acknowledgementComment;
+
+  /** « Prendre en charge » proposé au compte (rôles du contrat de `acknowledgeAlert`). */
+  protected readonly canAcknowledge = computed(() => this.auth.hasAnyRole(ALERT_ACKNOWLEDGE_ROLES));
+  /** Alerte dont le volet de prise en charge est ouvert. */
+  protected readonly acknowledging = signal<Alert | null>(null);
+  protected readonly acknowledgeBusy = signal(false);
+  /** L'alerte a pu changer pendant que le volet était ouvert : la liste est relue à la fermeture. */
+  private rereadOnClose = false;
 
   protected choose(alert: Alert): void {
     if (alert.position) {
       this.located.emit(alert);
     }
+  }
+
+  protected openAcknowledgement(alert: Alert): void {
+    this.rereadOnClose = false;
+    this.acknowledgeBusy.set(false);
+    this.acknowledging.set(alert);
+  }
+
+  /** « Annuler », « Fermer » ou Échap : le volet se ferme, le focus revient au bouton. */
+  protected closeAcknowledgement(): void {
+    if (this.acknowledgeBusy()) {
+      return;
+    }
+    const alertId = this.acknowledging()?.id ?? null;
+    this.acknowledging.set(null);
+    if (this.rereadOnClose) {
+      this.rereadOnClose = false;
+      this.store.refresh(true);
+    }
+    this.restoreFocus(alertId);
+  }
+
+  /** Prise en charge enregistrée : ligne à jour, annonce, focus sur la ligne, liste relue. */
+  protected acknowledged(alert: Alert): void {
+    this.acknowledgeBusy.set(false);
+    this.acknowledging.set(null);
+    this.rereadOnClose = false;
+    this.store.replace(alert);
+    this.store.announce({
+      key: 'liveFleet.alerts.announce.acknowledged',
+      params: { plate: this.plateOf(alert) },
+    });
+    this.store.refresh(true);
+    this.restoreFocus(alert.id);
+  }
+
+  /** `409` ou `404` : la liste est relue tout de suite ; le volet garde le message. */
+  protected staleAcknowledgement(): void {
+    this.store.refresh(true);
+  }
+
+  /** Échec d'issue inconnue : la liste sera relue à la fermeture du volet. */
+  protected uncertainAcknowledgement(): void {
+    this.rereadOnClose = true;
+  }
+
+  /** Immatriculation, ou « Véhicule inconnu ». */
+  protected plateOf(alert: Alert): string {
+    return (
+      alert.vehicle?.plateNumber ||
+      (this.translate.instant('liveFleet.alerts.unknownVehicle') as string)
+    );
   }
 
   protected reload(): void {
@@ -70,6 +162,23 @@ export class SilentTabletAlerts {
       : 'liveFleet.alerts.status.unknown';
   }
 
+  /** Ligne « Prise en charge » : heure à Dakar et rôle de l'auteur, quand ils sont servis. */
+  protected ackLine(alert: Alert): { key: string; params: Record<string, string> } {
+    const at = this.time(alert.acknowledgedAt);
+    const roleKey = this.acknowledgerRoleKey(alert);
+    const role = roleKey ? (this.translate.instant(roleKey) as string) : '';
+    if (at) {
+      return {
+        key: role ? 'liveFleet.alerts.ackAtBy' : 'liveFleet.alerts.ackAt',
+        params: { at, role },
+      };
+    }
+    return {
+      key: role ? 'liveFleet.alerts.ackBy' : 'liveFleet.alerts.ackNoTime',
+      params: { role },
+    };
+  }
+
   protected readAtKey(count: number): string {
     if (count === 0) {
       return 'liveFleet.alerts.readAtNone';
@@ -79,5 +188,31 @@ export class SilentTabletAlerts {
 
   protected readAtText(): string {
     return formatPositionTime(this.store.readAt()?.toISOString(), this.now());
+  }
+
+  /**
+   * Après la fermeture du volet : le volet rend le focus au bouton qui l'a ouvert ; si ce bouton a
+   * disparu (alerte prise en charge, close ou relue entre-temps), le focus va à la ligne de
+   * l'alerte, ou à défaut au titre du panneau.
+   */
+  private restoreFocus(alertId: string | null): void {
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        const active = this.document.activeElement;
+        if (
+          active instanceof HTMLElement &&
+          active !== this.document.body &&
+          root.contains(active)
+        ) {
+          return;
+        }
+        const row = Array.from(root.querySelectorAll<HTMLElement>('[data-alert]')).find(
+          (item) => alertId !== null && item.dataset['alert'] === alertId,
+        );
+        (row ?? root.querySelector<HTMLElement>('#silent-alerts-title'))?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 }

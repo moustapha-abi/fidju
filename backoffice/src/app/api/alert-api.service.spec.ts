@@ -80,4 +80,34 @@ describe('AlertApi', () => {
 
     expect(await result).toHaveLength(1);
   });
+
+  it('prend en charge une alerte en POST, avec le commentaire et la clé d’idempotence (acknowledgeAlert)', async () => {
+    const acknowledged = silentAlert({
+      id: 'a 1',
+      status: 'ACKNOWLEDGED',
+      acknowledgedAt: '2026-11-05T10:45:00Z',
+      acknowledgedBy: { userId: 'u-1', role: 'OPERATOR', displayName: null },
+      acknowledgementComment: 'Chauffeur joint (démo)',
+    });
+    const result = firstValueFrom(
+      api.acknowledgeAlert('a 1', { comment: 'Chauffeur joint (démo)' }, 'cle-1'),
+    );
+
+    const request = http.expectOne(`${URL}/a%201/acknowledge`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ comment: 'Chauffeur joint (démo)' });
+    expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+    request.flush(acknowledged);
+
+    expect(await result).toEqual(acknowledged);
+  });
+
+  it('envoie un corps vide sans commentaire, et aucun en-tête sans clé', () => {
+    api.acknowledgeAlert('a-1', {}).subscribe();
+
+    const request = http.expectOne(`${URL}/a-1/acknowledge`);
+    expect(request.request.body).toEqual({});
+    expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+    request.flush(silentAlert({ id: 'a-1', status: 'ACKNOWLEDGED' }));
+  });
 });

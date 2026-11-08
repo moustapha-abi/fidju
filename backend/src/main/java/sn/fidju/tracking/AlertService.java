@@ -1,5 +1,8 @@
 package sn.fidju.tracking;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -9,8 +12,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.fleet.FleetErrorCode;
 import sn.fidju.fleet.FleetException;
@@ -22,9 +28,9 @@ import sn.fidju.tracking.VehicleLiveStatus.DriverView;
 import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
 
 /**
- * Lecture des alertes : {@code listAlerts} et {@code getAlert} (L1-TRK-02, partie 1). Les types d'alerte qu'un appelant
- * voit dépendent de ses rôles ({@link AlertVisibility}). L'accusé de réception ({@code acknowledgeAlert}) viendra avec la
- * partie suivante.
+ * Lecture des alertes, {@code listAlerts} et {@code getAlert} (L1-TRK-02, partie 1), et accusé de réception,
+ * {@code acknowledgeAlert} ({@link #acknowledge}). Les types d'alerte qu'un appelant voit ou accuse dépendent de ses
+ * rôles ({@link AlertVisibility}).
  *
  * <p>Le véhicule ({@code VehicleSummary}) est lu par l'API publique du module Flotte ({@link FleetService}), le prénom et
  * le nom du chauffeur par l'annuaire des comptes ({@link UserDirectory}), au moment de la lecture. Un chauffeur inconnu
@@ -35,11 +41,14 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  * seule lecture groupée pour toute la page, et non une copie faite à l'ouverture ({@code
  * docs/conception/evenements-modules.md}, section 3.2). Un libellé modifié apparaît à la lecture suivante.
  *
- * <p>Rien n'est journalisé.
+ * <p>Les lectures ne journalisent rien. L'accusé de réception journalise l'alerte, son type, l'auteur (identifiant du
+ * compte) et son rôle ; jamais le commentaire, ni un nom, ni une coordonnée.
  */
 @Service
 @Transactional(readOnly = true)
 class AlertService {
+
+    private static final Logger log = LoggerFactory.getLogger(AlertService.class);
 
     /** Taille de page par défaut et maximale ({@code Limit} du contrat). */
     static final int DEFAULT_LIMIT = 20;
@@ -50,12 +59,62 @@ class AlertService {
     private final FleetService fleet;
     private final MaintenancePlanService plans;
     private final UserDirectory users;
+    private final Clock clock;
 
-    AlertService(AlertRepository alerts, FleetService fleet, MaintenancePlanService plans, UserDirectory users) {
+    AlertService(
+            AlertRepository alerts,
+            FleetService fleet,
+            MaintenancePlanService plans,
+            UserDirectory users,
+            Clock clock) {
         this.alerts = alerts;
         this.fleet = fleet;
         this.plans = plans;
         this.users = users;
+        this.clock = clock;
+    }
+
+    /**
+     * {@code acknowledgeAlert} : passe l'alerte {@code OPEN} à {@code ACKNOWLEDGED}, avec l'auteur (le {@code sub} de
+     * l'appelant et le rôle qui l'y autorise, {@link AlertVisibility#acknowledgerRole}), l'heure du serveur en UTC
+     * (tronquée à la milliseconde) et le commentaire facultatif.
+     *
+     * <ul>
+     *   <li>Alerte inconnue, ou que l'appelant ne peut pas accuser selon son type : {@code 404 RESOURCE_NOT_FOUND}, comme
+     *       {@code getAlert}.
+     *   <li>Alerte déjà {@code ACKNOWLEDGED} : {@code 409 ALERT_ALREADY_ACKNOWLEDGED}.
+     *   <li>Alerte {@code RESOLVED} : le contrat ne dit rien ; elle ne peut plus être accusée (le cycle de vie de V22 ne
+     *       permet pas de revenir de {@code RESOLVED}), et le seul code du contrat pour ce refus est
+     *       {@code 409 ALERT_ALREADY_ACKNOWLEDGED}, avec un {@code detail} propre. Question ouverte de la pull request.
+     *   <li>Deux accusés simultanés : la mise à jour est conditionnelle au statut {@code OPEN}
+     *       ({@link AlertRepository#acknowledge}) ; un seul réussit, l'autre reçoit {@code 409}.
+     * </ul>
+     *
+     * <p>Escalade par SMS des alertes de sécurité (arrêtée par l'accusé de réception, selon le contrat) : aucune alerte
+     * {@code SAFETY} n'est produite aujourd'hui ; l'arrêt de l'escalade viendra avec la story qui les produit.
+     *
+     * <p>Ne fait rien en cas de refus : aucune écriture n'a lieu avant le dernier contrôle, d'où {@code noRollbackFor},
+     * pour que le refus, mémorisé avec une clé d'idempotence dans la même transaction, ne l'annule pas.
+     *
+     * @throws AlertException {@code 404 RESOURCE_NOT_FOUND} ou {@code 409 ALERT_ALREADY_ACKNOWLEDGED}
+     */
+    @Transactional(noRollbackFor = AlertException.class)
+    Alert acknowledge(AlertReader reader, UUID alertId, AlertAcknowledgement acknowledgement) {
+        StoredAlert alert = alerts.find(alertId).orElseThrow(AlertException::notFound);
+        Role role = AlertVisibility.acknowledgerRole(alert.type(), reader.roles())
+                .orElseThrow(AlertException::notFound);
+        if (alert.status() != AlertStatus.OPEN) {
+            throw AlertException.alreadyAcknowledged(alert.status());
+        }
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        if (!alerts.acknowledge(alertId, now, reader.userId(), role.name(), acknowledgement.comment())) {
+            // Accusée ou close entre la lecture et la mise à jour : statut relu pour le détail du refus.
+            throw AlertException.alreadyAcknowledged(
+                    alerts.find(alertId).map(StoredAlert::status).orElse(AlertStatus.ACKNOWLEDGED));
+        }
+        log.info("Alerte {} ({}) accusée par le compte {} ({}).", alertId, alert.type(), reader.userId(), role.name());
+        StoredAlert acknowledged = alerts.find(alertId).orElseThrow(AlertException::notFound);
+        return views(List.of(acknowledged)).get(0);
     }
 
     /**

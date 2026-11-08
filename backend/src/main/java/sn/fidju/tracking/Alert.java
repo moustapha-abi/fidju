@@ -10,7 +10,8 @@ import sn.fidju.tracking.VehicleLiveStatus.DriverView;
 import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
 
 /**
- * Schéma {@code Alert} du contrat, pour {@code listAlerts} et {@code getAlert} (L1-TRK-02, partie 1). Seuls les champs
+ * Schéma {@code Alert} du contrat, pour {@code listAlerts}, {@code getAlert} et {@code acknowledgeAlert} (L1-TRK-02).
+ * Seuls les champs
  * des alertes produites aujourd'hui sont écrits ({@code TABLET_SILENT} ; {@code MAINTENANCE_DUE} avec
  * {@code maintenancePlanId}, {@code dueOdometerKm} et {@code dueDate}, L1-FLT-02, partie 6a, et
  * {@code maintenancePlanLabel}, contrat 3.6.0) ; les champs propres aux
@@ -25,8 +26,9 @@ import sn.fidju.tracking.VehicleLiveStatus.VehicleView;
  *     porte pas de chauffeur ou s'il est inconnu de l'annuaire des comptes
  * @param position pour une tablette silencieuse, dernière position du service en cours, {@code null} s'il n'en a encore
  *     aucune (jamais celle d'un service précédent) ; {@link GeoPoint#toString()} la masque
- * @param acknowledgedBy auteur de l'accusé de réception, {@code null} tant qu'il n'y en a pas ({@code acknowledgeAlert}
- *     viendra avec la partie suivante)
+ * @param acknowledgedBy auteur de l'accusé de réception ({@code acknowledgeAlert}) : identifiant du compte et rôle qui
+ *     l'y autorise, {@code null} tant qu'il n'y en a pas
+ * @param acknowledgementComment commentaire facultatif de l'accusé de réception, texte libre jamais journalisé
  * @param maintenancePlanId plan d'entretien concerné, pour une alerte {@code MAINTENANCE_DUE}
  * @param maintenancePlanLabel nature de l'entretien dû (libellé actuel du plan {@code maintenancePlanId}, lu au moment
  *     de la réponse, jamais recopié dans l'alerte ; contrat 3.6.0), pour une alerte {@code MAINTENANCE_DUE} ;

@@ -417,11 +417,11 @@ class MaintenanceDueAlertIntegrationTests {
         TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
     }
 
-    /** Accusé de réception posé directement (acknowledgeAlert n'existe pas encore dans le cœur). */
-    private void acknowledge(String alertId) {
-        jdbc.update("UPDATE fidju.alerts SET status = 'ACKNOWLEDGED', acknowledged_at = created_at,"
-                + " acknowledged_by_id = ?, acknowledged_by_role = 'OPERATOR' WHERE id = ?::uuid",
-                UUID.randomUUID(), alertId);
+    /** Accusé de réception par la route du contrat ({@code acknowledgeAlert}), sous le rôle {@code OPERATOR}. */
+    private void acknowledge(String alertId) throws Exception {
+        as("OPERATOR", post(ALERTS + "/" + alertId + "/acknowledge"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACKNOWLEDGED"));
     }
 
     /** Alertes « entretien dû » du véhicule, tous statuts, de la plus récente à la plus ancienne. */

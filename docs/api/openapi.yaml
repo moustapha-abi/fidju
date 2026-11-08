@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.6.1
+  version: 3.6.2
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -2148,6 +2148,9 @@ paths:
         traitement, sinon `422 PLANNED_SHIFT_START_IN_PAST`. Un chauffeur ou un véhicule ne peut
         pas avoir deux créneaux qui se chevauchent (`409 PLANNED_SHIFT_CONFLICT`). Chauffeur
         désactivé ou véhicule `RETIRED` : `409 DRIVER_NOT_AVAILABLE` ou `409 VEHICLE_NOT_AVAILABLE`.
+        `driverId` qui n'est pas celui d'un compte chauffeur (rôle `DRIVER` avec son profil
+        chauffeur) : `404 RESOURCE_NOT_FOUND`, sans distinguer un identifiant inconnu, un passager,
+        un compte du back-office ou un compte `DRIVER` sans profil chauffeur.
         Le chauffeur voit le créneau dans son planning (`listMyPlannedShifts`).
 
         Action journalisée (journal des créneaux, ADR 0038, point 3) : une ligne par création,
@@ -2215,6 +2218,14 @@ paths:
         rattaché à un service (`STARTED`) ou annulé (`CANCELLED`) : `409 PLANNED_SHIFT_NOT_EDITABLE`,
         contrôlé avant le corps de la requête. Nouveau `startsAt` qui n'est pas postérieur à l'heure
         du cœur : `422 PLANNED_SHIFT_START_IN_PAST`. Chevauchement : `409 PLANNED_SHIFT_CONFLICT`.
+
+        Chauffeur qui change (`driverId` différent du chauffeur du créneau) : contrôlé comme à la
+        création. `driverId` qui n'est pas celui d'un compte chauffeur (rôle `DRIVER` avec son
+        profil chauffeur) : `404 RESOURCE_NOT_FOUND`, sans distinguer un identifiant inconnu, un
+        passager, un compte du back-office ou un compte `DRIVER` sans profil chauffeur ; compte
+        chauffeur désactivé : `409 DRIVER_NOT_AVAILABLE`. Le contrat ne fixe pas encore de règle
+        pour un créneau dont le chauffeur, inchangé, a été désactivé depuis la planification : ce
+        cas est en attente d'arbitrage du product owner (question 44 de `docs/api/README.md`).
 
         Action journalisée, selon les règles du journal des créneaux décrites dans
         `createPlannedShift` : le texte de la note n'est jamais enregistré, seulement l'indicateur
@@ -5071,7 +5082,7 @@ components:
         | `OFFER_EXPIRED` | 409 | Délai de réponse dépassé |
         | `OFFER_ALREADY_ANSWERED` | 409 | Proposition déjà traitée |
         | `RIDE_NOT_AWAITING_OPERATOR` | 409 | Course pas au statut `DISPATCH_OPERATEUR` |
-        | `DRIVER_NOT_AVAILABLE` | 409 | Chauffeur hors service ou occupé |
+        | `DRIVER_NOT_AVAILABLE` | 409 | Chauffeur hors service, occupé ou désactivé |
         | `PAYMENT_ALREADY_COMPLETED` | 409 | Course déjà payée |
         | `PAYMENT_IN_PROGRESS` | 409 | Paiement mobile en attente pour cette course |
         | `PAYMENT_NOT_ALLOWED_IN_STATUS` | 409 | Statut de course qui n'autorise pas ce paiement |

@@ -206,9 +206,9 @@ class SecurityConfiguration {
     };
 
     /**
-     * Alertes (tag {@code tracking}, L1-TRK-02, partie 1) : {@code listAlerts} ({@code /api/v1/alerts}) et
-     * {@code getAlert} ({@code /api/v1/alerts/{alertId}}), seules routes réalisées sous ce chemin. L'accusé de réception
-     * ({@code acknowledgeAlert}, sans {@code SUPPORT}) aura sa propre règle avec la partie suivante.
+     * Alertes (tag {@code tracking}, L1-TRK-02) : {@code listAlerts} ({@code /api/v1/alerts}) et {@code getAlert}
+     * ({@code /api/v1/alerts/{alertId}}). L'accusé de réception a sa propre règle ({@link #ALERT_ACKNOWLEDGE_PATH}),
+     * placée avant celle-ci.
      */
     static final String[] ALERT_PATHS = {"/api/v1/alerts", "/api/v1/alerts/**"};
 
@@ -216,6 +216,12 @@ class SecurityConfiguration {
     static final String[] ALERT_READ_ROLES = {
         Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
     };
+
+    /** Accusé de réception d'une alerte ({@code acknowledgeAlert}, L1-TRK-02) : un seul segment pour l'alerte. */
+    static final String ALERT_ACKNOWLEDGE_PATH = "/api/v1/alerts/*/acknowledge";
+
+    /** {@code x-roles} de {@code acknowledgeAlert} : rôles du back-office sauf {@code SUPPORT}. */
+    static final String[] ALERT_ACKNOWLEDGE_ROLES = {Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.ADMIN.name()};
 
     /** Course hélée ({@code createHailedRide}, tag {@code ride}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
     static final String[] HAILED_RIDE_PATHS = {"/api/v1/driver/hailed-rides", "/api/v1/driver/hailed-rides/**"};
@@ -367,7 +373,9 @@ class SecurityConfiguration {
                         // toute lecture des paramètres (même principe que C57).
                         .requestMatchers(VEHICLE_LIVE_STATUS_PATHS).hasAnyRole(VEHICLE_LIVE_STATUS_ROLES)
                         // Alertes : refus au filtre des rôles hors x-roles (DRIVER, TABLET, PASSENGER), avant toute
-                        // lecture des paramètres (même principe que C57).
+                        // lecture des paramètres (même principe que C57). L'accusé de réception d'abord : SUPPORT en
+                        // est exclu, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(ALERT_ACKNOWLEDGE_PATH).hasAnyRole(ALERT_ACKNOWLEDGE_ROLES)
                         .requestMatchers(ALERT_PATHS).hasAnyRole(ALERT_READ_ROLES)
                         // Courses : refus au filtre, avant toute lecture du corps, pour les rôles qui n'ont pas accès
                         // à la route (même principe que C57) ; TABLET n'a accès à aucune course (ADR 0011).

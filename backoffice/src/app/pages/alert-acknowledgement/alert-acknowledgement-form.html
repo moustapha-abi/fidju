@@ -1,0 +1,66 @@
+<form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate data-testid="alert-ack-form">
+  <p class="form-text">{{ 'alertAck.intro' | translate }}</p>
+
+  <div class="field">
+    <label class="field-label" for="alert-ack-comment">
+      {{ 'alertAck.comment' | translate }}
+      <span class="field-optional">{{ 'form.optional' | translate }}</span>
+    </label>
+    <textarea
+      #commentInput
+      id="alert-ack-comment"
+      class="field-input field-textarea"
+      rows="5"
+      autocomplete="off"
+      formControlName="comment"
+      [attr.aria-invalid]="fieldErrorKey() ? 'true' : null"
+      aria-describedby="alert-ack-comment-help alert-ack-comment-count alert-ack-comment-error"
+      [readOnly]="closedOut()"
+    ></textarea>
+    <p class="field-help" id="alert-ack-comment-help">
+      {{ 'alertAck.commentHelp' | translate }}
+    </p>
+    <p
+      class="field-help count"
+      id="alert-ack-comment-count"
+      data-testid="alert-ack-count"
+      [class.count-over]="problem() === 'tooLong'"
+    >
+      {{ 'alertAck.count' | translate: { count: lengthText(), max: maxText } }}
+    </p>
+    @if (fieldErrorKey(); as key) {
+      <p class="field-error" id="alert-ack-comment-error" data-testid="alert-ack-comment-error">
+        {{ key | translate: { max: maxText } }}
+      </p>
+    }
+  </div>
+
+  @if (error(); as failure) {
+    <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
+    @if (failure.status === 401) {
+      <button type="button" class="btn btn-secondary" (click)="reconnect()">
+        {{ 'auth.expired.reconnect' | translate }}
+      </button>
+    }
+  }
+
+  <div class="form-actions">
+    @if (closedOut()) {
+      <button type="button" class="btn btn-secondary" (click)="cancel()">
+        {{ 'common.close' | translate }}
+      </button>
+    } @else {
+      <button type="button" class="btn btn-secondary" [disabled]="saving()" (click)="cancel()">
+        {{ 'common.cancel' | translate }}
+      </button>
+      <button
+        type="submit"
+        class="btn btn-primary"
+        data-testid="alert-ack-submit"
+        [fjBusy]="saving()"
+      >
+        {{ submitKey() | translate }}
+      </button>
+    }
+  </div>
+</form>

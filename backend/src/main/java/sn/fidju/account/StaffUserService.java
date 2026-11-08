@@ -3,9 +3,11 @@ package sn.fidju.account;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -136,16 +138,30 @@ class StaffUserService implements UserDirectory {
     @Override
     @Transactional(readOnly = true)
     public Optional<DirectoryUser> findById(UUID userId) {
-        return users.findById(userId)
-                .map(user -> new DirectoryUser(
-                        user.id(),
-                        user.phoneNumber(),
-                        user.firstName(),
-                        user.lastName(),
-                        user.language(),
-                        user.roles(),
-                        user.enabled(),
-                        user.employeeNumber()));
+        return users.findById(userId).map(StaffUserService::directoryUser);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DirectoryUser> findAllById(Collection<UUID> userIds) {
+        if (userIds.isEmpty()) {
+            return List.of();
+        }
+        return users.findAllById(Set.copyOf(userIds)).stream()
+                .map(StaffUserService::directoryUser)
+                .toList();
+    }
+
+    private static DirectoryUser directoryUser(StoredUser user) {
+        return new DirectoryUser(
+                user.id(),
+                user.phoneNumber(),
+                user.firstName(),
+                user.lastName(),
+                user.language(),
+                user.roles(),
+                user.enabled(),
+                user.employeeNumber());
     }
 
     @Override

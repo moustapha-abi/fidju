@@ -44,8 +44,8 @@ import sn.fidju.shared.IdGenerator;
  * </ol>
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée. La réponse mémorisée est l'objet {@code Payment} renvoyé,
- * qui contient le motif d'écart : sa durée de conservation reste à fixer (question ouverte du contrat), aucune purge
- * n'est faite.
+ * qui contient le motif d'écart. Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
+ * {@link PaymentIdempotentResponsePurge}.
  */
 @Component
 class PaymentIdempotency {

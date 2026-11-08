@@ -105,11 +105,16 @@ export class SilentTabletAlertsStore {
 
   /**
    * Relecture du minuteur, sans effacer la liste. Sans effet pendant une lecture (jamais deux
-   * requêtes à la fois) ou après un refus d'accès.
+   * requêtes à la fois) ou après un refus d'accès. `force` (après une prise en charge, ou un refus
+   * qui dit que l'alerte a changé) abandonne la relecture en cours, dont la réponse a pu partir
+   * avant le changement, et en lance une nouvelle.
    */
-  refresh(): void {
+  refresh(force = false): void {
     const before = this.current();
-    if (before.kind === 'loading' || this.silentRequest || isAccessRefusal(before.error)) {
+    if (before.kind === 'loading' || isAccessRefusal(before.error)) {
+      return;
+    }
+    if (this.silentRequest && !force) {
       return;
     }
     this.silentRequest = true;
@@ -151,6 +156,26 @@ export class SilentTabletAlertsStore {
         }
       },
     });
+  }
+
+  /**
+   * Alerte rendue par le serveur après une prise en charge : elle remplace la ligne affichée
+   * (ou la retire si elle n'est plus à suivre), sans attendre la relecture suivante.
+   */
+  replace(alert: Alert): void {
+    const state = this.current();
+    if (state.kind !== 'loaded') {
+      return;
+    }
+    const items = state.items
+      .map((item) => (item.id === alert.id ? alert : item))
+      .filter(isActiveSilentTablet);
+    this.current.set({ ...state, items });
+  }
+
+  /** Annonce d'une action faite depuis le panneau (prise en charge enregistrée). */
+  announce(notice: AlertNotice): void {
+    this.announcement.set(notice);
   }
 
   private read() {

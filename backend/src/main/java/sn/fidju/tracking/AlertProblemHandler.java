@@ -1,5 +1,6 @@
 package sn.fidju.tracking;
 
+import com.fasterxml.jackson.databind.JsonMappingException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -7,6 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -27,9 +29,24 @@ class AlertProblemHandler {
     }
 
     /**
+     * Corps de {@code acknowledgeAlert} illisible : JSON mal formé ou champ d'un type invalide ({@code 400
+     * VALIDATION_ERROR}, avec le champ quand il est connu). Le corps reçu n'est jamais recopié.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> unreadableBody(
+            HttpMessageNotReadableException e, HttpServletRequest request) {
+        String field = e.getCause() instanceof JsonMappingException mapping ? ZoneProblemHandler.path(mapping) : null;
+        String detail = field == null
+                ? "Corps de requête illisible : un objet JSON est attendu."
+                : "Le champ " + field + " n'a pas le type attendu.";
+        return problem(AlertException.invalid(field, detail), request.getRequestURI());
+    }
+
+    /**
      * Paramètre d'un type invalide. Un identifiant de chemin qui n'est pas un UUID ne désigne aucune alerte :
-     * {@code 404 RESOURCE_NOT_FOUND}, comme un identifiant inconnu. Un paramètre de requête invalide ({@code status},
-     * {@code type}, {@code vehicleId}, {@code limit}) : {@code 400 VALIDATION_ERROR} sur ce paramètre.
+     * {@code 404 RESOURCE_NOT_FOUND}, comme un identifiant inconnu. Un paramètre de requête ou un en-tête invalide
+     * ({@code status}, {@code type}, {@code vehicleId}, {@code limit}, {@code Idempotency-Key} qui n'est pas un UUID) :
+     * {@code 400 VALIDATION_ERROR} sur ce paramètre.
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, Object>> invalidParameter(

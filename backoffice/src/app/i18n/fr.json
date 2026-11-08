@@ -1364,8 +1364,42 @@
         "changed": "Tablettes silencieuses mises à jour\u00a0: {{changes}}.",
         "raised": "{{plate}}\u00a0: tablette silencieuse",
         "closed": "{{plate}}\u00a0: alerte close",
-        "recovered": "Relecture des alertes rétablie\u00a0: liste de nouveau à jour."
-      }
+        "recovered": "Relecture des alertes rétablie\u00a0: liste de nouveau à jour.",
+        "acknowledged": "Alerte de {{plate}} prise en charge."
+      },
+      "acknowledge": "Prendre en charge",
+      "acknowledgeLabel": "Prendre en charge l'alerte de {{plate}}",
+      "acknowledgeSubtitle": "{{plate}} · tablette silencieuse depuis {{at}}",
+      "ackAtBy": "Prise en charge à {{at}} · {{role}}",
+      "ackAt": "Prise en charge à {{at}}",
+      "ackBy": "Prise en charge · {{role}}",
+      "ackNoTime": "Prise en charge, heure non indiquée",
+      "ackComment": "Commentaire de la prise en charge"
+    }
+  },
+  "alertAck": {
+    "title": "Prendre en charge l'alerte",
+    "intro": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
+    "comment": "Commentaire",
+    "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",
+    "count": "{{count}} / {{max}} caractères",
+    "commentTooLong": "Le commentaire dépasse {{max}} caractères\u00a0: raccourcissez-le.",
+    "commentControlCharacter": "Le commentaire contient un caractère invisible non autorisé, souvent collé depuis un autre logiciel\u00a0: retirez-le, puis réessayez.",
+    "commentRefused": "Le serveur a refusé ce commentaire. Vérifiez-le, puis réessayez.",
+    "refused": "La prise en charge n'a pas été enregistrée\u00a0: le serveur a refusé le commentaire.",
+    "submit": "Prendre en charge",
+    "alreadyHandled": "Cette alerte n'est plus à traiter\u00a0: elle a déjà été prise en charge, peut-être depuis un autre poste, ou elle s'est fermée automatiquement. Votre saisie n'a pas été enregistrée. La liste des alertes est relue.",
+    "notFound": "Cette alerte est introuvable\u00a0: elle n'existe plus, ou votre compte ne peut pas la prendre en charge. Rien n'a été enregistré. La liste des alertes est relue.",
+    "uncertain": "La prise en charge n'est peut-être pas enregistrée\u00a0: le serveur n'a pas répondu ou a rencontré une erreur. Réessayez\u00a0: un nouvel essai ne l'enregistre pas deux fois.",
+    "actorRole": {
+      "PASSENGER": "Passager",
+      "DRIVER": "Chauffeur",
+      "OPERATOR": "Opérateur d'exploitation",
+      "FLEET_MANAGER": "Gestionnaire de flotte",
+      "SUPPORT": "Support client",
+      "ADMIN": "Administrateur",
+      "SYSTEM": "Système",
+      "unknown": "Auteur inconnu"
     }
   },
   "cash": {

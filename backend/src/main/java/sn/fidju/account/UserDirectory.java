@@ -1,13 +1,14 @@
 package sn.fidju.account;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Annuaire des comptes, API publique du module ({@code docs/conception/evenements-modules.md}, section 3.1) : un
- * utilisateur par son identifiant (identifiant Keycloak, {@code sub} du jeton). Lu dans la table locale du module, sans
- * appel à Keycloak.
+ * Annuaire des comptes, API publique du module ({@code docs/conception/evenements-modules.md}, section 3.1) : un ou
+ * plusieurs utilisateurs par leur identifiant (identifiant Keycloak, {@code sub} du jeton). Lu dans la table locale du
+ * module, sans appel à Keycloak.
  *
  * <p>Ni le numéro de permis ni aucun secret ne sortent par cette interface.
  */
@@ -15,6 +16,12 @@ public interface UserDirectory {
 
     /** Utilisateur de cet identifiant, ou vide s'il est inconnu du cœur. */
     Optional<DirectoryUser> findById(UUID userId);
+
+    /**
+     * Utilisateurs de ces identifiants, lus en une seule requête, dans un ordre quelconque ; un identifiant inconnu du
+     * cœur est absent du résultat. Sert aux listes paginées, pour ne pas lire l'annuaire ligne par ligne.
+     */
+    List<DirectoryUser> findAllById(Collection<UUID> userIds);
 
     /**
      * Comptes chauffeurs (rôle {@code DRIVER}, avec leur profil chauffeur), actifs ou désactivés, triés par nom, puis

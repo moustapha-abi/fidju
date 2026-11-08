@@ -90,8 +90,10 @@ function isActiveMaintenanceDue(alert: Alert): boolean {
  * alertes après coup (traitement asynchrone) : une alerte peut n'apparaître ou ne disparaître
  * qu'à la lecture suivante. Un refus (401, 403) efface la liste.
  *
- * Pas de bouton « Prendre en charge » : `acknowledgeAlert` est au contrat, mais pas encore servi
- * par le cœur. Aucune règle d'échéance n'est calculée ici : seul le serveur ouvre l'alerte.
+ * Pas encore de bouton « Prendre en charge » : `acknowledgeAlert` est servi par le cœur et
+ * proposé dans « Flotte en direct » ; il viendra ici dans une partie suivante, avec le même volet
+ * (`AlertAcknowledgementForm`). Aucune règle d'échéance n'est calculée ici : seul le serveur ouvre
+ * l'alerte.
  */
 @Component({
   selector: 'fj-maintenance-due-alerts',

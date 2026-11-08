@@ -99,7 +99,7 @@ flowchart LR
 
 ### 3.1 `account` — comptes et identité
 
-- **API publique** : `UserDirectory` (utilisateur par identifiant : téléphone, prénom, nom, langue, rôles, compte actif ; profil chauffeur saisi à la création : matricule et numéro de permis). Le matricule est aussi le nom d'utilisateur Keycloak du chauffeur (ADR 0010) : `account` en garantit l'unicité (`EMPLOYEE_NUMBER_ALREADY_EXISTS`) et répercute sa modification dans Keycloak. La langue du profil (`User.language`) est la seule source de la langue des notifications.
+- **API publique** : `UserDirectory` (utilisateur par identifiant, ou plusieurs en une seule lecture pour les listes paginées : téléphone, prénom, nom, langue, rôles, compte actif ; profil chauffeur saisi à la création : matricule et numéro de permis). Le matricule est aussi le nom d'utilisateur Keycloak du chauffeur (ADR 0010) : `account` en garantit l'unicité (`EMPLOYEE_NUMBER_ALREADY_EXISTS`) et répercute sa modification dans Keycloak. La langue du profil (`User.language`) est la seule source de la langue des notifications.
 - **SPI définies** :
   - `OtpSender` : envoi du code SMS de connexion, implémentée par `notification`. Le code passe par un appel direct, jamais par un événement, pour ne pas finir dans le registre de publications. Le code SMS est réservé aux passagers (ADR 0010) : `account` n'appelle `OtpSender` que pour un numéro inconnu ou rattaché à un compte `PASSENGER`, et renvoie la même réponse dans tous les cas. Aucun module ne fait passer le mot de passe d'un chauffeur : la tablette s'authentifie directement auprès de Keycloak.
   - `AccountDeactivationGuard` : refus de désactiver un chauffeur en course (`409 RIDE_IN_PROGRESS`), implémentée par `driver`.

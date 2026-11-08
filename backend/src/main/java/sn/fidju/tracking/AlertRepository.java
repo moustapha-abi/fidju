@@ -204,6 +204,33 @@ class AlertRepository {
     }
 
     /**
+     * Accusé de réception ({@code acknowledgeAlert}) : passe l'alerte de {@code OPEN} à {@code ACKNOWLEDGED} avec son
+     * auteur, son rôle, son heure et son commentaire, seulement si elle est encore {@code OPEN}. Mise à jour
+     * conditionnelle : de deux accusés simultanés, le second attend le verrou de ligne pris par le premier, puis
+     * réévalue la condition sur la ligne validée et ne modifie rien. L'heure n'est jamais antérieure à la création
+     * (contrainte {@code alerts_acknowledged_at_ck}).
+     *
+     * @param comment commentaire, {@code null} s'il n'y en a pas ; jamais journalisé
+     * @return vrai si l'alerte a été accusée par cet appel
+     */
+    boolean acknowledge(UUID alertId, Instant acknowledgedAt, UUID acknowledgedById, String acknowledgedByRole,
+            String comment) {
+        return jdbc.update(
+                        "UPDATE alerts SET status = 'ACKNOWLEDGED',"
+                                + " acknowledged_at = GREATEST(CAST(:acknowledgedAt AS timestamptz), created_at),"
+                                + " acknowledged_by_id = :acknowledgedById, acknowledged_by_role = :acknowledgedByRole,"
+                                + " acknowledgement_comment = :comment"
+                                + " WHERE id = :id AND status = 'OPEN'",
+                        new MapSqlParameterSource()
+                                .addValue("id", alertId)
+                                .addValue("acknowledgedAt", utc(acknowledgedAt))
+                                .addValue("acknowledgedById", acknowledgedById)
+                                .addValue("acknowledgedByRole", acknowledgedByRole)
+                                .addValue("comment", comment, java.sql.Types.VARCHAR))
+                == 1;
+    }
+
+    /**
      * Alerte « tablette silencieuse » à créer.
      *
      * @param position dernière position du service en cours, {@code null} s'il n'en a encore aucune (jamais celle d'un

@@ -134,6 +134,15 @@ class StaffUserRepository {
                 .findFirst();
     }
 
+    /** Comptes de ces identifiants, quels que soient leurs rôles, en une seule requête ; les inconnus sont absents. */
+    List<StoredUser> findAllById(Set<UUID> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query(
+                SELECT + " WHERE u.id IN (:ids)", new MapSqlParameterSource("ids", List.copyOf(ids)), ROW_MAPPER);
+    }
+
     /** Compte chauffeur ou back-office de cet identifiant. */
     Optional<StoredUser> findStaffById(UUID id) {
         return jdbc.query(SELECT + " WHERE u.id = :id AND " + STAFF_ONLY, new MapSqlParameterSource("id", id),
