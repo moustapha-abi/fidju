@@ -5,25 +5,20 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Optional;
-import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.filter.OncePerRequestFilter;
-import sn.fidju.account.Role;
-import sn.fidju.account.security.ProblemResponses.TabletRefusal;
-import sn.fidju.fleet.TabletDirectory;
 import sn.fidju.fleet.TabletIdentity;
 import sn.fidju.shared.CallingTablet;
 
 /**
  * Contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET} (contrat 3.2.0, section « Sécurité et rôles » ; ADR
  * 0040, points 3 et 5 ; constat C2).
+ *
+ * <p>Les contrôles eux-mêmes sont ceux de {@link TabletEntryControls}, partagés avec la connexion STOMP.
  *
  * <p>Placé après l'authentification du jeton et avant le contrôle des rôles de la route ({@code x-roles}), donc avant
  * toute lecture du corps ou de la clé {@code Idempotency-Key} : ses refus ne sont jamais mémorisés. Dans cet ordre :
@@ -35,7 +30,7 @@ import sn.fidju.shared.CallingTablet;
  *   <li><strong>Tablette identifiée</strong> : client émetteur ({@code azp}) qui n'est pas un client de tablette, ou
  *       client d'une tablette sans fiche dans la flotte : {@code 403 TABLET_IDENTITY_REQUIRED} ;
  *   <li><strong>Tablette non révoquée</strong> : {@code 403 TABLET_REVOKED}, y compris pour un jeton émis avant la
- *       révocation ; la fiche est relue à chaque requête, sans cache ({@link TabletDirectory}).
+ *       révocation ; la fiche est relue à chaque requête, sans cache ({@link sn.fidju.fleet.TabletDirectory}).
  * </ol>
  *
  * <p>Le rôle de la route ({@code x-roles}, point 4) est contrôlé ensuite par la configuration de sécurité, puis par
@@ -50,13 +45,11 @@ final class CallingTabletFilter extends OncePerRequestFilter {
 
     private static final Logger LOG = LoggerFactory.getLogger(CallingTabletFilter.class);
 
-    private final TabletDirectory tablets;
-    private final ServiceAccountTokens serviceAccounts;
+    private final TabletEntryControls controls;
     private final ProblemResponses problems;
 
-    CallingTabletFilter(TabletDirectory tablets, ServiceAccountTokens serviceAccounts, ProblemResponses problems) {
-        this.tablets = tablets;
-        this.serviceAccounts = serviceAccounts;
+    CallingTabletFilter(TabletEntryControls controls, ProblemResponses problems) {
+        this.controls = controls;
         this.problems = problems;
     }
 
@@ -68,73 +61,29 @@ final class CallingTabletFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        Jwt jwt = token.getToken();
-        String client = jwt.getClaimAsString(KeycloakRoleConverter.AUTHORIZED_PARTY_CLAIM);
-
-        // 1. Rôle selon le flux.
-        Set<String> carried = Set.copyOf(KeycloakRoleConverter.realmRoles(jwt));
-        if (carried.contains(Role.DRIVER.name()) && carried.contains(Role.TABLET.name())) {
-            refuse(request, response, TabletRefusal.FORBIDDEN, "jeton portant DRIVER et TABLET", client, null);
+        TabletEntryControls.Outcome outcome = controls.check(token.getToken(), authentication.getAuthorities());
+        if (outcome.refused()) {
+            refuse(request, response, outcome);
             return;
         }
-        boolean driver = grants(authentication, Role.DRIVER);
-        boolean tablet = grants(authentication, Role.TABLET);
-        if (!driver && !tablet) {
-            chain.doFilter(request, response);
-            return;
+        TabletIdentity found = outcome.tablet();
+        if (found != null) {
+            request.setAttribute(
+                    CallingTablet.REQUEST_ATTRIBUTE,
+                    new CallingTablet(found.tabletId(), found.vehicleId(), found.associatedAt()));
         }
-        boolean serviceAccount = serviceAccounts.isServiceAccountToken(jwt);
-        if (tablet && !serviceAccount) {
-            refuse(request, response, TabletRefusal.FORBIDDEN, "TABLET d'un jeton d'utilisateur", client, null);
-            return;
-        }
-        if (driver && serviceAccount) {
-            refuse(request, response, TabletRefusal.FORBIDDEN, "DRIVER d'un compte de service", client, null);
-            return;
-        }
-
-        // 2. Tablette identifiée, 3. non révoquée : fiche relue à chaque requête.
-        Optional<TabletIdentity> identity = tablets.findByClientId(client);
-        if (identity.isEmpty()) {
-            refuse(request, response, TabletRefusal.TABLET_IDENTITY_REQUIRED, "aucune tablette de la flotte", client,
-                    null);
-            return;
-        }
-        TabletIdentity found = identity.get();
-        if (found.isRevoked()) {
-            refuse(request, response, TabletRefusal.TABLET_REVOKED, "tablette révoquée", client, found);
-            return;
-        }
-
-        request.setAttribute(
-                CallingTablet.REQUEST_ATTRIBUTE,
-                new CallingTablet(found.tabletId(), found.vehicleId(), found.associatedAt()));
         chain.doFilter(request, response);
     }
 
-    private static boolean grants(Authentication authentication, Role role) {
-        for (GrantedAuthority authority : authentication.getAuthorities()) {
-            if (role.authority().equals(authority.getAuthority())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void refuse(
-            HttpServletRequest request,
-            HttpServletResponse response,
-            TabletRefusal refusal,
-            String reason,
-            String client,
-            TabletIdentity tablet)
+    private void refuse(HttpServletRequest request, HttpServletResponse response, TabletEntryControls.Outcome outcome)
             throws IOException {
-        if (tablet == null) {
-            LOG.warn("Jeton refusé ({}) : {}, client {}.", refusal, reason, client);
+        if (outcome.tablet() == null) {
+            LOG.warn("Jeton refusé ({}) : {}, client {}.", outcome.refusal(), outcome.reason(), outcome.client());
         } else {
-            LOG.warn("Jeton refusé ({}) : {}, tablette {}.", refusal, reason, tablet.tabletId());
+            LOG.warn("Jeton refusé ({}) : {}, tablette {}.", outcome.refusal(), outcome.reason(),
+                    outcome.tablet().tabletId());
         }
         SecurityContextHolder.clearContext();
-        problems.tabletRefusal(request, response, refusal);
+        problems.tabletRefusal(request, response, outcome.refusal());
     }
 }

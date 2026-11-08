@@ -110,6 +110,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     private final IdGenerator ids;
     private final Clock clock;
     private final ApplicationEventPublisher events;
+    private final RideRealtimeMessages realtime;
 
     RideService(
             RideRepository rides,
@@ -121,7 +122,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             ServiceZones serviceZones,
             IdGenerator ids,
             Clock clock,
-            ApplicationEventPublisher events) {
+            ApplicationEventPublisher events,
+            RideRealtimeMessages realtime) {
         this.rides = rides;
         this.shifts = shifts;
         this.availability = availability;
@@ -132,6 +134,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         this.ids = ids;
         this.clock = clock;
         this.events = events;
+        this.realtime = realtime;
     }
 
     /**
@@ -722,7 +725,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
     /**
      * Écrit la transition de {@code from} (ou la création si {@code from} est nul) vers {@code to} dans le journal des
-     * événements de course et publie {@link RideStatusChanged}.
+     * événements de course, publie {@link RideStatusChanged}, et prépare le message {@code RIDE_STATUS_CHANGED} de
+     * {@code /topic/fleet/rides}, envoyé après validation de la transaction ({@link RideRealtimeMessages}).
      *
      * @param actor auteur, {@code null} pour une action du système
      * @param occurredAt heure de l'action sur l'appareil, ou {@code null}
@@ -740,7 +744,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 actor == null ? "SYSTEM" : actor.role().name(),
                 occurredAt,
                 now));
-        events.publishEvent(new RideStatusChanged(
+        RideStatusChanged changed = new RideStatusChanged(
                 to.id(),
                 to.version(),
                 to.revision(),
@@ -752,7 +756,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 to.driverId(),
                 to.vehicleId(),
                 to.shiftId(),
-                occurredAt != null ? occurredAt : now));
+                occurredAt != null ? occurredAt : now);
+        events.publishEvent(changed);
+        realtime.statusChanged(changed, to);
     }
 
     private void checkServiceArea(Place pickup, Place dropoff) {

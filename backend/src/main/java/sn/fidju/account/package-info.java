@@ -16,7 +16,9 @@
  * <p>La sécurité ({@code security}, contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET}, ADR 0040) lit la
  * fiche de la tablette appelante par l'API publique du module Flotte ({@link sn.fidju.fleet.TabletDirectory},
  * {@link sn.fidju.fleet.TabletIdentity}), jamais par ses classes internes ; elle pose la tablette admise sur la requête
- * ({@link sn.fidju.shared.CallingTablet}).
+ * ({@link sn.fidju.shared.CallingTablet}). Elle contrôle aussi les trames STOMP reçues ({@code docs/api/websocket.md},
+ * sections 1 et 4) : jeton à la trame {@code CONNECT}, mêmes contrôles que l'API REST, autorisation de chaque
+ * {@code SUBSCRIBE}, refus de toute trame {@code SEND}.
  */
 @ApplicationModule(displayName = "Comptes")
 package sn.fidju.account;
