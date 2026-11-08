@@ -522,7 +522,7 @@ class UnpaidRidesApiIntegrationTests {
      * l'opérateur a un client fictif.
      */
     private UUID insertUnpaid(String origin, String method, UUID driver, UUID vehicle, UUID shift, Instant endedAt) {
-        UUID id = insertRide(origin, "TERMINEE", method, driver, vehicle, shift);
+        UUID id = insertRide(origin, "TERMINEE", method, driver, vehicle, shift, 2);
         insertEvent(id, 1, null, "EN_COURSE", driver, endedAt.minusSeconds(900));
         insertEvent(id, 2, "EN_COURSE", "TERMINEE", driver, endedAt);
         return id;
@@ -530,7 +530,12 @@ class UnpaidRidesApiIntegrationTests {
 
     /** Course hélée au statut donné (payée, en cours ou annulée), en espèces, avec son journal de fin si besoin. */
     private void insertRideInStatus(String status, UUID driver, UUID vehicle, UUID shift) {
-        UUID id = insertRide("HELEE", status, "CASH", driver, vehicle, shift);
+        long events = switch (status) {
+            case "PAYEE" -> 3;
+            case "ANNULEE" -> 2;
+            default -> 1;
+        };
+        UUID id = insertRide("HELEE", status, "CASH", driver, vehicle, shift, events);
         insertEvent(id, 1, null, "EN_COURSE", driver, T0.minusSeconds(900));
         if (status.equals("PAYEE")) {
             insertEvent(id, 2, "EN_COURSE", "TERMINEE", driver, T0.minusSeconds(60));
@@ -540,7 +545,12 @@ class UnpaidRidesApiIntegrationTests {
         }
     }
 
-    private UUID insertRide(String origin, String status, String method, UUID driver, UUID vehicle, UUID shift) {
+    /**
+     * Course écrite directement. {@code version} est le nombre d'événements de son journal : la séquence d'un événement
+     * est la version de la course qu'il produit, la transition suivante prend donc {@code version + 1}.
+     */
+    private UUID insertRide(
+            String origin, String status, String method, UUID driver, UUID vehicle, UUID shift, long version) {
         UUID id = UUID.randomUUID();
         UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
         boolean operator = origin.equals("OPERATEUR");
@@ -552,7 +562,7 @@ class UnpaidRidesApiIntegrationTests {
                         + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
                         + " created_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role,"
                         + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, payment_status)"
-                        + " VALUES (?, ?, ?, 1, 1, ?, ?, ?,"
+                        + " VALUES (?, ?, ?, ?, 1, ?, ?, ?,"
                         + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
                         + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, ?, ?, ?, ?, ?,"
                         + " '2026-11-05T07:00:00Z', '2026-11-05T07:00:00Z', CASE WHEN ? THEN now() END, ?, ?, ?, ?,"
@@ -560,6 +570,7 @@ class UnpaidRidesApiIntegrationTests {
                 id,
                 origin,
                 status,
+                version,
                 driver,
                 vehicle,
                 shift,
