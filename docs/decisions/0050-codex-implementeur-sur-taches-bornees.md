@@ -1,7 +1,7 @@
 # 0050 — Codex implémente des tâches bornées, sous la revue de l'équipe
 
-- Statut : proposée (en attente du « oui » du product owner titulaire)
-- Date : 8 novembre 2026
+- Statut : acceptée
+- Date : 8 novembre 2026 (acceptée le même jour par le product owner titulaire : « oui ADR 0050 »)
 - Décideur : Moustapha, product owner titulaire
 
 ## Contexte

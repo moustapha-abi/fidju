@@ -12,7 +12,7 @@ Procédure de l'ADR 0050. L'agent `product-owner` tient cette page : il choisit 
 | Relire le diff, demander les corrections, `@codex review` | agent du dossier concerné |
 | Fusionner | agent `product-owner` (ADR 0008) |
 
-Tant que l'ADR 0050 n'est pas acceptée et fusionnée, aucune mission n'est postée.
+Aucune mission n’est postée avant la fusion de la pull request qui porte l’ADR 0050.
 
 ## Modèle de commentaire de mission
 
