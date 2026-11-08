@@ -76,8 +76,46 @@ class StaffUserUpdateServiceTests {
         order.verify(keycloak).updateUser(eq(ADMIN), eq(ACCOUNT), any(KeycloakAdmin.UserChange.class));
         order.verify(keycloak).removeRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.DRIVER));
         order.verify(keycloak).assignRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.OPERATOR, Role.SUPPORT));
+        // Rôle du back-office ajouté : sessions révoquées (double facteur, ADR 0020).
+        order.verify(keycloak).logout(ADMIN, ACCOUNT);
         order.verify(users).update(eq(ACCOUNT), any(StaffUserUpdate.Result.class), eq(ADMIN), eq(NOW_MILLIS));
         order.verify(trace).record(ACCOUNT, ADMIN, NOW_MILLIS, List.of(Field.FIRST_NAME, Field.ROLES));
+    }
+
+    /**
+     * Sessions révoquées seulement quand un rôle du back-office est ajouté : ni pour l'ajout de {@code DRIVER}, ni
+     * pour un retrait, ni pour un changement sans ajout de rôle.
+     */
+    @Test
+    void theSessionsAreRevokedOnlyWhenABackOfficeRoleIsAdded() {
+        StoredUser operator = operator();
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(operator));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(operator));
+
+        service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\",\"DRIVER\"],"
+                + "\"driverProfile\":{\"employeeNumber\":\"FDJ-0902\",\"licenseNumber\":\"ZG-0902\"}}"), ADMIN);
+        service.update(ACCOUNT, parse("{\"lastName\":\"Change\"}"), ADMIN);
+        service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\"]}"), ADMIN);
+        verify(keycloak, never()).logout(any(), any());
+
+        for (String role : List.of("FLEET_MANAGER", "SUPPORT", "ADMIN")) {
+            service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\",\"" + role + "\"]}"), ADMIN);
+        }
+        verify(keycloak, org.mockito.Mockito.times(3)).logout(ADMIN, ACCOUNT);
+    }
+
+    /** Révocation en échec : l'échec remonte (transaction annulée), rien n'est écrit. */
+    @Test
+    void aLogoutFailureStopsBeforeAnyLocalWrite() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(driver()));
+        KeycloakAdminException failure = new KeycloakAdminException("Échec simulé.", 503);
+        doThrow(failure).when(keycloak).logout(any(), any());
+
+        assertThatThrownBy(() -> service.update(ACCOUNT, parse("{\"roles\":[\"DRIVER\",\"ADMIN\"]}"), ADMIN))
+                .isSameAs(failure);
+        verify(keycloak).assignRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.ADMIN));
+        verify(users, never()).update(any(), any(), any(), any());
+        verifyNoInteractions(trace);
     }
 
     /** Licence seule : rien à porter dans Keycloak. */

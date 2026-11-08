@@ -3,6 +3,8 @@ package sn.fidju.account;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.EnumSet;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,7 +30,9 @@ import sn.fidju.account.StaffUserViews.User;
  *       ({@code 409 USER_ALREADY_EXISTS}) ;
  *   <li>appels à Keycloak, chacun inscrit au journal d'audit ({@link KeycloakAdminJournal}), et seulement s'il y a
  *       quelque chose à changer : nom d'utilisateur, prénom, nom, courriel ({@code UPDATE_USER}) ; rôles retirés
- *       ({@code REMOVE_REALM_ROLES}) ; rôles ajoutés ({@code ASSIGN_REALM_ROLES}). Un nom d'utilisateur ou un courriel
+ *       ({@code REMOVE_REALM_ROLES}) ; rôles ajoutés ({@code ASSIGN_REALM_ROLES}) ; si un rôle du back-office
+ *       ({@link #BACK_OFFICE_ROLES}) est ajouté, sessions Keycloak révoquées ({@code LOGOUT_USER}), pour que le rôle ne
+ *       soit obtenu qu'à une nouvelle connexion avec le double facteur (ADR 0020). Un nom d'utilisateur ou un courriel
  *       déjà pris dans Keycloak seul donne les mêmes refus {@code 409} que la table locale ;
  *   <li>écriture locale (auteur et heure dans {@code updated_by_id} et {@code updated_at}), puis une ligne du journal des
  *       modifications ({@link StaffUserChangeTrace} : compte, auteur, heure, noms des champs changés).
@@ -57,6 +61,10 @@ import sn.fidju.account.StaffUserViews.User;
 class StaffUserUpdateService {
 
     private static final Logger log = LoggerFactory.getLogger(StaffUserUpdateService.class);
+
+    /** Rôles du back-office, qui exigent le double facteur (ADR 0020). */
+    static final Set<Role> BACK_OFFICE_ROLES =
+            Set.copyOf(EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN));
 
     private final StaffUserRepository users;
     private final KeycloakAdminJournal keycloak;
@@ -121,6 +129,11 @@ class StaffUserUpdateService {
             }
             if (!result.rolesAdded().isEmpty()) {
                 keycloak.assignRealmRoles(authorId, userId, result.rolesAdded());
+            }
+            if (result.rolesAdded().stream().anyMatch(BACK_OFFICE_ROLES::contains)) {
+                // Double facteur du back-office (ADR 0020) : une session ouverte sans lui (tablette du chauffeur) ne
+                // doit pas obtenir, au renouvellement de ses jetons, un rôle du back-office.
+                keycloak.logout(authorId, userId);
             }
         } catch (RuntimeException e) {
             throw keycloakFailure(userId, authorId, e);
