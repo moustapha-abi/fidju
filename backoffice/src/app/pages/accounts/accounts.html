@@ -216,9 +216,17 @@
   <fj-drawer
     [title]="'accounts.detail.title' | translate"
     [subtitle]="name(target)"
+    [busy]="savingStatus()"
+    [doneAnnouncement]="statusDone()"
     (closed)="closeDetail()"
   >
-    <fj-account-detail [userId]="target.id" (accessLost)="accessLost($event)" />
+    <fj-account-detail
+      [userId]="target.id"
+      (accessLost)="accessLost($event)"
+      (changed)="accountChanged($event)"
+      (busy)="statusBusy($event)"
+      (listOutdated)="reloadAfterDetail = true"
+    />
   </fj-drawer>
 }
 

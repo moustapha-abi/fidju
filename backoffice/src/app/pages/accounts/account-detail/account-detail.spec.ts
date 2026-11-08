@@ -273,12 +273,12 @@ describe('Comptes : détail d’un compte', () => {
       expect(drawer().querySelector('img, b')).toBeNull();
     });
 
-    it('n’affiche aucun bouton de modification', async () => {
+    it('n’offre que la désactivation comme action sur le compte', async () => {
       await render();
       await openWith(DRIVER.id, DRIVER);
 
       const labels = Array.from(drawer().querySelectorAll('button')).map(text);
-      expect(labels).toEqual(['Fermer']);
+      expect(labels).toEqual(['Fermer', 'Désactiver le compte']);
     });
   });
 
