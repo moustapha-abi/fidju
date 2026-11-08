@@ -12,7 +12,7 @@
   "@homeStatus": {
     "description": "Pastille d'état de l'écran d'accueil provisoire, avant les fonctions du lot 1."
   },
-  "currentLanguage": "Langue : français",
+  "currentLanguage": "Langue : français",
   "@currentLanguage": {
     "description": "Rappel de la langue affichée."
   }
