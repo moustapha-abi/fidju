@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.6.2
+  version: 3.7.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -6238,6 +6238,14 @@ components:
           type: integer
           format: int32
           minimum: 0
+          description: |
+            Courses `ANNULEE` rattachées au service, quel que soit l'auteur de l'annulation (`cancelRide`).
+            Une course n'est rattachée à un service qu'à son attribution à un chauffeur ; une course
+            annulée avant toute attribution (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`) n'a pas de
+            service et n'est comptée dans aucun récapitulatif. Une course n'étant annulable que jusqu'à
+            `SUR_PLACE`, seules comptent les annulations faites depuis `ACCEPTEE` ou `SUR_PLACE` ; une
+            course hélée, créée `EN_COURSE`, n'y entre jamais. Une course annulée n'entre ni dans
+            `rideCount` ni dans `unpaidRideCount`.
         cashCollectedXof:
           type: integer
           format: int64
