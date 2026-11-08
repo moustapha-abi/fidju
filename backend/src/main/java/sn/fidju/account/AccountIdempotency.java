@@ -23,9 +23,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Idempotence des écritures du module portant un en-tête {@code Idempotency-Key} (facultatif pour {@code createUser}),
- * selon la section « Idempotence » du contrat. Même mécanisme que {@code sn.fidju.driver.ShiftIdempotency}, propre au
- * module en attendant le mécanisme commun (#115) ; réponses mémorisées dans {@code account_idempotent_requests} (V17).
+ * Idempotence des écritures du module portant un en-tête {@code Idempotency-Key} (facultatif pour {@code createUser},
+ * {@code deactivateUser} et {@code activateUser}), selon la section « Idempotence » du contrat. Même mécanisme que
+ * {@code sn.fidju.driver.ShiftIdempotency}, propre au module en attendant le mécanisme commun (#115) ; réponses
+ * mémorisées dans {@code account_idempotent_requests} (V17).
  *
  * <p>La clé est rattachée à l'appelant (le {@code sub} du jeton). Dans une seule transaction :
  *

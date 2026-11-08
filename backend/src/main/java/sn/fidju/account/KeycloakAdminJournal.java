@@ -23,7 +23,8 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Seul point d'appel de {@link KeycloakAdmin} : chaque appel d'administration, réussi ou non, est inscrit au journal
- * d'audit (table {@code keycloak_admin_calls}, migration V17 ; C22, issue #52 ; dossier de conception, section 8) avec
+ * d'audit (table {@code keycloak_admin_calls}, migrations V17 et V29 ; C22, issue #52 ; dossier de conception, section
+ * 8) avec
  * l'auteur, l'action, le compte visé, les rôles attribués, le résultat, le statut HTTP d'un échec et l'heure du serveur
  * (UTC), et journalisé ({@code INFO} ou {@code WARN}) avec les mêmes champs.
  *
@@ -44,7 +45,10 @@ class KeycloakAdminJournal {
         CREATE_USER,
         FIND_USER,
         ASSIGN_REALM_ROLES,
-        DELETE_USER
+        DELETE_USER,
+        DISABLE_USER,
+        ENABLE_USER,
+        LOGOUT_USER
     }
 
     private static final String INSERT = "INSERT INTO fidju.keycloak_admin_calls"
@@ -110,6 +114,29 @@ class KeycloakAdminJournal {
             throw e;
         }
         record(actorId, Action.ASSIGN_REALM_ROLES, userId, roles, null);
+    }
+
+    /** {@link KeycloakAdmin#setEnabled}, journalisé ({@code ENABLE_USER} ou {@code DISABLE_USER}). */
+    void setEnabled(UUID actorId, UUID userId, boolean enabled) {
+        Action action = enabled ? Action.ENABLE_USER : Action.DISABLE_USER;
+        try {
+            keycloak.setEnabled(userId, enabled);
+        } catch (RuntimeException e) {
+            record(actorId, action, userId, null, e);
+            throw e;
+        }
+        record(actorId, action, userId, null, null);
+    }
+
+    /** {@link KeycloakAdmin#logout}, journalisé ({@code LOGOUT_USER}). */
+    void logout(UUID actorId, UUID userId) {
+        try {
+            keycloak.logout(userId);
+        } catch (RuntimeException e) {
+            record(actorId, Action.LOGOUT_USER, userId, null, e);
+            throw e;
+        }
+        record(actorId, Action.LOGOUT_USER, userId, null, null);
     }
 
     /**

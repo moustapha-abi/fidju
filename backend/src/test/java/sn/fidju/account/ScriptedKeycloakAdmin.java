@@ -24,6 +24,7 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     private volatile boolean failRoleAssignment;
     private volatile boolean failDeletion;
     private volatile boolean failSearch;
+    private volatile boolean failEnabledChange;
     private volatile LostCreation lostCreation = LostCreation.NONE;
 
     ScriptedKeycloakAdmin(Clock clock) {
@@ -42,6 +43,10 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failSearch = fail;
     }
 
+    void failEnabledChange(boolean fail) {
+        failEnabledChange = fail;
+    }
+
     void loseCreation(LostCreation lost) {
         lostCreation = lost;
     }
@@ -51,6 +56,7 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failRoleAssignment = false;
         failDeletion = false;
         failSearch = false;
+        failEnabledChange = false;
         lostCreation = LostCreation.NONE;
         clear();
     }
@@ -89,6 +95,14 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
             throw new KeycloakAdminException("Échec simulé : attribution des rôles.", 500);
         }
         super.assignRealmRoles(userId, roles);
+    }
+
+    @Override
+    public void setEnabled(UUID userId, boolean enabled) {
+        if (failEnabledChange) {
+            throw new KeycloakAdminException("Échec simulé : activation ou désactivation du compte.", 503);
+        }
+        super.setEnabled(userId, enabled);
     }
 
     @Override

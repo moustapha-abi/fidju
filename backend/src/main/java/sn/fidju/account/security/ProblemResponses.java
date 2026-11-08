@@ -58,6 +58,12 @@ final class ProblemResponses implements AuthenticationEntryPoint, AccessDeniedHa
                 refusal.detail());
     }
 
+    /** Refus {@code 403 ACCOUNT_DISABLED} du jeton d'un compte désactivé ({@link DisabledAccountFilter}). */
+    void accountDisabled(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        write(request, response, HttpStatus.FORBIDDEN, "account-disabled", "Compte désactivé", "ACCOUNT_DISABLED",
+                "Ce compte est désactivé.");
+    }
+
     /** Refus des contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET} (contrat 3.2.0, codes d'erreur). */
     enum TabletRefusal {
         /** Rôle non admis selon le flux du jeton (point 1 des contrôles). */

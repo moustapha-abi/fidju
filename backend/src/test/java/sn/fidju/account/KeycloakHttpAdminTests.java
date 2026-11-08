@@ -294,6 +294,103 @@ class KeycloakHttpAdminTests {
         server.verify();
     }
 
+    /**
+     * Désactivation (L1-ACC-02) : le compte est lu, puis renvoyé entier avec le seul champ {@code enabled} changé, pour
+     * qu'aucun autre champ (nom, courriel, attributs) ne soit effacé ; aucun mot de passe n'est envoyé.
+     */
+    @Test
+    void disablesAUserBySendingBackItsWholeRepresentation() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"username\":\"fdj-0101\",\"firstName\":\"Moussa\","
+                        + "\"lastName\":\"Sané\",\"enabled\":true,\"attributes\":{\"cle\":[\"valeur\"]}}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.username").value("fdj-0101"))
+                .andExpect(jsonPath("$.firstName").value("Moussa"))
+                .andExpect(jsonPath("$.lastName").value("Sané"))
+                .andExpect(jsonPath("$.attributes.cle[0]").value("valeur"))
+                .andExpect(jsonPath("$.credentials").doesNotExist())
+                .andExpect(jsonPath("$.password").doesNotExist())
+                .andRespond(withNoContent());
+
+        admin.setEnabled(USER, false);
+        server.verify();
+    }
+
+    /** Compte déjà dans l'état demandé : aucune écriture. */
+    @Test
+    void doesNotWriteAUserAlreadyInTheRequestedState() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"enabled\":true}", MediaType.APPLICATION_JSON));
+
+        admin.setEnabled(USER, true);
+        server.verify();
+    }
+
+    /** Réactivation : même lecture, {@code enabled} remis à vrai. */
+    @Test
+    void enablesAUser() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"enabled\":false}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andRespond(withNoContent());
+
+        admin.setEnabled(USER, true);
+        server.verify();
+    }
+
+    /** Compte inconnu de Keycloak, ou échec de l'écriture : refus avec le statut, sans le corps de la réponse. */
+    @Test
+    void reportsAnUnknownAccountOrAFailedUpdateWithoutTheResponseBody() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).body("trace " + TOKEN));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"enabled\":true}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.PUT))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).body("trace " + TOKEN));
+
+        KeycloakAdminException unknown = failure(() -> admin.setEnabled(USER, false));
+        assertThat(unknown.httpStatus()).isEqualTo(404);
+        assertThat(unknown.getMessage()).doesNotContain(TOKEN);
+        KeycloakAdminException failed = failure(() -> admin.setEnabled(USER, false));
+        assertThat(failed.httpStatus()).isEqualTo(503);
+        assertThat(failed.getMessage()).doesNotContain(TOKEN);
+        server.verify();
+    }
+
+    /** Révocation des sessions : {@code POST .../users/{id}/logout}, sans corps. */
+    @Test
+    void logsOutAllSessionsOfAUser() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER + "/logout"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andRespond(withNoContent());
+        server.expect(requestTo(USERS_URL + "/" + USER + "/logout"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        admin.logout(USER);
+        assertThat(failure(() -> admin.logout(USER)).httpStatus()).isEqualTo(404);
+        server.verify();
+    }
+
     @Test
     void keepsTheTokenUntilShortlyBeforeItExpiresAndForgetsItOnA401() {
         expectToken(TOKEN);

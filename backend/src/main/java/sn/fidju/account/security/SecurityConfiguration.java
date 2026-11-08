@@ -42,6 +42,7 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import sn.fidju.account.Role;
+import sn.fidju.account.UserDirectory;
 import sn.fidju.fleet.TabletDirectory;
 
 /**
@@ -98,6 +99,10 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@link StompAccessInterceptor} ({@code docs/api/websocket.md}, section 1) ;
  *   <li>tout le reste : refusé.
  * </ul>
+ *
+ * <p><strong>Compte désactivé</strong> ({@code deactivateUser}) : juste après l'authentification du jeton,
+ * {@link DisabledAccountFilter} refuse le jeton d'un compte inactif dans l'annuaire du module
+ * ({@code 403 ACCOUNT_DISABLED}), même si le jeton n'a pas expiré.
  *
  * <p><strong>Jetons {@code DRIVER} et {@code TABLET}</strong> (contrat 3.2.0, section « Sécurité et rôles » ; ADR
  * 0040) : avant le contrôle des rôles de la route, {@link CallingTabletFilter} vérifie le rôle selon le flux, la
@@ -336,7 +341,8 @@ class SecurityConfiguration {
             HttpSecurity http,
             ProblemResponses problemResponses,
             ClientRolePolicy policy,
-            TabletEntryControls tabletEntryControls)
+            TabletEntryControls tabletEntryControls,
+            UserDirectory userDirectory)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -424,9 +430,14 @@ class SecurityConfiguration {
                 // Contrôles d'entrée des jetons DRIVER et TABLET, après l'authentification du jeton et avant les rôles de
                 // la route. Construit ici, pas déclaré comme bean : il ne doit pas être enregistré une seconde fois
                 // comme filtre de servlet hors de la chaîne de sécurité.
+                // Compte désactivé (403 ACCOUNT_DISABLED) d'abord, juste après l'authentification du jeton : les
+                // contrôles d'accès « suivent le contrôle du compte désactivé » (contrat, « Sécurité et rôles »).
+                .addFilterAfter(
+                        new DisabledAccountFilter(userDirectory, problemResponses),
+                        BearerTokenAuthenticationFilter.class)
                 .addFilterAfter(
                         new CallingTabletFilter(tabletEntryControls, problemResponses),
-                        BearerTokenAuthenticationFilter.class)
+                        DisabledAccountFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
