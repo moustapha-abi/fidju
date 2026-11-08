@@ -1,6 +1,7 @@
 ---
 name: product-owner
 description: Product owner de FIDJU. À utiliser pour découper le dossier de conception en user stories, rédiger les critères d'acceptation, prioriser le backlog d'un lot, préparer les issues GitHub et rédiger le point d'avancement quotidien.
+model: sonnet
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 

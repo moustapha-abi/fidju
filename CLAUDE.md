@@ -99,7 +99,17 @@ Codex relit les pull requests du dépôt (bot `chatgpt-codex-connector`, consign
 4. **Relancer** `@codex review` après les corrections. Trois tours au plus : au-delà, ou en cas de désaccord persistant, l'écrire dans la pull request et laisser trancher le product owner.
 5. **Fin de boucle** : la pull request est prête à fusionner quand aucune remarque P0 ou P1 n'est ouverte et que chaque fil a une réponse. Si Codex ne répond pas, l'indiquer dans la pull request et ne pas attendre.
 
-Les agents ne demandent pas à Codex de modifier la pull request (`@codex address that feedback` ou équivalent) : la correction reste à l'agent responsable du dossier. Une revue Codex ne remplace ni la revue de l'agent `conformite`, ni l'accord du product owner titulaire sur une pull request `validation-humaine`.
+Les agents ne demandent pas à Codex de modifier la pull request d'un agent (`@codex address that feedback` ou équivalent) : la correction reste à l'agent responsable du dossier. Exception (ADR 0050) : une pull request ouverte par Codex lui-même, dont l'agent du dossier concerné peut lui demander de corriger ses remarques. Une revue Codex ne remplace ni la revue de l'agent `conformite`, ni l'accord du product owner titulaire sur une pull request `validation-humaine`.
+
+## Codex implémente des tâches bornées (ADR 0050)
+
+Codex peut ouvrir des pull requests sur une issue qui lui est confiée par une mission écrite (`docs/codex/missions.md`) : tests, traductions et typographie, fichiers `.env.example`, refactorings mécaniques, code répétitif dont le contrat est déjà dans `docs/api/openapi.yaml`. Jamais sur une pull request `validation-humaine`, ni sur `docs/decisions/`, le contrat d'API ou le modèle de données. Mêmes règles que les agents : une issue, une branche, une pull request, grille cochée, CI verte. Seul l'agent `product-owner` poste les missions et fusionne.
+
+## Économie de contexte
+
+- Ne jamais lire `docs/api/openapi.yaml` en entier (340 Ko) : chercher la route avec `grep`, puis lire la plage de lignes utile.
+- Pour `docs/conception/dossier-conception.md` et `docs/conception/evenements-modules.md`, lire seulement la section utile à la story.
+- Chaque fichier de `.claude/agents/` fixe son modèle : `opus` pour `architecte` et `conformite`, `sonnet` pour les autres.
 
 ## Fusion et actions humaines (ADR 0008)
 
