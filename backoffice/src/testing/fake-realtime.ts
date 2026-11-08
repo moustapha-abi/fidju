@@ -1,6 +1,7 @@
 import { computed, Provider, Signal, signal } from '@angular/core';
 import { filter, Observable, Subject } from 'rxjs';
 
+import { Alert } from '../app/api/alert.models';
 import { Ride } from '../app/api/ride.models';
 import { RealtimeEnvelope, RealtimeMode, RealtimeService } from '../app/realtime/realtime.service';
 
@@ -116,6 +117,23 @@ export class FakeRealtimeService {
         data: { ...data },
       },
       '/topic/fleet/positions',
+    );
+  }
+
+  /**
+   * Message `ALERT_RAISED` (par défaut) ou `ALERT_UPDATED` de `/topic/alerts` portant `alert`
+   * (fictive), avec un `messageId` nouveau à chaque appel.
+   */
+  pushAlert(alert: Alert, type = 'ALERT_RAISED'): void {
+    this.sequence += 1;
+    this.push(
+      {
+        type,
+        messageId: `message-test-${this.sequence}`,
+        sentAt: '2026-11-05T10:42:00Z',
+        data: { alert: { ...alert } },
+      },
+      '/topic/alerts',
     );
   }
 

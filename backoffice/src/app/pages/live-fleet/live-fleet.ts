@@ -61,9 +61,9 @@ export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES
  * laissent l'autre moitié du budget de 10 s à la tablette. Une lecture coûte une requête légère
  * (3 tricycles au pilote, une seule page).
  *
- * Les alertes « tablette silencieuse » (L1-TRK-02) sont relues à ce rythme dans tous les modes,
- * tant que la diffusion `/topic/alerts` (`docs/api/websocket.md` § 3.3) n'est pas publiée par le
- * cœur ; l'ancienneté des positions avance aussi à chaque tour.
+ * Les alertes « tablette silencieuse » (L1-TRK-02) sont poussées par `/topic/alerts`
+ * (`docs/api/websocket.md` § 3.3) ; elles ne sont relues à ce rythme qu'en repli de cette
+ * destination (`SilentTabletAlertsStore.poll`). L'ancienneté des positions avance à chaque tour.
  */
 export const LIVE_FLEET_REFRESH_SECONDS = 5;
 
@@ -132,8 +132,9 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * hors service ne sont jamais servies par l'API (ADR 0011) : un tricycle hors service garde sa
  * dernière position de service, grisée sur la carte.
  *
- * Tablettes silencieuses (L1-TRK-02, partie 2) : panneau au-dessus de la liste des véhicules
- * (`SilentTabletAlerts`), relu au même rythme, et dernière position connue de chaque alerte
+ * Tablettes silencieuses (L1-TRK-02) : panneau au-dessus de la liste des véhicules
+ * (`SilentTabletAlerts`), mis à jour par `/topic/alerts` et relu au même rythme que les véhicules
+ * en repli seulement (`SilentTabletAlertsStore`), et dernière position connue de chaque alerte
  * dessinée sur la carte par un cercle en pointillé ; choisir une alerte centre la carte sur cette
  * position. Le panneau annonce lui-même les tablettes devenues silencieuses ou de nouveau actives :
  * la liste des véhicules ne les annonce plus, pour ne pas les dire deux fois. Chaque alerte à
@@ -431,8 +432,8 @@ export class LiveFleet implements OnInit {
   }
 
   /**
-   * Tour du minuteur : l'ancienneté des positions avance ; puis les alertes sont relues, et les
-   * véhicules en repli, sans effacer les listes, sauf si l'onglet est masqué. Chaque liste est
+   * Tour du minuteur : l'ancienneté des positions avance ; puis les alertes et les véhicules sont
+   * relus en repli, sans effacer les listes, sauf si l'onglet est masqué. Chaque liste est
    * passée si sa lecture est en cours (y compris la relecture précédente encore sans réponse :
    * jamais deux requêtes à la fois) ou si son accès a été refusé (l'opérateur se reconnecte ou
    * change de page). En direct, les véhicules ne sont relus que si une resynchronisation est due
@@ -444,7 +445,7 @@ export class LiveFleet implements OnInit {
     if (this.document.visibilityState === 'hidden') {
       return;
     }
-    this.alerts.refresh();
+    this.alerts.poll();
     const current = this.fleet();
     const busy = current.kind === 'loading' || this.silentRequest || isAccessRefusal(current.error);
     if (busy) {

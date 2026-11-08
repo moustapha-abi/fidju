@@ -3,12 +3,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
   Injector,
   input,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
@@ -28,7 +30,7 @@ import { driverName, formatPositionTime, positionAge } from './live-fleet-format
 import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
 
 /**
- * Panneau « Tablettes silencieuses » de la « Flotte en direct » (L1-TRK-02, partie 2) : une ligne
+ * Panneau « Tablettes silencieuses » de la « Flotte en direct » (L1-TRK-02) : une ligne
  * par alerte `TABLET_SILENT` ouverte ou prise en charge, avec le véhicule (immatriculation et
  * numéro), le chauffeur (prénom et nom de `DriverSummary`, rien d'autre), l'heure de début de
  * l'alerte et l'heure de la dernière position connue, dans le fuseau `Africa/Dakar`. Choisir une
@@ -43,6 +45,9 @@ import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
  * de l'alerte et la liste est relue. Après un refus qui dit que l'alerte a changé (`409`, `404`)
  * ou un échec d'issue inconnue, la liste est relue.
  *
+ * Focus : quand la liste change (message de `/topic/alerts`, relecture) et que l'élément qui avait
+ * le focus disparaît, le focus va à la ligne de l'alerte, ou au titre du panneau (`keepFocus`).
+ *
  * Aucune coordonnée brute affichée. Les textes reçus du serveur (commentaire compris) passent par
  * l'interpolation d'Angular, jamais par `innerHTML`.
  */
@@ -52,6 +57,7 @@ import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
   templateUrl: './silent-tablet-alerts.html',
   styleUrl: './silent-tablet-alerts.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(focusin)': 'focusTracked($event)' },
 })
 export class SilentTabletAlerts {
   protected readonly store = inject(SilentTabletAlertsStore);
@@ -81,6 +87,27 @@ export class SilentTabletAlerts {
   protected readonly acknowledgeBusy = signal(false);
   /** L'alerte a pu changer pendant que le volet était ouvert : la liste est relue à la fermeture. */
   private rereadOnClose = false;
+  /** Dernier élément du panneau qui a pris le focus. */
+  private lastFocused: HTMLElement | null = null;
+
+  constructor() {
+    // Liste changée (message de /topic/alerts ou relecture) : l'élément qui avait le focus a pu
+    // disparaître (« Prendre en charge » d'une alerte prise en charge ailleurs, ligne d'une alerte
+    // fermée). Le focus va alors à la ligne de l'alerte, ou au titre du panneau.
+    effect(() => {
+      this.store.state();
+      untracked(() => {
+        const focused = this.lastFocused;
+        if (focused) {
+          this.keepFocus(focused);
+        }
+      });
+    });
+  }
+
+  protected focusTracked(event: FocusEvent): void {
+    this.lastFocused = event.target instanceof HTMLElement ? event.target : null;
+  }
 
   protected choose(alert: Alert): void {
     if (alert.position) {
@@ -179,15 +206,50 @@ export class SilentTabletAlerts {
     };
   }
 
+  /**
+   * Résumé sous le titre : en direct, la liste est à jour sans relecture (« à jour en direct ») ;
+   * sinon, heure de la dernière lecture.
+   */
   protected readAtKey(count: number): string {
+    const prefix = this.store.live() ? 'liveFleet.alerts.live' : 'liveFleet.alerts.readAt';
     if (count === 0) {
-      return 'liveFleet.alerts.readAtNone';
+      return `${prefix}None`;
     }
-    return count === 1 ? 'liveFleet.alerts.readAtOne' : 'liveFleet.alerts.readAtMany';
+    return count === 1 ? `${prefix}One` : `${prefix}Many`;
   }
 
   protected readAtText(): string {
     return formatPositionTime(this.store.readAt()?.toISOString(), this.now());
+  }
+
+  /**
+   * Après un changement de la liste : si l'élément qui avait le focus a disparu et que le focus
+   * n'est allé nulle part ailleurs, il va à la ligne de l'alerte, ou au titre du panneau si la
+   * ligne a disparu aussi. Rien si l'élément est toujours là.
+   */
+  private keepFocus(focused: HTMLElement): void {
+    const alertId =
+      focused.dataset['alert'] ??
+      focused.dataset['ackAlert'] ??
+      focused.closest('li')?.querySelector<HTMLElement>('[data-alert]')?.dataset['alert'] ??
+      null;
+    afterNextRender(
+      () => {
+        const active = this.document.activeElement;
+        if (
+          focused.isConnected ||
+          (active instanceof HTMLElement && active !== this.document.body && active.isConnected)
+        ) {
+          return;
+        }
+        const root = this.host.nativeElement;
+        const row = Array.from(root.querySelectorAll<HTMLElement>('[data-alert]')).find(
+          (item) => alertId !== null && item.dataset['alert'] === alertId,
+        );
+        (row ?? root.querySelector<HTMLElement>('#silent-alerts-title'))?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   /**

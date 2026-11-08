@@ -9,6 +9,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
 import { silentAlert } from '../../../testing/tracking-fixtures';
 import { Alert } from '../../api/alert.models';
@@ -64,6 +65,7 @@ function text(node: Element | null | undefined): string {
 describe('Tablettes silencieuses : prise en charge', () => {
   let fixture: ComponentFixture<Host>;
   let http: HttpTestingController;
+  let realtime: FakeRealtimeService;
   let root: HTMLElement;
 
   afterEach(() => http.verify());
@@ -76,6 +78,7 @@ describe('Tablettes silencieuses : prise en charge', () => {
   }
 
   async function render(roles: readonly BackofficeRole[], alerts: Alert[] = [OPEN, HANDLED]) {
+    realtime = new FakeRealtimeService();
     TestBed.configureTestingModule({
       imports: [Host],
       providers: [
@@ -84,6 +87,7 @@ describe('Tablettes silencieuses : prise en charge', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(new FakeAuthService(roles)),
+        provideFakeRealtime(realtime),
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -351,5 +355,42 @@ describe('Tablettes silencieuses : prise en charge', () => {
     http.expectNone(`${ALERTS_URL}/a-1/acknowledge`);
     http.expectNone((r) => r.method === 'GET' && r.url === ALERTS_URL);
     expect(document.activeElement).toBe(button);
+  });
+
+  describe('focus quand un message change la liste', () => {
+    it('va à la ligne de l’alerte quand « Prendre en charge » disparaît (prise en charge ailleurs)', async () => {
+      await render(['OPERATOR']);
+      const button = root.querySelector<HTMLButtonElement>('[data-ack-alert="a-1"]');
+      button?.focus();
+      expect(document.activeElement).toBe(button);
+
+      realtime.pushAlert(acknowledgedOpen(), 'ALERT_UPDATED');
+      await settle();
+
+      expect(root.querySelector('[data-ack-alert="a-1"]')).toBeNull();
+      expect(document.activeElement).toBe(root.querySelector('button[data-alert="a-1"]'));
+    });
+
+    it('va au titre du panneau quand la ligne qui avait le focus disparaît (alerte fermée)', async () => {
+      await render(['OPERATOR']);
+      root.querySelector<HTMLButtonElement>('button[data-alert="a-1"]')?.focus();
+
+      realtime.pushAlert(silentAlert({ id: 'a-1', status: 'RESOLVED' }), 'ALERT_UPDATED');
+      await settle();
+
+      expect(root.querySelector('[data-alert="a-1"]')).toBeNull();
+      expect(document.activeElement).toBe(root.querySelector('#silent-alerts-title'));
+    });
+
+    it('ne touche pas au focus quand l’élément qui l’a reste affiché', async () => {
+      await render(['OPERATOR']);
+      const row = root.querySelector<HTMLButtonElement>('button[data-alert="a-2"]');
+      row?.focus();
+
+      realtime.pushAlert(silentAlert({ id: 'a-1', status: 'RESOLVED' }), 'ALERT_UPDATED');
+      await settle();
+
+      expect(document.activeElement).toBe(row);
+    });
   });
 });
