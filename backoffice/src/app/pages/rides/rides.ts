@@ -179,6 +179,12 @@ export class Rides implements OnInit {
   private resyncAfterDrawer = false;
   /** Session ouverte pendant une lecture commencée avant elle : nouvelle lecture à sa réponse. */
   private resyncAfterRead = false;
+  /**
+   * Resynchronisation due : posée à chaque ouverture de session, levée seulement par une lecture
+   * réussie de la première page commencée après elle. Tant qu'elle est due, le minuteur la
+   * réessaie en direct (une relecture de reconnexion a pu échouer, et rien n'est rejoué).
+   */
+  private resyncDue = false;
   private pushAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Mises à jour poussées actives : la relecture toutes les 30 secondes est arrêtée. */
@@ -263,7 +269,10 @@ export class Rides implements OnInit {
 
   constructor() {
     const timer = setInterval(() => this.tick(), RIDES_REFRESH_SECONDS * 1000);
-    const sessions = this.realtime.connected.subscribe(() => this.resync());
+    const sessions = this.realtime.connected.subscribe(() => {
+      this.resyncDue = true;
+      this.resync();
+    });
     const pushed = this.realtime.watch(FLEET_RIDES_TOPIC).subscribe((message) => {
       const ride = rideFromFleetMessage(message);
       // Plus ancien ou identique au dernier état connu, même d'une course qui n'est plus affichée.
@@ -335,6 +344,7 @@ export class Rides implements OnInit {
         next: (page) => {
           const items = this.known.reconcilePage(page.items, this.applied);
           this.firstPageRead(items, page.nextCursor);
+          this.firstPageVerified();
           this.announce(this.summary(items.length));
           this.readDone();
         },
@@ -569,11 +579,20 @@ export class Rides implements OnInit {
   /**
    * Tour du minuteur : la première page est relue sans effacer la liste si rien ne s'y oppose
    * (volet ouvert, lecture en cours, y compris une relecture automatique précédente encore sans
-   * réponse, plusieurs pages, onglet masqué).
+   * réponse, plusieurs pages, onglet masqué). En mises à jour poussées, pas de relecture
+   * périodique : seule une resynchronisation encore due (relecture de reconnexion en échec) est
+   * réessayée, avec les mêmes suspensions sauf « plusieurs pages » (elle ramène à la première page).
    */
   private tick(): void {
     if (this.live()) {
-      // Mises à jour poussées : pas de relecture périodique.
+      const blocked =
+        this.rides().kind !== 'loaded' ||
+        this.reading() ||
+        this.drawerOpen() ||
+        this.document.visibilityState === 'hidden';
+      if (this.resyncDue && !blocked) {
+        this.silentRefresh();
+      }
       return;
     }
     const current = this.rides();
@@ -629,6 +648,7 @@ export class Rides implements OnInit {
           }
           this.silentRequest = false;
           this.autoFailed.set(false);
+          this.firstPageVerified();
           const focused = this.focusedRideId();
           const shown = this.rides();
           // Plusieurs pages (resynchronisation seulement : le minuteur ne relit pas dans ce cas) :
@@ -662,6 +682,16 @@ export class Rides implements OnInit {
           this.readDone();
         },
       });
+  }
+
+  /**
+   * Première page relue avec succès : la resynchronisation n'est plus due, sauf si une session
+   * s'est ouverte pendant la lecture (`resyncAfterRead`) — la nouvelle lecture la lèvera.
+   */
+  private firstPageVerified(): void {
+    if (!this.resyncAfterRead) {
+      this.resyncDue = false;
+    }
   }
 
   /** Un volet est ouvert : aucune ligne n'est ajoutée ni retirée derrière lui. */

@@ -1133,6 +1133,102 @@ describe('Courses : liste', () => {
       http.expectNone((r) => r.url === RIDES_URL);
     });
 
+    it('réessaie au tour suivant une resynchronisation en échec, WebSocket toujours connecté, puis ne relit plus', async () => {
+      await load([HAILED, OPERATOR]);
+      realtime.open();
+      await settle();
+      // Relecture de reconnexion en échec ponctuel : la liste reste, l'échec est signalé.
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(text(root.querySelector('[data-testid="rides-note-slot"]'))).toContain(
+        'La dernière relecture automatique a échoué',
+      );
+
+      // Rien avant l'intervalle habituel : pas de boucle serrée.
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 - 1);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      // Tour suivant : nouvelle tentative, toujours en direct.
+      vi.advanceTimersByTime(1);
+      await settle();
+      expect(root.querySelector('[data-testid="rides-mode"]')?.getAttribute('data-mode')).toBe(
+        'live',
+      );
+      const retry = expectRides();
+      expect(retry.request.params.keys()).toEqual(['limit']);
+      retry.flush({ items: [HAILED, newer(OPERATOR, { status: 'ACCEPTEE' })], nextCursor: null });
+      await settle();
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+      expect(text(root.querySelector('[data-testid="rides-note-slot"]'))).toBe('');
+
+      // Resynchronisation faite : plus de relecture en direct.
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 3);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('réessaie à chaque tour tant que la resynchronisation échoue, sans réannoncer l’échec', async () => {
+      await load([HAILED, OPERATOR]);
+      realtime.open();
+      await settle();
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      const failure = await announced();
+      expect(failure).toContain('La dernière relecture automatique a échoué');
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+      expect(await announced()).toBe(failure);
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 2);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('ne réessaie pas la resynchronisation en échec tant qu’un volet est ouvert', async () => {
+      await load([HAILED, OPERATOR]);
+      realtime.open();
+      await settle();
+      expectRides().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      await settle();
+
+      root.querySelector<HTMLElement>(`[data-ride-detail="${HAILED.id}"]`)?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${HAILED.id}`)
+        .flush(HAILED);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${HAILED.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 2);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      // Volet fermé : la tentative reprend au tour suivant du minuteur.
+      Array.from(root.querySelectorAll<HTMLButtonElement>('dialog button'))
+        .find((item) => text(item) === 'Fermer')
+        ?.click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+      http.expectNone((r) => r.url === RIDES_URL);
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+    });
+
     it('garde l’état poussé pendant la relecture de resynchronisation quand il est plus récent', async () => {
       await load([HAILED, OPERATOR]);
       realtime.open();
