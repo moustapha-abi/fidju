@@ -183,6 +183,42 @@ class StaffUserDeactivationTests {
         verify(keycloak, never()).logout(any(), any());
     }
 
+    /**
+     * Échec inattendu pendant les appels à Keycloak ({@link RuntimeException} qui n'est pas une
+     * {@link KeycloakAdminException} : erreur du client HTTP, par exemple) : traité comme un échec de Keycloak, le
+     * compte local reste inactif ({@link IncompleteOperationException}, que la transaction ne défait pas), cause
+     * d'origine conservée.
+     */
+    @Test
+    void anUnexpectedFailureDuringTheKeycloakCallsAlsoKeepsTheAccountDisabledLocally() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(account(EnumSet.of(Role.DRIVER), true)));
+        IllegalStateException failure = new IllegalStateException("Échec simulé.");
+        doThrow(failure).when(keycloak).logout(ADMIN, ACCOUNT);
+
+        assertThatThrownBy(() -> service.deactivate(ACCOUNT, ADMIN))
+                .isInstanceOf(IncompleteOperationException.class)
+                .hasCause(failure)
+                .hasMessage("Désactivation inachevée dans Keycloak : compte inactif dans le cœur, à renvoyer.");
+        InOrder order = inOrder(users, keycloak);
+        order.verify(users).updateEnabled(ACCOUNT, false, ADMIN, NOW_MILLIS);
+        order.verify(keycloak).setEnabled(ADMIN, ACCOUNT, false);
+        order.verify(keycloak).logout(ADMIN, ACCOUNT);
+    }
+
+    /** Échec inattendu sur la désactivation dans Keycloak : compte local inactif gardé, sessions non révoquées. */
+    @Test
+    void anUnexpectedFailureOnTheKeycloakDisableAlsoKeepsTheAccountDisabledLocally() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(account(EnumSet.of(Role.ADMIN), true)));
+        RuntimeException failure = new RuntimeException("Échec simulé.");
+        doThrow(failure).when(keycloak).setEnabled(ADMIN, ACCOUNT, false);
+
+        assertThatThrownBy(() -> service.deactivate(ACCOUNT, ADMIN))
+                .isInstanceOf(IncompleteOperationException.class)
+                .hasCause(failure);
+        verify(users).updateEnabled(ACCOUNT, false, ADMIN, NOW_MILLIS);
+        verify(keycloak, never()).logout(any(), any());
+    }
+
     /** Réactivation en échec dans Keycloak : l'exception d'origine remonte (la transaction est annulée). */
     @Test
     void aKeycloakFailureOnActivationIsRaisedAsIs() {

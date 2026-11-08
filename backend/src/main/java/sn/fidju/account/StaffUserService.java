@@ -158,9 +158,10 @@ class StaffUserService implements UserDirectory {
      *       ({@link KeycloakAdminJournal}), réussi ou non.
      * </ol>
      *
-     * <p><b>Échec de Keycloak</b> (désactivation ou révocation des sessions : erreur, délai, réponse perdue) : le refus
-     * local ne dépend jamais de Keycloak. La transaction est validée avec le compte local inactif, et les jetons déjà
-     * émis sont refusés dès cette validation ; la requête échoue en erreur serveur
+     * <p><b>Échec de Keycloak</b> (désactivation ou révocation des sessions : erreur, délai, réponse perdue, ou toute
+     * autre {@link RuntimeException} levée pendant ces deux appels, pas seulement {@link KeycloakAdminException}) : le
+     * refus local ne dépend jamais de Keycloak. La transaction est validée avec le compte local inactif, et les jetons
+     * déjà émis sont refusés dès cette validation ; la requête échoue en erreur serveur
      * ({@link IncompleteOperationException}), réponse jamais mémorisée par la clé d'idempotence. On garde le compte
      * inactif même quand c'est la désactivation dans Keycloak qui échoue : sa réponse a pu être perdue après son
      * traitement, et un compte actif dans la table locale mais désactivé dans Keycloak laisserait passer ses jetons. Au
@@ -173,7 +174,8 @@ class StaffUserService implements UserDirectory {
      *
      * @param authorId administrateur ({@code sub} du jeton)
      * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} ou {@code 409 RIDE_IN_PROGRESS} (rien n'est changé)
-     * @throws IncompleteOperationException échec de Keycloak, compte local inactif validé ; cause : l'échec d'origine
+     * @throws IncompleteOperationException échec pendant les appels à Keycloak, compte local inactif validé ; cause :
+     *     l'échec d'origine ({@link KeycloakAdminException} ou autre {@link RuntimeException})
      */
     @Transactional(noRollbackFor = {AccountException.class, IncompleteOperationException.class})
     public User deactivate(UUID userId, UUID authorId) {
@@ -188,9 +190,11 @@ class StaffUserService implements UserDirectory {
             users.updateEnabled(userId, false, authorId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
         }
         try {
+            // Seuls les appels à Keycloak, chacun journalisé : tout échec (KeycloakAdminException ou autre
+            // RuntimeException, du client HTTP par exemple) garde le compte local inactif.
             keycloak.setEnabled(authorId, userId, false);
             keycloak.logout(authorId, userId);
-        } catch (KeycloakAdminException e) {
+        } catch (RuntimeException e) {
             log.error("Désactivation du compte {} par {} inachevée dans Keycloak : compte inactif dans le cœur (jetons"
                     + " refusés), désactivation ou révocation des sessions à reprendre par un renvoi.", userId, authorId);
             throw new IncompleteOperationException(

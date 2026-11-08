@@ -449,6 +449,37 @@ class StaffUserDeactivationApiIntegrationTests {
     }
 
     /**
+     * Échec inattendu pendant la révocation des sessions (exception qui n'est pas une
+     * {@link KeycloakAdminException}) : traité comme un échec de Keycloak. Erreur serveur, rien de mémorisé, compte
+     * local inactif validé et jetons refusés ; le renvoi avec la même clé achève la désactivation.
+     */
+    @Test
+    void anUnexpectedFailureDuringTheKeycloakCallsKeepsTheAccountDisabledAndIsNotStored() throws Exception {
+        UUID driver = createdId(DRIVER_BODY);
+        UUID key = UUID.randomUUID();
+        keycloak.failLogoutUnexpectedly(new IllegalStateException("Échec simulé : erreur inattendue du client."));
+
+        assertThatThrownBy(() -> asAdmin(post(USERS + "/" + driver + "/deactivate").header(KEY, key.toString())))
+                .hasStackTraceContaining(IncompleteOperationException.class.getName())
+                .hasRootCauseInstanceOf(IllegalStateException.class);
+        assertThat(enabledInDirectory(driver)).isFalse();
+        assertThat(keycloak.logoutsOf(driver)).isZero();
+        assertThat(storedResponses()).isZero();
+        assertThat(auditTrail()).anyMatch(line -> line.startsWith("LOGOUT_USER|FAILED|" + driver));
+        mvc.perform(get("/api/v1/driver/shifts/current").header(HttpHeaders.AUTHORIZATION, bearer("DRIVER", driver)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_DISABLED"));
+
+        keycloak.failLogoutUnexpectedly(null);
+        asAdmin(post(USERS + "/" + driver + "/deactivate").header(KEY, key.toString()))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.enabled").value(false));
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(1);
+        assertThat(storedResponses()).isEqualTo(1);
+    }
+
+    /**
      * Désactivation dans Keycloak en échec (sa réponse a pu être perdue après son traitement) : erreur serveur, rien de
      * mémorisé, compte local inactif gardé, sessions non révoquées ; le renvoi avec la même clé achève la désactivation.
      */

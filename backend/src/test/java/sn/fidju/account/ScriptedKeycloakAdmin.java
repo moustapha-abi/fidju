@@ -26,6 +26,7 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     private volatile boolean failSearch;
     private volatile boolean failEnabledChange;
     private volatile boolean failLogout;
+    private volatile RuntimeException unexpectedLogoutFailure;
     private volatile LostCreation lostCreation = LostCreation.NONE;
 
     ScriptedKeycloakAdmin(Clock clock) {
@@ -53,6 +54,14 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failLogout = fail;
     }
 
+    /**
+     * Révocation des sessions en échec par une exception qui n'est pas une {@link KeycloakAdminException} (erreur
+     * inattendue du client, par exemple) ; {@code null} pour l'arrêter.
+     */
+    void failLogoutUnexpectedly(RuntimeException failure) {
+        unexpectedLogoutFailure = failure;
+    }
+
     void loseCreation(LostCreation lost) {
         lostCreation = lost;
     }
@@ -64,6 +73,7 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failSearch = false;
         failEnabledChange = false;
         failLogout = false;
+        unexpectedLogoutFailure = null;
         lostCreation = LostCreation.NONE;
         clear();
     }
@@ -114,6 +124,10 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
 
     @Override
     public void logout(UUID userId) {
+        RuntimeException unexpected = unexpectedLogoutFailure;
+        if (unexpected != null) {
+            throw unexpected;
+        }
         if (failLogout) {
             throw new KeycloakAdminException("Échec simulé : révocation des sessions.", 503);
         }
