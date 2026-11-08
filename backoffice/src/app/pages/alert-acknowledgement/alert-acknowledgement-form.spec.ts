@@ -10,7 +10,7 @@ import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem } from '../../../testing/fleet-fixtures';
-import { silentAlert } from '../../../testing/tracking-fixtures';
+import { maintenanceDueAlert, silentAlert } from '../../../testing/tracking-fixtures';
 import { Alert } from '../../api/alert.models';
 import { provideI18n } from '../../i18n/i18n';
 import { AlertAcknowledgementForm } from './alert-acknowledgement-form';
@@ -24,7 +24,7 @@ const NBSP = '\u00a0';
   imports: [AlertAcknowledgementForm],
   template: `
     <fj-alert-acknowledgement-form
-      [alert]="alert"
+      [alert]="alert()"
       (acknowledged)="done.set($event)"
       (cancelled)="cancelled = cancelled + 1"
       (busy)="busy.push($event)"
@@ -34,7 +34,7 @@ const NBSP = '\u00a0';
   `,
 })
 class Host {
-  alert: Alert = ALERT;
+  readonly alert = signal<Alert>(ALERT);
   readonly done = signal<Alert | null>(null);
   cancelled = 0;
   stale = 0;
@@ -134,6 +134,45 @@ describe('Prise en charge d’une alerte : saisie', () => {
     expect(comment().getAttribute('aria-describedby')).toContain('alert-ack-comment-help');
     expect(comment().getAttribute('aria-describedby')).toContain('alert-ack-comment-count');
     expect(text(submitButton())).toBe('Prendre en charge');
+  });
+
+  it('écrit la fermeture automatique propre à un entretien dû, sans parler de tablette', async () => {
+    host.alert.set(maintenanceDueAlert({ id: 'a-1' }));
+    await settle();
+
+    expect(text(root.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
+      "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. " +
+        `Elle est enregistrée avec votre compte et l'heure${NBSP}; les autres comptes voient ` +
+        "votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, " +
+        "à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
+    );
+    expect(text(root.querySelector('[data-testid="alert-ack-intro"]'))).not.toContain('tablette');
+  });
+
+  it('n’écrit aucune fermeture automatique pour un type sans texte propre', async () => {
+    host.alert.set(silentAlert({ id: 'a-1', type: 'OUT_OF_ZONE' }));
+    await settle();
+
+    expect(text(root.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
+      "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. " +
+        `Elle est enregistrée avec votre compte et l'heure${NBSP}; les autres comptes voient ` +
+        "votre rôle et l'heure.",
+    );
+  });
+
+  it('prend en charge une alerte d’entretien dû par le même appel', async () => {
+    host.alert.set(maintenanceDueAlert({ id: 'a-1' }));
+    await settle();
+    await type('Garage prévenu (démo)');
+    await submit();
+
+    const request = expectAcknowledge();
+    expect(request.request.body).toEqual({ comment: 'Garage prévenu (démo)' });
+    expect(request.request.headers.get('Idempotency-Key')).toMatch(UUID);
+    const acknowledged = maintenanceDueAlert({ id: 'a-1', status: 'ACKNOWLEDGED' });
+    request.flush(acknowledged);
+    await settle();
+    expect(host.done()).toEqual(acknowledged);
   });
 
   it('envoie un corps vide sans commentaire, avec une clé d’idempotence', async () => {

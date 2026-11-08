@@ -99,13 +99,54 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Ligne qui précède le bouton : écart gardé quand la carte est la plus haute de sa rangée. */
-.due-since {
-  padding-top: 8px;
+/* Titre et carte ciblables (focus rendu après la fermeture du volet de prise en charge). */
+.block-title:focus,
+.due:focus {
+  outline: none;
 }
 
-/* Boutons « Voir le plan d'entretien » alignés en bas de chaque carte de la rangée. */
-.due-action {
-  align-self: flex-start;
+.due:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 2px;
+}
+
+/* Prise en charge : rôle et heure en gras, comme dans « Flotte en direct ». */
+.ack-line {
+  font-weight: 600;
+}
+
+/* Commentaire libre : fond blanc (texte noir 18,4:1), retours à la ligne gardés, coupure partout. */
+.ack-comment-block {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fj-surface);
+}
+
+/* #5A5D55 sur blanc (6,7:1), comme le libellé du commentaire de « Flotte en direct ». */
+.ack-comment-label {
+  margin: 0 0 2px;
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.ack-comment {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Boutons « Prendre en charge » (sombre, 48 px) et « Voir le plan d'entretien » en bas de chaque
+ * carte de la rangée ; ils passent l'un sous l'autre si la carte est étroite.
+ */
+.due-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: auto;
+  padding-top: 8px;
 }

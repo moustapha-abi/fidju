@@ -379,4 +379,351 @@ describe('Entretiens dus', () => {
       }
     });
   });
+
+  describe('prise en charge', () => {
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    const NBSP = ' ';
+
+    /** Déjà prise en charge par le gestionnaire de flotte, avec un commentaire. */
+    const HANDLED = maintenanceDueAlert({
+      ...A2,
+      acknowledgedBy: {
+        userId: 'u-fm',
+        role: 'FLEET_MANAGER',
+        displayName: 'Nom à ne pas montrer',
+      },
+      acknowledgementComment: 'Garage prévenu (démo)',
+    });
+
+    /** Réponse du serveur à la prise en charge de `A1`. */
+    function acknowledgedA1(overrides: Partial<Alert> = {}): Alert {
+      return maintenanceDueAlert({
+        status: 'ACKNOWLEDGED',
+        acknowledgedAt: '2026-11-07T10:42:30Z',
+        acknowledgedBy: { userId: 'u-op', role: 'OPERATOR', displayName: null },
+        acknowledgementComment: null,
+        ...overrides,
+      });
+    }
+
+    function expectAcknowledge(alertId = A1.id): TestRequest {
+      return http.expectOne(
+        (r) => r.method === 'POST' && r.url === `/api/v1/alerts/${alertId}/acknowledge`,
+      );
+    }
+
+    function ackButtons(): HTMLButtonElement[] {
+      return Array.from(root.querySelectorAll<HTMLButtonElement>('[data-testid="due-ack-open"]'));
+    }
+
+    function card(alertId: string): HTMLElement {
+      const found = root.querySelector<HTMLElement>(`li[data-alert="${alertId}"]`);
+      if (!found) {
+        throw new Error(`Alerte absente : ${alertId}`);
+      }
+      return found;
+    }
+
+    function drawer(): HTMLElement | null {
+      return root.querySelector<HTMLElement>('dialog.drawer');
+    }
+
+    function drawerButton(label: string): HTMLButtonElement | undefined {
+      return Array.from(drawer()?.querySelectorAll('button') ?? []).find(
+        (item) => text(item) === label,
+      );
+    }
+
+    /** Comme un clic dans le navigateur : le bouton prend le focus, puis s'active. */
+    async function openFor(alertId: string) {
+      const opener = root.querySelector<HTMLButtonElement>(`[data-ack-alert="${alertId}"]`);
+      opener?.focus();
+      opener?.click();
+      await settle();
+      await settle();
+    }
+
+    async function typeComment(value: string) {
+      const input = root.querySelector<HTMLTextAreaElement>('#alert-ack-comment');
+      if (!input) {
+        throw new Error('Champ du commentaire absent');
+      }
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await settle();
+    }
+
+    async function submit() {
+      root.querySelector<HTMLButtonElement>('[data-testid="alert-ack-submit"]')?.click();
+      await settle();
+    }
+
+    describe('rôles', () => {
+      for (const role of ['OPERATOR', 'FLEET_MANAGER', 'ADMIN'] as const) {
+        it(`propose « Prendre en charge » sur un entretien dû à traiter seulement (${role})`, async () => {
+          await render([role]);
+          await load([A1, HANDLED]);
+
+          expect(ackButtons().map((item) => item.dataset['ackAlert'])).toEqual([A1.id]);
+          expect(text(ackButtons()[0])).toBe('Prendre en charge');
+          // Nom accessible : texte visible en tête (WCAG 2.5.3), véhicule et nature.
+          expect(ackButtons()[0].getAttribute('aria-label')).toBe(
+            `Prendre en charge l'entretien dû de DEMO-ZG-01${NBSP}: Vidange (démo)`,
+          );
+          expect(card(HANDLED.id).querySelector('[data-testid="due-ack-open"]')).toBeNull();
+        });
+      }
+
+      it('ne propose pas le bouton au support, qui voit pourtant la prise en charge', async () => {
+        await render(['SUPPORT']);
+        await load([A1, HANDLED]);
+
+        expect(ackButtons()).toHaveLength(0);
+        expect(field(card(HANDLED.id), 'due-ack')).toBe(
+          'Prise en charge le 04/11/2026 · 08:00 · Gestionnaire de flotte',
+        );
+      });
+
+      it('ne propose rien à un compte sans rôle du back-office, sans aucun appel', async () => {
+        await render([]);
+        http.expectNone((r) => r.url === '/api/v1/alerts');
+        expect(ackButtons()).toHaveLength(0);
+      });
+    });
+
+    it('nomme le bouton par le véhicule seul quand la nature manque', async () => {
+      await render(['OPERATOR']);
+      await load([NO_LABEL]);
+
+      expect(ackButtons()[0].getAttribute('aria-label')).toBe(
+        "Prendre en charge l'entretien dû de DEMO-ZG-01",
+      );
+    });
+
+    it('montre l’auteur par son rôle seulement, la date et l’heure de Dakar et le commentaire', async () => {
+      await render(['OPERATOR']);
+      await load([A1, HANDLED]);
+
+      const handled = card(HANDLED.id);
+      expect(field(handled, 'due-status')).toBe('Prise en charge');
+      expect(field(handled, 'due-ack')).toBe(
+        'Prise en charge le 04/11/2026 · 08:00 · Gestionnaire de flotte',
+      );
+      expect(field(handled, 'due-ack-comment')).toBe('Garage prévenu (démo)');
+      expect(text(handled)).not.toContain('Nom à ne pas montrer');
+      expect(text(handled)).not.toContain('u-fm');
+      // Aucune ligne de prise en charge sur une alerte à traiter.
+      expect(card(A1.id).querySelector('[data-testid="due-ack"]')).toBeNull();
+    });
+
+    it('écrit l’heure seule, le rôle seul ou « heure non indiquée », selon la réponse', async () => {
+      await render(['OPERATOR']);
+      await load([
+        maintenanceDueAlert({ ...A2, id: 'h1' }),
+        maintenanceDueAlert({ ...A2, id: 'h2', acknowledgedAt: null }),
+        maintenanceDueAlert({
+          ...A2,
+          id: 'h3',
+          acknowledgedAt: null,
+          acknowledgedBy: { userId: 'u', role: 'ADMIN', displayName: null },
+        }),
+      ]);
+
+      expect(field(card('h1'), 'due-ack')).toBe('Prise en charge le 04/11/2026 · 08:00');
+      expect(field(card('h2'), 'due-ack')).toBe('Prise en charge, heure non indiquée');
+      expect(field(card('h3'), 'due-ack')).toBe('Prise en charge · Administrateur');
+    });
+
+    it('rend un commentaire hostile en texte, jamais en HTML', async () => {
+      const hostile = '<img src=x onerror="alert(1)"><b>gras</b>';
+      await render(['OPERATOR']);
+      await load([maintenanceDueAlert({ ...HANDLED, acknowledgementComment: hostile })]);
+
+      const shown = card(HANDLED.id).querySelector('[data-testid="due-ack-comment"]');
+      expect(shown?.textContent).toBe(hostile);
+      expect(shown?.querySelector('img, b')).toBeNull();
+    });
+
+    it('ouvre le volet propre à l’entretien dû, puis enregistre la prise en charge', async () => {
+      await render(['OPERATOR']);
+      await load([A1, HANDLED]);
+      await openFor(A1.id);
+
+      expect(drawer()).not.toBeNull();
+      expect(text(drawer()?.querySelector('.drawer-title'))).toBe("Prendre en charge l'alerte");
+      expect(text(drawer()?.querySelector('.drawer-subtitle'))).toBe(
+        'DEMO-ZG-01 · Vidange (démo) · entretien dû depuis le 06/11/2026 · 09:15',
+      );
+      expect(text(drawer()?.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
+        "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. " +
+          `Elle est enregistrée avec votre compte et l'heure${NBSP}; les autres comptes voient ` +
+          "votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, " +
+          "à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
+      );
+      expect(document.activeElement?.id).toBe('alert-ack-comment');
+
+      await typeComment('Garage prévenu (démo)');
+      await submit();
+      const request = expectAcknowledge();
+      expect(request.request.body).toEqual({ comment: 'Garage prévenu (démo)' });
+      expect(request.request.headers.get('Idempotency-Key')).toMatch(UUID);
+      request.flush(acknowledgedA1({ acknowledgementComment: 'Garage prévenu (démo)' }));
+      await settle();
+
+      // Volet fermé, carte à jour sans attendre la relecture, liste gardée pendant la relecture.
+      expect(drawer()).toBeNull();
+      expect(cards()).toHaveLength(2);
+      expect(field(card(A1.id), 'due-status')).toBe('Prise en charge');
+      expect(field(card(A1.id), 'due-ack')).toBe(
+        "Prise en charge le 07/11/2026 · 10:42 · Opérateur d'exploitation",
+      );
+      expect(field(card(A1.id), 'due-ack-comment')).toBe('Garage prévenu (démo)');
+      expect(ackButtons()).toHaveLength(0);
+      expect(await announced()).toBe('Entretien dû de DEMO-ZG-01 pris en charge.');
+      expect(document.activeElement).toBe(card(A1.id));
+
+      // Puis la liste est relue, sans résumé annoncé à la place de la prise en charge.
+      await load([acknowledgedA1({ acknowledgementComment: 'Garage prévenu (démo)' }), HANDLED]);
+      expect(field(card(A1.id), 'due-ack-comment')).toBe('Garage prévenu (démo)');
+      expect(await announced()).toBe('Entretien dû de DEMO-ZG-01 pris en charge.');
+    });
+
+    it('un double clic n’envoie qu’une prise en charge', async () => {
+      await render(['FLEET_MANAGER']);
+      await load([A1]);
+      await openFor(A1.id);
+
+      const send = root.querySelector<HTMLButtonElement>('[data-testid="alert-ack-submit"]');
+      send?.click();
+      send?.click();
+      await settle();
+
+      // `expectOne` échouerait sur deux requêtes.
+      expectAcknowledge().flush(acknowledgedA1());
+      await settle();
+      await load([acknowledgedA1()]);
+    });
+
+    it('409 : message dans le volet, liste relue aussitôt ; focus sur la carte à la fermeture', async () => {
+      await render(['OPERATOR']);
+      await load([A1]);
+      await openFor(A1.id);
+      await submit();
+      expectAcknowledge().flush(
+        problem(409, 'ALERT_ALREADY_ACKNOWLEDGED', { detail: 'Texte serveur' }),
+        { status: 409, statusText: 'Conflict' },
+      );
+      await settle();
+
+      const message = text(drawer()?.querySelector('fj-error-alert'));
+      expect(message).toContain("Cette alerte n'est plus à traiter");
+      expect(message).not.toContain('Texte serveur');
+      expect(root.querySelector('[data-testid="alert-ack-submit"]')).toBeNull();
+      // Relecture aussitôt : l'alerte a été prise en charge depuis un autre poste.
+      await load([acknowledgedA1({ acknowledgedBy: { role: 'FLEET_MANAGER' } })]);
+      expect(field(card(A1.id), 'due-ack')).toBe(
+        'Prise en charge le 07/11/2026 · 10:42 · Gestionnaire de flotte',
+      );
+
+      drawerButton('Fermer')?.click();
+      await settle();
+      expect(drawer()).toBeNull();
+      expect(document.activeElement).toBe(card(A1.id));
+    });
+
+    it('404 : alerte disparue, liste relue ; le focus revient au titre de la section', async () => {
+      await render(['OPERATOR']);
+      await load([A1]);
+      await openFor(A1.id);
+      await submit();
+      expectAcknowledge().flush(problem(404, 'RESOURCE_NOT_FOUND'), {
+        status: 404,
+        statusText: 'Not Found',
+      });
+      await settle();
+
+      expect(text(drawer()?.querySelector('fj-error-alert'))).toContain(
+        'Cette alerte est introuvable',
+      );
+      await load([]);
+
+      drawerButton('Fermer')?.click();
+      await settle();
+      expect(document.activeElement?.id).toBe('maintenance-due-title');
+    });
+
+    it('403 : message de droits, plus d’envoi, aucune relecture', async () => {
+      await render(['ADMIN']);
+      await load([A1]);
+      await openFor(A1.id);
+      await submit();
+      expectAcknowledge().flush(problem(403, 'FORBIDDEN'), {
+        status: 403,
+        statusText: 'Forbidden',
+      });
+      await settle();
+
+      expect(text(drawer()?.querySelector('fj-error-alert'))).toContain(
+        "Votre compte n'a pas le droit",
+      );
+      expect(root.querySelector('[data-testid="alert-ack-submit"]')).toBeNull();
+      drawerButton('Fermer')?.click();
+      await settle();
+      http.expectNone((r) => r.method === 'GET' && r.url === '/api/v1/alerts');
+      expect(field(card(A1.id), 'due-status')).toBe('À traiter');
+    });
+
+    it('coupure : nouvel essai avec la même clé ; liste relue à la fermeture du volet', async () => {
+      await render(['OPERATOR']);
+      await load([A1]);
+      await openFor(A1.id);
+      await submit();
+      const first = expectAcknowledge();
+      const key = first.request.headers.get('Idempotency-Key');
+      first.error(new ProgressEvent('error'));
+      await settle();
+
+      expect(text(drawer()?.querySelector('fj-error-alert'))).toContain(
+        "La prise en charge n'est peut-être pas enregistrée",
+      );
+      await submit();
+      const second = expectAcknowledge();
+      expect(second.request.headers.get('Idempotency-Key')).toBe(key);
+      second.error(new ProgressEvent('error'));
+      await settle();
+
+      // Aucune relecture tant que le volet est ouvert ; une relecture à la fermeture.
+      http.expectNone((r) => r.method === 'GET' && r.url === '/api/v1/alerts');
+      drawerButton('Annuler')?.click();
+      await settle();
+      expect(drawer()).toBeNull();
+      await load([A1]);
+      expect(document.activeElement?.getAttribute('data-ack-alert')).toBe(A1.id);
+    });
+
+    it('« Annuler » ferme le volet sans appel ni relecture, focus sur le bouton', async () => {
+      await render(['FLEET_MANAGER']);
+      await load([A1]);
+      const opener = ackButtons()[0];
+      await openFor(A1.id);
+
+      drawerButton('Annuler')?.click();
+      await settle();
+
+      expect(drawer()).toBeNull();
+      http.expectNone(`/api/v1/alerts/${A1.id}/acknowledge`);
+      http.expectNone((r) => r.method === 'GET' && r.url === '/api/v1/alerts');
+      expect(document.activeElement).toBe(opener);
+    });
+
+    it('garde « Voir le plan d’entretien » à côté du bouton pour le gestionnaire de flotte', async () => {
+      await render(['FLEET_MANAGER']);
+      await load([A1]);
+
+      const actions = card(A1.id).querySelector('.due-actions');
+      expect(
+        Array.from(actions?.querySelectorAll('button') ?? []).map((item) => text(item)),
+      ).toEqual(['Prendre en charge', "Voir le plan d'entretien"]);
+    });
+  });
 });

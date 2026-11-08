@@ -28,7 +28,7 @@ import { AuthService } from '../../auth/auth.service';
 import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { formatInteger } from '../../shared/format.pipes';
-import { commentLength, commentProblem } from './alert-acknowledgement';
+import { acknowledgementIntroKey, commentLength, commentProblem } from './alert-acknowledgement';
 
 /** Échec après lequel le serveur a pu enregistrer la prise en charge (ou le fait encore). */
 function isOutcomeUnknown(error: ApiError): boolean {
@@ -61,6 +61,8 @@ function thousands(value: number): string {
  * Saisie de la prise en charge d'une alerte (`acknowledgeAlert`, L1-TRK-02), dans un volet : un
  * commentaire facultatif (1 000 caractères au plus, comptés comme le serveur), « Prendre en
  * charge » et « Annuler ». Une saisie vide ou faite d'espaces part sans commentaire (`{}`).
+ * Le texte d'introduction dépend du type de l'alerte (`acknowledgementIntroKey`) : sa fermeture
+ * automatique n'est pas la même pour une tablette silencieuse et pour un entretien dû.
  *
  * Une `Idempotency-Key` par tentative : la même à chaque renvoi du même commentaire après une
  * coupure, une erreur serveur, un `429` ou une requête encore en cours, pour que la prise en
@@ -101,6 +103,9 @@ export class AlertAcknowledgementForm {
   private readonly key = new IdempotencyKey();
 
   protected readonly maxText = thousands(ALERT_ACKNOWLEDGEMENT_COMMENT_MAX);
+
+  /** Effet de la prise en charge, avec la fermeture automatique propre au type de l'alerte. */
+  protected readonly introKey = computed(() => acknowledgementIntroKey(this.alert()));
 
   protected readonly form = inject(NonNullableFormBuilder).group({ comment: [''] });
 

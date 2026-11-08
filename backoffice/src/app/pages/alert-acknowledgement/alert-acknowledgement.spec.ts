@@ -1,7 +1,8 @@
-import { silentAlert } from '../../../testing/tracking-fixtures';
+import { maintenanceDueAlert, silentAlert } from '../../../testing/tracking-fixtures';
 import {
   ALERT_ACKNOWLEDGE_ROLES,
   acknowledgementComment,
+  acknowledgementIntroKey,
   acknowledgerRoleKey,
   commentLength,
   commentProblem,
@@ -49,5 +50,11 @@ describe('Prise en charge d’une alerte : règles d’affichage', () => {
     expect(acknowledgementComment(silentAlert({ acknowledgementComment: null }))).toBeNull();
     expect(acknowledgementComment(silentAlert({ acknowledgementComment: '  ' }))).toBeNull();
     expect(acknowledgementComment(silentAlert({ acknowledgementComment: 'Vu' }))).toBe('Vu');
+  });
+
+  it('choisit le texte d’introduction selon le type de l’alerte', () => {
+    expect(acknowledgementIntroKey(silentAlert())).toBe('alertAck.intro.TABLET_SILENT');
+    expect(acknowledgementIntroKey(maintenanceDueAlert())).toBe('alertAck.intro.MAINTENANCE_DUE');
+    expect(acknowledgementIntroKey(silentAlert({ type: 'SAFETY' }))).toBe('alertAck.intro.other');
   });
 });
