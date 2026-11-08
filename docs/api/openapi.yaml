@@ -6843,7 +6843,9 @@ components:
             seulement avec `ON_RIDE` ; `null` avec `AVAILABLE` et `OFF_DUTY`.
         lastPosition:
           description: |
-            Dernière position en service (ADR 0011) ; `null` si le véhicule n'en a aucune.
+            Dernière position en service (ADR 0011) ; `null` si le véhicule n'en a aucune. Un
+            tricycle sans service ouvert (`OFF_DUTY`) garde la dernière position de son dernier
+            service (ADR 0043, point 1).
             `speedMetersPerSecond`, `headingDegrees` et `accuracyMeters` y valent `null` quand la
             tablette ne les a pas envoyés. `source` est toujours renseignée.
           oneOf:

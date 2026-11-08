@@ -137,7 +137,7 @@ Type `VEHICLE_POSITION` :
 | --- | --- | --- |
 | `vehicleId` | Jamais | `vehicle.id` |
 | `fleetNumber` | Quand le numéro de parc du véhicule n'est pas fixé | `vehicle.fleetNumber` |
-| `driverId` | Quand le véhicule n'a pas de service ouvert (`availability` `OFF_DUTY`) ; sinon c'est le chauffeur du service ouvert | `driver.id` (voir la remarque sous le tableau) |
+| `driverId` | Quand le véhicule n'a pas de service ouvert (`availability` `OFF_DUTY`) ; sinon c'est le chauffeur du service ouvert du véhicule au moment du message, qui n'est pas forcément celui qui conduisait au point mesuré (ADR 0044, point 1) | `driver.id` (voir la remarque sous le tableau) |
 | `shiftId` | Quand le véhicule n'a pas de service ouvert (`OFF_DUTY`) ; sinon c'est le service ouvert du véhicule au moment du message, qui n'est pas forcément le service du lot reçu | `shiftId` |
 | `availability` | Jamais | `availability` |
 | `currentRideId` | Quand le chauffeur n'a pas de course en cours (`AVAILABLE`) ou que le véhicule n'a pas de service ouvert (`OFF_DUTY`). Renseigné seulement avec `ON_RIDE` : course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` du chauffeur du service ouvert | `currentRideId` |
@@ -147,7 +147,7 @@ Type `VEHICLE_POSITION` :
 | `position.speedMetersPerSecond`, `position.headingDegrees`, `position.accuracyMeters` | Quand la tablette n'a pas envoyé la valeur dans le point (champs facultatifs et nullables de `PositionPoint`) | mêmes champs de `lastPosition` |
 | `receivedAt` | Jamais : c'est l'heure de réception de `position` par le serveur | `receivedAt`, qui vaut `null` dans la vue REST avec `lastPosition` |
 
-- **`OFF_DUTY` dans un message.** Une position hors service n'est jamais publiée, mais un message peut porter `OFF_DUTY` avec `driverId`, `shiftId` et `currentRideId` à `null`. C'est le cas quand la tablette renvoie, après une coupure, des points mesurés pendant un service fermé depuis : ces points sont des positions en service. Le message est émis si ces points sont plus récents que la dernière position connue. L'état du véhicule est lu au moment du message, pas à celui de la mesure.
+- **`OFF_DUTY` dans un message.** Une position hors service n'est jamais publiée, mais un message peut porter `OFF_DUTY` avec `driverId`, `shiftId` et `currentRideId` à `null`. C'est le cas quand la tablette renvoie, après une coupure, des points mesurés pendant un service fermé depuis, plus récents que la dernière position en service connue : ce sont des positions en service, et la règle d'« Émission » ci-dessus les diffuse, car elle n'écarte que les points plus anciens que cette dernière position. L'état du véhicule est lu au moment du message, pas à celui de la mesure.
 - **`driverId` et `driver`.** `driverId` désigne le chauffeur du service ouvert, même quand son compte est introuvable dans l'annuaire des comptes. Dans ce cas, `VehicleLiveStatus.driver` vaut `null` dans la vue REST, alors que le message porte `driverId`.
 - **Champs de `VehicleLiveStatus` absents du message** (minimisation) : `vehicle.plateNumber`, le prénom et le nom du chauffeur, `silent`. La tablette silencieuse se suit par `/topic/alerts` (alerte `TABLET_SILENT`, section 3.3) et par l'état initial.
 
