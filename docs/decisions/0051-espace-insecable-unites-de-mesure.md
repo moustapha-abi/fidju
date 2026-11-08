@@ -16,5 +16,6 @@ La relecture design de la pull request #186 a laissé une question ouverte : la 
 
 ## Conséquences
 
-- Aucun changement dans `backoffice/src/app/i18n/fr.json` ni dans `typography.spec.ts`, qui accepte déjà « 10 minutes » sans espace insécable : la mission Codex du back-office (issue #177, point 1) est close sans modification.
+- Le back-office comporte encore des unités en toutes lettres avec une espace ordinaire (`{{days}} jours` dans `backoffice/src/app/i18n/fr.json`) et `typography.spec.ts` accepte « 10 minutes » avec une espace ordinaire. La mission Codex du back-office (issue #177, point 1) est reprise, limitée aux unités de mesure : espace insécable dans ces textes, test aligné sur la règle.
+- Les noms comptés (« caractères », « chiffres », « courses ») ne changent pas.
 - La règle est inscrite dans `docs/design/charte.md`, section 9 (issue #177, point 3).
