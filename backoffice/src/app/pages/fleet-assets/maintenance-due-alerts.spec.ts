@@ -416,14 +416,15 @@ describe('Entretiens dus', () => {
       await load();
       expect(realtime.watched).toEqual(['/topic/alerts']);
       expect(intro()).toBe(
-        `Alertes «${NBSP}entretien dû${NBSP}» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan. Les heures sont celles de Dakar. La liste est lue à l'ouverture de la page, après un changement d'entretien ou de kilométrage, et à la demande avec «${NBSP}Actualiser${NBSP}».`,
+        `Alertes «${NBSP}entretien dû${NBSP}» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan. La liste est lue à l'ouverture de la page, après un changement d'entretien ou de kilométrage, et à la demande avec «${NBSP}Actualiser${NBSP}». Les heures sont celles de Dakar.`,
       );
 
       await goLive();
       expect(intro()).toContain(
-        `Chaque alerte ouverte, prise en charge ou close s'affiche dès qu'elle change, et «${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
+        `Chaque alerte ouverte, prise en charge ou fermée s'affiche dès qu'elle change, et «${NBSP}Actualiser${NBSP}» relit la liste à tout moment.`,
       );
       expect(intro()).not.toContain('La liste est lue à l');
+      expect(intro()).toMatch(/Les heures sont celles de Dakar\.$/);
 
       fixture.destroy();
       expect(realtime.listeners).toBe(0);
@@ -499,13 +500,112 @@ describe('Entretiens dus', () => {
 
       // A2 est déjà prise en charge : un ALERT_RAISED en retard ne la rouvre pas.
       realtime.pushAlert({ ...A2, status: 'OPEN', acknowledgedAt: null });
-      for (const type of ['TABLET_SILENT', 'OUT_OF_ZONE', 'SAFETY'] as const) {
-        realtime.pushAlert(maintenanceDueAlert({ id: `autre-${type}`, type }));
-      }
       await settle();
 
       expect(ids()).toEqual([A1.id, 'a2']);
       expect(field(cards()[1], 'due-status')).toBe('Prise en charge');
+    });
+
+    it.each([
+      'TABLET_SILENT',
+      'OUT_OF_ZONE',
+      'SAFETY',
+      'DRIVER_LICENSE_EXPIRING',
+      'OFF_DUTY_MOVEMENT',
+      'OFF_SCHEDULE_SHIFT',
+    ] as const)('ignore une alerte %s, sans l’afficher ni la retenir', async (type) => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      await goLive();
+
+      // ALERT_RAISED complet : chauffeur et position (fictifs) compris.
+      realtime.pushAlert(
+        maintenanceDueAlert({
+          id: `autre-${type}`,
+          type,
+          vehicle: { id: 'v9', plateNumber: 'DEMO-ZG-09', fleetNumber: '09' },
+          driver: { id: 'd9', firstName: 'Awa', lastName: 'Démo' },
+          position: { lat: 12.5655, lng: -16.2701 },
+          positionRecordedAt: '2026-11-07T09:40:00Z',
+        }),
+      );
+      await settle();
+
+      expect(ids()).toEqual([A1.id, 'a2']);
+      expect(text(root)).not.toContain('DEMO-ZG-09');
+      expect(text(root)).not.toContain('Awa');
+      expect(fixture.componentInstance.dueVehicleIds().has('v9')).toBe(false);
+      // Pas retenue pour la relecture suivante non plus.
+      button('Actualiser la liste des entretiens dus').click();
+      await settle();
+      expectAlerts().flush({ items: [A1, A2], nextCursor: null });
+      await settle();
+      expect(ids()).toEqual([A1.id, 'a2']);
+    });
+
+    it('met le focus sur la carte quand « Prendre en charge » disparaît (prise en charge ailleurs)', async () => {
+      await render(['OPERATOR']);
+      await load();
+      await goLive();
+      const button = cards()[0].querySelector<HTMLButtonElement>('[data-testid="due-ack-open"]');
+      button?.focus();
+      expect(document.activeElement).toBe(button);
+
+      realtime.pushAlert(
+        { ...A1, status: 'ACKNOWLEDGED', acknowledgedAt: '2026-11-07T09:42:00Z' },
+        'ALERT_UPDATED',
+      );
+      await settle();
+
+      expect(cards()[0].querySelector('[data-testid="due-ack-open"]')).toBeNull();
+      expect(document.activeElement).toBe(cards()[0]);
+    });
+
+    it('met le focus sur le titre de la section quand la carte qui l’avait disparaît', async () => {
+      await render(['OPERATOR']);
+      await load();
+      await goLive();
+      cards()[0].querySelector<HTMLButtonElement>('[data-testid="due-ack-open"]')?.focus();
+
+      realtime.pushAlert({ ...A1, status: 'RESOLVED' }, 'ALERT_UPDATED');
+      await settle();
+
+      expect(ids()).toEqual(['a2']);
+      expect(document.activeElement).toBe(root.querySelector('#maintenance-due-title'));
+    });
+
+    it('ne touche pas au focus quand l’élément qui l’a reste affiché', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      await goLive();
+      const refresh = root.querySelector<HTMLButtonElement>(
+        '[data-testid="maintenance-due-refresh"]',
+      );
+      refresh?.focus();
+
+      realtime.pushAlert({ ...A1, status: 'RESOLVED' }, 'ALERT_UPDATED');
+      await settle();
+
+      expect(document.activeElement).toBe(refresh);
+    });
+
+    it('dit « Liste à jour en direct » près d’« Actualiser » en direct, « Liste lue le » sinon', async () => {
+      await render(['FLEET_MANAGER']);
+      await load();
+      expect(text(root.querySelector('[data-testid="maintenance-due-read-at"]'))).toMatch(
+        /^Liste lue le \d{2}\/\d{2}\/\d{4}/,
+      );
+
+      await goLive();
+      expect(text(root.querySelector('[data-testid="maintenance-due-read-at"]'))).toMatch(
+        /^Liste à jour en direct · relue le \d{2}\/\d{2}\/\d{4}/,
+      );
+
+      realtime.drop();
+      await settle();
+      expect(text(root.querySelector('[data-testid="maintenance-due-read-at"]'))).toMatch(
+        /^Liste lue le /,
+      );
     });
 
     it('se resynchronise à la reconnexion et garde un message reçu pendant la lecture', async () => {

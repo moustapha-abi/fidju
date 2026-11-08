@@ -137,12 +137,36 @@ describe('alertFromMessage', () => {
     ).toBeNull();
   });
 
-  it.each(['OUT_OF_ZONE', 'SAFETY', 'MAINTENANCE_DUE'] as const)(
-    'ignore une alerte %s pour un écran qui ne suit que TABLET_SILENT',
-    (type) => {
-      expect(alertFromMessage(message({ ...OPEN, type }), ['TABLET_SILENT'])).toBeNull();
-    },
-  );
+  it.each([
+    'OUT_OF_ZONE',
+    'SAFETY',
+    'MAINTENANCE_DUE',
+    'DRIVER_LICENSE_EXPIRING',
+    'OFF_DUTY_MOVEMENT',
+    'OFF_SCHEDULE_SHIFT',
+  ] as const)('ignore une alerte %s pour un écran qui ne suit que TABLET_SILENT', (type) => {
+    // ALERT_RAISED complet, chauffeur et position compris : rien n'en est retenu.
+    const feed = new AlertFeed(['TABLET_SILENT']);
+    const raised = message({ ...OPEN, id: `autre-${type}`, type });
+    expect(alertFromMessage(raised, ['TABLET_SILENT'])).toBeNull();
+    expect(feed.accept(raised)).toBeNull();
+    expect(feed.size).toBe(0);
+    feed.beginRead();
+    expect(feed.reconcile([], [])).toEqual([]);
+  });
+
+  it.each([
+    'TABLET_SILENT',
+    'OUT_OF_ZONE',
+    'SAFETY',
+    'DRIVER_LICENSE_EXPIRING',
+    'OFF_DUTY_MOVEMENT',
+    'OFF_SCHEDULE_SHIFT',
+  ] as const)('ignore une alerte %s pour un écran qui ne suit que MAINTENANCE_DUE', (type) => {
+    const feed = new AlertFeed(['MAINTENANCE_DUE']);
+    expect(feed.accept(message({ ...OPEN, id: `autre-${type}`, type }))).toBeNull();
+    expect(feed.size).toBe(0);
+  });
 });
 
 describe('applyAlert', () => {

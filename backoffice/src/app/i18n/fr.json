@@ -311,15 +311,17 @@
   },
   "maintenanceDue": {
     "title": "Entretiens dus",
-    "intro": "Alertes «\u00a0entretien dû\u00a0» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan. Les heures sont celles de Dakar.",
+    "intro": "Alertes «\u00a0entretien dû\u00a0» ouvertes automatiquement quand l'échéance d'un plan d'entretien est atteinte ou entre dans son préavis. Elles se ferment d'elles-mêmes à l'enregistrement de l'entretien ou à la désactivation du plan.",
+    "timezone": "Les heures sont celles de Dakar.",
     "mode": {
-      "live": "Chaque alerte ouverte, prise en charge ou close s'affiche dès qu'elle change, et «\u00a0Actualiser\u00a0» relit la liste à tout moment.",
+      "live": "Chaque alerte ouverte, prise en charge ou fermée s'affiche dès qu'elle change, et «\u00a0Actualiser\u00a0» relit la liste à tout moment.",
       "fallback": "La liste est lue à l'ouverture de la page, après un changement d'entretien ou de kilométrage, et à la demande avec «\u00a0Actualiser\u00a0»."
     },
     "loading": "Chargement des entretiens dus…",
     "loadFailed": "Les entretiens dus n'ont pas pu être lus.",
     "empty": "Aucun entretien dû pour l'instant.",
     "readAt": "Liste lue le {{at}}",
+    "readAtLive": "Liste à jour en direct · relue le {{at}}",
     "refresh": "Actualiser",
     "refreshLabel": "Actualiser la liste des entretiens dus",
     "reading": "Lecture…",
@@ -1306,8 +1308,8 @@
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
       "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules et les tablettes silencieuses sont relus toutes les {{seconds}}\u00a0secondes.",
-      "announceLive": "Positions en direct rétablies\u00a0: chaque nouvelle position s'affiche dès sa réception.",
-      "announceFallback": "Positions en direct interrompues\u00a0: la flotte est relue toutes les {{seconds}}\u00a0secondes."
+      "announceLive": "Direct rétabli\u00a0: les positions et les tablettes silencieuses s'affichent dès leur réception.",
+      "announceFallback": "Direct interrompu\u00a0: la flotte et les tablettes silencieuses sont relues toutes les {{seconds}}\u00a0secondes."
     },
     "title": "Véhicules",
     "loading": "Chargement de la flotte…",

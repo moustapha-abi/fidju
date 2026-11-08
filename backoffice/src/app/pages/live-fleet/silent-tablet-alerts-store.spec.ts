@@ -130,26 +130,34 @@ describe('SilentTabletAlertsStore : /topic/alerts', () => {
     expect(ids()).toEqual([]);
   });
 
-  it.each(['OUT_OF_ZONE', 'SAFETY', 'MAINTENANCE_DUE', 'OFF_DUTY_MOVEMENT'] as const)(
-    'ignore une alerte %s sans erreur',
-    (type) => {
-      loadLive([]);
+  it.each([
+    'OUT_OF_ZONE',
+    'SAFETY',
+    'MAINTENANCE_DUE',
+    'DRIVER_LICENSE_EXPIRING',
+    'OFF_DUTY_MOVEMENT',
+    'OFF_SCHEDULE_SHIFT',
+  ] as const)('ignore une alerte %s sans erreur, sans rien en retenir', (type) => {
+    loadLive([]);
 
-      realtime.pushAlert(silentAlert({ id: `autre-${type}`, type }));
-      realtime.push(
-        {
-          type: 'ALERT_RAISED',
-          messageId: `vide-${type}`,
-          sentAt: '2026-11-05T10:42:00Z',
-          data: {},
-        },
-        ALERTS_TOPIC,
-      );
+    // ALERT_RAISED complet : chauffeur et position (fictifs) compris.
+    realtime.pushAlert(silentAlert({ id: `autre-${type}`, type }));
+    // Pas retenue non plus pour une relecture : la réponse REST vide reste vide.
+    store.refresh(true);
+    expectList().flush({ items: [], nextCursor: null });
+    realtime.push(
+      {
+        type: 'ALERT_RAISED',
+        messageId: `vide-${type}`,
+        sentAt: '2026-11-05T10:42:00Z',
+        data: {},
+      },
+      ALERTS_TOPIC,
+    );
 
-      expect(ids()).toEqual([]);
-      expect(store.state().kind).toBe('loaded');
-    },
-  );
+    expect(ids()).toEqual([]);
+    expect(store.state().kind).toBe('loaded');
+  });
 
   it('ne garde que les champs affichés : ni passager, ni course, ni identifiant de l’auteur', () => {
     loadLive([]);

@@ -1521,17 +1521,17 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-fallback');
       expect(text(modeLine())).toMatch(/^Relecture toutes les 5 s Le direct est indisponible/);
       expect(await modeAnnounced()).toBe(
-        'Positions en direct interrompues : la flotte est relue toutes les 5 secondes.',
+        'Direct interrompu : la flotte et les tablettes silencieuses sont relues toutes les 5 secondes.',
       );
 
       await goLive();
       expect(await modeAnnounced()).toBe(
-        "Positions en direct rétablies : chaque nouvelle position s'affiche dès sa réception.",
+        "Direct rétabli : les positions et les tablettes silencieuses s'affichent dès leur réception.",
       );
 
       // Les positions reçues ne touchent pas à cette zone.
       await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
-      expect(await modeAnnounced()).toContain('Positions en direct rétablies');
+      expect(await modeAnnounced()).toContain('Direct rétabli');
     });
 
     it('déplace le repère et met à jour la ligne du véhicule, sans relecture ni annonce', async () => {

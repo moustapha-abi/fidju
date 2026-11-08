@@ -12,7 +12,10 @@
         <div class="refresh">
           @if (readAt(); as at) {
             <p class="read-at" data-testid="maintenance-due-read-at">
-              {{ 'maintenanceDue.readAt' | translate: { at: (at | fjDateTime) } }}
+              {{
+                (live() ? 'maintenanceDue.readAtLive' : 'maintenanceDue.readAt')
+                  | translate: { at: (at | fjDateTime) }
+              }}
             </p>
           }
           <button
@@ -29,7 +32,8 @@
       }
     </div>
 
-    <!-- Introduction, puis quand la liste se met à jour : en direct, ou à la lecture (repli). -->
+    <!-- Introduction, puis quand la liste se met à jour (en direct, ou à la lecture en repli),
+         puis le fuseau des heures. -->
     <p
       class="block-intro"
       data-testid="maintenance-due-intro"
@@ -37,6 +41,7 @@
     >
       {{ 'maintenanceDue.intro' | translate }}
       {{ (live() ? 'maintenanceDue.mode.live' : 'maintenanceDue.mode.fallback') | translate }}
+      {{ 'maintenanceDue.timezone' | translate }}
     </p>
 
     <!-- Zone annoncée de la section : résultat d'une lecture demandée (ouverture, « Actualiser »).

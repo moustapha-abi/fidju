@@ -96,7 +96,9 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * son commentaire, une alerte close (`RESOLVED`) disparaît. Un état plus ancien que celui déjà
  * appliqué est ignoré ; les autres types d'alerte le sont aussi, sans erreur. À chaque abonnement
  * (première connexion, reconnexion), la liste est relue sans être effacée et fusionnée avec les
- * messages reçus pendant la lecture (resynchronisation, section 5).
+ * messages reçus pendant la lecture (resynchronisation, section 5). Si un message retire
+ * l'élément qui avait le focus, le focus va à la carte de l'alerte, ou au titre de la section si
+ * la carte a disparu (`keepFocus`).
  *
  * Lecture : à l'ouverture de la page, avec « Actualiser », à chaque abonnement, et quand la page
  * le demande par `refresh()` (entretien enregistré, relevé saisi ou corrigé, plan modifié). Pas de
@@ -395,9 +397,43 @@ export class MaintenanceDueAlerts implements OnInit {
       return;
     }
     const outcome = applyAlert(state.items, alert);
-    if (outcome.change !== 'none') {
-      this.state.set({ ...state, items: outcome.items });
+    if (outcome.change === 'none') {
+      return;
     }
+    const active = this.document.activeElement;
+    const focused =
+      active instanceof HTMLElement && this.host.nativeElement.contains(active) ? active : null;
+    this.state.set({ ...state, items: outcome.items });
+    if (focused) {
+      this.keepFocus(focused);
+    }
+  }
+
+  /**
+   * Un message a pu retirer l'élément qui avait le focus (« Prendre en charge » d'une alerte
+   * prise en charge ailleurs, carte d'une alerte fermée) : le focus va à la carte de l'alerte, ou,
+   * si elle a disparu, au titre de la section, pour ne pas retomber au début de la page. Rien si
+   * l'élément est toujours là ou si le focus est déjà ailleurs.
+   */
+  private keepFocus(focused: HTMLElement): void {
+    const alertId = focused.closest<HTMLElement>('[data-alert]')?.dataset['alert'] ?? null;
+    afterNextRender(
+      () => {
+        const active = this.document.activeElement;
+        if (
+          focused.isConnected ||
+          (active instanceof HTMLElement && active !== this.document.body && active.isConnected)
+        ) {
+          return;
+        }
+        const root = this.host.nativeElement;
+        const card = Array.from(root.querySelectorAll<HTMLElement>('li[data-alert]')).find(
+          (item) => alertId !== null && item.dataset['alert'] === alertId,
+        );
+        (card ?? root.querySelector<HTMLElement>('#maintenance-due-title'))?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   /**
