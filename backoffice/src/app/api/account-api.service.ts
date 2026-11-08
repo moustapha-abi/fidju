@@ -21,8 +21,8 @@ export interface UserListQuery {
 /**
  * Client de l'annuaire des comptes chauffeurs et back-office (tag `account` de
  * `docs/api/openapi.yaml`, `/api/v1/admin/users`). Rôle (`x-roles`) : `ADMIN` seul, pour
- * `listUsers`, `getUser` et `createUser`. La modification des comptes n'est pas encore servie
- * par le back-office (partie suivante de L1-ACC-02).
+ * `listUsers`, `getUser`, `createUser`, `deactivateUser` et `activateUser`. La modification des
+ * autres champs d'un compte n'est pas encore servie par le back-office.
  */
 @Injectable({ providedIn: 'root' })
 export class AccountApi {
@@ -35,7 +35,7 @@ export class AccountApi {
 
   /** `getUser` : un compte par son identifiant, quels que soient les filtres de la liste. */
   getUser(userId: Uuid): Observable<User> {
-    return this.http.get<User>(`${API_BASE}/admin/users/${encodeURIComponent(userId)}`);
+    return this.http.get<User>(userUrl(userId));
   }
 
   /**
@@ -47,4 +47,26 @@ export class AccountApi {
       headers: idempotencyHeaders(idempotencyKey),
     });
   }
+
+  /**
+   * `deactivateUser` : compte désactivé dans Keycloak, sessions révoquées ; l'API refuse ensuite
+   * ses jetons (`403 ACCOUNT_DISABLED`). Sans corps. `409 RIDE_IN_PROGRESS` pour un chauffeur en
+   * course. `Idempotency-Key` facultative au contrat.
+   */
+  deactivateUser(userId: Uuid, idempotencyKey?: string): Observable<User> {
+    return this.http.post<User>(`${userUrl(userId)}/deactivate`, null, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /** `activateUser` : compte réactivé, sans corps ; `Idempotency-Key` facultative au contrat. */
+  activateUser(userId: Uuid, idempotencyKey?: string): Observable<User> {
+    return this.http.post<User>(`${userUrl(userId)}/activate`, null, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+}
+
+function userUrl(userId: Uuid): string {
+  return `${API_BASE}/admin/users/${encodeURIComponent(userId)}`;
 }

@@ -95,4 +95,57 @@ describe('AccountApi', () => {
     expect(request.request.headers.has('Idempotency-Key')).toBe(false);
     request.flush(user(), { status: 201, statusText: 'Created' });
   });
+
+  describe('désactivation et réactivation', () => {
+    it('désactive un compte, sans corps, avec l’Idempotency-Key fournie (deactivateUser)', async () => {
+      const result = firstValueFrom(api.deactivateUser('compte/1', 'cle-2'));
+
+      const request = http.expectOne(`${URL}/compte%2F1/deactivate`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toBeNull();
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-2');
+      request.flush(user({ enabled: false }));
+
+      expect((await result).enabled).toBe(false);
+    });
+
+    it('réactive un compte, sans corps, avec l’Idempotency-Key fournie (activateUser)', async () => {
+      const result = firstValueFrom(api.activateUser('compte/1', 'cle-3'));
+
+      const request = http.expectOne(`${URL}/compte%2F1/activate`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toBeNull();
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-3');
+      request.flush(user({ enabled: true }));
+
+      expect((await result).enabled).toBe(true);
+    });
+
+    it('n’envoie pas d’Idempotency-Key sans clé fournie', () => {
+      api.deactivateUser('u1').subscribe();
+      api.activateUser('u1').subscribe();
+
+      const deactivate = http.expectOne(`${URL}/u1/deactivate`);
+      const activate = http.expectOne(`${URL}/u1/activate`);
+      expect(deactivate.request.headers.has('Idempotency-Key')).toBe(false);
+      expect(activate.request.headers.has('Idempotency-Key')).toBe(false);
+      deactivate.flush(user({ enabled: false }));
+      activate.flush(user());
+    });
+
+    it('transmet le refus 409 RIDE_IN_PROGRESS à l’appelant', async () => {
+      const result = firstValueFrom(api.deactivateUser('u1', 'cle-4')).catch((error) => error);
+
+      http
+        .expectOne(`${URL}/u1/deactivate`)
+        .flush(
+          { type: 'about:blank', title: 'Conflict', status: 409, code: 'RIDE_IN_PROGRESS' },
+          { status: 409, statusText: 'Conflict' },
+        );
+
+      const error = await result;
+      expect(error.status).toBe(409);
+      expect(error.error.code).toBe('RIDE_IN_PROGRESS');
+    });
+  });
 });

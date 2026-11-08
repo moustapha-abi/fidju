@@ -16,7 +16,12 @@ const NETWORK_ERROR: ApiError = { status: 0, code: null, fieldErrors: [], traceI
   template: `
     <button id="opener" type="button" (click)="open.set(true)">Ouvrir</button>
     @if (open()) {
-      <fj-drawer title="Volet" [busy]="busy()" (closed)="open.set(false)">
+      <fj-drawer
+        title="Volet"
+        [busy]="busy()"
+        [doneAnnouncement]="done()"
+        (closed)="open.set(false)"
+      >
         <input id="name" [attr.aria-invalid]="fieldRefused()" />
         @if (sideError(); as failure) {
           <!-- Liste annexe en échec, au-dessus du message de l'enregistrement. -->
@@ -39,6 +44,7 @@ class Host {
   readonly error = signal<ApiError | null>(null);
   readonly fieldRefused = signal(false);
   readonly sideError = signal<ApiError | null>(null);
+  readonly done = signal<string | null>(null);
 }
 
 describe('Volet : annonce et focus pendant l’enregistrement', () => {
@@ -169,6 +175,12 @@ describe('Volet : annonce et focus pendant l’enregistrement', () => {
     await answer();
     expect(status().textContent?.trim()).toBe('Enregistrement terminé.');
     expect(document.activeElement).toBe(el('#save'));
+  });
+
+  it('annonce le message affiché par le contenu à la place de la fin générique', async () => {
+    await openAndSave();
+    await answer(() => host.done.set('accounts.status.activated'));
+    expect(status().textContent?.trim()).toBe('Compte réactivé : il peut de nouveau se connecter.');
   });
 
   it('après un succès, ferme le volet et rend le focus à l’élément qui l’a ouvert', async () => {

@@ -1301,6 +1301,36 @@
         "driverProfileRequired": "Le rôle Chauffeur exige un matricule et un numéro de permis. Complétez le profil chauffeur, puis réessayez.",
         "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
       }
+    },
+    "status": {
+      "section": "Accès au compte",
+      "currentEnabled": "Ce compte peut se connecter.",
+      "currentDisabled": "Ce compte est désactivé\u00a0: toute connexion est refusée.",
+      "deactivate": {
+        "open": "Désactiver le compte",
+        "title": "Désactiver le compte de {{name}}\u00a0?",
+        "effect": "La désactivation ferme aussitôt toutes les sessions ouvertes de ce compte, et toute nouvelle connexion est refusée, au back-office comme sur la tablette, jusqu'à sa réactivation.",
+        "driverNote": "Un chauffeur en course ne peut pas être désactivé\u00a0: le serveur refuse tant que sa course n'est pas terminée.",
+        "keep": "Ne pas désactiver",
+        "confirm": "Désactiver le compte",
+        "uncertain": "La désactivation n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne désactive pas le compte deux fois.",
+        "network": "Le serveur ne répond pas\u00a0: la désactivation n'est peut-être pas enregistrée. Vérifiez la connexion, puis réessayez\u00a0; un nouvel essai ne désactive pas le compte deux fois."
+      },
+      "activate": {
+        "open": "Réactiver le compte",
+        "title": "Réactiver le compte de {{name}}\u00a0?",
+        "effect": "Le compte pourra de nouveau se connecter avec ses identifiants habituels. Ses rôles ne changent pas.",
+        "keep": "Ne pas réactiver",
+        "confirm": "Réactiver le compte",
+        "uncertain": "La réactivation n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne réactive pas le compte deux fois.",
+        "network": "Le serveur ne répond pas\u00a0: la réactivation n'est peut-être pas enregistrée. Vérifiez la connexion, puis réessayez\u00a0; un nouvel essai ne réactive pas le compte deux fois."
+      },
+      "deactivated": "Compte désactivé\u00a0: ses sessions sont fermées et toute nouvelle connexion est refusée.",
+      "activated": "Compte réactivé\u00a0: il peut de nouveau se connecter.",
+      "rideInProgress": "Ce chauffeur est en course\u00a0: son compte ne peut pas être désactivé pendant la course. Réessayez après la fin de la course.",
+      "forbidden": "Votre compte n'a pas le droit de désactiver ou de réactiver un compte\u00a0: seul l'administrateur le peut.",
+      "notFound": "Ce compte est introuvable. Fermez le volet\u00a0: la liste des comptes sera relue.",
+      "back": "Retour au détail"
     }
   },
   "liveFleet": {

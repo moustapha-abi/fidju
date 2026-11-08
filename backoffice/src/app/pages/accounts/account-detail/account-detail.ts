@@ -2,6 +2,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   ElementRef,
   inject,
@@ -26,6 +27,7 @@ import { DakarDateTimePipe } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
 import { formatPhoneNumber } from '../../rides/ride-format';
 import { accountLanguageKey, accountRoleKey } from '../account-format';
+import { ACCOUNT_STATUS_ROLES, AccountStatusChange } from './account-status-change';
 
 type DetailState =
   | { readonly kind: 'loading' }
@@ -33,9 +35,13 @@ type DetailState =
   | { readonly kind: 'error'; readonly error: ApiError };
 
 /**
- * Détail d'un compte chauffeur ou back-office (L1-ACC-02, partie 2b), en consultation seule : le
- * compte est relu par son identifiant (`getUser`) à chaque ouverture du volet, pour montrer son
- * état à jour, quelle que soit la ligne de la liste.
+ * Détail d'un compte chauffeur ou back-office (L1-ACC-02, partie 2b) : le compte est relu par son
+ * identifiant (`getUser`) à chaque ouverture du volet, pour montrer son état à jour, quelle que
+ * soit la ligne de la liste.
+ *
+ * Accès au compte (L1-ACC-02, issue #83) : l'administrateur désactive un compte actif ou réactive
+ * un compte désactivé, après une confirmation qui dit l'effet (`AccountStatusChange`). Après le
+ * succès, le détail montre le compte renvoyé par le serveur et la page met sa ligne à jour.
  *
  * Affiche les champs du schéma `User` utiles à l'administrateur : identité, rôles, état,
  * coordonnées (numéro, courriel), langue, profil chauffeur (matricule, numéro de permis) et date
@@ -48,7 +54,7 @@ type DetailState =
  */
 @Component({
   selector: 'fj-account-detail',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe],
+  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, AccountStatusChange],
   templateUrl: './account-detail.html',
   styleUrl: './account-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -61,6 +67,15 @@ export class AccountDetail implements OnInit {
    * derrière le volet, comme après un échec de première lecture.
    */
   readonly accessLost = output<ApiError>();
+  /** Compte désactivé ou réactivé : compte renvoyé par le serveur, pour la ligne de la liste. */
+  readonly changed = output<User>();
+  /** Changement d'état en cours : le volet ne peut pas être fermé. */
+  readonly busy = output<boolean>();
+  /**
+   * Changement d'état d'issue inconnue (coupure, erreur du serveur) ou compte disparu : la liste
+   * est relue à la fermeture du volet.
+   */
+  readonly listOutdated = output<void>();
 
   private readonly accountApi = inject(AccountApi);
   private readonly auth = inject(AuthService);
@@ -73,10 +88,17 @@ export class AccountDetail implements OnInit {
   protected readonly phone = formatPhoneNumber;
 
   protected readonly state = signal<DetailState>({ kind: 'loading' });
+  /** Action « Désactiver » ou « Réactiver » offerte au compte connecté (contrat, `x-roles`). */
+  protected readonly canChangeStatus = computed(() => this.auth.hasAnyRole(ACCOUNT_STATUS_ROLES));
+  /** Confirmation du changement d'état ouverte. */
+  protected readonly confirming = signal(false);
+  /** Message affiché après un changement d'état réussi ; annoncé par le volet. */
+  protected readonly statusNotice = signal<string | null>(null);
   /** Zone d'annonce du volet : chargement, puis détail affiché. */
   protected readonly announcement = new LiveMessage<string>();
 
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
+  private readonly statusAction = viewChild<ElementRef<HTMLButtonElement>>('statusAction');
 
   constructor() {
     // À l'ouverture, le focus va au détail, qui reste en place quel que soit l'état.
@@ -101,6 +123,35 @@ export class AccountDetail implements OnInit {
     this.auth.login(this.router.url);
   }
 
+  /** « Désactiver le compte » ou « Réactiver le compte » : la confirmation prend le focus. */
+  protected openConfirm(): void {
+    this.statusNotice.set(null);
+    this.confirming.set(true);
+  }
+
+  /** Confirmation refermée sans envoi : le focus revient au bouton qui l'a ouverte. */
+  protected dismissConfirm(): void {
+    this.confirming.set(false);
+    this.focusStatusAction();
+  }
+
+  /**
+   * Changement d'état enregistré : le détail montre le compte renvoyé, la page met sa ligne à
+   * jour, et le focus va au bouton de l'action inverse. Le volet annonce le message affiché
+   * (une seule annonce, `doneAnnouncement`).
+   */
+  protected statusChanged(updated: User): void {
+    this.confirming.set(false);
+    this.state.set({ kind: 'loaded', user: updated });
+    this.statusNotice.set(statusNoticeKey(updated));
+    this.changed.emit(updated);
+    this.focusStatusAction();
+  }
+
+  private focusStatusAction(): void {
+    afterNextRender(() => this.statusAction()?.nativeElement.focus(), { injector: this.injector });
+  }
+
   /** Message de l'échec : un compte introuvable a son propre message. */
   protected errorOverride(error: ApiError): string | null {
     return error.status === 404 ? 'accounts.detail.notFound' : null;
@@ -113,6 +164,8 @@ export class AccountDetail implements OnInit {
 
   private load(): void {
     this.request?.unsubscribe();
+    this.confirming.set(false);
+    this.statusNotice.set(null);
     this.state.set({ kind: 'loading' });
     this.announcement.set('accounts.detail.loading');
     this.request = this.accountApi.getUser(this.userId()).subscribe({
@@ -135,4 +188,9 @@ export class AccountDetail implements OnInit {
       },
     });
   }
+}
+
+/** Message affiché, et annoncé par le volet, après un changement d'état réussi. */
+export function statusNoticeKey(updated: Pick<User, 'enabled'>): string {
+  return updated.enabled ? 'accounts.status.activated' : 'accounts.status.deactivated';
 }

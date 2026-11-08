@@ -33,7 +33,8 @@ let nextId = 0;
  * - une zone `aria-live="polite"`, présente dès l'ouverture, annonce l'enregistrement en cours
  *   avec le libellé du bouton occupé (`common.saving`, un seul texte pour un même état,
  *   anomalie #128) ; un succès ferme le volet, et la page l'annonce dans sa propre zone de
- *   message ; si le volet reste ouvert sans refus, elle annonce la fin de l'enregistrement ;
+ *   message ; si le volet reste ouvert sans refus, elle annonce la fin de l'enregistrement, ou
+ *   le message que le contenu affiche alors (`doneAnnouncement`, un seul texte annoncé) ;
  * - le bouton qui lance l'enregistrement garde le focus (directive `fjBusy`, sans `disabled`) ;
  * - après un échec, le focus va au message d'erreur (`fj-error-alert`), ou au premier champ
  *   refusé s'il n'y a pas de message général, sauf si le formulaire l'a déjà placé sur un champ
@@ -88,6 +89,11 @@ export class Drawer implements OnDestroy {
   readonly subtitle = input<string>('');
   /** Enregistrement en cours : aucune fermeture possible. */
   readonly busy = input(false);
+  /**
+   * Clé du message affiché par le contenu quand un enregistrement réussit sans fermer le volet
+   * (compte désactivé, par exemple) ; annoncé à la place de « Enregistrement terminé ».
+   */
+  readonly doneAnnouncement = input<string | null>(null);
   readonly closed = output<void>();
 
   protected readonly titleId = `fj-drawer-title-${++nextId}`;
@@ -156,7 +162,7 @@ export class Drawer implements OnDestroy {
     const target =
       focusErrorAlertIn(body) ?? body.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (!target) {
-      this.announcement.set('drawer.announce.done');
+      this.announcement.set(this.doneAnnouncement() ?? 'drawer.announce.done');
       return;
     }
     this.announcement.set(null);
