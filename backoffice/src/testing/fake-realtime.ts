@@ -1,19 +1,40 @@
-import { Provider, signal } from '@angular/core';
-import { Observable, Subject } from 'rxjs';
+import { computed, Provider, Signal, signal } from '@angular/core';
+import { filter, Observable, Subject } from 'rxjs';
 
 import { Ride } from '../app/api/ride.models';
 import { RealtimeEnvelope, RealtimeMode, RealtimeService } from '../app/realtime/realtime.service';
 
+/** Contenu d'un message `VEHICLE_POSITION` (`docs/api/websocket.md`, section 3.1). */
+export interface VehiclePositionData {
+  readonly vehicleId: string;
+  readonly fleetNumber?: string | null;
+  readonly driverId?: string | null;
+  readonly shiftId?: string | null;
+  readonly availability: string;
+  readonly currentRideId?: string | null;
+  readonly position: {
+    readonly recordedAt: string;
+    readonly point: { readonly lat: number; readonly lng: number };
+    readonly source?: string;
+    readonly speedMetersPerSecond?: number | null;
+    readonly headingDegrees?: number | null;
+    readonly accuracyMeters?: number | null;
+  };
+  readonly receivedAt?: string | null;
+}
+
 /**
  * Service temps réel simulé pour les tests des pages : aucune connexion. Le test ouvre et coupe la
- * session, et pousse les messages lui-même. Mode initial `pending` : la page garde sa relecture
- * toutes les 30 secondes, comme avant toute connexion.
+ * session, refuse une destination, et pousse les messages lui-même. Mode initial `pending` : la
+ * page garde sa relecture périodique, comme avant toute connexion.
  */
 export class FakeRealtimeService {
   readonly mode = signal<RealtimeMode>('pending');
   private readonly sessions = new Subject<void>();
   readonly connected: Observable<void> = this.sessions.asObservable();
-  private readonly messages = new Subject<RealtimeEnvelope>();
+  private readonly messages = new Subject<{ destination: string; message: RealtimeEnvelope }>();
+  /** Destinations refusées par le serveur simulé (`refuse`). */
+  private readonly refused = signal<ReadonlySet<string>>(new Set());
   /** Destinations demandées par la page, dans l'ordre. */
   readonly watched: string[] = [];
   /** Abonnés encore actifs (la page se désabonne à sa destruction). */
@@ -24,12 +45,27 @@ export class FakeRealtimeService {
     this.watched.push(destination);
     return new Observable<RealtimeEnvelope>((subscriber) => {
       this.listeners += 1;
-      const subscription = this.messages.subscribe(subscriber);
+      const subscription = this.messages.subscribe(({ destination: target, message }) => {
+        // Sans destination précisée (`push`), le message va à toutes les destinations suivies.
+        if (target === '' || target === destination) {
+          subscriber.next(message);
+        }
+      });
       return () => {
         this.listeners -= 1;
         subscription.unsubscribe();
       };
     });
+  }
+
+  /** Mode d'une destination : celui de la session, ou `fallback` si elle a été refusée. */
+  modeOf(destination: string): Signal<RealtimeMode> {
+    return computed(() => (this.refused().has(destination) ? 'fallback' : this.mode()));
+  }
+
+  /** Abonnement à la destination dans chaque session ouverte, sauf si elle a été refusée. */
+  connectedTo(destination: string): Observable<void> {
+    return this.sessions.pipe(filter(() => !this.refused().has(destination)));
   }
 
   /** Session ouverte et abonnée : mode `live`, puis signal de resynchronisation. */
@@ -41,6 +77,11 @@ export class FakeRealtimeService {
   /** Coupure au-delà du délai toléré : mode `fallback`. */
   drop(): void {
     this.mode.set('fallback');
+  }
+
+  /** Abonnement à `destination` refusé par le serveur (`ERROR`, `message:FORBIDDEN`). */
+  refuse(destination: string): void {
+    this.refused.set(new Set([...this.refused(), destination]));
   }
 
   /** Message `RIDE_STATUS_CHANGED` de `/topic/fleet/rides` portant `ride` (fictive). */
@@ -64,8 +105,23 @@ export class FakeRealtimeService {
     });
   }
 
-  push(message: RealtimeEnvelope): void {
-    this.messages.next(message);
+  /** Message `VEHICLE_POSITION` de `/topic/fleet/positions` (position de test, fictive). */
+  pushPosition(data: VehiclePositionData, type = 'VEHICLE_POSITION'): void {
+    this.sequence += 1;
+    this.push(
+      {
+        type,
+        messageId: `message-test-${this.sequence}`,
+        sentAt: data.position.recordedAt,
+        data: { ...data },
+      },
+      '/topic/fleet/positions',
+    );
+  }
+
+  /** Message reçu sur `destination`, ou sur toutes les destinations suivies si elle est vide. */
+  push(message: RealtimeEnvelope, destination = ''): void {
+    this.messages.next({ destination, message });
   }
 }
 

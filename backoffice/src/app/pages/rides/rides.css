@@ -22,21 +22,15 @@
 /* Introduction, puis mode des mises à jour (mêmes marges et couleur). Mode : badge de la liste
    (`.badge`), « En direct » aux couleurs de « Payée » (blanc sur vert, 5,4:1), « Relecture
    toutes les 30 s » à celles de la demande sans chauffeur (#6E5200 sur jaune clair, 6,6:1),
-   « Connexion au direct… » à celles de « Terminée » (noir sur blanc, contour noir). */
+   « Connexion au direct… » à celles de « Terminée » (noir sur blanc, contour noir) ; disposition et
+   couleurs du mode dans `styles.css` (`.page-mode`, `.mode-*`), communes avec « Flotte en
+   direct ». */
 .page-intro,
 .page-mode {
   margin: 8px 0 0;
   max-width: 720px;
   color: var(--fj-text-muted);
   line-height: 1.5;
-}
-
-/* Le badge ne rétrécit pas : `.badge` est en `white-space: nowrap`, et un élément flexible ne
-   descend pas sous sa largeur minimale de contenu (`min-width: auto`). */
-.page-mode {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
 }
 
 .notice-zone:not(:empty) {
@@ -266,8 +260,7 @@
 }
 
 /* Demande sans chauffeur, à attribuer : avertissement (jaune clair, texte #6E5200). */
-.status-DISPATCH_OPERATEUR,
-.mode-fallback {
+.status-DISPATCH_OPERATEUR {
   background: var(--fj-yellow-light);
   color: var(--fj-on-yellow-light);
   box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
@@ -280,15 +273,13 @@
   color: var(--fj-black);
 }
 
-.status-TERMINEE,
-.mode-pending {
+.status-TERMINEE {
   background: var(--fj-surface);
   color: var(--fj-black);
   box-shadow: inset 0 0 0 1.5px var(--fj-black);
 }
 
-.status-PAYEE,
-.mode-live {
+.status-PAYEE {
   background: var(--fj-green);
   color: var(--fj-on-green);
 }

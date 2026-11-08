@@ -3,9 +3,11 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   inject,
   OnInit,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
@@ -21,7 +23,16 @@ import { ZoneApi } from '../../api/zone-api.service';
 import { Zone } from '../../api/zone.models';
 import { AuthService } from '../../auth/auth.service';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
+import { FLEET_POSITIONS_TOPIC, RealtimeService } from '../../realtime/realtime.service';
 import { LiveMessage } from '../../shared/live-message';
+import {
+  applyPushedPosition,
+  KnownPositions,
+  newerUpdate,
+  positionFromFleetMessage,
+  reconcileFleet,
+  VehiclePositionUpdate,
+} from './fleet-feed';
 import { AlertMapMarker, FleetMapMarker } from './fleet-map-adapter';
 import { FleetMap } from './fleet-map';
 import {
@@ -38,22 +49,33 @@ import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
 export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES;
 
 /**
- * Relecture automatique de l'état des véhicules et des alertes « tablette silencieuse », en
- * secondes.
+ * Relecture automatique de l'état des véhicules en repli, et des alertes « tablette silencieuse »,
+ * en secondes.
  *
  * Critère de L1-TRK-01 : « La position affichée au back-office a moins de 10 s de retard quand le
- * réseau est disponible et que le tricycle est en service. » Tant que la diffusion par WebSocket
- * (`/topic/fleet/positions`, `docs/api/websocket.md`) n'existe pas, ce retard est la somme de deux
- * attentes : celle de la tablette (cadence d'envoi en service, paramètre d'administration encore à
- * fixer, puis réseau et traitement par le cœur) et celle de cet écran (au plus un intervalle de
- * relecture, plus la durée de la requête). 5 secondes laissent l'autre moitié du budget de 10 s à
- * la tablette ; la relecture restera le repli du temps réel quand celui-ci arrivera. Une lecture
- * coûte une requête légère (3 tricycles au pilote, une seule page).
+ * réseau est disponible et que le tricycle est en service. » En direct, chaque position est poussée
+ * par `/topic/fleet/positions` (`docs/api/websocket.md`, section 3.1) dès que le cœur la reçoit :
+ * le retard est celui de la tablette (cadence d'envoi en service, puis réseau et traitement par le
+ * cœur). En repli (session coupée, refusée, ou pas encore ouverte), cette relecture reprend : le
+ * retard ajoute alors au plus un intervalle de relecture, plus la durée de la requête ; 5 secondes
+ * laissent l'autre moitié du budget de 10 s à la tablette. Une lecture coûte une requête légère
+ * (3 tricycles au pilote, une seule page).
  *
- * Les alertes « tablette silencieuse » (L1-TRK-02) sont relues au même rythme, tant que la
- * diffusion `/topic/alerts` (`docs/api/websocket.md` § 3.3) n'est pas publiée par le cœur.
+ * Les alertes « tablette silencieuse » (L1-TRK-02) sont relues à ce rythme dans tous les modes,
+ * tant que la diffusion `/topic/alerts` (`docs/api/websocket.md` § 3.3) n'est pas publiée par le
+ * cœur ; l'ancienneté des positions avance aussi à chaque tour.
  */
 export const LIVE_FLEET_REFRESH_SECONDS = 5;
+
+/**
+ * Relecture de contrôle de l'état des véhicules en direct, en secondes. `/topic/fleet/positions`
+ * ne pousse que des positions en service : le passage hors service à la fermeture d'un service
+ * (aucune position publiée ensuite, ADR 0011) et la tablette silencieuse (`silent`) ne sont portés
+ * par aucun message. Sans cette relecture, un tricycle dont le service est fermé resterait affiché
+ * « Disponible » au lieu d'être grisé (ADR 0043). La liste est aussi relue aussitôt quand la liste
+ * des tablettes silencieuses change.
+ */
+export const LIVE_FLEET_LIVE_CHECK_SECONDS = 30;
 
 type FleetKind = 'loading' | 'loaded' | 'error';
 
@@ -83,17 +105,28 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * (immatriculation, chauffeur, état, heure et ancienneté de la dernière position, badge « Tablette
  * silencieuse »). Un clic sur un véhicule de la liste centre la carte sur lui.
  *
- * Mise à jour : tous les véhicules (toutes les pages de `listLatestVehiclePositions`) sont relus
- * toutes les `LIVE_FLEET_REFRESH_SECONDS` secondes, sans effacer la liste. La relecture est
- * suspendue tant que l'onglet est masqué (et reprend aussitôt à son retour), arrêtée quand la page
- * est quittée, et jamais lancée tant que la précédente n'a pas répondu. Elle ne touche ni au focus
- * ni au défilement, et ne crée aucun événement de l'utilisateur. Une relecture refusée (401, 403)
- * est traitée comme une lecture de l'opérateur : liste effacée, message d'erreur, et « Se
- * reconnecter » pour une 401 (#175). Tout autre échec garde la liste et n'est annoncé qu'une fois.
+ * Mises à jour poussées (L1-TRK-01) : abonnement à `/topic/fleet/positions` à l'ouverture de la
+ * page, désabonnement à sa sortie. État initial par `listLatestVehiclePositions` (toutes les
+ * pages) ; chaque `VEHICLE_POSITION` déplace ensuite le repère du véhicule s'il est plus récent que
+ * celui affiché (`recordedAt`, jamais de retour en arrière), avec l'état du véhicule. Un véhicule
+ * absent de la liste, ou un autre chauffeur que celui affiché, fait relire la liste (`fleet-feed.ts`).
+ * À chaque abonnement (première connexion, reconnexion), la liste est relue et fusionnée
+ * (resynchronisation, `docs/api/websocket.md` section 5) ; en direct, la relecture toutes les
+ * `LIVE_FLEET_REFRESH_SECONDS` secondes laisse place à une relecture de contrôle toutes les
+ * `LIVE_FLEET_LIVE_CHECK_SECONDS` secondes. En repli (coupure, refus de l'abonnement, première
+ * connexion), elle reprend. La ligne du mode, sous l'introduction, dit lequel est actif.
+ *
+ * Relecture : tous les véhicules sont relus sans effacer la liste. Elle est suspendue tant que
+ * l'onglet est masqué (et reprend aussitôt à son retour), arrêtée quand la page est quittée, et
+ * jamais lancée tant que la précédente n'a pas répondu. Elle ne touche ni au focus ni au
+ * défilement, et ne crée aucun événement de l'utilisateur. Une relecture refusée (401, 403) est
+ * traitée comme une lecture de l'opérateur : liste effacée, message d'erreur, et « Se reconnecter »
+ * pour une 401 (#175). Tout autre échec garde la liste et n'est annoncé qu'une fois.
  *
  * Annonces mesurées : le résultat du chargement, le premier échec d'une relecture, le retour à la
- * normale, et les changements d'état d'un véhicule (pas ses déplacements). Jamais de nom de
- * chauffeur ni de coordonnée dans une annonce.
+ * normale, les changements d'état d'un véhicule (pas ses déplacements), qu'ils viennent d'une
+ * relecture ou d'un message, et les changements de mode (zone propre). Jamais de nom de chauffeur
+ * ni de coordonnée dans une annonce.
  *
  * Aucune note du chauffeur (ADR 0018 et 0033), aucune coordonnée brute affichée. Les positions
  * hors service ne sont jamais servies par l'API (ADR 0011) : un tricycle hors service garde sa
@@ -127,12 +160,44 @@ export class LiveFleet implements OnInit {
   private readonly map = viewChild(FleetMap);
   /** Alertes « tablette silencieuse » ouvertes ou prises en charge. */
   private readonly alerts = inject(SilentTabletAlertsStore);
+  private readonly realtime = inject(RealtimeService);
   private request?: Subscription;
   private zonesRequest?: Subscription;
-  /** Lecture en cours lancée par le minuteur, pas par l'opérateur. */
+  /** Lecture en cours lancée par le minuteur ou par une resynchronisation, pas par l'opérateur. */
   private silentRequest = false;
+  /** Dernière position poussée retenue pour chaque véhicule (règle 5 de la section 2). */
+  private readonly known = new KnownPositions();
+  /**
+   * Positions reçues sans liste affichée (lecture en cours), appliquées à sa réponse (la plus
+   * récente par véhicule).
+   */
+  private readonly received = new Map<string, VehiclePositionUpdate>();
+  /**
+   * Resynchronisation due : posée à chaque abonnement et à chaque message qui demande une relecture
+   * (véhicule inconnu, autre chauffeur), levée seulement par une lecture réussie commencée après
+   * elle. Tant qu'elle est due, le minuteur la réessaie en direct.
+   */
+  private resyncDue = false;
+  /** Abonnement ouvert ou relecture demandée pendant une lecture : nouvelle lecture à sa réponse. */
+  private resyncAfterRead = false;
+  /** Véhicules des tablettes silencieuses à la dernière lecture des alertes (`null` : pas lue). */
+  private silentVehicles: string | null = null;
+  /** Dernier mode établi, `null` tant que la première connexion n'a ni abouti ni échoué. */
+  private settledLive: boolean | null = null;
 
   protected readonly refreshSeconds = LIVE_FLEET_REFRESH_SECONDS;
+  protected readonly checkSeconds = LIVE_FLEET_LIVE_CHECK_SECONDS;
+
+  /**
+   * Mode affiché : connexion en cours (`pending`), en direct (`live`) ou relecture (`fallback`).
+   * Celui de `/topic/fleet/positions` : un refus de cet abonnement ne touche pas aux autres
+   * destinations de la session (`/topic/fleet/rides`), et inversement.
+   */
+  protected readonly mode = this.realtime.modeOf(FLEET_POSITIONS_TOPIC);
+  /** Positions poussées actives : la relecture toutes les 5 secondes est arrêtée. */
+  protected readonly live = computed(() => this.mode() === 'live');
+  /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
+  protected readonly modeAnnouncement = new LiveMessage<Notice>();
 
   protected readonly fleet = signal<FleetState>(INITIAL);
   /** Heure de la dernière lecture réussie. */
@@ -155,7 +220,7 @@ export class LiveFleet implements OnInit {
   /** Zones de service dessinées sur la carte. */
   protected readonly zones = signal<readonly Zone[]>([]);
   protected readonly zonesFailed = signal(false);
-  /** Seule zone annoncée de la page (`aria-live` polie). */
+  /** Zone annoncée des données de la page (`aria-live` polie) ; le mode a la sienne. */
   protected readonly announcement = new LiveMessage<Notice>();
 
   protected readonly errorKey = errorMessageKey;
@@ -194,12 +259,90 @@ export class LiveFleet implements OnInit {
       }
     };
     this.document.addEventListener('visibilitychange', onVisibility);
+    // Abonnement ouvert (première connexion, reconnexion) : liste relue et fusionnée, après
+    // l'abonnement pour ne rien manquer entre les deux (section 5).
+    const sessions = this.realtime.connectedTo(FLEET_POSITIONS_TOPIC).subscribe(() => {
+      this.resyncDue = true;
+      this.resync();
+    });
+    const pushed = this.realtime.watch(FLEET_POSITIONS_TOPIC).subscribe((message) => {
+      const update = positionFromFleetMessage(message);
+      if (!update) {
+        return;
+      }
+      if (update.availability === 'OFF_DUTY') {
+        // Jamais publié (section 3.1) : rien n'est affiché ni gardé, l'état est relu par REST.
+        this.resyncDue = true;
+        this.resync();
+        return;
+      }
+      // Plus ancien ou identique à la dernière position reçue pour ce véhicule : ignoré.
+      if (this.known.accept(update)) {
+        this.received.set(
+          update.vehicleId,
+          newerUpdate(this.received.get(update.vehicleId), update),
+        );
+        this.applyReceived();
+      }
+    });
+    // Changement de mode annoncé une fois, sans annoncer le premier mode établi à l'ouverture de
+    // la page (il est déjà dans l'introduction), comme « Courses ».
+    effect(() => {
+      const live = this.live();
+      const settled = this.mode() !== 'pending';
+      untracked(() => {
+        if (this.settledLive === null) {
+          if (settled) {
+            this.settledLive = live;
+          }
+          return;
+        }
+        if (live !== this.settledLive) {
+          this.settledLive = live;
+          this.modeAnnouncement.set(
+            live
+              ? { key: 'liveFleet.mode.announceLive' }
+              : {
+                  key: 'liveFleet.mode.announceFallback',
+                  params: { seconds: String(LIVE_FLEET_REFRESH_SECONDS) },
+                },
+          );
+        }
+      });
+    });
+    // Tablettes silencieuses : le badge de la liste (`silent`) vient de `listLatestVehiclePositions`,
+    // qu'aucun message ne porte. En direct, la liste des véhicules est relue dès que les véhicules
+    // des alertes changent ; en relecture, le prochain tour s'en charge.
+    effect(() => {
+      const state = this.alerts.state();
+      if (state.kind !== 'loaded') {
+        return;
+      }
+      const vehicles = state.items
+        .map((alert) => alert.vehicle?.id ?? '')
+        .sort()
+        .join(' ');
+      untracked(() => {
+        const changed = this.silentVehicles !== null && this.silentVehicles !== vehicles;
+        this.silentVehicles = vehicles;
+        if (changed && this.live()) {
+          this.resyncDue = true;
+          this.resync();
+        }
+      });
+    });
     inject(DestroyRef).onDestroy(() => {
       clearInterval(timer);
       this.document.removeEventListener('visibilitychange', onVisibility);
+      sessions.unsubscribe();
+      pushed.unsubscribe();
       this.announcement.cancel();
+      this.modeAnnouncement.cancel();
       this.request?.unsubscribe();
       this.zonesRequest?.unsubscribe();
+      // Mémoire de la page vidée : aucune position reçue ne lui survit.
+      this.known.clear();
+      this.received.clear();
     });
   }
 
@@ -216,16 +359,23 @@ export class LiveFleet implements OnInit {
    */
   protected load(): void {
     this.silentRequest = false;
+    // Lecture complète, commencée maintenant : elle tient lieu de resynchronisation.
+    this.resyncAfterRead = false;
     this.autoFailed.set(false);
     this.announce({ key: 'liveFleet.loading' });
     this.fleet.set(INITIAL);
     this.request?.unsubscribe();
     this.request = this.trackingApi.listAllLatestVehiclePositions().subscribe({
       next: (items) => {
+        this.verified();
         this.read(items);
         this.announce(this.summary(items.length));
+        this.readDone();
       },
-      error: (failure: unknown) => this.fail(toApiError(failure)),
+      error: (failure: unknown) => {
+        this.fail(toApiError(failure));
+        this.readDone();
+      },
     });
   }
 
@@ -281,10 +431,13 @@ export class LiveFleet implements OnInit {
   }
 
   /**
-   * Tour du minuteur : l'ancienneté des positions avance ; puis tous les véhicules et les alertes
-   * sont relus sans effacer les listes, sauf si l'onglet est masqué. Chaque liste est passée si sa
-   * lecture est en cours (y compris la relecture précédente encore sans réponse : jamais deux
-   * requêtes à la fois) ou si son accès a été refusé (l'opérateur se reconnecte ou change de page).
+   * Tour du minuteur : l'ancienneté des positions avance ; puis les alertes sont relues, et les
+   * véhicules en repli, sans effacer les listes, sauf si l'onglet est masqué. Chaque liste est
+   * passée si sa lecture est en cours (y compris la relecture précédente encore sans réponse :
+   * jamais deux requêtes à la fois) ou si son accès a été refusé (l'opérateur se reconnecte ou
+   * change de page). En direct, les véhicules ne sont relus que si une resynchronisation est due
+   * (relecture de reconnexion en échec, message à relire), si la liste est en échec, ou pour la
+   * relecture de contrôle (`LIVE_FLEET_LIVE_CHECK_SECONDS`).
    */
   private tick(): void {
     this.now.set(new Date());
@@ -294,8 +447,106 @@ export class LiveFleet implements OnInit {
     this.alerts.refresh();
     const current = this.fleet();
     const busy = current.kind === 'loading' || this.silentRequest || isAccessRefusal(current.error);
-    if (!busy) {
+    if (busy) {
+      return;
+    }
+    if (this.live() && current.kind === 'loaded' && !this.resyncDue && !this.checkDue()) {
+      return;
+    }
+    this.silentRefresh();
+  }
+
+  /** Relecture de contrôle due en direct : dernière lecture réussie trop ancienne. */
+  private checkDue(): boolean {
+    const at = this.readAt();
+    return at === null || Date.now() - at.getTime() >= LIVE_FLEET_LIVE_CHECK_SECONDS * 1000;
+  }
+
+  /** Lecture en cours : chargement par l'opérateur, relecture ou resynchronisation. */
+  private reading(): boolean {
+    return this.fleet().kind === 'loading' || this.silentRequest;
+  }
+
+  /**
+   * Resynchronisation (section 5 de `websocket.md`) : liste relue et fusionnée, sans l'effacer.
+   * Lecture en cours (commencée avant l'abonnement ou le message) : à sa réponse. Liste en échec
+   * ou refusée : rien ; « Réessayer » ou le minuteur relira.
+   */
+  private resync(): void {
+    if (this.reading()) {
+      this.resyncAfterRead = true;
+      return;
+    }
+    if (this.fleet().kind === 'loaded') {
       this.silentRefresh();
+    }
+  }
+
+  /**
+   * Lecture réussie : la resynchronisation n'est plus due, sauf si un abonnement s'est ouvert ou un
+   * message a demandé une relecture pendant la lecture (`resyncAfterRead`).
+   */
+  private verified(): void {
+    if (!this.resyncAfterRead) {
+      this.resyncDue = false;
+    }
+  }
+
+  /** Fin d'une lecture : positions reçues pendant la lecture appliquées, puis relecture demandée. */
+  private readDone(): void {
+    this.applyReceived();
+    if (this.resyncAfterRead && !this.reading()) {
+      this.resyncAfterRead = false;
+      this.resync();
+    }
+  }
+
+  /**
+   * Positions reçues appliquées à la liste affichée (`applyPushedPosition`). Liste affichée, elles
+   * s'appliquent aussitôt, même pendant une relecture en arrière-plan (contrôle, resynchronisation) :
+   * une requête REST lente ne fige pas la carte (L1-TRK-01). Leur copie dans `known` est fusionnée
+   * avec la réponse (`read`), qui ne fait donc pas reculer le repère ; un message à relire
+   * (véhicule inconnu, autre chauffeur) demande une relecture après la lecture en cours
+   * (`resyncAfterRead`), jamais en parallèle. Sans liste affichée (premier chargement, « Réessayer »,
+   * relecture après un échec), elles attendent la réponse ; liste en échec sans lecture, elles sont
+   * abandonnées (la lecture suivante rend les positions enregistrées par le cœur). Un déplacement
+   * n'est pas annoncé ; un changement d'état l'est, comme après une relecture.
+   */
+  private applyReceived(): void {
+    if (this.received.size === 0) {
+      return;
+    }
+    const state = this.fleet();
+    if (state.kind !== 'loaded') {
+      if (!this.reading()) {
+        this.received.clear();
+      }
+      return;
+    }
+    const pending = Array.from(this.received.values());
+    this.received.clear();
+    let items = state.items;
+    let resync = false;
+    for (const update of pending) {
+      const outcome = applyPushedPosition(items, update);
+      items = outcome.items;
+      resync ||= outcome.resync;
+    }
+    if (items !== state.items) {
+      const changes = this.changes(state.items, items);
+      // Ancienneté recalculée à la réception, sans attendre le tour du minuteur.
+      this.now.set(new Date());
+      this.fleet.set({ ...state, items });
+      if (changes.length > 0) {
+        this.announce({
+          key: 'liveFleet.announce.changed',
+          params: { changes: changes.join(' ; ') },
+        });
+      }
+    }
+    if (resync) {
+      this.resyncDue = true;
+      this.resync();
     }
   }
 
@@ -309,15 +560,20 @@ export class LiveFleet implements OnInit {
           return;
         }
         this.silentRequest = false;
+        this.verified();
         const recovered = this.autoFailed();
         this.autoFailed.set(false);
+        // Liste affichée au moment de la réponse : des messages ont pu la changer depuis le départ.
+        const shown = this.fleet();
         this.read(items);
+        const after = this.fleet().items;
         if (before.kind !== 'loaded') {
           // Relecture réussie après un échec du chargement : la liste apparaît, résultat annoncé.
-          this.announce(this.summary(items.length));
+          this.announce(this.summary(after.length));
+          this.readDone();
           return;
         }
-        const changes = this.changes(before.items, items);
+        const changes = this.changes(shown.items, after);
         if (changes.length > 0) {
           this.announce({
             key: 'liveFleet.announce.changed',
@@ -326,6 +582,7 @@ export class LiveFleet implements OnInit {
         } else if (recovered) {
           this.announce({ key: 'liveFleet.announce.recovered' });
         }
+        this.readDone();
       },
       error: (failure: unknown) => {
         this.silentRequest = false;
@@ -334,6 +591,7 @@ export class LiveFleet implements OnInit {
           // Rôle retiré ou session close pendant que la page est ouverte : les données déjà lues ne
           // restent pas à l'écran (#175).
           this.fail(error);
+          this.readDone();
           return;
         }
         // La liste affichée reste. Le premier échec après une lecture réussie est annoncé une fois,
@@ -342,12 +600,22 @@ export class LiveFleet implements OnInit {
           this.autoFailed.set(true);
           this.announce({ key: 'liveFleet.autoFailed' });
         }
+        this.readDone();
       },
     });
   }
 
-  /** Lecture réussie : liste remplacée, choix gardé si le véhicule est toujours là. */
-  private read(items: readonly VehicleLiveStatus[]): void {
+  /**
+   * Lecture réussie : liste remplacée, rapprochée des positions poussées plus récentes que la
+   * réponse (jamais de repère qui recule), choix gardé si le véhicule est toujours là.
+   */
+  private read(response: readonly VehicleLiveStatus[]): void {
+    this.known.keepOnly(new Set(response.map((item) => item.vehicle.id)));
+    const { items, incomplete } = reconcileFleet(response, this.known.values());
+    if (incomplete) {
+      // Position poussée d'un autre chauffeur, plus récente que la réponse : relue au tour suivant.
+      this.resyncDue = true;
+    }
     const at = new Date();
     this.readAt.set(at);
     this.now.set(at);

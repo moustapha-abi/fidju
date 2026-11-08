@@ -13,6 +13,11 @@ import {
 } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import {
+  FakeRealtimeService,
+  provideFakeRealtime,
+  VehiclePositionData,
+} from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
 import { FakeFleetMap, liveStatus, silentAlert } from '../../../testing/tracking-fixtures';
 import { zone } from '../../../testing/zone-fixtures';
@@ -24,9 +29,15 @@ import { roleGuard } from '../../auth/auth.guards';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
+import { FLEET_POSITIONS_TOPIC, REALTIME_DESTINATION_ROLES } from '../../realtime/realtime.service';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { FLEET_MAP_FACTORY } from './fleet-map-adapter';
-import { LIVE_FLEET_READ_ROLES, LIVE_FLEET_REFRESH_SECONDS, LiveFleet } from './live-fleet';
+import {
+  LIVE_FLEET_LIVE_CHECK_SECONDS,
+  LIVE_FLEET_READ_ROLES,
+  LIVE_FLEET_REFRESH_SECONDS,
+  LiveFleet,
+} from './live-fleet';
 import { driverName, formatPositionTime, markerState, positionAge } from './live-fleet-format';
 
 const POSITIONS_URL = '/api/v1/tracking/vehicles/positions/latest';
@@ -99,6 +110,7 @@ describe('Flotte en direct', () => {
   let root: HTMLElement;
   let auth: FakeAuthService;
   let map: FakeFleetMap;
+  let realtime: FakeRealtimeService;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
@@ -115,6 +127,7 @@ describe('Flotte en direct', () => {
   async function render(roles: readonly BackofficeRole[] = ['OPERATOR']) {
     auth = new FakeAuthService(roles);
     map = new FakeFleetMap();
+    realtime = new FakeRealtimeService();
     TestBed.configureTestingModule({
       imports: [LiveFleet],
       providers: [
@@ -123,6 +136,7 @@ describe('Flotte en direct', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(auth),
+        provideFakeRealtime(realtime),
         { provide: FLEET_MAP_FACTORY, useValue: map.factory() },
       ],
     });
@@ -491,12 +505,12 @@ describe('Flotte en direct', () => {
   });
 
   describe('relecture automatique', () => {
-    it('relit en moins de 10 s (critère de L1-TRK-01), et l’intervalle est annoncé dans l’introduction', async () => {
+    it('relit en moins de 10 s en repli (critère de L1-TRK-01), et l’intervalle est dit sous l’introduction', async () => {
       expect(LIVE_FLEET_REFRESH_SECONDS).toBeLessThan(10);
       await load();
 
-      expect(text(root.querySelector('.page-intro'))).toContain(
-        `mis à jour toutes les ${LIVE_FLEET_REFRESH_SECONDS} secondes`,
+      expect(text(root.querySelector('[data-testid="live-fleet-mode"]'))).toContain(
+        `relus toutes les ${LIVE_FLEET_REFRESH_SECONDS}${NBSP}secondes`.replace(/\s+/g, ' '),
       );
     });
 
@@ -1280,6 +1294,546 @@ describe('Flotte en direct', () => {
         expect(alertRows()).toHaveLength(1);
       },
     );
+  });
+
+  describe('mises à jour poussées (/topic/fleet/positions)', () => {
+    /** Point de test dans Ziguinchor (pas une position réelle). */
+    const MOVED = { lat: 12.5702, lng: -16.2655 };
+
+    /** Message `VEHICLE_POSITION` du véhicule `item`, point enregistré à `recordedAt`. */
+    function positionOf(
+      item: VehicleLiveStatus,
+      recordedAt: string,
+      changes: Partial<VehiclePositionData> = {},
+    ): VehiclePositionData {
+      return {
+        vehicleId: item.vehicle.id,
+        fleetNumber: item.vehicle.fleetNumber ?? null,
+        driverId: item.driver?.id ?? null,
+        shiftId: item.shiftId ?? null,
+        availability: item.availability,
+        currentRideId: item.currentRideId ?? null,
+        position: {
+          recordedAt,
+          point: MOVED,
+          source: 'TABLET',
+          speedMetersPerSecond: 6.4,
+          headingDegrees: 182,
+          accuracyMeters: 8,
+        },
+        receivedAt: recordedAt,
+        ...changes,
+      };
+    }
+
+    async function push(data: VehiclePositionData) {
+      realtime.pushPosition(data);
+      await settle();
+    }
+
+    /** Abonnement ouvert : la page relit la flotte (resynchronisation), servie par `items`. */
+    async function goLive(items: VehicleLiveStatus[] = [ON_RIDE, AVAILABLE, NO_POSITION]) {
+      realtime.open();
+      await settle();
+      expectPositions().flush({ items, nextCursor: null });
+      await settle();
+    }
+
+    function modeLine(): Element | null {
+      return root.querySelector('[data-testid="live-fleet-mode"]');
+    }
+
+    async function modeAnnounced(): Promise<string> {
+      await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+      await settle();
+      const zoneElement = root.querySelector('[data-testid="live-fleet-mode-announce"]');
+      expect(zoneElement?.getAttribute('role')).toBe('status');
+      expect(zoneElement?.getAttribute('aria-live')).toBe('polite');
+      return text(zoneElement);
+    }
+
+    function marker(vehicleId: string) {
+      return map.markers.find((item) => item.id === vehicleId);
+    }
+
+    it('s’abonne à /topic/fleet/positions à l’ouverture et se désabonne à la sortie de la page', async () => {
+      await load();
+      expect(realtime.watched).toEqual([FLEET_POSITIONS_TOPIC]);
+      expect(realtime.listeners).toBe(1);
+
+      fixture.destroy();
+
+      expect(realtime.listeners).toBe(0);
+    });
+
+    it('ouvre l’abonnement à tous les rôles qui voient la page, administrateur compris', () => {
+      expect(REALTIME_DESTINATION_ROLES[FLEET_POSITIONS_TOPIC]).toEqual(LIVE_FLEET_READ_ROLES);
+      expect(LIVE_FLEET_READ_ROLES).toEqual(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT', 'ADMIN']);
+    });
+
+    it('dit le mode actif sous l’introduction et n’annonce que ses changements', async () => {
+      await load();
+      expect(text(root.querySelector('[data-testid="live-fleet-intro"]'))).toBe(
+        'Position et état de chaque tricycle. Choisissez un véhicule pour centrer la carte sur lui.',
+      );
+      // Attente de la première connexion : badge neutre, relecture en attendant.
+      expect(modeLine()?.getAttribute('data-mode')).toBe('pending');
+      expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-pending');
+      expect(text(modeLine())).toBe(
+        `Connexion au direct… Le direct est indisponible${NBSP}: les positions et l'état des véhicules sont relus toutes les 5${NBSP}secondes.`.replace(
+          /\s+/g,
+          ' ',
+        ),
+      );
+
+      // Premier mode établi : déjà dit par la ligne du mode, pas annoncé.
+      await goLive();
+      expect(modeLine()?.getAttribute('data-mode')).toBe('live');
+      expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-live');
+      expect(text(modeLine())).toBe(
+        `En direct Chaque nouvelle position s'affiche dès sa réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes. Si la connexion est coupée, la flotte est relue toutes les 5${NBSP}secondes.`.replace(
+          /\s+/g,
+          ' ',
+        ),
+      );
+      expect(await modeAnnounced()).toBe('');
+
+      realtime.drop();
+      await settle();
+      expect(modeLine()?.getAttribute('data-mode')).toBe('fallback');
+      expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-fallback');
+      expect(text(modeLine())).toMatch(/^Relecture toutes les 5 s Le direct est indisponible/);
+      expect(await modeAnnounced()).toBe(
+        'Positions en direct interrompues : la flotte est relue toutes les 5 secondes.',
+      );
+
+      await goLive();
+      expect(await modeAnnounced()).toBe(
+        "Positions en direct rétablies : chaque nouvelle position s'affiche dès sa réception.",
+      );
+
+      // Les positions reçues ne touchent pas à cette zone.
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+      expect(await modeAnnounced()).toContain('Positions en direct rétablies');
+    });
+
+    it('déplace le repère et met à jour la ligne du véhicule, sans relecture ni annonce', async () => {
+      await load();
+      await goLive();
+      const before = await announced();
+
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+
+      expect(marker('v-1')).toMatchObject({
+        position: [MOVED.lng, MOVED.lat],
+        title: 'DEMO-ZG-01 · En course · position de 10:42:03',
+      });
+      expect(part('v-1', 'vehicle-position')).toBe(
+        `Dernière position${NBSP}: 10:42:03 · il y a 2${NBSP}s`.replace(/\s+/g, ' '),
+      );
+      // Chauffeur et autres véhicules inchangés.
+      expect(part('v-1', 'vehicle-driver')).toBe('Aliou Démo');
+      expect(marker('v-2')?.position).toEqual([-16.2801, 12.5598]);
+      http.expectNone((r) => r.url === POSITIONS_URL);
+      expect(await announced()).toBe(before);
+    });
+
+    it('n’affiche jamais la vitesse, le cap, la précision ni les coordonnées reçues', async () => {
+      await load();
+      await goLive();
+
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+
+      const shown = text(root);
+      expect(shown).not.toContain('12.5702');
+      expect(shown).not.toContain('-16.2655');
+      expect(shown).not.toContain('6.4');
+      expect(shown).not.toContain('182');
+    });
+
+    it('ignore un point plus ancien ou identique à celui affiché : le repère ne recule jamais', async () => {
+      await load();
+      await goLive();
+
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+      // En retard : enregistré avant le point affiché.
+      await push(
+        positionOf(ON_RIDE, '2026-11-05T10:42:00Z', {
+          position: { recordedAt: '2026-11-05T10:42:00Z', point: { lat: 12.56, lng: -16.28 } },
+          availability: 'AVAILABLE',
+        }),
+      );
+      // Identique au point affiché, autre message.
+      await push(
+        positionOf(ON_RIDE, '2026-11-05T10:42:03Z', {
+          position: { recordedAt: '2026-11-05T10:42:03Z', point: { lat: 12.56, lng: -16.28 } },
+        }),
+      );
+      // Plus ancien que la position lue par REST, jamais appliqué.
+      await push(
+        positionOf(AVAILABLE, '2026-11-05T10:39:00Z', {
+          position: { recordedAt: '2026-11-05T10:39:00Z', point: { lat: 12.56, lng: -16.28 } },
+        }),
+      );
+
+      expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      expect(part('v-1', 'vehicle-state')).toBe('En course');
+      expect(marker('v-2')?.position).toEqual([-16.2801, 12.5598]);
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('annonce un changement d’état porté par une position, sans nom de chauffeur', async () => {
+      await load();
+      await goLive();
+      await announced();
+
+      await push(
+        positionOf(ON_RIDE, '2026-11-05T10:42:03Z', {
+          availability: 'AVAILABLE',
+          currentRideId: null,
+        }),
+      );
+
+      expect(part('v-1', 'vehicle-state')).toBe('Disponible');
+      expect(marker('v-1')?.state).toBe('AVAILABLE');
+      const said = await announced();
+      expect(said).toBe('Flotte mise à jour : DEMO-ZG-01 : disponible.');
+      expect(said).not.toContain('Aliou');
+    });
+
+    it('relit toute la flotte pour un véhicule absent de la liste, puis l’affiche', async () => {
+      await load([ON_RIDE, AVAILABLE]);
+      await goLive([ON_RIDE, AVAILABLE]);
+      const added = liveStatus({
+        vehicle: { id: 'v-9', plateNumber: 'DEMO-ZG-09', fleetNumber: '09' },
+        driver: { id: 'd-9', firstName: 'Binta', lastName: 'Démo' },
+        lastPosition: {
+          recordedAt: '2026-11-05T10:41:59Z',
+          point: { lat: 12.5651, lng: -16.271 },
+        },
+      });
+
+      await push(positionOf(added, '2026-11-05T10:42:03Z'));
+      // Rien n'est affiché du message seul : ni immatriculation ni nom à montrer.
+      expect(rows()).toHaveLength(2);
+
+      // La réponse est plus ancienne que le message : le point poussé l'emporte.
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE, added], nextCursor: null });
+      await settle();
+
+      expect(rows()).toHaveLength(3);
+      expect(part('v-9', 'vehicle-plate')).toBe('DEMO-ZG-09');
+      expect(part('v-9', 'vehicle-driver')).toBe('Binta Démo');
+      expect(marker('v-9')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      expect(await announced()).toBe('Flotte mise à jour : 3 véhicules suivis.');
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('relit la flotte au lieu d’attribuer la position à l’ancien chauffeur (nouveau service)', async () => {
+      await load();
+      await goLive();
+
+      await push(
+        positionOf(AVAILABLE, '2026-11-05T10:42:03Z', { driverId: 'd-7', shiftId: 's-7' }),
+      );
+
+      // Rien n'est appliqué sous le nom de l'ancien chauffeur.
+      expect(part('v-2', 'vehicle-driver')).toBe('Fatou Démo');
+      expect(marker('v-2')?.position).toEqual([-16.2801, 12.5598]);
+      const reread = expectPositions();
+      reread.flush({
+        items: [
+          ON_RIDE,
+          {
+            ...AVAILABLE,
+            driver: { id: 'd-7', firstName: 'Moussa', lastName: 'Démo' },
+            shiftId: 's-7',
+            lastPosition: { recordedAt: '2026-11-05T10:42:03Z', point: MOVED },
+          },
+          NO_POSITION,
+        ],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(part('v-2', 'vehicle-driver')).toBe('Moussa Démo');
+      expect(marker('v-2')?.position).toEqual([MOVED.lng, MOVED.lat]);
+    });
+
+    it('n’affiche jamais une position marquée hors service ; le tricycle hors service reste grisé à sa dernière position de service', async () => {
+      const offDuty = { ...AVAILABLE, availability: 'OFF_DUTY' as const, shiftId: null };
+      await load([ON_RIDE, offDuty]);
+      await goLive([ON_RIDE, offDuty]);
+      expect(marker('v-2')).toMatchObject({ position: [-16.2801, 12.5598], dimmed: true });
+
+      await push(positionOf(offDuty, '2026-11-05T10:42:03Z'));
+
+      expect(marker('v-2')).toMatchObject({ position: [-16.2801, 12.5598], dimmed: true });
+      // L'état du véhicule est relu par REST.
+      expectPositions().flush({ items: [ON_RIDE, offDuty], nextCursor: null });
+      await settle();
+      expect(marker('v-2')).toMatchObject({ position: [-16.2801, 12.5598], dimmed: true });
+      expect(part('v-2', 'vehicle-state')).toBe('Hors service');
+    });
+
+    it('ignore un message d’un autre type ou hors du contrat', async () => {
+      await load();
+      await goLive();
+
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z', {}));
+      const shownAt = marker('v-1')?.title;
+      realtime.pushPosition(positionOf(ON_RIDE, '2026-11-05T10:42:04Z'), 'DRIVER_POSITION');
+      realtime.pushPosition({
+        ...positionOf(ON_RIDE, '2026-11-05T10:42:04Z'),
+        position: { recordedAt: '2026-11-05T10:42:04Z', point: { lat: 120, lng: 0 } },
+      });
+      realtime.pushPosition({
+        ...positionOf(ON_RIDE, 'pas une date'),
+        availability: 'PARTI',
+      });
+      await settle();
+
+      expect(marker('v-1')?.title).toBe(shownAt);
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it(`arrête la relecture toutes les ${LIVE_FLEET_REFRESH_SECONDS} s en direct, garde celle des alertes et contrôle l’état toutes les ${LIVE_FLEET_LIVE_CHECK_SECONDS} s`, async () => {
+      await load();
+      await goLive();
+
+      for (let elapsed = LIVE_FLEET_REFRESH_SECONDS; elapsed < LIVE_FLEET_LIVE_CHECK_SECONDS;) {
+        await tick();
+        elapsed += LIVE_FLEET_REFRESH_SECONDS;
+        http.expectNone((r) => r.url === POSITIONS_URL);
+        // Les tablettes silencieuses restent relues à chaque tour.
+        expectAlerts().flush({ items: [], nextCursor: null });
+        await settle();
+      }
+
+      // Relecture de contrôle : un service fermé passe hors service, sans position poussée.
+      await tick();
+      expectAlerts().flush({ items: [], nextCursor: null });
+      expectPositions().flush({
+        items: [ON_RIDE, { ...AVAILABLE, availability: 'OFF_DUTY', shiftId: null }, NO_POSITION],
+        nextCursor: null,
+      });
+      await settle();
+      expect(part('v-2', 'vehicle-state')).toBe('Hors service');
+      expect(marker('v-2')?.dimmed).toBe(true);
+    });
+
+    it('relit les véhicules dès que la liste des tablettes silencieuses change, pour leur badge', async () => {
+      await load();
+      await goLive();
+
+      await tick();
+      expectAlerts().flush({
+        items: [silentAlert({ id: 'a-1', vehicle: AVAILABLE.vehicle })],
+        nextCursor: null,
+      });
+      await settle();
+
+      expectPositions().flush({
+        items: [ON_RIDE, { ...AVAILABLE, silent: true }, NO_POSITION],
+        nextCursor: null,
+      });
+      await settle();
+      expect(part('v-2', 'vehicle-silent')).toBe('Tablette silencieuse');
+      expect(marker('v-2')?.dimmed).toBe(true);
+
+      // Mêmes alertes au tour suivant : pas de nouvelle relecture.
+      await tick();
+      expectAlerts().flush({
+        items: [silentAlert({ id: 'a-1', vehicle: AVAILABLE.vehicle })],
+        nextCursor: null,
+      });
+      await settle();
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('reprend la relecture pendant une coupure, puis relit l’état à la reconnexion et revient au direct', async () => {
+      await load();
+      await goLive();
+
+      realtime.drop();
+      await settle();
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+
+      // Reconnexion : relecture aussitôt, sans attendre le minuteur, puis plus de relecture.
+      realtime.open();
+      await settle();
+      const resync = expectPositions();
+      expect(resync.request.params.get('limit')).toBe('100');
+      resync.flush({
+        items: [{ ...ON_RIDE, availability: 'AVAILABLE' }, AVAILABLE, NO_POSITION],
+        nextCursor: null,
+      });
+      await settle();
+      expect(part('v-1', 'vehicle-state')).toBe('Disponible');
+      expect(modeLine()?.getAttribute('data-mode')).toBe('live');
+
+      await tick();
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('passe en relecture quand le serveur refuse l’abonnement (ERROR), sans toucher au reste', async () => {
+      await load();
+      realtime.refuse(FLEET_POSITIONS_TOPIC);
+      realtime.open();
+      await settle();
+
+      // Pas de resynchronisation : l'abonnement n'est pas ouvert.
+      http.expectNone((r) => r.url === POSITIONS_URL);
+      expect(modeLine()?.getAttribute('data-mode')).toBe('fallback');
+      expect(text(modeLine())).toMatch(/^Relecture toutes les 5 s/);
+
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(3);
+    });
+
+    it('garde un point poussé pendant la relecture de reconnexion si la réponse est plus ancienne', async () => {
+      await load();
+      realtime.open();
+      await settle();
+      const resync = expectPositions();
+
+      // Reçu pendant la lecture, liste déjà affichée : appliqué aussitôt.
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+      expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      resync.flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+
+      expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      expect(part('v-1', 'vehicle-position')).toContain('10:42:03');
+
+      // Relecture de contrôle encore plus ancienne : le repère ne recule pas.
+      vi.advanceTimersByTime(LIVE_FLEET_LIVE_CHECK_SECONDS * 1000);
+      await settle();
+      http
+        .match((r) => r.url === ALERTS_URL)
+        .forEach((request) => request.flush({ items: [], nextCursor: null }));
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+    });
+
+    /** Relecture de contrôle lancée en direct, réponse retenue. */
+    async function startLiveCheck(): Promise<TestRequest> {
+      vi.advanceTimersByTime(LIVE_FLEET_LIVE_CHECK_SECONDS * 1000);
+      await settle();
+      http
+        .match((r) => r.url === ALERTS_URL)
+        .forEach((request) => request.flush({ items: [], nextCursor: null }));
+      await settle();
+      return expectPositions();
+    }
+
+    it('déplace le repère aussitôt pendant une relecture de contrôle lente, et la réponse plus ancienne ne le fait pas reculer (L1-TRK-01)', async () => {
+      await load();
+      await goLive();
+      const check = await startLiveCheck();
+
+      // Réponse REST retenue : la position poussée s'affiche sans attendre (critère des 10 s).
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:30Z', { availability: 'AVAILABLE' }));
+      expect(marker('v-1')).toMatchObject({
+        position: [MOVED.lng, MOVED.lat],
+        state: 'AVAILABLE',
+        title: 'DEMO-ZG-01 · Disponible · position de 10:42:30',
+      });
+      expect(part('v-1', 'vehicle-position')).toContain('10:42:30');
+      expect(await announced()).toBe('Flotte mise à jour : DEMO-ZG-01 : disponible.');
+      // Jamais deux lectures à la fois.
+      http.expectNone((r) => r.url === POSITIONS_URL);
+
+      // Réponse partie avant le message, plus ancienne : le repère ne recule pas, rien de réannoncé.
+      check.flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(marker('v-1')).toMatchObject({ position: [MOVED.lng, MOVED.lat], state: 'AVAILABLE' });
+      expect(part('v-1', 'vehicle-position')).toContain('10:42:30');
+      expect(part('v-1', 'vehicle-state')).toBe('Disponible');
+      expect(await announced()).toBe('Flotte mise à jour : DEMO-ZG-01 : disponible.');
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('relit après la relecture en cours, sans lecture en parallèle, pour un message qui demande une relecture', async () => {
+      await load();
+      await goLive();
+      const check = await startLiveCheck();
+
+      // Autre chauffeur pendant la relecture : rien d'appliqué, aucune deuxième requête.
+      await push(
+        positionOf(AVAILABLE, '2026-11-05T10:42:30Z', { driverId: 'd-7', shiftId: 's-7' }),
+      );
+      expect(part('v-2', 'vehicle-driver')).toBe('Fatou Démo');
+      expect(marker('v-2')?.position).toEqual([-16.2801, 12.5598]);
+      http.expectNone((r) => r.url === POSITIONS_URL);
+
+      // Réponse partie avant le nouveau service : relecture aussitôt après.
+      check.flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(part('v-2', 'vehicle-driver')).toBe('Fatou Démo');
+      expectPositions().flush({
+        items: [
+          ON_RIDE,
+          {
+            ...AVAILABLE,
+            driver: { id: 'd-7', firstName: 'Moussa', lastName: 'Démo' },
+            shiftId: 's-7',
+            lastPosition: { recordedAt: '2026-11-05T10:42:30Z', point: MOVED },
+          },
+          NO_POSITION,
+        ],
+        nextCursor: null,
+      });
+      await settle();
+      expect(part('v-2', 'vehicle-driver')).toBe('Moussa Démo');
+      expect(marker('v-2')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('attend la fin de la première lecture pour appliquer un message, sans liste à mettre à jour', async () => {
+      await render();
+      expectZones().flush({ items: [SERVICE_ZONE], nextCursor: null });
+      expectAlerts().flush({ items: [], nextCursor: null });
+      const first = expectPositions();
+
+      await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
+      expect(rows()).toHaveLength(0);
+      expect(map.markers).toHaveLength(0);
+
+      // Réponse plus ancienne que le message : le point poussé s'applique à la liste lue.
+      first.flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(3);
+      expect(marker('v-1')?.position).toEqual([MOVED.lng, MOVED.lat]);
+      expect(part('v-1', 'vehicle-position')).toContain('10:42:03');
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+
+    it('réessaie au tour suivant une resynchronisation en échec, abonnement toujours ouvert', async () => {
+      await load();
+      realtime.open();
+      await settle();
+      expectPositions().flush(problem(503, 'SERVICE_UNAVAILABLE'), {
+        status: 503,
+        statusText: 'Service Unavailable',
+      });
+      await settle();
+      expect(root.querySelector('[data-testid="live-fleet-auto-failed"]')).not.toBeNull();
+
+      await tick();
+      expectAlerts().flush({ items: [], nextCursor: null });
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE, NO_POSITION], nextCursor: null });
+      await settle();
+      expect(root.querySelector('[data-testid="live-fleet-auto-failed"]')).toBeNull();
+
+      await tick();
+      http.expectNone((r) => r.url === POSITIONS_URL);
+    });
   });
 
   describe('carte', () => {
