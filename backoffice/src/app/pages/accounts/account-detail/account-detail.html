@@ -52,7 +52,7 @@
               [user]="current"
               (saved)="edited($event)"
               (cancelled)="cancelEdit()"
-              (busy)="busy.emit($event)"
+              (busy)="setBusy($event)"
               (uncertain)="listOutdated.emit()"
               (stale)="listOutdated.emit()"
               (accessLost)="accessLost.emit($event)"
@@ -73,6 +73,7 @@
                   type="button"
                   class="btn btn-secondary"
                   data-testid="account-edit-open"
+                  [disabled]="changing()"
                   (click)="openEdit()"
                 >
                   {{ 'accounts.edit.open' | translate }}
@@ -196,7 +197,7 @@
                   [user]="current"
                   (changed)="statusChanged($event)"
                   (dismissed)="dismissConfirm()"
-                  (busy)="busy.emit($event)"
+                  (busy)="setBusy($event)"
                   (uncertain)="listOutdated.emit()"
                   (stale)="listOutdated.emit()"
                   (accessLost)="accessLost.emit($event)"

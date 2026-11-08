@@ -118,6 +118,12 @@ export class AccountDetail implements OnInit {
   protected readonly confirming = signal(false);
   /** Message affiché après un changement d'état réussi ; annoncé par le volet. */
   protected readonly statusNotice = signal<string | null>(null);
+  /**
+   * Modification ou changement d'état en cours (sortie `busy` de l'enfant) : aucune autre action
+   * ne remplace l'enfant avant sa réponse, sinon ses sorties seraient perdues (compte non mis à
+   * jour, volet resté occupé). « Modifier le compte » est désactivé pendant ce temps.
+   */
+  protected readonly changing = signal(false);
   /** Zone d'annonce du volet : chargement, puis détail affiché. */
   protected readonly announcement = new LiveMessage<string>();
 
@@ -150,6 +156,10 @@ export class AccountDetail implements OnInit {
 
   /** « Modifier le compte » : le formulaire prérempli remplace le récapitulatif. */
   protected openEdit(): void {
+    // Défense en profondeur : le bouton est désactivé pendant un changement d'état.
+    if (this.changing()) {
+      return;
+    }
     this.statusNotice.set(null);
     this.editNotice.set(null);
     this.confirming.set(false);
@@ -195,6 +205,10 @@ export class AccountDetail implements OnInit {
 
   /** « Désactiver le compte » ou « Réactiver le compte » : la confirmation prend le focus. */
   protected openConfirm(): void {
+    // Défense en profondeur : le bouton n'est pas affiché pendant une modification.
+    if (this.changing()) {
+      return;
+    }
     this.statusNotice.set(null);
     this.editNotice.set(null);
     this.confirming.set(true);
@@ -222,6 +236,12 @@ export class AccountDetail implements OnInit {
 
   private focusStatusAction(): void {
     afterNextRender(() => this.statusAction()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  /** Requête de l'enfant (modification ou changement d'état) commencée ou finie. */
+  protected setBusy(value: boolean): void {
+    this.changing.set(value);
+    this.busy.emit(value);
   }
 
   /** Message de l'échec : un compte introuvable a son propre message. */

@@ -613,6 +613,86 @@ describe('Comptes : modification d’un compte', () => {
     });
   });
 
+  describe('changement d’état en cours', () => {
+    function expectDeactivate(userId: string): TestRequest {
+      return http.expectOne(
+        (r) => r.method === 'POST' && r.url === `${USERS_URL}/${userId}/deactivate`,
+      );
+    }
+
+    async function confirmDeactivation() {
+      await openDetail(DRIVER);
+      await click(button('Désactiver le compte', drawer()));
+      await click(byTestId('account-status-submit', drawer()) as HTMLButtonElement);
+      return expectDeactivate(DRIVER.id);
+    }
+
+    it('« Modifier le compte » est désactivé jusqu’à la réponse, puis de nouveau actif', async () => {
+      await render();
+      const request = await confirmDeactivation();
+
+      const edit = byTestId('account-edit-open', drawer()) as HTMLButtonElement;
+      expect(edit.disabled).toBe(true);
+      expect(button('Fermer', drawer()).disabled).toBe(true);
+
+      request.flush({ ...DRIVER, enabled: false });
+      await settle();
+
+      expect(text(byTestId('account-detail-state', drawer()))).toBe('Désactivé');
+      expect((byTestId('account-edit-open', drawer()) as HTMLButtonElement).disabled).toBe(false);
+      expect(button('Fermer', drawer()).disabled).toBe(false);
+    });
+
+    it('un clic forcé sur « Modifier le compte » ne détruit pas la confirmation en cours', async () => {
+      await render();
+      const request = await confirmDeactivation();
+
+      // Défense en profondeur : même sans l'attribut `disabled`, `openEdit()` reste sans effet.
+      const edit = byTestId('account-edit-open', drawer()) as HTMLButtonElement;
+      edit.disabled = false;
+      edit.click();
+      await settle();
+
+      expect(byTestId('account-edit', drawer())).toBeNull();
+      expect(byTestId('account-status-confirm', drawer())).not.toBeNull();
+
+      request.flush({ ...DRIVER, enabled: false });
+      await settle();
+
+      // Sorties reçues : compte à jour, message affiché, volet de nouveau libre.
+      expect(text(byTestId('account-detail-state', drawer()))).toBe('Désactivé');
+      expect(byTestId('account-status-notice', drawer())).not.toBeNull();
+      expect(button('Fermer', drawer()).disabled).toBe(false);
+      await click(button('Fermer', drawer()));
+      expect(root.querySelector('dialog')).toBeNull();
+    });
+
+    it('après un échec du changement d’état, « Modifier le compte » redevient actif', async () => {
+      await render();
+      const request = await confirmDeactivation();
+      await fail(request, 409, 'RIDE_IN_PROGRESS');
+
+      expect((byTestId('account-edit-open', drawer()) as HTMLButtonElement).disabled).toBe(false);
+      expect(button('Fermer', drawer()).disabled).toBe(false);
+    });
+
+    it('pendant l’enregistrement d’une modification, aucune action d’état n’est offerte', async () => {
+      await render();
+      await openEdit(DRIVER);
+      await type('account-first-name', 'Alioune');
+      await submit();
+      const request = expectPatch(DRIVER.id);
+
+      expect(byTestId('account-detail-access', drawer())).toBeNull();
+      expect(hasButton('Désactiver le compte', drawer())).toBe(false);
+
+      request.flush({ ...DRIVER, firstName: 'Alioune' });
+      await settle();
+      expect(hasButton('Désactiver le compte', drawer())).toBe(true);
+      expect(button('Fermer', drawer()).disabled).toBe(false);
+    });
+  });
+
   describe('liste filtrée', () => {
     it('avec un filtre de rôle, relit la liste à la fermeture du volet', async () => {
       await render();
