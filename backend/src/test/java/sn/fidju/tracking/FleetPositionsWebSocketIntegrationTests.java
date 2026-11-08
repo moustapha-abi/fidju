@@ -25,12 +25,17 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
@@ -83,6 +88,7 @@ import sn.fidju.shared.CallingTablet;
         })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@ExtendWith(OutputCaptureExtension.class)
 class FleetPositionsWebSocketIntegrationTests {
 
     private static final String FLEET_POSITIONS = "/topic/fleet/positions";
@@ -106,6 +112,13 @@ class FleetPositionsWebSocketIntegrationTests {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
+    /**
+     * Journaux passés en {@code DEBUG} le temps du test des journaux, puis remis à leur valeur héritée (comme
+     * {@code PositionApiIntegrationTests} : posés par {@link LoggingSystem}, pas par une propriété du contexte).
+     */
+    private static final List<String> DEBUG_LOGGERS =
+            List.of("sn.fidju", "org.springframework.web", "org.springframework.jdbc");
+
     @LocalServerPort
     private int port;
 
@@ -123,6 +136,9 @@ class FleetPositionsWebSocketIntegrationTests {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private LoggingSystem loggingSystem;
 
     private ThreadPoolTaskScheduler clientScheduler;
     private WebSocketStompClient client;
@@ -360,6 +376,41 @@ class FleetPositionsWebSocketIntegrationTests {
         assertThat(frame.body()).doesNotContain(OFF_DUTY_LAT).doesNotContain(OFF_DUTY_LNG);
         assertThat(JSON.readTree(frame.body()).get("data").get("position").get("point").get("lat").asDouble())
                 .isEqualTo(LAT);
+    }
+
+    /**
+     * Journaux en {@code DEBUG} pendant l'envoi d'un lot et sa diffusion sur {@code /topic/fleet/positions} : aucune
+     * coordonnée témoin, ni du point en service diffusé, ni de la position hors service en base, n'y apparaît.
+     */
+    @Test
+    void noCoordinateIsLoggedWhileABatchIsStoredAndPushed(CapturedOutput output) throws Exception {
+        DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, LogLevel.DEBUG));
+        try {
+            Inbox inbox = subscribedInbox("OPERATOR");
+            jdbc.update(
+                    "INSERT INTO fidju.vehicle_positions (vehicle_id, source, recorded_at, received_at, point,"
+                            + " speed_mps, heading_degrees, accuracy_meters, on_duty, shift_id) VALUES (?, 'TABLET',"
+                            + " ?::timestamptz, ?::timestamptz, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, 1.0,"
+                            + " 10.0, 5.0, false, NULL)",
+                    V1,
+                    now.minusSeconds(2).toString(),
+                    now.minusSeconds(1).toString(),
+                    Double.parseDouble(OFF_DUTY_LNG),
+                    Double.parseDouble(OFF_DUTY_LAT));
+
+            submit(UUID.randomUUID(), point(now.minusSeconds(10), LAT, LNG)).andExpect(status().isOk());
+            Frame frame = inbox.next(VEHICLE_POSITION);
+
+            // Le message porte bien les coordonnées témoins : leur absence des journaux n'est pas due à leur absence.
+            assertThat(frame.body()).contains(String.valueOf(LAT)).contains(String.valueOf(LNG));
+            assertThat(output.getAll())
+                    .doesNotContain(String.valueOf(LAT))
+                    .doesNotContain(String.valueOf(LNG).substring(1))
+                    .doesNotContain(OFF_DUTY_LAT)
+                    .doesNotContain(OFF_DUTY_LNG.substring(1));
+        } finally {
+            DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
+        }
     }
 
     /** Transaction du lot annulée : ni position gardée, ni message. */
