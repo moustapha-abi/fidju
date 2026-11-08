@@ -1,7 +1,8 @@
 @if (allowed()) {
   <section class="block" aria-labelledby="maintenance-due-title" data-testid="maintenance-due">
     <div class="block-head">
-      <h2 id="maintenance-due-title" class="block-title">
+      <!-- Titre ciblable : le focus y revient si l'alerte d'un volet fermé a disparu. -->
+      <h2 id="maintenance-due-title" class="block-title" tabindex="-1">
         {{ 'maintenanceDue.title' | translate }}
         @if (state().kind === 'loaded') {
           <span class="count" data-testid="maintenance-due-count">{{ state().items.length }}</span>
@@ -31,7 +32,7 @@
     <p class="block-intro">{{ 'maintenanceDue.intro' | translate }}</p>
 
     <!-- Zone annoncée de la section : résultat d'une lecture demandée (ouverture, « Actualiser »).
-         Jamais de nom de chauffeur. -->
+         Jamais de nom de chauffeur. Prise en charge enregistrée. -->
     <p
       class="visually-hidden"
       role="status"
@@ -73,7 +74,10 @@
         [attr.aria-label]="'maintenanceDue.listLabel' | translate"
       >
         @for (alert of current.items; track alert.id) {
-          <li class="due" [attr.data-alert]="alert.id">
+          @let toAcknowledge = alert.status === 'OPEN' && canAcknowledge();
+          @let toShowPlan = canSeePlans() && alert.vehicle && alert.maintenancePlanId;
+          <!-- Carte ciblable : le focus y va après la prise en charge. -->
+          <li class="due" tabindex="-1" [attr.data-alert]="alert.id">
             <div class="due-head">
               <span class="due-vehicle" data-testid="due-vehicle">
                 @if (alert.vehicle; as vehicle) {
@@ -111,22 +115,70 @@
             <p class="due-line due-time due-since" data-testid="due-since">
               {{ 'maintenanceDue.since' | translate: { at: (alert.createdAt | fjDateTime) } }}
             </p>
-            @if (canSeePlans() && alert.vehicle && alert.maintenancePlanId) {
-              <button
-                type="button"
-                class="btn btn-secondary btn-small due-action"
-                data-testid="due-show-plan"
-                [attr.aria-label]="
-                  'maintenanceDue.showPlanLabel' | translate: { plate: alert.vehicle.plateNumber }
-                "
-                (click)="showPlan(alert)"
-              >
-                {{ 'maintenanceDue.showPlan' | translate }}
-              </button>
+            @if (alert.status === 'ACKNOWLEDGED') {
+              @let ack = ackLine(alert);
+              <p class="due-line due-time ack-line" data-testid="due-ack">
+                {{ ack.key | translate: ack.params }}
+              </p>
+              @if (acknowledgementComment(alert); as comment) {
+                <div class="ack-comment-block">
+                  <p class="ack-comment-label">{{ 'maintenanceDue.ackComment' | translate }}</p>
+                  <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+                  <p class="ack-comment" data-testid="due-ack-comment">{{ comment }}</p>
+                </div>
+              }
+            }
+            @if (toAcknowledge || toShowPlan) {
+              <div class="due-actions">
+                @if (toAcknowledge) {
+                  @let label = acknowledgeLabel(alert);
+                  <button
+                    type="button"
+                    class="btn btn-dark btn-small"
+                    data-testid="due-ack-open"
+                    [attr.data-ack-alert]="alert.id"
+                    [attr.aria-label]="label.key | translate: label.params"
+                    (click)="openAcknowledgement(alert)"
+                  >
+                    {{ 'maintenanceDue.acknowledge' | translate }}
+                  </button>
+                }
+                @if (toShowPlan && alert.vehicle; as vehicle) {
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-small"
+                    data-testid="due-show-plan"
+                    [attr.aria-label]="
+                      'maintenanceDue.showPlanLabel' | translate: { plate: vehicle.plateNumber }
+                    "
+                    (click)="showPlan(alert)"
+                  >
+                    {{ 'maintenanceDue.showPlan' | translate }}
+                  </button>
+                }
+              </div>
             }
           </li>
         }
       </ul>
+    }
+
+    @if (acknowledging(); as target) {
+      <fj-drawer
+        [title]="'alertAck.title' | translate"
+        [subtitle]="acknowledgeSubtitle(target)"
+        [busy]="acknowledgeBusy()"
+        (closed)="closeAcknowledgement()"
+      >
+        <fj-alert-acknowledgement-form
+          [alert]="target"
+          (acknowledged)="acknowledged($event)"
+          (cancelled)="closeAcknowledgement()"
+          (busy)="acknowledgeBusy.set($event)"
+          (stale)="staleAcknowledgement()"
+          (uncertain)="uncertainAcknowledgement()"
+        />
+      </fj-drawer>
     }
   </section>
 }

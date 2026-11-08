@@ -329,6 +329,16 @@
     "since": "Alerte depuis le {{at}}",
     "showPlan": "Voir le plan d'entretien",
     "showPlanLabel": "Voir le plan d'entretien de {{plate}}",
+    "acknowledge": "Prendre en charge",
+    "acknowledgeLabel": "Prendre en charge l'entretien dû de {{plate}}",
+    "acknowledgeLabelNature": "Prendre en charge l'entretien dû de {{plate}}\u00a0: {{nature}}",
+    "acknowledgeSubtitle": "{{plate}} · entretien dû depuis le {{at}}",
+    "acknowledgeSubtitleNature": "{{plate}} · {{nature}} · entretien dû depuis le {{at}}",
+    "ackAtBy": "Prise en charge le {{at}} · {{role}}",
+    "ackAt": "Prise en charge le {{at}}",
+    "ackBy": "Prise en charge · {{role}}",
+    "ackNoTime": "Prise en charge, heure non indiquée",
+    "ackComment": "Commentaire de la prise en charge",
     "vehicleBadge": "Entretien dû",
     "status": {
       "OPEN": "À traiter",
@@ -338,7 +348,8 @@
     "announce": {
       "none": "Aucun entretien dû.",
       "one": "1 entretien dû.",
-      "many": "{{count}} entretiens dus."
+      "many": "{{count}} entretiens dus.",
+      "acknowledged": "Entretien dû de {{plate}} pris en charge."
     }
   },
   "maintenanceRecords": {
@@ -1403,7 +1414,11 @@
   },
   "alertAck": {
     "title": "Prendre en charge l'alerte",
-    "intro": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
+    "intro": {
+      "TABLET_SILENT": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
+      "MAINTENANCE_DUE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
+      "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
+    },
     "comment": "Commentaire",
     "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",
     "count": "{{count}} / {{max}} caractères",

@@ -209,6 +209,13 @@ describe('Tablettes silencieuses : prise en charge', () => {
       'DEMO-ZG-02 · tablette silencieuse depuis 10:38:12',
     );
     expect(document.activeElement?.id).toBe('alert-ack-comment');
+    // Texte d'introduction propre à la tablette silencieuse (non-régression du texte par type).
+    expect(text(drawer()?.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
+      "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. " +
+        "Elle est enregistrée avec votre compte et l'heure ; les autres comptes voient " +
+        "votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, " +
+        'au retour des positions de la tablette.',
+    );
 
     await typeComment('Chauffeur joint (démo)');
     await submit();

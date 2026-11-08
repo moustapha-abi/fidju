@@ -1,15 +1,19 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
+  Injector,
   OnInit,
   output,
   signal,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
 import { AlertApi } from '../../api/alert-api.service';
@@ -17,8 +21,15 @@ import { ACTIVE_ALERT_STATUSES, Alert, AlertType } from '../../api/alert.models'
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
-import { DakarDateTimePipe } from '../../shared/format.pipes';
+import { Drawer } from '../../shared/drawer';
+import { DakarDateTimePipe, formatDakarDateTime } from '../../shared/format.pipes';
 import { LiveMessage } from '../../shared/live-message';
+import {
+  ALERT_ACKNOWLEDGE_ROLES,
+  acknowledgementComment,
+  acknowledgerRoleKey,
+} from '../alert-acknowledgement/alert-acknowledgement';
+import { AlertAcknowledgementForm } from '../alert-acknowledgement/alert-acknowledgement-form';
 import { maintenanceDueLines } from './maintenance-due-format';
 import { MAINTENANCE_ROLES } from './maintenance-plans';
 
@@ -90,14 +101,22 @@ function isActiveMaintenanceDue(alert: Alert): boolean {
  * alertes après coup (traitement asynchrone) : une alerte peut n'apparaître ou ne disparaître
  * qu'à la lecture suivante. Un refus (401, 403) efface la liste.
  *
- * Pas encore de bouton « Prendre en charge » : `acknowledgeAlert` est servi par le cœur et
- * proposé dans « Flotte en direct » ; il viendra ici dans une partie suivante, avec le même volet
- * (`AlertAcknowledgementForm`). Aucune règle d'échéance n'est calculée ici : seul le serveur ouvre
- * l'alerte.
+ * Prise en charge (`acknowledgeAlert`, L1-TRK-02) : chaque alerte `OPEN` porte « Prendre en
+ * charge » pour les rôles du contrat (`ALERT_ACKNOWLEDGE_ROLES` : opérateur, gestionnaire de
+ * flotte, administrateur ; pas le support, qui recevrait `403`). Le contrat ne restreint pas
+ * `MAINTENANCE_DUE` à certains de ces rôles. Le bouton ouvre le volet commun
+ * (`AlertAcknowledgementForm`), comme dans « Flotte en direct ». Après succès, la carte prend
+ * l'alerte rendue par le serveur (« Prise en charge », rôle de l'auteur, date et heure à Dakar,
+ * commentaire), la prise en charge est annoncée, le focus va à la carte et la liste est relue.
+ * Après un refus qui dit que l'alerte a changé (`409`, `404`), la liste est relue aussitôt ; après
+ * un échec d'issue inconnue, à la fermeture du volet.
+ *
+ * Aucune règle d'échéance n'est calculée ici : seul le serveur ouvre l'alerte. Les textes reçus du
+ * serveur (commentaire compris) passent par l'interpolation d'Angular, jamais par `innerHTML`.
  */
 @Component({
   selector: 'fj-maintenance-due-alerts',
-  imports: [TranslatePipe, DakarDateTimePipe],
+  imports: [TranslatePipe, DakarDateTimePipe, Drawer, AlertAcknowledgementForm],
   templateUrl: './maintenance-due-alerts.html',
   styleUrls: ['./fleet-assets.css', './maintenance-due-alerts.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -109,10 +128,22 @@ export class MaintenanceDueAlerts implements OnInit {
   private readonly alerts = inject(AlertApi);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly translate = inject(TranslateService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly document = inject(DOCUMENT);
+  private readonly injector = inject(Injector);
   private request?: Subscription;
 
   protected readonly allowed = computed(() => this.auth.hasAnyRole(ALERT_READ_ROLES));
   protected readonly canSeePlans = computed(() => this.auth.hasAnyRole(MAINTENANCE_ROLES));
+  /** « Prendre en charge » proposé au compte (rôles du contrat de `acknowledgeAlert`). */
+  protected readonly canAcknowledge = computed(() => this.auth.hasAnyRole(ALERT_ACKNOWLEDGE_ROLES));
+
+  /** Alerte dont le volet de prise en charge est ouvert. */
+  protected readonly acknowledging = signal<Alert | null>(null);
+  protected readonly acknowledgeBusy = signal(false);
+  /** L'alerte a pu changer pendant que le volet était ouvert : la liste est relue à la fermeture. */
+  private rereadOnClose = false;
 
   protected readonly state = signal<DueAlertsState>(INITIAL);
   protected readonly readAt = signal<Date | null>(null);
@@ -132,6 +163,7 @@ export class MaintenanceDueAlerts implements OnInit {
 
   protected readonly errorKey = errorMessageKey;
   protected readonly dueLines = maintenanceDueLines;
+  protected readonly acknowledgementComment = acknowledgementComment;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -173,6 +205,100 @@ export class MaintenanceDueAlerts implements OnInit {
     if (vehicleId && planId) {
       this.planRequested.emit({ vehicleId, planId });
     }
+  }
+
+  protected openAcknowledgement(alert: Alert): void {
+    this.rereadOnClose = false;
+    this.acknowledgeBusy.set(false);
+    this.acknowledging.set(alert);
+  }
+
+  /** « Annuler », « Fermer » ou Échap : le volet se ferme, le focus revient au bouton. */
+  protected closeAcknowledgement(): void {
+    if (this.acknowledgeBusy()) {
+      return;
+    }
+    const alertId = this.acknowledging()?.id ?? null;
+    this.acknowledging.set(null);
+    if (this.rereadOnClose) {
+      this.rereadOnClose = false;
+      this.refresh();
+    }
+    this.restoreFocus(alertId);
+  }
+
+  /** Prise en charge enregistrée : carte à jour, annonce, focus sur la carte, liste relue. */
+  protected acknowledged(alert: Alert): void {
+    this.acknowledgeBusy.set(false);
+    this.acknowledging.set(null);
+    this.rereadOnClose = false;
+    this.replace(alert);
+    this.announcement.set({
+      key: 'maintenanceDue.announce.acknowledged',
+      params: { plate: this.plateOf(alert) },
+    });
+    this.refresh();
+    this.restoreFocus(alert.id);
+  }
+
+  /** `409` ou `404` : la liste est relue tout de suite ; le volet garde le message. */
+  protected staleAcknowledgement(): void {
+    this.refresh();
+  }
+
+  /** Échec d'issue inconnue : la liste sera relue à la fermeture du volet. */
+  protected uncertainAcknowledgement(): void {
+    this.rereadOnClose = true;
+  }
+
+  /** Immatriculation, ou « Véhicule inconnu ». */
+  protected plateOf(alert: Alert): string {
+    return (
+      alert.vehicle?.plateNumber ||
+      (this.translate.instant('maintenanceDue.unknownVehicle') as string)
+    );
+  }
+
+  /** Nom accessible du bouton : véhicule, et nature de l'entretien quand l'alerte la porte. */
+  protected acknowledgeLabel(alert: Alert): { key: string; params: Record<string, string> } {
+    const nature = this.natureOf(alert);
+    return nature
+      ? {
+          key: 'maintenanceDue.acknowledgeLabelNature',
+          params: { plate: this.plateOf(alert), nature },
+        }
+      : { key: 'maintenanceDue.acknowledgeLabel', params: { plate: this.plateOf(alert) } };
+  }
+
+  /** Sous-titre du volet : véhicule, nature de l'entretien, date et heure de l'alerte à Dakar. */
+  protected acknowledgeSubtitle(alert: Alert): string {
+    const nature = this.natureOf(alert);
+    const params = {
+      plate: this.plateOf(alert),
+      nature: nature ?? '',
+      at: formatDakarDateTime(alert.createdAt),
+    };
+    return this.translate.instant(
+      nature ? 'maintenanceDue.acknowledgeSubtitleNature' : 'maintenanceDue.acknowledgeSubtitle',
+      params,
+    ) as string;
+  }
+
+  /** Ligne « Prise en charge » : date et heure à Dakar et rôle de l'auteur, quand ils sont servis. */
+  protected ackLine(alert: Alert): { key: string; params: Record<string, string> } {
+    const at = formatDakarDateTime(alert.acknowledgedAt);
+    const roleKey = acknowledgerRoleKey(alert);
+    const role = roleKey ? (this.translate.instant(roleKey) as string) : '';
+    if (at) {
+      return {
+        key: role ? 'maintenanceDue.ackAtBy' : 'maintenanceDue.ackAt',
+        params: { at, role },
+      };
+    }
+    return {
+      key: role ? 'maintenanceDue.ackBy' : 'maintenanceDue.ackNoTime',
+      params: { role },
+    };
   }
 
   /** Nature de l'entretien portée par l'alerte ; `null` si le serveur ne l'indique pas. */
@@ -225,6 +351,47 @@ export class MaintenanceDueAlerts implements OnInit {
           this.state.set({ kind: 'error', items: [], error: toApiError(failure) });
         },
       });
+  }
+
+  /**
+   * Alerte rendue par le serveur après une prise en charge : elle remplace la carte affichée (ou
+   * la retire si elle n'est plus à suivre), sans attendre la relecture.
+   */
+  private replace(alert: Alert): void {
+    const state = this.state();
+    if (state.kind !== 'loaded') {
+      return;
+    }
+    const items = state.items
+      .map((item) => (item.id === alert.id ? alert : item))
+      .filter(isActiveMaintenanceDue);
+    this.state.set({ ...state, items });
+  }
+
+  /**
+   * Après la fermeture du volet : le volet rend le focus au bouton qui l'a ouvert ; si ce bouton a
+   * disparu (alerte prise en charge, close ou relue entre-temps), le focus va à la carte de
+   * l'alerte, ou à défaut au titre de la section.
+   */
+  private restoreFocus(alertId: string | null): void {
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        const active = this.document.activeElement;
+        if (
+          active instanceof HTMLElement &&
+          active !== this.document.body &&
+          root.contains(active)
+        ) {
+          return;
+        }
+        const card = Array.from(root.querySelectorAll<HTMLElement>('li[data-alert]')).find(
+          (item) => alertId !== null && item.dataset['alert'] === alertId,
+        );
+        (card ?? root.querySelector<HTMLElement>('#maintenance-due-title'))?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   private summary(): Notice {

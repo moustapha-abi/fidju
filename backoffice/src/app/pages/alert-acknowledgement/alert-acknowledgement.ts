@@ -1,4 +1,4 @@
-import { Alert, ALERT_ACKNOWLEDGEMENT_COMMENT_MAX } from '../../api/alert.models';
+import { Alert, ALERT_ACKNOWLEDGEMENT_COMMENT_MAX, AlertType } from '../../api/alert.models';
 import { BackofficeRole } from '../../auth/roles';
 
 /**
@@ -13,6 +13,18 @@ export const ALERT_ACKNOWLEDGE_ROLES: readonly BackofficeRole[] = [
   'FLEET_MANAGER',
   'ADMIN',
 ];
+
+/**
+ * Types d'alerte qui ont un texte d'introduction propre (`alertAck.intro.*`) : la fermeture
+ * automatique y est écrite telle que le contrat la décrit (`acknowledgeAlert`). Les autres types
+ * n'ont pas encore de volet de prise en charge ; ils reçoivent le texte sans fermeture.
+ */
+const INTRO_TYPES: readonly AlertType[] = ['TABLET_SILENT', 'MAINTENANCE_DUE'];
+
+/** Clé du texte d'introduction du volet de prise en charge, selon le type de l'alerte. */
+export function acknowledgementIntroKey(alert: Alert): string {
+  return INTRO_TYPES.includes(alert.type) ? `alertAck.intro.${alert.type}` : 'alertAck.intro.other';
+}
 
 /** Rôles d'auteur traduits (`alertAck.actorRole.*`) ; tout autre rôle s'affiche « inconnu ». */
 const ACTOR_ROLES = [
