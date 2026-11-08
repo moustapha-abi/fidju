@@ -37,9 +37,10 @@ import sn.fidju.shared.IdGenerator;
  *       {@code Idempotent-Replayed: true}, sans retraiter la requête ; autre empreinte,
  *       {@code 422 IDEMPOTENCY_KEY_REUSED}, rien n'est traité ;
  *   <li>sinon l'opération est traitée ; sa réponse, de succès ou de refus métier ({@link AccountException}), est
- *       mémorisée dans la même transaction que ses écritures. Une autre exception (échec de Keycloak, 5xx) annule tout :
- *       rien n'est mémorisé, le compte Keycloak éventuellement créé est supprimé, et un renvoi avec la même clé est
- *       traité de nouveau.
+ *       mémorisée dans la même transaction que ses écritures. Une {@link IncompleteOperationException} (désactivation
+ *       inachevée dans Keycloak) valide les écritures de l'opération sans rien mémoriser, puis remonte (5xx). Toute
+ *       autre exception (échec de Keycloak, 5xx) annule tout : rien n'est mémorisé, le compte Keycloak éventuellement
+ *       créé est supprimé. Dans les deux cas, un renvoi avec la même clé est traité de nouveau.
  * </ol>
  *
  * <p>Les réponses du module ne contiennent aucun secret (ni mot de passe ni jeton). Conservation : 30 jours après la
@@ -84,7 +85,8 @@ class AccountIdempotency {
 
     ResponseEntity<JsonNode> execute(Call call, Supplier<?> action) {
         byte[] hash = sha256(call.operation() + "\n" + call.fingerprint());
-        return transaction.execute(status -> {
+        IncompleteOperationException[] incomplete = new IncompleteOperationException[1];
+        ResponseEntity<JsonNode> response = transaction.execute(status -> {
             if (!tryLock(call.callerId(), call.key())) {
                 return problem(new AccountException(
                         AccountException.Code.IDEMPOTENCY_REQUEST_IN_PROGRESS,
@@ -109,6 +111,10 @@ class AccountIdempotency {
             } catch (AccountException e) {
                 body = mapper.valueToTree(e.problem(call.instance()));
                 responseStatus = e.code().httpStatus();
+            } catch (IncompleteOperationException e) {
+                // Écritures de l'opération validées, réponse non mémorisée ; l'exception remonte après la validation.
+                incomplete[0] = e;
+                return null;
             }
             jdbc.update(
                     "INSERT INTO fidju.account_idempotent_requests (id, caller_id, idempotency_key, operation,"
@@ -128,6 +134,10 @@ class AccountIdempotency {
                                     Types.TIMESTAMP_WITH_TIMEZONE));
             return ResponseEntity.status(responseStatus).contentType(contentType(responseStatus)).body(body);
         });
+        if (incomplete[0] != null) {
+            throw incomplete[0];
+        }
+        return response;
     }
 
     private ResponseEntity<JsonNode> replay(Stored stored, byte[] hash, String instance) {

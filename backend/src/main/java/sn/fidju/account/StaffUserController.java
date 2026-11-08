@@ -104,7 +104,8 @@ class StaffUserController {
 
     /**
      * {@code deactivateUser} : 200 et le compte désactivé (schéma {@code User}) ; {@code 409 RIDE_IN_PROGRESS} pour un
-     * chauffeur en course ({@link StaffUserService#deactivate}).
+     * chauffeur en course ({@link StaffUserService#deactivate}). Un échec de Keycloak donne une erreur serveur non
+     * mémorisée, le compte restant inactif dans le cœur ; le renvoi achève la désactivation.
      */
     @PostMapping(USER + "/deactivate")
     @PreAuthorize(ADMIN_ONLY)

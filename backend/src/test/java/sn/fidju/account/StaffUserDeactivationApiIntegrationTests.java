@@ -387,18 +387,84 @@ class StaffUserDeactivationApiIntegrationTests {
         assertThat(enabledInDirectory(driver)).isTrue();
     }
 
-    /** Échec de Keycloak : erreur serveur, compte local inchangé, rien de mémorisé ; le renvoi est retraité. */
+    /**
+     * Révocation des sessions en échec après la désactivation dans Keycloak : erreur serveur, rien de mémorisé, mais le
+     * compte local est inactif (validé) et ses jetons sont refusés aussitôt ; le renvoi avec la même clé refait la
+     * désactivation et la révocation, puis répond {@code 200}.
+     */
     @Test
-    void aKeycloakFailureLeavesTheAccountEnabledAndIsNotStored() throws Exception {
+    void aLogoutFailureKeepsTheAccountDisabledAndTheRetryRevokesTheSessions() throws Exception {
+        UUID driver = createdId(DRIVER_BODY);
+        UUID key = UUID.randomUUID();
+        Instant failedAt = START.plus(Duration.ofMinutes(5));
+        clock.set(failedAt);
+        keycloak.failLogout(true);
+
+        assertThatThrownBy(() -> asAdmin(post(USERS + "/" + driver + "/deactivate").header(KEY, key.toString())))
+                .hasRootCauseInstanceOf(KeycloakAdminException.class);
+        assertThat(enabledInDirectory(driver)).isFalse();
+        assertThat(keycloak.isEnabled(driver)).isFalse();
+        assertThat(keycloak.logoutsOf(driver)).isZero();
+        assertThat(storedResponses()).isZero();
+        assertThat(auditTrail()).endsWith(
+                "DISABLE_USER|SUCCEEDED|" + driver + "|" + admin + "|" + failedAt,
+                "LOGOUT_USER|FAILED|" + driver + "|" + admin + "|" + failedAt);
+        // Jeton encore valable du chauffeur : refusé dès l'échec.
+        mvc.perform(get("/api/v1/driver/shifts/current").header(HttpHeaders.AUTHORIZATION, bearer("DRIVER", driver)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCOUNT_DISABLED"));
+
+        keycloak.failLogout(false);
+        clock.advance(Duration.ofMinutes(1));
+        asAdmin(post(USERS + "/" + driver + "/deactivate").header(KEY, key.toString()))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.enabled").value(false));
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(1);
+        assertThat(storedResponses()).isEqualTo(1);
+        // Ligne locale non réécrite par le renvoi : heure de la désactivation gardée.
+        assertThat(jdbc.queryForObject("SELECT updated_at FROM fidju.users WHERE id = ?", Timestamp.class, driver)
+                        .toInstant())
+                .isEqualTo(failedAt);
+        assertThat(auditTrail()).endsWith(
+                "DISABLE_USER|SUCCEEDED|" + driver + "|" + admin + "|" + failedAt.plus(Duration.ofMinutes(1)),
+                "LOGOUT_USER|SUCCEEDED|" + driver + "|" + admin + "|" + failedAt.plus(Duration.ofMinutes(1)));
+    }
+
+    /** Même échec, sans clé d'idempotence : compte local inactif validé ; un simple renvoi achève la désactivation. */
+    @Test
+    void aLogoutFailureWithoutAKeyAlsoKeepsTheAccountDisabled() throws Exception {
+        UUID driver = createdId(DRIVER_BODY);
+        keycloak.failLogout(true);
+
+        assertThatThrownBy(() -> asAdmin(post(USERS + "/" + driver + "/deactivate")))
+                .hasRootCauseInstanceOf(KeycloakAdminException.class);
+        assertThat(enabledInDirectory(driver)).isFalse();
+
+        keycloak.failLogout(false);
+        asAdmin(post(USERS + "/" + driver + "/deactivate"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(1);
+    }
+
+    /**
+     * Désactivation dans Keycloak en échec (sa réponse a pu être perdue après son traitement) : erreur serveur, rien de
+     * mémorisé, compte local inactif gardé, sessions non révoquées ; le renvoi avec la même clé achève la désactivation.
+     */
+    @Test
+    void aKeycloakDisableFailureKeepsTheAccountDisabledLocallyAndIsNotStored() throws Exception {
         UUID driver = createdId(DRIVER_BODY);
         UUID key = UUID.randomUUID();
         keycloak.failEnabledChange(true);
 
         assertThatThrownBy(() -> asAdmin(post(USERS + "/" + driver + "/deactivate").header(KEY, key.toString())))
                 .hasRootCauseInstanceOf(KeycloakAdminException.class);
-        assertThat(enabledInDirectory(driver)).isTrue();
+        assertThat(enabledInDirectory(driver)).isFalse();
+        assertThat(keycloak.logoutsOf(driver)).isZero();
         assertThat(storedResponses()).isZero();
         assertThat(auditTrail()).anyMatch(line -> line.startsWith("DISABLE_USER|FAILED|" + driver));
+        assertThat(auditTrail()).noneMatch(line -> line.startsWith("LOGOUT_USER"));
 
         keycloak.failEnabledChange(false);
         asAdmin(post(USERS + "/" + driver + "/deactivate").header(KEY, key.toString()))
@@ -406,6 +472,22 @@ class StaffUserDeactivationApiIntegrationTests {
                 .andExpect(header().doesNotExist("Idempotent-Replayed"))
                 .andExpect(jsonPath("$.enabled").value(false));
         assertThat(keycloak.isEnabled(driver)).isFalse();
+        assertThat(keycloak.logoutsOf(driver)).isEqualTo(1);
+    }
+
+    /** Réactivation en échec dans Keycloak : erreur serveur, rien de mémorisé, compte local toujours inactif. */
+    @Test
+    void aKeycloakFailureOnActivationLeavesTheAccountDisabledAndIsNotStored() throws Exception {
+        UUID driver = createdId(DRIVER_BODY);
+        asAdmin(post(USERS + "/" + driver + "/deactivate")).andExpect(status().isOk());
+        keycloak.failEnabledChange(true);
+
+        assertThatThrownBy(() -> asAdmin(post(USERS + "/" + driver + "/activate")
+                        .header(KEY, UUID.randomUUID().toString())))
+                .hasRootCauseInstanceOf(KeycloakAdminException.class);
+        assertThat(enabledInDirectory(driver)).isFalse();
+        assertThat(storedResponses()).isZero();
+        assertThat(auditTrail()).anyMatch(line -> line.startsWith("ENABLE_USER|FAILED|" + driver));
     }
 
     // ---------------------------------------------------------------- outils

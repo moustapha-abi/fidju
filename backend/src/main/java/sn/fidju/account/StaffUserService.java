@@ -155,19 +155,27 @@ class StaffUserService implements UserDirectory {
      *   <li>chauffeur en course ({@link AccountDeactivationGuard}) : {@code 409 RIDE_IN_PROGRESS}, rien n'est changé ;
      *   <li>compte local marqué inactif (s'il ne l'était pas déjà), avec l'auteur et l'heure ;
      *   <li>compte désactivé dans Keycloak, puis sessions révoquées, chaque appel inscrit au journal d'audit
-     *       ({@link KeycloakAdminJournal}).
+     *       ({@link KeycloakAdminJournal}), réussi ou non.
      * </ol>
      *
-     * <p>Les appels à Keycloak sont refaits même pour un compte déjà inactif : un renvoi répare une désactivation
-     * interrompue. Un échec de Keycloak annule la transaction (erreur serveur, jamais mémorisée par la clé
-     * d'idempotence) : le compte local reste actif ; si Keycloak a déjà désactivé le compte, il reste désactivé jusqu'au
-     * renvoi, ce qui ne peut qu'empêcher une connexion.
+     * <p><b>Échec de Keycloak</b> (désactivation ou révocation des sessions : erreur, délai, réponse perdue) : le refus
+     * local ne dépend jamais de Keycloak. La transaction est validée avec le compte local inactif, et les jetons déjà
+     * émis sont refusés dès cette validation ; la requête échoue en erreur serveur
+     * ({@link IncompleteOperationException}), réponse jamais mémorisée par la clé d'idempotence. On garde le compte
+     * inactif même quand c'est la désactivation dans Keycloak qui échoue : sa réponse a pu être perdue après son
+     * traitement, et un compte actif dans la table locale mais désactivé dans Keycloak laisserait passer ses jetons. Au
+     * pire, le compte reste actif dans Keycloak avec ses sessions jusqu'au renvoi : il peut encore s'y connecter, mais
+     * le cœur refuse tous ses jetons.
+     *
+     * <p><b>Renvoi</b> (avec ou sans la même clé) sur un compte déjà inactif : la ligne locale n'est pas réécrite (auteur
+     * et heure de la désactivation gardés), les deux appels à Keycloak sont refaits (sans effet s'ils l'ont déjà été),
+     * puis {@code 200}. Aucun chemin ne rend le compte actif : seul {@link #activate} le fait.
      *
      * @param authorId administrateur ({@code sub} du jeton)
-     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} ou {@code 409 RIDE_IN_PROGRESS}
-     * @throws KeycloakAdminException échec de Keycloak
+     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} ou {@code 409 RIDE_IN_PROGRESS} (rien n'est changé)
+     * @throws IncompleteOperationException échec de Keycloak, compte local inactif validé ; cause : l'échec d'origine
      */
-    @Transactional(noRollbackFor = AccountException.class)
+    @Transactional(noRollbackFor = {AccountException.class, IncompleteOperationException.class})
     public User deactivate(UUID userId, UUID authorId) {
         StoredUser user = users.lockStaffById(userId).orElseThrow(AccountException::notFound);
         if (user.roles().contains(Role.DRIVER) && hasRideInProgress(userId)) {
@@ -179,8 +187,15 @@ class StaffUserService implements UserDirectory {
         if (user.enabled()) {
             users.updateEnabled(userId, false, authorId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
         }
-        keycloak.setEnabled(authorId, userId, false);
-        keycloak.logout(authorId, userId);
+        try {
+            keycloak.setEnabled(authorId, userId, false);
+            keycloak.logout(authorId, userId);
+        } catch (KeycloakAdminException e) {
+            log.error("Désactivation du compte {} par {} inachevée dans Keycloak : compte inactif dans le cœur (jetons"
+                    + " refusés), désactivation ou révocation des sessions à reprendre par un renvoi.", userId, authorId);
+            throw new IncompleteOperationException(
+                    "Désactivation inachevée dans Keycloak : compte inactif dans le cœur, à renvoyer.", e);
+        }
         log.info("Compte {} désactivé par {}.", userId, authorId);
         return view(users.findById(userId).orElseThrow());
     }

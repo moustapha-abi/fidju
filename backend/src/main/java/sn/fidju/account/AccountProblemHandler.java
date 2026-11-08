@@ -20,7 +20,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  *
  * <p>Le champ {@code detail} est un texte fixe du module, jamais le message d'une exception technique. Les refus
  * d'accès (401, 403) sont rendus par la sécurité du cœur ({@code sn.fidju.account.security}). Un échec de Keycloak
- * ({@link KeycloakAdminException}) n'est pas traduit ici : c'est une erreur serveur, jamais mémorisée.
+ * ({@link KeycloakAdminException}, ou {@link IncompleteOperationException} pour une désactivation inachevée) n'est pas
+ * traduit ici : c'est une erreur serveur, jamais mémorisée.
  */
 @RestControllerAdvice(assignableTypes = StaffUserController.class)
 class AccountProblemHandler {

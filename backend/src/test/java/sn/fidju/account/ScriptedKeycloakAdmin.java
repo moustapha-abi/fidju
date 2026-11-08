@@ -25,6 +25,7 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     private volatile boolean failDeletion;
     private volatile boolean failSearch;
     private volatile boolean failEnabledChange;
+    private volatile boolean failLogout;
     private volatile LostCreation lostCreation = LostCreation.NONE;
 
     ScriptedKeycloakAdmin(Clock clock) {
@@ -47,6 +48,11 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failEnabledChange = fail;
     }
 
+    /** Révocation des sessions en échec ({@code 503}) : aucune déconnexion n'est comptée. */
+    void failLogout(boolean fail) {
+        failLogout = fail;
+    }
+
     void loseCreation(LostCreation lost) {
         lostCreation = lost;
     }
@@ -57,6 +63,7 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failDeletion = false;
         failSearch = false;
         failEnabledChange = false;
+        failLogout = false;
         lostCreation = LostCreation.NONE;
         clear();
     }
@@ -103,6 +110,14 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
             throw new KeycloakAdminException("Échec simulé : activation ou désactivation du compte.", 503);
         }
         super.setEnabled(userId, enabled);
+    }
+
+    @Override
+    public void logout(UUID userId) {
+        if (failLogout) {
+            throw new KeycloakAdminException("Échec simulé : révocation des sessions.", 503);
+        }
+        super.logout(userId);
     }
 
     @Override

@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.StaffUserViews.User;
 import sn.fidju.shared.Language;
@@ -141,15 +142,55 @@ class StaffUserDeactivationTests {
         verify(keycloak).logout(ADMIN, ACCOUNT);
     }
 
-    /** Échec de Keycloak : l'exception remonte (la transaction est annulée par l'appelant), sans révocation. */
+    /**
+     * Révocation des sessions en échec : le compte local est marqué inactif avant l'appel, et l'échec remonte en
+     * {@link IncompleteOperationException}, que la transaction ne défait pas (compte local inactif validé).
+     */
     @Test
-    void aKeycloakFailureIsRaised() {
-        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(account(EnumSet.of(Role.ADMIN), true)));
+    void aLogoutFailureKeepsTheAccountDisabledLocally() throws NoSuchMethodException {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(account(EnumSet.of(Role.DRIVER), true)));
         KeycloakAdminException failure = new KeycloakAdminException("Échec simulé.", 503);
+        doThrow(failure).when(keycloak).logout(ADMIN, ACCOUNT);
+
+        assertThatThrownBy(() -> service.deactivate(ACCOUNT, ADMIN))
+                .isInstanceOf(IncompleteOperationException.class)
+                .hasCause(failure);
+        InOrder order = inOrder(users, keycloak);
+        order.verify(users).updateEnabled(ACCOUNT, false, ADMIN, NOW_MILLIS);
+        order.verify(keycloak).setEnabled(ADMIN, ACCOUNT, false);
+        order.verify(keycloak).logout(ADMIN, ACCOUNT);
+        assertThat(StaffUserService.class
+                        .getMethod("deactivate", UUID.class, UUID.class)
+                        .getAnnotation(Transactional.class)
+                        .noRollbackFor())
+                .contains(IncompleteOperationException.class, AccountException.class);
+    }
+
+    /**
+     * Désactivation dans Keycloak en échec (sa réponse a pu être perdue après son traitement) : compte local inactif
+     * gardé de même, sessions non révoquées ; le renvoi refera les deux appels.
+     */
+    @Test
+    void aKeycloakDisableFailureAlsoKeepsTheAccountDisabledLocally() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(account(EnumSet.of(Role.ADMIN), true)));
+        KeycloakAdminException failure = new KeycloakAdminException("Échec simulé.", (Integer) null);
         doThrow(failure).when(keycloak).setEnabled(ADMIN, ACCOUNT, false);
 
-        assertThatThrownBy(() -> service.deactivate(ACCOUNT, ADMIN)).isSameAs(failure);
+        assertThatThrownBy(() -> service.deactivate(ACCOUNT, ADMIN))
+                .isInstanceOf(IncompleteOperationException.class)
+                .hasCause(failure);
+        verify(users).updateEnabled(ACCOUNT, false, ADMIN, NOW_MILLIS);
         verify(keycloak, never()).logout(any(), any());
+    }
+
+    /** Réactivation en échec dans Keycloak : l'exception d'origine remonte (la transaction est annulée). */
+    @Test
+    void aKeycloakFailureOnActivationIsRaisedAsIs() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(account(EnumSet.of(Role.ADMIN), false)));
+        KeycloakAdminException failure = new KeycloakAdminException("Échec simulé.", 503);
+        doThrow(failure).when(keycloak).setEnabled(ADMIN, ACCOUNT, true);
+
+        assertThatThrownBy(() -> service.activate(ACCOUNT, ADMIN)).isSameAs(failure);
     }
 
     // ---------------------------------------------------------------- réactivation
