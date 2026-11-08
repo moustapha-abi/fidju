@@ -44,9 +44,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
@@ -134,6 +136,12 @@ class StaffUserApiIntegrationTests {
     }
 
     private void deleteAll() {
+        // Journal des consultations de getUser (V28) : fidju_app n'y a pas DELETE, il est vidé sous le propriétaire.
+        new JdbcTemplate(new DriverManagerDataSource(
+                        TestDatabase.container().getJdbcUrl(),
+                        TestDatabase.MIGRATION_USER,
+                        TestDatabase.MIGRATION_PASSWORD))
+                .update("DELETE FROM fidju.staff_user_access_traces");
         jdbc.update("DELETE FROM fidju.keycloak_admin_calls");
         jdbc.update("DELETE FROM fidju.account_idempotent_requests");
         jdbc.update("DELETE FROM fidju.user_driver_profiles");

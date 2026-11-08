@@ -194,3 +194,21 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Journal des consultations d'un compte (getUser, L1-ACC-02, V28 ; ADR 0041, point 7). Une consultation est écrite une
+-- fois et jamais modifiée ni supprimée : fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. DELETE
+-- n'est pas gardé, contrairement à cash_handover_access_traces : la durée de conservation n'est pas fixée (question
+-- ouverte de l'ADR 0041) et aucune purge n'existe. Même avec les identifiants de fidju_app, le compte consulté,
+-- l'auteur ou l'heure d'une consultation ne se réécrivent pas et aucune ligne ne s'efface. La purge, quand sa durée sera
+-- décidée, rendra DELETE dans la même pull request.
+--
+-- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
+-- une version antérieure à V28 (test de migration arrêté à une version cible). Une migration qui renommerait
+-- staff_user_access_traces adapte ces lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".staff_user_access_traces') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".staff_user_access_traces FROM fidju_app;
+    END IF;
+END
+$$;

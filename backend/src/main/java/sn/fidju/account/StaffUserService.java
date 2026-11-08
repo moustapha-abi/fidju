@@ -22,7 +22,9 @@ import sn.fidju.account.StaffUserViews.UserPage;
 
 /**
  * Comptes chauffeurs et back-office (L1-ACC-02, partie 2a) : création dans Keycloak et dans la table locale, lecture,
- * liste, et annuaire public {@link UserDirectory}.
+ * liste, et annuaire public {@link UserDirectory}. Chaque lecture d'un compte par {@code getUser} est journalisée
+ * ({@link #get}, {@link StaffUserAccessTrace} ; ADR 0041, point 7) ; les lectures de l'annuaire par les autres modules
+ * ne le sont pas.
  *
  * <p><b>Création</b> ({@link #create}), dans une transaction :
  *
@@ -61,11 +63,14 @@ class StaffUserService implements UserDirectory {
 
     private final StaffUserRepository users;
     private final KeycloakAdminJournal keycloak;
+    private final StaffUserAccessTrace accessTrace;
     private final Clock clock;
 
-    StaffUserService(StaffUserRepository users, KeycloakAdminJournal keycloak, Clock clock) {
+    StaffUserService(
+            StaffUserRepository users, KeycloakAdminJournal keycloak, StaffUserAccessTrace accessTrace, Clock clock) {
         this.users = users;
         this.keycloak = keycloak;
+        this.accessTrace = accessTrace;
         this.clock = clock;
     }
 
@@ -109,10 +114,24 @@ class StaffUserService implements UserDirectory {
         return view(users.findById(id).orElseThrow());
     }
 
-    /** {@code getUser} : compte chauffeur ou back-office ; un compte passager seul est inconnu ici. */
-    @Transactional(readOnly = true)
-    public User get(UUID userId) {
-        return users.findStaffById(userId).map(StaffUserService::view).orElseThrow(AccountException::notFound);
+    /**
+     * {@code getUser} : compte chauffeur ou back-office ; un compte passager seul est inconnu ici. Le contrôle du rôle
+     * ({@code ADMIN}) est fait avant, par la sécurité.
+     *
+     * <p>Journal des consultations (ADR 0041, point 7) : un compte rendu écrit une ligne ({@link StaffUserAccessTrace})
+     * dans la même transaction, après la lecture ; un compte inconnu ({@code 404}) n'en écrit aucune. Si l'écriture ou
+     * la validation de la transaction échoue, l'exception remonte avant que la réponse soit écrite : la lecture échoue
+     * en erreur serveur, sans compte rendu. Transaction en écriture pour cette raison.
+     *
+     * @param readerId auteur de la consultation ({@code sub} du jeton), seul inscrit dans le journal avec le compte
+     *     consulté et l'heure
+     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND} si le compte est inconnu ou n'est qu'un passager
+     */
+    @Transactional
+    public User get(UUID userId, UUID readerId) {
+        User user = users.findStaffById(userId).map(StaffUserService::view).orElseThrow(AccountException::notFound);
+        accessTrace.record(userId, readerId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
+        return user;
     }
 
     /**
