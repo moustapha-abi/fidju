@@ -69,7 +69,16 @@
         </span>
         <span class="legend-item">
           <span class="legend-zone" aria-hidden="true"></span>
-          {{ 'liveFleet.legend.zone' | translate }}
+          <!-- Nom de la zone ici plutôt qu'au centre de la carte, où il masquait les repères. -->
+          @if (zoneNames(); as names) {
+            <span data-testid="live-fleet-legend-zone">{{
+              'liveFleet.legend.zoneNamed' | translate: { names: names }
+            }}</span>
+          } @else {
+            <span data-testid="live-fleet-legend-zone">{{
+              'liveFleet.legend.zone' | translate
+            }}</span>
+          }
         </span>
         <span class="legend-item">
           <span class="fj-alert-legend" aria-hidden="true"></span>

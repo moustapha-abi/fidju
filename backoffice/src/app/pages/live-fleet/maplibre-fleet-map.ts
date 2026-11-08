@@ -28,7 +28,8 @@ const CENTER_MIN_ZOOM = 15;
 
 /**
  * Carte MapLibre GL de « Flotte en direct » (L1-TRK-01), sur le fond de carte de Ziguinchor servi
- * sous `/carte/` : même style, même vue et mêmes calques de zones que la carte des zones. Non
+ * sous `/carte/` : même style, même vue et mêmes calques de zones que la carte des zones, sauf le
+ * nom de la zone, donné par la légende de l'écran pour ne pas masquer les repères. Non
  * couverte par les tests unitaires (WebGL) : l'écran passe par `FleetMapView`.
  */
 export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<FleetMapView> {
@@ -37,7 +38,9 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
 
   const map = new MapLibreMap({
     container,
-    style: zoneMapStyle(origin),
+    // Sans le nom de la zone en son centre : il chevauchait les repères des tricycles (#263). La
+    // légende de l'écran nomme la zone de service.
+    style: zoneMapStyle(origin, { zoneLabels: false }),
     ...mapViewOptions(container),
     // Carte à plat, nord en haut, comme les autres cartes du back-office.
     dragRotate: false,

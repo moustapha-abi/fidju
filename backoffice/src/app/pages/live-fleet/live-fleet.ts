@@ -221,6 +221,16 @@ export class LiveFleet implements OnInit {
   /** Zones de service dessinées sur la carte. */
   protected readonly zones = signal<readonly Zone[]>([]);
   protected readonly zonesFailed = signal(false);
+  /**
+   * Noms des zones de service, donnés par la légende : la carte ne les écrit plus au centre de la
+   * zone, où ils chevauchaient les repères des tricycles (#263). Vide tant qu'aucune zone n'est lue.
+   */
+  protected readonly zoneNames = computed(() =>
+    this.zones()
+      .map((zone) => zone.name.trim())
+      .filter((name) => name !== '')
+      .join(', '),
+  );
   /** Zone annoncée des données de la page (`aria-live` polie) ; le mode a la sienne. */
   protected readonly announcement = new LiveMessage<Notice>();
 

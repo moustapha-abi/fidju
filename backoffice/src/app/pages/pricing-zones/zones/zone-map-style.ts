@@ -57,8 +57,37 @@ export function attributionHtml(text: string): string {
   return `<a href="${OSM_COPYRIGHT_URL}" target="_blank" rel="noopener noreferrer">${escaped}</a>`;
 }
 
+/** Options du style de carte. */
+export interface ZoneMapStyleOptions {
+  /**
+   * Nom de chaque zone écrit en son centre (calque `zones-label`, par défaut). `false` sur une
+   * carte dont les repères occupent la zone (« Flotte en direct ») : le nom y chevaucherait les
+   * tricycles, il est donné hors de la carte, dans la légende.
+   */
+  readonly zoneLabels?: boolean;
+}
+
+/** Nom de la zone, en son centre. */
+function zoneLabelLayer(): LayerSpecification {
+  return {
+    id: 'zones-label',
+    type: 'symbol',
+    source: ZONES_SOURCE,
+    layout: {
+      'text-field': ['get', 'name'],
+      'text-font': ['Noto Sans Medium'],
+      'text-size': 14,
+    },
+    paint: {
+      'text-color': MAP_COLORS.black,
+      'text-halo-color': '#ffffff',
+      'text-halo-width': 2,
+    },
+  } as LayerSpecification;
+}
+
 /** Calques des zones existantes et du tracé, au-dessus du fond. */
-function zoneLayers(): LayerSpecification[] {
+function zoneLayers(zoneLabels: boolean): LayerSpecification[] {
   const isService = ['==', ['get', 'type'], 'SERVICE'];
   const color = ['case', isService, MAP_COLORS.green, MAP_COLORS.black];
   const selected = ['==', ['get', 'selected'], true];
@@ -98,21 +127,7 @@ function zoneLayers(): LayerSpecification[] {
         'line-width': ['case', selected, 4, 2.5],
       },
     },
-    {
-      id: 'zones-label',
-      type: 'symbol',
-      source: ZONES_SOURCE,
-      layout: {
-        'text-field': ['get', 'name'],
-        'text-font': ['Noto Sans Medium'],
-        'text-size': 14,
-      },
-      paint: {
-        'text-color': MAP_COLORS.black,
-        'text-halo-color': '#ffffff',
-        'text-halo-width': 2,
-      },
-    },
+    ...(zoneLabels ? [zoneLabelLayer()] : []),
     {
       id: 'draft-fill',
       type: 'fill',
@@ -135,7 +150,10 @@ function zoneLayers(): LayerSpecification[] {
  * Style complet : couches du fond Protomaps (schéma v4, `@protomaps/basemaps` 5), aux couleurs
  * de fond de la charte, puis calques des zones. Pas de `sprite` : aucune icône n'est servie.
  */
-export function zoneMapStyle(origin: string): StyleSpecification {
+export function zoneMapStyle(
+  origin: string,
+  options: ZoneMapStyleOptions = {},
+): StyleSpecification {
   const flavor = {
     ...namedFlavor('light'),
     background: MAP_COLORS.background,
@@ -151,7 +169,7 @@ export function zoneMapStyle(origin: string): StyleSpecification {
     },
     layers: [
       ...(layers(BASEMAP_SOURCE, flavor, { lang: 'fr' }) as LayerSpecification[]),
-      ...zoneLayers(),
+      ...zoneLayers(options.zoneLabels ?? true),
     ],
   };
 }

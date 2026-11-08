@@ -25,7 +25,7 @@ import { AlertFeed, applyAlert } from '../../realtime/alert-feed';
 import { ALERTS_TOPIC, RealtimeEnvelope, RealtimeService } from '../../realtime/realtime.service';
 import { Drawer } from '../../shared/drawer';
 import { DakarDateTimePipe, formatDakarDateTime } from '../../shared/format.pipes';
-import { LiveMessage } from '../../shared/live-message';
+import { ListChangeAnnouncer, ListChanges, LiveMessage } from '../../shared/live-message';
 import {
   ALERT_ACKNOWLEDGE_ROLES,
   acknowledgementComment,
@@ -100,6 +100,11 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * l'élément qui avait le focus, le focus va à la carte de l'alerte, ou au titre de la section si
  * la carte a disparu (`keepFocus`).
  *
+ * Annonces (zone polie de la section, #263) : le résultat d'une lecture demandée (ouverture,
+ * « Actualiser »), une prise en charge faite depuis la section, et les entretiens dus apparus ou
+ * fermés, qu'ils viennent d'un message ou d'une relecture de repli, par immatriculation seulement.
+ * Rien n'est annoncé quand une relecture ne change pas la liste.
+ *
  * Lecture : à l'ouverture de la page, avec « Actualiser », à chaque abonnement, et quand la page
  * le demande par `refresh()` (entretien enregistré, relevé saisi ou corrigé, plan modifié). Pas de
  * minuteur, en direct comme en repli : la page n'en a pas, et une relecture périodique
@@ -166,6 +171,11 @@ export class MaintenanceDueAlerts implements OnInit {
   /** Lecture en cours alors qu'une liste est déjà affichée. */
   protected readonly reading = signal(false);
   protected readonly announcement = new LiveMessage<Notice>();
+  /** Changements rapprochés (moins de `ANNOUNCE_DELAY_MS`) réunis en une annonce (#263). */
+  private readonly changeAnnouncer = new ListChangeAnnouncer<Alert, Notice>(
+    this.announcement,
+    (changes) => this.changesNotice(changes),
+  );
 
   /** Véhicules qui ont un entretien dû : badge sur leur ligne du tableau des véhicules. */
   readonly dueVehicleIds = computed(
@@ -372,6 +382,10 @@ export class MaintenanceDueAlerts implements OnInit {
           if (this.announcePending) {
             this.announcePending = false;
             this.announcement.set(this.summary());
+          } else if (shown.kind === 'loaded') {
+            // Relecture sans annonce de résultat (resynchronisation, demande de la page) : seuls les
+            // entretiens dus apparus ou fermés sont annoncés ; rien si la liste n'a pas changé.
+            this.announceChanges(shown.items, items);
           }
         },
         error: (failure: unknown) => {
@@ -387,7 +401,8 @@ export class MaintenanceDueAlerts implements OnInit {
 
   /**
    * Message de `/topic/alerts` : appliqué aussitôt à la liste affichée s'il est plus récent que
-   * l'état connu, sans annonce (comme une relecture demandée par la page). Sans liste affichée, il
+   * l'état connu ; un entretien dû apparu ou fermé est annoncé (`announceChanges`), une prise en
+   * charge faite ailleurs ne l'est pas. Sans liste affichée, il
    * attend la réponse de la lecture en cours, ou il est abandonné si aucune lecture n'est en cours.
    */
   private receive(message: RealtimeEnvelope): void {
@@ -404,9 +419,38 @@ export class MaintenanceDueAlerts implements OnInit {
     const focused =
       active instanceof HTMLElement && this.host.nativeElement.contains(active) ? active : null;
     this.state.set({ ...state, items: outcome.items });
+    this.announceChanges(state.items, outcome.items);
     if (focused) {
       this.keepFocus(focused);
     }
+  }
+
+  /**
+   * Entretiens dus fermés puis apparus entre deux listes, annoncés en une phrase par la zone polie
+   * de la section, par immatriculation seulement (ni nom, ni coordonnée, ni commentaire), comme les
+   * « Tablettes silencieuses ». Les changements poussés à moins de `ANNOUNCE_DELAY_MS` d'intervalle
+   * (fermeture puis ouverture d'un plan remplacé, plusieurs plans réévalués ensemble) sont réunis
+   * dans la même annonce, sans doublon (`ListChangeAnnouncer`). Une prise en charge (alerte
+   * toujours affichée) n'est pas annoncée ici : elle l'est par le poste qui la fait. Rien si aucune
+   * alerte n'est apparue ni n'a disparu.
+   */
+  private announceChanges(before: readonly Alert[], after: readonly Alert[]): void {
+    this.changeAnnouncer.announce(before, after);
+  }
+
+  /** Fermés puis apparus : un plan remplacé se lit dans l'ordre, état final en dernier. */
+  private changesNotice({ raised, closed }: ListChanges<Alert>): Notice {
+    const t = (key: string, params: Record<string, string>) =>
+      this.translate.instant(key, params) as string;
+    const changes = [
+      ...closed.map((alert) => t('maintenanceDue.announce.closed', { plate: this.plateOf(alert) })),
+      ...raised.map((alert) => t('maintenanceDue.announce.raised', { plate: this.plateOf(alert) })),
+    ];
+    return {
+      key: 'maintenanceDue.announce.changed',
+      // Espace insécable devant le point-virgule (#177).
+      params: { changes: changes.join('\u00a0; ') },
+    };
   }
 
   /**

@@ -7,7 +7,7 @@ import { ACTIVE_ALERT_STATUSES, Alert, AlertType } from '../../api/alert.models'
 import { ApiError, toApiError } from '../../api/problem';
 import { AlertFeed, applyAlert } from '../../realtime/alert-feed';
 import { ALERTS_TOPIC, RealtimeEnvelope, RealtimeService } from '../../realtime/realtime.service';
-import { LiveMessage } from '../../shared/live-message';
+import { ListChangeAnnouncer, ListChanges, LiveMessage } from '../../shared/live-message';
 
 /** Type d'alerte suivi par le panneau (L1-TRK-02). */
 export const SILENT_TABLET_ALERT_TYPE: AlertType = 'TABLET_SILENT';
@@ -94,6 +94,11 @@ export class SilentTabletAlertsStore {
   /** La dernière relecture automatique a échoué : la liste affichée peut être dépassée. */
   readonly autoFailed = this.failed.asReadonly();
   readonly announcement = new LiveMessage<AlertNotice>();
+  /** Changements rapprochés (moins de `ANNOUNCE_DELAY_MS`) réunis en une annonce (#263). */
+  private readonly changeAnnouncer = new ListChangeAnnouncer<Alert, AlertNotice>(
+    this.announcement,
+    (changes) => this.changesNotice(changes),
+  );
   /** Mode de `/topic/alerts`. */
   readonly mode = this.realtime.modeOf(ALERTS_TOPIC);
   /** Alertes poussées : le minuteur ne relit plus la liste. */
@@ -189,13 +194,7 @@ export class SilentTabletAlertsStore {
           this.announcement.set(this.summary());
           return;
         }
-        const changes = this.changes(shown, this.current().items);
-        if (changes.length > 0) {
-          this.announcement.set({
-            key: 'liveFleet.alerts.announce.changed',
-            params: { changes: changes.join(' ; ') },
-          });
-        } else if (recovered) {
+        if (!this.changeAnnouncer.announce(shown, this.current().items) && recovered) {
           this.announcement.set({ key: 'liveFleet.alerts.announce.recovered' });
         }
       },
@@ -256,13 +255,7 @@ export class SilentTabletAlertsStore {
       return;
     }
     this.current.set({ ...state, items: outcome.items });
-    const changes = this.changes(state.items, outcome.items);
-    if (changes.length > 0) {
-      this.announcement.set({
-        key: 'liveFleet.alerts.announce.changed',
-        params: { changes: changes.join(' ; ') },
-      });
-    }
+    this.changeAnnouncer.announce(state.items, outcome.items);
   }
 
   /**
@@ -328,21 +321,23 @@ export class SilentTabletAlertsStore {
     };
   }
 
-  /** Alertes apparues puis alertes closes, par immatriculation. */
-  private changes(before: readonly Alert[], after: readonly Alert[]): string[] {
+  /**
+   * Alertes closes puis alertes apparues, par immatriculation : une alerte remplacée (fermée puis
+   * rouverte) se lit dans l'ordre, état final en dernier. Changements rapprochés réunis par
+   * `ListChangeAnnouncer`.
+   */
+  private changesNotice({ raised, closed }: ListChanges<Alert>): AlertNotice {
     const t = (key: string, params?: Record<string, string>) =>
       this.translate.instant(key, params) as string;
     const plate = (alert: Alert) =>
       alert.vehicle?.plateNumber || t('liveFleet.alerts.unknownVehicle');
-    const beforeIds = new Set(before.map((alert) => alert.id));
-    const afterIds = new Set(after.map((alert) => alert.id));
-    return [
-      ...after
-        .filter((alert) => !beforeIds.has(alert.id))
-        .map((alert) => t('liveFleet.alerts.announce.raised', { plate: plate(alert) })),
-      ...before
-        .filter((alert) => !afterIds.has(alert.id))
-        .map((alert) => t('liveFleet.alerts.announce.closed', { plate: plate(alert) })),
+    const changes = [
+      ...closed.map((alert) => t('liveFleet.alerts.announce.closed', { plate: plate(alert) })),
+      ...raised.map((alert) => t('liveFleet.alerts.announce.raised', { plate: plate(alert) })),
     ];
+    return {
+      key: 'liveFleet.alerts.announce.changed',
+      params: { changes: changes.join(' ; ') },
+    };
   }
 }

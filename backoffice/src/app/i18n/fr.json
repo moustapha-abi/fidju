@@ -355,7 +355,10 @@
       "none": "Aucun entretien dû.",
       "one": "1 entretien dû.",
       "many": "{{count}} entretiens dus.",
-      "acknowledged": "Entretien dû de {{plate}} pris en charge."
+      "acknowledged": "Entretien dû de {{plate}} pris en charge.",
+      "changed": "Entretiens dus mis à jour : {{changes}}.",
+      "raised": "{{plate}} : entretien dû",
+      "closed": "{{plate}} : entretien dû fermé"
     }
   },
   "maintenanceRecords": {
@@ -1343,6 +1346,7 @@
     "legend": {
       "dimmed": "Grisé\u00a0: tablette silencieuse, ou hors service à sa dernière position de service (les positions hors service ne sont jamais affichées)",
       "zone": "Zone de service",
+      "zoneNamed": "Zone de service : {{names}}",
       "silent": "Cercle en pointillé\u00a0: dernière position connue d'une tablette silencieuse"
     },
     "map": {
