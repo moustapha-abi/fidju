@@ -1,6 +1,6 @@
 import { ride } from '../../../testing/ride-fixtures';
 import { RealtimeEnvelope } from '../../realtime/realtime.service';
-import { applyPushedRide, mergeFirstPage, rideFromFleetMessage } from './ride-feed';
+import { applyPushedRide, KnownRides, mergeFirstPage, rideFromFleetMessage } from './ride-feed';
 
 const NEWEST = ride({
   id: 'r-3',
@@ -138,23 +138,66 @@ describe('applyPushedRide', () => {
 describe('mergeFirstPage', () => {
   it('garde l’état affiché quand il est plus récent que la page relue', () => {
     const pushed = { ...MIDDLE, status: 'ACCEPTEE' as const, revision: 3 };
-    const merged = mergeFirstPage([NEWEST, pushed, OLDEST], [NEWEST, MIDDLE, OLDEST], null, false);
+    const merged = mergeFirstPage([NEWEST, pushed, OLDEST], [NEWEST, MIDDLE, OLDEST]);
     expect(merged.map((item) => item.status)).toEqual(['EN_COURSE', 'ACCEPTEE', 'PAYEE']);
   });
 
   it('prend la page relue à revision égale ou plus récente', () => {
     const relu = { ...MIDDLE, status: 'ACCEPTEE' as const, revision: 2 };
-    expect(mergeFirstPage(SHOWN, [relu], null, false)).toEqual([relu]);
+    expect(mergeFirstPage(SHOWN, [relu])).toEqual([relu]);
   });
 
-  it('plusieurs pages : garde les courses plus anciennes que la page relue, retire celles sorties', () => {
-    const page = [NEWEST];
-    const merged = mergeFirstPage(SHOWN, page, 'c-2', true);
-    // r-2 et r-1 sont plus anciennes que la dernière course relue : pas relues, gardées.
-    expect(merged.map((item) => item.id)).toEqual(['r-3', 'r-2', 'r-1']);
+  it('ne garde que la page relue : les courses affichées hors de la page en sortent', () => {
+    // Plusieurs pages affichées : r-2 et r-1, non relues, ne sont pas gardées sans vérification.
+    expect(mergeFirstPage(SHOWN, [NEWEST]).map((item) => item.id)).toEqual(['r-3']);
+  });
+});
 
-    const gone = mergeFirstPage(SHOWN, [MIDDLE], 'c-2', true);
-    // r-3, plus récente que la dernière course relue, n'y figure plus : elle sort.
-    expect(gone.map((item) => item.id)).toEqual(['r-2', 'r-1']);
+describe('KnownRides', () => {
+  const RECHERCHE = { ...MIDDLE, status: 'RECHERCHE' as const, revision: 2 };
+  const ACCEPTEE = { ...MIDDLE, status: 'ACCEPTEE' as const, revision: 3 };
+
+  it('écarte un message plus ancien ou identique au dernier état connu, même hors des lignes', () => {
+    const known = new KnownRides();
+    expect(known.accept(ACCEPTEE)).toBe(true);
+    // Révision 2 reçue après la 3 (autre messageId) : ignorée, la course ne réapparaît pas.
+    expect(known.accept(RECHERCHE)).toBe(false);
+    expect(known.accept({ ...ACCEPTEE })).toBe(false);
+    expect(known.get(MIDDLE.id)).toEqual(ACCEPTEE);
+    expect(known.accept({ ...ACCEPTEE, status: 'SUR_PLACE', revision: 4 })).toBe(true);
+  });
+
+  it('page REST : l’état connu plus récent remplace la réponse, et sort de la page hors filtre', () => {
+    const known = new KnownRides();
+    known.accept(ACCEPTEE);
+    expect(known.reconcilePage([NEWEST, RECHERCHE], { status: ['RECHERCHE'] })).toEqual([]);
+    expect(known.reconcilePage([NEWEST, RECHERCHE], {})).toEqual([NEWEST, ACCEPTEE]);
+    expect(known.get(MIDDLE.id)).toEqual(ACCEPTEE);
+  });
+
+  it('page REST : une réponse plus récente ou identique n’est jamais bloquée', () => {
+    const known = new KnownRides();
+    known.accept(RECHERCHE);
+    expect(known.reconcilePage([RECHERCHE], { status: ['RECHERCHE'] })).toEqual([RECHERCHE]);
+    expect(known.reconcilePage([ACCEPTEE], {})).toEqual([ACCEPTEE]);
+    expect(known.get(MIDDLE.id)).toEqual(ACCEPTEE);
+    // La réponse fait foi pour les messages suivants.
+    expect(known.accept(RECHERCHE)).toBe(false);
+    // À revision égale, la réponse est prise telle quelle ; un message identique est ignoré.
+    const relu = { ...ACCEPTEE, status: 'SUR_PLACE' as const };
+    expect(known.remember(relu)).toEqual(relu);
+    expect(known.accept(ACCEPTEE)).toBe(false);
+  });
+
+  it('reste bornée : la course touchée le moins récemment est oubliée la première', () => {
+    const known = new KnownRides(2);
+    known.accept(NEWEST);
+    known.accept(MIDDLE);
+    known.remember(NEWEST);
+    known.accept(OLDEST);
+    expect(known.size).toBe(2);
+    expect(known.get(MIDDLE.id)).toBeUndefined();
+    expect(known.get(NEWEST.id)).toEqual(NEWEST);
+    expect(known.get(OLDEST.id)).toEqual(OLDEST);
   });
 });

@@ -879,6 +879,9 @@
       "pushedNone": "Liste mise à jour en direct\u00a0: plus aucune course affichée.",
       "pushedOne": "Liste mise à jour en direct\u00a0: 1 course affichée.",
       "pushedMany": "Liste mise à jour en direct\u00a0: {{count}} courses affichées.",
+      "firstPageNone": "Liste resynchronisée avec le direct\u00a0: retour à la première page, plus aucune course affichée.",
+      "firstPageOne": "Liste resynchronisée avec le direct\u00a0: retour à la première page, 1 course affichée.",
+      "firstPageMany": "Liste resynchronisée avec le direct\u00a0: retour à la première page, {{count}} courses affichées.",
       "morePaused": "Page suivante affichée. Relecture automatique suspendue tant que plusieurs pages sont affichées\u00a0: utilisez «\u00a0Actualiser\u00a0»."
     },
     "refresh": "Actualiser",

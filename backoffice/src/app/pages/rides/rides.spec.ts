@@ -1202,7 +1202,7 @@ describe('Courses : liste', () => {
       expect(rows()).toHaveLength(3);
     });
 
-    it('plusieurs pages : les messages s’appliquent, et la reconnexion ne retire pas les pages suivantes', async () => {
+    it('plusieurs pages : les messages s’appliquent, et la reconnexion revient à la première page, annoncée', async () => {
       await load([HAILED, OPERATOR], 'curseur-2');
       await goLive([HAILED, OPERATOR], 'curseur-2');
       button('Afficher plus').click();
@@ -1216,16 +1216,90 @@ describe('Courses : liste', () => {
       await push(newer(PAID, { status: 'ANNULEE' }));
       expect(cell(2, 'ride-status')).toBe('Annulée');
 
+      // Coupure : un changement d'une course de la page 2 serait perdu, le courtier ne rejoue rien.
       realtime.drop();
       await settle();
       realtime.open();
       await settle();
-      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: 'curseur-2' });
+      const resync = expectRides();
+      expect(resync.request.params.keys()).toEqual(['limit']);
+      resync.flush({
+        items: [HAILED, newer(OPERATOR, { status: 'ACCEPTEE' })],
+        nextCursor: 'curseur-2',
+      });
       await settle();
 
+      // Seule la première page, relue, reste affichée : aucune ligne non vérifiée n'est gardée.
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector(`[data-ride-row="${PAID.id}"]`)).toBeNull();
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+      expect(await announced()).toBe(
+        `Liste resynchronisée avec le direct : retour à la première page, 2 courses affichées.`,
+      );
+
+      // « Afficher plus » relit la page suivante, à jour.
+      button('Afficher plus').click();
+      await settle();
+      const more = expectRides();
+      expect(more.request.params.get('cursor')).toBe('curseur-2');
+      more.flush({
+        items: [{ ...PAID, status: 'ANNULEE', revision: PAID.revision + 2 }],
+        nextCursor: null,
+      });
+      await settle();
       expect(rows()).toHaveLength(3);
       expect(cell(2, 'ride-status')).toBe('Annulée');
-      expect(hasButton('Afficher plus')).toBe(true);
+    });
+
+    it('filtre RECHERCHE : une course retirée ne réapparaît pas sur un état plus ancien reçu ensuite', async () => {
+      const searching = ride({
+        id: 'r-6',
+        status: 'RECHERCHE',
+        revision: 2,
+        createdAt: '2026-10-31T10:20:00Z',
+      });
+      await load([HAILED, OPERATOR]);
+      await chooseStatus('RECHERCHE');
+      await submitFilters();
+      expectRides().flush({ items: [searching], nextCursor: null });
+      await settle();
+      await goLive([searching]);
+      expect(rows()).toHaveLength(1);
+
+      // Révision 3 (ACCEPTEE) : la course sort du filtre.
+      await push({ ...searching, status: 'ACCEPTEE', revision: 3 });
+      expect(rows()).toHaveLength(0);
+
+      // Révision 2 (RECHERCHE), en retard, avec un autre messageId : ignorée.
+      await push(searching);
+      expect(rows()).toHaveLength(0);
+
+      // Une relecture REST plus ancienne (révision 2) ne la fait pas revenir non plus.
+      button('Actualiser').click();
+      await settle();
+      expectRides().flush({ items: [searching], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(0);
+
+      // Un état plus récent qui correspond de nouveau au filtre n'est pas bloqué.
+      await push({ ...searching, revision: 5 });
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('une relecture REST plus récente que le dernier message l’emporte, et l’ancien message reste ignoré', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+
+      button('Actualiser').click();
+      await settle();
+      const fresher: Ride = { ...OPERATOR, status: 'SUR_PLACE', revision: OPERATOR.revision + 3 };
+      expectRides().flush({ items: [HAILED, fresher], nextCursor: null });
+      await settle();
+      expect(cell(1, 'ride-status')).toBe('Sur place');
+
+      await push({ ...OPERATOR, status: 'ACCEPTEE', revision: OPERATOR.revision + 2 });
+      expect(cell(1, 'ride-status')).toBe('Sur place');
     });
   });
 

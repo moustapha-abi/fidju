@@ -31,7 +31,13 @@ import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../share
 import { CancelRideForm } from './cancel-ride/cancel-ride-form';
 import { NewRideForm } from './new-ride/new-ride-form';
 import { RideDetail } from './ride-detail/ride-detail';
-import { applyPushedRide, mergeFirstPage, newerRide, rideFromFleetMessage } from './ride-feed';
+import {
+  applyPushedRide,
+  KnownRides,
+  mergeFirstPage,
+  newerRide,
+  rideFromFleetMessage,
+} from './ride-feed';
 import {
   exactXof,
   formatPhoneNumber,
@@ -79,7 +85,10 @@ interface RidesState {
   readonly retry: 'first' | 'more';
   /** « Afficher plus » en cours. */
   readonly loadingMore: boolean;
-  /** Plus d'une page affichée : la relecture automatique est suspendue. */
+  /**
+   * Plus d'une page affichée : la relecture automatique est suspendue, et une resynchronisation
+   * revient à la première page.
+   */
   readonly extraPages: boolean;
 }
 
@@ -127,8 +136,12 @@ interface Notice {
  *
  * Mises à jour poussées (L1-RID-04) : abonnement à `/topic/fleet/rides`. Session ouverte, chaque
  * `RIDE_STATUS_CHANGED` est appliqué à la liste par la règle de fusion (`revision`, `ride-feed.ts`)
- * et la relecture toutes les 30 secondes s'arrête ; elle reprend pendant une coupure (repli). À
- * chaque ouverture de session, la première page est relue et fusionnée (resynchronisation).
+ * et la relecture toutes les 30 secondes s'arrête ; elle reprend pendant une coupure (repli). Le
+ * dernier état connu de chaque course (`KnownRides`) est gardé hors des lignes affichées : un état
+ * plus ancien ne fait jamais réapparaître une course sortie du filtre, ni une réponse REST revenir
+ * en arrière. À chaque ouverture de session, la première page est relue et fusionnée
+ * (resynchronisation) ; avec plusieurs pages affichées, la liste revient à la première page, seule
+ * relue, et le retour est annoncé.
  */
 @Component({
   selector: 'fj-rides',
@@ -160,6 +173,8 @@ export class Rides implements OnInit {
   private silentRequest = false;
   /** Courses reçues pendant une lecture, appliquées à sa réponse (la plus récente par course). */
   private readonly received = new Map<string, Ride>();
+  /** Dernier état connu de chaque course, affichée ou non (règle de fusion, section 2). */
+  private readonly known = new KnownRides();
   /** Liste à relire à la fermeture du volet (message retenu, ou resynchronisation abandonnée). */
   private resyncAfterDrawer = false;
   /** Session ouverte pendant une lecture commencée avant elle : nouvelle lecture à sa réponse. */
@@ -251,7 +266,8 @@ export class Rides implements OnInit {
     const sessions = this.realtime.connected.subscribe(() => this.resync());
     const pushed = this.realtime.watch(FLEET_RIDES_TOPIC).subscribe((message) => {
       const ride = rideFromFleetMessage(message);
-      if (ride) {
+      // Plus ancien ou identique au dernier état connu, même d'une course qui n'est plus affichée.
+      if (ride && this.known.accept(ride)) {
         this.received.set(ride.id, newerRide(this.received.get(ride.id), ride));
         this.applyReceived();
       }
@@ -317,8 +333,9 @@ export class Rides implements OnInit {
       .listRides({ ...this.applied, limit: RIDE_PAGE_SIZE })
       .subscribe({
         next: (page) => {
-          this.firstPageRead(page.items, page.nextCursor);
-          this.announce(this.summary(page.items.length));
+          const items = this.known.reconcilePage(page.items, this.applied);
+          this.firstPageRead(items, page.nextCursor);
+          this.announce(this.summary(items.length));
           this.readDone();
         },
         error: (failure: unknown) => {
@@ -346,7 +363,7 @@ export class Rides implements OnInit {
           const latest = this.rides();
           this.rides.set({
             ...latest,
-            items: [...latest.items, ...page.items],
+            items: [...latest.items, ...this.known.reconcilePage(page.items, this.applied)],
             nextCursor: page.nextCursor,
             loadingMore: false,
             extraPages: true,
@@ -471,11 +488,12 @@ export class Rides implements OnInit {
     this.cancelling.set(null);
     this.cancelRefreshed.set(null);
     const state = this.rides();
+    // Un état plus récent reçu entre-temps (`revision` supérieure) n'est pas remplacé.
+    const latest = this.known.remember(updated);
     this.rides.set({
       ...state,
-      // Un état plus récent reçu entre-temps (`revision` supérieure) n'est pas remplacé.
       items: state.items.map((item) =>
-        item.id === updated.id && item.revision <= updated.revision ? updated : item,
+        item.id === updated.id && item.revision <= latest.revision ? latest : item,
       ),
     });
     this.notice.set('rides.notice.cancelled');
@@ -600,9 +618,6 @@ export class Rides implements OnInit {
   private silentRefresh(): void {
     const before =
       this.rides().kind === 'loaded' ? this.rides().items.map((item) => item.id) : null;
-    // Avec plusieurs pages (resynchronisation seulement : le minuteur ne relit pas dans ce cas),
-    // la première page relue est fusionnée sans retirer les pages suivantes.
-    const extraPages = this.rides().extraPages;
     this.silentRequest = true;
     this.ridesRequest?.unsubscribe();
     this.ridesRequest = this.rideApi
@@ -616,14 +631,19 @@ export class Rides implements OnInit {
           this.autoFailed.set(false);
           const focused = this.focusedRideId();
           const shown = this.rides();
-          const items = mergeFirstPage(shown.items, page.items, page.nextCursor, extraPages);
-          if (extraPages && page.nextCursor !== null) {
-            this.readAt.set(new Date());
-            this.rides.set({ ...shown, items });
-          } else {
-            this.firstPageRead(items, page.nextCursor);
-          }
-          if (!sameRides(before, items)) {
+          // Plusieurs pages (resynchronisation seulement : le minuteur ne relit pas dans ce cas) :
+          // les pages suivantes n'ont pas été relues, et des courses ont pu y changer pendant la
+          // coupure sans qu'aucun message ne soit rejoué. La liste revient à la première page,
+          // seule relue ; « Afficher plus » relit les suivantes.
+          const backToFirstPage = shown.extraPages;
+          const items = mergeFirstPage(
+            shown.items,
+            this.known.reconcilePage(page.items, this.applied),
+          );
+          this.firstPageRead(items, page.nextCursor);
+          if (backToFirstPage) {
+            this.announce(this.backToFirstPage(items.length));
+          } else if (!sameRides(before, items)) {
             this.announce(this.changed(items.length));
           }
           if (focused !== null) {
@@ -709,7 +729,9 @@ export class Rides implements OnInit {
     let items = state.items;
     let changed = false;
     let rowsChanged = false;
-    for (const ride of pending) {
+    for (const received of pending) {
+      // Une réponse REST arrivée entre-temps a pu apporter un état plus récent.
+      const ride = newerRide(this.known.get(received.id), received);
       const outcome = applyPushedRide(items, ride, {
         filters: this.applied,
         nextCursor: state.nextCursor,
@@ -783,6 +805,16 @@ export class Rides implements OnInit {
       key: this.readAtKey(count),
       params: { count: String(count), at: formatDakarDateTime(this.readAt()) },
     };
+  }
+
+  private backToFirstPage(count: number): Notice {
+    const key =
+      count === 0
+        ? 'rides.announce.firstPageNone'
+        : count === 1
+          ? 'rides.announce.firstPageOne'
+          : 'rides.announce.firstPageMany';
+    return { key, params: { count: String(count) } };
   }
 
   private changed(count: number): Notice {

@@ -131,26 +131,86 @@ export function applyPushedRide(
 /**
  * Relecture de la première page fusionnée avec la liste affichée (resynchronisation, section 5) :
  * chaque course de la page garde l'état affiché s'il est plus récent (message reçu pendant la
- * lecture). Avec plusieurs pages affichées, les courses plus anciennes que la page relue sont
- * gardées (elles ne sont pas relues), et celles de sa période qui n'y figurent plus en sortent.
+ * lecture). Le résultat ne contient que la page relue : avec plusieurs pages affichées, les pages
+ * suivantes, que le courtier ne rejoue pas et qu'aucune lecture n'a vérifiées, sont abandonnées
+ * (retour à la première page, annoncé par la page).
  */
-export function mergeFirstPage(
-  shown: readonly Ride[],
-  page: readonly Ride[],
-  pageNextCursor: string | null,
-  extraPages: boolean,
-): Ride[] {
+export function mergeFirstPage(shown: readonly Ride[], page: readonly Ride[]): Ride[] {
   const known = new Map(shown.map((item) => [item.id, item]));
   // À `revision` égale, l'état est le même (section 2) : la page relue est prise telle quelle.
-  const merged = page.map((item) => {
+  return page.map((item) => {
     const kept = known.get(item.id);
     return kept !== undefined && kept.revision > item.revision ? kept : item;
   });
-  if (!extraPages || pageNextCursor === null || page.length === 0) {
-    return merged;
+}
+
+/** Nombre de courses dont le dernier état connu est gardé (`KnownRides`). */
+export const KNOWN_RIDES_LIMIT = 1_000;
+
+/**
+ * Dernier état connu de chaque course, quelle que soit sa provenance (message ou réponse REST) et
+ * qu'elle soit affichée ou non : c'est l'état R de la règle de fusion (section 2). Une course sortie
+ * de la liste (filtre) garde ainsi sa `revision`, et un état plus ancien reçu ensuite ne la fait
+ * pas réapparaître. Taille bornée (`KNOWN_RIDES_LIMIT`) : la course touchée le moins récemment est
+ * oubliée la première.
+ */
+export class KnownRides {
+  private readonly states = new Map<string, Ride>();
+
+  constructor(private readonly limit = KNOWN_RIDES_LIMIT) {}
+
+  get size(): number {
+    return this.states.size;
   }
-  const ids = new Set(page.map((item) => item.id));
-  const boundary = Date.parse(page[page.length - 1].createdAt);
-  const older = shown.filter((item) => !ids.has(item.id) && Date.parse(item.createdAt) < boundary);
-  return [...merged, ...older];
+
+  get(rideId: string): Ride | undefined {
+    return this.states.get(rideId);
+  }
+
+  /**
+   * Réponse REST (course relue, ou renvoyée par une action) : elle est retenue si sa `revision` est
+   * supérieure ou égale à l'état connu (à `revision` égale, l'état est le même et la réponse est
+   * prise telle quelle, comme `mergeFirstPage`) ; sinon l'état connu, plus récent, est gardé. Rend
+   * l'état retenu.
+   */
+  remember(ride: Ride): Ride {
+    const known = this.states.get(ride.id);
+    const kept = known !== undefined && known.revision > ride.revision ? known : ride;
+    this.store(kept);
+    return kept;
+  }
+
+  /**
+   * Message reçu (règles 2 et 3) : `true` et état retenu si sa `revision` est strictement
+   * supérieure à l'état connu ; `false` s'il est plus ancien ou identique, à ignorer.
+   */
+  accept(ride: Ride): boolean {
+    const known = this.states.get(ride.id);
+    if (known !== undefined && known.revision >= ride.revision) {
+      return false;
+    }
+    this.store(ride);
+    return true;
+  }
+
+  /**
+   * Page REST reçue : chaque course passe par `remember` (une réponse n'est jamais bloquée par un
+   * état plus ancien ou identique ; un état connu plus récent la remplace), et une course dont
+   * l'état retenu ne correspond plus au filtre sort de la page.
+   */
+  reconcilePage(items: readonly Ride[], filters: RideFeedFilters): Ride[] {
+    return items.map((item) => this.remember(item)).filter((item) => matchesFilters(item, filters));
+  }
+
+  /** État retenu, placé en dernier (le plus récemment touché) ; la plus ancienne course sort. */
+  private store(ride: Ride): void {
+    this.states.delete(ride.id);
+    this.states.set(ride.id, ride);
+    if (this.states.size > this.limit) {
+      const oldest = this.states.keys().next().value;
+      if (oldest !== undefined) {
+        this.states.delete(oldest);
+      }
+    }
+  }
 }
