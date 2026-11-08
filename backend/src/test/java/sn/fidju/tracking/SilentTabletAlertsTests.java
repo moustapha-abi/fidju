@@ -49,6 +49,7 @@ class SilentTabletAlertsTests {
     private final AlertRepository alerts = mock(AlertRepository.class);
     private final IdGenerator ids = mock(IdGenerator.class);
     private final PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    private final AlertMessages messages = mock(AlertMessages.class);
 
     private SilentTabletAlerts detector(Integer thresholdSeconds) {
         when(ids.newId()).thenReturn(ALERT);
@@ -59,7 +60,8 @@ class SilentTabletAlertsTests {
                 new TrackingProperties(null, thresholdSeconds),
                 ids,
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                transactionManager);
+                transactionManager,
+                messages);
     }
 
     private void openShiftStartedSecondsAgo(long seconds) {
@@ -198,10 +200,22 @@ class SilentTabletAlertsTests {
 
         detector(120).resolveOnPositions(VEHICLE, NOW);
 
-        InOrder order = inOrder(alerts);
+        InOrder order = inOrder(alerts, messages);
         order.verify(alerts).lockTabletSilent(VEHICLE);
         order.verify(alerts).resolveTabletSilent(VEHICLE, NOW);
+        // ALERT_UPDATED de l'alerte close, après la mise à jour, dans la transaction des positions.
+        order.verify(messages).updated(ALERT);
         verifyNoInteractions(transactionManager);
+    }
+
+    /** Aucune alerte à fermer : aucun message. */
+    @Test
+    void aResolutionWithoutAlertPublishesNothing() {
+        when(alerts.resolveTabletSilent(VEHICLE, NOW)).thenReturn(List.of());
+
+        detector(120).resolveOnPositions(VEHICLE, NOW);
+
+        verifyNoInteractions(messages);
     }
 
     @Test
@@ -251,6 +265,11 @@ class SilentTabletAlertsTests {
                 NOW));
         // Option B (6 novembre 2026) : jamais la dernière position en service du véhicule, tous services confondus.
         verify(positions, never()).findLatestOnDuty(anyCollection());
+        // ALERT_RAISED préparé après l'insertion, dans la transaction de la détection.
+        InOrder order = inOrder(alerts, messages, transactionManager);
+        order.verify(alerts).insertTabletSilent(any());
+        order.verify(messages).raised(ALERT);
+        order.verify(transactionManager).commit(any());
     }
 
     @Test
@@ -284,5 +303,7 @@ class SilentTabletAlertsTests {
         when(alerts.insertTabletSilent(any())).thenReturn(false);
 
         assertThat(detector(120).detect()).isZero();
+        // Création sans effet : aucun ALERT_RAISED.
+        verifyNoInteractions(messages);
     }
 }

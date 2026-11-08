@@ -78,8 +78,9 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * <p><strong>{@code SUBSCRIBE}</strong> : contrôlé à chaque trame d'après les rôles du jeton. Destinations servies
  * ({@link #SUBSCRIBERS}) : {@code /topic/fleet/rides}, pour {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}
  * ({@code ADMIN} refusé) ; {@code /topic/fleet/positions}, pour {@code OPERATOR}, {@code FLEET_MANAGER},
- * {@code SUPPORT} et {@code ADMIN}. Toute autre destination, y compris celles du document pas encore servies, est
- * refusée ({@code FORBIDDEN}). L'abonnement du support est journalisé (section 4).
+ * {@code SUPPORT} et {@code ADMIN} ; {@code /topic/alerts}, pour les mêmes quatre rôles. Toute autre destination, y
+ * compris celles du document pas encore servies, est refusée ({@code FORBIDDEN}). L'abonnement du support est
+ * journalisé (section 4).
  *
  * <p><strong>{@code SEND}</strong> et toute autre trame d'un client ({@code ACK}, {@code NACK}, transactions) :
  * {@code FORBIDDEN}. {@code UNSUBSCRIBE}, {@code DISCONNECT} et battements de cœur passent.
@@ -97,6 +98,9 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     /** Positions de la flotte pour la carte « Flotte en direct » ({@code websocket.md}, section 3.1). */
     static final String FLEET_POSITIONS = "/topic/fleet/positions";
 
+    /** Alertes du back-office ({@code websocket.md}, section 3.3). */
+    static final String ALERTS = "/topic/alerts";
+
     /**
      * Destinations servies et rôles admis à s'y abonner (section 4) ; toute autre destination est refusée.
      *
@@ -108,10 +112,17 @@ final class StompAccessInterceptor implements ChannelInterceptor {
      * <p>{@code /topic/fleet/positions} : les quatre rôles du back-office, comme {@code listLatestVehiclePositions}
      * (ADR 0043, point 2, et ADR 0044, point 2 : la réponse C5 vaut aussi pour ce sujet). {@code PASSENGER} et
      * {@code DRIVER} sont refusés ; {@code TABLET} n'ouvre aucune session.
+     *
+     * <p>{@code /topic/alerts} : les quatre rôles du back-office (sections 3.3 et 4), les rôles de lecture de
+     * {@code listAlerts} et {@code getAlert}. Seules y passent les alertes que ces quatre rôles voient par REST ; les
+     * destinations réservées {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} (sections 3.7
+     * et 3.8) ne sont pas encore servies, donc refusées. La correspondance est exacte : une destination voisine
+     * ({@code /topic/alerts/...}) n'hérite pas des rôles de {@code /topic/alerts}.
      */
     static final Map<String, Set<Role>> SUBSCRIBERS = Map.of(
             FLEET_RIDES, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT),
-            FLEET_POSITIONS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN));
+            FLEET_POSITIONS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN),
+            ALERTS, EnumSet.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN));
 
     /** Attribut de session posé au {@code CONNECT} admis : l'authentification du jeton. */
     static final String AUTHENTICATION_ATTRIBUTE = StompAccessInterceptor.class.getName() + ".authentication";
