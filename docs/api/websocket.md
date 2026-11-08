@@ -131,6 +131,26 @@ Type `VEHICLE_POSITION` :
 
 `availability` reprend `DriverAvailability` (`OFF_DUTY`, `AVAILABLE`, `ON_RIDE`) ; `position` reprend `PositionPoint`.
 
+**Champs de `data` et valeurs `null`** (contrat 3.7.1). L'exemple ci-dessus est complet : véhicule en course. Le message reprend la vue de `getLatestVehiclePosition` au même instant, par la même règle (schéma `VehicleLiveStatus`), avec une seule différence : `position` n'y vaut jamais `null`. Le cœur écrit chaque clé du tableau, y compris quand elle vaut `null`. Ces champs ne sont pas tous dans `required` du schéma `VehicleLiveStatus`, qui sert l'état initial : un client accepte donc aussi une clé absente, et la lit comme `null`.
+
+| Champ | Valeur `null` | Correspondance dans `VehicleLiveStatus` |
+| --- | --- | --- |
+| `vehicleId` | Jamais | `vehicle.id` |
+| `fleetNumber` | Quand le numéro de parc du véhicule n'est pas fixé | `vehicle.fleetNumber` |
+| `driverId` | Quand le véhicule n'a pas de service ouvert (`availability` `OFF_DUTY`) ; sinon c'est le chauffeur du service ouvert du véhicule au moment du message, qui n'est pas forcément celui qui conduisait au point mesuré (ADR 0044, point 1) | `driver.id` (voir la remarque sous le tableau) |
+| `shiftId` | Quand le véhicule n'a pas de service ouvert (`OFF_DUTY`) ; sinon c'est le service ouvert du véhicule au moment du message, qui n'est pas forcément le service du lot reçu | `shiftId` |
+| `availability` | Jamais | `availability` |
+| `currentRideId` | Quand le chauffeur n'a pas de course en cours (`AVAILABLE`) ou que le véhicule n'a pas de service ouvert (`OFF_DUTY`). Renseigné seulement avec `ON_RIDE` : course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` du chauffeur du service ouvert | `currentRideId` |
+| `position` | Jamais : un message n'est émis que pour une position en service | `lastPosition`, qui vaut `null` dans la vue REST quand le véhicule n'a aucune position en service |
+| `position.recordedAt`, `position.point` | Jamais | `lastPosition.recordedAt`, `lastPosition.point` |
+| `position.source` | Jamais : toujours `TABLET` au pilote. Dans `PositionPoint`, ce champ est facultatif et déprécié en entrée seulement ; en sortie, il porte la source enregistrée | `lastPosition.source` |
+| `position.speedMetersPerSecond`, `position.headingDegrees`, `position.accuracyMeters` | Quand la tablette n'a pas envoyé la valeur dans le point (champs facultatifs et nullables de `PositionPoint`) | mêmes champs de `lastPosition` |
+| `receivedAt` | Jamais : c'est l'heure de réception de `position` par le serveur | `receivedAt`, qui vaut `null` dans la vue REST avec `lastPosition` |
+
+- **`OFF_DUTY` dans un message.** Une position hors service n'est jamais publiée, mais un message peut porter `OFF_DUTY` avec `driverId`, `shiftId` et `currentRideId` à `null`. C'est le cas quand la tablette renvoie, après une coupure, des points mesurés pendant un service fermé depuis, plus récents que la dernière position en service connue : ce sont des positions en service, et la règle d'« Émission » ci-dessus les diffuse, car elle n'écarte que les points plus anciens que cette dernière position. L'état du véhicule est lu au moment du message, pas à celui de la mesure.
+- **`driverId` et `driver`.** `driverId` désigne le chauffeur du service ouvert, même quand son compte est introuvable dans l'annuaire des comptes. Dans ce cas, `VehicleLiveStatus.driver` vaut `null` dans la vue REST, alors que le message porte `driverId`.
+- **Champs de `VehicleLiveStatus` absents du message** (minimisation) : `vehicle.plateNumber`, le prénom et le nom du chauffeur, `silent`. La tablette silencieuse se suit par `/topic/alerts` (alerte `TABLET_SILENT`, section 3.3) et par l'état initial.
+
 ### 3.2 `/topic/fleet/rides` — courses en direct pour le back-office
 
 - **Abonnés autorisés** : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`. `ADMIN` est refusé (contrat 3.7.0) : les messages `RIDE_STATUS_CHANGED` et `RIDE_UPDATED` portent l'objet `Ride` complet, celui que rend `getRide`, motif d'annulation compris, et l'administrateur ne lit pas `getRide` (ADR 0048, point 4 : « l'administrateur ne voit pas le motif d'annulation d'une course »).
