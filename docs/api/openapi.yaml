@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.7.0
+  version: 3.7.1
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -6823,25 +6823,38 @@ components:
         vehicle:
           $ref: '#/components/schemas/VehicleSummary'
         driver:
+          description: |
+            Chauffeur du service ouvert du véhicule. `null` sans service ouvert (`OFF_DUTY`), ou si
+            le compte du chauffeur est introuvable dans l'annuaire des comptes.
           oneOf:
             - $ref: '#/components/schemas/DriverSummary'
             - type: 'null'
         shiftId:
           type: [string, 'null']
           format: uuid
+          description: Service ouvert du véhicule ; `null` sans service ouvert (`OFF_DUTY`).
         availability:
           $ref: '#/components/schemas/DriverAvailability'
         currentRideId:
           type: [string, 'null']
           format: uuid
+          description: |
+            Course `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE` du chauffeur du service ouvert, renseignée
+            seulement avec `ON_RIDE` ; `null` avec `AVAILABLE` et `OFF_DUTY`.
         lastPosition:
+          description: |
+            Dernière position en service (ADR 0011) ; `null` si le véhicule n'en a aucune.
+            `speedMetersPerSecond`, `headingDegrees` et `accuracyMeters` y valent `null` quand la
+            tablette ne les a pas envoyés. `source` est toujours renseignée.
           oneOf:
             - $ref: '#/components/schemas/PositionPoint'
             - type: 'null'
         receivedAt:
           type: [string, 'null']
           format: date-time
-          description: Heure de réception de la dernière position par le serveur.
+          description: |
+            Heure de réception de la dernière position par le serveur ; `null` si et seulement si
+            `lastPosition` vaut `null`.
         silent:
           type: boolean
           description: Vrai si une alerte « tablette silencieuse » est ouverte pour ce véhicule.
