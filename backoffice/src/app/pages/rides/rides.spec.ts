@@ -13,6 +13,7 @@ import {
 } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
 import { ride } from '../../../testing/ride-fixtures';
 import { DriverSummary, Ride, RIDE_STATUSES } from '../../api/ride.models';
@@ -23,7 +24,14 @@ import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { formatPhoneNumber } from './ride-format';
-import { RIDE_PAGE_SIZE, RIDE_READ_ROLES, Rides, RIDES_REFRESH_SECONDS } from './rides';
+import { FLEET_RIDES_TOPIC } from '../../realtime/realtime.service';
+import {
+  RIDE_PAGE_SIZE,
+  RIDE_READ_ROLES,
+  Rides,
+  RIDES_PUSH_ANNOUNCE_MS,
+  RIDES_REFRESH_SECONDS,
+} from './rides';
 
 const RIDES_URL = '/api/v1/rides';
 
@@ -95,9 +103,11 @@ describe('Courses : liste', () => {
   let http: HttpTestingController;
   let root: HTMLElement;
   let auth: FakeAuthService;
+  let realtime: FakeRealtimeService;
 
   async function render(roles: readonly BackofficeRole[] = ['OPERATOR']) {
     auth = new FakeAuthService(roles);
+    realtime = new FakeRealtimeService();
     TestBed.configureTestingModule({
       imports: [Rides],
       providers: [
@@ -106,6 +116,7 @@ describe('Courses : liste', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(auth),
+        provideFakeRealtime(realtime),
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -528,7 +539,7 @@ describe('Courses : liste', () => {
 
       const intro = typed(root.querySelector('.page-intro'));
       expect(intro).toBe(
-        `Toutes les courses, de la plus récente à la plus ancienne${NBSP}: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar. La liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
+        `Toutes les courses, de la plus récente à la plus ancienne${NBSP}: commandées dans l'app, saisies par l'opérateur ou hélées dans la rue. Ouvrez une course par sa date pour voir son détail et, pour une course annulée, le motif. Les heures sont celles de Dakar. Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s La liste est relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes, et à tout moment avec «${NBSP}Actualiser${NBSP}». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.`,
       );
     });
 
@@ -908,6 +919,294 @@ describe('Courses : liste', () => {
       // Plus aucun tour : aucune lecture après la destruction.
       vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 3);
       http.expectNone((r) => r.url === RIDES_URL);
+    });
+  });
+
+  describe('mises à jour poussées (/topic/fleet/rides)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Course déjà affichée, dans un état plus récent (`revision` supérieure). */
+    function newer(item: Ride, changes: Partial<Ride>): Ride {
+      return { ...item, ...changes, revision: item.revision + 1 };
+    }
+
+    /** Session ouverte : la page relit la première page (resynchronisation), servie par `items`. */
+    async function goLive(items: Ride[], nextCursor: string | null = null) {
+      realtime.open();
+      await settle();
+      expectRides().flush({ items, nextCursor });
+      await settle();
+    }
+
+    async function push(item: Ride) {
+      realtime.pushRide(item);
+      await settle();
+    }
+
+    function modeText(): string {
+      return typed(root.querySelector('[data-testid="rides-mode"]'));
+    }
+
+    async function modeAnnounced(): Promise<string> {
+      await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+      await settle();
+      const zone = root.querySelector('[data-testid="rides-mode-announce"]');
+      expect(zone?.getAttribute('role')).toBe('status');
+      expect(zone?.getAttribute('aria-live')).toBe('polite');
+      return text(zone);
+    }
+
+    it('s’abonne à /topic/fleet/rides et se désabonne à la destruction de la page', async () => {
+      await load();
+      expect(realtime.watched).toEqual([FLEET_RIDES_TOPIC]);
+      expect(realtime.listeners).toBe(1);
+
+      fixture.destroy();
+
+      expect(realtime.listeners).toBe(0);
+    });
+
+    it('dit le mode actif dans l’introduction et n’annonce que ses changements', async () => {
+      await load([HAILED, OPERATOR]);
+      expect(root.querySelector('[data-testid="rides-mode"]')?.getAttribute('data-mode')).toBe(
+        'fallback',
+      );
+      expect(modeText()).toMatch(new RegExp(`^Relecture toutes les ${RIDES_REFRESH_SECONDS}`));
+
+      // Premier mode établi à l'ouverture de la page : déjà dit par l'introduction, pas annoncé.
+      await goLive([HAILED, OPERATOR]);
+      expect(root.querySelector('[data-testid="rides-mode"]')?.getAttribute('data-mode')).toBe(
+        'live',
+      );
+      expect(modeText()).toBe(
+        `En direct Chaque changement de course s'affiche dès qu'il a lieu, sans relire la liste, et «${NBSP}Actualiser${NBSP}» la relit à tout moment. Si la connexion est coupée, la liste est de nouveau relue toutes les ${RIDES_REFRESH_SECONDS}${NBSP}secondes.`,
+      );
+      expect(await modeAnnounced()).toBe('');
+
+      realtime.drop();
+      await settle();
+      expect(modeText()).toMatch(/^Relecture toutes les/);
+      expect(await modeAnnounced()).toBe(
+        `Mises à jour en direct interrompues : la liste est relue toutes les ${RIDES_REFRESH_SECONDS} secondes.`,
+      );
+
+      await goLive([HAILED, OPERATOR]);
+      expect(await modeAnnounced()).toBe(
+        `Mises à jour en direct rétablies : chaque changement de course s'affiche dès qu'il a lieu.`,
+      );
+
+      // Les messages eux-mêmes ne touchent pas à cette zone.
+      await push(newer(HAILED, { status: 'TERMINEE' }));
+      expect(await modeAnnounced()).toBe(
+        `Mises à jour en direct rétablies : chaque changement de course s'affiche dès qu'il a lieu.`,
+      );
+    });
+
+    it('met à jour la ligne de la course, sans relire la liste ni l’annoncer', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      const before = await announced();
+
+      await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+      expect(rows()).toHaveLength(2);
+      http.expectNone((r) => r.url === RIDES_URL);
+      expect(await announced()).toBe(before);
+    });
+
+    it('ignore un message plus ancien que la ligne affichée', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+
+      await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+      // Message en retard : revision inférieure, même si version est plus grande.
+      await push({ ...OPERATOR, status: 'RECHERCHE', version: OPERATOR.version + 5 });
+
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+    });
+
+    it('ajoute une nouvelle course en tête et l’annonce une seule fois, regroupée', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+
+      const created = ride({
+        id: 'r-4',
+        origin: 'HELEE',
+        status: 'EN_COURSE',
+        revision: 1,
+        passenger: null,
+        createdAt: '2026-10-31T10:25:00Z',
+      });
+      const other = ride({ id: 'r-5', revision: 1, createdAt: '2026-10-31T10:26:00Z' });
+      await push(created);
+      await push(other);
+
+      expect(rows()).toHaveLength(4);
+      expect(root.querySelectorAll('[data-ride-row]')[0].getAttribute('data-ride-row')).toBe('r-5');
+      expect(root.querySelectorAll('[data-ride-row]')[1].getAttribute('data-ride-row')).toBe('r-4');
+      await new Promise((resolve) => setTimeout(resolve, RIDES_PUSH_ANNOUNCE_MS));
+      expect(await announced()).toBe(`Liste mise à jour en direct : 4 courses affichées.`);
+    });
+
+    it('ignore une nouvelle course hors du filtre, et retire celle qui en sort', async () => {
+      await load([HAILED, OPERATOR]);
+      await chooseStatus('DISPATCH_OPERATEUR');
+      await submitFilters();
+      expectRides().flush({ items: [OPERATOR], nextCursor: null });
+      await settle();
+      await goLive([OPERATOR]);
+
+      await push(
+        ride({ id: 'r-4', status: 'RECHERCHE', revision: 1, createdAt: '2026-10-31T10:25:00Z' }),
+      );
+      expect(rows()).toHaveLength(1);
+
+      await push(
+        ride({
+          id: 'r-5',
+          status: 'DISPATCH_OPERATEUR',
+          revision: 1,
+          createdAt: '2026-10-31T10:26:00Z',
+        }),
+      );
+      expect(rows()).toHaveLength(2);
+
+      await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+      expect(rows()).toHaveLength(1);
+      expect(root.querySelector('[data-ride-row="r-2"]')).toBeNull();
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('arrête la relecture toutes les 30 secondes, la reprend pendant une coupure, puis relit à la reconnexion', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 3);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      // Coupure : repli.
+      realtime.drop();
+      await settle();
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+
+      // Reconnexion : relecture complète aussitôt, puis plus de relecture périodique.
+      realtime.open();
+      await settle();
+      const resync = expectRides();
+      expect(resync.request.params.keys()).toEqual(['limit']);
+      resync.flush({ items: [HAILED, newer(OPERATOR, { status: 'ACCEPTEE' })], nextCursor: null });
+      await settle();
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 2);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('garde l’état poussé pendant la relecture de resynchronisation quand il est plus récent', async () => {
+      await load([HAILED, OPERATOR]);
+      realtime.open();
+      await settle();
+      const resync = expectRides();
+
+      await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+      // Réponse servie avant la transition : plus ancienne.
+      resync.flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+    });
+
+    it('session ouverte pendant la première lecture : la liste est relue à sa réponse', async () => {
+      await render();
+      const first = expectRides();
+      realtime.open();
+      await settle();
+
+      first.flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('volet ouvert : la ligne prend le nouvel état, aucune ligne n’est ajoutée, et la liste est relue à la fermeture', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      const opener = root.querySelector<HTMLElement>(`[data-ride-detail="${HAILED.id}"]`);
+      opener?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${HAILED.id}`)
+        .flush(HAILED);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${HAILED.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+
+      await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+      await push(ride({ id: 'r-4', revision: 1, createdAt: '2026-10-31T10:25:00Z' }));
+      expect(cell(1, 'ride-status')).toBe('Acceptée');
+      expect(rows()).toHaveLength(2);
+      http.expectNone((r) => r.url === RIDES_URL);
+
+      const close = Array.from(root.querySelectorAll<HTMLButtonElement>('dialog button')).find(
+        (item) => text(item) === 'Fermer',
+      );
+      close?.click();
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
+
+      const resync = expectRides();
+      resync.flush({
+        items: [
+          ride({ id: 'r-4', revision: 1, createdAt: '2026-10-31T10:25:00Z' }),
+          HAILED,
+          newer(OPERATOR, { status: 'ACCEPTEE' }),
+        ],
+        nextCursor: null,
+      });
+      await settle();
+      expect(rows()).toHaveLength(3);
+    });
+
+    it('plusieurs pages : les messages s’appliquent, et la reconnexion ne retire pas les pages suivantes', async () => {
+      await load([HAILED, OPERATOR], 'curseur-2');
+      await goLive([HAILED, OPERATOR], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectRides().flush({ items: [PAID], nextCursor: 'curseur-3' });
+      await settle();
+      expect(rows()).toHaveLength(3);
+      // Rien n'est suspendu en direct : pas de note de suspension.
+      expect(text(root.querySelector('[data-testid="rides-note-slot"]'))).toBe('');
+
+      await push(newer(PAID, { status: 'ANNULEE' }));
+      expect(cell(2, 'ride-status')).toBe('Annulée');
+
+      realtime.drop();
+      await settle();
+      realtime.open();
+      await settle();
+      expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: 'curseur-2' });
+      await settle();
+
+      expect(rows()).toHaveLength(3);
+      expect(cell(2, 'ride-status')).toBe('Annulée');
+      expect(hasButton('Afficher plus')).toBe(true);
     });
   });
 

@@ -7,7 +7,28 @@
       </button>
     }
   </div>
-  <p class="page-intro">{{ 'rides.intro' | translate: { seconds: refreshSeconds } }}</p>
+  <!-- Le mode actif (mises à jour en direct ou relecture toutes les 30 s) est dit dans
+       l'introduction ; son changement est annoncé une fois par la zone polie ci-dessous, jamais à
+       chaque message reçu. -->
+  <p class="page-intro" data-testid="rides-intro">
+    {{ 'rides.intro' | translate }}
+    <span class="mode" data-testid="rides-mode" [attr.data-mode]="live() ? 'live' : 'fallback'">
+      @if (live()) {
+        <span class="badge mode-badge mode-live">{{ 'rides.mode.liveLabel' | translate }}</span>
+        {{ 'rides.mode.live' | translate: { seconds: refreshSeconds } }}
+      } @else {
+        <span class="badge mode-badge mode-fallback">{{
+          'rides.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
+        }}</span>
+        {{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}
+      }
+    </span>
+  </p>
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="rides-mode-announce">
+    @if (modeAnnouncement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
 </header>
 
 <div class="notice-zone" role="status" aria-live="polite">
@@ -34,8 +55,10 @@
         <!-- Place de la note réservée dans tous les états : quand la note apparaît ou disparaît,
              l'en-tête du bloc garde sa hauteur, et les filtres et le tableau ne bougent pas. -->
         <div class="read-at-note-slot" data-testid="rides-note-slot">
+          <!-- En mises à jour en direct, rien n'est suspendu : pas de note de suspension. L'échec
+               d'une relecture (resynchronisation comprise) est signalé dans les deux modes. -->
           @if (rides().kind === 'loaded' && readAt()) {
-            @if (rides().extraPages) {
+            @if (rides().extraPages && !live()) {
               <p class="read-at-note">{{ 'rides.autoPaused' | translate }}</p>
             } @else if (autoFailed()) {
               <p class="read-at-note read-at-warning">{{ 'rides.autoFailed' | translate }}</p>
