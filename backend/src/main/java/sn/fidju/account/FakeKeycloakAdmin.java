@@ -55,13 +55,68 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
         return id;
     }
 
+    /**
+     * Un compte inconnu du faux fournisseur n'est pas une erreur (voir {@link #setEnabled}) : rien n'est retenu. Un
+     * rôle déjà attribué non plus.
+     */
     @Override
     public synchronized void assignRealmRoles(UUID userId, Set<Role> roles) {
         Account account = accounts.get(userId);
         if (account == null) {
-            throw new KeycloakAdminException("Faux Keycloak : compte inconnu.", 404);
+            log.info("Faux Keycloak : rôles du compte {} non retenus, compte inconnu (aucun compte réel).", userId);
+            return;
         }
         account.roles().addAll(roles);
+    }
+
+    /** Un compte inconnu ou un rôle absent ne sont pas des erreurs (voir {@link #assignRealmRoles}). */
+    @Override
+    public synchronized void removeRealmRoles(UUID userId, Set<Role> roles) {
+        Account account = accounts.get(userId);
+        if (account == null) {
+            log.info("Faux Keycloak : rôles du compte {} non retirés, compte inconnu (aucun compte réel).", userId);
+            return;
+        }
+        account.roles().removeAll(roles);
+    }
+
+    /**
+     * Tient, comme Keycloak, l'unicité du nom d'utilisateur et du courriel sans tenir compte de la casse. Un compte
+     * inconnu du faux fournisseur n'est pas une erreur (voir {@link #setEnabled}) : rien n'est retenu.
+     */
+    @Override
+    public synchronized void updateUser(UUID userId, UserChange change) {
+        if (change.isEmpty()) {
+            return;
+        }
+        Account account = accounts.get(userId);
+        if (account == null) {
+            log.info("Faux Keycloak : compte {} non modifié, compte inconnu (aucun compte réel).", userId);
+            return;
+        }
+        String username = change.username() == null ? account.username() : change.username().toLowerCase(Locale.ROOT);
+        String email = !change.emailChanged()
+                ? account.email()
+                : change.email() == null ? null : change.email().toLowerCase(Locale.ROOT);
+        for (Map.Entry<UUID, Account> other : accounts.entrySet()) {
+            if (other.getKey().equals(userId)) {
+                continue;
+            }
+            if (other.getValue().username().equals(username)) {
+                throw KeycloakAdminException.conflict(KeycloakAdminException.Conflict.USERNAME);
+            }
+            if (email != null && email.equals(other.getValue().email())) {
+                throw KeycloakAdminException.conflict(KeycloakAdminException.Conflict.EMAIL);
+            }
+        }
+        accounts.put(userId, new Account(
+                username,
+                change.firstName() == null ? account.firstName() : change.firstName(),
+                change.lastName() == null ? account.lastName() : change.lastName(),
+                email,
+                account.createdAt(),
+                account.roles()));
+        log.info("Faux Keycloak : compte {} modifié ({}, aucun compte réel).", userId, change);
     }
 
     @Override
@@ -126,6 +181,17 @@ class FakeKeycloakAdmin implements KeycloakAdmin {
     synchronized Set<Role> rolesOf(UUID userId) {
         Account account = accounts.get(userId);
         return account == null ? Set.of() : Set.copyOf(account.roles());
+    }
+
+    /** Nom d'utilisateur du compte (en minuscules, comme Keycloak), ou vide s'il est inconnu (pour les tests). */
+    synchronized Optional<String> usernameOf(UUID userId) {
+        return Optional.ofNullable(accounts.get(userId)).map(Account::username);
+    }
+
+    /** Prénom, nom et courriel du compte, séparés par « | », ou vide s'il est inconnu (pour les tests). */
+    synchronized Optional<String> identityOf(UUID userId) {
+        return Optional.ofNullable(accounts.get(userId))
+                .map(account -> account.firstName() + "|" + account.lastName() + "|" + account.email());
     }
 
     /** Nombre de comptes (pour les tests). */

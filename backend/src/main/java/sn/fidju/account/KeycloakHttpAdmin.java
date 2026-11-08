@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.LinkedMultiValueMap;
@@ -34,7 +35,8 @@ import org.springframework.web.util.UriUtils;
  * confidentiel {@code fidju-backend} (jeton obtenu par {@code client_credentials}).
  *
  * <p>Droits nécessaires au compte de service (rôles du client {@code realm-management}) : {@code manage-users} (création,
- * attribution des rôles, suppression, désactivation et réactivation, révocation des sessions) et {@code view-users}
+ * modification, attribution et retrait des rôles, suppression, désactivation et réactivation, révocation des sessions)
+ * et {@code view-users}
  * (recherche d'un compte par nom d'utilisateur, lecture d'un compte et de ses rôles et des rôles de royaume qui lui sont
  * attribuables, {@code role-mappings/realm/available}, qui évite le droit {@code view-realm}).
  *
@@ -183,6 +185,11 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
         }
     }
 
+    /**
+     * Rôles choisis parmi les rôles attribuables au compte ({@code role-mappings/realm/available}). Un rôle absent de
+     * cette liste est cherché parmi les rôles déjà attribués ({@code role-mappings/realm}) : déjà attribué, il est
+     * ignoré (renvoi d'une modification interrompue) ; sinon, refus.
+     */
     @Override
     public void assignRealmRoles(UUID userId, Set<Role> roles) {
         String mappings = adminRealmUrl + "/users/" + userId + "/role-mappings/realm";
@@ -193,18 +200,23 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
                     .retrieve()
                     .body(ROLE_LIST);
             List<RealmRole> selected = new ArrayList<>();
+            List<RealmRole> assigned = null;
             for (Role role : roles) {
-                RealmRole match = available == null
-                        ? null
-                        : available.stream()
-                                .filter(candidate -> role.name().equals(candidate.name()))
-                                .findFirst()
-                                .orElse(null);
+                RealmRole match = named(available, role);
                 if (match == null) {
+                    if (assigned == null) {
+                        assigned = rest.get().uri(URI.create(mappings)).headers(bearer()).retrieve().body(ROLE_LIST);
+                    }
+                    if (named(assigned, role) != null) {
+                        continue;
+                    }
                     throw new KeycloakAdminException(
                             "Rôle de royaume " + role.name() + " introuvable ou non attribuable dans Keycloak.", (Integer) null);
                 }
                 selected.add(match);
+            }
+            if (selected.isEmpty()) {
+                return;
             }
             rest.post()
                     .uri(URI.create(mappings))
@@ -216,6 +228,112 @@ final class KeycloakHttpAdmin implements KeycloakAdmin {
         } catch (RestClientException e) {
             throw failure("attribution des rôles", e);
         }
+    }
+
+    /**
+     * Lit les rôles attribués directement au compte ({@code GET .../role-mappings/realm}), puis retire ceux de
+     * {@code roles} qu'il porte ({@code DELETE .../role-mappings/realm}, avec leurs représentations telles que lues).
+     * Aucun appel d'écriture si le compte n'en porte aucun.
+     */
+    @Override
+    public void removeRealmRoles(UUID userId, Set<Role> roles) {
+        URI mappings = URI.create(adminRealmUrl + "/users/" + userId + "/role-mappings/realm");
+        try {
+            List<RealmRole> assigned = rest.get().uri(mappings).headers(bearer()).retrieve().body(ROLE_LIST);
+            List<RealmRole> selected = new ArrayList<>();
+            for (Role role : roles) {
+                RealmRole match = named(assigned, role);
+                if (match != null) {
+                    selected.add(match);
+                }
+            }
+            if (selected.isEmpty()) {
+                return;
+            }
+            rest.method(HttpMethod.DELETE)
+                    .uri(mappings)
+                    .headers(bearer())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(selected)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientException e) {
+            throw failure("retrait des rôles", e);
+        }
+    }
+
+    /**
+     * Lit le compte ({@code GET .../users/{id}}), change les seuls champs demandés, puis le renvoie entier
+     * ({@code PUT .../users/{id}}), comme {@link #setEnabled}, pour n'effacer aucun autre champ. Un courriel effacé est
+     * envoyé vide ({@code ""}), Keycloak ignorant un champ nul. Un courriel changé est marqué non vérifié.
+     *
+     * <p>Nom d'utilisateur changé : Keycloak ne l'accepte que si le royaume l'autorise ({@code editUsernameAllowed}),
+     * et peut ignorer la demande sans erreur. Le compte est donc relu après l'écriture : si son nom d'utilisateur n'est
+     * pas celui demandé (sans tenir compte de la casse), l'appel échoue, plutôt que de laisser le cœur et Keycloak en
+     * désaccord sur l'identifiant de connexion.
+     */
+    @Override
+    public void updateUser(UUID userId, UserChange change) {
+        if (change.isEmpty()) {
+            return;
+        }
+        URI user = URI.create(adminRealmUrl + "/users/" + userId);
+        Map<String, Object> representation = readUser(user);
+        if (change.username() != null) {
+            representation.put("username", change.username());
+        }
+        if (change.firstName() != null) {
+            representation.put("firstName", change.firstName());
+        }
+        if (change.lastName() != null) {
+            representation.put("lastName", change.lastName());
+        }
+        if (change.emailChanged()) {
+            representation.put("email", change.email() == null ? "" : change.email());
+            representation.put("emailVerified", false);
+        }
+        try {
+            rest.put()
+                    .uri(user)
+                    .headers(bearer())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(representation)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException.Conflict e) {
+            // Keycloak : « User exists with same username » ou « User exists with same email ».
+            boolean email = e.getResponseBodyAsString().toLowerCase(Locale.ROOT).contains("email");
+            throw KeycloakAdminException.conflict(
+                    email ? KeycloakAdminException.Conflict.EMAIL : KeycloakAdminException.Conflict.USERNAME);
+        } catch (RestClientException e) {
+            throw failure("modification du compte", e);
+        }
+        if (change.username() != null) {
+            Object stored = readUser(user).get("username");
+            if (!(stored instanceof String username) || !username.equalsIgnoreCase(change.username())) {
+                throw new KeycloakAdminException("Keycloak n'a pas changé le nom d'utilisateur : modification du nom"
+                        + " d'utilisateur non autorisée dans le royaume (editUsernameAllowed).", (Integer) null);
+            }
+        }
+    }
+
+    private Map<String, Object> readUser(URI user) {
+        Map<String, Object> representation;
+        try {
+            representation = rest.get().uri(user).headers(bearer()).retrieve().body(REPRESENTATION);
+        } catch (RestClientException e) {
+            throw failure("lecture du compte", e);
+        }
+        if (representation == null) {
+            throw new KeycloakAdminException("Keycloak n'a pas renvoyé le compte.", (Integer) null);
+        }
+        return representation;
+    }
+
+    private static RealmRole named(List<RealmRole> roles, Role role) {
+        return roles == null
+                ? null
+                : roles.stream().filter(candidate -> role.name().equals(candidate.name())).findFirst().orElse(null);
     }
 
     /**

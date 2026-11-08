@@ -1,0 +1,155 @@
+package sn.fidju.account;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.account.StaffUserRepository.StoredUser;
+import sn.fidju.account.StaffUserViews.User;
+
+/**
+ * Modification d'un compte chauffeur ou back-office ({@code updateUser}, L1-ACC-02) : identité, rôles et profil
+ * chauffeur, dans la table locale et dans Keycloak. Seuls les champs présents dans le corps sont modifiés (contrat).
+ *
+ * <p>Dans une transaction :
+ *
+ * <ol>
+ *   <li>verrou consultatif de l'annuaire (le même que {@code createUser}) : les contrôles d'unicité restent vrais
+ *       jusqu'à l'écriture ; puis ligne du compte verrouillée ({@code 404 RESOURCE_NOT_FOUND} si le compte est inconnu
+ *       ou n'est qu'un passager, comme {@code getUser}) ;
+ *   <li>règles qui dépendent du compte ({@link StaffUserUpdate#applyTo}) : {@code 400} pour un profil chauffeur sans le
+ *       rôle {@code DRIVER}, {@code 422 DRIVER_PROFILE_REQUIRED} pour le rôle {@code DRIVER} sans profil ;
+ *   <li>unicité dans la table locale, hors du compte lui-même, des seules valeurs qui changent : matricule
+ *       ({@code 409 EMPLOYEE_NUMBER_ALREADY_EXISTS}, sans tenir compte de la casse), puis numéro et courriel
+ *       ({@code 409 USER_ALREADY_EXISTS}) ;
+ *   <li>appels à Keycloak, chacun inscrit au journal d'audit ({@link KeycloakAdminJournal}), et seulement s'il y a
+ *       quelque chose à changer : nom d'utilisateur, prénom, nom, courriel ({@code UPDATE_USER}) ; rôles retirés
+ *       ({@code REMOVE_REALM_ROLES}) ; rôles ajoutés ({@code ASSIGN_REALM_ROLES}). Un nom d'utilisateur ou un courriel
+ *       déjà pris dans Keycloak seul donne les mêmes refus {@code 409} que la table locale ;
+ *   <li>écriture locale (auteur et heure dans {@code updated_by_id} et {@code updated_at}), puis une ligne du journal des
+ *       modifications ({@link StaffUserChangeTrace} : compte, auteur, heure, noms des champs changés).
+ * </ol>
+ *
+ * <p><b>Nom d'utilisateur Keycloak</b> ({@link StaffUserUpdate#username}) : le matricule d'un compte qui a un profil
+ * chauffeur (ADR 0010), le numéro sinon (choix provisoire de {@code createUser}). Il change avec le matricule, avec le
+ * numéro d'un compte sans profil chauffeur, ou quand un profil chauffeur est donné à un compte qui n'en avait pas.
+ *
+ * <p><b>Échec de Keycloak</b> (même raisonnement que {@link StaffUserService#deactivate} : la table locale ne doit
+ * jamais annoncer un état plus sûr que celui que le cœur applique réellement). Les rôles d'un jeton viennent de Keycloak,
+ * pas de la table locale : si la table locale était validée alors que Keycloak a échoué, un rôle retiré pourrait
+ * paraître retiré au back-office tout en restant dans les jetons. Toute exception pendant les appels à Keycloak annule
+ * donc la transaction : rien n'est écrit dans la table locale ni dans le journal des modifications, la requête échoue
+ * en erreur serveur, jamais mémorisée par la clé d'idempotence, et le renvoi (même clé ou sans clé) refait tous les
+ * appels, qui sont sans effet s'ils ont déjà été faits. Les appels sont ordonnés pour que l'état laissé dans Keycloak
+ * par un échec en cours de route n'accorde jamais plus de droits que l'ancien ou le nouvel état : identité d'abord (le
+ * seul appel qui peut être refusé en {@code 409}, avant tout changement de rôle), puis retraits, puis ajouts. Au pire,
+ * Keycloak a déjà la nouvelle identité ou moins de rôles que la table locale jusqu'au renvoi. Aucune compensation n'est
+ * tentée : elle pourrait échouer à son tour, et le renvoi converge.
+ *
+ * <p>Un refus métier ({@link AccountException}) est toujours décidé avant toute écriture, locale ou dans Keycloak :
+ * la transaction est validée (pour la mémorisation par clé d'idempotence) sans rien laisser derrière elle.
+ */
+@Service
+class StaffUserUpdateService {
+
+    private static final Logger log = LoggerFactory.getLogger(StaffUserUpdateService.class);
+
+    private final StaffUserRepository users;
+    private final KeycloakAdminJournal keycloak;
+    private final StaffUserChangeTrace changeTrace;
+    private final Clock clock;
+
+    StaffUserUpdateService(
+            StaffUserRepository users, KeycloakAdminJournal keycloak, StaffUserChangeTrace changeTrace, Clock clock) {
+        this.users = users;
+        this.keycloak = keycloak;
+        this.changeTrace = changeTrace;
+        this.clock = clock;
+    }
+
+    /**
+     * {@code updateUser}.
+     *
+     * @param authorId administrateur ({@code sub} du jeton)
+     * @throws AccountException {@code 404 RESOURCE_NOT_FOUND}, {@code 400 VALIDATION_ERROR} ({@code driverProfile}),
+     *     {@code 422 DRIVER_PROFILE_REQUIRED}, {@code 409 EMPLOYEE_NUMBER_ALREADY_EXISTS} ou
+     *     {@code 409 USER_ALREADY_EXISTS} (rien n'est changé)
+     * @throws RuntimeException tout échec pendant les appels à Keycloak ({@link KeycloakAdminException} le plus
+     *     souvent), transaction annulée
+     */
+    @Transactional(noRollbackFor = AccountException.class)
+    public User update(UUID userId, StaffUserUpdate update, UUID authorId) {
+        users.lockDirectory();
+        StoredUser current = users.lockStaffById(userId).orElseThrow(AccountException::notFound);
+        StaffUserUpdate.Result result = update.applyTo(current);
+
+        if (result.changes(StaffUserUpdate.Field.EMPLOYEE_NUMBER)
+                && users.employeeNumberTakenByOther(result.employeeNumber(), userId)) {
+            throw employeeNumberTaken();
+        }
+        if ((result.changes(StaffUserUpdate.Field.PHONE_NUMBER)
+                        && users.phoneNumberTakenByOther(result.phoneNumber(), userId))
+                || (result.changes(StaffUserUpdate.Field.EMAIL)
+                        && result.email() != null
+                        && users.emailTakenByOther(result.email(), userId))) {
+            throw userTaken();
+        }
+
+        if (!result.keycloakChange().isEmpty()) {
+            try {
+                keycloak.updateUser(authorId, userId, result.keycloakChange());
+            } catch (KeycloakAdminException e) {
+                if (e.conflict() == KeycloakAdminException.Conflict.USERNAME) {
+                    // Le nom d'utilisateur demandé est le matricule (profil chauffeur) ou le numéro.
+                    throw result.employeeNumber() != null ? employeeNumberTaken() : userTaken();
+                }
+                if (e.conflict() == KeycloakAdminException.Conflict.EMAIL) {
+                    throw userTaken();
+                }
+                throw keycloakFailure(userId, authorId, e);
+            } catch (RuntimeException e) {
+                throw keycloakFailure(userId, authorId, e);
+            }
+        }
+        try {
+            if (!result.rolesRemoved().isEmpty()) {
+                keycloak.removeRealmRoles(authorId, userId, result.rolesRemoved());
+            }
+            if (!result.rolesAdded().isEmpty()) {
+                keycloak.assignRealmRoles(authorId, userId, result.rolesAdded());
+            }
+        } catch (RuntimeException e) {
+            throw keycloakFailure(userId, authorId, e);
+        }
+
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        if (!result.changed().isEmpty()) {
+            users.update(userId, result, authorId, now);
+        }
+        changeTrace.record(userId, authorId, now, result.changed());
+        log.info("Compte {} modifié par {} : champs changés {}.", userId, authorId,
+                result.changed().stream().map(StaffUserUpdate.Field::contractName).toList());
+        return StaffUserService.view(users.findById(userId).orElseThrow());
+    }
+
+    /** Journalise l'échec (identifiants seulement) et le renvoie tel quel : la transaction est annulée. */
+    private static RuntimeException keycloakFailure(UUID userId, UUID authorId, RuntimeException e) {
+        log.error("Modification du compte {} par {} inachevée dans Keycloak : rien n'est écrit dans le cœur, à renvoyer"
+                + " ({}).", userId, authorId, e.getClass().getSimpleName());
+        return e;
+    }
+
+    private static AccountException employeeNumberTaken() {
+        return new AccountException(
+                AccountException.Code.EMPLOYEE_NUMBER_ALREADY_EXISTS, "Ce matricule est déjà utilisé.");
+    }
+
+    private static AccountException userTaken() {
+        return new AccountException(
+                AccountException.Code.USER_ALREADY_EXISTS, "Ce numéro de téléphone ou ce courriel est déjà utilisé.");
+    }
+}

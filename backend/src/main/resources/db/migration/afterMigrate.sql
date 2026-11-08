@@ -212,3 +212,19 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Journal des modifications d'un compte (updateUser, L1-ACC-02, V30). Même règle que staff_user_access_traces : une
+-- modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde SELECT et INSERT, perd UPDATE,
+-- DELETE et TRUNCATE. La durée de conservation n'est pas fixée (question ouverte de l'ADR 0041) et aucune purge
+-- n'existe ; la purge, quand sa durée sera décidée, rendra DELETE dans la même pull request.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V30 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait staff_user_changes adapte ces lignes dans la
+-- même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".staff_user_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".staff_user_changes FROM fidju_app;
+    END IF;
+END
+$$;
