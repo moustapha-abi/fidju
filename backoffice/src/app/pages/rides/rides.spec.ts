@@ -24,6 +24,7 @@ import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { KnownRides } from './ride-feed';
+import { RidesPage } from './rides-page';
 import { formatPhoneNumber } from './ride-format';
 import { FLEET_RIDES_TOPIC } from '../../realtime/realtime.service';
 import {
@@ -1920,7 +1921,8 @@ describe('Courses : rôles', () => {
   it('sert l’écran des courses, plus la page « À venir »', async () => {
     const route = (routes[0].children ?? []).find((child) => child.path === 'courses');
     const component = await (route?.loadComponent as () => Promise<unknown>)();
-    expect(component).toBe(Rides);
+    // Page à deux vues : « Toutes les courses » (`Rides`) et « Non payées » (L1-PAY-02).
+    expect(component).toBe(RidesPage);
   });
 
   it.each<BackofficeRole>(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'])(

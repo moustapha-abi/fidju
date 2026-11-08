@@ -8,7 +8,7 @@ const SCREENS: Record<string, Routes[number]['loadComponent']> = {
   flotte: () => import('./pages/live-fleet/live-fleet').then((m) => m.LiveFleet),
   'demandes-sans-chauffeur': () =>
     import('./pages/unassigned-rides/unassigned-rides').then((m) => m.UnassignedRides),
-  courses: () => import('./pages/rides/rides').then((m) => m.Rides),
+  courses: () => import('./pages/rides/rides-page').then((m) => m.RidesPage),
   'chauffeurs-services': () =>
     import('./pages/drivers-shifts/drivers-shifts').then((m) => m.DriversShifts),
   caisse: () => import('./pages/cash-handovers/cash-handovers').then((m) => m.CashHandovers),
