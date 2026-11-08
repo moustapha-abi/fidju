@@ -1,0 +1,114 @@
+package sn.fidju.account.security;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.simp.stomp.StompCommand;
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import sn.fidju.account.Role;
+import sn.fidju.account.UserDirectory;
+import sn.fidju.shared.RealtimeRefusal;
+import sn.fidju.shared.RealtimeRefusal.Code;
+
+/**
+ * Autorisation des abonnements par rôle ({@code docs/api/websocket.md}, section 4), sans serveur : trame
+ * {@code SUBSCRIBE} d'une session déjà authentifiée par {@code CONNECT} (authentification posée dans ses attributs).
+ *
+ * <p>{@code /topic/fleet/positions} : {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} et {@code ADMIN} admis
+ * (ADR 0043 et 0044, C5) ; {@code PASSENGER}, {@code DRIVER} et {@code TABLET} refusés ({@code FORBIDDEN}). Le rôle
+ * {@code TABLET} n'ouvre en pratique aucune session (refus au {@code CONNECT}, test d'intégration) : ce test vérifie
+ * aussi la défense au {@code SUBSCRIBE}.
+ */
+class StompAccessInterceptorSubscribeTests {
+
+    private static final Instant NOW = Instant.parse("2026-11-08T10:00:00Z");
+    private static final String FLEET_POSITIONS = "/topic/fleet/positions";
+    private static final String FLEET_RIDES = "/topic/fleet/rides";
+
+    private final StompAccessInterceptor interceptor = new StompAccessInterceptor(
+            token -> {
+                throw new AssertionError("Aucun CONNECT dans ces tests.");
+            },
+            jwt -> null,
+            new TabletEntryControls(null, null),
+            mock(UserDirectory.class),
+            Clock.fixed(NOW, ZoneOffset.UTC),
+            mock(TaskScheduler.class),
+            mock(MessageChannel.class));
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void theBackOfficeRolesSubscribeToFleetPositions(Role role) {
+        Message<byte[]> subscribe = subscribe(role, FLEET_POSITIONS);
+
+        assertThat(interceptor.preSend(subscribe, mock(MessageChannel.class))).isSameAs(subscribe);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"PASSENGER", "DRIVER", "TABLET"})
+    void theOtherRolesCannotSubscribeToFleetPositions(Role role) {
+        assertThatThrownBy(() -> interceptor.preSend(subscribe(role, FLEET_POSITIONS), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
+    /** Les quatre rôles du contrat, et eux seuls : la table des abonnés suit la section 4. */
+    @Test
+    void theSubscribersOfFleetPositionsAreTheFourBackOfficeRoles() {
+        assertThat(StompAccessInterceptor.SUBSCRIBERS.get(FLEET_POSITIONS))
+                .containsExactlyInAnyOrder(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN);
+    }
+
+    /** L'ouverture de {@code /topic/fleet/positions} à {@code ADMIN} ne change rien à {@code /topic/fleet/rides}. */
+    @Test
+    void anAdminStillCannotSubscribeToFleetRides() {
+        assertThatThrownBy(() -> interceptor.preSend(subscribe(Role.ADMIN, FLEET_RIDES), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
+    /** Destination voisine, par préfixe ou suffixe : refusée, la table ne connaît que les destinations exactes. */
+    @Test
+    void aNeighbouringDestinationIsRefused() {
+        assertThatThrownBy(() -> interceptor.preSend(
+                        subscribe(Role.OPERATOR, FLEET_POSITIONS + "/0190d0a0-0000-7000-8000-000000000001"),
+                        mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.FORBIDDEN));
+    }
+
+    private static Message<byte[]> subscribe(Role role, String destination) {
+        Jwt jwt = Jwt.withTokenValue("jeton")
+                .header("alg", "none")
+                .subject(UUID.fromString("7d1f6a5e-3b0c-4c55-9a2e-0f3a1b2c4d5e").toString())
+                .issuedAt(NOW.minusSeconds(60))
+                .expiresAt(NOW.plusSeconds(600))
+                .build();
+        JwtAuthenticationToken authentication =
+                new JwtAuthenticationToken(jwt, List.of(new SimpleGrantedAuthority(role.authority())), jwt.getSubject());
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put(StompAccessInterceptor.AUTHENTICATION_ATTRIBUTE, authentication);
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        accessor.setSessionId("session-" + role);
+        accessor.setSessionAttributes(attributes);
+        accessor.setSubscriptionId("0");
+        accessor.setDestination(destination);
+        accessor.setLeaveMutable(true);
+        return MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+    }
+}

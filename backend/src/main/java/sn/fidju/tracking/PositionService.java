@@ -16,6 +16,7 @@ import sn.fidju.driver.ShiftPeriod;
 import sn.fidju.driver.ShiftQueries;
 import sn.fidju.shared.CallingTablet;
 import sn.fidju.tracking.PositionBatchResult.Rejection;
+import sn.fidju.tracking.PositionRepository.LatestPosition;
 import sn.fidju.tracking.PositionRepository.NewPosition;
 
 /**
@@ -44,7 +45,11 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *       erreur ;
  *   <li>si au moins un point nouveau est enregistré, l'alerte « tablette silencieuse » ouverte ou accusée du véhicule
  *       est close ({@link SilentTabletAlerts#resolveOnPositions}), dans la même transaction et sous le verrou
- *       « tablette silencieuse » du véhicule, tenu jusqu'à la validation des positions.
+ *       « tablette silencieuse » du véhicule, tenu jusqu'à la validation des positions ;
+ *   <li>si le point en service le plus récent du lot est enregistré et plus récent que la dernière position en service
+ *       connue du véhicule avant le lot, le message {@code VEHICLE_POSITION} est préparé pour
+ *       {@code /topic/fleet/positions} ({@link FleetPositionMessages}), puis envoyé après la validation de la
+ *       transaction. Un lot de points anciens renvoyés après une coupure est stocké sans être diffusé.
  * </ol>
  *
  * <p>Le service peut être fermé : les points mesurés pendant sa période et renvoyés après une coupure sont acceptés.
@@ -61,6 +66,7 @@ class PositionService {
     private final PositionRepository positions;
     private final TrackingProperties properties;
     private final SilentTabletAlerts silentTablets;
+    private final FleetPositionMessages fleetPositions;
     private final Clock clock;
 
     PositionService(
@@ -68,11 +74,13 @@ class PositionService {
             PositionRepository positions,
             TrackingProperties properties,
             SilentTabletAlerts silentTablets,
+            FleetPositionMessages fleetPositions,
             Clock clock) {
         this.shifts = shifts;
         this.positions = positions;
         this.properties = properties;
         this.silentTablets = silentTablets;
+        this.fleetPositions = fleetPositions;
         this.clock = clock;
     }
 
@@ -130,15 +138,38 @@ class PositionService {
             }
         }
 
+        UUID vehicleId = shift.vehicleId();
+        Instant newestOnDuty = newestOnDuty(accepted);
+        // Dernière position en service connue avant le lot : seul un point plus récent est diffusé en direct.
+        LatestPosition before = newestOnDuty == null ? null : latestOnDuty(vehicleId);
         int stored = positions.insertIgnoringDuplicates(accepted);
         int duplicates = accepted.size() - stored;
         if (stored > 0) {
             // Retour des positions : l'alerte « tablette silencieuse » du véhicule se ferme (L1-TRK-02).
-            silentTablets.resolveOnPositions(shift.vehicleId(), now);
+            silentTablets.resolveOnPositions(vehicleId, now);
+            LatestPosition live = FleetPositionMessages.livePosition(before, latestOnDuty(vehicleId), newestOnDuty);
+            if (live != null) {
+                fleetPositions.vehiclePosition(vehicleId, live);
+            }
         }
         log.info("Positions du service {} (chauffeur {}, tablette {}, véhicule {}) : {} enregistrées, {} doublons,"
                         + " {} rejetées.",
                 shift.shiftId(), driverId, tablet.tabletId(), shift.vehicleId(), stored, duplicates, rejected.size());
         return new PositionBatchResult(stored, 0, duplicates, rejected);
+    }
+
+    private LatestPosition latestOnDuty(UUID vehicleId) {
+        return positions.findLatestOnDuty(List.of(vehicleId)).get(vehicleId);
+    }
+
+    /** Heure de mesure du point en service le plus récent, {@code null} si aucun point n'est en service. */
+    static Instant newestOnDuty(List<NewPosition> accepted) {
+        Instant newest = null;
+        for (NewPosition position : accepted) {
+            if (position.onDuty() && (newest == null || position.recordedAt().isAfter(newest))) {
+                newest = position.recordedAt();
+            }
+        }
+        return newest;
     }
 }

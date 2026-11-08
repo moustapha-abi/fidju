@@ -4,7 +4,10 @@
  * {@code /api/v1/tracking/vehicles/positions/latest} et {@code /api/v1/tracking/vehicles/{vehicleId}/positions/latest},
  * L1-TRK-01, partie 2a) ; registre des alertes et alerte « tablette silencieuse » (routes {@code /api/v1/alerts},
  * L1-TRK-02, partie 1) ; alerte « entretien dû » ({@code MAINTENANCE_DUE}), ouverte et fermée à la réception de
- * l'événement {@link sn.fidju.fleet.MaintenanceDueChanged} du module Flotte (L1-FLT-02, partie 6a). Plus tard : positions
+ * l'événement {@link sn.fidju.fleet.MaintenanceDueChanged} du module Flotte (L1-FLT-02, partie 6a) ; message temps réel
+ * {@code VEHICLE_POSITION} sur {@code /topic/fleet/positions} (L1-TRK-01, partie temps réel), publié par le module
+ * lui-même après validation du lot ({@code FleetPositionMessages}, par {@link sn.fidju.shared.RealtimePublisher}, sans
+ * événement ni registre de publications), points en service seulement (ADR 0011). Plus tard : positions
  * hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
@@ -13,8 +16,8 @@
  * règles de saisie et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
- * la tablette non tranchée), API publique {@code PositionQueries}, SPI {@code VehiclePositionObserver} et message
- * {@code VEHICLE_POSITION} (WebSocket absent), purge par catégorie (partie 2), alertes de sortie de zone et de
+ * la tablette non tranchée), API publique {@code PositionQueries}, SPI {@code VehiclePositionObserver}
+ * ({@code DRIVER_POSITION} du module Courses), purge par catégorie (partie 2), alertes de sortie de zone et de
  * circulation hors service (parties suivantes de L1-TRK-03), diffusion des alertes sur {@code /topic/alerts}.
  *
  * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module

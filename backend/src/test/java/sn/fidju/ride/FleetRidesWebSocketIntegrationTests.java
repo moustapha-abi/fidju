@@ -402,7 +402,6 @@ class FleetRidesWebSocketIntegrationTests {
     @ValueSource(strings = {
         "/topic/inconnue",
         // Destinations du contrat pas encore servies dans cette partie.
-        "/topic/fleet/positions",
         "/topic/alerts",
         "/topic/rides/0190d0a0-0000-7000-8000-000000000001/status",
         "/user/queue/dispatch/offers"
