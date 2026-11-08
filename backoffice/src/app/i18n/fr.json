@@ -1379,7 +1379,7 @@
   },
   "alertAck": {
     "title": "Prendre en charge l'alerte",
-    "intro": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée à votre nom, avec l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique.",
+    "intro": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
     "comment": "Commentaire",
     "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",
     "count": "{{count}} / {{max}} caractères",
@@ -1388,7 +1388,7 @@
     "commentRefused": "Le serveur a refusé ce commentaire. Vérifiez-le, puis réessayez.",
     "refused": "La prise en charge n'a pas été enregistrée\u00a0: le serveur a refusé le commentaire.",
     "submit": "Prendre en charge",
-    "alreadyHandled": "Cette alerte n'est plus à traiter\u00a0: elle a été prise en charge entre-temps (depuis un autre poste ou par un envoi précédent), ou fermée automatiquement. Votre saisie n'a pas été enregistrée. La liste des alertes est relue.",
+    "alreadyHandled": "Cette alerte n'est plus à traiter\u00a0: elle a déjà été prise en charge, peut-être depuis un autre poste, ou elle s'est fermée automatiquement. Votre saisie n'a pas été enregistrée. La liste des alertes est relue.",
     "notFound": "Cette alerte est introuvable\u00a0: elle n'existe plus, ou votre compte ne peut pas la prendre en charge. Rien n'a été enregistré. La liste des alertes est relue.",
     "uncertain": "La prise en charge n'est peut-être pas enregistrée\u00a0: le serveur n'a pas répondu ou a rencontré une erreur. Réessayez\u00a0: un nouvel essai ne l'enregistre pas deux fois.",
     "actorRole": {

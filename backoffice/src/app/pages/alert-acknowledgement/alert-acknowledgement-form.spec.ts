@@ -116,6 +116,12 @@ describe('Prise en charge d’une alerte : saisie', () => {
   }
 
   it('présente le commentaire comme facultatif, avec la consigne et la limite visible', () => {
+    expect(text(root.querySelector('.form-text'))).toBe(
+      "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. " +
+        `Elle est enregistrée avec votre compte et l'heure${NBSP}; les autres comptes voient ` +
+        "votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, " +
+        'au retour des positions de la tablette.',
+    );
     expect(text(root.querySelector('label[for="alert-ack-comment"]'))).toBe(
       'Commentaire (facultatif)',
     );
@@ -232,7 +238,11 @@ describe('Prise en charge d’une alerte : saisie', () => {
     );
     await settle();
 
-    expect(errorText()).toContain("Cette alerte n'est plus à traiter");
+    expect(errorText()).toBe(
+      `Cette alerte n'est plus à traiter${NBSP}: elle a déjà été prise en charge, peut-être ` +
+        "depuis un autre poste, ou elle s'est fermée automatiquement. Votre saisie n'a pas été " +
+        'enregistrée. La liste des alertes est relue.',
+    );
     expect(errorText()).not.toContain('Texte serveur');
     expect(host.stale).toBe(1);
     expect(host.uncertain).toBe(0);
