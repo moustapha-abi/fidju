@@ -8,6 +8,8 @@
 #               texte de l'OFL 1.1).
 # Fichiers statiques servis par Caddy sur le port 8080, derrière le frontal (/carte/*).
 FROM caddy:2.11.7-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f
+# HTTP sur 8080 : aucune capacité de liaison aux ports privilégiés nécessaire.
+RUN setcap -r /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY srv/ /srv/
 USER 65532:65532
