@@ -1,6 +1,12 @@
 import { ride } from '../../../testing/ride-fixtures';
 import { RealtimeEnvelope } from '../../realtime/realtime.service';
-import { applyPushedRide, KnownRides, mergeFirstPage, rideFromFleetMessage } from './ride-feed';
+import {
+  applyPushedRide,
+  KnownRides,
+  mergeFirstPage,
+  oldestCreatedAt,
+  rideFromFleetMessage,
+} from './ride-feed';
 
 const NEWEST = ride({
   id: 'r-3',
@@ -17,7 +23,7 @@ const MIDDLE = ride({
 const OLDEST = ride({ id: 'r-1', status: 'PAYEE', revision: 9, createdAt: '2026-10-30T18:05:00Z' });
 const SHOWN = [NEWEST, MIDDLE, OLDEST];
 
-const OPEN = { filters: {}, nextCursor: null, holdRows: false };
+const OPEN = { filters: {}, nextCursor: null, pageBound: OLDEST.createdAt, holdRows: false };
 
 function message(data: Record<string, unknown>, type = 'RIDE_STATUS_CHANGED'): RealtimeEnvelope {
   return { type, messageId: 'm-1', sentAt: '2026-10-31T10:30:00Z', data };
@@ -97,6 +103,9 @@ describe('applyPushedRide', () => {
   it('n’ajoute pas une course plus ancienne que les pages lues quand d’autres pages restent', () => {
     const old = ride({ id: 'r-0', revision: 1, createdAt: '2026-10-29T08:00:00Z' });
     expect(applyPushedRide(SHOWN, old, { ...OPEN, nextCursor: 'c-2' }).change).toBe('none');
+    // Créée à la date de la borne : sa place dépend de l'ordre de la page suivante.
+    const tied = ride({ id: 'r-00', revision: 1, createdAt: OLDEST.createdAt });
+    expect(applyPushedRide(SHOWN, tied, { ...OPEN, nextCursor: 'c-2' }).change).toBe('none');
     // Toutes les courses lues : elle prend la dernière place.
     expect(applyPushedRide(SHOWN, old, OPEN).items.map((item) => item.id)).toEqual([
       'r-3',
@@ -104,6 +113,58 @@ describe('applyPushedRide', () => {
       'r-1',
       'r-0',
     ]);
+  });
+
+  it('liste vidée par le filtre avec d’autres pages : ajoute une course récente, laisse une plus ancienne que la borne', () => {
+    // Toutes les courses affichées ont quitté le filtre : il ne reste aucune ligne pour situer la
+    // nouvelle course, mais la borne des pages lues est gardée.
+    const context = {
+      filters: { status: ['RECHERCHE' as const] },
+      nextCursor: 'c-2',
+      pageBound: OLDEST.createdAt,
+      holdRows: false,
+    };
+    const recent = ride({
+      id: 'r-4',
+      status: 'RECHERCHE',
+      revision: 1,
+      createdAt: '2026-10-31T10:20:00Z',
+    });
+    expect(applyPushedRide([], recent, context)).toEqual({
+      items: [recent],
+      change: 'added',
+      resync: false,
+    });
+
+    // Plus récente que la borne mais plus ancienne que les lignes restantes : dernière place.
+    const afterBound = ride({
+      id: 'r-5',
+      status: 'RECHERCHE',
+      revision: 1,
+      createdAt: '2026-10-30T20:00:00Z',
+    });
+    expect(applyPushedRide([recent], afterBound, context).items.map((item) => item.id)).toEqual([
+      'r-4',
+      'r-5',
+    ]);
+
+    // Plus ancienne que la borne : « Afficher plus » la lira.
+    const older = ride({
+      id: 'r-0',
+      status: 'RECHERCHE',
+      revision: 1,
+      createdAt: '2026-10-29T08:00:00Z',
+    });
+    expect(applyPushedRide([], older, context)).toEqual({
+      items: [],
+      change: 'none',
+      resync: false,
+    });
+
+    // Sans borne (aucune course lue) alors que des pages restent : rien n'est ajouté.
+    expect(applyPushedRide([], recent, { ...context, pageBound: null }).change).toBe('none');
+    // Sans page suivante, la borne ne compte pas.
+    expect(applyPushedRide([], older, { ...context, nextCursor: null }).change).toBe('added');
   });
 
   it('retire une course qui ne correspond plus au filtre', () => {
@@ -132,6 +193,16 @@ describe('applyPushedRide', () => {
       change: 'none',
       resync: true,
     });
+  });
+});
+
+describe('oldestCreatedAt', () => {
+  it('rend la date de création la plus ancienne de la page et de la borne précédente', () => {
+    expect(oldestCreatedAt(SHOWN)).toBe(OLDEST.createdAt);
+    expect(oldestCreatedAt([NEWEST], MIDDLE.createdAt)).toBe(MIDDLE.createdAt);
+    expect(oldestCreatedAt([OLDEST], MIDDLE.createdAt)).toBe(OLDEST.createdAt);
+    expect(oldestCreatedAt([], MIDDLE.createdAt)).toBe(MIDDLE.createdAt);
+    expect(oldestCreatedAt([])).toBeNull();
   });
 });
 

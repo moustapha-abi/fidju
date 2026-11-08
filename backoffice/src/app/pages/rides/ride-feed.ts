@@ -63,6 +63,13 @@ export interface RideFeedContext {
   /** Curseur de la page suivante : `null` si toutes les courses du filtre sont affichées. */
   readonly nextCursor: string | null;
   /**
+   * Borne des pages lues : date de création de la plus ancienne course reçue par REST (première
+   * page et « Afficher plus »), même si elle a quitté la liste depuis (filtre). `null` si aucune
+   * course n'a été lue. Indépendante des lignes restantes : une liste vidée par des retraits garde
+   * sa borne, et une nouvelle course plus récente y est encore ajoutée.
+   */
+  readonly pageBound: string | null;
+  /**
    * Un volet est ouvert : aucune ligne n'est ajoutée ni retirée derrière lui. La ligne affichée
    * prend quand même le nouvel état, et la liste est relue à la fermeture du volet.
    */
@@ -85,8 +92,9 @@ export interface RideFeedOutcome {
  *   ne correspond plus au filtre, elle sort de la liste (volet ouvert : gardée avec son nouvel état,
  *   relecture à la fermeture) ;
  * - **course absente** : ignorée si elle ne correspond pas au filtre ; sinon ajoutée à sa place
- *   par date de création, si cette place est dans les pages déjà lues (au-delà, « Afficher plus »
- *   la lira) ; volet ouvert : relecture à la fermeture.
+ *   par date de création, si cette place est dans les pages déjà lues, c'est-à-dire si elle est
+ *   créée après la borne `pageBound` quand d'autres pages restent à lire (sinon « Afficher plus »
+ *   la lira) ; la liste affichée peut être vide ; volet ouvert : relecture à la fermeture.
  */
 export function applyPushedRide(
   items: readonly Ride[],
@@ -112,11 +120,15 @@ export function applyPushedRide(
     return { items, change: 'none', resync: false };
   }
   const created = Date.parse(incoming.createdAt);
-  const position = items.findIndex((item) => Date.parse(item.createdAt) < created);
-  if (position < 0 && context.nextCursor !== null) {
-    // Plus ancienne que toutes les courses lues, alors que d'autres pages restent à lire.
+  if (
+    context.nextCursor !== null &&
+    (context.pageBound === null || created <= Date.parse(context.pageBound))
+  ) {
+    // Pas plus récente que la plus ancienne course lue, alors que d'autres pages restent à lire :
+    // sa place est dans une page suivante (à date égale aussi, l'ordre de la page suivante décide).
     return { items, change: 'none', resync: false };
   }
+  const position = items.findIndex((item) => Date.parse(item.createdAt) < created);
   if (context.holdRows) {
     return { items, change: 'none', resync: true };
   }
@@ -126,6 +138,24 @@ export function applyPushedRide(
     change: 'added',
     resync: false,
   };
+}
+
+/**
+ * Borne des pages lues (`RideFeedContext.pageBound`) après la lecture de `page` : date de création
+ * la plus ancienne entre `previous` et les courses de la page, telles que renvoyées par le serveur
+ * (avant tout filtrage local). Rend `previous` si la page est vide.
+ */
+export function oldestCreatedAt(
+  page: readonly Ride[],
+  previous: string | null = null,
+): string | null {
+  let oldest = previous;
+  for (const item of page) {
+    if (oldest === null || Date.parse(item.createdAt) < Date.parse(oldest)) {
+      oldest = item.createdAt;
+    }
+  }
+  return oldest;
 }
 
 /**
