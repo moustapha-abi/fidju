@@ -85,7 +85,7 @@ Récapitulatif :
 | Destination | Pour qui | Types de messages |
 | --- | --- | --- |
 | `/topic/fleet/positions` | Back-office | `VEHICLE_POSITION` |
-| `/topic/fleet/rides` | Back-office | `RIDE_STATUS_CHANGED`, `RIDE_UPDATED`, `PAYMENT_TIMEOUT` |
+| `/topic/fleet/rides` | Back-office, sauf l'administrateur | `RIDE_STATUS_CHANGED`, `RIDE_UPDATED`, `PAYMENT_TIMEOUT` |
 | `/topic/alerts` | Back-office | `ALERT_RAISED`, `ALERT_UPDATED` |
 | `/topic/rides/{rideId}/status` | Passager de la course, chauffeur attribué, back-office | `RIDE_STATUS_CHANGED`, `RIDE_UPDATED`, `PAYMENT_AWAITED`, `PAYMENT_STATUS_CHANGED`, `PAYMENT_TIMEOUT`, `PAYMENT_RECEIVED` |
 | `/topic/rides/{rideId}/driver-position` | Passager de la course, back-office | `DRIVER_POSITION` |
@@ -133,7 +133,7 @@ Type `VEHICLE_POSITION` :
 
 ### 3.2 `/topic/fleet/rides` — courses en direct pour le back-office
 
-- **Abonnés autorisés** : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`.
+- **Abonnés autorisés** : `OPERATOR`, `FLEET_MANAGER`, `SUPPORT`. `ADMIN` est refusé (contrat 3.7.0) : les messages `RIDE_STATUS_CHANGED` et `RIDE_UPDATED` portent l'objet `Ride` complet, celui que rend `getRide`, motif d'annulation compris, et l'administrateur ne lit pas `getRide` (ADR 0048, point 4 : « l'administrateur ne voit pas le motif d'annulation d'une course »).
 - **Émission** : à chaque transition de statut de toute course (y compris création d'une course hélée et bascule en `DISPATCH_OPERATEUR`, qui alimente « Demandes sans chauffeur »), à chaque changement d'information hors statut (`RIDE_UPDATED`) et à l'échéance du délai d'attente d'un paiement mobile (`PAYMENT_TIMEOUT`, même format qu'en section 3.4).
 - **Usage** : liste des courses, file des demandes sans chauffeur, apparition en direct des courses hélées, liste « Courses non payées » (ADR 0009). L'état initial se charge par `GET /api/v1/rides`, `GET /api/v1/dispatch/unassigned-rides` et `GET /api/v1/payments/unpaid-rides`. Une course entre dans la liste des courses non payées sur `RIDE_STATUS_CHANGED` vers `TERMINEE`, y est marquée en retard sur `PAYMENT_TIMEOUT` et en sort sur `RIDE_STATUS_CHANGED` vers `PAYEE`.
 
@@ -591,7 +591,7 @@ Les valeurs de l'exemple (positions, heures) sont fictives.
 | Destination | `PASSENGER` | `DRIVER` | `OPERATOR` | `FLEET_MANAGER` | `SUPPORT` | `ADMIN` |
 | --- | --- | --- | --- | --- | --- | --- |
 | `/topic/fleet/positions` | non | non | oui | oui | oui | oui |
-| `/topic/fleet/rides` | non | non | oui | oui | oui | oui |
+| `/topic/fleet/rides` | non | non | oui | oui | oui | non |
 | `/topic/alerts` | non | non | oui | oui | oui | oui |
 | `/topic/alerts/driver-records` | non | non | non | oui | non | oui |
 | `/topic/alerts/driver-activity` | non | non | non | oui | non | non |
@@ -599,7 +599,7 @@ Les valeurs de l'exemple (positions, heures) sont fictives.
 | `/topic/rides/{rideId}/driver-position` | sa course, de `ACCEPTEE` à `EN_COURSE` | non | oui | oui | oui | non |
 | `/user/queue/dispatch/offers` | non | sa file | non | non | non | non |
 
-Le rôle `TABLET` (identité de la tablette hors service) n'a accès à aucune destination. La colonne `DRIVER` suppose une session ouverte depuis une tablette de la flotte non révoquée (section 1) ; « course attribuée » s'entend d'une course rattachée à un service du chauffeur sur le véhicule de cette tablette (règle « Tablette appelante » du contrat OpenAPI).
+Le rôle `TABLET` (identité de la tablette hors service) n'a accès à aucune destination. La colonne `DRIVER` suppose une session ouverte depuis une tablette de la flotte non révoquée (section 1) ; « course attribuée » s'entend d'une course rattachée à un service du chauffeur sur le véhicule de cette tablette (règle « Tablette appelante » du contrat OpenAPI). La colonne `ADMIN` suit `getRide`, que l'administrateur ne lit pas (ADR 0048, point 4) : aucune destination qui porte l'objet `Ride` ne lui est ouverte, ni `/topic/fleet/rides` (contrat 3.7.0), ni `/topic/rides/{rideId}/status`.
 
 - Le contrôle est fait **à chaque `SUBSCRIBE`** par un intercepteur du canal entrant, d'après les rôles du jeton et, pour les destinations d'une course, d'après la course en base (passager, chauffeur attribué, statut).
 - Un abonnement refusé reçoit une trame `ERROR` (`message:FORBIDDEN`) et la session est fermée, conformément à STOMP. Une destination de course inconnue est traitée comme refusée, pour ne pas révéler l'existence de la course.
