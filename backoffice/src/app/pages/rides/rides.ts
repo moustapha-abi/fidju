@@ -193,9 +193,13 @@ export class Rides implements OnInit {
   private pushAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Mises à jour poussées actives : la relecture toutes les 30 secondes est arrêtée. */
-  protected readonly live = computed(() => this.realtime.mode() === 'live');
-  /** Mode affiché : connexion en cours (`pending`), en direct (`live`) ou relecture (`fallback`). */
-  protected readonly mode = this.realtime.mode;
+  protected readonly live = computed(() => this.mode() === 'live');
+  /**
+   * Mode affiché : connexion en cours (`pending`), en direct (`live`) ou relecture (`fallback`).
+   * Celui de `/topic/fleet/rides` : un abonnement refusé à une autre destination de la session
+   * (`/topic/fleet/positions`) ne le touche pas.
+   */
+  protected readonly mode = this.realtime.modeOf(FLEET_RIDES_TOPIC);
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
   protected readonly modeAnnouncement = new LiveMessage<Notice>();
   /** Dernier mode établi, `null` tant que la première connexion n'a pas abouti ni échoué. */
@@ -274,7 +278,7 @@ export class Rides implements OnInit {
 
   constructor() {
     const timer = setInterval(() => this.tick(), RIDES_REFRESH_SECONDS * 1000);
-    const sessions = this.realtime.connected.subscribe(() => {
+    const sessions = this.realtime.connectedTo(FLEET_RIDES_TOPIC).subscribe(() => {
       this.resyncDue = true;
       this.resync();
     });
@@ -290,7 +294,7 @@ export class Rides implements OnInit {
     // la page (il est déjà dans l'introduction).
     effect(() => {
       const live = this.live();
-      const settled = this.realtime.mode() !== 'pending';
+      const settled = this.mode() !== 'pending';
       untracked(() => {
         if (this.settledLive === null) {
           if (settled) {

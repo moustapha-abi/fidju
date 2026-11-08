@@ -30,10 +30,12 @@ describe('App', () => {
         { provide: TitleStrategy, useExisting: TranslatedTitleStrategy },
         provideI18n(),
         provideFakeAuth(auth),
-        // « Flotte en direct », page d'accueil, lit l'API et ouvre une carte : ni réseau ni WebGL.
+        // « Flotte en direct », page d'accueil, lit l'API, s'abonne aux positions et ouvre une
+        // carte : ni réseau, ni WebSocket, ni WebGL.
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: FLEET_MAP_FACTORY, useValue: new FakeFleetMap().factory() },
+        { provide: RealtimeService, useValue: new FakeRealtimeService() },
       ],
     }).compileComponents();
   });

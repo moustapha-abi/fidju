@@ -1,10 +1,18 @@
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, inject, Injectable, InjectionToken, signal } from '@angular/core';
+import {
+  computed,
+  DestroyRef,
+  inject,
+  Injectable,
+  InjectionToken,
+  Signal,
+  signal,
+} from '@angular/core';
 import { Observable, Subject, Subscription } from 'rxjs';
 
 import { APP_LOCATION } from '../auth/app-location';
 import { AuthService } from '../auth/auth.service';
-import { BackofficeRole } from '../auth/roles';
+import { BACKOFFICE_ROLES, BackofficeRole } from '../auth/roles';
 import {
   realtimeUrl,
   STOMP_CLIENT_FACTORY,
@@ -15,15 +23,20 @@ import {
 /** Courses en direct du back-office (`docs/api/websocket.md`, section 3.2). */
 export const FLEET_RIDES_TOPIC = '/topic/fleet/rides';
 
+/** Positions de la flotte, carte « Flotte en direct » (`docs/api/websocket.md`, section 3.1). */
+export const FLEET_POSITIONS_TOPIC = '/topic/fleet/positions';
+
 /**
- * Rôles admis à s'abonner, par destination : ceux que le cœur accepte (`StompAccessInterceptor`,
- * PR #241). `ADMIN` n'est pas admis sur `/topic/fleet/rides` : le cœur le refuse (`FORBIDDEN`,
- * puis fermeture), comme il refuse `listRides` et `getRide` à ce rôle. Sans rôle admis pour aucune
- * destination demandée, le service n'ouvre aucune connexion. Ce n'est qu'un confort : le cœur
- * reste la seule garantie.
+ * Rôles admis à s'abonner, par destination (`docs/api/websocket.md`, section 4) : ceux que le cœur
+ * accepte (`StompAccessInterceptor`, PR #241). `ADMIN` n'est pas admis sur `/topic/fleet/rides` :
+ * le cœur le refuse (`FORBIDDEN`, puis fermeture), comme il refuse `listRides` et `getRide` à ce
+ * rôle. `/topic/fleet/positions` est ouvert à tout le back-office, comme `listLatestVehiclePositions`
+ * (ADR 0043 et 0044, constat C5). Sans rôle admis pour aucune destination demandée, le service
+ * n'ouvre aucune connexion. Ce n'est qu'un confort : le cœur reste la seule garantie.
  */
 export const REALTIME_DESTINATION_ROLES: Readonly<Record<string, readonly BackofficeRole[]>> = {
   [FLEET_RIDES_TOPIC]: ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'],
+  [FLEET_POSITIONS_TOPIC]: BACKOFFICE_ROLES,
 };
 
 /**
@@ -53,6 +66,12 @@ export interface RealtimeTiming {
    * (fin de validité du jeton, `TOKEN_EXPIRED`) ne fait pas basculer l'affichage.
    */
   readonly downGraceMs: number;
+  /**
+   * Délai au bout duquel un abonnement sans refus du serveur est tenu pour accepté, en
+   * millisecondes. Tant qu'il court, aucun autre abonnement pas encore accepté n'est envoyé : un
+   * refus (`FORBIDDEN`, qui ferme toute la session) désigne ainsi une seule destination.
+   */
+  readonly subscribeSettleMs: number;
   /** Tirage dans [0, 1) de la part aléatoire du délai (remplacé dans les tests). */
   readonly random: () => number;
 }
@@ -63,6 +82,7 @@ export const REALTIME_TIMING = new InjectionToken<RealtimeTiming>('REALTIME_TIMI
     firstRetryMs: 1_000,
     maxRetryMs: 30_000,
     downGraceMs: 5_000,
+    subscribeSettleMs: 3_000,
     random: Math.random,
   }),
 });
@@ -90,6 +110,15 @@ type Listener = (message: RealtimeEnvelope) => void;
  * Connexion STOMP du back-office au cœur (`docs/api/websocket.md`) : une seule session pour toutes
  * les pages, ouverte au premier abonnement et fermée au dernier désabonnement.
  *
+ * - **Refus d'un abonnement** : le cœur refuse un `SUBSCRIBE` par une trame `ERROR`
+ *   (`message:FORBIDDEN`) et ferme toute la session (section 4). Pour qu'un refus ne coupe pas les
+ *   autres destinations de la session (une page qui suit `/topic/fleet/positions`, une autre
+ *   `/topic/fleet/rides`), une destination pas encore acceptée est abonnée seule : la suivante
+ *   attend que `subscribeSettleMs` soit passé sans refus. Un `FORBIDDEN` reçu pendant cet essai
+ *   désigne donc cette destination : elle n'est plus abonnée tant qu'elle reste suivie (son mode,
+ *   `modeOf`, passe à `fallback` et la page reste en relecture), et la session reprend pour les
+ *   autres, avec le délai croissant. Un `FORBIDDEN` sans abonnement à l'essai (refus du `CONNECT`,
+ *   ou refus arrivé après le délai) reste un refus définitif pour toute la session.
  * - **Adresse** : `/ws` sur l'origine de la page (`wss://` en HTTPS), WebSocket natif, STOMP 1.2,
  *   battements de cœur 10 s / 10 s.
  * - **Jeton** : jeton d'accès du service d'authentification, relu à chaque tentative et posé dans
@@ -110,19 +139,40 @@ export class RealtimeService {
   private readonly url = realtimeUrl(inject(APP_LOCATION).origin);
 
   private readonly modeState = signal<RealtimeMode>('pending');
-  /** Mode des mises à jour (voir `RealtimeMode`). */
+  /**
+   * Mode de la session (voir `RealtimeMode`). Une page lit plutôt celui de sa destination
+   * (`modeOf`), qui tient compte du rôle et d'un abonnement refusé.
+   */
   readonly mode = this.modeState.asReadonly();
 
   private readonly sessions = new Subject<void>();
   /**
-   * Émet à chaque session ouverte et abonnée : première connexion et chaque reconnexion. Les pages
-   * y relisent leurs données par REST (resynchronisation, section 5, étape 5).
+   * Émet à chaque session ouverte et abonnée : première connexion et chaque reconnexion. Une page
+   * relit plutôt ses données à l'abonnement de sa destination (`connectedTo`), qui peut attendre
+   * son tour dans la session (resynchronisation, section 5, étape 5).
    */
   readonly connected: Observable<void> = this.sessions.asObservable();
 
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly subscriptions = new Map<string, StompSubscriptionLike>();
   private readonly seen = new Set<string>();
+  /** Sessions de chaque destination : émis après chaque abonnement à la destination. */
+  private readonly destinationSessions = new Map<string, Subject<void>>();
+  private readonly destinationModes = new Map<string, Signal<RealtimeMode>>();
+  /**
+   * Destinations abonnées dans la dernière session ouverte : encore comptées pendant le délai
+   * toléré d'une coupure (`downGraceMs`), comme le mode de la session.
+   */
+  private readonly liveDestinations = new Set<string>();
+  /** Destinations refusées par le serveur : plus abonnées tant qu'elles restent suivies. */
+  private readonly blocked = new Set<string>();
+  /** Destinations dont un abonnement a passé `subscribeSettleMs` sans refus. */
+  private readonly accepted = new Set<string>();
+  /** Destination abonnée à l'essai dans la session en cours (une seule à la fois). */
+  private probing: string | null = null;
+  private settleTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Relu par les modes des destinations : avance à chaque changement des ensembles ci-dessus. */
+  private readonly destinationsChanged = signal(0);
 
   private client: StompClientLike | null = null;
   /** Trame `CONNECTED` reçue pour le client en cours. */
@@ -172,8 +222,7 @@ export class RealtimeService {
         current?.delete(listener);
         if (current && current.size === 0) {
           this.listeners.delete(destination);
-          this.subscriptions.get(destination)?.unsubscribe();
-          this.subscriptions.delete(destination);
+          this.forget(destination);
         }
         if (this.listeners.size === 0) {
           this.shutdown();
@@ -182,12 +231,79 @@ export class RealtimeService {
     });
   }
 
+  /**
+   * Mode des mises à jour d'une destination, vu de la page qui la suit : `fallback` si le rôle n'y
+   * est pas admis ou si le serveur en a refusé l'abonnement ; `pending` tant que l'abonnement attend
+   * son tour dans une session ouverte ; sinon le mode de la session.
+   */
+  modeOf(destination: string): Signal<RealtimeMode> {
+    let mode = this.destinationModes.get(destination);
+    if (!mode) {
+      mode = computed(() => {
+        this.destinationsChanged();
+        const session = this.modeState();
+        if (!this.allowed(destination) || this.blocked.has(destination)) {
+          return 'fallback';
+        }
+        if (session !== 'live') {
+          return session;
+        }
+        return this.liveDestinations.has(destination) ? 'live' : 'pending';
+      });
+      this.destinationModes.set(destination, mode);
+    }
+    return mode;
+  }
+
+  /**
+   * Émet après chaque abonnement à `destination` dans une session ouverte (première connexion et
+   * chaque reconnexion) : la page y relit ses données par REST (section 5, étape 5), sans rien
+   * manquer entre l'abonnement et la lecture.
+   */
+  connectedTo(destination: string): Observable<void> {
+    return this.sessionsOf(destination).asObservable();
+  }
+
+  private sessionsOf(destination: string): Subject<void> {
+    let sessions = this.destinationSessions.get(destination);
+    if (!sessions) {
+      sessions = new Subject<void>();
+      this.destinationSessions.set(destination, sessions);
+    }
+    return sessions;
+  }
+
+  /** Plus aucun abonné pour `destination` : désabonnement, et son état est oublié. */
+  private forget(destination: string): void {
+    this.subscriptions.get(destination)?.unsubscribe();
+    this.subscriptions.delete(destination);
+    this.liveDestinations.delete(destination);
+    this.blocked.delete(destination);
+    this.accepted.delete(destination);
+    if (this.probing === destination) {
+      // L'essai abandonné laisse la place à la destination suivante en attente.
+      this.probing = null;
+      this.clearSettle();
+      this.subscribeWanted();
+    }
+    this.destinationsChanged.update((value) => value + 1);
+  }
+
   private allowed(destination: string): boolean {
     return this.auth.hasAnyRole(REALTIME_DESTINATION_ROLES[destination] ?? []);
   }
 
+  /** Destinations suivies, admises pour le rôle et non refusées par le serveur. */
   private wanted(): string[] {
-    return Array.from(this.listeners.keys()).filter((destination) => this.allowed(destination));
+    return Array.from(this.listeners.keys()).filter(
+      (destination) => this.allowed(destination) && !this.blocked.has(destination),
+    );
+  }
+
+  private subscribeWanted(): void {
+    for (const destination of this.wanted()) {
+      this.subscribeTo(destination);
+    }
   }
 
   /** Première ouverture : sans destination admise, mode `fallback` et aucune connexion. */
@@ -260,22 +376,64 @@ export class RealtimeService {
     this.unauthenticated = 0;
     this.expiredRetried = false;
     this.subscriptions.clear();
-    for (const destination of this.wanted()) {
-      this.subscribeTo(destination);
-    }
+    this.liveDestinations.clear();
+    this.probing = null;
+    this.clearSettle();
     this.clearGrace();
     this.modeState.set('live');
+    this.subscribeWanted();
+    this.destinationsChanged.update((value) => value + 1);
     this.sessions.next();
   }
 
+  /**
+   * Abonnement à `destination` dans la session ouverte. Une destination déjà acceptée est abonnée
+   * aussitôt ; une autre l'est à l'essai, seule (`probing`), puis tenue pour acceptée au bout de
+   * `subscribeSettleMs` sans refus ; la suivante attend son tour. Chaque abonnement est signalé à
+   * la page (`connectedTo`), qui relit alors ses données.
+   */
   private subscribeTo(destination: string): void {
-    if (!this.client || !this.session || this.subscriptions.has(destination)) {
+    if (
+      !this.client ||
+      !this.session ||
+      this.subscriptions.has(destination) ||
+      this.blocked.has(destination)
+    ) {
       return;
+    }
+    if (!this.accepted.has(destination)) {
+      if (this.probing !== null) {
+        return;
+      }
+      this.probing = destination;
+      this.startSettle();
     }
     this.subscriptions.set(
       destination,
       this.client.subscribe(destination, (body) => this.deliver(destination, body)),
     );
+    this.liveDestinations.add(destination);
+    this.destinationsChanged.update((value) => value + 1);
+    this.sessionsOf(destination).next();
+  }
+
+  private startSettle(): void {
+    this.clearSettle();
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = undefined;
+      if (this.probing !== null) {
+        this.accepted.add(this.probing);
+        this.probing = null;
+      }
+      this.subscribeWanted();
+    }, this.timing.subscribeSettleMs);
+  }
+
+  private clearSettle(): void {
+    if (this.settleTimer !== undefined) {
+      clearTimeout(this.settleTimer);
+      this.settleTimer = undefined;
+    }
   }
 
   private deliver(destination: string, body: string): void {
@@ -297,12 +455,28 @@ export class RealtimeService {
 
   /** WebSocket fermé : nouvelle tentative selon le code reçu dans la trame `ERROR`. */
   private closed(code: string | null): void {
+    const refusedProbe = code === 'FORBIDDEN' && this.session ? this.probing : null;
     this.session = false;
     this.client?.deactivate();
     this.client = null;
     this.subscriptions.clear();
+    this.probing = null;
+    this.clearSettle();
     if (this.modeState() === 'live') {
       this.startGrace();
+    }
+    if (refusedProbe !== null) {
+      // Refus de l'abonnement à l'essai (section 4) : cette destination seule est écartée, la
+      // session reprend pour les autres. Un nouvel essai recevrait le même refus.
+      this.blocked.add(refusedProbe);
+      this.liveDestinations.delete(refusedProbe);
+      this.destinationsChanged.update((value) => value + 1);
+      if (this.wanted().length === 0) {
+        this.idle();
+        return;
+      }
+      this.retryLater();
+      return;
     }
     if (code !== null && FINAL_REFUSALS.has(code)) {
       this.refuse();
@@ -326,10 +500,19 @@ export class RealtimeService {
   /** Refus définitif : repli tout de suite, plus de tentative tant que la page reste ouverte. */
   private refuse(): void {
     this.refused = true;
+    this.idle();
+  }
+
+  /**
+   * Plus aucune tentative : repli tout de suite. Sans `refused` (toutes les destinations suivies
+   * ont été refusées une à une), une nouvelle destination suivie relance la connexion.
+   */
+  private idle(): void {
     this.running = false;
     this.generation += 1;
     this.clearGrace();
     this.clearRetry();
+    this.clearSettle();
     this.modeState.set('fallback');
   }
 
@@ -383,6 +566,11 @@ export class RealtimeService {
     this.client?.deactivate();
     this.client = null;
     this.subscriptions.clear();
+    this.liveDestinations.clear();
+    this.blocked.clear();
+    this.accepted.clear();
+    this.probing = null;
+    this.clearSettle();
     this.clearRetry();
     this.clearGrace();
     this.running = false;
@@ -391,6 +579,7 @@ export class RealtimeService {
     this.unauthenticated = 0;
     this.expiredRetried = false;
     this.modeState.set('pending');
+    this.destinationsChanged.update((value) => value + 1);
   }
 }
 

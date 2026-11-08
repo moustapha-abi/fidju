@@ -1,10 +1,46 @@
 <header class="page-header">
   <h1 class="page-title">{{ 'nav.fleet' | translate }}</h1>
-  <p class="page-intro">{{ 'liveFleet.intro' | translate: { seconds: refreshSeconds } }}</p>
+  <p class="page-intro" data-testid="live-fleet-intro">{{ 'liveFleet.intro' | translate }}</p>
+  <!-- Mode actif (connexion en cours, positions en direct ou relecture toutes les 5 s), comme sur
+       « Courses » ; son changement est annoncé une fois par la zone polie ci-dessous, jamais à
+       chaque position reçue. -->
+  <p class="page-mode" data-testid="live-fleet-mode" [attr.data-mode]="mode()">
+    @switch (mode()) {
+      @case ('live') {
+        <span class="badge mode-badge mode-live">{{ 'liveFleet.mode.liveLabel' | translate }}</span>
+        &ngsp;<span>{{
+          'liveFleet.mode.live' | translate: { seconds: refreshSeconds, check: checkSeconds }
+        }}</span>
+      }
+      @case ('pending') {
+        <span class="badge mode-badge mode-pending">{{
+          'liveFleet.mode.pendingLabel' | translate
+        }}</span>
+        &ngsp;<span>{{ 'liveFleet.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
+      }
+      @default {
+        <span class="badge mode-badge mode-fallback">{{
+          'liveFleet.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
+        }}</span>
+        &ngsp;<span>{{ 'liveFleet.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
+      }
+    }
+  </p>
+  <p
+    class="visually-hidden"
+    role="status"
+    aria-live="polite"
+    data-testid="live-fleet-mode-announce"
+  >
+    @if (modeAnnouncement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
 </header>
 
-<!-- Seule zone annoncée de la page : résultat du chargement, échec ou retour d'une relecture,
-     changements d'état. Le résumé visible n'est pas annoncé à chaque tour du minuteur. -->
+<!-- Zone annoncée des données de la page : résultat du chargement, échec ou retour d'une
+     relecture, changements d'état (relecture ou position poussée). Le résumé visible n'est pas
+     annoncé à chaque tour du minuteur, ni un déplacement. -->
 <p class="visually-hidden" role="status" aria-live="polite" data-testid="live-fleet-announce">
   @if (announcement.current(); as current) {
     {{ current.key | translate: current.params }}

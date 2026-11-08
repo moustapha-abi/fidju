@@ -1284,7 +1284,16 @@
     }
   },
   "liveFleet": {
-    "intro": "Position et état de chaque tricycle, mis à jour toutes les {{seconds}} secondes. Choisissez un véhicule pour centrer la carte sur lui.",
+    "intro": "Position et état de chaque tricycle. Choisissez un véhicule pour centrer la carte sur lui.",
+    "mode": {
+      "liveLabel": "En direct",
+      "live": "Chaque nouvelle position s'affiche dès sa réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte est relue toutes les {{seconds}}\u00a0secondes.",
+      "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
+      "pendingLabel": "Connexion au direct…",
+      "fallback": "Le direct est indisponible\u00a0: les positions et l'état des véhicules sont relus toutes les {{seconds}}\u00a0secondes.",
+      "announceLive": "Positions en direct rétablies\u00a0: chaque nouvelle position s'affiche dès sa réception.",
+      "announceFallback": "Positions en direct interrompues\u00a0: la flotte est relue toutes les {{seconds}}\u00a0secondes."
+    },
     "title": "Véhicules",
     "loading": "Chargement de la flotte…",
     "readAtNone": "Aucun véhicule · liste lue à {{at}}",

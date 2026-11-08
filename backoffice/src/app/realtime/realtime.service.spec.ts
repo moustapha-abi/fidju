@@ -5,6 +5,7 @@ import { FakeAuthService, provideFakeAuth } from '../../testing/fake-auth';
 import { APP_LOCATION } from '../auth/app-location';
 import { BackofficeRole } from '../auth/roles';
 import {
+  FLEET_POSITIONS_TOPIC,
   FLEET_RIDES_TOPIC,
   parseEnvelope,
   REALTIME_TIMING,
@@ -97,7 +98,13 @@ describe('RealtimeService', () => {
         },
         {
           provide: REALTIME_TIMING,
-          useValue: { firstRetryMs: 1_000, maxRetryMs: 8_000, downGraceMs: 5_000, random },
+          useValue: {
+            firstRetryMs: 1_000,
+            maxRetryMs: 8_000,
+            downGraceMs: 5_000,
+            subscribeSettleMs: 3_000,
+            random,
+          },
         },
       ],
     });
@@ -358,6 +365,178 @@ describe('RealtimeService', () => {
     spies.forEach((spy) => {
       expect(spy).not.toHaveBeenCalled();
       spy.mockRestore();
+    });
+  });
+
+  describe('plusieurs destinations dans la session (/topic/fleet/positions et /topic/fleet/rides)', () => {
+    function subscribed(): string[] {
+      return Array.from(last().subscriptions.keys());
+    }
+
+    it('ouvre /topic/fleet/positions à l’administrateur, sans /topic/fleet/rides', () => {
+      setup(['ADMIN']);
+      watch(FLEET_RIDES_TOPIC);
+      watch(FLEET_POSITIONS_TOPIC);
+      last().connected();
+
+      expect(subscribed()).toEqual([FLEET_POSITIONS_TOPIC]);
+      expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('live');
+      // Le rôle n'est pas admis sur les courses : la page reste en relecture.
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+      vi.advanceTimersByTime(3_000);
+      expect(subscribed()).toEqual([FLEET_POSITIONS_TOPIC]);
+    });
+
+    it('abonne une destination pas encore acceptée à la fois, puis la suivante après le délai sans refus', () => {
+      setup();
+      let rideSessions = 0;
+      let positionSessions = 0;
+      subscriptions.push(
+        service.connectedTo(FLEET_RIDES_TOPIC).subscribe(() => (rideSessions += 1)),
+        service.connectedTo(FLEET_POSITIONS_TOPIC).subscribe(() => (positionSessions += 1)),
+      );
+      watch(FLEET_RIDES_TOPIC);
+      watch(FLEET_POSITIONS_TOPIC);
+      last().connected();
+
+      expect(subscribed()).toEqual([FLEET_RIDES_TOPIC]);
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+      // En attente de son tour : la page garde sa relecture, et ne resynchronise pas encore.
+      expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('pending');
+      expect(rideSessions).toBe(1);
+      expect(positionSessions).toBe(0);
+
+      vi.advanceTimersByTime(2_999);
+      expect(subscribed()).toEqual([FLEET_RIDES_TOPIC]);
+      vi.advanceTimersByTime(1);
+      expect(subscribed()).toEqual([FLEET_RIDES_TOPIC, FLEET_POSITIONS_TOPIC]);
+      expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('live');
+      expect(positionSessions).toBe(1);
+
+      // Reconnexion : les deux destinations, acceptées, sont réabonnées aussitôt.
+      last().lost();
+      vi.advanceTimersByTime(1_000);
+      last().connected();
+      expect(subscribed()).toEqual([FLEET_RIDES_TOPIC, FLEET_POSITIONS_TOPIC]);
+      expect(rideSessions).toBe(2);
+      expect(positionSessions).toBe(2);
+    });
+
+    it('un refus de /topic/fleet/positions ne coupe pas /topic/fleet/rides : seule la destination refusée passe en repli', () => {
+      setup();
+      const positions: RealtimeEnvelope[] = [];
+      watch(FLEET_RIDES_TOPIC);
+      // Courses déjà acceptées quand la page « Flotte en direct » s'abonne.
+      last().connected();
+      vi.advanceTimersByTime(3_000);
+      subscriptions.push(
+        service.watch(FLEET_POSITIONS_TOPIC).subscribe((message) => positions.push(message)),
+      );
+      expect(subscribed()).toEqual([FLEET_RIDES_TOPIC, FLEET_POSITIONS_TOPIC]);
+
+      last().refuse('FORBIDDEN');
+
+      expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('fallback');
+      // Coupure courte pour les courses : l'affichage reste en direct.
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+      vi.advanceTimersByTime(1_000);
+      expect(clients).toHaveLength(2);
+      last().connected();
+
+      expect(subscribed()).toEqual([FLEET_RIDES_TOPIC]);
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+      expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('fallback');
+      last().message(FLEET_RIDES_TOPIC, envelope('m-1'));
+      expect(received.map((message) => message.messageId)).toEqual(['m-1']);
+      expect(positions).toHaveLength(0);
+
+      // Plus de nouvel essai de la destination refusée tant qu'elle reste suivie.
+      vi.advanceTimersByTime(60_000);
+      expect(subscribed()).toEqual([FLEET_RIDES_TOPIC]);
+      expect(clients).toHaveLength(2);
+    });
+
+    it('un refus de /topic/fleet/rides ne coupe pas /topic/fleet/positions', () => {
+      setup();
+      watch(FLEET_POSITIONS_TOPIC);
+      last().connected();
+      vi.advanceTimersByTime(3_000);
+      watch(FLEET_RIDES_TOPIC);
+
+      last().refuse('FORBIDDEN');
+      vi.advanceTimersByTime(1_000);
+      last().connected();
+
+      expect(subscribed()).toEqual([FLEET_POSITIONS_TOPIC]);
+      expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('live');
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+    });
+
+    it('refus de la seule destination suivie : repli et plus aucune tentative ; une nouvelle page repart de zéro', () => {
+      setup();
+      const fleet = watch(FLEET_POSITIONS_TOPIC);
+      last().connected();
+      last().refuse('FORBIDDEN');
+
+      expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('fallback');
+      vi.advanceTimersByTime(120_000);
+      window.dispatchEvent(new Event('online'));
+      expect(clients).toHaveLength(1);
+
+      // Sortie de « Flotte en direct », ouverture de « Courses » : rien ne reste du refus.
+      fleet.unsubscribe();
+      watch(FLEET_RIDES_TOPIC);
+      expect(clients).toHaveLength(2);
+      last().connected();
+      expect(subscribed()).toEqual([FLEET_RIDES_TOPIC]);
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+    });
+
+    it('une destination quittée pendant son essai laisse la place à la suivante', () => {
+      setup();
+      const fleet = watch(FLEET_POSITIONS_TOPIC);
+      watch(FLEET_RIDES_TOPIC);
+      last().connected();
+      expect(subscribed()).toEqual([FLEET_POSITIONS_TOPIC]);
+
+      fleet.unsubscribe();
+
+      expect(last().unsubscribed).toEqual([FLEET_POSITIONS_TOPIC]);
+      expect(subscribed()).toContain(FLEET_RIDES_TOPIC);
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('live');
+    });
+
+    it('transmet chaque message à la seule page de sa destination', () => {
+      setup();
+      const positions: RealtimeEnvelope[] = [];
+      watch(FLEET_RIDES_TOPIC);
+      subscriptions.push(
+        service.watch(FLEET_POSITIONS_TOPIC).subscribe((message) => positions.push(message)),
+      );
+      last().connected();
+      vi.advanceTimersByTime(3_000);
+
+      last().message(FLEET_POSITIONS_TOPIC, {
+        ...envelope('p-1', { vehicleId: 'v-1' }),
+        type: 'VEHICLE_POSITION',
+      });
+      last().message(FLEET_RIDES_TOPIC, envelope('m-1'));
+
+      expect(positions.map((message) => message.messageId)).toEqual(['p-1']);
+      expect(received.map((message) => message.messageId)).toEqual(['m-1']);
+    });
+
+    it('FORBIDDEN du CONNECT, avant toute session : refus définitif pour toutes les destinations', () => {
+      setup();
+      watch(FLEET_RIDES_TOPIC);
+      watch(FLEET_POSITIONS_TOPIC);
+
+      last().refuse('FORBIDDEN');
+
+      expect(service.modeOf(FLEET_RIDES_TOPIC)()).toBe('fallback');
+      expect(service.modeOf(FLEET_POSITIONS_TOPIC)()).toBe('fallback');
+      vi.advanceTimersByTime(120_000);
+      expect(clients).toHaveLength(1);
     });
   });
 
