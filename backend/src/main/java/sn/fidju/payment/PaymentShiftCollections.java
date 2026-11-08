@@ -12,7 +12,8 @@ import sn.fidju.driver.ShiftCollections;
  * Implémentation de la SPI {@link ShiftCollections} du module Chauffeurs : encaissements en espèces réussis des courses
  * d'un service, lus dans la table {@code payments} (V21) par le service de chaque paiement, et comptés par
  * {@link PaymentRules#cashCollection}, et leur détail pour {@code listCashHandoverPayments} (même filtre : méthode
- * {@code CASH}, statut {@code SUCCEEDED}). Lu dans la transaction de l'appelant.
+ * {@code CASH}, statut {@code SUCCEEDED}), et total des paiements mobiles réussis du service, compté par
+ * {@link PaymentRules#mobileMoneyCollected}. Lu dans la transaction de l'appelant.
  */
 @Component
 class PaymentShiftCollections implements ShiftCollections {
@@ -28,6 +29,13 @@ class PaymentShiftCollections implements ShiftCollections {
     public CashCollection cashOf(UUID shiftId) {
         Objects.requireNonNull(shiftId, "shiftId");
         return PaymentRules.cashCollection(payments.findOfShift(shiftId));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long mobileMoneyOf(UUID shiftId) {
+        Objects.requireNonNull(shiftId, "shiftId");
+        return PaymentRules.mobileMoneyCollected(payments.findOfShift(shiftId));
     }
 
     @Override

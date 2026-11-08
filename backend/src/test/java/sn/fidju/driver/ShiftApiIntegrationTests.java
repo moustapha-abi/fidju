@@ -90,6 +90,7 @@ class ShiftApiIntegrationTests {
             Set.of("PASSENGER", "DRIVER", "OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN", "TABLET");
     private static final Set<String> DRIVER_ONLY = Set.of("DRIVER");
     private static final Set<String> LIST_ROLES = Set.of("OPERATOR", "FLEET_MANAGER", "ADMIN");
+    private static final Set<String> SUMMARY_ROLES = Set.of("DRIVER", "FLEET_MANAGER", "ADMIN");
 
     @Autowired
     private MockMvc mvc;
@@ -159,7 +160,9 @@ class ShiftApiIntegrationTests {
                 new Route("getCurrentShift", HttpMethod.GET, CURRENT, null, DRIVER_ONLY),
                 new Route("closeShift", HttpMethod.POST, SHIFTS + "/" + UUID.randomUUID() + "/close", closeBody(0),
                         DRIVER_ONLY),
-                new Route("listShifts", HttpMethod.GET, LIST, null, LIST_ROLES));
+                new Route("listShifts", HttpMethod.GET, LIST, null, LIST_ROLES),
+                new Route("getShiftSummary", HttpMethod.GET, LIST + "/" + UUID.randomUUID() + "/summary", null,
+                        SUMMARY_ROLES));
     }
 
     static Stream<Arguments> routesAndRoles() {
@@ -362,8 +365,8 @@ class ShiftApiIntegrationTests {
                 .andExpect(jsonPath("$.shift.startOdometerKm").value(1000))
                 .andExpect(jsonPath("$.shift.endOdometerKm").value(1063))
                 .andExpect(jsonPath("$.shift.vehicle.plateNumber").value("ZG-101"))
-                // Compteurs de courses pas encore fournis par le module ride (ShiftRideStatistics) : à zéro. Aucune
-                // course payée en espèces : espèces à remettre nulles ; remise de caisse créée (ADR 0012).
+                // Aucune course sur le service : compteurs à zéro (avec des courses : ShiftSummaryApiIntegrationTests).
+                // Aucune course payée en espèces : espèces à remettre nulles ; remise de caisse créée (ADR 0012).
                 .andExpect(jsonPath("$.rideCount").value(0))
                 .andExpect(jsonPath("$.ridesByOrigin.APP").value(0))
                 .andExpect(jsonPath("$.ridesByOrigin.OPERATEUR").value(0))

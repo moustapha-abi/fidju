@@ -70,6 +70,7 @@ class ShiftService {
     private final ApplicationEventPublisher events;
     private final EntityManager entityManager;
     private final CashHandoverService cashHandovers;
+    private final ShiftSummaries summaries;
 
     ShiftService(
             ShiftRepository shifts,
@@ -80,7 +81,8 @@ class ShiftService {
             Clock clock,
             ApplicationEventPublisher events,
             EntityManager entityManager,
-            CashHandoverService cashHandovers) {
+            CashHandoverService cashHandovers,
+            ShiftSummaries summaries) {
         this.shifts = shifts;
         this.insertion = insertion;
         this.fleet = fleet;
@@ -90,6 +92,7 @@ class ShiftService {
         this.events = events;
         this.entityManager = entityManager;
         this.cashHandovers = cashHandovers;
+        this.summaries = summaries;
     }
 
     /** Ouverture du service du chauffeur sur le véhicule ; publie {@link ShiftOpened}. */
@@ -133,9 +136,9 @@ class ShiftService {
 
     /**
      * Fermeture du service du chauffeur ; crée sa remise de caisse dans la même transaction, sous le verrou du service
-     * (ADR 0012, {@link CashHandoverService#createAtClose}). Le récapitulatif donne l'identifiant de la remise et les
-     * espèces à remettre ; les compteurs de courses et les paiements mobiles restent à zéro tant que le module Courses
-     * ne les fournit pas ({@code ShiftRideStatistics}) et que le paiement mobile n'existe pas (L1-PAY-02).
+     * (ADR 0012, {@link CashHandoverService#createAtClose}). Le récapitulatif ({@link ShiftSummaries#summaryOf}) donne
+     * l'identifiant de la remise, les espèces à remettre (son montant attendu), les compteurs de courses et les paiements
+     * mobiles du service, lus dans la même transaction.
      */
     @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = DriverException.class)
     public ShiftSummary close(
@@ -165,7 +168,7 @@ class ShiftService {
                 vehicleId, shiftId, OdometerReadingSource.SHIFT_END, endOdometerKm, driverId, shift.endedAt());
         CashHandoverEntity handover = cashHandovers.createAtClose(shift, receivedAt);
         log.info("Service {} fermé par le chauffeur {} sur le véhicule {}.", shiftId, driverId, shift.vehicleId());
-        return ShiftSummary.closed(Shift.of(shift, vehicleSummary(shift.vehicleId())), handover);
+        return summaries.summaryOf(shift, handover);
     }
 
     /**

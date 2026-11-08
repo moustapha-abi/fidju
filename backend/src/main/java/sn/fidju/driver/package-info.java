@@ -4,6 +4,11 @@
  * <p>L1-DRV-01, partie 1 : prise et fin de service (routes {@code /api/v1/driver/shifts},
  * {@code /api/v1/driver/shifts/current}, {@code /api/v1/driver/shifts/{shiftId}/close} et {@code /api/v1/shifts}).
  *
+ * <p>L1-DRV-01, récapitulatif d'un service (route {@code /api/v1/shifts/{shiftId}/summary}, {@code getShiftSummary},
+ * et réponse de {@code closeShift}) : courses lues par la SPI {@link sn.fidju.driver.ShiftRideStatistics}, espèces à
+ * remettre égales au montant attendu de la remise de caisse (ADR 0012), paiements mobiles lus par la SPI
+ * {@link sn.fidju.driver.ShiftCollections}.
+ *
  * <p>L1-DRV-04, partie 1 : planning des services (routes {@code /api/v1/planned-shifts},
  * {@code /api/v1/planned-shifts/{plannedShiftId}}, {@code /api/v1/planned-shifts/{plannedShiftId}/cancel} et
  * {@code /api/v1/driver/planned-shifts}), interne au module ({@code evenements-modules.md}, section 3.3), avec le
@@ -41,9 +46,10 @@
  * ({@link sn.fidju.driver.DriverAvailability#dutyOfVehicles}, {@link sn.fidju.driver.VehicleDuty}), pour la vue « Flotte
  * en direct » du module Suivi (L1-TRK-01, partie 2a) ; la remise de caisse d'un service vue d'un encaissement en espèces
  * ({@link sn.fidju.driver.CashHandovers}), pour le module Paiement (L1-DRV-02, partie 2).
- * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur), implémentée par le module
- * Courses, et la SPI {@link sn.fidju.driver.ShiftCollections} (encaissements en espèces d'un service, base de la remise
- * de caisse), implémentée par le module Paiement. Implémente les SPI
+ * Définit la SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et la SPI
+ * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service par origine, annulées et non payées), implémentées
+ * par le module Courses, et la SPI {@link sn.fidju.driver.ShiftCollections} (encaissements en espèces d'un service, base
+ * de la remise de caisse, et paiements mobiles réussis du service), implémentée par le module Paiement. Implémente les SPI
  * {@link sn.fidju.fleet.VehicleShiftGuard} et {@link sn.fidju.fleet.ShiftOdometerCorrections} du module Flotte. Entités,
  * dépôts, services, contrôleur et corps de requête et de réponse restent en visibilité package.
  *

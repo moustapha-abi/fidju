@@ -121,6 +121,13 @@ class RideRepository {
     private static final String ACTIVE_RIDES_OF_DRIVERS = "SELECT driver_id, id FROM fidju.rides"
             + " WHERE driver_id IN (:driverIds) AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE')";
 
+    /**
+     * Courses d'un service (index {@code rides_shift_idx}), réduites à l'origine, au statut et au statut du dernier
+     * paiement, pour les compteurs du récapitulatif de service ({@link RideShiftStatistics}).
+     */
+    private static final String SHIFT_RIDE_LINES = "SELECT origin, status, payment_status FROM fidju.rides"
+            + " WHERE shift_id = :shiftId";
+
     /** Statut du dernier paiement d'une course payée ({@code PaymentStatus} du contrat). */
     static final String PAYMENT_SUCCEEDED = "SUCCEEDED";
 
@@ -179,6 +186,17 @@ class RideRepository {
                 (RowCallbackHandler) rs ->
                         rideByDriver.put(rs.getObject("driver_id", UUID.class), rs.getObject("id", UUID.class)));
         return Map.copyOf(rideByDriver);
+    }
+
+    /** Courses du service, réduites à l'origine, au statut et au statut du dernier paiement ; aucune donnée du client. */
+    List<ShiftRideLine> findLinesOfShift(UUID shiftId) {
+        return jdbc.query(
+                SHIFT_RIDE_LINES,
+                new MapSqlParameterSource().addValue("shiftId", shiftId, Types.OTHER),
+                (row, index) -> new ShiftRideLine(
+                        RideOrigin.valueOf(row.getString("origin")),
+                        RideStatus.valueOf(row.getString("status")),
+                        row.getString("payment_status")));
     }
 
     void insert(StoredRide ride) {

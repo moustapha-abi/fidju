@@ -17,11 +17,12 @@ import org.springframework.web.bind.annotation.RestController;
 import sn.fidju.driver.ShiftService.ShiftFilter;
 import sn.fidju.driver.ShiftViews.Shift;
 import sn.fidju.driver.ShiftViews.ShiftPage;
+import sn.fidju.driver.ShiftViews.ShiftSummary;
 import sn.fidju.shared.CallingTablet;
 
 /**
  * Routes des services (tag {@code driver} du contrat) : {@code openShift}, {@code getCurrentShift},
- * {@code closeShift} et {@code listShifts}. Les rôles reprennent l'extension {@code x-roles} de chaque opération. Les
+ * {@code closeShift}, {@code listShifts} et {@code getShiftSummary}. Les rôles reprennent l'extension {@code x-roles} de chaque opération. Les
  * erreurs sont rendues par {@link DriverProblemHandler} ; celles d'{@code openShift} et de {@code closeShift} sont
  * mémorisées avec la clé d'idempotence par {@link ShiftIdempotency}.
  *
@@ -45,11 +46,16 @@ class ShiftController {
     /** {@code x-roles} de {@code listShifts}. */
     static final String LIST_ROLES = "hasAnyRole('OPERATOR', 'FLEET_MANAGER', 'ADMIN')";
 
+    /** {@code x-roles} de {@code getShiftSummary}. */
+    static final String SUMMARY_ROLES = "hasAnyRole('DRIVER', 'FLEET_MANAGER', 'ADMIN')";
+
     private final ShiftService shifts;
+    private final ShiftSummaries summaries;
     private final ShiftIdempotency idempotency;
 
-    ShiftController(ShiftService shifts, ShiftIdempotency idempotency) {
+    ShiftController(ShiftService shifts, ShiftSummaries summaries, ShiftIdempotency idempotency) {
         this.shifts = shifts;
+        this.summaries = summaries;
         this.idempotency = idempotency;
     }
 
@@ -127,6 +133,19 @@ class ShiftController {
         ShiftFilter filter = new ShiftFilter(
                 status, driverId, vehicleId, ShiftRules.truncated(from), ShiftRules.truncated(to));
         return shifts.list(filter, cursor, limit);
+    }
+
+    /**
+     * {@code getShiftSummary} : récapitulatif d'un service, ouvert ou fermé (schéma {@code ShiftSummary}). Le chauffeur
+     * ne voit que ses propres services, et seulement ceux sur le véhicule de la tablette appelante (règle « Tablette
+     * appelante », comme {@code getCashHandover}) ; un service inconnu ou hors de ce périmètre reçoit
+     * {@code 404 RESOURCE_NOT_FOUND}.
+     */
+    @GetMapping("/api/v1/shifts/{shiftId}/summary")
+    @PreAuthorize(SUMMARY_ROLES)
+    public ShiftSummary getShiftSummary(@PathVariable("shiftId") UUID shiftId) {
+        return summaries.find(shiftId, CashHandoverReader.ofCurrentRequest())
+                .orElseThrow(() -> new DriverException(DriverErrorCode.RESOURCE_NOT_FOUND, "Service inconnu."));
     }
 
     /**

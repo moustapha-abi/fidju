@@ -126,6 +126,23 @@ final class PaymentRules {
         return new ShiftCollections.CashCollection(count, expected, declared);
     }
 
+    /**
+     * Paiements mobiles réussis d'un service ({@code ShiftSummary.mobileMoneyCollectedXof}) : parmi les paiements des
+     * courses du service, somme des montants des paiements réussis ({@code SUCCEEDED}) d'un moyen autre que
+     * {@code CASH}. Un paiement en attente, échoué, annulé ou expiré n'y entre pas.
+     *
+     * @throws ArithmeticException si la somme dépasse un {@code long} (jamais d'arrondi ni de troncature)
+     */
+    static long mobileMoneyCollected(List<ShiftPaymentLine> payments) {
+        long total = 0L;
+        for (ShiftPaymentLine payment : payments) {
+            if (payment.method() != PaymentMethod.CASH && payment.status() == PaymentStatus.SUCCEEDED) {
+                total = Math.addExact(total, payment.amountXof());
+            }
+        }
+        return total;
+    }
+
     static Instant truncated(Instant value) {
         return value == null ? null : value.truncatedTo(ChronoUnit.MILLIS);
     }
