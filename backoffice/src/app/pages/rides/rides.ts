@@ -319,6 +319,9 @@ export class Rides implements OnInit {
       this.announcement.cancel();
       this.modeAnnouncement.cancel();
       this.ridesRequest?.unsubscribe();
+      // Mémoire de la page vidée : ni dernier état connu, ni message en attente ne lui survivent.
+      this.known.clear();
+      this.received.clear();
     });
   }
 
@@ -341,15 +344,18 @@ export class Rides implements OnInit {
     }
     this.autoFailed.set(false);
     this.announce({ key: 'rides.loading' });
+    // Lignes affichées avant la lecture : état complet repris si la réponse est plus ancienne.
+    const shown = this.rides().items;
     this.rides.set({ ...INITIAL_RIDES });
     this.ridesRequest?.unsubscribe();
     this.ridesRequest = this.rideApi
       .listRides({ ...this.applied, limit: RIDE_PAGE_SIZE })
       .subscribe({
         next: (page) => {
-          const items = this.known.reconcilePage(page.items, this.applied);
-          this.firstPageRead(items, page.nextCursor, oldestCreatedAt(page.items));
+          // Vérifiée d'abord : une page incomplète rend la resynchronisation de nouveau due.
           this.firstPageVerified();
+          const items = this.reconcile(page.items, shown);
+          this.firstPageRead(items, page.nextCursor, oldestCreatedAt(page.items));
           this.announce(this.summary(items.length));
           this.readDone();
         },
@@ -378,7 +384,7 @@ export class Rides implements OnInit {
           const latest = this.rides();
           this.rides.set({
             ...latest,
-            items: [...latest.items, ...this.known.reconcilePage(page.items, this.applied)],
+            items: [...latest.items, ...this.reconcile(page.items, latest.items)],
             nextCursor: page.nextCursor,
             pageBound: oldestCreatedAt(page.items, latest.pageBound),
             loadingMore: false,
@@ -504,14 +510,16 @@ export class Rides implements OnInit {
     this.cancelling.set(null);
     this.cancelRefreshed.set(null);
     const state = this.rides();
-    // Un état plus récent reçu entre-temps (`revision` supérieure) n'est pas remplacé.
-    const latest = this.known.remember(updated);
-    this.rides.set({
-      ...state,
-      items: state.items.map((item) =>
-        item.id === updated.id && item.revision <= latest.revision ? latest : item,
-      ),
-    });
+    // Un état plus récent reçu entre-temps (`revision` supérieure) n'est pas remplacé : la ligne
+    // l'a déjà, ou le prendra du message en attente.
+    if (this.known.remember(updated)) {
+      this.rides.set({
+        ...state,
+        items: state.items.map((item) =>
+          item.id === updated.id && item.revision <= updated.revision ? updated : item,
+        ),
+      });
+    }
     this.notice.set('rides.notice.cancelled');
     this.drawerClosed();
     this.restoreFocus(target?.id ?? updated.id);
@@ -663,10 +671,7 @@ export class Rides implements OnInit {
           // coupure sans qu'aucun message ne soit rejoué. La liste revient à la première page,
           // seule relue ; « Afficher plus » relit les suivantes.
           const backToFirstPage = shown.extraPages;
-          const items = mergeFirstPage(
-            shown.items,
-            this.known.reconcilePage(page.items, this.applied),
-          );
+          const items = mergeFirstPage(shown.items, this.reconcile(page.items, shown.items));
           this.firstPageRead(items, page.nextCursor, oldestCreatedAt(page.items));
           if (backToFirstPage) {
             this.announce(this.backToFirstPage(items.length));
@@ -699,6 +704,24 @@ export class Rides implements OnInit {
     if (!this.resyncAfterRead) {
       this.resyncDue = false;
     }
+  }
+
+  /**
+   * Page REST rapprochée du dernier état connu (`KnownRides.reconcilePage`). Une course plus
+   * ancienne que son état connu prend l'état complet d'une ligne affichée (`shown`) ou d'un message
+   * en attente ; à défaut, elle est retirée de la page plutôt que d'y paraître périmée, et si son
+   * état connu correspond au filtre, la resynchronisation devient due : le minuteur relit la
+   * première page au tour suivant, jusqu'à une lecture réussie.
+   */
+  private reconcile(items: readonly Ride[], shown: readonly Ride[]): Ride[] {
+    const page = this.known.reconcilePage(items, this.applied, [
+      ...shown,
+      ...this.received.values(),
+    ]);
+    if (page.incomplete) {
+      this.resyncDue = true;
+    }
+    return page.items;
   }
 
   /** Un volet est ouvert : aucune ligne n'est ajoutée ni retirée derrière lui. */
@@ -767,9 +790,13 @@ export class Rides implements OnInit {
     let changed = false;
     let rowsChanged = false;
     for (const received of pending) {
-      // Une réponse REST arrivée entre-temps a pu apporter un état plus récent.
-      const ride = newerRide(this.known.get(received.id), received);
-      const outcome = applyPushedRide(items, ride, {
+      // Une réponse REST arrivée entre-temps a pu apporter un état plus récent : la ligne l'a
+      // déjà (lecture de page ou annulation), le message est périmé.
+      const known = this.known.get(received.id);
+      if (known !== undefined && known.revision > received.revision) {
+        continue;
+      }
+      const outcome = applyPushedRide(items, received, {
         filters: this.applied,
         nextCursor: state.nextCursor,
         pageBound: state.pageBound,

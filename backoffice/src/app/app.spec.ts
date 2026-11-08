@@ -1,11 +1,12 @@
 import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
 import { provideRouter, Router, TitleStrategy, withComponentInputBinding } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../testing/fake-auth';
+import { FakeRealtimeService } from '../testing/fake-realtime';
 import { FakeFleetMap } from '../testing/tracking-fixtures';
 import { App } from './app';
 import { routes } from './app.routes';
@@ -14,6 +15,8 @@ import { provideI18n } from './i18n/i18n';
 import { TranslatedTitleStrategy } from './i18n/translated-title-strategy';
 import { NAVIGATION } from './layout/navigation';
 import { FLEET_MAP_FACTORY } from './pages/live-fleet/fleet-map-adapter';
+import { KnownRides } from './pages/rides/ride-feed';
+import { RealtimeService } from './realtime/realtime.service';
 
 describe('App', () => {
   let auth: FakeAuthService;
@@ -245,6 +248,30 @@ describe('App', () => {
     (root.querySelector('.status-card button') as HTMLButtonElement).click();
     expect(auth.login).toHaveBeenCalledWith('/flotte');
   });
+
+  for (const status of ['expired', 'signingOut', 'unauthenticated'] as const) {
+    it(`ferme la page « Courses » et vide sa mémoire des courses (statut ${status})`, async () => {
+      TestBed.overrideProvider(RealtimeService, { useValue: new FakeRealtimeService() });
+      const clear = vi.spyOn(KnownRides.prototype, 'clear');
+      const fixture = TestBed.createComponent(App);
+      await TestBed.inject(Router).navigateByUrl('/courses');
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelector('fj-rides')).not.toBeNull();
+      TestBed.inject(HttpTestingController)
+        .expectOne((r) => r.url === '/api/v1/rides')
+        .flush({ items: [], nextCursor: null });
+
+      // Expiration de la session, ou déconnexion (départ vers Keycloak, ou fin locale).
+      auth.status.set(status);
+      fixture.detectChanges();
+
+      expect(root.querySelector('fj-rides')).toBeNull();
+      expect(clear).toHaveBeenCalledOnce();
+      clear.mockRestore();
+    });
+  }
 
   it('donne une route et des rôles à chaque entrée du menu', () => {
     const children = routes[0].children ?? [];

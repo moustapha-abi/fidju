@@ -1,4 +1,5 @@
 import { ride } from '../../../testing/ride-fixtures';
+import { Ride } from '../../api/ride.models';
 import { RealtimeEnvelope } from '../../realtime/realtime.service';
 import {
   applyPushedRide,
@@ -227,6 +228,12 @@ describe('mergeFirstPage', () => {
 describe('KnownRides', () => {
   const RECHERCHE = { ...MIDDLE, status: 'RECHERCHE' as const, revision: 2 };
   const ACCEPTEE = { ...MIDDLE, status: 'ACCEPTEE' as const, revision: 3 };
+  const stamp = (item: Ride) => ({
+    id: item.id,
+    revision: item.revision,
+    status: item.status,
+    createdAt: item.createdAt,
+  });
 
   it('écarte un message plus ancien ou identique au dernier état connu, même hors des lignes', () => {
     const known = new KnownRides();
@@ -234,30 +241,92 @@ describe('KnownRides', () => {
     // Révision 2 reçue après la 3 (autre messageId) : ignorée, la course ne réapparaît pas.
     expect(known.accept(RECHERCHE)).toBe(false);
     expect(known.accept({ ...ACCEPTEE })).toBe(false);
-    expect(known.get(MIDDLE.id)).toEqual(ACCEPTEE);
+    expect(known.get(MIDDLE.id)).toEqual(stamp(ACCEPTEE));
     expect(known.accept({ ...ACCEPTEE, status: 'SUR_PLACE', revision: 4 })).toBe(true);
   });
 
-  it('page REST : l’état connu plus récent remplace la réponse, et sort de la page hors filtre', () => {
+  it('ne garde qu’une projection : ni client, ni chauffeur, ni lieu, ni motif d’annulation', () => {
+    const known = new KnownRides();
+    const cancelled = ride({
+      id: 'r-9',
+      status: 'ANNULEE',
+      revision: 6,
+      passenger: { id: null, displayName: 'Client fictif', phoneNumber: '+221770000000' },
+      driver: { id: 'd-1', firstName: 'Chauffeur', lastName: 'Fictif' },
+      cancellation: {
+        cancelledBy: { userId: null, role: 'OPERATOR' },
+        reason: 'Motif fictif',
+        cancelledAt: '2026-10-31T10:20:00Z',
+      },
+    });
+    // Course hors du filtre affiché, reçue par message, puis relue par REST.
+    expect(known.accept(cancelled)).toBe(true);
+    expect(known.reconcilePage([cancelled], { status: ['RECHERCHE'] }).items).toEqual([]);
+
+    const kept = known.get('r-9');
+    expect(kept).toEqual({
+      id: 'r-9',
+      revision: 6,
+      status: 'ANNULEE',
+      createdAt: cancelled.createdAt,
+    });
+    expect(Object.keys(kept ?? {}).sort()).toEqual(['createdAt', 'id', 'revision', 'status']);
+    expect(kept).not.toHaveProperty('passenger');
+    expect(kept).not.toHaveProperty('driver');
+    expect(kept).not.toHaveProperty('pickup');
+    expect(kept).not.toHaveProperty('dropoff');
+    expect(kept).not.toHaveProperty('cancellation');
+  });
+
+  it('page REST plus ancienne que l’état connu : retirée sans état complet, et sort hors filtre', () => {
     const known = new KnownRides();
     known.accept(ACCEPTEE);
-    expect(known.reconcilePage([NEWEST, RECHERCHE], { status: ['RECHERCHE'] })).toEqual([]);
-    expect(known.reconcilePage([NEWEST, RECHERCHE], {})).toEqual([NEWEST, ACCEPTEE]);
-    expect(known.get(MIDDLE.id)).toEqual(ACCEPTEE);
+    // État connu hors du filtre : la course en serait sortie de toute façon.
+    expect(known.reconcilePage([NEWEST, RECHERCHE], { status: ['RECHERCHE'] })).toEqual({
+      items: [],
+      incomplete: false,
+    });
+    // État connu dans le filtre, sans état complet sous la main : retirée, page à relire.
+    expect(known.reconcilePage([NEWEST, RECHERCHE], {})).toEqual({
+      items: [NEWEST],
+      incomplete: true,
+    });
+    expect(known.get(MIDDLE.id)).toEqual(stamp(ACCEPTEE));
+  });
+
+  it('page REST plus ancienne que l’état connu : prend l’état complet le plus récent sous la main', () => {
+    const known = new KnownRides();
+    const SUR_PLACE = { ...MIDDLE, status: 'SUR_PLACE' as const, revision: 4 };
+    known.accept(SUR_PLACE);
+    // Ligne affichée (révision 3) et message en attente (révision 4) : le plus récent l'emporte.
+    expect(known.reconcilePage([NEWEST, RECHERCHE], {}, [ACCEPTEE, SUR_PLACE])).toEqual({
+      items: [NEWEST, SUR_PLACE],
+      incomplete: false,
+    });
+    // L'état repris est vérifié contre le filtre.
+    expect(known.reconcilePage([RECHERCHE], { status: ['RECHERCHE'] }, [SUR_PLACE]).items).toEqual(
+      [],
+    );
+    // Un état sous la main qui n'est pas plus récent que la réponse n'est pas repris.
+    expect(known.reconcilePage([RECHERCHE], {}, [RECHERCHE]).items).toEqual([]);
   });
 
   it('page REST : une réponse plus récente ou identique n’est jamais bloquée', () => {
     const known = new KnownRides();
     known.accept(RECHERCHE);
-    expect(known.reconcilePage([RECHERCHE], { status: ['RECHERCHE'] })).toEqual([RECHERCHE]);
-    expect(known.reconcilePage([ACCEPTEE], {})).toEqual([ACCEPTEE]);
-    expect(known.get(MIDDLE.id)).toEqual(ACCEPTEE);
+    expect(known.reconcilePage([RECHERCHE], { status: ['RECHERCHE'] }).items).toEqual([RECHERCHE]);
+    expect(known.reconcilePage([ACCEPTEE], {}).items).toEqual([ACCEPTEE]);
+    expect(known.get(MIDDLE.id)).toEqual(stamp(ACCEPTEE));
     // La réponse fait foi pour les messages suivants.
     expect(known.accept(RECHERCHE)).toBe(false);
     // À revision égale, la réponse est prise telle quelle ; un message identique est ignoré.
     const relu = { ...ACCEPTEE, status: 'SUR_PLACE' as const };
-    expect(known.remember(relu)).toEqual(relu);
+    expect(known.remember(relu)).toBe(true);
+    expect(known.get(MIDDLE.id)).toEqual(stamp(relu));
     expect(known.accept(ACCEPTEE)).toBe(false);
+    // Plus ancienne : refusée, l'état connu reste.
+    expect(known.remember(RECHERCHE)).toBe(false);
+    expect(known.get(MIDDLE.id)).toEqual(stamp(relu));
   });
 
   it('reste bornée : la course touchée le moins récemment est oubliée la première', () => {
@@ -268,7 +337,18 @@ describe('KnownRides', () => {
     known.accept(OLDEST);
     expect(known.size).toBe(2);
     expect(known.get(MIDDLE.id)).toBeUndefined();
-    expect(known.get(NEWEST.id)).toEqual(NEWEST);
-    expect(known.get(OLDEST.id)).toEqual(OLDEST);
+    expect(known.get(NEWEST.id)).toEqual(stamp(NEWEST));
+    expect(known.get(OLDEST.id)).toEqual(stamp(OLDEST));
+  });
+
+  it('se vide entièrement (destruction de la page)', () => {
+    const known = new KnownRides();
+    known.accept(NEWEST);
+    known.remember(MIDDLE);
+    known.clear();
+    expect(known.size).toBe(0);
+    expect(known.get(NEWEST.id)).toBeUndefined();
+    // Plus rien ne bloque : un état quelconque est de nouveau accepté.
+    expect(known.accept(NEWEST)).toBe(true);
   });
 });
