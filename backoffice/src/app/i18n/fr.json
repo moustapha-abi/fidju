@@ -270,8 +270,8 @@
       "reachedKm": "échéance atteinte",
       "overdueKm": "dépassée de {{km}}\u00a0km",
       "everyKm": "tous les {{km}}\u00a0km",
-      "everyDays": "tous les {{days}} jours",
-      "days": "{{days}} jours",
+      "everyDays": "tous les {{days}}\u00a0jours",
+      "days": "{{days}}\u00a0jours",
       "oneOff": "Ponctuel",
       "noNotice": "Aucun"
     },
