@@ -32,9 +32,10 @@ import sn.fidju.account.StaffUserViews.User;
  *       quelque chose à changer : nom d'utilisateur, prénom, nom, courriel ({@code UPDATE_USER}) ; rôles retirés
  *       ({@code REMOVE_REALM_ROLES}) ; si un rôle du back-office ({@link #BACK_OFFICE_ROLES}) va être ajouté,
  *       sessions Keycloak révoquées ({@code LOGOUT_USER}) <em>avant</em> l'ajout ; rôles ajoutés
- *       ({@code ASSIGN_REALM_ROLES}) ; puis, pour un rôle du back-office, sessions révoquées de nouveau (session ouverte
- *       entre les deux appels). Le rôle n'est ainsi obtenu qu'à une nouvelle connexion avec le double facteur
- *       (ADR 0020). Un nom d'utilisateur ou un courriel déjà pris dans Keycloak seul donne les mêmes refus {@code 409}
+ *       ({@code ASSIGN_REALM_ROLES}) ; puis, à tout changement de rôles (ajout ou retrait), sessions révoquées
+ *       (après l'ajout, ce qui ferme aussi une session ouverte entre les deux appels pour un rôle du back-office). Un
+ *       rôle du back-office n'est ainsi obtenu qu'à une nouvelle connexion avec le double facteur (ADR 0020), et un
+ *       rôle retiré disparaît à la prochaine connexion. Un nom d'utilisateur ou un courriel déjà pris dans Keycloak seul donne les mêmes refus {@code 409}
  *       que la table locale ;
  *   <li>écriture locale (auteur et heure dans {@code updated_by_id} et {@code updated_at}), puis une ligne du journal des
  *       modifications ({@link StaffUserChangeTrace} : compte, auteur, heure, noms des champs changés).
@@ -53,11 +54,14 @@ import sn.fidju.account.StaffUserViews.User;
  * appels, qui sont sans effet s'ils ont déjà été faits. Les appels sont ordonnés pour que l'état laissé dans Keycloak
  * par un échec en cours de route n'accorde jamais plus de droits que l'ancien ou le nouvel état : identité d'abord (le
  * seul appel qui peut être refusé en {@code 409}, avant tout changement de rôle), puis retraits, puis révocation des
- * sessions (pour un rôle du back-office), puis ajouts, puis seconde révocation. Avant l'ajout, au pire, Keycloak a déjà
- * la nouvelle identité ou moins de rôles que la table locale jusqu'au renvoi, sans compensation (le renvoi converge).
- * Un échec de l'ajout ou de la seconde révocation déclenche une compensation en meilleur effort : les rôles du
- * back-office ajoutés sont retirés dans Keycloak ({@code REMOVE_REALM_ROLES}), pour qu'une session ouverte sans double
- * facteur ne les garde pas ; si elle échoue aussi, un journal {@code ERROR} signale le compte à reprendre à la main.
+ * sessions (avant un ajout de rôle du back-office), puis ajouts, puis révocation finale. Avant l'ajout, au pire,
+ * Keycloak a déjà la nouvelle identité ou moins de rôles que la table locale jusqu'au renvoi, sans compensation (le
+ * renvoi converge). Un échec de la révocation d'un simple retrait (ou de l'ajout de {@code DRIVER} seul) laisse
+ * Keycloak avec moins de rôles, ou avec un rôle qui n'est pas du back-office : aucune compensation (un rôle retiré
+ * n'est jamais rétabli), la requête échoue et le renvoi converge. Un échec de l'ajout ou de la révocation finale
+ * d'un rôle du back-office déclenche une compensation en meilleur effort : les rôles du back-office ajoutés sont
+ * retirés dans Keycloak ({@code REMOVE_REALM_ROLES}), pour qu'une session ouverte sans double facteur ne les garde
+ * pas ; si elle échoue aussi, un journal {@code ERROR} signale le compte à reprendre à la main.
  *
  * <p>Un refus métier ({@link AccountException}) est toujours décidé avant toute écriture, locale ou dans Keycloak :
  * la transaction est validée (pour la mémorisation par clé d'idempotence) sans rien laisser derrière elle.
@@ -129,6 +133,7 @@ class StaffUserUpdateService {
             }
         }
         Set<Role> backOfficeRolesAdded = backOfficeRoles(result.rolesAdded());
+        boolean rolesChanged = !result.rolesRemoved().isEmpty() || !result.rolesAdded().isEmpty();
         try {
             if (!result.rolesRemoved().isEmpty()) {
                 keycloak.removeRealmRoles(authorId, userId, result.rolesRemoved());
@@ -142,16 +147,21 @@ class StaffUserUpdateService {
         } catch (RuntimeException e) {
             throw keycloakFailure(userId, authorId, e);
         }
-        if (!result.rolesAdded().isEmpty()) {
+        if (rolesChanged) {
             try {
-                keycloak.assignRealmRoles(authorId, userId, result.rolesAdded());
-                if (!backOfficeRolesAdded.isEmpty()) {
-                    // Ferme une session ouverte entre la première révocation et l'ajout.
-                    keycloak.logout(authorId, userId);
+                if (!result.rolesAdded().isEmpty()) {
+                    keycloak.assignRealmRoles(authorId, userId, result.rolesAdded());
                 }
+                // Tout changement de rôles (ajout ou retrait, décision du product owner du 12 novembre 2026) révoque
+                // les sessions : les rôles du compte suivent alors dès la prochaine connexion, sans attendre
+                // l'expiration de la session. Pour un rôle du back-office ajouté, c'est aussi la seconde révocation
+                // qui ferme une session ouverte entre la première révocation et l'ajout.
+                keycloak.logout(authorId, userId);
             } catch (RuntimeException e) {
-                // L'ajout a pu être appliqué (réponse perdue) ou l'a été (seconde révocation en échec) : les rôles du
+                // L'ajout a pu être appliqué (réponse perdue) ou l'a été (révocation en échec) : les rôles du
                 // back-office ajoutés sont retirés, pour qu'aucune session ouverte sans double facteur ne les garde.
+                // Rien à compenser pour un retrait ou pour DRIVER seul : le renvoi converge. Un rôle retiré n'est
+                // jamais rétabli, ce qui rendrait un privilège.
                 compensateBackOfficeRoles(userId, authorId, backOfficeRolesAdded);
                 throw keycloakFailure(userId, authorId, e);
             }

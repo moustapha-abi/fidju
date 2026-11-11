@@ -35,7 +35,7 @@ import sn.fidju.shared.PhoneNumber;
 
 /**
  * Modification d'un compte ({@code updateUser}), sans base : verrous, refus décidés avant toute écriture, ordre des
- * appels à Keycloak (identité, retraits, révocation, ajouts, révocation), compensation des rôles du back-office, traduction des conflits de Keycloak, annulation sur un échec de
+ * appels à Keycloak (identité, retraits, révocation, ajouts, révocation à tout changement de rôles), compensation des rôles du back-office, traduction des conflits de Keycloak, annulation sur un échec de
  * Keycloak, journal des modifications. Le comportement par HTTP et en base est couvert par
  * {@link StaffUserUpdateApiIntegrationTests}.
  *
@@ -86,26 +86,106 @@ class StaffUserUpdateServiceTests {
     }
 
     /**
-     * Sessions révoquées seulement quand un rôle du back-office est ajouté : ni pour l'ajout de {@code DRIVER}, ni
-     * pour un retrait, ni pour un changement sans ajout de rôle.
+     * Sessions révoquées à tout changement de rôles (décision du product owner du 12 novembre 2026), une seule fois
+     * après le changement quand aucun rôle du back-office n'est ajouté ; jamais sans changement de rôles.
      */
     @Test
-    void theSessionsAreRevokedOnlyWhenABackOfficeRoleIsAdded() {
+    void theSessionsAreRevokedOnAnyChangeOfRolesAndOnlyThen() {
         StoredUser operator = operator();
         when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(operator));
         when(users.findById(ACCOUNT)).thenReturn(Optional.of(operator));
 
-        service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\",\"DRIVER\"],"
-                + "\"driverProfile\":{\"employeeNumber\":\"FDJ-0902\",\"licenseNumber\":\"ZG-0902\"}}"), ADMIN);
+        // Changements sans rôles, ou rôles inchangés : aucune révocation.
         service.update(ACCOUNT, parse("{\"lastName\":\"Change\"}"), ADMIN);
         service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\"]}"), ADMIN);
         verify(keycloak, never()).logout(any(), any());
 
+        // Ajout de DRIVER seul : une révocation, après l'ajout.
+        service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\",\"DRIVER\"],"
+                + "\"driverProfile\":{\"employeeNumber\":\"FDJ-0902\",\"licenseNumber\":\"ZG-0902\"}}"), ADMIN);
+        InOrder order = inOrder(keycloak);
+        order.verify(keycloak).assignRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.DRIVER));
+        order.verify(keycloak).logout(ADMIN, ACCOUNT);
+        verify(keycloak, times(1)).logout(ADMIN, ACCOUNT);
+
+        // Ajout d'un rôle du back-office : deux révocations (avant et après l'ajout) par ajout.
         for (String role : List.of("FLEET_MANAGER", "SUPPORT", "ADMIN")) {
             service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\",\"" + role + "\"]}"), ADMIN);
         }
-        // Deux révocations par ajout : avant et après.
-        verify(keycloak, times(6)).logout(ADMIN, ACCOUNT);
+        verify(keycloak, times(1 + 6)).logout(ADMIN, ACCOUNT);
+    }
+
+    /** Retrait seul : retrait, puis une révocation ; aucun ajout, aucune révocation avant le retrait. */
+    @Test
+    void aRemovalAloneRevokesTheSessionsAfterTheRemoval() {
+        StoredUser staff = staff(Role.OPERATOR, Role.SUPPORT);
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(staff));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(staff));
+
+        service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\"]}"), ADMIN);
+
+        InOrder order = inOrder(keycloak, users, trace);
+        order.verify(keycloak).removeRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.SUPPORT));
+        order.verify(keycloak).logout(ADMIN, ACCOUNT);
+        order.verify(users).update(eq(ACCOUNT), any(StaffUserUpdate.Result.class), eq(ADMIN), eq(NOW_MILLIS));
+        order.verify(trace).record(ACCOUNT, ADMIN, NOW_MILLIS, List.of(Field.ROLES));
+        verify(keycloak, times(1)).logout(ADMIN, ACCOUNT);
+        verify(keycloak, never()).assignRealmRoles(any(), any(), any());
+    }
+
+    /** Retrait et ajout de {@code DRIVER} (pas du back-office) : retrait, ajout, une seule révocation à la fin. */
+    @Test
+    void aRemovalWithAnAdditionOutsideTheBackOfficeRevokesOnceAfterTheAddition() {
+        StoredUser operator = operator();
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(operator));
+        when(users.findById(ACCOUNT)).thenReturn(Optional.of(operator));
+
+        service.update(ACCOUNT, parse("{\"roles\":[\"DRIVER\"],"
+                + "\"driverProfile\":{\"employeeNumber\":\"FDJ-0902\",\"licenseNumber\":\"ZG-0902\"}}"), ADMIN);
+
+        InOrder order = inOrder(keycloak);
+        order.verify(keycloak).removeRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.OPERATOR));
+        order.verify(keycloak).assignRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.DRIVER));
+        order.verify(keycloak).logout(ADMIN, ACCOUNT);
+        verify(keycloak, times(1)).logout(ADMIN, ACCOUNT);
+    }
+
+    /**
+     * Révocation en échec après un retrait seul : l'échec remonte, transaction annulée (rien d'écrit ni tracé) ; le
+     * rôle retiré n'est pas rétabli (aucune compensation, ce serait rendre un privilège) ; le renvoi converge.
+     */
+    @Test
+    void aFailureOfTheLogoutAfterARemovalIsNotCompensated() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(staff(Role.OPERATOR, Role.SUPPORT)));
+        KeycloakAdminException failure = new KeycloakAdminException("Échec simulé.", 503);
+        doThrow(failure).when(keycloak).logout(any(), any());
+
+        assertThatThrownBy(() -> service.update(ACCOUNT, parse("{\"roles\":[\"OPERATOR\"]}"), ADMIN))
+                .isSameAs(failure);
+        verify(keycloak, times(1)).removeRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.SUPPORT));
+        verify(keycloak, never()).assignRealmRoles(any(), any(), any());
+        verify(users, never()).update(any(), any(), any(), any());
+        verifyNoInteractions(trace);
+    }
+
+    /**
+     * Retrait et ajout d'un rôle du back-office, première révocation en échec : le retrait est fait, aucun rôle n'est
+     * ajouté, rien n'est écrit.
+     */
+    @Test
+    void aFailureOfTheFirstLogoutAfterARemovalAndBeforeABackOfficeAdditionAddsNothing() {
+        when(users.lockStaffById(ACCOUNT)).thenReturn(Optional.of(driver()));
+        KeycloakAdminException failure = new KeycloakAdminException("Échec simulé.", 503);
+        doThrow(failure).when(keycloak).logout(any(), any());
+
+        assertThatThrownBy(() -> service.update(ACCOUNT, parse("{\"roles\":[\"SUPPORT\"]}"), ADMIN))
+                .isSameAs(failure);
+        InOrder order = inOrder(keycloak);
+        order.verify(keycloak).removeRealmRoles(ADMIN, ACCOUNT, EnumSet.of(Role.DRIVER));
+        order.verify(keycloak).logout(ADMIN, ACCOUNT);
+        verify(keycloak, never()).assignRealmRoles(any(), any(), any());
+        verify(users, never()).update(any(), any(), any(), any());
+        verifyNoInteractions(trace);
     }
 
     /**
@@ -360,6 +440,11 @@ class StaffUserUpdateServiceTests {
     private static StoredUser driver() {
         return new StoredUser(ACCOUNT, PhoneNumber.of("+221770000901"), "chauffeur9@fidju.test", "Prénom", "Fictif",
                 Language.FR, Set.of(Role.DRIVER), true, Instant.parse("2026-11-01T08:00:00Z"), "FDJ-0901", "ZG-0901");
+    }
+
+    private static StoredUser staff(Role... roles) {
+        return new StoredUser(ACCOUNT, PhoneNumber.of("+221770000903"), null, "Autre", "Fictive", null,
+                Set.of(roles), true, Instant.parse("2026-11-01T08:00:00Z"), null, null);
     }
 
     private static StoredUser operator() {
