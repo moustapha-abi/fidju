@@ -449,7 +449,7 @@ Seuils fixés :
 - **13 novembre** : premier point. Vérifier que les flux 2 du cœur et les deux flux mobiles ont démarré ; sinon la marge est rouge (section 0.6).
 - **20 novembre** (nouveau) : premier débit mobile mesuré sur 7 jours. Au-dessous de 2 PR par jour et par flux, la fin du code dépasse le 11 décembre : leviers 1 et 2 posés ensemble.
 - **27 novembre** : point de contrôle principal (section 0.7). Au rouge, leviers et coupes posés ensemble. Au vert avec 5 jours de marge ou plus, L1-PAY-04 est confirmée.
-- **11 décembre** : toute partie non fusionnée passe après le 22 décembre, sauf correctif bloquant pour un critère de G2.
+- **11 décembre** : la liste des parties non fusionnées est posée le jour même en tête du point, comme décision attendue (D4). Aucune n'est reportée après le 22 décembre sans l'accord écrit du product owner titulaire, partie par partie ; la proposition distingue les parties nécessaires à G2 et les quatre P1 maintenues par D2 de celles qui peuvent attendre. Les correctifs bloquants pour un critère de G2 continuent jusqu'au 22 décembre.
 
 ---
 
