@@ -143,6 +143,63 @@ final class PaymentRules {
         return total;
     }
 
+    /** Taille de page par défaut et maximale (paramètre {@code Limit} du contrat). */
+    static final int PAGE_LIMIT_DEFAULT = 20;
+
+    static final int PAGE_LIMIT_MAX = 100;
+
+    /**
+     * Taille de page demandée ({@code limit}), {@value #PAGE_LIMIT_DEFAULT} si elle est absente.
+     *
+     * @throws PaymentException {@code 400 VALIDATION_ERROR} sur {@code limit} hors de 1 à {@value #PAGE_LIMIT_MAX}
+     */
+    static int pageLimit(Integer value) {
+        if (value == null) {
+            return PAGE_LIMIT_DEFAULT;
+        }
+        if (value < 1 || value > PAGE_LIMIT_MAX) {
+            throw PaymentException.invalid(
+                    "limit", "La taille de page doit être comprise entre 1 et " + PAGE_LIMIT_MAX + ".");
+        }
+        return value;
+    }
+
+    /**
+     * Filtre {@code overdue} de {@code listUnpaidRides} (booléen du contrat) : {@code true} ou {@code false} ;
+     * {@code null} s'il est absent ou vide (« overdue= » n'est pas un filtre). Les autres écritures acceptées par
+     * Spring ({@code yes}, {@code 1}, {@code on}…) sont refusées.
+     *
+     * @throws PaymentException {@code 400 VALIDATION_ERROR} sur {@code overdue}
+     */
+    static Boolean overdueFilter(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        return switch (value) {
+            case "true" -> Boolean.TRUE;
+            case "false" -> Boolean.FALSE;
+            default -> throw PaymentException.invalid("overdue", "Le paramètre overdue vaut true ou false.");
+        };
+    }
+
+    /**
+     * Délai d'attente du paiement dépassé ({@code UnpaidRide.overdue}) pour une course non payée : son échéance de
+     * paiement mobile ({@code Ride.mobilePaymentDeadlineAt}) est atteinte, ou, prévue en espèces, elle n'a pas été
+     * encaissée à la fermeture de son service (service fermé). Aucun délai n'est supposé : une course en paiement
+     * mobile sans échéance n'est pas en retard, même si son service est fermé.
+     *
+     * @param plannedMethod mode de paiement prévu de la course
+     * @param mobilePaymentDeadlineAt échéance du paiement mobile, ou {@code null}
+     * @param shiftClosed vrai si le service de la course est fermé
+     */
+    static boolean isOverdue(
+            PaymentMethod plannedMethod, Instant mobilePaymentDeadlineAt, boolean shiftClosed, Instant now) {
+        if (mobilePaymentDeadlineAt != null && !now.isBefore(mobilePaymentDeadlineAt)) {
+            return true;
+        }
+        return plannedMethod == PaymentMethod.CASH && shiftClosed;
+    }
+
     static Instant truncated(Instant value) {
         return value == null ? null : value.truncatedTo(ChronoUnit.MILLIS);
     }
