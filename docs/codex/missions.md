@@ -1,23 +1,26 @@
 # Missions confiées à Codex
 
-Procédure de l'ADR 0050. L'agent `product-owner` tient cette page : il choisit les issues à confier, poste la mission et suit le résultat dans le point quotidien.
+Procédure de l'ADR 0050, périmètre élargi par l'ADR 0054 (stories `validation-humaine` comprises, sous revues obligatoires). L'agent `product-owner` tient cette page : il choisit les issues à confier, écrit les missions et suit le résultat dans le point quotidien.
 
 ## Qui fait quoi
 
 | Étape | Qui |
 | --- | --- |
-| Choisir l'issue, vérifier qu'elle est dans le périmètre autorisé (ADR 0050, points 2 et 3) | agent `product-owner` |
-| Poster le commentaire de mission sur l'issue (modèle ci-dessous), ajouter le label `codex` | agent `product-owner` |
+| Choisir l'issue, vérifier qu'elle est dans le périmètre autorisé (ADR 0050, points 2 et 3, ADR 0054) | agent `product-owner` |
+| Écrire la mission (texte ci-dessous), la poster en commentaire de l'issue et ajouter le label `codex` | agent `product-owner` ; la publication est faite par le product owner titulaire quand l'agent n'a pas la main sur GitHub |
+| Lancer la tâche depuis l'interface Codex (environnement `fidju`), avec le même texte | product owner titulaire |
 | Écrire le code, ouvrir la pull request, remplir la grille | Codex |
-| Relire le diff, demander les corrections, `@codex review` | agent du dossier concerné |
-| Fusionner | agent `product-owner` (ADR 0008) |
+| Demander `@codex review` sur le dernier commit (session distincte de celle qui a écrit le code) | agent du dossier concerné ou product owner titulaire |
+| Relire le diff, demander les corrections (`@codex address that feedback` permis sur une pull request ouverte par Codex, ADR 0050 point 6) | agent du dossier concerné |
+| Avis `conformite` si `validation-humaine` ; relecture `design` si un écran change | agents `conformite` et `design` |
+| Fusionner | agent `product-owner` (ADR 0008, ADR 0049) |
 
-Aucune mission n’est postée avant la fusion de la pull request qui porte l’ADR 0050.
+Aucune mission n'est postée avant la fusion de la pull request qui porte l'ADR qui l'autorise. Pour la vague 2 : ADR 0054 (PR #280) et planning de référence avec ADR 0052 (PR #278), plus les préalables de la section « Préalables de la vague 2 ».
 
 ## Modèle de commentaire de mission
 
 ```
-@codex Mission d'implémentation (ADR 0050).
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
 
 Lire d'abord CLAUDE.md et AGENTS.md à la racine.
 
@@ -38,44 +41,591 @@ Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md remp
 Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
 ```
 
-Le déclenchement par `@codex` dans un commentaire d'issue est à confirmer au premier essai. S'il ne démarre pas de tâche, ouvrir la tâche depuis l'interface Codex avec le même texte.
+Depuis l'ADR 0054, le modèle s'enrichit de quatre éléments : les références (fichiers et plages de lignes), les revues avant fusion, la dépendance (mission à fusionner d'abord) et, pour une mission `validation-humaine`, un rappel que l'ADR 0054 l'autorise (la consigne d'arrêt d'`AGENTS.md` sur les stories sensibles ne s'applique pas à elle).
 
-## Première vague
+**Déclenchement.** Constaté le 8 novembre 2026 : un commentaire `@codex` sur une issue ne lance pas la tâche (réponse « create an environment for this repo », même après la publication de l'environnement `fidju`). Les missions de la première vague ont été lancées depuis l'interface Codex, avec le même texte. La procédure reste celle-là ; le commentaire est posté sur l'issue pour la trace.
 
-Trois missions sans label `validation-humaine`, sans décision de produit, vérifiables par la CI.
+## Première vague (8 novembre 2026) : état et bilan
 
-### Mission 1 — issue #132 : variables d'exemple de la recette
+Trois missions sans `validation-humaine`, toutes fusionnées.
 
-- Branche : `lot1/devops-recette-env-example`
-- Dossiers autorisés : `infra/recette/` (`.env.example`, `compose.yaml`, `images/backoffice.Dockerfile`, `images/carte.Dockerfile`)
-- À faire :
-  1. Ajouter `FIDJU_CARTE_IMAGE=` à `infra/recette/.env.example`, à la suite de `FIDJU_CORE_IMAGE` et `FIDJU_BACKOFFICE_IMAGE`, dans le même format.
-  2. Retirer la capacité de fichier du binaire Caddy dans les images `carte` et `backoffice` (`setcap -r /usr/bin/caddy`), puis supprimer `cap_add: [NET_BIND_SERVICE]` des seuls services `carte` et `backoffice` de `compose.yaml` ; laisser celui du service qui écoute sur les ports 80 et 443.
-- Critères : toutes les variables exigées par `compose.yaml` figurent dans `.env.example` ; `docker compose config` ne signale aucune variable manquante avec un `.env` copié de l'exemple ; les deux images démarrent sans la capacité.
-- Relecture : agent `devops`. Fusion hors `validation-humaine`.
+| Mission | Issue | Pull request | Arrêt avant code | Remarques Codex | Relecture | Fusion |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1. Variables d'exemple de la recette | #132 | #276 | oui : critère « docker compose config avec un .env copié de l'exemple » contradictoire avec `${VAR:?}` ; critère corrigé, mission relancée | aucune | diff relu par l'agent `product-owner` ; CI : un contrôle du journal du frontal instable au premier passage, vert à la relance | 8 nov., 15 h 21 UTC |
+| 2. Typographie du back-office | #177 point 1 | #277 | oui : portée de la règle de l'espace insécable (choix de produit) ; tranché par l'ADR 0051, mission relancée | aucune | design favorable | 10 nov., 9 h 45 UTC |
+| 3. Typographie des apps mobiles | #177 point 2 | #274 | non | aucune | design favorable avec réserves, rien à corriger | 10 nov., 9 h 45 UTC |
 
-### Mission 2 — issue #177 : typographie française du back-office
+Constats (aucun relevé de quota n'existe : l'économie n'est pas mesurée) :
 
-- Branche : `lot1/backoffice-typographie-fr`
-- Dossiers autorisés : `backoffice/src/app/i18n/`, tests du back-office
-- À faire : passer en revue `backoffice/src/app/i18n/fr.json` : espace insécable U+00A0 devant « : ; ! ? », à l'intérieur des guillemets « », entre un nombre et son unité. Ne pas utiliser U+202F ni U+2011. Mettre à jour les tests qui comparent le texte exact.
-- Critères : aucune clé n'a d'espace ordinaire devant la ponctuation haute ; les tests du back-office passent ; aucun changement de sens ni de clé.
-- Relecture : agent `backoffice`.
+- Les pull requests sont ouvertes 3 à 10 minutes après le lancement de la tâche ; une seule revue Codex par pull request, sans remarque.
+- Deux missions sur trois se sont arrêtées d'elles-mêmes devant une contradiction ou un choix de produit, comme la consigne le demande. Chaque arrêt a été levé par une réponse écrite. Conséquence pour la vague 2 : les critères sont vérifiés contre l'état réel du dépôt avant l'envoi, et un choix de produit ouvert est posé au titulaire avant la mission, pas pendant.
+- Le délai de fusion est dû à la relecture `design` (2 jours pour #274 et #277), pas à l'écriture.
+- Les pull requests sont ouvertes sous le compte du titulaire : la mention « mission ADR 0050 » du corps de la pull request est la seule trace de l'auteur. La revue `@codex review` par une session distincte (ADR 0050, point 5) n'est pas vérifiable autrement ; à garder en tête.
+- Dans #274, l'analyse et les tests Flutter ont été exécutés par la CI, pas dans l'environnement de Codex (« exécutés par la CI Mobile »). Voir le préalable 3 de la vague 2.
 
-### Mission 3 — issue #177 : typographie française des apps mobiles
+## Deuxième vague (ADR 0054) : le socle et les premiers parcours des deux apps mobiles
 
-- Branche : `lot1/mobile-typographie-fr`
-- Dossiers autorisés : `mobile/passager/lib/l10n/app_fr.arb` et `mobile/chauffeur/lib/l10n/app_fr.arb`, tests associés
-- À faire : mêmes règles que la mission 2, sur les fichiers `fr` seulement ; ne pas toucher aux fichiers `app_wo.arb`.
-- Critères : les tests Flutter passent ; aucune clé renommée ni supprimée.
-- Relecture : agent `mobile`.
+Objectif : le lot 1 livré au 22 décembre 2026 (ADR 0052). Le mobile est le chemin critique du planning (`docs/backlog/planning-lot-1.md`, sections 0.3, 0.4 et 4.2) : deux apps Flutter de 574 lignes de Dart, aucune pull request de fonction au 12 novembre. Douze missions, chacune une partie de story relisible en 30 minutes, du socle commun (`mobile/shared/`) vers les parcours de connexion du passager, de commande (destination), de connexion et de service du chauffeur, et l'envoi des positions.
 
-Le point 3 de l'issue #177 (règle dans `docs/design/charte.md`) reste à l'agent `design`, dans une pull request à part.
+### Revues obligatoires (ADR 0054, point 3)
 
-## Deuxième vague (après retour d'expérience)
+Une pull request `validation-humaine` écrite par Codex n'est fusionnée qu'après, sans exception :
 
-À décider avec le product owner titulaire après les trois premières pull requests : partie back-end de `L1-FLT-02` (#112), tests manquants des modules `fleet` et `account`, écrans répétitifs du back-office dont l'API est déjà au contrat. Les stories `validation-humaine` ne sont pas concernées.
+1. la relecture complète du diff par l'agent `mobile` (ou `backend`, `backoffice`, `devops` selon le dossier), contre les critères d'acceptation, le contrat et `CLAUDE.md` ;
+2. l'avis de l'agent `conformite` sur le dernier état, et les corrections qu'il demande faites ;
+3. une revue `@codex review` par une session Codex distincte de celle qui a écrit le code ;
+4. la relecture de l'agent `design` si un écran est touché (captures jointes) ;
+5. CI verte, grille cochée ; puis l'accord du product owner titulaire, donné d'avance par l'ADR 0049 sauf choix ouvert.
+
+Les missions sans `validation-humaine` passent par 1, 3, 4 (si écran) et 5. Missions `validation-humaine` de cette vague : 4, 5, 6, 7, 9, 10, 11, 12.
+
+### Préalables de la vague 2
+
+1. **PR #280 (ADR 0054) et PR #278 (planning, ADR 0052) fusionnées.** Sur #280, une remarque P1 de Codex est ouverte : `AGENTS.md` demande encore de s'arrêter sur une story `validation-humaine`, ce qui bloquerait les missions 4 à 12. À corriger dans #280 (ou une mission est relancée avec le rappel que chaque texte porte). Chaque mission `validation-humaine` ci-dessous contient ce rappel.
+2. **Label `mobile`** à créer sur GitHub (aucun label de module ne couvre le mobile) ; il est posé sur les issues des missions 1 à 6.
+3. **Environnement Codex `fidju`** : Flutter 3.47.7 (Dart 3.13.5) installé, accès à `pub.dev` et au dépôt des paquets pour `flutter pub get` et `dart run build_runner`. Sans cela, Codex ne peut ni régénérer `pubspec.lock`, ni générer les fichiers Riverpod et drift, ni lancer `flutter test` : il le dit dans la pull request, la CI fait foi, et le débit baisse. À vérifier par le titulaire avant le lancement de la mission 2.
+4. **CI et `build_runner`** : l'ADR 0014 veut `dart run build_runner build` dans la CI mobile ; `.github/workflows/mobile.yml` ne le fait pas, et les workflows sont interdits à Codex (ADR 0054, point 2). En attendant une issue `devops`, les fichiers générés (`*.g.dart`, drift) sont committés.
+
+### Consignes communes de la vague 2
+
+Chaque commentaire de mission y renvoie.
+
+1. **Environnement.** Flutter 3.47.7. Dans chaque paquet touché (`mobile/shared`, `mobile/passager`, `mobile/chauffeur`) : `flutter pub get` (avec `--enforce-lockfile` quand les dépendances ne changent pas), `dart run build_runner build --delete-conflicting-outputs` si des fichiers générés changent, `flutter gen-l10n` (apps), `flutter analyze`, `flutter test`. Ne jamais écrire dans la pull request qu'une commande a réussi si elle n'a pas été exécutée.
+2. **Fichiers générés** committés, jamais modifiés à la main.
+3. **`pubspec.lock`** : committé avec toute modification de dépendance. En cas de conflit avec `main`, rebaser et regénérer avec `flutter pub get`, jamais fusionner le fichier à la main. Aucune dépendance en dehors de celles que la mission nomme (ou, pour l'ADR 0014, `flutter_riverpod`, `riverpod_annotation`, `riverpod_generator`, `riverpod_lint`, `custom_lint`, `build_runner`, `drift`, `flutter_secure_storage`).
+4. **Textes.** Aucun texte en dur. Tout libellé est dans `app_fr.arb` et `app_wo.arb` de l'app (ou dans l'appelant pour `mobile/shared`). Pour le wolof : reprendre le texte de `docs/design/textes-wolof.md` quand la clé y existe ; sinon écrire dans `app_wo.arb` le texte français et le marquer « À traduire » dans `@description`, sans inventer de wolof. Typographie française (ADR 0051) : espace insécable U+00A0 devant « : ; ! ? », à l'intérieur des guillemets « », entre un nombre et son unité (« 500 FCFA », « 10 minutes ») ; jamais U+202F ni U+2011.
+5. **Charte et logo.** `docs/design/charte.md` : jaune `#F6C21C`, noir `#141414`, vert `#1B7A2E`, rouge `#B42318` pour l'alerte et l'erreur, police Outfit, zones tactiles d'au moins 48 dp (64 dp sur la tablette, 72 dp pour les actions principales), contrastes WCAG AA, pictogramme toujours accompagné d'un libellé, aucun emoji, texte utilisable à 130 % de taille. Le logo vient de `docs/design/logo/` ; aucun substitut (nom en texte, image provisoire).
+6. **Captures.** Tout écran modifié a des captures (téléphone 390 × 844 pour le passager, tablette paysage 1180 × 820 pour le chauffeur ; états nominal, erreur, hors ligne ; `fr` et `wo`), produites par des tests de widget, rangées dans `docs/design/captures/AAAA-MM-JJ-mobile-<sujet>/` (seul dossier de `docs/` autorisé), et citées dans la pull request. Une capture de débogage n'est pas jointe.
+7. **Données sensibles.** Jamais dans les journaux, les messages d'exception ni les fichiers de test : numéro de téléphone complet, code SMS, mot de passe, jeton, position GPS. Aucune URL ni identifiant de production dans le code : les adresses viennent de `--dart-define`. Aucun secret réel.
+8. **Plateforme.** Tout changement dans `mobile/*/android/` ou `mobile/passager/ios/` s'ajoute à `mobile/scripts/appliquer-reglages-plateforme.sh` dans la même pull request (sinon la CI le signale comme écart) et se vérifie avec `mobile/scripts/verifier-dossiers-plateforme.sh`.
+9. **Pull request.** Modèle `.github/PULL_REQUEST_TEMPLATE.md` rempli ; corps terminé par la mention « Mission Codex, ADR 0050 et 0054 » ; une seule pull request par mission ; ne pas demander soi-même `@codex review` (la revue est faite par une autre session) ; ne jamais fusionner.
+10. **Arrêt.** S'arrêter et l'écrire dans l'issue, sans modifier de fichier, si : deux sources se contredisent ; un choix de produit ou d'UX non écrit est nécessaire ; la mission demande une route absente du contrat, une migration Flyway, un changement de `docs/decisions/` ou de `docs/api/` ; une dépendance non prévue est nécessaire ; la mission ne tient pas en une pull request relisible en 30 minutes (proposer alors le découpage). Une mission ne contourne jamais une règle de l'ADR 0014 : elle s'arrête.
+11. **Réseau dégradé.** Chaque parcours dit ce qui reste visible, ce qui est mis en file (jamais l'authentification) et ce qui est impossible hors ligne, avec le bandeau « Hors connexion ».
+
+### Ordre, dépendances et lancement
+
+Ordre du chemin critique (planning, section 4.2 : socle, puis connexions, puis service). La colonne « Lancer » donne le moment où le texte peut être posté.
+
+| N° | Mission | Story | Labels | VH | Après fusion de | Lancer |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Charte, police, logo, composants | L1-MOB-00 (a) | `story`, `lot-1`, `mobile`, `codex` | non | rien | tout de suite |
+| 2 | État Riverpod, navigation, choix de langue | L1-MOB-00 (b) | idem | non | rien | tout de suite |
+| 3 | Client HTTP, erreurs, clés d'idempotence, heure de Dakar | L1-MOB-00 (c) | idem | non | rien | tout de suite |
+| 4 | File locale hors ligne (drift) | L1-MOB-00 (d) | idem | oui | 2, 3 | cible 16 nov. |
+| 5 | Session et jetons | L1-MOB-00 (e) | idem | oui | 2, 3 | cible 16 nov. |
+| 6 | Base locale chiffrée de la tablette, exclusion des sauvegardes | L1-MOB-00 (f) | idem | oui | 4 | cible 19 nov. |
+| 7 | Connexion du passager | L1-ACC-01, partie 4 (#90) | existants + `codex` | oui | 1, 2, 3, 5 | cible 18 nov. |
+| 8 | Destination par repères | L1-RID-01, partie 1 (issue à créer) | `story`, `lot-1`, `ride`, `codex` | non | 1, 2, 3, 5 | cible 18 nov. |
+| 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2, 5 | cible 18 nov. |
+| 10 | Prise de service | L1-DRV-01, partie 3a (#107) | existants + `codex` | oui | 1 à 5, 9 | cible 20 nov. |
+| 11 | Fin de service | L1-DRV-01, partie 3b (#107) | idem | oui | 4, 10 | cible 23 nov. |
+| 12 | Envoi des positions en service | L1-TRK-01, partie 4 (#123) | existants + `codex` | oui | 4, 5, 6, 10 | cible 25 nov. |
+
+Conflits : les missions 2, 3, 4 et 5 modifient toutes `mobile/shared/pubspec.yaml` et `pubspec.lock`. La première fusionnée passe ; les suivantes rebasent et regénèrent le fichier (consigne 3). Les missions 1, 2 et 3 touchent des fichiers distincts hors `pubspec`.
+
+Deux issues à créer pour d'autres agents (hors missions) : `devops`, étape `build_runner` et contrôle des fichiers générés dans `mobile.yml` (préalable 4) ; `design`, écrans de connexion du passager (aucun écran ni texte dans le prototype, voir mission 7) et textes wolof des missions 7 à 11.
+
+### Mission 1 — Charte, police Outfit, logo et composants de base
+
+- Issue à créer : « [L1-MOB-00a] Socle mobile : charte, police Outfit, logo et composants de base » (labels `story`, `lot-1`, `mobile`) ; corps dans `docs/codex/vague-2-issues.md`.
+- Branche : `lot1/mobile-socle-charte`
+- Revues : agent `mobile` (diff), agent `design` (captures, logo, police), `@codex review` par une autre session.
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+
+Issue : #<L1-MOB-00a>
+Branche : lot1/mobile-socle-charte
+Dossiers autorisés : mobile/shared/ (lib, test, assets, fonts, pubspec.yaml, pubspec.lock, README.md) ; mobile/passager/test/ et mobile/chauffeur/test/ seulement si un test existant doit suivre le changement de police ; docs/design/captures/AAAA-MM-JJ-mobile-socle-charte/
+Hors périmètre : écrans des apps, navigation, état Riverpod, réseau, bascule de langue (mission 2), jeu d'icônes de la charte ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/design/charte.md (sections 0 et 2 à 6, 8) ; docs/design/logo/ (PNG ; ne jamais redessiner, recolorer ni déformer) ; site/fonts/outfit-latin-wght.woff2 et site/fonts/OFL.txt ; mobile/shared/lib/src/fidju_colors.dart et fidju_theme.dart ; docs/design/prototype/style.css (jetons).
+
+À faire :
+1. Police Outfit : produire un TTF à partir de site/fonts/outfit-latin-wght.woff2 (fonttools ; commande documentée dans mobile/shared/fonts/README.md, licence OFL.txt jointe), le déclarer dans mobile/shared/pubspec.yaml et le brancher dans FidjuTheme (graisses 400 à 800, repli existant conservé). Écrire dans le README si les lettres du wolof (ë, ñ, à, é, ó, ŋ) sont présentes et lister celles qui manquent, sans les remplacer. Conversion impossible : s'arrêter et l'écrire dans l'issue.
+2. Logo : copier sans modification les PNG de docs/design/logo/ (complet, sans slogan, icône) dans mobile/shared/assets/logo/ ; créer le widget FidjuLogo (trois variantes) qui applique la charte section 0 : fond blanc, plaque blanche aux coins arrondis sur fond jaune ou noir (14 px sans slogan, 24 px complet), zone de protection d'un quart de la hauteur, taille minimale (32 px de haut ; 240 px de large pour le complet), libellé accessible « FIDJU » ou « FIDJU. Petit prix, grand confort ! » (espace insécable avant « ! »).
+3. Dans mobile/shared/lib/ : espacements (grille de 4 px) et rayons (charte section 4) ; styles de texte de la section 3 (téléphone et tablette) ; FidjuButton (principal, secondaire, sombre, danger, lien ; 60 px téléphone, 72 px tablette ; état désactivé gris) ; FidjuTextField (56 px téléphone, 64 px tablette, libellé au-dessus, état erreur rouge avec message) ; OfflineBanner (noir, icône jaune, texte blanc) ; StatusBanner (succès, avertissement, erreur) ; LoadingState (anneau jaune et phrase). Icônes Material provisoires, toujours avec un libellé. Aucun texte en dur : tout vient de l'appelant.
+4. Tests de widget : zones tactiles d'au moins 48 dp (64 dp en tablette) ; contraste AA des couples de couleurs utilisés (calcul WCAG 2.1) ; police appliquée ; libellé accessible du logo ; aucun débordement à 130 % de taille de texte. Une page de galerie, dans test/ seulement, rend les composants ; ses captures vont dans le dossier de captures autorisé.
+
+Critères d'acceptation :
+- Étant donné le thème FIDJU, quand un texte s'affiche, alors la police est Outfit (graisses 400 à 800), avec le repli existant si un glyphe manque.
+- Étant donné FidjuLogo, quand il s'affiche sur fond blanc, jaune ou noir, alors il n'est ni recoloré ni déformé et repose sur la plaque blanche sur fond jaune ou noir.
+- Étant donné un composant interactif, quand on mesure sa zone tactile, alors elle fait au moins 48 dp (64 dp en tablette), avec un contraste AA.
+- Étant donné une taille de texte à 130 %, quand un composant s'affiche, alors aucun texte n'est tronqué sur une action.
+
+Revues avant fusion : relecture du diff par l'agent mobile ; relecture de l'agent design sur les captures, le logo, la police et la charte ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : aucune.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 2 — État Riverpod, navigation et choix de langue
+
+- Issue à créer : « [L1-MOB-00b] Socle mobile : Riverpod, navigation et choix de langue » (labels `story`, `lot-1`, `mobile`).
+- Branche : `lot1/mobile-socle-etat-navigation`
+- Revues : agent `mobile`, agent `design` (bascule FR · WO sur l'accueil), `@codex review`.
+- Choix technique porté par la mission : `go_router` pour la navigation (aucune ADR ne fixe la navigation ; sauf objection du titulaire avant le lancement).
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+
+Issue : #<L1-MOB-00b>
+Branche : lot1/mobile-socle-etat-navigation
+Dossiers autorisés : mobile/shared/ (lib, test, pubspec.yaml, pubspec.lock) ; mobile/passager/ et mobile/chauffeur/ (lib, test, l10n, pubspec.yaml, pubspec.lock) ; mobile/README.md ; docs/design/captures/AAAA-MM-JJ-mobile-socle-navigation/
+Hors périmètre : écrans métier, client HTTP, file locale, session et jetons, composants de la mission 1 (charte) ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/decisions/0014-gestion-etat-flutter.md (décision, points 1 à 3 et conséquences « Organisation » et « Formation ») ; docs/design/charte.md (« Bascule de langue FR · WO », section 5) ; mobile/passager/lib/app.dart, mobile/chauffeur/lib/app.dart ; mobile/shared/lib/src/wolof_fallback_localizations.dart.
+
+À faire :
+1. Dépendances de l'ADR 0014 (flutter_riverpod, riverpod_annotation, riverpod_generator, riverpod_lint, custom_lint, build_runner), plus go_router et shared_preferences, dans les paquets qui les utilisent ; versions stables compatibles avec Flutter 3.47.7, figées par pubspec.lock ; fichiers générés committés.
+2. mobile/shared : localeProvider (@riverpod, fr et wo, langue de l'appareil avec repli sur le français, choix gardé dans shared_preferences) et widget LanguageToggle « FR · WO » conforme à la charte (deux zones de 48 × 48 dp, langue active marquée, libellé accessible), alimenté par un texte et un callback, sans texte en dur.
+3. mobile/shared : fabrique de GoRouter commune (liste de gardes RouteGuard à redirection, rafraîchissement par écoute d'un provider) ; aucune garde métier ici, la session vient plus tard.
+4. Apps passager et chauffeur : ProviderScope dans main.dart, application en ConsumerWidget avec MaterialApp.router, langue lue dans localeProvider, route « / » vers l'écran d'accueil existant, bascule de langue sur cet écran. Les délégués WolofFallbackLocalizations restent en place.
+5. mobile/README.md : convention de l'ADR 0014 (un Notifier ou AsyncNotifier généré par état métier, dépendances techniques en providers simples remplaçables, widgets qui lisent l'état et ne font aucun appel réseau, couches data, domain, ui) avec l'écran d'accueil comme exemple complet.
+6. Tests : logique avec ProviderContainer et overrides, sans widget ; widgets avec ProviderScope(overrides) ; bascule de langue persistée et appliquée ; garde de test qui redirige ; les tests existants suivent.
+
+Critères d'acceptation :
+- Étant donné l'app lancée sur un appareil en français ou en wolof, quand elle démarre, alors elle s'affiche dans cette langue, avec repli sur le français pour toute autre langue.
+- Étant donné la bascule FR · WO, quand l'utilisateur change de langue, alors tous les textes changent sans redémarrage et le choix est conservé au lancement suivant.
+- Aucun widget ne fait d'appel réseau ; tout état métier passe par un provider généré.
+- flutter analyze et flutter test passent pour mobile/shared, mobile/passager et mobile/chauffeur.
+
+Revues avant fusion : relecture du diff par l'agent mobile ; relecture de l'agent design sur la bascule de langue (captures) ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : aucune (les missions 4, 5, 7 à 12 la supposent fusionnée).
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 3 — Client HTTP, erreurs, clés d'idempotence et heure de Dakar
+
+- Issue à créer : « [L1-MOB-00c] Socle mobile : client HTTP, erreurs Problem Details et clés d'idempotence » (labels `story`, `lot-1`, `mobile`).
+- Branche : `lot1/mobile-socle-client-http`
+- Revues : agent `mobile`, `@codex review`. Pas de `validation-humaine` : le client n'enregistre ni ne lit aucun jeton, il appelle une interface.
+- Question posée au titulaire avant la mission 7 : appels typés écrits à la main ou générés (ADR 0014, point 3, dit « généré » ; `CLAUDE.md` et la fiche `mobile` disent « généré ou écrit »). Cette mission est neutre : elle fournit le transport et les erreurs, valables dans les deux cas.
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+
+Issue : #<L1-MOB-00c>
+Branche : lot1/mobile-socle-client-http
+Dossiers autorisés : mobile/shared/ (lib/src/api/, lib/src/time/, lib/fidju_shared.dart, test, pubspec.yaml, pubspec.lock, README.md)
+Hors périmètre : modèles et appels des opérations métier (missions 7 et suivantes), jetons et session (mission 5), file locale (mission 4), Riverpod, écrans ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/api/openapi.yaml sans le lire en entier : section « Idempotence » (lignes 112 à 161), section « Erreurs » (162 à 167), schémas Problem et ErrorCode (4976 à 5179), paramètres IdempotencyKeyRequired et Cursor (4730 à 4760), opérations requestOtp (428 à 483) et verifyOtp (484 à 543) pour les cas 429 ; docs/decisions/0014-gestion-etat-flutter.md (point 4) ; docs/decisions/0015-identifiants-et-fuseaux.md (points 4 et dates).
+
+À faire :
+1. Dépendances http, uuid (Idempotency-Key en UUID v4, ADR 0015 point 4) et, en développement seulement, yaml.
+2. ApiConfig : adresse de base lue par --dart-define=FIDJU_API_BASE_URL, sans valeur de production dans le code (valeur de développement pour l'émulateur Android acceptée et nommée).
+3. ApiClient au-dessus d'un http.Client injectable : méthodes get, post, put, patch, delete en JSON ; en-têtes Accept, Content-Type, Accept-Language (fr ou wo) ; Authorization: Bearer fourni par une interface AccessTokenSource (le client ne lit ni ne stocke aucun jeton) ; Idempotency-Key passée par l'appelant, avec IdempotencyKey.generate() ; délais maximaux en paramètres ; en-tête de réponse Idempotent-Replayed exposé.
+4. Erreurs : ApiProblem (type, title, status, detail, code, traceId, erreurs par champ, Retry-After en secondes ou en date), tolérant à un code inconnu et à un corps qui n'est pas du Problem Details (repli sur le statut) ; NetworkUnavailable (coupure, délai dépassé). Aucun message d'exception ni journal ne contient le corps de la requête ni l'en-tête Authorization (test).
+5. Classement des erreurs pour l'interface (ApiErrorKind) : à corriger par l'utilisateur, à réessayer maintenant, à réessayer après Retry-After, authentification requise, définitive, inconnue. Règles du contrat : 5xx et 429 ne sont jamais mémorisées côté serveur, donc renvoi avec la même clé permis ; 409 IDEMPOTENCY_REQUEST_IN_PROGRESS à réessayer plus tard avec la même clé ; 422 IDEMPOTENCY_KEY_REUSED définitive ; 4xx métier définitif.
+6. Descripteur ApiOperation (operationId, méthode, chemin) et test de conformité qui lit docs/api/openapi.yaml avec un analyseur YAML (sans l'afficher) et vérifie que chaque opération déclarée existe au contrat avec la même méthode et le même chemin ; exemples dans le test : getMyProfile et listLandmarks.
+7. DakarTime (ADR 0015) : conversion d'un instant UTC vers l'heure de Dakar et formats « HH:mm » et « JJ/MM/AAAA », indépendants du fuseau de l'appareil ; test avec un fuseau d'appareil différent.
+
+Critères d'acceptation :
+- Étant donné une réponse Problem Details, quand elle est reçue, alors l'appelant obtient un ApiProblem avec son code métier, son statut, son Retry-After et ses erreurs de champ ; un code inconnu ou un corps non JSON donne une erreur classée par statut.
+- Étant donné une coupure réseau ou un délai dépassé, quand l'appel échoue, alors l'appelant reçoit NetworkUnavailable et peut renvoyer avec la même Idempotency-Key.
+- Étant donné une requête de modification, quand elle est renvoyée, alors la clé d'origine est conservée ; la clé est un UUID v4.
+- Aucun jeton, mot de passe, code ni corps de requête dans un journal ou un message d'erreur.
+- Le test de conformité échoue si une opération déclarée est absente du contrat.
+
+Revues avant fusion : relecture du diff par l'agent mobile ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : aucune.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 4 — File locale hors ligne et renvoi (drift) — `validation-humaine`
+
+- Issue à créer : « [L1-MOB-00d] Socle mobile : file locale des actions, renvoi avec Idempotency-Key » (labels `story`, `lot-1`, `mobile`, `validation-humaine`).
+- Branche : `lot1/mobile-socle-file-locale`
+- Revues : les cinq de l'ADR 0054 (agent `mobile`, `conformite`, `@codex review`, CI). Pas d'écran : pas de `design`.
+- Hors de la mission, à écrire ensuite : la mise à l'écart des actions d'une session de chauffeur expirée (ADR 0014, arbitrage 3) et son signalement au gestionnaire (route à ajouter au contrat par l'architecte).
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+Cette mission porte le label validation-humaine (données personnelles conservées sur l'appareil) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
+
+Issue : #<L1-MOB-00d>
+Branche : lot1/mobile-socle-file-locale
+Dossiers autorisés : mobile/shared/ (lib/src/outbox/, lib/fidju_shared.dart, test, pubspec.yaml, pubspec.lock, README.md)
+Hors périmètre : choix du moteur SQLite natif et chiffrement de la base (mission 6), session et jetons (mission 5), mise à l'écart des actions d'une session expirée, écrans, dossiers android/ et ios/ ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/decisions/0014-gestion-etat-flutter.md (point 4 « File locale et renvoi », point 7 « Données conservées sur l'appareil », arbitrage 1, conséquence « Tests » : cas obligatoires de la file et des données conservées) ; docs/api/openapi.yaml section « Idempotence » (lignes 112 à 161) ; mobile/shared/lib/src/api/ (mission 3 : ApiClient, ApiProblem, ApiErrorKind, IdempotencyKey) ; mobile/README.md (convention Riverpod, mission 2).
+
+À faire :
+1. Dépendances drift, drift_dev (génération, fichiers committés), connectivity_plus ; pas de moteur SQLite natif dans mobile/shared (les apps le fournissent, mission 6) ; les tests utilisent une base en mémoire.
+2. Base OutboxDatabase(QueryExecutor), table des actions : clé d'idempotence (UUID v4), identifiant de l'utilisateur qui l'a créée, méthode, chemin, corps JSON, heure de création (UTC), occurredAt, nombre d'essais, dernier code d'erreur. Jamais d'en-tête Authorization, de jeton, de mot de passe ni de code SMS dans la base (test qui lit les colonnes).
+3. OutboxRepository.enqueue : enregistre l'action avec sa clé AVANT l'envoi, tente l'envoi aussitôt et rend Sent(réponse), Rejected(problème définitif) ou Queued. Refus d'enregistrer toute route d'authentification (chemins sous /api/v1/auth/ et opérations requestOtp, verifyOtp) : exception et test.
+4. OutboxProcessor : envoi dans l'ordre de création, par utilisateur, une action à la fois (une action en attente retient les suivantes) ; réponse 2xx ou 4xx définitive (y compris 422) : action supprimée aussitôt et résultat publié sur un flux ; 5xx, 429 (après Retry-After), 409 IDEMPOTENCY_REQUEST_IN_PROGRESS, coupure : action conservée et renvoyée avec la même clé, avec attente croissante (paramètres, sans valeur de production en dur) ; 401 : pause jusqu'à un nouveau jeton. Un Idempotent-Replayed n'est pas une erreur.
+5. Âge maximal : 72 heures (ADR 0014, arbitrage 1), paramètre ; une action plus ancienne est purgée sans envoi, au démarrage et à chaque cycle.
+6. Lien à l'utilisateur : une action n'est envoyée que sous le jeton de son auteur (interface CurrentUserSource) ; au changement d'utilisateur, la file du compte précédent est purgée avant toute nouvelle action (OutboxRepository.onUserChanged).
+7. NetworkStatus (interface, implémentation connectivity_plus) pour relancer au retour du réseau ; OutboxState (AsyncNotifier Riverpod) qui expose le nombre d'actions en attente et refusées pour le bandeau hors ligne.
+8. Tests (cas obligatoires ADR 0014) : renvoi après coupure avec la même clé ; réponse Idempotent-Replayed ; 409 IDEMPOTENCY_REQUEST_IN_PROGRESS ; 422 IDEMPOTENCY_KEY_REUSED ; action purgée après sa réponse définitive ; action de plus de 72 heures purgée sans renvoi ; file purgée au changement d'utilisateur ; aucune action renvoyée sous le jeton d'un autre compte ; ordre conservé (une fermeture mise en file derrière des encaissements) ; routes d'authentification jamais enregistrées, y compris en cas de coupure.
+
+Critères d'acceptation :
+- Étant donné une action enregistrée pendant une coupure, quand le réseau revient, alors elle est renvoyée avec sa Idempotency-Key d'origine, dans l'ordre, et supprimée à sa réponse définitive.
+- Étant donné requestOtp ou verifyOtp, quand l'appelant tente de les mettre en file, alors l'enregistrement est refusé ; rien n'est écrit en base.
+- Étant donné une action de plus de 72 heures, quand la file se traite, alors elle n'est pas envoyée et elle est purgée.
+- Étant donné un changement d'utilisateur, quand il a lieu, alors aucune action de l'ancien compte n'est envoyée sous le jeton du nouveau.
+- Aucun corps de requête, jeton ni numéro dans les journaux.
+
+Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : missions 2 et 3 fusionnées.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 5 — Session et jetons — `validation-humaine`
+
+- Issue à créer : « [L1-MOB-00e] Socle mobile : session, stockage des jetons et renouvellement » (labels `story`, `lot-1`, `mobile`, `validation-humaine`).
+- Branche : `lot1/mobile-socle-session-jetons`
+- Revues : les cinq de l'ADR 0054 (sans `design`).
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+Cette mission porte le label validation-humaine (authentification) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
+
+Issue : #<L1-MOB-00e>
+Branche : lot1/mobile-socle-session-jetons
+Dossiers autorisés : mobile/shared/ (lib/src/session/, lib/fidju_shared.dart, test, pubspec.yaml, pubspec.lock, README.md)
+Hors périmètre : connexion du passager (mission 7) et du chauffeur (mission 9), obtention des jetons (code SMS, flux Keycloak), identité TABLET et clé de la tablette (ADR 0040), file locale, écrans, dossiers android/ et ios/ ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/decisions/0014-gestion-etat-flutter.md (point 4 : « Jetons », « Authentification hors file », « Déconnexion du chauffeur » ; point 7 ; conséquence « Tests », cas obligatoires de l'authentification) ; docs/api/openapi.yaml : tag account, étape 3 du flux de connexion (lignes 185 à 200 environ), schéma TokenResponse (5331 à 5358), opération getMyProfile (544 à 565) ; infra/keycloak/realm-fidju.json, clients fidju-passenger-app et fidju-driver-app (lignes 86 à 150) ; mobile/shared/lib/src/api/ (mission 3 : AccessTokenSource, ApiProblem) ; mobile/shared/lib/src/ (garde RouteGuard, mission 2).
+
+À faire :
+1. Dépendance flutter_secure_storage (Android Keystore, trousseau iOS). Aucune autre.
+2. TokenStore (interface) et SecureTokenStore : jeton d'accès, jeton de renouvellement, heures d'expiration, identifiant de l'utilisateur (revendication sub du jeton, décodée sans vérification de signature). Jamais dans drift, dans shared_preferences ni dans un fichier (test avec faux stockage sécurisé et contrôle qu'aucune autre écriture n'a lieu).
+3. SessionController (AsyncNotifier) : états déconnecté et connecté (identifiant de l'utilisateur, expiration) ; signIn(jetons) appelé par les missions 7 et 9 ; signOut() qui efface les jetons d'abord, puis appelle la fin de session de Keycloak sans la mettre en file, puis prévient les écouteurs de changement d'utilisateur (interface UserScopeListener, que la file de la mission 4 implémentera) ; au démarrage, relit le stockage.
+4. Renouvellement : KeycloakTokenClient (POST sur le point de jeton, grant_type=refresh_token, client public identifié par un paramètre ; adresse de l'émetteur lue par --dart-define=FIDJU_KEYCLOAK_ISSUER, aucune valeur de production) ; renouvellement une fois, un seul à la fois, un délai avant l'expiration paramétrable ; échec définitif (invalid_grant) : déconnexion. Les jetons de renouvellement tournent : le nouveau remplace l'ancien.
+5. SessionAccessTokenSource (implémente AccessTokenSource) et enveloppe de renvoi sur 401 UNAUTHENTICATED : un renouvellement puis un seul nouvel essai.
+6. SessionGuard (RouteGuard de la mission 2) : sans session, redirige vers la route « /connexion » (nom de route en paramètre ; la route elle-même est créée par les missions 7 et 9).
+7. Tests (ADR 0014) : jetons absents de drift, de shared_preferences et des journaux ; signOut efface avant d'appeler Keycloak ; renouvellement unique malgré des appels simultanés ; échec du renouvellement : déconnexion ; une seule relance après 401 ; garde de session ; aucun message d'exception ne contient un jeton.
+
+Critères d'acceptation :
+- Étant donné des jetons valides, quand l'app redémarre, alors la session est rétablie depuis le stockage sécurisé.
+- Étant donné un jeton d'accès proche de l'expiration, quand une requête part, alors il est renouvelé une seule fois, même avec plusieurs requêtes simultanées.
+- Étant donné un renouvellement refusé, quand il échoue, alors l'utilisateur est déconnecté et ses jetons sont effacés.
+- Étant donné une déconnexion, quand elle a lieu, alors les jetons sont effacés de l'appareil avant tout appel réseau ; l'appel de fin de session n'est pas mis en file.
+- Aucun jeton dans la base locale, les préférences, les journaux ni les messages d'erreur.
+
+Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : missions 2 et 3 fusionnées.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 6 — Base locale chiffrée de la tablette et exclusion des sauvegardes — `validation-humaine`
+
+- Issue à créer : « [L1-MOB-00f] Socle mobile : base locale des apps, chiffrement SQLCipher de la tablette, exclusion des sauvegardes » (labels `story`, `lot-1`, `mobile`, `validation-humaine`).
+- Branche : `lot1/mobile-base-locale-chiffree`
+- Revues : les cinq de l'ADR 0054 (sans `design`).
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+Cette mission porte le label validation-humaine (données personnelles et positions conservées sur l'appareil) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
+
+Issue : #<L1-MOB-00f>
+Branche : lot1/mobile-base-locale-chiffree
+Dossiers autorisés : mobile/passager/ (pubspec.yaml, pubspec.lock, lib/data/local/, test, android/, ios/) ; mobile/chauffeur/ (pubspec.yaml, pubspec.lock, lib/data/local/, test, android/) ; mobile/scripts/ (appliquer-reglages-plateforme.sh, verifier-dossiers-plateforme.sh) ; mobile/README.md
+Hors périmètre : la file et son moteur (mission 4, mobile/shared), session et jetons, écrans, positions (mission 12) ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/decisions/0014-gestion-etat-flutter.md (point 7 « Sauvegardes » et « Chiffrement de la base », arbitrage 2, conséquences « Paquets » et « Tests » : contrôle de configuration) ; mobile/README.md (section « Dossiers de plateforme ») ; mobile/scripts/appliquer-reglages-plateforme.sh ; mobile/shared/lib/src/outbox/ (mission 4 : OutboxDatabase(QueryExecutor)).
+
+À faire :
+1. App chauffeur : sqlcipher_flutter_libs à la place de sqlite3_flutter_libs ; clé de 32 octets tirée d'un générateur cryptographique au premier lancement, conservée dans flutter_secure_storage (jamais dans le dépôt, la base, les préférences ni les journaux) ; ouverture de la base chiffrée dans le dossier de support de l'app ; provider Riverpod qui fournit OutboxDatabase.
+2. App passager : sqlite3_flutter_libs, base non chiffrée (arbitrage 2 de l'ADR 0014), même provider.
+3. Exclusion des sauvegardes : Android (les deux apps) : règles dataExtractionRules (Android 12 et plus) et fullBackupContent (versions antérieures) qui excluent le dossier de la base ; iOS (passager) : attribut isExcludedFromBackup posé sur le fichier de base. Tout est reproduit par mobile/scripts/appliquer-reglages-plateforme.sh et vérifié par la CI « contenu conforme ».
+4. Tests : la base du chauffeur ne s'ouvre pas sans la bonne clé ; la clé n'est écrite ni dans la base, ni dans les préférences, ni dans les journaux ; contrôle de configuration (le manifeste Android contient les deux règles et elles visent la base ; l'exclusion iCloud est posée sur le fichier) ; un test de lecture/écriture de la file sur la base chiffrée.
+
+Critères d'acceptation :
+- Étant donné la tablette, quand la base est ouverte sans la clé du Keystore, alors son contenu est illisible.
+- Étant donné une sauvegarde Android ou iCloud, quand elle est faite, alors la base locale n'y figure pas (règles présentes, test de configuration).
+- La clé de chiffrement n'apparaît dans aucun fichier du dépôt, de la base ni des journaux.
+- mobile/scripts/verifier-dossiers-plateforme.sh réussit pour les deux apps.
+
+Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; @codex review par une autre session ; CI Mobile verte (dont « contenu conforme »).
+Dépendance : mission 4 fusionnée.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 7 — Connexion du passager par numéro et code SMS — `validation-humaine`
+
+- Issue existante : #90 (L1-ACC-01), partie 4 « Mobile : écrans de saisie du numéro et du code (`fr`, `wo`), hors file locale ».
+- Branche : `lot1/account-connexion-passager`
+- Revues : les cinq de l'ADR 0054, dont `design` (aucun écran de connexion du passager n'existe au prototype : la mission suit la charte, la relecture `design` fait foi).
+- Ce que la mission ne prouve pas : la connexion de bout en bout en recette (routes du cœur, jetons Keycloak du passager, fournisseur SMS, D5). Elle est testée sur un faux client d'API.
+- Questions au titulaire (réponse avant la mission) : appels typés écrits ou générés (mission 3) ; quand demander la connexion (la mission la place au lancement, faute d'écran de consultation).
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+Cette mission porte le label validation-humaine (authentification) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
+
+Issue : #90 (L1-ACC-01, partie 4)
+Branche : lot1/account-connexion-passager
+Dossiers autorisés : mobile/passager/ (lib/features/auth/, lib/app.dart, lib/l10n/, test, pubspec.yaml, pubspec.lock) ; mobile/shared/ seulement pour un correctif de composant, en commit séparé ; docs/design/captures/AAAA-MM-JJ-mobile-connexion-passager/
+Hors périmètre : routes du cœur, mécanisme Keycloak d'émission des jetons, fournisseur SMS, texte du SMS, création du nom du passager (updateMyProfile), écrans de commande ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/api/openapi.yaml sans le lire en entier : requestOtp (428 à 483), verifyOtp (484 à 543), schémas OtpRequestCreate, OtpRequestCreated, OtpVerification, TokenResponse (5294 à 5358), PhoneNumber (5254) ; docs/decisions/0014-gestion-etat-flutter.md (point 4 « Authentification hors file », conséquence « Tests ») ; docs/decisions/0031-parametres-du-code-sms.md ; docs/backlog/lot-1.md, L1-ACC-01 (critères et précisions du 8 et du 11 novembre) ; docs/design/charte.md (sections 5 « Champs » et « Boutons », 8 « États », 9) ; docs/design/textes-wolof.md (clés d.cnx.* pour le ton) ; mobile/shared (missions 1 à 5).
+
+À faire :
+1. PassengerAuthApi (requestOtp, verifyOtp) sur ApiClient, avec des ApiOperation vérifiées par le test de conformité de la mission 3. requestOtp porte une Idempotency-Key gardée en mémoire le temps des renvois de la même tentative ; verifyOtp n'en porte pas. Ni l'un ni l'autre ne passe par la file locale.
+2. LoginController (AsyncNotifier) : numéro (saisie tolérante aux espaces, normalisée en +221 suivi de 9 chiffres, motif du contrat), demande du code, saisie du code (4 à 8 chiffres : ne pas fixer la longueur), vérification, succès : jetons remis à SessionController.signIn puis route d'accueil. Langue du compte envoyée à requestOtp.
+3. Deux écrans au plus : « Votre numéro » (logo sans slogan, champ avec préfixe +221, bouton principal « Recevoir le code ») et « Votre code » (rappel du numéro masqué sauf les deux derniers chiffres, champ du code, bouton « Se connecter », lien « Renvoyer le code » actif à l'heure resendAvailableAt avec décompte, lien « Changer de numéro »). Bascule FR · WO visible. Zones tactiles et tailles de la charte.
+4. Messages d'erreur en clair (jamais le code technique) : numéro invalide (contrôle local puis 422) ; OTP_INVALID (code effacé, saisie de nouveau) ; OTP_EXPIRED (proposer de redemander un code) ; OTP_LOCKED, RATE_LIMITED, OTP_RESEND_TOO_SOON avec le temps restant tiré de Retry-After ; ACCOUNT_DISABLED ; fournisseur ou serveur en erreur (5xx) : message qui ne dit pas si le numéro existe, bouton pour redemander, la demande n'est jamais perdue en silence ; sans réseau : message « la connexion demande le réseau », rien en file, bandeau hors ligne.
+5. Route « /connexion » et SessionGuard (missions 2 et 5) : toute autre route redirige vers la connexion tant qu'il n'y a pas de session (provisoire : la décision « quand demander la connexion » n'est pas prise).
+6. Textes fr et wo selon la consigne 4 ; captures des états : numéro, code, code incorrect, bloqué, fournisseur en erreur, sans réseau.
+7. Tests : un test par code d'erreur ci-dessus ; renvoi avec la même clé pendant une tentative ; verifyOtp jamais en file ; numéro et code absents des journaux (capturer debugPrint et les exceptions), de drift et de shared_preferences ; succès : SessionController.signIn appelé et route d'accueil.
+
+Critères d'acceptation :
+- Étant donné un numéro sénégalais valide, quand je le saisis, alors la demande de code part et l'écran du code s'affiche avec le délai de renvoi.
+- Étant donné un code correct, quand je le saisis, alors je suis connecté, mes jetons sont dans le stockage sécurisé et l'accueil s'affiche.
+- Étant donné trop d'essais erronés (OTP_LOCKED), quand je saisis un code, alors la saisie est bloquée et le temps restant s'affiche.
+- Étant donné un fournisseur sans réponse ou en erreur, quand je demande un code, alors un message en français et en wolof s'affiche, il ne dit pas si le numéro existe, et je peux redemander selon les plafonds de l'ADR 0031.
+- Les codes ne figurent jamais dans les journaux.
+
+Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; relecture de l'agent design sur les captures ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : missions 1, 2, 3 et 5 fusionnées.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 8 — Destination par repères (commande, partie 1)
+
+- Issue à créer : « [L1-RID-01] Commande depuis l'app passager » (story entière, découpage dans le corps ; labels `story`, `lot-1`, `ride`) ; corps dans `docs/codex/vague-2-issues.md`.
+- Branche : `lot1/ride-destination-reperes`
+- Revues : agent `mobile`, agent `design` (écran), `@codex review`. Pas de `validation-humaine` (backlog : « Validation humaine : non »).
+- Hors mission, à écrire ensuite : carte et position de départ, épingle (question ouverte du backlog : épingle hors zone, à trancher), écran prix et paiement, commande (`createPassengerRide` absente du cœur).
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+
+Issue : #<L1-RID-01>
+Branche : lot1/ride-destination-reperes
+Dossiers autorisés : mobile/passager/ (lib/features/ride/destination/, lib/app.dart pour la route, lib/l10n/, test, pubspec.yaml, pubspec.lock) ; docs/design/captures/AAAA-MM-JJ-mobile-destination-reperes/
+Hors périmètre : carte, position de départ, épingle sur la carte, estimation du prix, commande, paiement, suivi ; appel à searchPlaces (le géocodeur n'existe pas au lot 1, décision D6) ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/backlog/lot-1.md, L1-RID-01 (critères, décision D6 du 8 novembre) ; docs/api/openapi.yaml sans le lire en entier : listLandmarks (3122 à 3144), schémas Landmark et LandmarkPage (7397 à 7425), paramètres Cursor et Limit (4748 à 4770) ; backend/src/main/java/sn/fidju/ride/LandmarkController.java ; docs/design/charte.md (sections 1, 5, 8, 9) ; docs/design/textes-wolof.md (clés p.accueil.titre, p.accueil.champ, p.hl.recherche) ; docs/conception/maquettes.md (écran 1) ; docs/design/prototype/js/ecrans-passager.js (écrans p_accueil et p_recherche_dest) ; mobile/shared (missions 1, 2, 3, 5).
+
+À faire :
+1. LandmarkApi.listLandmarks (pagination par curseur jusqu'au bout) sur ApiClient ; ApiOperation vérifiée par le test de conformité.
+2. LandmarkCache : copie locale de la liste (fichier JSON dans le dossier de support de l'app, sans donnée personnelle), relue au lancement et au plus une fois par jour (paramètre) ; en cas d'échec réseau, la copie reste utilisable sans erreur bloquante.
+3. Recherche locale sur la copie : sans accent ni majuscule (ë, ñ, é, à, ó tolérés), sur le nom et le quartier ; les noms qui commencent par la saisie d'abord ; à partir de 2 lettres ; seulement des repères de la liste validée, avec un pictogramme générique de repère (le contrat n'a pas de catégorie), sans adresse postale ni service tiers.
+4. Écran « Où allez-vous ? » : champ de recherche (« Quartier ou repère »), liste de tous les repères par ordre alphabétique quand le champ est vide, résultats sinon, message « Aucun repère ne correspond. » sans correspondance (pas de bouton mort : l'épingle viendra avec la carte), bandeau « Hors connexion. Seuls les repères enregistrés sont proposés. » sans réseau, état de chargement et état d'erreur de la première récupération (aucune copie, aucun réseau). Le choix d'un repère renvoie un DestinationSelection (id, nom, point) lu par un provider, pour l'écran suivant.
+5. Route de l'écran dans l'app (sous la garde de session si la mission 7 est fusionnée, sinon accessible) ; textes fr et wo selon la consigne 4 ; captures : liste, recherche avec résultats, sans correspondance, hors ligne avec copie, première récupération impossible.
+6. Tests : normalisation et tri, seuil de 2 lettres, pagination, copie utilisée hors ligne, aucune requête vers searchPlaces (test qui échoue si l'opération est appelée), zones tactiles de 48 dp, 130 % de taille de texte.
+
+Critères d'acceptation :
+- Étant donné une saisie dans la recherche, quand le passager tape quelques lettres, alors l'app propose seulement des repères de la liste validée, avec pictogramme, sans adresse postale ni service tiers de recherche.
+- Étant donné une app sans réseau, quand le passager choisit un repère déjà chargé, alors la liste en cache reste utilisable.
+- Étant donné aucune correspondance, quand la recherche ne trouve rien, alors un message le dit en français et en wolof, sans appel à un service de recherche.
+- Le choix d'un repère rend le repère et son point pour l'écran suivant.
+
+Revues avant fusion : relecture du diff par l'agent mobile ; relecture de l'agent design sur les captures et la charte ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : missions 1, 2, 3 et 5 fusionnées.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 9 — Connexion du chauffeur sur la tablette — `validation-humaine`
+
+- Issue existante : #83 (L1-ACC-02), partie tablette.
+- Branche : `lot1/account-connexion-chauffeur`
+- Revues : les cinq de l'ADR 0054, dont `design`.
+- Contradiction à lever avant la mission : le prototype (`c_connexion`) montre des champs « matricule » et « mot de passe » dans l'app ; l'ADR 0010 (flux OIDC standard), l'ADR 0040 et le client `fidju-driver-app` du royaume de développement (code d'autorisation avec PKCE) font saisir le mot de passe sur la page de Keycloak. Recommandation : suivre les ADR (bouton dans l'app, saisie sur la page Keycloak) et aligner le prototype. La mission l'applique ; si le titulaire veut des champs dans l'app, ne pas la lancer.
+- Ce que la mission ne fait pas : l'authentificateur réel (client Keycloak confidentiel par tablette, assertion JWT signée par une clé du Keystore, ADR 0040), à spécifier par l'architecte, puis à confier dans la vague 3. La mission livre l'écran, la machine d'état et le branchement sur la session, derrière une interface, testés sur un faux authentificateur.
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+Cette mission porte le label validation-humaine (authentification) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
+
+Issue : #83 (L1-ACC-02, partie tablette)
+Branche : lot1/account-connexion-chauffeur
+Dossiers autorisés : mobile/chauffeur/ (lib/features/auth/, lib/app.dart, lib/l10n/, test, android/ pour l'orientation, pubspec.yaml, pubspec.lock) ; mobile/scripts/appliquer-reglages-plateforme.sh ; docs/design/captures/AAAA-MM-JJ-mobile-connexion-chauffeur/
+Hors périmètre : authentificateur réel Keycloak (client par tablette, assertion JWT signée, canal natif Kotlin, ADR 0040), écran d'enrôlement, mode kiosque, verrouillage après 30 minutes d'inactivité (ADR 0021), prise et fin de service ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/decisions/0010-connexion-chauffeur-par-identifiant.md ; docs/decisions/0040-identite-de-la-tablette.md (points 1 à 5) ; docs/decisions/0021-session-de-la-tablette.md ; docs/decisions/0014-gestion-etat-flutter.md (point 4 : le mot de passe n'est conservé nulle part sur l'appareil) ; docs/api/openapi.yaml : section « Sécurité et rôles » (lignes 28 à 111) ; docs/design/charte.md (tablette : sections 4, 5, 8) ; docs/design/textes-wolof.md (clés d.cnx.*) ; docs/design/prototype/js/ecrans-chauffeur.js (écran c_connexion, à titre de ton seulement) ; mobile/shared (missions 1, 2, 5).
+
+À faire :
+1. Interface DriverAuthenticator (signIn() rend des jetons ; signOut) et enveloppe d'erreurs (annulé, sans réseau, refusé, serveur en erreur). Aucune implémentation réelle dans cette mission ; un faux authentificateur dans test/ seulement (jamais dans lib/).
+2. DriverLoginController (AsyncNotifier) : appel de l'authentificateur, succès : SessionController.signIn (mission 5), puis route d'accueil ; échecs classés pour l'interface. Le mot de passe et le matricule ne passent jamais par l'app : la saisie se fait sur la page de Keycloak (ADR 0010 et 0040).
+3. Écran « Connexion chauffeur » en paysage 1180 × 820 : logo, phrase « Tablette partagée : déconnectez-vous en fin de service. », bouton principal de 72 dp « Se connecter », bascule FR · WO dans l'en-tête, états en cours (anneau jaune), erreur (fond rouge clair, cause en clair, sans dire lequel du matricule ou du mot de passe est faux), sans réseau (« la connexion demande le réseau », réessayer). Zones tactiles de 64 dp au moins.
+4. Route « /connexion » et SessionGuard (mission 5) ; orientation paysage imposée dans le manifeste Android, ajoutée à mobile/scripts/appliquer-reglages-plateforme.sh.
+5. Textes fr et wo selon la consigne 4 ; captures : repos, en cours, refusé, sans réseau.
+6. Tests : un test par classe d'erreur ; succès : SessionController.signIn et navigation ; aucun mot de passe ni jeton dans les journaux, drift, shared_preferences ; le faux authentificateur n'est pas dans lib/.
+
+Critères d'acceptation :
+- Étant donné un chauffeur, quand il appuie sur « Se connecter » et s'authentifie sur la page de Keycloak, alors la session s'ouvre et l'accueil de la tablette s'affiche.
+- Étant donné un échec, quand il survient, alors un message clair s'affiche et il ne dit pas lequel du matricule ou du mot de passe est faux.
+- Étant donné aucun réseau, quand le chauffeur appuie sur « Se connecter », alors l'écran dit que la connexion demande le réseau, sans mise en file.
+- Le mot de passe n'est conservé nulle part sur l'appareil, pas même dans le stockage sécurisé, et n'apparaît dans aucun journal.
+
+Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; relecture de l'agent design sur les captures ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : missions 1, 2 et 5 fusionnées.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 10 — Prise de service sur la tablette — `validation-humaine`
+
+- Issue existante : #107 (L1-DRV-01), partie 3a « écrans de la tablette : ouverture avec kilométrage ».
+- Branche : `lot1/driver-prise-de-service-tablette`
+- Revues : les cinq de l'ADR 0054, dont `design`.
+- Hors mission : contrôle rapide du véhicule (aucune story ne le détaille), planning et alerte hors planning (L1-DRV-04), propositions de course, course hélée, compteurs.
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+Cette mission porte le label validation-humaine (données personnelles des chauffeurs : horaires, véhicule, kilométrage) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
+
+Issue : #107 (L1-DRV-01, partie 3a)
+Branche : lot1/driver-prise-de-service-tablette
+Dossiers autorisés : mobile/chauffeur/ (lib/features/shift/, lib/app.dart pour les routes, lib/l10n/, test, pubspec.yaml, pubspec.lock) ; docs/design/captures/AAAA-MM-JJ-mobile-prise-de-service/
+Hors périmètre : fermeture du service (mission 11), contrôle rapide du véhicule, planning (L1-DRV-04), alerte hors planning, propositions de course, course hélée, envoi des positions ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/backlog/lot-1.md, L1-DRV-01 ; docs/api/openapi.yaml sans le lire en entier : openShift (1523 à 1589, dont le point « Planning » : un service hors planning s'ouvre quand même), getCurrentShift (1590 à 1609, 204 sans service), schémas Shift, ShiftOpen (6145 à 6197), VehicleSummary (5657), getMyProfile (544 à 565) ; docs/decisions/0014-gestion-etat-flutter.md (points 4 et 7) ; docs/decisions/0040-identite-de-la-tablette.md (point 5 : le serveur déduit le véhicule du jeton, l'app n'envoie pas de véhicule) ; docs/design/charte.md (tablette : sections 4, 5 « Pavé numérique » et « Pastilles de statut », 8) ; docs/design/prototype/js/ecrans-chauffeur.js (écrans c_km_debut, c_dispo) ; docs/design/textes-wolof.md (clés d.* de ces écrans) ; mobile/shared (missions 1 à 5), mobile/chauffeur (mission 9).
+
+À faire :
+1. ShiftApi (getCurrentShift, openShift) sur ApiClient, ApiOperation vérifiées par le test de conformité. openShift passe par OutboxRepository.enqueue (mission 4) avec occurredAt ; le corps ne contient pas de véhicule.
+2. ShiftController (AsyncNotifier) : au démarrage de session, getCurrentShift (204 : aucun service ; 200 : service ouvert, reprise de l'état après un redémarrage) ; ouverture ; état exposé : aucun service, ouverture en cours, ouverture en file, service ouvert (Shift).
+3. Écran « Relevé du kilométrage » : pavé numérique à grosses touches (52 dp au moins, chiffres de 28), effacement, bouton « Valider le kilométrage » de 72 dp ; entier positif seulement.
+4. Écran « Service ouvert » minimal : avatar à l'initiale du prénom (nom lu par getMyProfile), plaque et numéro du tricycle (Shift.vehicle), pastille « Disponible » verte, heure de début en heure de Dakar (DakarTime), kilométrage de début ; pas de bouton « Fermer mon service » (mission 11), pas de compteurs.
+5. Erreurs en clair : ODOMETER_INVALID (« Le kilométrage ne peut pas être inférieur au dernier relevé »), SHIFT_ALREADY_OPEN (relire le service courant et afficher l'écran Service ouvert), VEHICLE_IN_SHIFT, VEHICLE_NOT_AVAILABLE, TABLET_NOT_ASSOCIATED, TABLET_REVOKED et TABLET_IDENTITY_REQUIRED (« Cette tablette ne peut pas ouvrir de service. Appelez le gestionnaire. »), sans réseau (ouverture mise en file, état « en attente du réseau » visible, bandeau hors ligne). Un service hors planning s'ouvre normalement : aucun traitement particulier ici.
+6. Textes fr et wo selon la consigne 4 ; captures en paysage 1180 × 820 : kilométrage, erreur de kilométrage, service ouvert, ouverture en attente du réseau.
+7. Tests : reprise de l'état au démarrage (204 et 200) ; ouverture réussie ; un test par erreur ci-dessus ; ouverture mise en file puis envoyée avec la même clé au retour du réseau, sans doublon ; aucune route d'authentification mise en file.
+
+Critères d'acceptation :
+- Étant donné un chauffeur connecté, quand il ouvre son service, alors l'heure, le véhicule et le kilométrage sont enregistrés et il passe « Disponible ».
+- Étant donné un kilométrage inférieur au dernier relevé, quand il valide, alors l'écran le refuse avec un message en clair et garde la saisie.
+- Étant donné une coupure réseau, quand il valide, alors l'ouverture est mise en file, l'état est visible et la demande est rejouée avec la même clé au retour du réseau.
+- Étant donné un redémarrage de la tablette avec un service ouvert, quand l'app se relance, alors l'écran « Service ouvert » se rétablit.
+
+Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; relecture de l'agent design sur les captures ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : missions 1, 2, 3, 4, 5 et 9 fusionnées.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 11 — Fin de service et déconnexion — `validation-humaine`
+
+- Issue existante : #107 (L1-DRV-01), partie 3b « fermeture avec récapitulatif, file ordonnée, déconnexion ».
+- Branche : `lot1/driver-fin-de-service-tablette`
+- Revues : les cinq de l'ADR 0054, dont `design`.
+- Hors mission et question ouverte : fermeture pendant qu'un paiement Wave est en attente (question de #107, options A refusée ou B autorisée) ; aucun traitement particulier n'est écrit.
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+Cette mission porte le label validation-humaine (données personnelles des chauffeurs, caisse, déconnexion) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
+
+Issue : #107 (L1-DRV-01, partie 3b)
+Branche : lot1/driver-fin-de-service-tablette
+Dossiers autorisés : mobile/chauffeur/ (lib/features/shift/, lib/l10n/, test, pubspec.yaml, pubspec.lock) ; docs/design/captures/AAAA-MM-JJ-mobile-fin-de-service/
+Hors périmètre : paiement Wave en attente à la fermeture (question ouverte, ne rien décider), validation de la remise au back-office, compteurs de la tablette, mise à l'écart des actions d'une session expirée, prise de service ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Références : docs/backlog/lot-1.md, L1-DRV-01 (critères 2 à 6) ; docs/api/openapi.yaml sans le lire en entier : closeShift (1610 à 1660, 409 RIDE_IN_PROGRESS, remise créée par le système, cashHandoverId), getShiftSummary (1703 à 1727), schémas ShiftClose et ShiftSummary (6198 à 6260) ; docs/decisions/0012-remise-de-caisse-automatique.md ; docs/decisions/0010-connexion-chauffeur-par-identifiant.md ; docs/decisions/0014-gestion-etat-flutter.md (point 4 « Déconnexion du chauffeur », point 7 « Données affichées d'un chauffeur », conséquence « Tests », cas de la tablette partagée) ; docs/design/prototype/js/ecrans-chauffeur.js (écrans c_km_fin, c_recap, c_ferme, c_fin_refusee) ; docs/design/textes-wolof.md (clés d.ferme.*, d.cnx.deconnecte) ; mobile/chauffeur (missions 9 et 10), mobile/shared (missions 4 et 5).
+
+À faire :
+1. ShiftApi.closeShift et getShiftSummary ; closeShift passe par OutboxRepository.enqueue (mission 4), derrière toute action déjà en file (les encaissements), avec occurredAt.
+2. Bouton « Fermer mon service » sur l'écran Service ouvert (mission 10) ; écran « Kilométrage de fin » (même pavé que la prise de service) ; envoi.
+3. Réponse 200 : écran « Récapitulatif du service » (nombre de courses, espèces encaissées, paiements mobiles, courses non payées ; montants en FCFA entiers, espace insécable) puis « Service fermé, vous êtes déconnecté » ; la déconnexion (SessionController.signOut, mission 5) a lieu seulement après la confirmation du serveur, jamais avant ; au signOut, le récapitulatif, le service et toute donnée affichée du chauffeur sont effacés de la mémoire et du cache ; retour à l'écran de connexion.
+4. Fermeture mise en file (coupure) : écran « Fermeture en attente du réseau » avec le nombre d'actions devant elle ; la tablette reste connectée tant que la fermeture n'est pas confirmée ; au retour du réseau, rejouée dans l'ordre, puis récapitulatif et déconnexion.
+5. Erreurs en clair : 409 RIDE_IN_PROGRESS (« Fermeture refusée : une course est en cours », retour au service), ODOMETER_INVALID, 404 sur le service (traiter comme service introuvable : relire le service courant). Tout autre refus : message générique et retour au service, sans fermeture simulée.
+6. Textes fr et wo selon la consigne 4 ; captures en paysage : kilométrage de fin, refus course en cours, récapitulatif, fermeture en attente du réseau, service fermé.
+7. Tests (ADR 0014) : déconnexion seulement après la fermeture acceptée ; jetons du chauffeur effacés à la déconnexion ; récapitulatif et service absents après la déconnexion ; fermeture rejouée derrière deux encaissements en file, dans l'ordre ; une seule fermeture malgré le renvoi (même clé) ; un test par erreur.
+
+Critères d'acceptation :
+- Étant donné un service ouvert, quand le chauffeur le ferme, alors l'heure et le kilométrage de fin sont enregistrés et le récapitulatif des courses et des espèces encaissées s'affiche ; aucun montant de remise n'est saisi par le chauffeur.
+- Étant donné un service fermé, quand la fermeture est confirmée par le serveur, alors le chauffeur est déconnecté de la tablette.
+- Étant donné une course en cours, quand il ferme son service, alors la fermeture est refusée avec un message en clair.
+- Étant donné des actions en file pendant une coupure, quand il ferme son service, alors la fermeture est mise en file derrière elles et rejouée dans l'ordre au retour du réseau.
+
+Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; relecture de l'agent design sur les captures ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : missions 4 et 10 fusionnées.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### Mission 12 — Envoi des positions en service — `validation-humaine`
+
+- Issue existante : #123 (L1-TRK-01), partie 4 « App chauffeur : envoi, file locale et renvoi ».
+- Branche : `lot1/tracking-envoi-positions-tablette`
+- Revues : les cinq de l'ADR 0054 (sans `design` : aucun écran).
+- Choix à confirmer avant la fusion (ADR 0049, exception) : un service ouvert en dehors des heures d'ouverture envoie-t-il ses positions ? La mission applique le critère 1 du backlog (« service ouvert : envoi ») ; la question de #123 (« proposition : oui, le service ouvert prime ; à confirmer ») reste ouverte. Recommandation : oui.
+- Hors mission, à écrire ensuite : lecture GPS réelle (adaptateur Android, permission, service au premier plan, essai sur la tablette d'essai), envoi hors service sous l'identité `TABLET` (ADR 0040, ADR 0014 point 6 : tant que la collecte hors service n'est pas activée, aucune lecture), mise à l'écart des actions d'une session expirée.
+- Côté cœur : `getTabletReportingConfig` et les paramètres de suivi (`getTrackingSettings`) ne sont pas réalisés (la route n'existe pas dans `backend/`) ; la mission est testée sur un faux client. Le cœur doit rendre la configuration pour la recette (migration Flyway et valeurs d'exploitation : agent `backend`, valeurs à fixer par le product owner).
+
+```
+@codex Mission d'implémentation (ADR 0050, ADR 0054).
+
+Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
+Cette mission porte le label validation-humaine (positions GPS) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
+
+Issue : #123 (L1-TRK-01, partie 4)
+Branche : lot1/tracking-envoi-positions-tablette
+Dossiers autorisés : mobile/chauffeur/ (lib/features/tracking/, lib/data/local/ pour la table des points, test, pubspec.yaml, pubspec.lock) ; mobile/shared/ seulement pour un correctif en commit séparé
+Hors périmètre : lecture GPS réelle (geolocator, permissions, service au premier plan Android : mission suivante), envoi hors service sous l'identité TABLET, heures d'ouverture appliquées hors service, écrans, dossiers android/ et ios/ ; ne pas toucher docs/decisions/, docs/api/, aux migrations, aux workflows ni aux secrets.
+Références : docs/backlog/lot-1.md, L1-TRK-01 (critères 1, 2, 6) ; docs/api/openapi.yaml sans le lire en entier : submitPositions (2369 à 2464), getTabletReportingConfig (2465 à 2486), schémas PositionPoint (6626), PositionBatch (6660), PositionBatchResult (6684), ReportingIntervals (6721), OperatingHours (6762), TabletReportingConfig (6778) ; docs/decisions/0014-gestion-etat-flutter.md (point 6 « Positions de la tablette », point 7, conséquence « Tests ») ; docs/decisions/0011-positions-hors-service.md ; docs/decisions/0015-identifiants-et-fuseaux.md ; mobile/shared/lib/src/outbox/ et lib/src/time/ (missions 3 et 4) ; mobile/chauffeur/lib/data/local/ (mission 6) ; mobile/chauffeur/lib/features/shift/ (mission 10).
+
+À faire :
+1. TrackingApi (getTabletReportingConfig, submitPositions) sur ApiClient, ApiOperation vérifiées par le test de conformité.
+2. LocationSource (interface : flux de PositionFix avec instant, latitude, longitude, vitesse, cap, précision) ; aucune implémentation réelle ; un faux dans test/.
+3. PositionReporter, service Riverpod sans dépendance à un widget (ProviderContainer, ADR 0014 point 6) : actif seulement quand un service est ouvert (ShiftController, mission 10) ; cadence reportingIntervals.idleSeconds au repos et onRideSeconds en course (provider isOnRide, faux à false tant que le suivi de course n'existe pas) ; aucune position lue ni gardée sans service ouvert ; configuration lue à l'ouverture du service et remise à jour par chaque résultat de lot (PositionBatchResult porte reportingIntervals et operatingHours) ; sans configuration connue, rien n'est envoyé et l'état le dit (aucune cadence inventée).
+4. Table des points dans la base du chauffeur (mission 6) : point, instant de mesure, service, utilisateur ; lots d'au plus maxBatchSize points envoyés par submitPositions avec shiftId et une Idempotency-Key tenue le temps du renvoi du même lot ; point supprimé dès l'accusé de réception du lot (200), y compris pour les doublons et les rejets ; en cas de coupure, points gardés et renvoyés au retour du réseau sans doublon (le serveur dédoublonne par instant). Âge maximal des points : paramètre obligatoire sans valeur par défaut dans le code (la durée de production reste à fixer), valeur d'essai dans les tests.
+5. Changement d'utilisateur ou déconnexion : points en attente du compte précédent purgés avant toute nouvelle action (ADR 0014 point 7).
+6. Tests : cadence au repos et en course avec une horloge fixe ; aucun envoi ni lecture sans service ouvert ; envoi d'un lot, accusé, suppression ; coupure puis renvoi sans doublon ; lot plus grand que maxBatchSize découpé ; configuration absente : aucun envoi ; configuration mise à jour par un résultat de lot ; purge au changement d'utilisateur ; aucune position dans les journaux.
+
+Critères d'acceptation :
+- Étant donné un service ouvert, quand la tablette a une position, alors elle l'envoie à la cadence en service, plus souvent en course qu'au repos.
+- Étant donné un service ouvert, quand le réseau est coupé, alors les positions sont gardées dans la base du chauffeur et renvoyées au retour du réseau, sans doublon.
+- Étant donné aucun service ouvert, quand la tablette a une position, alors elle n'est ni lue ni gardée ni envoyée par cette mission.
+- Les cadences et la taille de lot viennent de la configuration du serveur, jamais d'une valeur codée en dur ; une modification s'applique sans réinstallation.
+- Aucune position dans les journaux ni dans les messages d'erreur.
+
+Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; @codex review par une autre session ; CI Mobile verte.
+Dépendance : missions 4, 5, 6 et 10 fusionnées.
+
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
+```
+
+### À écrire ensuite (vague 3, hors des douze missions)
+
+Pas de mission aujourd'hui, faute de décision ou de spécification :
+
+| Sujet | Ce qui manque |
+| --- | --- |
+| Carte MapLibre des apps (départ modifiable, épingle, zone de service, trajet) | essai de lecture des tuiles PMTiles par MapLibre natif (sinon autre format de tuiles : choix d'architecture) ; réponse à la question de l'épingle hors zone |
+| Épingle et estimation du prix (`createPriceEstimate`), commande (`createPassengerRide`) | `createPassengerRide` absent du cœur (lien d'une course à un compte passager, dépend de L1-ACC-01 côté cœur) ; question de l'épingle |
+| Authentificateur réel du chauffeur (client par tablette, assertion signée, Kotlin) | spécification de l'architecte ; MDM d'essai (ADR 0045) |
+| Lecture GPS réelle sur la tablette, envoi hors service sous `TABLET` | tablette d'essai ; identité `TABLET` ; activation de la collecte hors service |
+| Verrouillage après 30 minutes d'inactivité hors course (ADR 0021) | état de course sur la tablette |
+| Mise à l'écart des actions d'une session expirée et signalement au gestionnaire | route à ajouter au contrat (issue #64) |
+| Adaptateur LAfricaMobile (S1 du planning) | documentation de l'API du fournisseur absente du dépôt ; plafonds par adresse IP et plafond global non décidés ; mécanisme Keycloak du passager (ADR de l'architecte) |
+| `getTabletReportingConfig` et paramètres de suivi côté cœur | migration Flyway (hors périmètre de Codex, ADR 0054 point 2) ; valeurs d'exploitation à fixer |
+| Écrans du back-office restants | aucun écran répétitif sans choix ouvert à ce jour (« Courses non payées » attend les réponses de #269 et #271) |
 
 ## Suivi
 
-Pour chaque mission, le point quotidien indique : issue, pull request, nombre de tours de revue, CI, résultat. Après trois pull requests, l'agent `product-owner` écrit le bilan (qualité, tours de revue, quota économisé) pour que le product owner titulaire confirme ou ajuste l'ADR 0050.
+Pour chaque mission, le point quotidien indique : issue, pull request, nombre de tours de revue, CI, revues `conformite` et `design` faites ou attendues, résultat. Le nombre de pull requests Codex ouvertes, relues et fusionnées est suivi à part (ADR 0054, conséquences), ainsi que la charge de relecture sur les agents : c'est elle qui limite le débit de la vague.
