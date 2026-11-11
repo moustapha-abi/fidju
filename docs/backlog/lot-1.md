@@ -20,6 +20,8 @@ Décisions du product owner titulaire des 2, 3 et 6 novembre 2026 consignées :
 
 Décisions du product owner titulaire du 5 novembre 2026 (soir) intégrées : ADR 0043. Sur « Flotte en direct », un tricycle hors service reste affiché, grisé, à la dernière position de son service ; `SUPPORT` et `ADMIN` gardent le suivi en direct (constat C5) (critère ajouté à L1-TRK-01). Suite du même soir intégrée : ADR 0044. Le nom du nouveau chauffeur affiché au dernier point du service précédent est accepté tel quel ; la réponse C5 vaut aussi pour les sujets WebSocket `/topic/fleet/positions` et `/topic/rides/{rideId}/driver-position`.
 
+Décisions du product owner titulaire du 8 novembre 2026 (ADR 0052, planning `docs/backlog/planning-lot-1.md`) : le lot 1 est livré au 22 décembre 2026 et le pilote démarre au retour de congé du titulaire (D1, D7). **L1-PRC-02 (codes promotionnels) et L1-PAY-03 (remboursement) sont reportées après le 22 décembre, avant l'ouverture au public** (D2) ; elles ne sont pas codées avant cette date, et pendant le pilote un remboursement se fait hors plateforme, noté par le support. Les autres P1 (L1-DRV-03, fin de L1-TRK-03, fin de L1-DRV-04, L1-PAY-04) restent dans le lot, « au cas par cas ». D6 (destination par repères et épingle, sans géocodeur) précise L1-RID-01 ; D6 bis (courriel à `contact@fidju.sn`) précise L1-ACC-03 ; D5 (connexion par SMS réel, sans code fixe en recette) précise L1-ACC-01. Fournisseur SMS : LAfricaMobile, sous-compte de Kanuuren SUARL (message du titulaire du 11 novembre 2026).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -39,8 +41,15 @@ Critères d'acceptation
 - Étant donné trop de tentatives erronées, quand je saisis un nouveau code, alors la saisie est bloquée temporairement.
 - Les codes ne figurent jamais dans les journaux.
 
+Précisions du 8 novembre 2026 (D5) et du 11 novembre 2026
+- Le code est envoyé par un fournisseur SMS réel : LAfricaMobile, sous-compte de Kanuuren SUARL. Aucun code fixe ni numéro de test n'est accepté en recette ; le code fixe n'existe pas en dehors du profil `dev`.
+- Étant donné la recette, quand un numéro de l'équipe demande un code, alors le SMS arrive sur ce téléphone, avec le nom d'expéditeur du sous-compte (« Kanuuren » au départ ; « FIDJU » après sa validation par le fournisseur), et le code ne figure dans aucun journal ni message d'erreur.
+- Étant donné un fournisseur sans réponse ou en erreur, quand le passager demande un code, alors l'app affiche un message en français et en wolof, ne dit pas si le numéro existe, et permet de redemander selon les plafonds de l'ADR 0031 ; la demande n'est jamais perdue en silence.
+- Le nom de l'expéditeur et les identifiants du fournisseur sont des paramètres ; les identifiants ne sont ni dans le dépôt ni dans les journaux.
+- Le texte du SMS, en français et en wolof, commence par « FIDJU : » (recommandation de l'agent `product-owner`, à confirmer par le titulaire).
+
 Questions ouvertes
-- Durée de validité du code et nombre de tentatives : à fixer avec la conformité.
+- Durée de validité du code et nombre de tentatives : à fixer avec la conformité (fixés par l'ADR 0031 : 6 chiffres, 5 minutes, 5 essais, blocage de 15 minutes, 3 demandes par heure).
 
 ### L1-ACC-02 — Comptes chauffeurs et back-office
 
@@ -111,7 +120,11 @@ Effets sur le serveur
 - Les courses saisies par l'opérateur et les courses hélées liées au même numéro sans compte ne sont pas concernées : elles suivent leurs propres durées (registre, T2).
 - Un test automatique couvre la désactivation immédiate, l'effacement à l'échéance, la conservation des pièces comptables, l'absence du numéro et du nom dans les données restantes, et le traitement unique d'une demande renvoyée.
 
-Demande sans l'application (fidju.sn)
+Demande sans l'application (fidju.sn), précisée par D6 bis (8 novembre 2026)
+- Étant donné un visiteur de la page, quand il veut faire sa demande, alors la page lui donne l'adresse `contact@fidju.sn`, les informations à fournir (numéro de téléphone du compte, nom de l'app « FIDJU ») et le délai de réponse retenu à la question ouverte 4 ; la page ne contient ni formulaire, ni champ de saisie, ni lien de suivi.
+- Étant donné un courriel de demande reçu à `contact@fidju.sn`, quand le support le traite au back-office, alors il applique la vérification du titulaire (question ouverte 6) avant de lancer la suppression, indique le canal « courriel » et la référence de la demande, et répond par courriel dans le délai retenu.
+- Le courriel de la demande et la réponse ne sont jamais copiés dans le journal d'audit ni dans le back-office (seuls le canal, la date et la référence le sont).
+- La page ne dépend pas de l'app : une demande par courriel reste possible app désinstallée.
 - Étant donné un visiteur de `https://fidju.sn`, quand il cherche comment supprimer son compte, alors une page dédiée, liée depuis l'accueil et depuis la politique de confidentialité, présente : le nom « FIDJU » tel qu'il figure sur les fiches des stores et l'exploitant Kanuuren SUARL ; les étapes pour supprimer le compte depuis l'app ; la façon d'en faire la demande sans l'app (option retenue à la question ouverte 1) ; les données supprimées, celles gardées et leurs durées ; le délai de traitement.
 - La page ne dépose aucun cookie, n'utilise aucun traceur et ne charge ni police, ni script, ni image d'un autre site (politique §11, ADR 0029, L0-08).
 - Étant donné une demande reçue hors de l'app, quand un utilisateur du rôle support ou administrateur la traite au back-office, alors il retrouve le compte par son numéro, vérifie que la demande vient du titulaire selon la procédure retenue (question ouverte 6), lance la suppression en indiquant le canal et la référence de la demande ; les effets sont ceux d'une suppression depuis l'app ; tout autre rôle reçoit un refus.
@@ -128,7 +141,7 @@ Documents à mettre à jour
 - Adresse de la page déclarée dans la Play Console, section « Sécurité des données », au moment de la soumission (action humaine L0-H2, issue #11).
 
 Questions ouvertes
-1. Demande sans l'application : quelle option sur fidju.sn ?
+1. Demande sans l'application : **tranchée le 8 novembre 2026 (D6 bis, ADR 0052) : option B, courriel à `contact@fidju.sn`.** Page statique sur `fidju.sn`, aucune donnée collectée par le site, aucun formulaire ; la page donne l'adresse et les informations à indiquer dans la demande (jamais le code ni un mot de passe). Texte d'origine de la question :
    - Option A, formulaire sans traceur. Le site est statique sur GitHub Pages (ADR 0029) : le formulaire doit envoyer la demande à une route publique du cœur FIDJU (nouvelle route sans authentification, à protéger contre l'envoi massif, avec vérification du numéro par code SMS payant) ou à un service tiers (nouveau sous-traitant à déclarer). La politique (§11) dit aujourd'hui « pas de formulaire » : elle et le registre (T12) seraient à modifier. Travail en plus pour le back-end, le site et la conformité.
    - Option B, procédure par e-mail à `contact@fidju.sn`. Page statique seule, aucune donnée collectée par le site ; le support traite la demande au back-office. Dépend de la messagerie de fidju.sn (hébergeur à préciser, politique §11) et de la procédure de vérification du titulaire (question 6).
    - Recommandation : option B pour le pilote (3 tricycles, faible volume attendu, aucune surface d'attaque nouvelle) ; option A à reconsidérer au lot 2 si le volume le justifie. À trancher par le product owner.
@@ -327,6 +340,7 @@ Critères d'acceptation
 - Agents : backend, backoffice, mobile
 - Priorité : P1
 - Validation humaine : oui
+- Report : **après le 22 décembre, avant l'ouverture au public** (D2, 8 novembre 2026, ADR 0052)
 
 En tant que passager, je veux saisir un code promotionnel à la commande afin de payer moins ma course (ADR 0013).
 
@@ -360,10 +374,15 @@ Questions ouvertes
 En tant que passager, je veux choisir ma destination, voir le prix et commander afin d'être pris en charge.
 
 Critères d'acceptation
-- Le départ est ma position, modifiable sur la carte ; la destination se choisit par recherche, carte ou repère.
+- Le départ est ma position, modifiable sur la carte ; la destination se choisit par repère, par épingle sur la carte ou par recherche dans les repères validés (D6, 8 novembre 2026 : pas de géocodeur au lot 1).
+- Étant donné une saisie dans la recherche, quand le passager tape quelques lettres, alors l'app propose seulement des repères de la liste validée, avec pictogramme, sans adresse postale ni service tiers de recherche ; sans correspondance, elle propose l'épingle sur la carte.
+- Étant donné une app sans réseau, quand le passager choisit un repère déjà chargé ou pose l'épingle, alors la liste des repères en cache reste utilisable ; la commande attend le réseau et n'est jamais envoyée en double (`Idempotency-Key`).
 - Le parcours compte au plus 3 écrans (destination, prix et paiement, suivi).
 - Le mode de paiement choisi sur l'écran prix et paiement est une intention : rien n'est débité à la commande (ADR 0009).
 - La commande crée une course au statut `DEMANDEE`, puis `RECHERCHE`.
+
+Questions ouvertes
+- Épingle posée hors de la zone de service : refus avant l'envoi, ou course acceptée avec le tarif prévu pour une destination hors zone (question du titulaire sur #235, sans réponse écrite) : à trancher avant le codage de l'écran.
 
 ### L1-RID-02 — Commande saisie par l'opérateur
 
@@ -502,6 +521,7 @@ Questions ouvertes
 - Agents : backend, backoffice, conformite
 - Priorité : P1
 - Validation humaine : oui
+- Report : **après le 22 décembre, avant l'ouverture au public** (D2, 8 novembre 2026, ADR 0052) ; pendant le pilote, remboursement hors plateforme noté par le support
 
 En tant qu'agent du support ou administrateur, je veux rembourser une course payée afin de corriger une erreur d'encaissement ou de régler une réclamation (ADR 0013).
 
