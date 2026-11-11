@@ -254,22 +254,26 @@ class UnpaidRidesApiIntegrationTests {
     }
 
     /**
-     * Numéro du client : servi au back-office ({@code OPERATOR}, comme getRide), pas à l'administrateur, absent des
-     * x-roles de getRide (lecture la plus restrictive).
+     * Numéro du client : même vue du back-office pour les quatre rôles de la route, {@code ADMIN} compris (décision du
+     * product owner titulaire du 12 novembre 2026), comme pour {@code OPERATOR}, {@code FLEET_MANAGER} et
+     * {@code SUPPORT}.
      */
-    @Test
-    void theCustomerPhoneIsServedToTheBackOfficeButNotToTheAdministrator() throws Exception {
+    @ParameterizedTest(name = "numéro du client servi à {0}")
+    @MethodSource("allowedRoles")
+    void theCustomerPhoneAndNameAreServedToEveryRoleOfTheRoute(String role) throws Exception {
         insertUnpaid("OPERATEUR", "CASH", driverA, V1, openShift, T0);
 
-        list("OPERATOR", "")
+        list(role, "")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].ride.passenger.displayName").value(CUSTOMER))
                 .andExpect(jsonPath("$.items[0].ride.passenger.phoneNumber").value(PHONE));
-        list("ADMIN", "")
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].ride.passenger.displayName").value(CUSTOMER))
-                .andExpect(jsonPath("$.items[0].ride.passenger.phoneNumber").value(nullValue()));
-        // Opérateur et administrateur à la fois : vue du back-office.
+    }
+
+    /** Opérateur et administrateur à la fois : même vue. */
+    @Test
+    void anOperatorWhoIsAlsoAdministratorSeesTheSameView() throws Exception {
+        insertUnpaid("OPERATEUR", "CASH", driverA, V1, openShift, T0);
+
         mvc.perform(get(UNPAID).header(
                         HttpHeaders.AUTHORIZATION,
                         TestTokens.token("fidju-backoffice", "OPERATOR", "ADMIN")

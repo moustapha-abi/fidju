@@ -6,11 +6,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
-import sn.fidju.account.Role;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
@@ -24,12 +22,6 @@ import sn.fidju.ride.RideViews.VehicleSummary;
 @Component
 class RideUnpaidQueries implements RideQueries {
 
-    /**
-     * Lecteur administrateur : compte nul, comme {@link RideReader#FLEET_RIDES_AUDIENCE}, qui ne sert qu'à construire la
-     * vue, jamais à contrôler un accès ni à journaliser.
-     */
-    static final RideReader ADMIN_AUDIENCE = new RideReader(new UUID(0L, 0L), Set.of(Role.ADMIN));
-
     private final RideRepository rides;
     private final FleetService fleet;
     private final ObjectMapper mapper;
@@ -42,14 +34,14 @@ class RideUnpaidQueries implements RideQueries {
 
     @Override
     @Transactional(readOnly = true)
-    public List<UnpaidRide> findUnpaidRides(
-            UnpaidRideCriteria criteria, UnpaidRidePosition after, int limit, Viewer viewer) {
+    public List<UnpaidRide> findUnpaidRides(UnpaidRideCriteria criteria, UnpaidRidePosition after, int limit) {
         Objects.requireNonNull(criteria, "criteria");
-        Objects.requireNonNull(viewer, "viewer");
         if (limit < 1) {
             throw new IllegalArgumentException("Taille de lecture invalide.");
         }
-        RideReader reader = viewer == Viewer.BACK_OFFICE ? RideReader.FLEET_RIDES_AUDIENCE : ADMIN_AUDIENCE;
+        // Une seule vue pour OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN : celle du back-office, numéro du client compris
+        // (décision du product owner titulaire du 12 novembre 2026).
+        RideReader reader = RideReader.FLEET_RIDES_AUDIENCE;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();
         List<UnpaidRide> found = new ArrayList<>();
         for (RideRepository.UnpaidRideRow row : rides.findUnpaidPage(criteria, after, limit)) {

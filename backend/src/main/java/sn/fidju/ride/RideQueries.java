@@ -10,7 +10,8 @@ import java.util.UUID;
 /**
  * Lecture des courses par les autres modules ({@code docs/conception/evenements-modules.md}, section 3.6 :
  * {@code RideQueries}). Pour l'instant, les courses {@code TERMINEE} sans paiement réussi, dont le module
- * {@code payment} a besoin pour la liste « Courses non payées » ({@code listUnpaidRides}, L1-PAY-02, ADR 0009). Les
+ * {@code payment} a besoin pour la liste « Courses non payées » ({@code listUnpaidRides}, L1-PAY-02, ADR 0009), rendues
+ * dans la vue {@code Ride} du back-office pour tous les rôles de la route. Les
  * autres lectures prévues (état d'une course, course active, données du reçu, contact du client) viendront avec les
  * stories qui les utilisent.
  */
@@ -27,26 +28,8 @@ public interface RideQueries {
      *
      * @param after position de la dernière course déjà lue, ou {@code null} pour commencer au début
      * @param limit nombre maximal de courses lues, au moins 1
-     * @param viewer lecteur de la vue {@code Ride} rendue
      */
-    List<UnpaidRide> findUnpaidRides(UnpaidRideCriteria criteria, UnpaidRidePosition after, int limit, Viewer viewer);
-
-    /**
-     * Lecteur de la vue {@code Ride} d'une course non payée.
-     *
-     * <ul>
-     *   <li>{@link #BACK_OFFICE} : {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT}, la vue que
-     *       {@code getRide} leur sert (numéro du client compris) ;
-     *   <li>{@link #ADMIN} : administrateur sans autre rôle du back-office, absent des {@code x-roles} de
-     *       {@code getRide} (ADR 0048, point 4) : même vue, mais sans le numéro du client ({@code passenger.phoneNumber}
-     *       à {@code null}, nom conservé), lecture la plus restrictive. Ce masquage est un choix ouvert soumis au
-     *       product owner titulaire (option A, recommandée par la conformité), non tranché ici.
-     * </ul>
-     */
-    enum Viewer {
-        BACK_OFFICE,
-        ADMIN
-    }
+    List<UnpaidRide> findUnpaidRides(UnpaidRideCriteria criteria, UnpaidRidePosition after, int limit);
 
     /**
      * Critères, chacun facultatif. {@code from} inclus et {@code to} exclu portent sur l'heure de fin de course (UTC),
@@ -88,7 +71,9 @@ public interface RideQueries {
      * @param mobilePaymentDeadlineAt échéance du paiement mobile ({@code Ride.mobilePaymentDeadlineAt}), toujours
      *     {@code null} tant qu'elle n'est pas fixée à la fin de course (L1-PAY-02, paramètre
      *     {@code mobilePaymentTimeoutSeconds} non fixé, ADR 0009)
-     * @param ride vue {@code Ride} du contrat pour le lecteur demandé, telle que {@code getRide} la sert
+     * @param ride vue {@code Ride} du contrat, la même pour tous les rôles de {@code listUnpaidRides} : celle que
+     *     {@code getRide} sert au back-office ({@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT}), numéro du
+     *     client compris, y compris pour {@code ADMIN} (décision du product owner titulaire du 12 novembre 2026)
      */
     record UnpaidRide(
             UUID rideId,

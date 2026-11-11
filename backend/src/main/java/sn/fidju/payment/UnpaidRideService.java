@@ -75,15 +75,13 @@ class UnpaidRideService {
                 filter.paymentMethod() == null ? null : filter.paymentMethod().name(),
                 filter.from(),
                 filter.to());
-        RideQueries.Viewer viewer =
-                reader.seesBackOfficeRide() ? RideQueries.Viewer.BACK_OFFICE : RideQueries.Viewer.ADMIN;
         Instant now = clock.instant();
         int batch = filter.overdue() == null ? size + 1 : Math.max(size + 1, SCAN_BATCH);
 
         Map<UUID, Boolean> closedShifts = new HashMap<>();
         List<Candidate> kept = new ArrayList<>(size + 1);
         while (kept.size() <= size) {
-            List<UnpaidRide> read = rides.findUnpaidRides(criteria, after, batch, viewer);
+            List<UnpaidRide> read = rides.findUnpaidRides(criteria, after, batch);
             for (UnpaidRide ride : read) {
                 boolean overdue = overdue(ride, closedShifts, now);
                 if (filter.overdue() == null || filter.overdue() == overdue) {

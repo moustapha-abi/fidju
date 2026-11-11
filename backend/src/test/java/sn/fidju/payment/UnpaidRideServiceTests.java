@@ -155,9 +155,7 @@ class UnpaidRideServiceTests {
                 .thenComparing(p -> p.rideId().toString());
 
         @Override
-        public List<UnpaidRide> findUnpaidRides(
-                UnpaidRideCriteria criteria, UnpaidRidePosition after, int limit, Viewer viewer) {
-            assertThat(viewer).isEqualTo(Viewer.BACK_OFFICE);
+        public List<UnpaidRide> findUnpaidRides(UnpaidRideCriteria criteria, UnpaidRidePosition after, int limit) {
             limits.add(limit);
             return all.stream()
                     .sorted(Comparator.comparing(UnpaidRide::position, order))
