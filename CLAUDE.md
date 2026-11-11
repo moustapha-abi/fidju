@@ -101,9 +101,9 @@ Codex relit les pull requests du dépôt (bot `chatgpt-codex-connector`, consign
 
 Les agents ne demandent pas à Codex de modifier la pull request d'un agent (`@codex address that feedback` ou équivalent) : la correction reste à l'agent responsable du dossier. Exception (ADR 0050) : une pull request ouverte par Codex lui-même, dont l'agent du dossier concerné peut lui demander de corriger ses remarques. Une revue Codex ne remplace ni la revue de l'agent `conformite`, ni l'accord du product owner titulaire sur une pull request `validation-humaine`.
 
-## Codex implémente des tâches bornées (ADR 0050)
+## Codex implémente des tâches sur mission (ADR 0050 et 0054)
 
-Codex peut ouvrir des pull requests sur une issue qui lui est confiée par une mission écrite (`docs/codex/missions.md`) : tests, traductions et typographie, fichiers `.env.example`, refactorings mécaniques, code répétitif dont le contrat est déjà dans `docs/api/openapi.yaml`. Jamais sur une pull request `validation-humaine`, ni sur `docs/decisions/`, le contrat d'API ou le modèle de données. Mêmes règles que les agents : une issue, une branche, une pull request, grille cochée, CI verte. Seul l'agent `product-owner` poste les missions et fusionne.
+Codex peut ouvrir des pull requests sur une issue qui lui est confiée par une mission écrite (`docs/codex/missions.md`) : tests, traductions et typographie, fichiers `.env.example`, refactorings mécaniques, code dont le contrat est déjà dans `docs/api/openapi.yaml`, et, depuis l'ADR 0054, les stories `validation-humaine` (apps mobiles comprises). Une pull request `validation-humaine` écrite par Codex n'est fusionnée qu'après la relecture complète du diff par l'agent du dossier, l'avis de l'agent `conformite` sur le dernier état, une revue `@codex review` par une autre session Codex, la relecture `design` si un écran est touché, et l'accord du product owner titulaire (ADR 0049). Jamais sur `docs/decisions/`, le contrat d'API ou le modèle de données, les workflows, les secrets. Mêmes règles que les agents : une issue, une branche, une pull request, grille cochée, CI verte. Seul l'agent `product-owner` poste les missions et fusionne.
 
 ## Économie de contexte
 
