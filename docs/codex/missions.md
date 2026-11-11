@@ -81,8 +81,8 @@ Les missions sans `validation-humaine` passent par 1, 3, 4 (si écran) et 5. Mis
 
 ### Préalables de la vague 2
 
-1. **PR #280 (ADR 0054) et PR #278 (planning, ADR 0052) fusionnées.** Sur #280, une remarque P1 de Codex est ouverte : `AGENTS.md` demande encore de s'arrêter sur une story `validation-humaine`, ce qui bloquerait les missions 4 à 12. À corriger dans #280 (ou une mission est relancée avec le rappel que chaque texte porte). Chaque mission `validation-humaine` ci-dessous contient ce rappel.
-2. **Label `mobile`** à créer sur GitHub (aucun label de module ne couvre le mobile) ; il est posé sur les issues des missions 1 à 6.
+1. **PR #280 (ADR 0054) et PR #278 (planning, ADR 0052) fusionnées** le 12 novembre 2026 ; `AGENTS.md` autorise désormais les missions `validation-humaine` (remarque P1 de Codex corrigée dans #280). Le rappel porté par chaque mission `validation-humaine` reste sans effet contraire.
+2. **Label `mobile`** créé le 12 novembre 2026 ; issues des missions 1 à 6 : #281 à #286 ; mission 8 : #287.
 3. **Environnement Codex `fidju`** : Flutter 3.47.7 (Dart 3.13.5) installé, accès à `pub.dev` et au dépôt des paquets pour `flutter pub get` et `dart run build_runner`. Sans cela, Codex ne peut ni régénérer `pubspec.lock`, ni générer les fichiers Riverpod et drift, ni lancer `flutter test` : il le dit dans la pull request, la CI fait foi, et le débit baisse. À vérifier par le titulaire avant le lancement de la mission 2.
 4. **CI et `build_runner`** : l'ADR 0014 veut `dart run build_runner build` dans la CI mobile ; `.github/workflows/mobile.yml` ne le fait pas, et les workflows sont interdits à Codex (ADR 0054, point 2). En attendant une issue `devops`, les fichiers générés (`*.g.dart`, drift) sont committés.
 
@@ -115,7 +115,7 @@ Ordre du chemin critique (planning, section 4.2 : socle, puis connexions, puis s
 | 5 | Session et jetons | L1-MOB-00 (e) | idem | oui | 2, 3 | cible 16 nov. |
 | 6 | Base locale chiffrée de la tablette, exclusion des sauvegardes | L1-MOB-00 (f) | idem | oui | 4 | cible 19 nov. |
 | 7 | Connexion du passager | L1-ACC-01, partie 4 (#90) | existants + `codex` | oui | 1, 2, 3, 5 | cible 18 nov. |
-| 8 | Destination par repères | L1-RID-01, partie 1 (issue à créer) | `story`, `lot-1`, `ride`, `codex` | non | 1, 2, 3, 5 | cible 18 nov. |
+| 8 | Destination par repères | L1-RID-01, partie 1 (#287) | `story`, `lot-1`, `ride`, `codex` | non | 1, 2, 3, 5 | cible 18 nov. |
 | 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2, 5 | cible 18 nov. |
 | 10 | Prise de service | L1-DRV-01, partie 3a (#107) | existants + `codex` | oui | 1 à 5, 9 | cible 20 nov. |
 | 11 | Fin de service | L1-DRV-01, partie 3b (#107) | idem | oui | 4, 10 | cible 23 nov. |
@@ -123,11 +123,11 @@ Ordre du chemin critique (planning, section 4.2 : socle, puis connexions, puis s
 
 Conflits : les missions 2, 3, 4 et 5 modifient toutes `mobile/shared/pubspec.yaml` et `pubspec.lock`. La première fusionnée passe ; les suivantes rebasent et regénèrent le fichier (consigne 3). Les missions 1, 2 et 3 touchent des fichiers distincts hors `pubspec`.
 
-Deux issues à créer pour d'autres agents (hors missions) : `devops`, étape `build_runner` et contrôle des fichiers générés dans `mobile.yml` (préalable 4) ; `design`, écrans de connexion du passager (aucun écran ni texte dans le prototype, voir mission 7) et textes wolof des missions 7 à 11.
+Deux issues pour d'autres agents (hors missions) : #288, `devops`, étape `build_runner` et contrôle des fichiers générés dans `mobile.yml` (préalable 4) ; #289, `design`, écrans de connexion du passager (aucun écran ni texte dans le prototype, voir mission 7) et textes wolof des missions 7 à 11.
 
 ### Mission 1 — Charte, police Outfit, logo et composants de base
 
-- Issue à créer : « [L1-MOB-00a] Socle mobile : charte, police Outfit, logo et composants de base » (labels `story`, `lot-1`, `mobile`) ; corps dans `docs/codex/vague-2-issues.md`.
+- Issue : #281, « [L1-MOB-00a] Socle mobile : charte, police Outfit, logo et composants de base ».
 - Branche : `lot1/mobile-socle-charte`
 - Revues : agent `mobile` (diff), agent `design` (captures, logo, police), `@codex review` par une autre session.
 
@@ -136,7 +136,7 @@ Deux issues à créer pour d'autres agents (hors missions) : `devops`, étape `b
 
 Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
 
-Issue : #<L1-MOB-00a>
+Issue : #281
 Branche : lot1/mobile-socle-charte
 Dossiers autorisés : mobile/shared/ (lib, test, assets, fonts, pubspec.yaml, pubspec.lock, README.md) ; mobile/passager/test/ et mobile/chauffeur/test/ seulement si un test existant doit suivre le changement de police ; docs/design/captures/AAAA-MM-JJ-mobile-socle-charte/
 Hors périmètre : écrans des apps, navigation, état Riverpod, réseau, bascule de langue (mission 2), jeu d'icônes de la charte ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
@@ -163,7 +163,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 ### Mission 2 — État Riverpod, navigation et choix de langue
 
-- Issue à créer : « [L1-MOB-00b] Socle mobile : Riverpod, navigation et choix de langue » (labels `story`, `lot-1`, `mobile`).
+- Issue : #282, « [L1-MOB-00b] Socle mobile : Riverpod, navigation et choix de langue ».
 - Branche : `lot1/mobile-socle-etat-navigation`
 - Revues : agent `mobile`, agent `design` (bascule FR · WO sur l'accueil), `@codex review`.
 - Choix technique porté par la mission : `go_router` pour la navigation (aucune ADR ne fixe la navigation ; sauf objection du titulaire avant le lancement).
@@ -173,7 +173,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
 
-Issue : #<L1-MOB-00b>
+Issue : #282
 Branche : lot1/mobile-socle-etat-navigation
 Dossiers autorisés : mobile/shared/ (lib, test, pubspec.yaml, pubspec.lock) ; mobile/passager/ et mobile/chauffeur/ (lib, test, l10n, pubspec.yaml, pubspec.lock) ; mobile/README.md ; docs/design/captures/AAAA-MM-JJ-mobile-socle-navigation/
 Hors périmètre : écrans métier, client HTTP, file locale, session et jetons, composants de la mission 1 (charte) ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
@@ -202,7 +202,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 ### Mission 3 — Client HTTP, erreurs, clés d'idempotence et heure de Dakar
 
-- Issue à créer : « [L1-MOB-00c] Socle mobile : client HTTP, erreurs Problem Details et clés d'idempotence » (labels `story`, `lot-1`, `mobile`).
+- Issue : #283, « [L1-MOB-00c] Socle mobile : client HTTP, erreurs Problem Details et clés d'idempotence ».
 - Branche : `lot1/mobile-socle-client-http`
 - Revues : agent `mobile`, `@codex review`. Pas de `validation-humaine` : le client n'enregistre ni ne lit aucun jeton, il appelle une interface.
 - Question posée au titulaire avant la mission 7 : appels typés écrits à la main ou générés (ADR 0014, point 3, dit « généré » ; `CLAUDE.md` et la fiche `mobile` disent « généré ou écrit »). Cette mission est neutre : elle fournit le transport et les erreurs, valables dans les deux cas.
@@ -212,7 +212,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
 
-Issue : #<L1-MOB-00c>
+Issue : #283
 Branche : lot1/mobile-socle-client-http
 Dossiers autorisés : mobile/shared/ (lib/src/api/, lib/src/time/, lib/fidju_shared.dart, test, pubspec.yaml, pubspec.lock, README.md)
 Hors périmètre : modèles et appels des opérations métier (missions 7 et suivantes), jetons et session (mission 5), file locale (mission 4), Riverpod, écrans ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
@@ -243,7 +243,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 ### Mission 4 — File locale hors ligne et renvoi (drift) — `validation-humaine`
 
-- Issue à créer : « [L1-MOB-00d] Socle mobile : file locale des actions, renvoi avec Idempotency-Key » (labels `story`, `lot-1`, `mobile`, `validation-humaine`).
+- Issue : #284, « [L1-MOB-00d] Socle mobile : file locale des actions, renvoi avec Idempotency-Key ».
 - Branche : `lot1/mobile-socle-file-locale`
 - Revues : les cinq de l'ADR 0054 (agent `mobile`, `conformite`, `@codex review`, CI). Pas d'écran : pas de `design`.
 - Hors de la mission, à écrire ensuite : la mise à l'écart des actions d'une session de chauffeur expirée (ADR 0014, arbitrage 3) et son signalement au gestionnaire (route à ajouter au contrat par l'architecte).
@@ -254,7 +254,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
 Cette mission porte le label validation-humaine (données personnelles conservées sur l'appareil) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
 
-Issue : #<L1-MOB-00d>
+Issue : #284
 Branche : lot1/mobile-socle-file-locale
 Dossiers autorisés : mobile/shared/ (lib/src/outbox/, lib/fidju_shared.dart, test, pubspec.yaml, pubspec.lock, README.md)
 Hors périmètre : choix du moteur SQLite natif et chiffrement de la base (mission 6), session et jetons (mission 5), mise à l'écart des actions d'une session expirée, écrans, dossiers android/ et ios/ ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
@@ -286,7 +286,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 ### Mission 5 — Session et jetons — `validation-humaine`
 
-- Issue à créer : « [L1-MOB-00e] Socle mobile : session, stockage des jetons et renouvellement » (labels `story`, `lot-1`, `mobile`, `validation-humaine`).
+- Issue : #285, « [L1-MOB-00e] Socle mobile : session, stockage des jetons et renouvellement ».
 - Branche : `lot1/mobile-socle-session-jetons`
 - Revues : les cinq de l'ADR 0054 (sans `design`).
 
@@ -296,7 +296,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
 Cette mission porte le label validation-humaine (authentification) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
 
-Issue : #<L1-MOB-00e>
+Issue : #285
 Branche : lot1/mobile-socle-session-jetons
 Dossiers autorisés : mobile/shared/ (lib/src/session/, lib/fidju_shared.dart, test, pubspec.yaml, pubspec.lock, README.md)
 Hors périmètre : connexion du passager (mission 7) et du chauffeur (mission 9), obtention des jetons (code SMS, flux Keycloak), identité TABLET et clé de la tablette (ADR 0040), file locale, écrans, dossiers android/ et ios/ ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
@@ -327,7 +327,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 ### Mission 6 — Base locale chiffrée de la tablette et exclusion des sauvegardes — `validation-humaine`
 
-- Issue à créer : « [L1-MOB-00f] Socle mobile : base locale des apps, chiffrement SQLCipher de la tablette, exclusion des sauvegardes » (labels `story`, `lot-1`, `mobile`, `validation-humaine`).
+- Issue : #286, « [L1-MOB-00f] Socle mobile : base locale des apps, chiffrement SQLCipher de la tablette, exclusion des sauvegardes ».
 - Branche : `lot1/mobile-base-locale-chiffree`
 - Revues : les cinq de l'ADR 0054 (sans `design`).
 
@@ -337,7 +337,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
 Cette mission porte le label validation-humaine (données personnelles et positions conservées sur l'appareil) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
 
-Issue : #<L1-MOB-00f>
+Issue : #286
 Branche : lot1/mobile-base-locale-chiffree
 Dossiers autorisés : mobile/passager/ (pubspec.yaml, pubspec.lock, lib/data/local/, test, android/, ios/) ; mobile/chauffeur/ (pubspec.yaml, pubspec.lock, lib/data/local/, test, android/) ; mobile/scripts/ (appliquer-reglages-plateforme.sh, verifier-dossiers-plateforme.sh) ; mobile/README.md
 Hors périmètre : la file et son moteur (mission 4, mobile/shared), session et jetons, écrans, positions (mission 12) ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
@@ -407,7 +407,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 ### Mission 8 — Destination par repères (commande, partie 1)
 
-- Issue à créer : « [L1-RID-01] Commande depuis l'app passager » (story entière, découpage dans le corps ; labels `story`, `lot-1`, `ride`) ; corps dans `docs/codex/vague-2-issues.md`.
+- Issue : #287, « [L1-RID-01] Commande depuis l'app passager ».
 - Branche : `lot1/ride-destination-reperes`
 - Revues : agent `mobile`, agent `design` (écran), `@codex review`. Pas de `validation-humaine` (backlog : « Validation humaine : non »).
 - Hors mission, à écrire ensuite : carte et position de départ, épingle (question ouverte du backlog : épingle hors zone, à trancher), écran prix et paiement, commande (`createPassengerRide` absente du cœur).
@@ -417,7 +417,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 
 Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
 
-Issue : #<L1-RID-01>
+Issue : #287
 Branche : lot1/ride-destination-reperes
 Dossiers autorisés : mobile/passager/ (lib/features/ride/destination/, lib/app.dart pour la route, lib/l10n/, test, pubspec.yaml, pubspec.lock) ; docs/design/captures/AAAA-MM-JJ-mobile-destination-reperes/
 Hors périmètre : carte, position de départ, épingle sur la carte, estimation du prix, commande, paiement, suivi ; appel à searchPlaces (le géocodeur n'existe pas au lot 1, décision D6) ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
