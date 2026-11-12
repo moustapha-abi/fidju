@@ -172,7 +172,7 @@ window.I18N = {
     'd.st.alerte': 'Alerte envoyée',
 
     'd.cnx.titre': 'Connexion chauffeur',
-    'd.cnx.sous': 'Tablette partagée : déconnectez-vous en fin de service.',
+    'd.cnx.sous': 'Déconnectez-vous en fin de service.',
     'd.cnx.ident': 'Identifiant (matricule)',
     'd.cnx.mdp': 'Mot de passe',
     'd.cnx.afficher': 'Afficher',
@@ -185,6 +185,9 @@ window.I18N = {
     'd.cnx.tricycle': 'Tricycle {n}',
     'd.cnx.tablette': 'tablette',
     'd.cnx.horsService': 'Hors service : pendant les heures d\'ouverture, la tablette envoie une position espacée ; aucune en dehors.',
+    'd.cnx.trop': 'Trop d\'essais. Réessayez dans quelques minutes, ou appelez le gestionnaire de flotte.',
+    'd.cnx.reessayer': 'Réessayer',
+    'd.cnx.toujours': 'Toujours pas de réseau.',
 
     'd.pl.titre': 'Votre planning',
     'd.pl.auj': 'Aujourd\'hui',
@@ -501,7 +504,7 @@ window.I18N = {
     'd.st.alerte': 'Alaarm dem na',
 
     'd.cnx.titre': 'Duggu dawalkat',
-    'd.cnx.sous': 'Tablet bi ñu bokk : génnal bu sa liggéey jeexee.',
+    'd.cnx.sous': 'Génnal bu sa liggéey jeexee.',
     'd.cnx.ident': 'Identifiant (matricule)',
     'd.cnx.mdp': 'Baatu jàll',
     'd.cnx.afficher': 'Wone',
@@ -514,6 +517,9 @@ window.I18N = {
     'd.cnx.tricycle': 'Tricycle {n}',
     'd.cnx.tablette': 'tablet',
     'd.cnx.horsService': 'Bu liggéey bi tëjee : ci waxtu yi FIDJU ubbi, tablet bi day yónnee fi mu nekk yoon yu sore ; bu FIDJU tëjee, dara.',
+    'd.cnx.trop': 'Jéem nga lool. Xaaral ay simili laata nga jéemaat, walla woote gestionnaire bi.',
+    'd.cnx.reessayer': 'Jéemaat',
+    'd.cnx.toujours': 'Amul rezo ba tey.',
 
     'd.pl.titre': 'Sa planning',
     'd.pl.auj': 'Tey',

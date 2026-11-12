@@ -3,6 +3,7 @@
 (function () {
   var APP = {
     tel: { nom: 'App passager · téléphone', w: 390, h: 844 },
+    chf: { nom: 'App chauffeur · téléphone portrait', w: 360, h: 800 },
     tab: { nom: 'App chauffeur · tablette paysage', w: 1180, h: 820 },
     bo: { nom: 'Back-office · navigateur', w: 1280, h: 800 }
   };
@@ -99,7 +100,7 @@
     'promo-retirer': function (v, d) { d.promo = null; d.promoSaisie = false; },
     paiement: function (v, d) { d.paiement = v; },
     note: function (v, d) { d.note = +v; },
-    connexion: function (v, d) { d.loginErreur = false; d.deconnecte = false; },
+    connexion: function (v, d) { d.loginErreur = false; d.loginTrop = false; d.deconnecte = false; },
     check: function (v, d) { d.checks = d.checks || {}; d.checks[v] = !d.checks[v]; },
     checkTout: function (v, d) { d.checks = { 0: true, 1: true, 2: true, 3: true }; },
     km: function (v, d) {

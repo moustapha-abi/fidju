@@ -1,10 +1,10 @@
 # Charte des applications FIDJU
 
-Version du 31 octobre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08, version vectorielle du logo (issue #81) · à valider par le product owner
+Version du 12 novembre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08, version vectorielle du logo (issue #81), téléphone du chauffeur en portrait (ADR 0056, issue #301) · à valider par le product owner
 
-Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (tablette fixée au tricycle), au back-office et au site public `fidju.sn`. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
+Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (téléphone fixé au tricycle, en portrait depuis l'ADR 0056 ; le mot « tablette » reste le nom technique de l'appareil), au back-office et au site public `fidju.sn`. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
 
-Le logo officiel de FIDJU, fourni par le client, est rangé dans `docs/design/logo/` (section 0). Le site public l'utilise depuis le 30 octobre 2026. Le prototype affiche encore le nom « FIDJU » en texte à la place du logo ; les apps l'intégreront à partir des fichiers de la section 0.
+Le logo officiel de FIDJU, fourni par le client, est rangé dans `docs/design/logo/` (section 0). Le site public l'utilise depuis le 30 octobre 2026. Le prototype affiche encore le nom « FIDJU » en texte à la place du logo, sauf sur l'écran de connexion du chauffeur, qui utilise le logo vectoriel ; les apps l'intégreront à partir des fichiers de la section 0.
 
 ## 0. Logo et slogan
 
@@ -172,6 +172,31 @@ Rapports calculés avec la formule de luminance relative de WCAG 2.1. Seuils AA 
 - **Rayons** : 12 px (champs et petits boutons du back-office), 14 à 16 px (champs, raccourcis, cartes compactes), 18 px (boutons principaux, cartes), 22 à 24 px (cartes de course, dialogues), 28 px (volet bas du téléphone), cercle pour les avatars, marqueurs et pastilles.
 - **Zones tactiles** : 48 dp au minimum partout ; sur la tablette, 64 dp au minimum, 72 dp pour les actions principales et 96 dp pour les gestes clés (course hélée, terminer la course, encaisser).
 - **Hauteur des boutons principaux** : 60 px sur téléphone, 72 px sur tablette (96 px pour les gestes clés), 48 px dans le back-office.
+
+### Téléphone du chauffeur (portrait, 360 × 800 dp)
+
+Depuis l'ADR 0056 (12 novembre 2026), l'app chauffeur tourne sur un téléphone Android fixé au tricycle, en portrait, en mode kiosque. Cette section vaut pour les écrans de l'app chauffeur redessinés en portrait ; le prototype les migre écran par écran (issue #301), et les autres restent en paysage 1180 × 820 tant qu'ils ne sont pas migrés. Premier écran migré : `c_connexion`.
+
+- **Format de référence** : 360 × 800 dp, portrait. Barre d'état de 32 dp ; hauteur utile 768 dp. Marges latérales de 16 dp, largeur utile de 328 dp. Aucune barre de navigation (kiosque).
+- **Un geste principal par écran** : un seul bouton jaune plein par écran, en bas de la zone utile, à la hauteur de l'action (72 dp, ou 96 dp pour un geste clé). Les autres actions sont secondaires (bouton blanc à contour, lien) et ne se confondent jamais avec lui. Un écran porte une seule question ou une seule décision ; l'information qui n'aide pas ce geste est repliée ou retirée.
+- **Sans défilement pour l'action principale** : à 360 × 800 dp, taille de texte par défaut, le bouton principal et le texte qui l'explique sont visibles sans défiler, dans tous les états (nominal, erreur, hors ligne, wolof). À 130 % de taille de texte, la colonne défile ; le bouton reste atteignable.
+- **Tailles retenues** (les valeurs « tablette » de la section 4 sont conservées, faute de meilleure proposition à ce stade) :
+
+| Élément | Taille |
+| --- | --- |
+| Action principale | 72 dp de haut, pleine largeur (328 dp), texte 21 px, 700 |
+| Geste clé (course hélée, terminer la course, encaisser) | 96 dp de haut, pleine largeur |
+| Champ de saisie, action ordinaire | 64 dp de haut au moins |
+| Action mineure (bascule FR · WO, lien « Afficher ») | 48 × 48 dp au moins ; jamais sur un geste de la course |
+| Titre d'écran | 24 px, 800 |
+| Heure de la tablette, écran de connexion | 48 px, 800 |
+| Texte courant, texte secondaire | 14 px au moins, 15,5 px pour un message |
+| Espace entre deux zones tactiles | 8 dp au moins |
+
+- **Écran de connexion** (modèle des écrans à zone intégrée) : une colonne. En haut, la partie native sur fond noir : plaque blanche portant le logo sans slogan (32 dp de haut, zone de protection comprise dans la plaque), bascule FR · WO, heure, tricycle et appareil, rappels (déconnexion en fin de service, position hors service). En bas, une zone blanche à coins supérieurs arrondis de 24 dp : c'est la page de connexion de Keycloak intégrée (ADR 0055, décision 3), avec le titre, « Identifiant (matricule) », « Mot de passe », « Se connecter », le message d'échec neutre et « trop d'essais ». Le thème Keycloak (issue #294) reprend cette zone à l'identique. Sans réseau, la page n'est pas chargée : la zone blanche porte un message natif et un bouton « Réessayer ». À l'ouverture du clavier, la partie native se replie sur la ligne logo et bascule de langue.
+- **Messages d'état** : rouge clair pour un échec ou un blocage (texte `#B42318`, 5,62), noir à icône jaune pour l'absence de réseau, vert sur noir `#4CC26A` pour le succès sur la partie noire (8,10). Un bouton désactivé dit pourquoi, juste au-dessus de lui.
+- **Contrastes vérifiés** sur l'écran de connexion, par script (`docs/design/apercus/capturer-chauffeur.js`) : tous les textes visibles sont à 4,5 au moins, sauf le libellé du bouton désactivé (`#6A6D64` sur `#E2E4DB`, 4,10 ; élément désactivé, hors exigence de contraste de WCAG 2.1, texte gras de 21 px donc au-dessus du seuil de 3).
+- **À éprouver sur l'appareil d'essai** (Galaxy A07, ADR 0056) : lisibilité au soleil, taille des zones tactiles avec des mains de chauffeur, saisie du matricule avec le clavier ouvert. Ces tailles sont proposées jusque-là ; le product owner tranche.
 
 ## 5. Composants
 

@@ -396,25 +396,55 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 .tres-grand { height: 96px; font-size: 24px; gap: 14px; }
 .tab-h2 { font-size: 26px; font-weight: 800; }
 
-.tab-cnx { position: absolute; top: 28px; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 620px 560px; }
-.cnx-g { background: var(--noir); color: var(--blanc); padding: 44px 48px 36px; display: flex; flex-direction: column; gap: 30px; }
-.cnx-g .marque { font-size: 40px; }
-.cnx-heure b { display: block; font-size: 104px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
-.cnx-heure span { display: block; font-size: 23px; color: var(--gris-sur-noir); margin-top: 6px; }
-.cnx-vehicule { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 18px; background: var(--noir-2); }
-.cnx-vehicule .ic { color: var(--jaune); }
-.cnx-vehicule b { display: block; font-size: 21px; }
-.cnx-vehicule span { display: block; font-size: 15px; color: var(--gris-sur-noir); }
-.cnx-hs { margin-top: auto; display: flex; gap: 12px; align-items: flex-start; font-size: 15.5px; line-height: 1.45; color: var(--texte-sur-noir); border-top: 1px solid var(--noir-3); padding-top: 18px; }
-.cnx-d { background: var(--blanc); padding: 30px 48px 30px; display: flex; flex-direction: column; }
-.cnx-d-tete { display: flex; justify-content: flex-end; }
-.cnx-d h1 { font-size: 34px; font-weight: 800; margin: 12px 0 4px; }
-.cnx-d .lbl { font-size: 16px; margin-top: 20px; }
 .champ.tab { height: 64px; font-size: 20px; }
 .champ.tab .lien { font-size: 15px; }
-.cnx-d .msg { margin-top: 18px; }
-.cnx-d .tab-btn { margin-top: 22px; }
-.cnx-d .aide { margin-top: 16px; font-size: 15px; justify-content: center; }
+
+/* ---------- App chauffeur : téléphone Android en portrait, 360 × 800 (ADR 0056) ---------- */
+.appareil.app-chf { border-radius: 38px; background: var(--noir); box-shadow: 0 0 0 12px var(--noir), 0 0 0 14px #44463F, 0 40px 80px -20px rgba(0,0,0,.45); }
+.appareil.app-chf .toast { bottom: 40px; font-size: 16px; }
+.barre-chf { position: absolute; top: 0; left: 0; right: 0; height: 32px; z-index: 40; background: #000; color: var(--blanc); display: flex; align-items: center; justify-content: space-between; padding: 0 20px; font-size: 13px; font-weight: 600; }
+.barre-chf .camera { position: absolute; left: 50%; top: 10px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #0B0B0B; box-shadow: 0 0 0 2px #262626; }
+.barre-chf .ind { display: flex; align-items: center; gap: 6px; }
+.barre-chf b { font-size: 12px; }
+
+/* Écran de connexion : partie native en haut (noir), page Keycloak intégrée en bas (blanc) */
+.chf-cnx { position: absolute; top: 32px; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--noir); overflow-y: auto; }
+.chf-nat { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px 16px 12px; color: var(--blanc); }
+.chf-haut { display: flex; align-items: center; justify-content: space-between; }
+.chf-logo { display: inline-flex; align-items: center; height: 48px; padding: 0 12px; background: var(--blanc); border-radius: 14px; }
+.chf-logo img { display: block; height: 32px; width: auto; }
+.chf-horloge { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.chf-horloge b { font-size: 48px; font-weight: 800; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.chf-horloge span { font-size: 16px; color: var(--gris-sur-noir); text-align: right; }
+.chf-vehicule { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 16px; background: var(--noir-2); }
+.chf-vehicule .ic { color: var(--jaune); }
+.chf-vehicule b { display: block; font-size: 18px; }
+.chf-vehicule span { display: block; font-size: 14px; color: var(--gris-sur-noir); }
+.chf-rappels { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--noir-3); font-size: 14px; line-height: 1.4; color: var(--texte-sur-noir); }
+.chf-rappels p { display: flex; align-items: flex-start; gap: 10px; }
+.chf-rappels .ic { margin-top: 1px; color: var(--gris-sur-noir); }
+.chf-rappels .chf-ok { color: var(--blanc); font-weight: 600; }
+.chf-rappels .chf-ok .ic { color: var(--vert-sur-noir); }
+.chf-bas { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px 12px; background: var(--blanc); border-radius: 24px 24px 0 0; }
+.chf-kc { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.chf-kc h1 { font-size: 24px; font-weight: 800; line-height: 1.15; }
+.chf-kc > * { flex: none; }
+.chf-kc .lbl { font-size: 15px; margin: 8px 0 6px; }
+.chf-kc .msg { margin-top: 10px; padding: 10px 12px; font-size: 15.5px; }
+.chf-kc .tab-btn { margin-top: 12px; }
+.chf-kc .aide { margin-top: 8px; justify-content: center; text-align: center; font-size: 14px; }
+.chf-kc .champ.off { background: var(--gris-100); border-color: var(--gris-200); }
+.chf-kc .champ.off input { color: var(--gris-600); }
+/* Repère de prototype : cadre pointillé autour de la zone servie par Keycloak */
+.chf-kc.zone-kc { outline: 2px dashed var(--noir); outline-offset: 5px; }
+.chf-kc-tag { align-self: flex-start; margin-bottom: 6px; padding: 2px 10px; border-radius: 12px; background: var(--jaune-clair); color: #6E5200; font-size: 12.5px; font-weight: 700; }
+/* Sans réseau : la page Keycloak n'est pas chargée, message natif et bouton « Réessayer » */
+.chf-sans-reseau { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; }
+.chf-sans-reseau .icone-ronde { width: 76px; height: 76px; }
+.chf-sans-reseau .tab-btn { margin-top: 6px; }
+.chf-hl-txt { font-size: 19px; font-weight: 600; line-height: 1.4; padding: 0 6px; }
+/* Clavier ouvert : la partie native se replie sur la ligne logo et langue (le prototype ne dessine pas le clavier) */
+.chf-cnx:has(input:focus) .chf-nat > :not(.chf-haut) { display: none; }
 
 .planning { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .planning li { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-radius: 14px; background: var(--noir-2); font-size: 17px; }
