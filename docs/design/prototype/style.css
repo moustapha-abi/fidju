@@ -446,6 +446,86 @@ code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .88em; 
 /* Clavier ouvert : la partie native se replie sur la ligne logo et langue (le prototype ne dessine pas le clavier) */
 .chf-cnx:has(input:focus) .chf-nat > :not(.chf-haut) { display: none; }
 
+/* ---------- Téléphone du chauffeur : écrans de service (planning, contrôle, kilométrage, hors planning, fermeture) ----------
+   Gabarit formulaire : partie haute noire (logo, chauffeur, tricycle, bandeau hors réseau), feuille blanche, actions collées en bas. */
+.chf-serv .chf-nat { gap: 8px; padding: 8px 16px 14px; }
+.chf-qui { text-align: right; min-width: 0; }
+.chf-qui b { display: block; font-size: 19px; font-weight: 700; color: var(--blanc); line-height: 1.2; }
+.chf-qui span { display: block; font-size: 14px; color: var(--gris-sur-noir); }
+.chf-hl { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--noir-2); border-left: 5px solid var(--jaune); color: var(--blanc); font-size: 14.5px; line-height: 1.35; }
+.chf-hl .ic { color: var(--jaune); margin-top: 1px; }
+.chf-hl b { font-weight: 700; }
+.chf-serv .chf-bas { padding: 16px 16px 16px; overflow-y: auto; }
+.chf-corps { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.chf-actions { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
+.chf-h1 { font-size: 24px; font-weight: 800; line-height: 1.15; }
+.chf-sous { font-size: 15.5px; line-height: 1.4; color: var(--gris-600); margin-top: -4px; }
+.chf-texte { font-size: 17px; line-height: 1.45; color: var(--gris-800); text-wrap: balance; }
+.chf-centre { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; padding-top: 8px; }
+.chf-centre .icone-ronde { width: 76px; height: 76px; }
+.chf-centre .icone-ronde.jaune { color: var(--noir); }
+/* Planning */
+.chf-pl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.chf-pl li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 68px; padding: 8px 16px; border-radius: 16px; background: var(--gris-50); box-shadow: inset 0 0 0 1.5px var(--gris-200); }
+.chf-pl li.on { background: var(--jaune-clair); box-shadow: inset 0 0 0 2.5px var(--jaune); }
+.chf-pl small { display: block; font-size: 14px; font-weight: 600; color: var(--gris-600); }
+.chf-pl b { display: block; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.chf-pl li > span { font-size: 16px; font-weight: 600; }
+.chf-pl li.repos b { color: var(--gris-600); }
+/* Contrôle : cases à cocher sur feuille blanche */
+.chf-bas .controles { gap: 8px; }
+.chf-bas .ctl { background: var(--gris-50); color: var(--noir); box-shadow: inset 0 0 0 1.5px var(--gris-300); font-size: 18px; padding: 0 16px; }
+.chf-bas .ctl.on { background: var(--vert-clair); box-shadow: inset 0 0 0 2.5px var(--vert); }
+.chf-bas .ctl .ctl-case { box-shadow: inset 0 0 0 2px var(--gris-600); background: var(--blanc); }
+.chf-bas .ctl.on .ctl-case { background: var(--vert); box-shadow: none; color: var(--blanc); }
+/* Kilométrage : affichage en gros chiffres et pavé numérique (touches de 64 dp) */
+.chf-km { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 80px; padding: 6px 16px; border-radius: 18px; background: var(--gris-50); box-shadow: inset 0 0 0 2px var(--gris-300); }
+.chf-km b { font-size: 52px; font-weight: 800; letter-spacing: .02em; font-variant-numeric: tabular-nums; line-height: 1; }
+.chf-km span { font-size: 22px; font-weight: 600; color: var(--gris-600); }
+.chf-km .ph { font-size: 18px; font-weight: 600; }
+.chf-km.err { background: var(--blanc); box-shadow: inset 0 0 0 4px var(--rouge); }
+.chf-bas .msg-err { padding: 10px 12px; font-size: 15.5px; }
+.chf-clavier { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: auto; }
+.chf-clavier button { height: 64px; border-radius: 16px; background: var(--gris-100); box-shadow: inset 0 0 0 1.5px var(--gris-300); color: var(--noir); font-size: 30px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.chf-clavier button:active { background: var(--jaune-clair); }
+.chf-clavier button.eff { font-size: 15px; font-weight: 700; }
+/* Service fermé */
+.chf-remise { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 16px; border-radius: 18px; background: var(--vert-clair); text-align: center; }
+.chf-remise small { font-size: 15px; font-weight: 600; color: var(--gris-800); }
+.chf-remise b { font-size: 40px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.chf-remise span, .chf-remise p { font-size: 15px; color: var(--gris-800); }
+.chf-remise p { font-weight: 600; margin-top: 4px; }
+.chf-deco { display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 15.5px; color: var(--gris-600); }
+
+/* Gabarit « course » du téléphone : carte en haut, panneau noir en bas (écran Disponible) */
+.chf-dispo { position: absolute; top: 32px; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: var(--noir); }
+.chf-carte { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--carte); }
+.chf-carte svg.carte { display: block; width: 100%; height: 100%; }
+.chf-carte .tab-hl { top: 10px; left: 12px; right: 12px; gap: 10px; padding: 10px 14px; font-size: 14.5px; line-height: 1.35; }
+.chf-pan { flex: none; position: relative; z-index: 7; margin-top: -24px; display: flex; flex-direction: column; gap: 10px; padding: 16px 16px 14px; border-radius: 24px 24px 0 0; background: var(--noir); color: var(--blanc); }
+.chf-ident { display: flex; align-items: center; gap: 12px; }
+.chf-ident .avatar { width: 44px; height: 44px; font-size: 16px; }
+.chf-ident b { display: block; font-size: 18px; line-height: 1.2; }
+.chf-ident span:not(.avatar) { display: block; font-size: 14px; color: var(--gris-sur-noir); }
+.chf-etat { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-radius: 18px; background: var(--vert); color: var(--blanc); }
+.chf-etat b { display: block; font-size: 36px; font-weight: 800; line-height: 1.05; letter-spacing: -.01em; }
+.chf-etat span { display: block; font-size: 15.5px; line-height: 1.35; }
+.chf-etat > div > span:first-of-type { font-size: 17px; font-weight: 600; margin-top: 2px; }
+.chf-etat-pt { position: relative; width: 18px; height: 18px; border-radius: 50%; background: var(--blanc); flex: none; margin-left: 4px; }
+.chf-etat-pt::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; border: 3px solid var(--blanc); animation: onde 2s ease-out infinite; }
+.chf-etat.hl { background: var(--noir-3); }
+.chf-etat.hl .chf-etat-ic { color: var(--jaune); }
+.chf-etat.hl b { font-size: 30px; }
+.chf-etat.hl > div > span { font-size: 15.5px; font-weight: 500; }
+.chf-pan .compteurs { gap: 8px; }
+.chf-pan .compteurs div { padding: 8px 14px; border-radius: 14px; }
+.chf-pan .compteurs small { font-size: 14px; }
+.chf-pan .compteurs b { font-size: 23px; }
+.chf-pan .tres-grand { gap: 14px; margin-top: 2px; }
+.chf-helee { display: flex; flex-direction: column; align-items: flex-start; text-align: left; line-height: 1.1; }
+.chf-helee b { font-size: 26px; font-weight: 800; }
+.chf-helee span { font-size: 16px; font-weight: 600; margin-top: 3px; }
+
 .planning { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .planning li { display: flex; align-items: center; gap: 16px; padding: 14px 18px; border-radius: 14px; background: var(--noir-2); font-size: 17px; }
 .pl-j { width: 120px; color: var(--gris-sur-noir); }

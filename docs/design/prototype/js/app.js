@@ -112,13 +112,15 @@
     },
     kmValider: function (v, d) {
       var n = parseInt(d.km || '0', 10);
-      if (!n || n < 12480) { d.kmErreur = true; return false; }
+      if (!n) { d.kmErreur = 'vide'; return false; }
+      if (n < 12480) { d.kmErreur = 'bas'; return false; }
       d.kmErreur = false; d.serviceOuvert = true;
       return d.horsPlanning ? 'hors-planning' : (d.kmSuite || 'dispo');
     },
     kmFinValider: function (v, d) {
       var n = parseInt(d.kmFin || '0', 10);
-      if (!n || n < 12486) { d.kmErreur = true; return false; }
+      if (!n) { d.kmErreur = 'vide'; return false; }
+      if (n < 12486) { d.kmErreur = 'bas'; return false; }
       d.kmErreur = false; return 'recap';
     },
     helee: function (v, d) { d.heleeDest = null; },
