@@ -375,8 +375,10 @@ class AlertsWebSocketIntegrationTests {
         assertThat(alert.get("status").asText()).isEqualTo("OPEN");
         assertThat(alert.get("rideId").asText()).isEqualTo(ride.toString());
         assertThat(alert.get("raisedBy").get("role").asText()).isEqualTo("DRIVER");
-        assertThat(raised.body()).doesNotContain(LAST_NAME, DRIVER_PHONE);
-        assertThat(alert).isEqualTo(opened.alert()).isEqualTo(getAlert("SUPPORT", alertId));
+        assertThat(raised.body()).doesNotContain(DRIVER_PHONE);
+        // Vue du back-office (DriverSummary.lastName lui est réservé) : celle de getAlert ; la réponse à l'auteur, elle, l'omet.
+        assertThat(alert).isEqualTo(getAlert("SUPPORT", alertId));
+        assertThat(opened.alert().get("driver").get("lastName").isNull()).isTrue();
 
         JsonNode response = acknowledge("OPERATOR", alertId, null);
         JsonNode updated = alertOf(inbox.next(ALERT_UPDATED));

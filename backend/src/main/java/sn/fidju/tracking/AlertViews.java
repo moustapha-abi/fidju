@@ -152,7 +152,9 @@ class AlertViews {
                 alert.safety() == null
                         ? null
                         : new Alert.ActorView(alert.safety().raisedById(), alert.safety().raisedByRole(), null),
-                alert.safety() == null ? null : new Alert.PassengerView(alert.safety().passengerId(), passengerName));
+                alert.safety() == null || alert.safety().passengerId() == null
+                        ? null
+                        : new Alert.PassengerView(alert.safety().passengerId(), passengerName));
     }
 
     private Optional<VehicleView> vehicle(UUID vehicleId) {

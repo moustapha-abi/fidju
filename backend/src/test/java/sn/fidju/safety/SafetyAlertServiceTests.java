@@ -106,6 +106,8 @@ class SafetyAlertServiceTests {
     void aRideWithoutPassengerAccountIsRaisedByItsDriverWithoutPassenger() {
         when(rides.findParties(RIDE))
                 .thenReturn(Optional.of(new RideParties(RIDE, RideStatus.EN_COURSE, null, DRIVER, VEHICLE, SHIFT)));
+        when(registry.openSafetyAlert(any(SafetyAlertOpening.class)))
+                .thenReturn(new OpenedSafetyAlert(ALERT, JSON.createObjectNode().put("type", "SAFETY")));
 
         service.trigger(driver(), order(null));
 

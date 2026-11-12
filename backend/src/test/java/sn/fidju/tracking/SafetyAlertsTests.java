@@ -216,8 +216,8 @@ class SafetyAlertsTests {
                         RIDE, VEHICLE, DRIVER, SHIFT, null, DRIVER, Role.DRIVER, null))
                 .alert();
 
-        assertThat(alert.get("passenger").get("id").isNull()).isTrue();
-        assertThat(alert.get("passenger").get("displayName").isNull()).isTrue();
+        // Contrat : « passenger » est un PassengerSummary ou null, jamais un objet vide.
+        assertThat(alert.get("passenger").isNull()).isTrue();
         assertThat(alert.get("position").isNull()).isTrue();
         assertThat(alert.get("positionRecordedAt").isNull()).isTrue();
     }

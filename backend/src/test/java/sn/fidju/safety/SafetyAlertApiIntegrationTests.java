@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -59,7 +60,7 @@ import sn.fidju.ride.RideStatus;
  * numéro de test.
  */
 @SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
 @ExtendWith(OutputCaptureExtension.class)
 class SafetyAlertApiIntegrationTests {
@@ -110,11 +111,14 @@ class SafetyAlertApiIntegrationTests {
         TestTablets.ensureRoleTablet(jdbc);
         driver = UUID.randomUUID();
         shift = insertOpenShift(driver, V1);
+        insertDriverAccount(driver);
     }
 
     @AfterEach
     void leaveNothing() {
         clean();
+        jdbc.update("DELETE FROM fidju.shifts");
+        jdbc.update("DELETE FROM fidju.users WHERE phone_number = '+221770005678'");
     }
 
     private void clean() {
@@ -177,9 +181,13 @@ class SafetyAlertApiIntegrationTests {
                 .andExpect(jsonPath("$.type").value("SAFETY"))
                 .andExpect(jsonPath("$.status").value("OPEN"))
                 .andExpect(jsonPath("$.rideId").value(ride.toString()))
-                .andExpect(jsonPath("$.vehicleId").value(V1.toString()))
+                .andExpect(jsonPath("$.vehicle.id").value(V1.toString()))
                 .andExpect(jsonPath("$.createdAt").value(notNullValue()))
-                .andExpect(jsonPath("$.raisedBy.id").value(driver.toString()))
+                .andExpect(jsonPath("$.raisedBy.userId").value(driver.toString()))
+                .andExpect(jsonPath("$.driver.id").value(driver.toString()))
+                .andExpect(jsonPath("$.driver.firstName").value("Prénomfictif"))
+                .andExpect(jsonPath("$.driver.lastName").doesNotExist())
+                .andExpect(jsonPath("$.passenger").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.raisedBy.role").value("DRIVER"))
                 .andExpect(jsonPath("$.position.lat").value(LAT))
                 .andExpect(jsonPath("$.position.lng").value(LNG))
@@ -201,10 +209,10 @@ class SafetyAlertApiIntegrationTests {
         trigger(passenger, "PASSENGER", UUID.randomUUID(), body(ride))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.type").value("SAFETY"))
-                .andExpect(jsonPath("$.raisedBy.id").value(passenger.toString()))
+                .andExpect(jsonPath("$.raisedBy.userId").value(passenger.toString()))
                 .andExpect(jsonPath("$.raisedBy.role").value("PASSENGER"))
                 .andExpect(jsonPath("$.passenger.id").value(passenger.toString()))
-                .andExpect(jsonPath("$.vehicleId").value(V1.toString()))
+                .andExpect(jsonPath("$.vehicle.id").value(V1.toString()))
                 .andExpect(jsonPath("$.passenger.phoneNumber").doesNotExist());
         assertThat(alertCount()).isEqualTo(1);
     }
@@ -450,6 +458,18 @@ class SafetyAlertApiIntegrationTests {
 
     private int storedResponses() {
         return jdbc.queryForObject("SELECT count(*) FROM fidju.safety_idempotent_requests", Integer.class);
+    }
+
+    private void insertDriverAccount(UUID id) {
+        jdbc.update("DELETE FROM fidju.users WHERE phone_number = '+221770005678'");
+        jdbc.update(
+                "INSERT INTO fidju.users (id, phone_number, first_name, last_name, roles, enabled, created_at,"
+                        + " created_by_id, updated_at, updated_by_id)"
+                        + " VALUES (?, '+221770005678', 'Prénomfictif', 'Nomfictif', ARRAY['DRIVER']::varchar(20)[],"
+                        + " true, now(), ?, now(), ?)",
+                id,
+                id,
+                id);
     }
 
     private void insertVehicle(UUID id, String plate) {
