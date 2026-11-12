@@ -25,7 +25,10 @@
  * partie 1 : prix final, heure du paiement et dernier paiement, colonnes de la migration V21) ; les courses
  * {@code TERMINEE} sans paiement réussi ({@link sn.fidju.ride.RideQueries#findUnpaidRides}), lues par le module
  * {@code payment} pour la liste « Courses non payées » ({@code listUnpaidRides}, L1-PAY-02, partie 1), dans la vue
- * {@code Ride} de {@code getRide}.
+ * {@code Ride} de {@code getRide} ; le statut et les personnes d'une course
+ * ({@link sn.fidju.ride.RideQueries#findParties}, identifiants seulement), lus par le module {@code safety}
+ * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1 ; le compte passager y vaut {@code null} tant que L1-RID-01 ne lie pas
+ * les courses à un compte).
  * Implémente les SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et
  * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service pour son récapitulatif : terminées ou payées par
  * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
@@ -38,7 +41,7 @@
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code RIDE_UPDATED},
  * {@code PAYMENT_TIMEOUT}, destination {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
- * lectures de l'API publique {@code RideQueries} (état d'une course, données du reçu, contact du client), recherche
+ * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche
  * de lieux ({@code searchPlaces}, qui attend le géocodeur auto-hébergé), contrôle du
  * {@code landmarkId} d'un lieu de course.
  *

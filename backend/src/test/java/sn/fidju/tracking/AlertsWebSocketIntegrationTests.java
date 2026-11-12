@@ -63,6 +63,9 @@ import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 import sn.fidju.shared.CallingTablet;
+import sn.fidju.shared.GeoPoint;
+import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
+import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
 
 /**
  * Alertes du back-office sur {@code /topic/alerts} ({@code docs/api/websocket.md}, sections 3.3 et 4 ; L1-TRK-02, issue
@@ -150,6 +153,9 @@ class AlertsWebSocketIntegrationTests {
 
     @Autowired
     private AlertService alertService;
+
+    @Autowired
+    private AlertRegistry alertRegistry;
 
     @Autowired
     private PlatformTransactionManager transactionManager;
@@ -346,6 +352,37 @@ class AlertsWebSocketIntegrationTests {
 
         // Aucune alerte n'entre au registre de publications des événements.
         assertThat(publicationCount()).isEqualTo(publications);
+    }
+
+    /**
+     * Alerte de sécurité ouverte par l'API publique {@link AlertRegistry} (appelée par le module Sécurité) :
+     * {@code ALERT_RAISED} après validation, égal à {@code getAlert}, sans nom de famille ni numéro ; puis
+     * {@code ALERT_UPDATED} à l'accusé de réception.
+     */
+    @Test
+    void aSafetyAlertIsRaisedThenUpdatedOnAcknowledgement() throws Exception {
+        Inbox inbox = subscribedInbox("OPERATOR");
+        UUID ride = UUID.randomUUID();
+
+        OpenedSafetyAlert opened = new TransactionTemplate(transactionManager).execute(status -> alertRegistry.openSafetyAlert(
+                new SafetyAlertOpening(ride, V1, DRIVER, shift, null, DRIVER, Role.DRIVER, new GeoPoint(LAT, LNG))));
+
+        Frame raised = inbox.next(ALERT_RAISED);
+        JsonNode alert = alertOf(raised);
+        String alertId = opened.id().toString();
+        assertThat(alert.get("id").asText()).isEqualTo(alertId);
+        assertThat(alert.get("type").asText()).isEqualTo("SAFETY");
+        assertThat(alert.get("status").asText()).isEqualTo("OPEN");
+        assertThat(alert.get("rideId").asText()).isEqualTo(ride.toString());
+        assertThat(alert.get("raisedBy").get("role").asText()).isEqualTo("DRIVER");
+        assertThat(raised.body()).doesNotContain(LAST_NAME, DRIVER_PHONE);
+        assertThat(alert).isEqualTo(opened.alert()).isEqualTo(getAlert("SUPPORT", alertId));
+
+        JsonNode response = acknowledge("OPERATOR", alertId, null);
+        JsonNode updated = alertOf(inbox.next(ALERT_UPDATED));
+        assertThat(updated.get("status").asText()).isEqualTo("ACKNOWLEDGED");
+        assertThat(updated).isEqualTo(response).isEqualTo(getAlert("ADMIN", alertId));
+        assertNothingElse(inbox);
     }
 
     /** Détection, accusé de réception et fermeture annulés : ni écriture, ni message. */

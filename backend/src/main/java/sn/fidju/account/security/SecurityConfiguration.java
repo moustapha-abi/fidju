@@ -82,6 +82,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
  *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/safety/alerts} ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : en plus, quelle que
+ *       soit la méthode, l'un des rôles {@code PASSENGER} ou {@code DRIVER}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/drivers} ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : en plus, quelle que soit la
  *       méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par
  *       le filtre de la même façon ; les sous-chemins ({@code /api/v1/drivers/{driverId}/...}) n'en relèvent pas ;
@@ -282,6 +284,16 @@ class SecurityConfiguration {
     };
 
     /**
+     * Bouton d'alerte ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : seule route sous ce chemin. Les
+     * autres routes du tag ({@code /api/v1/safety/ratings}, {@code /api/v1/safety/settings}…) ont leurs propres rôles et
+     * ne sont pas couvertes ici.
+     */
+    static final String[] SAFETY_ALERT_PATHS = {"/api/v1/safety/alerts", "/api/v1/safety/alerts/**"};
+
+    /** {@code x-roles} de {@code triggerSafetyAlert} : ni le back-office, ni {@code TABLET}. */
+    static final String[] SAFETY_ALERT_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
+
+    /**
      * Liste des chauffeurs ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : chemin exact, seule opération sur ce
      * chemin. Les sous-chemins du dossier chauffeur ({@code /api/v1/drivers/{driverId}/documents}) ont leurs propres
      * rôles et ne sont pas couverts ici.
@@ -413,6 +425,9 @@ class SecurityConfiguration {
                         // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
                         // méthode (même principe que C57).
                         .requestMatchers(LANDMARK_PATHS).hasAnyRole(LANDMARK_READ_ROLES)
+                        // Bouton d'alerte (triggerSafetyAlert, x-roles [PASSENGER, DRIVER]) : refus au filtre des rôles
+                        // du back-office et de TABLET, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(SAFETY_ALERT_PATHS).hasAnyRole(SAFETY_ALERT_ROLES)
                         // Liste des chauffeurs (listDrivers, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus
                         // au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle que
                         // soit la méthode (même principe que C57).
