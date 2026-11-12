@@ -433,6 +433,111 @@ describe('FleetAlertsStore : /topic/alerts', () => {
       }
     });
 
+    describe('alertes déjà présentes à la première liste', () => {
+      const ACKED = safetyAlert({ id: 's-9', status: 'ACKNOWLEDGED' });
+
+      function urgentAfterDelay() {
+        vi.advanceTimersByTime(ANNOUNCE_DELAY_MS + 1);
+        return store.urgent.current();
+      }
+
+      it('annonce une alerte reçue par le flux pendant le chargement, une seule fois', () => {
+        vi.useFakeTimers();
+        try {
+          store.load();
+          const first = expectList();
+          realtime.pushAlert(SAFE);
+          expect(store.urgent.pending()).toBeNull();
+
+          first.flush({ items: [], nextCursor: null });
+
+          expect(urgentAfterDelay()).toEqual({
+            key: 'liveFleet.safety.announce.pendingOne',
+            params: { count: '1' },
+          });
+          store.urgent.set(null);
+          vi.advanceTimersByTime(ANNOUNCE_DELAY_MS + 1);
+          expect(store.urgent.current()).toBeNull();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('annonce les alertes à accuser de la réponse initiale, au pluriel s’il y en a plusieurs', () => {
+        vi.useFakeTimers();
+        try {
+          store.load();
+          expectList().flush({
+            items: [SAFE, safetyAlert({ id: 's-2' }), ACKED],
+            nextCursor: null,
+          });
+
+          expect(urgentAfterDelay()).toEqual({
+            key: 'liveFleet.safety.announce.pendingMany',
+            params: { count: '2' },
+          });
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('annonce une alerte qui apparaît à la relecture réussie après un échec du chargement', () => {
+        vi.useFakeTimers();
+        try {
+          store.load();
+          expectList().flush(problem(503, 'SERVICE_UNAVAILABLE'), {
+            status: 503,
+            statusText: 'Service Unavailable',
+          });
+          expect(store.state().kind).toBe('error');
+          realtime.pushAlert(SAFE);
+          expect(store.urgent.pending()).toBeNull();
+
+          store.refresh();
+          expectList().flush({ items: [SAFE], nextCursor: null });
+
+          expect(urgentAfterDelay()).toEqual({
+            key: 'liveFleet.safety.announce.pendingOne',
+            params: { count: '1' },
+          });
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('n’annonce pas deux fois : alerte du flux puis relecture qui la rend', () => {
+        vi.useFakeTimers();
+        try {
+          loadLive([]);
+          realtime.pushAlert(SAFE);
+          expect(urgentAfterDelay()?.key).toBe('liveFleet.safety.announce.changed');
+          store.urgent.set(null);
+          vi.advanceTimersByTime(ANNOUNCE_DELAY_MS + 1);
+
+          store.refresh();
+          expectList().flush({ items: [SAFE], nextCursor: null });
+
+          expect(store.urgent.pending()).toBeNull();
+          expect(urgentAfterDelay()).toBeNull();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('n’annonce rien quand toutes les alertes de sécurité sont accusées', () => {
+        vi.useFakeTimers();
+        try {
+          store.load();
+          expectList().flush({ items: [ACKED, OTHER], nextCursor: null });
+
+          expect(store.urgent.pending()).toBeNull();
+          expect(urgentAfterDelay()).toBeNull();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     it('ALERT_UPDATED d’escalade à statut inchangé : l’heure du SMS apparaît sans relecture', () => {
       loadLive([SAFE]);
 

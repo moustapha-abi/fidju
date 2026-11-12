@@ -1494,6 +1494,8 @@
       },
       "announce": {
         "changed": "Alertes de sécurité\u00a0: {{changes}}.",
+        "pendingOne": "Alertes de sécurité\u00a0: 1\u00a0alerte à accuser.",
+        "pendingMany": "Alertes de sécurité\u00a0: {{count}}\u00a0alertes à accuser.",
         "raised": "alerte de sécurité de {{plate}}",
         "raisedByPassenger": "alerte de sécurité de {{plate}}, déclenchée par le passager",
         "raisedByDriver": "alerte de sécurité de {{plate}}, déclenchée par le chauffeur",

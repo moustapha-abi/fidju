@@ -177,6 +177,7 @@ export class FleetAlertsStore {
         this.verified();
         this.loaded(items);
         this.announcement.set(this.summary());
+        this.announcePendingSafety();
         this.readDone();
       },
       error: (failure: unknown) => {
@@ -229,6 +230,7 @@ export class FleetAlertsStore {
         if (before.kind !== 'loaded') {
           // Relecture réussie après un échec du chargement : la liste apparaît, résultat annoncé.
           this.announcement.set(this.summary());
+          this.announcePendingSafety();
           return;
         }
         if (!this.announceChanges(shown, this.current().items) && recovered) {
@@ -356,6 +358,28 @@ export class FleetAlertsStore {
       key: shown === 1 ? 'liveFleet.alerts.announce.one' : 'liveFleet.alerts.announce.many',
       params: { count: String(shown) },
     };
+  }
+
+  /**
+   * Alertes de sécurité à accuser (`OPEN`) présentes à la première liste affichée (lecture de
+   * l'opérateur, ou relecture réussie après un échec du chargement) : reçues pendant la lecture,
+   * que `receive` ne pouvait pas annoncer faute de liste, ou rendues par le serveur. Rien n'en a
+   * été annoncé jusque-là : pas de doublon avec le flux. Résumé sans nom ni position ; rien si
+   * toutes sont accusées. Les relectures suivantes annoncent les seules différences
+   * (`announceChanges`).
+   */
+  private announcePendingSafety(): void {
+    const pending = this.safety().filter((alert) => alert.status === 'OPEN').length;
+    if (pending === 0) {
+      return;
+    }
+    this.urgent.set({
+      key:
+        pending === 1
+          ? 'liveFleet.safety.announce.pendingOne'
+          : 'liveFleet.safety.announce.pendingMany',
+      params: { count: String(pending) },
+    });
   }
 
   /**
