@@ -6,11 +6,13 @@ Story L1-ACC-02, partie « modification d'un compte depuis son détail » (issue
 | --- | --- |
 | `01-detail-bouton-modifier-1280x800.png` | Détail d'un chauffeur actif : « Modifier le compte » en tête du volet (zone de 48 px), focus clavier dessus ; « Accès au compte » reste en bas |
 | `02-formulaire-prerempli-1280x800.png` | Formulaire prérempli sous le titre « Modifier le compte » : « Seuls les champs modifiés sont enregistrés. », identité, téléphone, courriel (« Videz le champ pour effacer le courriel du compte. »), rôles ; focus sur le prénom |
-| `03-formulaire-roles-profil-chauffeur-1280x800.png` | Bas du formulaire : rôles, rappel « Ajouter un rôle du back-office à ce compte ferme ses sessions ouvertes. », profil chauffeur (le matricule est l'identifiant de connexion à la tablette : le modifier change cet identifiant), « Annuler » et « Enregistrer les modifications » |
 | `04-refus-409-matricule-deja-pris-1280x800.png` | Matricule déjà pris (réponse `409` simulée) : champ en erreur, message rouge sous le champ, focus sur le champ |
 | `05-refus-409-compte-existant-1280x800.png` | Numéro ou courriel déjà utilisé (réponse `409` simulée) : message en clair dans le formulaire, qui prend le focus, avec la référence pour le support |
 | `06-modification-enregistree-1280x800.png` | Modification enregistrée (prénom changé, courriel effacé ; réponse `200` simulée) : « Compte modifié. », annoncé par le volet ; le détail, son sous-titre et la ligne de la liste montrent « Alioune Démo » ; courriel « Non renseigné » ; focus revenu sur « Modifier le compte » |
 | `07-aucune-modification-1280x800.png` | Envoi sans changement : « Aucune modification à enregistrer. », sans appel au serveur |
+| `08-roles-sans-changement-pas-de-rappel-1280x800.png` | Formulaire d'un chauffeur, rôles inchangés : aucun rappel sur les sessions sous les cases |
+| `09-role-ajoute-rappel-sessions-1280x800.png` | Rôle « Support client » ajouté : le rappel apparaît sous les rôles (sessions fermées à l'enregistrement, tablette du chauffeur déconnectée, déconnexion de l'administrateur qui modifie ses propres rôles) ; il disparaît si l'on revient aux rôles d'origine |
+| `10-roles-modifies-sessions-fermees-1280x800.png` | Succès après changement de rôles (réponse `200` simulée) : « Compte modifié. Les rôles ont changé : les sessions de ce compte ont été fermées. », annoncé par le volet ; sans changement de rôles, le message reste « Compte modifié. » (capture 06) |
 
 ## Méthode
 

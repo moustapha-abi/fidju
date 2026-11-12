@@ -39,6 +39,13 @@ export interface AccountChange {
 
 /** Message affiché, et annoncé par le volet, après une modification réussie. */
 export const EDIT_NOTICE_KEY = 'accounts.edit.saved';
+/** Variante quand les rôles ont changé : le cœur a fermé les sessions du compte. */
+export const EDIT_ROLES_NOTICE_KEY = 'accounts.edit.savedRoles';
+
+/** Les rôles du compte renvoyé diffèrent de ceux d'avant la modification (ajout ou retrait). */
+export function rolesDiffer(before: Pick<User, 'roles'>, after: Pick<User, 'roles'>): boolean {
+  return [...before.roles].sort().join() !== [...after.roles].sort().join();
+}
 
 type DetailState =
   | { readonly kind: 'loading' }
@@ -177,10 +184,13 @@ export class AccountDetail implements OnInit {
    * et le focus revient à « Modifier le compte ». Le volet annonce le message affiché.
    */
   protected edited(updated: User): void {
+    const state = this.state();
+    const rolesChanged = state.kind === 'loaded' && rolesDiffer(state.user, updated);
+    const notice = rolesChanged ? EDIT_ROLES_NOTICE_KEY : EDIT_NOTICE_KEY;
     this.editing.set(false);
     this.state.set({ kind: 'loaded', user: updated });
-    this.editNotice.set(EDIT_NOTICE_KEY);
-    this.changed.emit({ user: updated, notice: EDIT_NOTICE_KEY });
+    this.editNotice.set(notice);
+    this.changed.emit({ user: updated, notice });
     this.focusEditAction();
   }
 

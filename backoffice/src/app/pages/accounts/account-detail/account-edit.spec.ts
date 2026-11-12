@@ -204,12 +204,11 @@ describe('Comptes : modification d’un compte', () => {
       expect(drawer().querySelector('#account-language')).toBeNull();
       expect(byTestId('account-password-help', drawer())).toBeNull();
       expect(drawer().querySelector('#account-role-ADMIN')).toBeNull();
-      expect(text(byTestId('account-roles-sessions', drawer()))).toBe(
-        'Ajouter un rôle du back-office à ce compte ferme ses sessions ouvertes.',
-      );
+      // Sans changement de rôles, aucun rappel sur les sessions.
+      expect(byTestId('account-roles-sessions', drawer())).toBeNull();
       expect(
         byTestId('account-roles', drawer())?.getAttribute('aria-describedby')?.split(' '),
-      ).toContain('account-roles-sessions');
+      ).not.toContain('account-roles-sessions');
     });
 
     it('« Annuler » revient au détail sans requête, focus sur « Modifier le compte »', async () => {
@@ -321,6 +320,69 @@ describe('Comptes : modification d’un compte', () => {
         byTestId('account-detail-roles', drawer())?.querySelectorAll('.recap-line') ?? [],
       ).map(text);
       expect(roles).toEqual(['Support client', 'Administrateur']);
+    });
+
+    it('rappel des sessions : absent sans changement, présent à l’ajout, retiré au retour', async () => {
+      await render();
+      await openEdit(DRIVER);
+      const note = () => byTestId('account-roles-sessions', drawer());
+      const describedBy = () =>
+        byTestId('account-roles', drawer())?.getAttribute('aria-describedby')?.split(' ');
+
+      expect(note()).toBeNull();
+      // Autre champ modifié : les rôles ne changent pas, pas de rappel.
+      await type('account-first-name', 'Alioune');
+      expect(note()).toBeNull();
+
+      await toggle('SUPPORT');
+      expect(text(note())).toBe(
+        "Ajouter ou retirer un rôle ferme les sessions ouvertes de ce compte à l'enregistrement. " +
+          'Pour un chauffeur, sa tablette est déconnectée : changez ses rôles hors service. ' +
+          "Si c'est votre compte, vous serez déconnecté au prochain renouvellement de session " +
+          'et vous vous reconnecterez avec le double facteur.',
+      );
+      expect(note()?.getAttribute('role')).toBe('status');
+      expect(describedBy()).toContain('account-roles-sessions');
+
+      // Retour à la sélection initiale : le rappel disparaît.
+      await toggle('SUPPORT');
+      expect(note()).toBeNull();
+      expect(describedBy()).not.toContain('account-roles-sessions');
+    });
+
+    it('rappel des sessions : présent au retrait d’un rôle, retiré au retour', async () => {
+      await render();
+      await openEdit(ADMIN);
+      expect(byTestId('account-roles-sessions', drawer())).toBeNull();
+      await toggle('FLEET_MANAGER');
+      expect(byTestId('account-roles-sessions', drawer())).not.toBeNull();
+      await toggle('FLEET_MANAGER');
+      expect(byTestId('account-roles-sessions', drawer())).toBeNull();
+    });
+
+    it('succès avec rôles changés : le message dit que les sessions sont fermées', async () => {
+      await render();
+      await openEdit(DRIVER);
+      await toggle('SUPPORT');
+      await submit();
+      expectPatch(DRIVER.id).flush({ ...DRIVER, roles: ['DRIVER', 'SUPPORT'] });
+      await settle();
+
+      const expected =
+        'Compte modifié. Les rôles ont changé : les sessions de ce compte ont été fermées.';
+      expect(text(byTestId('account-edit-notice', drawer()))).toBe(expected);
+      expect(drawerStatus()).toBe(expected);
+    });
+
+    it('succès sans changement de rôles : « Compte modifié. » seul', async () => {
+      await render();
+      await openEdit(DRIVER);
+      await type('account-first-name', 'Alioune');
+      await submit();
+      expectPatch(DRIVER.id).flush({ ...DRIVER, firstName: 'Alioune' });
+      await settle();
+
+      expect(text(byTestId('account-edit-notice', drawer()))).toBe('Compte modifié.');
     });
 
     it('administrateur seul, toutes les cases décochées : garde ADMIN, aucun rôle exigé', async () => {

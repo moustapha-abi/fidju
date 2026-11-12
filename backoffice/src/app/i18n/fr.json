@@ -1308,11 +1308,12 @@
       "intro": "Corrigez l'identité, les coordonnées ou les rôles du compte. Seuls les champs modifiés sont enregistrés.",
       "emailHelp": "Videz le champ pour effacer le courriel du compte.",
       "rolesHelpAdmin": "Ce compte garde son rôle Administrateur, qui ne se modifie pas depuis cet écran.",
-      "sessionNote": "Ajouter un rôle du back-office à ce compte ferme ses sessions ouvertes.",
+      "sessionNote": "Ajouter ou retirer un rôle ferme les sessions ouvertes de ce compte à l'enregistrement. Pour un chauffeur, sa tablette est déconnectée\u00a0: changez ses rôles hors service. Si c'est votre compte, vous serez déconnecté au prochain renouvellement de session et vous vous reconnecterez avec le double facteur.",
       "employeeNumberHelp": "Le matricule est l'identifiant de connexion du chauffeur à la tablette\u00a0: le modifier change cet identifiant. Il est enregistré tel que saisi.",
       "submit": "Enregistrer les modifications",
       "back": "Retour au détail",
       "saved": "Compte modifié.",
+      "savedRoles": "Compte modifié. Les rôles ont changé\u00a0: les sessions de ce compte ont été fermées.",
       "errors": {
         "forbidden": "Votre compte n'a pas le droit de modifier un compte\u00a0: seul l'administrateur le peut.",
         "notFound": "Ce compte est introuvable. Fermez le volet\u00a0: la liste des comptes sera relue.",

@@ -298,6 +298,21 @@ export class AccountForm implements OnInit {
   protected readonly keepsAdmin = computed(() => this.user()?.roles.includes('ADMIN') ?? false);
   /** Dernier corps de modification envoyé : désigne les champs d'un refus `USER_ALREADY_EXISTS`. */
   private lastUpdate: UserUpdate | null = null;
+  /** Cases de rôles cochées, suivies pour savoir si la sélection diffère de celle du compte. */
+  private readonly checkedRoles = signal<readonly StaffRole[]>([]);
+  /**
+   * Modification : la sélection diffère des rôles actuels du compte (ajout ou retrait). Le cœur
+   * ferme alors les sessions du compte ; le rappel n'apparaît que dans ce cas.
+   */
+  protected readonly rolesChanged = computed(() => {
+    const user = this.user();
+    if (!user) {
+      return false;
+    }
+    const current = CREATABLE_ROLES.filter((role) => user.roles.includes(role));
+    const checked = CREATABLE_ROLES.filter((role) => this.checkedRoles().includes(role));
+    return current.join() !== checked.join();
+  });
 
   private readonly firstNameInput = viewChild.required<ElementRef<HTMLInputElement>>('firstName');
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -306,6 +321,7 @@ export class AccountForm implements OnInit {
   constructor() {
     const controls = this.form.controls;
     controls.roles.controls.DRIVER.valueChanges.subscribe((checked) => this.toggleDriver(checked));
+    controls.roles.valueChanges.subscribe(() => this.syncCheckedRoles());
     const watched: readonly (readonly [RefusableField, AbstractControl])[] = [
       ['firstName', controls.firstName],
       ['lastName', controls.lastName],
@@ -355,6 +371,12 @@ export class AccountForm implements OnInit {
       },
     });
     controls.roles.updateValueAndValidity();
+    this.syncCheckedRoles();
+  }
+
+  private syncCheckedRoles(): void {
+    const value = this.form.controls.roles.getRawValue();
+    this.checkedRoles.set(CREATABLE_ROLES.filter((role) => value[role]));
   }
 
   protected isRefused(field: RefusableField): boolean {

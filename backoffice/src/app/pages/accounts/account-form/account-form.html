@@ -142,7 +142,7 @@
     class="form-fieldset"
     formGroupName="roles"
     [attr.aria-describedby]="
-      editing()
+      rolesChanged()
         ? 'account-roles-help account-roles-sessions account-roles-error'
         : 'account-roles-help account-roles-error'
     "
@@ -172,9 +172,14 @@
         {{ refusalKey('roles') ?? 'accounts.create.rolesRequired' | translate }}
       </p>
     }
-    @if (editing()) {
-      <!-- Comportement du cœur (`updateUser`) : rappelé avant l'envoi, sans autre règle. -->
-      <p class="alert alert-info" id="account-roles-sessions" data-testid="account-roles-sessions">
+    @if (rolesChanged()) {
+      <!-- Comportement du cœur (`updateUser`) : rappelé seulement si les rôles changent. -->
+      <p
+        class="alert alert-info"
+        id="account-roles-sessions"
+        role="status"
+        data-testid="account-roles-sessions"
+      >
         {{ 'accounts.edit.sessionNote' | translate }}
       </p>
     }
