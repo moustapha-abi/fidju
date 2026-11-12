@@ -1,0 +1,67 @@
+# L0-H3 · Wave : gestes du 13 novembre 2026 (décision D8)
+
+Issue : [#12](https://github.com/moustapha-abi/fidju/issues/12). Préparé le 12 novembre 2026 par l'agent `product-owner`. Fait suite à `L0-H3-formulaire-wave-business-10-novembre.md` et `L0-H3-relance-wave-7-novembre.md`. Aucun agent n'appelle, n'envoie de message, ne remplit de formulaire ni ne crée de compte.
+
+## 1. Décision et échéance
+
+- **D8 (ADR 0052, point 9)** : profil marchand Wave ouvert par M. THIAM, plus l'appel au service entreprises de Wave. C'est l'option C des fiches du 7 et du 10 novembre.
+- **Date limite** (planning de référence, section 7.1) : vendredi 13 novembre.
+- **État au 12 novembre** : aucun geste consigné dans #12 depuis le 1er novembre ; aucune réponse de Wave consignée.
+
+## 2. Fait nouveau relevé le 12 novembre : liste blanche d'adresses IP irréversible
+
+Source officielle : [docs.wave.com/checkout](https://docs.wave.com/checkout), section « IP Whitelisting ».
+
+- La liste blanche limite l'accès à l'API aux adresses déclarées.
+- **Dès la première adresse ajoutée, le contrôle s'active, et il ne peut pas être désactivé depuis le portail.**
+- Toujours aucun environnement de test, aucune clé de test, aucune signature de webhook décrite sur cette page ; la seule clé d'exemple est de production (`wave_sn_prod_…`).
+
+Conséquence pour l'équipe : une fois le compte ouvert, **personne n'ajoute d'adresse dans la liste blanche** avant que l'agent `devops` ait donné la liste complète (serveur de recette OVHcloud, futur serveur de production). Une liste incomplète couperait l'un des deux environnements sans retour possible par le portail. Consigne à transmettre à M. THIAM avec le message de la section 4.
+
+## 3. Gestes de demain (dans l'ordre)
+
+| # | Geste | Qui | Durée | Prérequis |
+| --- | --- | --- | --- | --- |
+| 1 | Envoyer le message de la section 4 à M. THIAM | titulaire | 2 min | aucun |
+| 2 | Formulaire « Contacter l'équipe commerciale » de [wave.com/fr/business](https://www.wave.com/fr/business/), réponses de la fiche du 10 novembre (section 4) | M. THIAM, ou le titulaire pour le compte de Kanuuren | 10 min | adresse `contact@fidju.sn` |
+| 3 | Appel au service entreprises : déroulé de `L0-H3-appel-wave-5-novembre.md` | titulaire | 5 min | aucun |
+| 4 | Compte Wave sur la ligne de Kanuuren, vérification d'identité, demande de profil « Business » | M. THIAM | 20 min | ligne dédiée de Kanuuren (question 1) |
+| 5 | Dépôt des pièces sur le portail Wave Business | M. THIAM | 20 min | extrait RCCM de moins de 3 mois, NINEA, statuts, pièce d'identité, justificatif du siège, RIB (liste non officielle, fiche du 7 novembre, section 3) |
+
+Les gestes 2 et 3 ne dépendent de rien : ils peuvent être faits demain même si la ligne dédiée manque.
+
+## 4. Message à M. THIAM, prêt (tutoiement, comme pour L0-H2)
+
+> Bonjour Christian,
+>
+> Comme convenu, c'est toi qui ouvres le compte marchand Wave de Kanuuren SUARL. Trois choses, si possible avant la fin de la semaine :
+>
+> 1. le formulaire « Contacter l'équipe commerciale » sur wave.com/fr/business : je t'envoie le texte à coller ;
+> 2. dans l'application Wave, sur la ligne de Kanuuren (pas ton numéro personnel) : vérification de ton identité, puis demande de passage en profil « Business » ;
+> 3. sur le portail Wave Business : extrait RCCM de moins de 3 mois, NINEA, statuts, ta pièce d'identité, justificatif du siège et RIB de la société.
+>
+> Une fois le compte validé, n'ajoute aucune adresse IP dans la section développeur : l'équipe technique te donnera la liste complète, car Wave ne permet pas de revenir en arrière. Et ne communique aucun code ni mot de passe, ni à nous ni par téléphone.
+>
+> Moustapha
+
+## 5. Questions au titulaire (réponse courte)
+
+1. **Ligne dédiée** : le numéro de la société cité dans la demande D-U-N-S (+221 77 205 61 35) est-il une ligne de Kanuuren SUARL utilisable pour Wave, ou faut-il en ouvrir une ? (Le mobile personnel de M. THIAM reste exclu, réponse du 1er novembre.)
+2. **Formulaire commercial** : envoyé par M. THIAM, ou par toi pour le compte de Kanuuren ?
+
+## 6. Effet sur le lot 1
+
+- Le paiement Wave du lot 1 se recette sur bouchon (planning, ligne L1-PAY-02). Le compte réel ne conditionne aucun critère de G2 démontré en recette ; il conditionne le pilote.
+- Sans environnement de test officiel, l'agent `architecte` prépare la proposition d'ADR déjà annoncée (bouchon au lot 1, essai réel de faible montant par le titulaire avant le pilote). L'ajout de la liste blanche (section 2) y entre comme contrainte de déploiement pour l'agent `devops`.
+
+## 7. Cases pour #12
+
+- [x] Décision D8 consignée et gestes du 13 novembre décrits ; liste blanche IP irréversible relevée (12 novembre)
+- [ ] Message envoyé à M. THIAM
+- [ ] Formulaire commercial envoyé (date à consigner)
+- [ ] Appel au service entreprises fait
+- [ ] Ligne dédiée de Kanuuren SUARL
+- [ ] Profil Business demandé dans l'application Wave
+- [ ] Pièces déposées sur le portail Wave Business
+
+— Équipe FIDJU (agent product-owner)
