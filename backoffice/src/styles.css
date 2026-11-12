@@ -715,6 +715,18 @@ body {
   box-shadow: 0 0 0 2px var(--fj-black);
 }
 
+/* Alerte de sécurité choisie : le cercle reste rouge, entouré d'un anneau blanc puis noir. */
+.fj-alert-marker-safety.fj-alert-marker-selected {
+  border: 4px solid var(--fj-red);
+  box-shadow:
+    0 0 0 3px #ffffff,
+    0 0 0 6px var(--fj-black);
+}
+
+.fj-alert-marker-safety.fj-alert-marker-selected .fj-alert-label {
+  box-shadow: 0 0 0 2px var(--fj-red);
+}
+
 /* Le même cercle en réduction, dans la légende de la carte. */
 .fj-alert-legend {
   flex: none;

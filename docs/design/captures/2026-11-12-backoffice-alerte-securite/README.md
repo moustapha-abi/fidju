@@ -7,7 +7,8 @@ Story L1-SAF-01 (issue #291), partie 3a : bandeau « Alertes de sécurité » de
 | `01-alerte-recue-en-direct-1280.png` | Opérateur : `ALERT_RAISED` d'une alerte `SAFETY` reçu par la session STOMP (déclenchée par la passagère « Aminata »), carte rouge « À accuser » en tête de l'écran avec auteur, passager, chauffeur, heure de déclenchement, position relevée et ses trois actions ; focus clavier (liseré blanc) sur « Accuser réception ». Le panneau « Tablettes silencieuses » reste dessous, en jaune |
 | `02-accuse-de-reception-saisie-1280.png` | Volet « Accuser réception de l'alerte de sécurité » : effet de l'accusé (arrête l'escalade par SMS), commentaire facultatif saisi, consigne sous le champ « Ne notez aucun détail médical. », compteur, « Accuser réception » |
 | `03-alerte-accusee-1280.png` | Après l'accusé : carte blanche cerclée de rouge, « Réception accusée », heure et rôle de l'auteur, commentaire ; focus sur la carte |
-| `04-sms-escalade-envoye-1280.png` | Gestionnaire de flotte : `ALERT_UPDATED` d'escalade (statut inchangé) reçu : « SMS d'escalade envoyé à 10:41:00 » sur l'alerte à accuser ; à droite, une alerte déclenchée par un chauffeur, escaladée puis accusée. L'alerte choisie (« Voir sur la carte ») a le contour noir |
+| `04-sms-escalade-envoye-1280.png` | Gestionnaire de flotte (session « Gestionnaire Démo ») : `ALERT_UPDATED` d'escalade (statut inchangé) reçu : « SMS d'escalade envoyé à 10:41:00 » sur l'alerte à accuser ; les deux cartes gardent leur hauteur propre ; à droite, une alerte déclenchée par un chauffeur, escaladée puis accusée. L'alerte choisie (« Voir sur la carte ») a le contour noir |
+| `06-repere-rouge-sur-la-carte-1280x1400.png` | Fenêtre 1280 × 1400 : « Voir sur la carte » activé, alerte choisie. Repère rouge (cercle plein, point central, anneau blanc puis noir de sélection) avec l'étiquette « Alerte de sécurité » en rouge `#B42318` sur blanc, lisible, à côté du repère du tricycle « 02 » (position du tricycle différente de celle de l'alerte) |
 | `05-support-sans-bouton-1280.png` | Support client : les alertes sont visibles, sans « Accuser réception » (le contrat le réserve à l'opérateur, au gestionnaire et à l'administrateur) |
 
 ## Mesures dans Chromium
@@ -16,9 +17,8 @@ Aucun défilement horizontal de la page à 1280 px (`scrollWidth` 1280). Aucune 
 
 ## Points à noter pour la relecture design
 
-- À 1280 × 800, avec une alerte, la carte commence sous la ligne de 800 px : le bandeau prend la place de sa priorité. Le repère rouge de la carte n'est donc pas dans ces captures ; « Voir sur la carte » centre la carte.
-- Le fond de carte (`/carte/`) n'est servi qu'en recette : bandeau « fond de carte non chargé » de l'écran réel.
-- La session simulée affiche « Opérateur Démo » même avec le rôle gestionnaire (capture 04) : artefact de la substitution, pas de l'écran.
+- À 1280 × 800, avec une alerte, la carte commence sous la ligne de 800 px : le bandeau prend la place de sa priorité. Le repère rouge est montré par la capture 06 (fenêtre 1280 × 1400) ; « Voir sur la carte » centre la carte.
+- Le fond de carte (`/carte/`, tuiles PMTiles) n'est servi qu'en recette et n'a pas été simulé : la carte s'affiche sans les rues, avec le bandeau « fond de carte non chargé » de l'écran réel.
 
 ## Méthode
 

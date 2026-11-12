@@ -1573,7 +1573,7 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.getAttribute('data-mode')).toBe('pending');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-pending');
       expect(text(modeLine())).toBe(
-        `Connexion au direct… Le direct est indisponible${NBSP}: les positions, l'état des véhicules et les tablettes silencieuses sont relus toutes les 5${NBSP}secondes.`.replace(
+        `Connexion au direct… Le direct est indisponible${NBSP}: les positions, l'état des véhicules, les tablettes silencieuses et les alertes de sécurité sont relus toutes les 5${NBSP}secondes.`.replace(
           /\s+/g,
           ' ',
         ),
@@ -1584,7 +1584,7 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.getAttribute('data-mode')).toBe('live');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-live');
       expect(text(modeLine())).toBe(
-        `En direct Chaque nouvelle position et chaque tablette devenue silencieuse ou de nouveau active s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes. Si la connexion est coupée, la flotte et les tablettes silencieuses sont relues toutes les 5${NBSP}secondes.`.replace(
+        `En direct Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses et les alertes de sécurité sont relues toutes les 5${NBSP}secondes.`.replace(
           /\s+/g,
           ' ',
         ),
@@ -1597,12 +1597,12 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-fallback');
       expect(text(modeLine())).toMatch(/^Relecture toutes les 5 s Le direct est indisponible/);
       expect(await modeAnnounced()).toBe(
-        'Direct interrompu : la flotte et les tablettes silencieuses sont relues toutes les 5 secondes.',
+        'Direct interrompu : la flotte, les tablettes silencieuses et les alertes de sécurité sont relues toutes les 5 secondes.',
       );
 
       await goLive();
       expect(await modeAnnounced()).toBe(
-        "Direct rétabli : les positions et les tablettes silencieuses s'affichent dès leur réception.",
+        "Direct rétabli : les positions, les tablettes silencieuses et les alertes de sécurité s'affichent dès leur réception.",
       );
 
       // Les positions reçues ne touchent pas à cette zone.
