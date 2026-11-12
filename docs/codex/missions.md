@@ -116,7 +116,7 @@ Ordre du chemin critique (planning, section 4.2 : socle, puis connexions, puis s
 | 6 | Base locale chiffrée de la tablette, exclusion des sauvegardes | L1-MOB-00 (f) | idem | oui | 4 | cible 19 nov. |
 | 7 | Connexion du passager | L1-ACC-01, partie 4 (#90) | existants + `codex` | oui | 1, 2, 3, 5 | cible 18 nov. |
 | 8 | Destination par repères | L1-RID-01, partie 1 (#287) | `story`, `lot-1`, `ride`, `codex` | non | 1, 2, 3, 5 | cible 18 nov. |
-| 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2, 5 | cible 18 nov. |
+| 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2, 5 et ADR sur la saisie dans l’app | suspendue, texte à réécrire |
 | 10 | Prise de service | L1-DRV-01, partie 3a (#107) | existants + `codex` | oui | 1 à 5, 9 | cible 20 nov. |
 | 11 | Fin de service | L1-DRV-01, partie 3b (#107) | idem | oui | 4, 10 | cible 23 nov. |
 | 12 | Envoi des positions en service | L1-TRK-01, partie 4 (#123) | existants + `codex` | oui | 4, 5, 6, 10 | cible 25 nov. |
@@ -166,7 +166,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue : #282, « [L1-MOB-00b] Socle mobile : Riverpod, navigation et choix de langue ».
 - Branche : `lot1/mobile-socle-etat-navigation`
 - Revues : agent `mobile`, agent `design` (bascule FR · WO sur l'accueil), `@codex review`.
-- Choix technique porté par la mission : `go_router` pour la navigation (aucune ADR ne fixe la navigation ; sauf objection du titulaire avant le lancement).
+- Choix technique porté par la mission : `go_router` pour la navigation, retenu par le product owner titulaire le 12 novembre 2026 (ADR à venir, voir la mission 9).
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
@@ -205,7 +205,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue : #283, « [L1-MOB-00c] Socle mobile : client HTTP, erreurs Problem Details et clés d'idempotence ».
 - Branche : `lot1/mobile-socle-client-http`
 - Revues : agent `mobile`, `@codex review`. Pas de `validation-humaine` : le client n'enregistre ni ne lit aucun jeton, il appelle une interface.
-- Question posée au titulaire avant la mission 7 : appels typés écrits à la main ou générés (ADR 0014, point 3, dit « généré » ; `CLAUDE.md` et la fiche `mobile` disent « généré ou écrit »). Cette mission est neutre : elle fournit le transport et les erreurs, valables dans les deux cas.
+- Appels typés **écrits à la main** d'après le contrat, avec le test de conformité de cette mission : choix du product owner titulaire du 12 novembre 2026, qui remplace sur ce point l'ADR 0014, point 3 (« généré ») ; ADR à venir, voir la mission 9. Cette mission fournit le transport et les erreurs.
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
@@ -368,7 +368,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Branche : `lot1/account-connexion-passager`
 - Revues : les cinq de l'ADR 0054, dont `design` (aucun écran de connexion du passager n'existe au prototype : la mission suit la charte, la relecture `design` fait foi).
 - Ce que la mission ne prouve pas : la connexion de bout en bout en recette (routes du cœur, jetons Keycloak du passager, fournisseur SMS, D5). Elle est testée sur un faux client d'API.
-- Questions au titulaire (réponse avant la mission) : appels typés écrits ou générés (mission 3) ; quand demander la connexion (la mission la place au lancement, faute d'écran de consultation).
+- Appels typés écrits à la main (choix du 12 novembre 2026, mission 3). Question au titulaire (réponse avant la mission) : quand demander la connexion (la mission la place au lancement, faute d'écran de consultation).
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
@@ -449,7 +449,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue existante : #83 (L1-ACC-02), partie tablette.
 - Branche : `lot1/account-connexion-chauffeur`
 - Revues : les cinq de l'ADR 0054, dont `design`.
-- Contradiction à lever avant la mission : le prototype (`c_connexion`) montre des champs « matricule » et « mot de passe » dans l'app ; l'ADR 0010 (flux OIDC standard), l'ADR 0040 et le client `fidju-driver-app` du royaume de développement (code d'autorisation avec PKCE) font saisir le mot de passe sur la page de Keycloak. Recommandation : suivre les ADR (bouton dans l'app, saisie sur la page Keycloak) et aligner le prototype. La mission l'applique ; si le titulaire veut des champs dans l'app, ne pas la lancer.
+- **Mission suspendue, ne pas la lancer.** Le product owner titulaire a choisi le 12 novembre 2026 des **champs « matricule » et « mot de passe » dans l'app**, comme le prototype (`c_connexion`), contre la page de Keycloak prévue par l'ADR 0010, l'ADR 0040 et le client `fidju-driver-app` (code d'autorisation avec PKCE). Ce choix demande une ADR de l'architecte, revue par la conformité (mécanisme d'authentification, sort du mot de passe dans l'app). Le texte ci-dessous applique encore les ADR 0010 et 0040 : il sera réécrit après la fusion de cette ADR.
 - Ce que la mission ne fait pas : l'authentificateur réel (client Keycloak confidentiel par tablette, assertion JWT signée par une clé du Keystore, ADR 0040), à spécifier par l'architecte, puis à confier dans la vague 3. La mission livre l'écran, la machine d'état et le branchement sur la session, derrière une interface, testés sur un faux authentificateur.
 
 ```
