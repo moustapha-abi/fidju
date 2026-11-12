@@ -1,4 +1,4 @@
-/* FIDJU — prototype L0-05 : écrans de l'app chauffeur (tablette paysage 1180 × 820).
+/* FIDJU — prototype L0-05 : écrans de l'app chauffeur (tablette paysage 1180 × 820 ; l'écran de connexion est déjà en téléphone portrait 360 × 800, ADR 0056).
    Actions principales d'au moins 72 px de haut, lisibles en plein soleil. */
 (function () {
   var E = window.ECRANS = window.ECRANS || {};
@@ -50,24 +50,41 @@
     return '<div class="nav-carte"><span class="nav-carte-ic">' + ic('navigation', 30) + '</span><div><b>' + txt + '</b><span>' + sous + '</span></div></div>';
   }
 
-  /* Connexion chauffeur par identifiant (matricule) et mot de passe — ADR 0010 */
+  /* Connexion chauffeur par identifiant (matricule) et mot de passe — ADR 0010.
+     Téléphone en portrait, 360 × 800, une colonne (ADR 0056). Selon l'ADR 0055 (décision 3), la zone
+     des champs est la page de connexion de Keycloak, intégrée dans une vue web ; le reste est natif :
+     logo, heure, tricycle, rappels, message « sans réseau » (la page n'est alors pas chargée). */
   E.c_connexion = function (c, d) {
-    var msg = '';
-    if (!c.online) msg = '<p class="msg msg-hl grand">' + ic('horsreseau', 24) + '<span>' + c.t('d.cnx.hl') + '</span></p>';
-    else if (d.loginErreur) msg = '<p class="msg msg-err grand" role="alert">' + ic('info', 24) + '<span>' + c.t('d.cnx.erreur') + '</span></p>';
-    else if (d.deconnecte) msg = '<p class="msg msg-ok grand" role="status">' + ic('valide', 24) + '<span>' + c.t('d.cnx.deconnecte') + '</span></p>';
-    return ui.barreTab(c) + '<div class="tab-cnx">' +
-      '<div class="cnx-g"><span class="marque marque-jaune">FIDJU</span>' +
-      '<div class="cnx-heure"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div>' +
-      '<div class="cnx-vehicule">' + ic('tricycle', 30) + '<div><b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + ' · ' + c.t('d.cnx.tablette') + ' DEMO-TAB-' + (d.tri || '02') + '</span></div></div>' +
-      '<div class="cnx-hs">' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></div></div>' +
-      '<div class="cnx-d"><div class="cnx-d-tete">' + ui.langue(c) + '</div>' +
-      '<h1>' + c.t('d.cnx.titre') + '</h1><p class="texte">' + c.t('d.cnx.sous') + '</p>' +
-      '<label class="lbl" for="ident">' + c.t('d.cnx.ident') + '</label><label class="champ tab' + (d.loginErreur ? ' err' : '') + '">' + ic('compte', 24) + '<input id="ident" type="text" value="DEMO-002" autocomplete="off"></label>' +
-      '<label class="lbl" for="mdp">' + c.t('d.cnx.mdp') + '</label><label class="champ tab' + (d.loginErreur ? ' err' : '') + '">' + ic('cadenas', 24) + '<input id="mdp" type="password" value="exemple-fictif"><button type="button" class="lien" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '">' + c.t('d.cnx.afficher') + '</button></label>' +
-      msg +
-      '<button type="button" class="btn btn-p tab-btn" ' + (c.online ? 'data-act="connexion" data-go="planning"' : 'disabled') + '>' + c.t('d.cnx.btn') + '</button>' +
-      '<p class="aide">' + c.t('d.cnx.oubli') + '</p></div></div>';
+    var lien = '../logo/vectoriel/logo-fidju-sans-slogan.svg';
+    var nat = '<div class="chf-nat">' +
+      '<div class="chf-haut"><span class="chf-logo"><img src="' + lien + '" alt="FIDJU" height="32"></span>' +
+      '<div class="chf-horloge"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div></div>' +
+      '<div class="chf-vehicule">' + ic('tricycle', 28) + '<div><b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + ' · ' + c.t('d.cnx.tablette') + ' DEMO-TAB-' + (d.tri || '02') + '</span></div></div>' +
+      '<div class="chf-rappels">' +
+      (d.deconnecte ? '<p class="chf-ok" role="status">' + ic('valide', 22) + '<span>' + c.t('d.cnx.deconnecte') + '</span></p>' : '<p>' + ic('horloge', 22) + '<span>' + c.t('d.cnx.sous') + '</span></p>') +
+      '<p>' + ic('info', 22) + '<span>' + c.t('d.cnx.horsService') + '</span></p></div></div>';
+
+    var zone;
+    if (!c.online) {
+      /* Sans réseau : la page Keycloak n'est pas chargée, l'app affiche son propre message */
+      zone = '<div class="chf-sans-reseau"><span class="icone-ronde jaune">' + ic('horsreseau', 34) + '</span>' +
+        '<p class="chf-hl-txt" role="status">' + c.t('d.cnx.hl') + '</p>' +
+        '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '">' + ic('actualiser', 26) + c.t('d.cnx.reessayer') + '</button></div>';
+    } else {
+      var trop = !!d.loginTrop, err = !trop && d.loginErreur;
+      var msg = trop ? '<p class="msg msg-err grand" role="alert">' + ic('info', 24) + '<span>' + c.t('d.cnx.trop') + '</span></p>'
+        : (err ? '<p class="msg msg-err grand" role="alert">' + ic('info', 24) + '<span>' + c.t('d.cnx.erreur') + '</span></p>' : '');
+      var off = trop ? ' disabled' : '';
+      zone = '<div class="chf-kc' + (d.zoneKc ? ' zone-kc' : '') + '">' +
+        (d.zoneKc ? '<span class="chf-kc-tag" lang="fr">Page Keycloak intégrée</span>' : '') +
+        '<h1>' + c.t('d.cnx.titre') + '</h1>' +
+        '<label class="lbl" for="ident">' + c.t('d.cnx.ident') + '</label><label class="champ tab' + (err ? ' err' : '') + (trop ? ' off' : '') + '">' + ic('compte', 24) + '<input id="ident" type="text" value="DEMO-002" autocomplete="off"' + off + '></label>' +
+        '<label class="lbl" for="mdp">' + c.t('d.cnx.mdp') + '</label><label class="champ tab' + (err ? ' err' : '') + (trop ? ' off' : '') + '">' + ic('cadenas', 24) + '<input id="mdp" type="password" value="exemple-fictif"' + off + '><button type="button" class="lien" data-toast="' + ui.esc(c.t('proto.nonPrototype')) + '"' + off + '>' + c.t('d.cnx.afficher') + '</button></label>' +
+        msg +
+        '<button type="button" class="btn btn-p tab-btn" ' + (trop ? 'disabled' : 'data-act="connexion" data-go="planning"') + '>' + c.t('d.cnx.btn') + '</button>' +
+        '<p class="aide">' + c.t('d.cnx.oubli') + '</p></div>';
+    }
+    return ui.barreChf(c) + '<div class="chf-cnx">' + nat + '<div class="chf-bas">' + zone + '</div></div>';
   };
 
   /* Planning du chauffeur — L1-DRV-04 */

@@ -3,6 +3,7 @@
 (function () {
   var APP = {
     tel: { nom: 'App passager · téléphone', w: 390, h: 844 },
+    chf: { nom: 'App chauffeur · téléphone portrait', w: 360, h: 800 },
     tab: { nom: 'App chauffeur · tablette paysage', w: 1180, h: 820 },
     bo: { nom: 'Back-office · navigateur', w: 1280, h: 800 }
   };
@@ -14,8 +15,9 @@
   function esc(s) { return ui.esc(s); }
 
   /* Textes d'interface : fichier i18n.js (fr et wo) */
+  var LANG_FORCEE = null; /* français seul pour les écrans migrés (ADR 0057) */
   function t(cle, vars) {
-    var dico = window.I18N[S.lang] || {};
+    var dico = window.I18N[LANG_FORCEE || S.lang] || {};
     var s = dico[cle];
     if (s == null) s = window.I18N.fr[cle];
     if (s == null) { console.error('Texte manquant : ' + cle); s = cle; }
@@ -24,7 +26,7 @@
   }
   /* Statut et heure d'une étape : valeur fixe, ou fonction de l'état (alerte ouverte depuis plusieurs étapes) */
   function valeurEtape(v) { return typeof v === 'function' ? v(S.d) : v; }
-  function ctx(etape) { return { t: t, lang: S.lang, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
+  function ctx(etape) { LANG_FORCEE = etape && etape.app === 'chf' ? 'fr' : null; return { t: t, lang: LANG_FORCEE || S.lang, online: S.online, heure: etape && valeurEtape(etape.heure) }; }
   /* Effet d'une étape, d'un événement ou d'une variante : valeurs à poser, ou fonction qui modifie l'état */
   function assigne(cible, src) {
     if (typeof src === 'function') return src(cible);
@@ -99,7 +101,7 @@
     'promo-retirer': function (v, d) { d.promo = null; d.promoSaisie = false; },
     paiement: function (v, d) { d.paiement = v; },
     note: function (v, d) { d.note = +v; },
-    connexion: function (v, d) { d.loginErreur = false; d.deconnecte = false; },
+    connexion: function (v, d) { d.loginErreur = false; d.loginTrop = false; d.deconnecte = false; },
     check: function (v, d) { d.checks = d.checks || {}; d.checks[v] = !d.checks[v]; },
     checkTout: function (v, d) { d.checks = { 0: true, 1: true, 2: true, 3: true }; },
     km: function (v, d) {
@@ -258,7 +260,7 @@
 
     var appareil = '<div class="echelle" id="echelle" data-w="' + app.w + '" data-h="' + app.h + '">' +
       (e.app === 'bo' ? '<div class="navigateur"><span class="nav-pts"><i></i><i></i><i></i></span><span class="nav-url">' + ic('cadenas', 14) + 'backoffice.fidju · prototype</span></div>' : '') +
-      '<div class="appareil app-' + e.app + (S.lang === 'wo' && e.app !== 'bo' ? ' wo' : '') + '" lang="' + (e.app === 'bo' ? 'fr' : S.lang) + '" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
+      '<div class="appareil app-' + e.app + (S.lang === 'wo' && e.app !== 'bo' && e.app !== 'chf' ? ' wo' : '') + '" lang="' + (e.app === 'bo' || e.app === 'chf' ? 'fr' : S.lang) + '" style="width:' + app.w + 'px;height:' + app.h + 'px">' + html +
       '<div class="toast" role="status" aria-live="polite"></div></div></div>';
 
     var finCarte = fin ? '<div class="fin-voile"><div class="fin-carte">' + '<span class="icone-ronde vert">' + ic('valide', 30) + '</span><h2>Parcours ' + p.num + ' terminé</h2><p>' + p.titre + ' : joué de bout en bout.</p>' +
@@ -292,7 +294,7 @@
       (variantes ? '<div class="pn-bloc"><h3>Cas à tester ici</h3>' + variantes + '</div>' : '') +
       '<div class="pn-bloc pn-reglages"><h3>Simulation</h3>' +
       '<button type="button" class="interrupteur' + (S.online ? ' on' : '') + '" data-net role="switch" aria-checked="' + S.online + '">' + ic(S.online ? 'reseau' : 'horsreseau', 18) + '<span>Réseau mobile : <b>' + (S.online ? 'connecté' : 'coupé') + '</b></span><i></i></button>' +
-      (e.app !== 'bo' ? '<div class="pn-langue"><span>Langue de l\'app</span>' + ui.langue(c) + '</div>' + (S.lang === 'wo' ? '<p class="pn-wo">' + ic('info', 16) + 'Wolof : textes proposés, à relire par un locuteur natif.</p>' : '') : '<p class="pn-aide">Back-office en français uniquement.</p>') +
+      (e.app === 'chf' ? '<p class="pn-aide">Français seul (ADR 0057).</p>' : e.app !== 'bo' ? '<div class="pn-langue"><span>Langue de l\'app</span>' + ui.langue(c) + '</div>' + (S.lang === 'wo' ? '<p class="pn-wo">' + ic('info', 16) + 'Wolof : textes proposés, à relire par un locuteur natif.</p>' : '') : '<p class="pn-aide">Back-office en français uniquement.</p>') +
       '</div>' +
       '<div class="pn-bloc"><h3>Chemin principal</h3>' + cheminHtml + '</div>' +
       '</aside>';
