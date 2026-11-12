@@ -47,6 +47,9 @@
   }
 </p>
 
+<!-- Alertes de sécurité : en tête de l'écran, avant la carte, tant qu'il y en a une à suivre. -->
+<fj-safety-alerts [now]="now()" [selectedId]="selectedAlertId()" (located)="locateAlert($event)" />
+
 <div class="live-layout">
   <section class="map-block" aria-labelledby="live-fleet-map-title">
     <h2 id="live-fleet-map-title" class="visually-hidden">
@@ -83,6 +86,10 @@
         <span class="legend-item">
           <span class="fj-alert-legend" aria-hidden="true"></span>
           {{ 'liveFleet.legend.silent' | translate }}
+        </span>
+        <span class="legend-item">
+          <span class="fj-safety-legend" aria-hidden="true"></span>
+          {{ 'liveFleet.legend.safety' | translate }}
         </span>
       </p>
       @if (zonesFailed()) {

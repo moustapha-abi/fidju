@@ -58,6 +58,36 @@ export function silentAlert(overrides: Partial<Alert> = {}): Alert {
   };
 }
 
+/**
+ * Alerte de sécurité (`SAFETY`) fictive conforme au schéma `Alert` : déclenchée par un passager
+ * « Démo » pendant une course, position de test dans Ziguinchor. Le passager ne porte aucun
+ * numéro de téléphone, comme le cœur le rend (#292).
+ */
+export function safetyAlert(overrides: Partial<Alert> = {}): Alert {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000e1',
+    type: 'SAFETY',
+    status: 'OPEN',
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000002',
+      plateNumber: 'DEMO-ZG-02',
+      fleetNumber: '02',
+    },
+    driver: { id: '0193f0c2-0000-7000-8000-0000000000c2', firstName: 'Fatou', lastName: 'DÉMO' },
+    rideId: '0193f0c2-0000-7000-8000-0000000000f2',
+    shiftId: null,
+    position: { lat: 12.5598, lng: -16.2801 },
+    positionRecordedAt: '2026-11-05T10:41:50Z',
+    raisedBy: { role: 'PASSENGER', displayName: 'Aminata' },
+    passenger: { id: '0193f0c2-0000-7000-8000-0000000000e2', displayName: 'Aminata' },
+    createdAt: '2026-11-05T10:42:00Z',
+    acknowledgedAt: null,
+    resolvedAt: null,
+    escalatedBySmsAt: null,
+    ...overrides,
+  };
+}
+
 /** Alerte « entretien dû » (`MAINTENANCE_DUE`) ouverte, échéance par kilométrage et par date. */
 export function maintenanceDueAlert(overrides: Partial<Alert> = {}): Alert {
   return {

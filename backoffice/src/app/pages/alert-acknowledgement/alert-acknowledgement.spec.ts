@@ -55,6 +55,9 @@ describe('Prise en charge d’une alerte : règles d’affichage', () => {
   it('choisit le texte d’introduction selon le type de l’alerte', () => {
     expect(acknowledgementIntroKey(silentAlert())).toBe('alertAck.intro.TABLET_SILENT');
     expect(acknowledgementIntroKey(maintenanceDueAlert())).toBe('alertAck.intro.MAINTENANCE_DUE');
-    expect(acknowledgementIntroKey(silentAlert({ type: 'SAFETY' }))).toBe('alertAck.intro.other');
+    expect(acknowledgementIntroKey(silentAlert({ type: 'SAFETY' }))).toBe('alertAck.intro.SAFETY');
+    expect(acknowledgementIntroKey(silentAlert({ type: 'OUT_OF_ZONE' }))).toBe(
+      'alertAck.intro.other',
+    );
   });
 });

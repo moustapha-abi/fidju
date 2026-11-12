@@ -687,6 +687,25 @@ body {
   white-space: nowrap;
 }
 
+/*
+ * Position d'une alerte de sécurité (L1-SAF-01) : même cercle, en rouge plein (contour #B42318 sur
+ * le fond de carte #EEF0E6 : 5,2:1, élément graphique, 3:1 exigé), au-dessus des tricycles.
+ * Étiquette #B42318 sur blanc : 6,57:1.
+ */
+.fj-alert-marker-safety {
+  border: 4px solid var(--fj-red);
+  background: rgba(180, 35, 24, 0.16);
+}
+
+.fj-alert-marker-safety .fj-alert-dot {
+  background: var(--fj-red);
+}
+
+.fj-alert-marker-safety .fj-alert-label {
+  box-shadow: 0 0 0 1.5px var(--fj-red);
+  color: var(--fj-red);
+}
+
 /* Alerte choisie dans le panneau : contour noir plein, plus épais. */
 .fj-alert-marker-selected {
   border: 4px solid var(--fj-black);
@@ -705,4 +724,15 @@ body {
   border: 2px dashed var(--fj-on-yellow-light);
   border-radius: 50%;
   background: var(--fj-yellow-light);
+}
+
+/* Repère d'une alerte de sécurité dans la légende de la carte. */
+.fj-safety-legend {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--fj-red);
+  border-radius: 50%;
+  background: var(--fj-red-light);
 }

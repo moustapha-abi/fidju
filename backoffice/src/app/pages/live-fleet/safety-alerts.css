@@ -1,0 +1,214 @@
+:host {
+  display: block;
+}
+
+/* Bandeau en tête de l'écran, avant la carte : sa place dit la priorité. */
+.safety-block {
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: 18px;
+  background: var(--fj-red-light);
+  box-shadow: inset 0 0 0 2px var(--fj-red);
+}
+
+.safety-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  margin-bottom: 12px;
+}
+
+/* #B42318 sur #FCE9E7 : 5,6:1 (AA). */
+.safety-title {
+  margin: 0;
+  color: var(--fj-red);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.safety-title:focus {
+  outline: none;
+}
+
+.safety-summary {
+  margin: 0;
+  color: var(--fj-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.safety-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/*
+ * Carte d'une alerte à accuser : rouge plein, texte blanc (6,57:1, charte § 8 « Alerte de
+ * sécurité »), boutons blancs à texte noir (18,4:1). Après l'accusé : fond blanc, contour rouge,
+ * texte noir : l'alerte reste lisible sans crier.
+ */
+.safety-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 14px;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.safety-card-open {
+  background: var(--fj-red);
+  color: #ffffff;
+}
+
+.safety-card-handled {
+  background: var(--fj-surface);
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 3px var(--fj-red);
+}
+
+/* Carte choisie : contour noir épais, comme les alertes de tablette silencieuse. */
+.safety-card-selected {
+  box-shadow: inset 0 0 0 4px var(--fj-black);
+}
+
+.safety-card:focus {
+  outline: none;
+}
+
+.safety-card:focus-visible,
+.safety-card :focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 2px;
+}
+
+/* Focus blanc sur le rouge plein (6,57:1) ; le noir n'y fait que 3,2:1. */
+.safety-card-open:focus-visible,
+.safety-card-open :focus-visible {
+  outline-color: #ffffff;
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-plate {
+  display: flex;
+  flex-direction: column;
+}
+
+.plate {
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.fleet-number {
+  font-size: 0.8125rem;
+}
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* À accuser : pastille blanche, texte rouge (6,57:1). Accusée : pastille rouge, texte blanc. */
+.safety-card-open .badge {
+  background: #ffffff;
+  color: var(--fj-red);
+}
+
+.safety-card-handled .badge {
+  background: var(--fj-red);
+  color: #ffffff;
+}
+
+.card-time,
+.card-line {
+  margin: 0;
+}
+
+.card-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.card-line {
+  font-variant-numeric: tabular-nums;
+}
+
+.card-strong {
+  font-weight: 700;
+}
+
+.card-people {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.person dt {
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.person dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Commentaire libre : fond blanc, texte noir (18,4:1), retours à la ligne gardés. */
+.ack-comment-block {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+}
+
+.ack-comment-label {
+  margin: 0 0 2px;
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.ack-comment {
+  margin: 0;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+/* Boutons de 48 px (`.btn-small`) : blancs sur la carte rouge, contour noir sur la carte blanche. */
+.card-button {
+  background: #ffffff;
+  color: var(--fj-black);
+  box-shadow: inset 0 0 0 2px var(--fj-black);
+}
+
+.card-button:hover {
+  background: var(--fj-field-bg);
+}

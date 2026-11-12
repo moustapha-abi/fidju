@@ -9,11 +9,12 @@ import { TestBed } from '@angular/core/testing';
 
 import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
-import { silentAlert } from '../../../testing/tracking-fixtures';
+import { safetyAlert, silentAlert } from '../../../testing/tracking-fixtures';
 import { Alert } from '../../api/alert.models';
 import { provideI18n } from '../../i18n/i18n';
 import { ALERTS_TOPIC } from '../../realtime/realtime.service';
-import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
+import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
+import { FleetAlertsStore } from './fleet-alerts-store';
 
 const ALERTS_URL = '/api/v1/alerts';
 
@@ -33,10 +34,10 @@ const OTHER = silentAlert({
   createdAt: '2026-11-05T10:40:00Z',
 });
 
-describe('SilentTabletAlertsStore : /topic/alerts', () => {
+describe('FleetAlertsStore : /topic/alerts', () => {
   let http: HttpTestingController;
   let realtime: FakeRealtimeService;
-  let store: SilentTabletAlertsStore;
+  let store: FleetAlertsStore;
   let injector: Injector;
 
   beforeEach(() => {
@@ -47,12 +48,12 @@ describe('SilentTabletAlertsStore : /topic/alerts', () => {
         provideHttpClientTesting(),
         provideI18n(),
         provideFakeRealtime(realtime),
-        SilentTabletAlertsStore,
+        FleetAlertsStore,
       ],
     });
     http = TestBed.inject(HttpTestingController);
     injector = TestBed.inject(Injector);
-    store = injector.get(SilentTabletAlertsStore);
+    store = injector.get(FleetAlertsStore);
   });
 
   afterEach(() => http.verify());
@@ -132,7 +133,6 @@ describe('SilentTabletAlertsStore : /topic/alerts', () => {
 
   it.each([
     'OUT_OF_ZONE',
-    'SAFETY',
     'MAINTENANCE_DUE',
     'DRIVER_LICENSE_EXPIRING',
     'OFF_DUTY_MOVEMENT',
@@ -280,5 +280,177 @@ describe('SilentTabletAlertsStore : /topic/alerts', () => {
     loadLive([OPEN]);
     TestBed.resetTestingModule();
     expect(realtime.listeners).toBe(0);
+  });
+
+  describe('alertes de sécurité (SAFETY)', () => {
+    const SAFE = safetyAlert({ id: 's-1', createdAt: '2026-11-05T10:42:00Z' });
+
+    it('lit les deux types en une seule requête', () => {
+      store.load();
+      const request = expectList();
+      expect(request.request.params.getAll('type')).toEqual(['TABLET_SILENT', 'SAFETY']);
+      request.flush({ items: [], nextCursor: null });
+    });
+
+    it('garde une alerte SAFETY de la liste et la sépare des tablettes silencieuses', () => {
+      loadLive([OTHER, SAFE]);
+
+      expect(store.safety().map((alert) => alert.id)).toEqual(['s-1']);
+      expect(store.silent().map((alert) => alert.id)).toEqual(['a-2']);
+    });
+
+    it('ALERT_RAISED : une alerte SAFETY apparaît aussitôt, sans relecture, avec ses champs utiles', () => {
+      loadLive([OTHER]);
+
+      realtime.pushAlert(SAFE);
+
+      expect(store.safety()).toEqual([
+        expect.objectContaining({
+          id: 's-1',
+          type: 'SAFETY',
+          status: 'OPEN',
+          rideId: SAFE.rideId,
+          position: { lat: 12.5598, lng: -16.2801 },
+          positionRecordedAt: '2026-11-05T10:41:50Z',
+          raisedBy: { role: 'PASSENGER', displayName: 'Aminata' },
+          passenger: { id: SAFE.passenger?.id, displayName: 'Aminata' },
+          driver: expect.objectContaining({ firstName: 'Fatou' }),
+        }),
+      ]);
+      http.expectNone((r) => r.url === ALERTS_URL);
+    });
+
+    it('ne garde jamais de numéro de téléphone, même si le serveur en rendait un', () => {
+      loadLive([]);
+      const withPhone = {
+        ...SAFE,
+        passenger: { id: 'p-1', displayName: 'Aminata', phoneNumber: '+221770000000' },
+        raisedBy: {
+          userId: 'u-1',
+          role: 'PASSENGER',
+          displayName: 'Aminata',
+          phoneNumber: '+221770000000',
+        },
+        driver: {
+          id: 'd-1',
+          firstName: 'Fatou',
+          lastName: 'DÉMO',
+          contactPhoneNumber: '+221780000000',
+        },
+      };
+
+      realtime.pushAlert(withPhone as unknown as Alert);
+
+      const kept = JSON.stringify(store.safety());
+      expect(kept).not.toContain('221770000000');
+      expect(kept).not.toContain('221780000000');
+      expect(kept).not.toContain('phone');
+      expect(kept).not.toContain('Phone');
+      expect(store.safety()[0].passenger).toEqual({ id: 'p-1', displayName: 'Aminata' });
+      expect(store.safety()[0].raisedBy).toEqual({ role: 'PASSENGER', displayName: 'Aminata' });
+    });
+
+    it('la lecture REST garde aussi l’alerte sans numéro', () => {
+      store.load();
+      expectList().flush({
+        items: [{ ...SAFE, passenger: { ...SAFE.passenger, phoneNumber: '+221770000000' } }],
+        nextCursor: null,
+      });
+
+      expect(JSON.stringify(store.safety())).not.toContain('221770000000');
+    });
+
+    it('ALERT_UPDATED : l’accusé de réception donne le statut, le rôle et l’heure ; le SMS d’escalade est gardé', () => {
+      loadLive([SAFE]);
+
+      realtime.pushAlert(
+        safetyAlert({
+          id: 's-1',
+          createdAt: SAFE.createdAt,
+          status: 'ACKNOWLEDGED',
+          acknowledgedAt: '2026-11-05T10:45:10Z',
+          acknowledgedBy: { userId: 'u-op', role: 'OPERATOR', displayName: 'Nom à ne pas garder' },
+          escalatedBySmsAt: '2026-11-05T10:44:00Z',
+        }),
+        'ALERT_UPDATED',
+      );
+
+      expect(store.safety()[0]).toMatchObject({
+        status: 'ACKNOWLEDGED',
+        acknowledgedAt: '2026-11-05T10:45:10Z',
+        acknowledgedBy: { role: 'OPERATOR' },
+        escalatedBySmsAt: '2026-11-05T10:44:00Z',
+      });
+      expect(store.safety()[0].acknowledgedBy).toEqual({ role: 'OPERATOR' });
+    });
+
+    it('annonce une alerte SAFETY apparue dans la zone assertive, sans toucher à celle des tablettes', () => {
+      vi.useFakeTimers();
+      try {
+        loadLive([]);
+        store.announcement.set(null);
+
+        realtime.pushAlert(SAFE);
+        vi.advanceTimersByTime(ANNOUNCE_DELAY_MS + 1);
+
+        expect(store.urgent.current()).toEqual({
+          key: 'liveFleet.safety.announce.changed',
+          params: {
+            changes: 'alerte de sécurité de DEMO-ZG-02, déclenchée par le passager',
+          },
+        });
+        expect(store.announcement.current()).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('une tablette silencieuse apparue n’emploie pas la zone assertive', () => {
+      vi.useFakeTimers();
+      try {
+        loadLive([]);
+
+        realtime.pushAlert(OPEN);
+        vi.advanceTimersByTime(ANNOUNCE_DELAY_MS + 1);
+
+        expect(store.urgent.current()).toBeNull();
+        expect(store.announcement.current()?.key).toBe('liveFleet.alerts.announce.changed');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('le résumé d’une lecture ne compte que les tablettes silencieuses', () => {
+      vi.useFakeTimers();
+      try {
+        store.load();
+        expectList().flush({ items: [SAFE, OTHER], nextCursor: null });
+        vi.advanceTimersByTime(ANNOUNCE_DELAY_MS + 1);
+
+        expect(store.announcement.current()?.key).toBe('liveFleet.alerts.announce.one');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('ALERT_UPDATED d’escalade à statut inchangé : l’heure du SMS apparaît sans relecture', () => {
+      loadLive([SAFE]);
+
+      realtime.pushAlert({ ...SAFE, escalatedBySmsAt: '2026-11-05T10:44:00Z' }, 'ALERT_UPDATED');
+
+      expect(store.safety()[0]).toMatchObject({
+        status: 'OPEN',
+        escalatedBySmsAt: '2026-11-05T10:44:00Z',
+      });
+      http.expectNone((r) => r.url === ALERTS_URL);
+    });
+
+    it('une alerte SAFETY close disparaît', () => {
+      loadLive([SAFE]);
+
+      realtime.pushAlert({ ...SAFE, status: 'RESOLVED' }, 'ALERT_UPDATED');
+
+      expect(store.safety()).toEqual([]);
+    });
   });
 });

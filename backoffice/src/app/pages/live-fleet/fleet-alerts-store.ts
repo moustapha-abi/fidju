@@ -9,14 +9,27 @@ import { AlertFeed, applyAlert } from '../../realtime/alert-feed';
 import { ALERTS_TOPIC, RealtimeEnvelope, RealtimeService } from '../../realtime/realtime.service';
 import { ListChangeAnnouncer, ListChanges, LiveMessage } from '../../shared/live-message';
 
-/** Type d'alerte suivi par le panneau (L1-TRK-02). */
+/** Type d'alerte du panneau « Tablettes silencieuses » (L1-TRK-02). */
 export const SILENT_TABLET_ALERT_TYPE: AlertType = 'TABLET_SILENT';
+
+/** Type d'alerte du bandeau « Alertes de sécurité » (L1-SAF-01, partie 3a). */
+export const SAFETY_ALERT_TYPE: AlertType = 'SAFETY';
+
+/** Types suivis par l'écran : une seule lecture et un seul abonnement pour les deux. */
+export const FLEET_ALERT_TYPES: readonly AlertType[] = [
+  SILENT_TABLET_ALERT_TYPE,
+  SAFETY_ALERT_TYPE,
+];
 
 type AlertsKind = 'loading' | 'loaded' | 'error';
 
 export interface SilentTabletAlertsState {
   readonly kind: AlertsKind;
-  /** Alertes ouvertes ou prises en charge, de la plus récente à la plus ancienne. */
+  /**
+   * Alertes ouvertes ou prises en charge, de tous les types suivis (`FLEET_ALERT_TYPES`), de la
+   * plus récente à la plus ancienne ; les panneaux lisent `FleetAlertsStore.silent` et
+   * `FleetAlertsStore.safety`.
+   */
   readonly items: readonly Alert[];
   /** Échec de la lecture affichée en erreur (premier chargement, ou refus 401 et 403). */
   readonly error: ApiError | null;
@@ -35,17 +48,20 @@ function isAccessRefusal(error: ApiError | null): boolean {
 }
 
 /**
- * Alertes « tablette silencieuse » ouvertes (`OPEN`) ou prises en charge (`ACKNOWLEDGED`) de la
- * « Flotte en direct » (L1-TRK-02). Fournie par l'écran, détruite avec lui.
+ * Alertes « tablette silencieuse » (L1-TRK-02) et alertes de sécurité `SAFETY` (L1-SAF-01),
+ * ouvertes (`OPEN`) ou prises en charge (`ACKNOWLEDGED`), de la « Flotte en direct ». Fournie par
+ * l'écran, détruite avec lui. Un seul abonnement et une seule lecture (`type=TABLET_SILENT` et
+ * `type=SAFETY`) servent les deux panneaux : `silent` et `safety` les séparent, dans l'ordre
+ * d'arrivée de la liste (de la plus récente à la plus ancienne).
  *
  * Mises à jour poussées : abonnement à `/topic/alerts` (`docs/api/websocket.md`, section 3.3) à
  * la création, désabonnement à la destruction. État initial par `listAlerts` (toutes les pages, en
  * une suite de requêtes, jamais une requête par alerte). Chaque `ALERT_RAISED` ou `ALERT_UPDATED`
- * d'une alerte `TABLET_SILENT` est ensuite appliqué aussitôt, sans relecture (`AlertFeed`) : une
+ * d'une alerte suivie est ensuite appliqué aussitôt, sans relecture (`AlertFeed`) : une
  * nouvelle alerte apparaît, une alerte prise en charge prend son statut, son heure, le rôle de son
  * auteur et son commentaire, une alerte close (`RESOLVED`) disparaît. Un état plus ancien que
- * celui déjà appliqué est ignoré ; les autres types d'alerte (`OUT_OF_ZONE`, `SAFETY`,
- * `MAINTENANCE_DUE`) le sont aussi, sans erreur.
+ * celui déjà appliqué est ignoré ; les autres types d'alerte (`OUT_OF_ZONE`, `MAINTENANCE_DUE`) le
+ * sont aussi, sans erreur.
  *
  * Resynchronisation (section 5) : à chaque abonnement (première connexion, reconnexion), la liste
  * est relue sans être effacée et fusionnée avec les messages reçus pendant la lecture. En échec,
@@ -58,18 +74,19 @@ function isAccessRefusal(error: ApiError | null): boolean {
  *
  * Annonces (zone polie du panneau) : le résultat d'une lecture de l'opérateur, les alertes
  * apparues ou closes, qu'elles viennent d'un message ou d'une relecture (par immatriculation,
- * jamais de nom de chauffeur ni de coordonnée), le premier échec d'une relecture et le retour à
+ * jamais de nom de chauffeur ni de coordonnée ; les alertes de sécurité ont leur propre annonce,
+ * assertive, `urgent`), le premier échec d'une relecture et le retour à
  * la normale.
  *
  * Minimisation : seuls les champs affichés sont gardés (`projectAlert`), en mémoire de l'écran,
  * jamais dans le navigateur ; tout est vidé à sa destruction. Rien n'est écrit dans la console.
  */
 @Injectable()
-export class SilentTabletAlertsStore {
+export class FleetAlertsStore {
   private readonly api = inject(AlertApi);
   private readonly translate = inject(TranslateService);
   private readonly realtime = inject(RealtimeService);
-  private readonly feed = new AlertFeed([SILENT_TABLET_ALERT_TYPE]);
+  private readonly feed = new AlertFeed(FLEET_ALERT_TYPES);
   private request?: Subscription;
   /** Lecture en cours lancée par le minuteur ou une resynchronisation, pas par l'opérateur. */
   private silentRequest = false;
@@ -94,10 +111,29 @@ export class SilentTabletAlertsStore {
   /** La dernière relecture automatique a échoué : la liste affichée peut être dépassée. */
   readonly autoFailed = this.failed.asReadonly();
   readonly announcement = new LiveMessage<AlertNotice>();
+  /**
+   * Annonce assertive des alertes de sécurité apparues (ou closes), à lire par une zone
+   * `aria-live="assertive"` : une alerte de sécurité interrompt le lecteur d'écran, pas une tablette
+   * silencieuse.
+   */
+  readonly urgent = new LiveMessage<AlertNotice>();
   /** Changements rapprochés (moins de `ANNOUNCE_DELAY_MS`) réunis en une annonce (#263). */
   private readonly changeAnnouncer = new ListChangeAnnouncer<Alert, AlertNotice>(
     this.announcement,
     (changes) => this.changesNotice(changes),
+  );
+  private readonly safetyAnnouncer = new ListChangeAnnouncer<Alert, AlertNotice>(
+    this.urgent,
+    (changes) => this.safetyNotice(changes),
+  );
+
+  /** Tablettes silencieuses ouvertes ou prises en charge. */
+  readonly silent = computed(() =>
+    this.current().items.filter((alert) => alert.type === SILENT_TABLET_ALERT_TYPE),
+  );
+  /** Alertes de sécurité ouvertes ou prises en charge, dans l'ordre d'arrivée de la liste. */
+  readonly safety = computed(() =>
+    this.current().items.filter((alert) => alert.type === SAFETY_ALERT_TYPE),
   );
   /** Mode de `/topic/alerts`. */
   readonly mode = this.realtime.modeOf(ALERTS_TOPIC);
@@ -117,6 +153,7 @@ export class SilentTabletAlertsStore {
       sessions.unsubscribe();
       pushed.unsubscribe();
       this.announcement.cancel();
+      this.urgent.cancel();
       this.request?.unsubscribe();
       // Mémoire de l'écran vidée : aucune alerte reçue ne lui survit.
       this.feed.clear();
@@ -194,7 +231,7 @@ export class SilentTabletAlertsStore {
           this.announcement.set(this.summary());
           return;
         }
-        if (!this.changeAnnouncer.announce(shown, this.current().items) && recovered) {
+        if (!this.announceChanges(shown, this.current().items) && recovered) {
           this.announcement.set({ key: 'liveFleet.alerts.announce.recovered' });
         }
       },
@@ -255,7 +292,7 @@ export class SilentTabletAlertsStore {
       return;
     }
     this.current.set({ ...state, items: outcome.items });
-    this.changeAnnouncer.announce(state.items, outcome.items);
+    this.announceChanges(state.items, outcome.items);
   }
 
   /**
@@ -291,7 +328,7 @@ export class SilentTabletAlertsStore {
     this.readSession = this.sessionCount;
     return this.api.listAllAlerts({
       status: ACTIVE_ALERT_STATUSES,
-      type: [SILENT_TABLET_ALERT_TYPE],
+      type: FLEET_ALERT_TYPES,
     });
   }
 
@@ -302,7 +339,7 @@ export class SilentTabletAlertsStore {
     this.current.set({ kind: 'loaded', items, error: null });
   }
 
-  /** Échec affiché en erreur : liste effacée ; le message (`role="alert"`) s'annonce de lui-même. */
+  /** Échec affiché en erreur : liste effacée ; le message (`aria-live="assertive"`) s'annonce de lui-même. */
   private fail(error: ApiError): void {
     this.failed.set(false);
     this.current.set({ kind: 'error', items: [], error });
@@ -311,13 +348,55 @@ export class SilentTabletAlertsStore {
 
   /** Résultat d'une lecture réussie, annoncé après `loaded()`. */
   private summary(): AlertNotice {
-    const shown = this.current().items.length;
+    const shown = this.silent().length;
     if (shown === 0) {
       return { key: 'liveFleet.alerts.announce.none' };
     }
     return {
       key: shown === 1 ? 'liveFleet.alerts.announce.one' : 'liveFleet.alerts.announce.many',
       params: { count: String(shown) },
+    };
+  }
+
+  /**
+   * Annonce des alertes apparues ou closes : les tablettes silencieuses dans la zone polie, les
+   * alertes de sécurité dans la zone assertive. Rend `true` si une annonce de tablette
+   * silencieuse est en attente (sert à ne pas annoncer le retour à la normale par-dessus).
+   */
+  private announceChanges(before: readonly Alert[], after: readonly Alert[]): boolean {
+    const only = (type: AlertType) => (list: readonly Alert[]) =>
+      list.filter((alert) => alert.type === type);
+    const silent = only(SILENT_TABLET_ALERT_TYPE);
+    const safety = only(SAFETY_ALERT_TYPE);
+    this.safetyAnnouncer.announce(safety(before), safety(after));
+    return this.changeAnnouncer.announce(silent(before), silent(after));
+  }
+
+  /**
+   * Alertes de sécurité closes puis apparues, par immatriculation du véhicule : « Alerte de
+   * sécurité : DEMO-ZG-02, déclenchée par le passager. » Jamais de nom ni de coordonnée.
+   */
+  private safetyNotice({ raised, closed }: ListChanges<Alert>): AlertNotice {
+    const t = (key: string, params?: Record<string, string>) =>
+      this.translate.instant(key, params) as string;
+    const plate = (alert: Alert) =>
+      alert.vehicle?.plateNumber || t('liveFleet.alerts.unknownVehicle');
+    const changes = [
+      ...closed.map((alert) => t('liveFleet.safety.announce.closed', { plate: plate(alert) })),
+      ...raised.map((alert) =>
+        t(
+          alert.raisedBy?.role === 'DRIVER'
+            ? 'liveFleet.safety.announce.raisedByDriver'
+            : alert.raisedBy?.role === 'PASSENGER'
+              ? 'liveFleet.safety.announce.raisedByPassenger'
+              : 'liveFleet.safety.announce.raised',
+          { plate: plate(alert) },
+        ),
+      ),
+    ];
+    return {
+      key: 'liveFleet.safety.announce.changed',
+      params: { changes: changes.join(' ; ') },
     };
   }
 

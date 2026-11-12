@@ -19,7 +19,12 @@ import {
   VehiclePositionData,
 } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
-import { FakeFleetMap, liveStatus, silentAlert } from '../../../testing/tracking-fixtures';
+import {
+  FakeFleetMap,
+  liveStatus,
+  safetyAlert,
+  silentAlert,
+} from '../../../testing/tracking-fixtures';
 import { zone } from '../../../testing/zone-fixtures';
 import { Alert } from '../../api/alert.models';
 import { DriverSummary } from '../../api/ride.models';
@@ -944,7 +949,7 @@ describe('Flotte en direct', () => {
       return text(zoneElement);
     }
 
-    it('lit les alertes TABLET_SILENT ouvertes et prises en charge, toutes les pages, par pages de 100', async () => {
+    it('lit les alertes TABLET_SILENT et SAFETY ouvertes et prises en charge, toutes les pages, par pages de 100', async () => {
       await render();
       expectZones().flush({ items: [], nextCursor: null });
       expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
@@ -954,7 +959,7 @@ describe('Flotte en direct', () => {
 
       const first = expectAlerts();
       expect(first.request.params.getAll('status')).toEqual(['OPEN', 'ACKNOWLEDGED']);
-      expect(first.request.params.getAll('type')).toEqual(['TABLET_SILENT']);
+      expect(first.request.params.getAll('type')).toEqual(['TABLET_SILENT', 'SAFETY']);
       expect(first.request.params.get('limit')).toBe('100');
       expect(first.request.params.has('cursor')).toBe(false);
       first.flush({ items: [WITH_POSITION], nextCursor: 'page-2' });
@@ -1041,6 +1046,41 @@ describe('Flotte en direct', () => {
       await settle();
       expect(map.selectedAlertId).toBeNull();
       expect(alertRow('a-1').getAttribute('aria-current')).toBeNull();
+    });
+
+    it('alerte de sécurité : bandeau en tête, repère rouge distinct sur la carte, séparée des tablettes silencieuses', async () => {
+      await load(
+        [ON_RIDE, AVAILABLE],
+        ['OPERATOR'],
+        [safetyAlert({ id: 's-1', createdAt: '2026-11-05T10:42:00Z' }), WITH_POSITION],
+      );
+
+      const banner = root.querySelector('[data-testid="safety-alerts"]');
+      expect(banner).not.toBeNull();
+      // Le bandeau précède la carte et la liste des tablettes silencieuses.
+      expect(banner?.compareDocumentPosition(root.querySelector('.live-layout') as Node) ?? 0).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(root.querySelectorAll('[data-safety-alert]')).toHaveLength(1);
+      expect(alertRows().map((row) => row.dataset['alert'])).toEqual(['a-1']);
+      expect(map.alerts.find((marker) => marker.id === 's-1')).toEqual({
+        id: 's-1',
+        kind: 'safety',
+        position: [-16.2801, 12.5598],
+        label: 'Alerte de sécurité',
+        title: 'DEMO-ZG-02 · alerte de sécurité · position relevée à 10:41:50',
+      });
+      expect(map.alerts.find((marker) => marker.id === 'a-1')?.kind).toBeUndefined();
+    });
+
+    it('« Voir sur la carte » centre la carte sur l’alerte de sécurité', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [safetyAlert({ id: 's-1' })]);
+
+      root.querySelector<HTMLButtonElement>('[data-testid="safety-locate"]')?.click();
+      await settle();
+
+      expect(map.centered.at(-1)).toEqual([-16.2801, 12.5598]);
+      expect(map.selectedAlertId).toBe('s-1');
     });
 
     it('écrit « Dernière position inconnue » pour une alerte sans position, sans repère ni centrage', async () => {
@@ -1510,7 +1550,7 @@ describe('Flotte en direct', () => {
 
     it('s’abonne à /topic/fleet/positions et /topic/alerts à l’ouverture et se désabonne à la sortie de la page', async () => {
       await load();
-      // Le panneau des tablettes silencieuses suit /topic/alerts (`SilentTabletAlertsStore`).
+      // Le panneau des tablettes silencieuses suit /topic/alerts (`FleetAlertsStore`).
       expect([...realtime.watched].sort()).toEqual([FLEET_POSITIONS_TOPIC, ALERTS_TOPIC].sort());
       expect(realtime.listeners).toBe(2);
 
