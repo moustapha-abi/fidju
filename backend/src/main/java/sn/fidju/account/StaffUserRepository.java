@@ -99,6 +99,53 @@ class StaffUserRepository {
         return exists("SELECT EXISTS (SELECT 1 FROM fidju.users WHERE lower(email) = lower(:value))", email);
     }
 
+    /** Matricule déjà porté par un autre compte que {@code self} (sans tenir compte de la casse). */
+    boolean employeeNumberTakenByOther(String employeeNumber, UUID self) {
+        return existsForOther("SELECT EXISTS (SELECT 1 FROM fidju.user_driver_profiles"
+                + " WHERE lower(employee_number) = lower(:value) AND user_id <> :self)", employeeNumber, self);
+    }
+
+    /** Numéro déjà porté par un autre compte que {@code self}. */
+    boolean phoneNumberTakenByOther(PhoneNumber phoneNumber, UUID self) {
+        return existsForOther("SELECT EXISTS (SELECT 1 FROM fidju.users WHERE phone_number = :value AND id <> :self)",
+                phoneNumber.value(), self);
+    }
+
+    /** Courriel déjà porté par un autre compte que {@code self} (sans tenir compte de la casse). */
+    boolean emailTakenByOther(String email, UUID self) {
+        return existsForOther("SELECT EXISTS (SELECT 1 FROM fidju.users WHERE lower(email) = lower(:value)"
+                + " AND id <> :self)", email, self);
+    }
+
+    /**
+     * Écrit l'état du compte après une modification ({@code updateUser}) : numéro, courriel, prénom, nom, rôles, auteur
+     * et heure ; puis le profil chauffeur, créé s'il n'existait pas, s'il a changé. La langue, l'état actif et la date
+     * de création ne sont pas touchés.
+     */
+    void update(UUID id, StaffUserUpdate.Result user, UUID authorId, Instant now) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("id", id)
+                .addValue("phoneNumber", user.phoneNumber().value())
+                .addValue("email", user.email(), Types.VARCHAR)
+                .addValue("firstName", user.firstName())
+                .addValue("lastName", user.lastName())
+                .addValue("roles", user.orderedRoles().stream().map(Role::name).collect(Collectors.joining(",")))
+                .addValue("at", now.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("authorId", authorId);
+        jdbc.update("UPDATE fidju.users SET phone_number = :phoneNumber, email = :email, first_name = :firstName,"
+                + " last_name = :lastName, roles = CAST(string_to_array(:roles, ',') AS varchar(20)[]),"
+                + " updated_at = :at, updated_by_id = :authorId WHERE id = :id", parameters);
+        if (user.changes(StaffUserUpdate.Field.EMPLOYEE_NUMBER) || user.changes(StaffUserUpdate.Field.LICENSE_NUMBER)) {
+            jdbc.update("INSERT INTO fidju.user_driver_profiles (user_id, employee_number, license_number)"
+                            + " VALUES (:id, :employeeNumber, :licenseNumber) ON CONFLICT (user_id) DO UPDATE SET"
+                            + " employee_number = EXCLUDED.employee_number, license_number = EXCLUDED.license_number",
+                    new MapSqlParameterSource()
+                            .addValue("id", id)
+                            .addValue("employeeNumber", user.employeeNumber())
+                            .addValue("licenseNumber", user.licenseNumber()));
+        }
+    }
+
     /** Écrit le compte et, pour un chauffeur, son profil. */
     void insert(UUID id, NewStaffUser user, UUID authorId, Instant now) {
         OffsetDateTime at = now.atOffset(ZoneOffset.UTC);
@@ -153,7 +200,8 @@ class StaffUserRepository {
 
     /**
      * Compte chauffeur ou back-office de cet identifiant, verrouillé jusqu'à la fin de la transaction
-     * ({@code SELECT ... FOR UPDATE} de la ligne du compte) : désactivations et réactivations d'un même compte en série.
+     * ({@code SELECT ... FOR UPDATE} de la ligne du compte) : modifications, désactivations et réactivations d'un même
+     * compte en série.
      */
     Optional<StoredUser> lockStaffById(UUID id) {
         return jdbc.query(SELECT + " WHERE u.id = :id AND " + STAFF_ONLY + " FOR UPDATE OF u",
@@ -256,6 +304,11 @@ class StaffUserRepository {
                 roles(rs.getArray("roles")),
                 rs.getBoolean("enabled"),
                 rs.getString("employee_number"));
+    }
+
+    private boolean existsForOther(String sql, String value, UUID self) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                sql, new MapSqlParameterSource().addValue("value", value).addValue("self", self), Boolean.class));
     }
 
     private boolean exists(String sql, String value) {

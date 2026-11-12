@@ -36,7 +36,8 @@ class KeycloakAdminException extends RuntimeException {
 
     static KeycloakAdminException conflict(Conflict conflict) {
         return new KeycloakAdminException(
-                "Keycloak refuse la création : valeur déjà prise (" + conflict + ").", 409, conflict, false, null);
+                "Keycloak refuse l'écriture du compte : valeur déjà prise (" + conflict + ").", 409, conflict, false,
+                null);
     }
 
     /**

@@ -1,7 +1,9 @@
 package sn.fidju.account;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +15,8 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Contrôles du corps {@code UserCreate} et des paramètres de {@code listUsers}, d'après le contrat seul : aucune règle
+ * Contrôles des corps {@code UserCreate} et {@code UserUpdate} et des paramètres de {@code listUsers}, d'après le
+ * contrat seul : aucune règle
  * de format n'est ajoutée au-delà du schéma (longueurs, énumérations, motif du numéro, format du courriel).
  */
 final class StaffUserRules {
@@ -108,14 +111,7 @@ final class StaffUserRules {
                 throw AccountException.invalid(
                         "driverProfile", "Le profil chauffeur n'est accepté qu'avec le rôle DRIVER.");
             }
-            employeeNumber = text("driverProfile.employeeNumber", driverProfile.employeeNumber(),
-                    DRIVER_FIELD_MAX_LENGTH);
-            if (!employeeNumber.equals(employeeNumber.strip())) {
-                // Le matricule est l'identifiant de connexion Keycloak (ADR 0010) : il doit y être enregistré à
-                // l'identique.
-                throw AccountException.invalid("driverProfile.employeeNumber",
-                        "Le matricule ne doit commencer ni finir par un espace.");
-            }
+            employeeNumber = employeeNumber(driverProfile.employeeNumber());
             licenseNumber = text("driverProfile.licenseNumber", driverProfile.licenseNumber(),
                     DRIVER_FIELD_MAX_LENGTH);
         } else if (driver) {
@@ -124,6 +120,114 @@ final class StaffUserRules {
         }
         return new NewStaffUser(
                 PhoneNumber.of(phoneNumber), email, first, last, lang, staffRoles, employeeNumber, licenseNumber);
+    }
+
+    /**
+     * Corps {@code UserUpdate} validé (modification partielle, {@code minProperties: 1}), sans le compte : les règles
+     * qui dépendent du compte (profil chauffeur, rôle {@code DRIVER}) sont dans {@link StaffUserUpdate#applyTo}.
+     *
+     * <p>Chaque champ présent suit le même contrôle que dans {@code createUser} ; {@code null} n'est accepté que pour
+     * {@code email} (effacement), tout autre champ nul est refusé. Un champ hors du schéma est ignoré, comme dans
+     * {@code createUser} ; il compte pourtant pour {@code minProperties} (lecture littérale du schéma).
+     *
+     * @throws AccountException {@code 400 VALIDATION_ERROR} : corps qui n'est pas un objet, objet vide, champ d'un type
+     *     invalide, nul ou hors des bornes du schéma
+     */
+    static StaffUserUpdate userUpdate(JsonNode body) {
+        if (body == null || !body.isObject()) {
+            throw AccountException.invalid(null, "Corps de requête absent ou illisible : un objet JSON est attendu.");
+        }
+        if (body.isEmpty()) {
+            throw AccountException.invalid(null, "Au moins un champ à modifier est attendu.");
+        }
+        PhoneNumber phoneNumber = null;
+        if (body.has("phoneNumber")) {
+            String value = textual(body, "phoneNumber");
+            if (!PhoneNumber.isValid(value)) {
+                throw AccountException.invalid(
+                        "phoneNumber", "Numéro de téléphone attendu au format +221 suivi de 9 chiffres.");
+            }
+            phoneNumber = PhoneNumber.of(value);
+        }
+        boolean emailPresent = body.has("email");
+        String email = null;
+        if (emailPresent && !body.get("email").isNull()) {
+            email = textual(body, "email");
+            if (email.length() > EMAIL_MAX_LENGTH || !EMAIL.matcher(email).matches()) {
+                throw AccountException.invalid("email", "Adresse électronique invalide.");
+            }
+        }
+        String firstName = body.has("firstName") ? text("firstName", textual(body, "firstName"), NAME_MAX_LENGTH) : null;
+        String lastName = body.has("lastName") ? text("lastName", textual(body, "lastName"), NAME_MAX_LENGTH) : null;
+        Set<Role> roles = null;
+        if (body.has("roles")) {
+            JsonNode values = body.get("roles");
+            if (!values.isArray()) {
+                throw typeMismatch("roles");
+            }
+            List<String> names = new ArrayList<>();
+            for (int i = 0; i < values.size(); i++) {
+                if (!values.get(i).isTextual()) {
+                    throw typeMismatch("roles[" + i + "]");
+                }
+                names.add(values.get(i).asText());
+            }
+            roles = roles(names);
+        }
+        StaffUserUpdate.DriverProfile driverProfile = null;
+        if (body.has("driverProfile")) {
+            JsonNode profile = body.get("driverProfile");
+            if (!profile.isObject()) {
+                throw typeMismatch("driverProfile");
+            }
+            String employeeNumber = employeeNumber(nullableText(profile, "driverProfile.employeeNumber",
+                    "employeeNumber"));
+            String licenseNumber = text("driverProfile.licenseNumber",
+                    nullableText(profile, "driverProfile.licenseNumber", "licenseNumber"), DRIVER_FIELD_MAX_LENGTH);
+            driverProfile = new StaffUserUpdate.DriverProfile(employeeNumber, licenseNumber);
+        }
+        return new StaffUserUpdate(phoneNumber, emailPresent, email, firstName, lastName, roles, driverProfile);
+    }
+
+    /** Champ texte présent et non nul de {@code body}. */
+    private static String textual(JsonNode body, String field) {
+        JsonNode value = body.get(field);
+        if (value == null || value.isNull()) {
+            throw AccountException.invalid(field, "Champ obligatoire.");
+        }
+        if (!value.isTextual()) {
+            throw typeMismatch(field);
+        }
+        return value.asText();
+    }
+
+    /** Champ texte de {@code object}, ou {@code null} s'il est absent ou nul ; {@code path} nomme le champ en erreur. */
+    private static String nullableText(JsonNode object, String path, String field) {
+        JsonNode value = object.get(field);
+        if (value == null || value.isNull()) {
+            return null;
+        }
+        if (!value.isTextual()) {
+            throw typeMismatch(path);
+        }
+        return value.asText();
+    }
+
+    private static AccountException typeMismatch(String field) {
+        return AccountException.invalid(field, "Le champ " + field + " n'a pas le type attendu.");
+    }
+
+    /**
+     * Matricule : obligatoire, au plus 50 caractères, sans espace au début ni à la fin (identifiant de connexion
+     * Keycloak, ADR 0010 : il doit y être enregistré à l'identique).
+     */
+    private static String employeeNumber(String value) {
+        String employeeNumber = text("driverProfile.employeeNumber", value, DRIVER_FIELD_MAX_LENGTH);
+        if (!employeeNumber.equals(employeeNumber.strip())) {
+            throw AccountException.invalid("driverProfile.employeeNumber",
+                    "Le matricule ne doit commencer ni finir par un espace.");
+        }
+        return employeeNumber;
     }
 
     /** Paramètre {@code role} de {@code listUsers} : un {@code StaffRole}, ou vide sans filtre. */

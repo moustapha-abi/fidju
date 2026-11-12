@@ -23,7 +23,7 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Seul point d'appel de {@link KeycloakAdmin} : chaque appel d'administration, réussi ou non, est inscrit au journal
- * d'audit (table {@code keycloak_admin_calls}, migrations V17 et V29 ; C22, issue #52 ; dossier de conception, section
+ * d'audit (table {@code keycloak_admin_calls}, migrations V17, V29 et V30 ; C22, issue #52 ; dossier de conception, section
  * 8) avec
  * l'auteur, l'action, le compte visé, les rôles attribués, le résultat, le statut HTTP d'un échec et l'heure du serveur
  * (UTC), et journalisé ({@code INFO} ou {@code WARN}) avec les mêmes champs.
@@ -48,7 +48,9 @@ class KeycloakAdminJournal {
         DELETE_USER,
         DISABLE_USER,
         ENABLE_USER,
-        LOGOUT_USER
+        LOGOUT_USER,
+        UPDATE_USER,
+        REMOVE_REALM_ROLES
     }
 
     private static final String INSERT = "INSERT INTO fidju.keycloak_admin_calls"
@@ -114,6 +116,31 @@ class KeycloakAdminJournal {
             throw e;
         }
         record(actorId, Action.ASSIGN_REALM_ROLES, userId, roles, null);
+    }
+
+    /** {@link KeycloakAdmin#removeRealmRoles}, journalisé ({@code REMOVE_REALM_ROLES}, avec les rôles retirés). */
+    void removeRealmRoles(UUID actorId, UUID userId, Set<Role> roles) {
+        try {
+            keycloak.removeRealmRoles(userId, roles);
+        } catch (RuntimeException e) {
+            record(actorId, Action.REMOVE_REALM_ROLES, userId, roles, e);
+            throw e;
+        }
+        record(actorId, Action.REMOVE_REALM_ROLES, userId, roles, null);
+    }
+
+    /**
+     * {@link KeycloakAdmin#updateUser}, journalisé ({@code UPDATE_USER}) : ni le nom d'utilisateur, ni le nom, ni le
+     * courriel ne sont écrits ; les champs changés sont dans le journal des modifications ({@link StaffUserChangeTrace}).
+     */
+    void updateUser(UUID actorId, UUID userId, KeycloakAdmin.UserChange change) {
+        try {
+            keycloak.updateUser(userId, change);
+        } catch (RuntimeException e) {
+            record(actorId, Action.UPDATE_USER, userId, null, e);
+            throw e;
+        }
+        record(actorId, Action.UPDATE_USER, userId, null, null);
     }
 
     /** {@link KeycloakAdmin#setEnabled}, journalisé ({@code ENABLE_USER} ou {@code DISABLE_USER}). */

@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Faux Keycloak des tests : celui du cœur ({@link FakeKeycloakAdmin}), avec des échecs à la demande pour éprouver la
@@ -27,10 +28,24 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     private volatile boolean failEnabledChange;
     private volatile boolean failLogout;
     private volatile RuntimeException unexpectedLogoutFailure;
+    private volatile int logoutFailureFromCall;
+    private final AtomicInteger logoutCalls = new AtomicInteger();
+    private volatile boolean failUpdate;
+    private volatile boolean failRoleRemoval;
     private volatile LostCreation lostCreation = LostCreation.NONE;
 
     ScriptedKeycloakAdmin(Clock clock) {
         super(clock);
+    }
+
+    /** Modification du compte (identité) en échec ({@code 503}) : rien n'est changé. */
+    void failUpdate(boolean fail) {
+        failUpdate = fail;
+    }
+
+    /** Retrait des rôles en échec ({@code 503}) : aucun rôle n'est retiré. */
+    void failRoleRemoval(boolean fail) {
+        failRoleRemoval = fail;
     }
 
     void failRoleAssignment(boolean fail) {
@@ -55,6 +70,15 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
     }
 
     /**
+     * Révocation des sessions en échec ({@code 503}) à partir du {@code call}-ième appel compté depuis cet appel
+     * ({@code 2} : la première révocation réussit, la seconde échoue) ; {@code 0} pour l'arrêter.
+     */
+    void failLogoutFromCall(int call) {
+        logoutCalls.set(0);
+        logoutFailureFromCall = call;
+    }
+
+    /**
      * Révocation des sessions en échec par une exception qui n'est pas une {@link KeycloakAdminException} (erreur
      * inattendue du client, par exemple) ; {@code null} pour l'arrêter.
      */
@@ -74,8 +98,28 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         failEnabledChange = false;
         failLogout = false;
         unexpectedLogoutFailure = null;
+        logoutFailureFromCall = 0;
+        logoutCalls.set(0);
+        failUpdate = false;
+        failRoleRemoval = false;
         lostCreation = LostCreation.NONE;
         clear();
+    }
+
+    @Override
+    public void updateUser(UUID userId, UserChange change) {
+        if (failUpdate) {
+            throw new KeycloakAdminException("Échec simulé : modification du compte.", 503);
+        }
+        super.updateUser(userId, change);
+    }
+
+    @Override
+    public void removeRealmRoles(UUID userId, Set<Role> roles) {
+        if (failRoleRemoval) {
+            throw new KeycloakAdminException("Échec simulé : retrait des rôles.", 503);
+        }
+        super.removeRealmRoles(userId, roles);
     }
 
     @Override
@@ -128,7 +172,9 @@ class ScriptedKeycloakAdmin extends FakeKeycloakAdmin {
         if (unexpected != null) {
             throw unexpected;
         }
-        if (failLogout) {
+        int call = logoutCalls.incrementAndGet();
+        int failFrom = logoutFailureFromCall;
+        if (failLogout || (failFrom > 0 && call >= failFrom)) {
             throw new KeycloakAdminException("Échec simulé : révocation des sessions.", 503);
         }
         super.logout(userId);

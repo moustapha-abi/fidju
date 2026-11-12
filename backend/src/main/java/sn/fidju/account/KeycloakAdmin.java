@@ -67,6 +67,32 @@ interface KeycloakAdmin {
     }
 
     /**
+     * Modification d'un compte existant ({@code updateUser}) : seuls les champs non nuls sont changés, sauf le courriel,
+     * changé si {@code emailChanged} (effacé si {@code email} est nul). L'état actif, les rôles, les attributs et les
+     * identifiants de connexion autres que le nom d'utilisateur ne sont pas touchés. Ni mot de passe ni attribut.
+     *
+     * @param username nouveau nom d'utilisateur (matricule d'un chauffeur, numéro sinon), ou {@code null}
+     * @param firstName nouveau prénom, ou {@code null}
+     * @param lastName nouveau nom, ou {@code null}
+     * @param emailChanged vrai si le courriel est à changer
+     * @param email nouveau courriel, ou {@code null} pour l'effacer (lu seulement si {@code emailChanged})
+     */
+    record UserChange(String username, String firstName, String lastName, boolean emailChanged, String email) {
+
+        /** Vrai si rien n'est à changer : aucun appel n'est alors fait. */
+        boolean isEmpty() {
+            return username == null && firstName == null && lastName == null && !emailChanged;
+        }
+
+        /** Sans le nom d'utilisateur, le nom ni le courriel : seulement ce qui change. */
+        @Override
+        public String toString() {
+            return "UserChange[username=" + (username != null) + ", firstName=" + (firstName != null) + ", lastName="
+                    + (lastName != null) + ", email=" + emailChanged + "]";
+        }
+    }
+
+    /**
      * Crée le compte, actif, sans rôle du contrat ni mot de passe.
      *
      * @return identifiant attribué par Keycloak
@@ -86,11 +112,30 @@ interface KeycloakAdmin {
     Optional<ExistingKeycloakUser> findUserByUsername(String username);
 
     /**
-     * Attribue au compte ces rôles de royaume.
+     * Attribue au compte ces rôles de royaume. Un rôle déjà attribué n'est pas une erreur (renvoi d'une modification
+     * interrompue).
      *
      * @throws KeycloakAdminException rôle introuvable dans le royaume, ou échec de Keycloak
      */
     void assignRealmRoles(UUID userId, Set<Role> roles);
+
+    /**
+     * Retire au compte ces rôles de royaume ({@code updateUser}). Un rôle qu'il n'a pas n'est pas une erreur (renvoi
+     * d'une modification interrompue).
+     *
+     * @throws KeycloakAdminException compte inconnu de Keycloak ({@code 404}), ou échec de Keycloak
+     */
+    void removeRealmRoles(UUID userId, Set<Role> roles);
+
+    /**
+     * Modifie le compte ({@code updateUser}) : nom d'utilisateur, prénom, nom ou courriel, selon {@code change}. Sans
+     * effet si {@code change} est vide.
+     *
+     * @throws KeycloakAdminException nom d'utilisateur ou courriel déjà pris ({@link KeycloakAdminException#conflict()}),
+     *     compte inconnu de Keycloak ({@code 404}), nom d'utilisateur non modifiable dans le royaume, ou échec de
+     *     Keycloak
+     */
+    void updateUser(UUID userId, UserChange change);
 
     /**
      * Active ou désactive le compte ({@code enabled} de Keycloak). Un compte désactivé ne peut plus se connecter ni
