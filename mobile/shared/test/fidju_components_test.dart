@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/charter_test_app.dart';
@@ -99,7 +98,7 @@ void main() {
     expect(button.style!.backgroundColor!.resolve({WidgetState.disabled}), FidjuColors.gray200);
     expect(button.style!.foregroundColor!.resolve({WidgetState.disabled}), FidjuColors.gray600);
     expect(find.text('Connexion nécessaire.'), findsOneWidget);
-    expect(tester.getSemantics(find.byType(TextButton)).hasFlag(SemanticsFlag.isEnabled), isFalse);
+    expect(tester.getSemantics(find.byType(TextButton)).flagsCollection.isEnabled, Tristate.isFalse);
     await tester.tap(find.byType(TextButton));
     expect(tester.takeException(), isNull);
   });
@@ -117,7 +116,7 @@ void main() {
         await tester.pumpAndSettle();
         final SemanticsNode node = tester.getSemantics(find.byType(FidjuLogo));
         expect(node.label, label);
-        expect(node.hasFlag(SemanticsFlag.isImage), isTrue);
+        expect(node.flagsCollection.isImage, isTrue);
         final Image image = tester.widget(find.byType(Image));
         expect(image.color, isNull);
         expect(image.fit, BoxFit.contain);

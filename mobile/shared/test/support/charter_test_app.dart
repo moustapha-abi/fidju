@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
