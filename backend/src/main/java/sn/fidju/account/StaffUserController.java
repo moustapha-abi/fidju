@@ -1,9 +1,12 @@
 package sn.fidju.account;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -15,6 +18,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,11 +31,12 @@ import sn.fidju.account.StaffUserViews.UserPage;
 
 /**
  * Comptes chauffeurs et back-office (tag {@code account} du contrat, L1-ACC-02, partie 2a) : {@code listUsers},
- * {@code createUser}, {@code getUser}, {@code deactivateUser} et {@code activateUser}, rôle {@code ADMIN} seulement
- * ({@code x-roles}). Le rôle est aussi vérifié par
+ * {@code createUser}, {@code getUser}, {@code updateUser}, {@code deactivateUser} et {@code activateUser}, rôle
+ * {@code ADMIN} seulement ({@code x-roles}). Le rôle est aussi vérifié par
  * le filtre de sécurité, avant toute lecture de la requête. Les erreurs sont rendues par {@link AccountProblemHandler}.
  *
- * <p>{@code Idempotency-Key} est facultatif sur {@code createUser}, {@code deactivateUser} et {@code activateUser} :
+ * <p>{@code Idempotency-Key} est facultatif sur {@code createUser}, {@code updateUser}, {@code deactivateUser} et
+ * {@code activateUser} :
  * présent, la réponse (succès ou refus métier) est mémorisée par {@link AccountIdempotency} ; pas un UUID,
  * {@code 400 VALIDATION_ERROR}. Le corps est contrôlé avant la clé : un corps invalide reçoit son refus sans rien
  * mémoriser.
@@ -49,11 +54,17 @@ class StaffUserController {
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
     private final StaffUserService users;
+    private final StaffUserUpdateService updates;
     private final AccountIdempotency idempotency;
     private final ObjectMapper mapper;
 
-    StaffUserController(StaffUserService users, AccountIdempotency idempotency, ObjectMapper mapper) {
+    StaffUserController(
+            StaffUserService users,
+            StaffUserUpdateService updates,
+            AccountIdempotency idempotency,
+            ObjectMapper mapper) {
         this.users = users;
+        this.updates = updates;
         this.idempotency = idempotency;
         this.mapper = mapper;
     }
@@ -103,6 +114,38 @@ class StaffUserController {
     }
 
     /**
+     * {@code updateUser} : 200 et le compte modifié (schéma {@code User}) ; seuls les champs présents sont modifiés
+     * ({@link StaffUserUpdateService#update}). Le corps est lu comme un arbre JSON pour distinguer un champ absent d'un
+     * champ nul ({@code "email": null} efface le courriel) ; il est contrôlé avant la clé d'idempotence. Avec une clé,
+     * l'empreinte mémorisée porte le compte visé et les champs présents avec leurs valeurs.
+     */
+    @PatchMapping(USER)
+    @PreAuthorize(ADMIN_ONLY)
+    public ResponseEntity<?> updateUser(
+            @PathVariable("userId") UUID userId,
+            @RequestHeader(name = AccountIdempotency.HEADER, required = false) UUID idempotencyKey,
+            @RequestBody JsonNode body,
+            HttpServletRequest http) {
+        UUID authorId = requiredUserId();
+        StaffUserUpdate update = StaffUserRules.userUpdate(body);
+        if (idempotencyKey == null) {
+            return ResponseEntity.ok(updates.update(userId, update, authorId));
+        }
+        Map<String, Object> fingerprint = new LinkedHashMap<>();
+        fingerprint.put("userId", userId.toString());
+        fingerprint.put("update", update.fingerprint());
+        return idempotency.execute(
+                new AccountIdempotency.Call(
+                        authorId,
+                        idempotencyKey,
+                        "updateUser",
+                        json(fingerprint),
+                        HttpStatus.OK.value(),
+                        http.getRequestURI()),
+                () -> updates.update(userId, update, authorId));
+    }
+
+    /**
      * {@code deactivateUser} : 200 et le compte désactivé (schéma {@code User}) ; {@code 409 RIDE_IN_PROGRESS} pour un
      * chauffeur en course ({@link StaffUserService#deactivate}). Un échec de Keycloak donne une erreur serveur non
      * mémorisée, le compte restant inactif dans le cœur ; le renvoi achève la désactivation.
@@ -149,8 +192,12 @@ class StaffUserController {
     }
 
     private String canonical(NewStaffUser user) {
+        return json(user.fingerprint());
+    }
+
+    private String json(Object fingerprint) {
         try {
-            return mapper.writeValueAsString(user.fingerprint());
+            return mapper.writeValueAsString(fingerprint);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Empreinte de la requête non calculable.", e);
         }

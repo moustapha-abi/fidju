@@ -24,7 +24,7 @@ import sn.fidju.shared.IdGenerator;
 
 /**
  * Idempotence des écritures du module portant un en-tête {@code Idempotency-Key} (facultatif pour {@code createUser},
- * {@code deactivateUser} et {@code activateUser}), selon la section « Idempotence » du contrat. Même mécanisme que
+ * {@code updateUser}, {@code deactivateUser} et {@code activateUser}), selon la section « Idempotence » du contrat. Même mécanisme que
  * {@code sn.fidju.driver.ShiftIdempotency}, propre au module en attendant le mécanisme commun (#115) ; réponses
  * mémorisées dans {@code account_idempotent_requests} (V17).
  *

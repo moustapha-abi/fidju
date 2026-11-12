@@ -269,10 +269,188 @@ class KeycloakHttpAdminTests {
         expectToken(TOKEN);
         server.expect(requestTo(USERS_URL + "/" + USER + "/role-mappings/realm/available"))
                 .andRespond(withSuccess("[{\"id\":\"r-driver\",\"name\":\"DRIVER\"}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER + "/role-mappings/realm"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
 
         assertThatThrownBy(() -> admin.assignRealmRoles(USER, Set.of(Role.ADMIN)))
                 .isInstanceOf(KeycloakAdminException.class)
                 .hasMessageContaining("ADMIN");
+        server.verify();
+    }
+
+    /**
+     * Rôle déjà attribué (renvoi d'une modification interrompue) : absent des rôles attribuables, trouvé parmi les rôles
+     * attribués, il est ignoré ; les autres sont attribués. Tous déjà attribués : aucune écriture.
+     */
+    @Test
+    void ignoresARoleAlreadyAssigned() {
+        String mappings = USERS_URL + "/" + USER + "/role-mappings/realm";
+        expectToken(TOKEN);
+        server.expect(requestTo(mappings + "/available"))
+                .andRespond(withSuccess("[{\"id\":\"r-support\",\"name\":\"SUPPORT\"}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"r-operator\",\"name\":\"OPERATOR\"}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].name").value("SUPPORT"))
+                .andRespond(withNoContent());
+        server.expect(requestTo(mappings + "/available"))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"r-operator\",\"name\":\"OPERATOR\"}]", MediaType.APPLICATION_JSON));
+
+        admin.assignRealmRoles(USER, EnumSet.of(Role.OPERATOR, Role.SUPPORT));
+        admin.assignRealmRoles(USER, EnumSet.of(Role.OPERATOR));
+        server.verify();
+    }
+
+    /** Retrait des rôles : rôles attribués lus, puis seuls ceux demandés et portés envoyés en {@code DELETE}. */
+    @Test
+    void removesOnlyTheRequestedRolesTheAccountHas() {
+        String mappings = USERS_URL + "/" + USER + "/role-mappings/realm";
+        expectToken(TOKEN);
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andRespond(withSuccess("[{\"id\":\"r-driver\",\"name\":\"DRIVER\"},"
+                        + "{\"id\":\"r-default\",\"name\":\"default-roles-fidju\"},"
+                        + "{\"id\":\"r-support\",\"name\":\"SUPPORT\"}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.DELETE))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value("r-driver"))
+                .andExpect(jsonPath("$[0].name").value("DRIVER"))
+                .andRespond(withNoContent());
+        // Aucun des rôles demandés n'est porté : aucune écriture.
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"r-support\",\"name\":\"SUPPORT\"}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(mappings))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).body("trace " + TOKEN));
+
+        admin.removeRealmRoles(USER, EnumSet.of(Role.DRIVER, Role.ADMIN));
+        admin.removeRealmRoles(USER, EnumSet.of(Role.ADMIN));
+        KeycloakAdminException unknown = failure(() -> admin.removeRealmRoles(USER, EnumSet.of(Role.ADMIN)));
+        assertThat(unknown.httpStatus()).isEqualTo(404);
+        assertThat(unknown.getMessage()).doesNotContain(TOKEN);
+        server.verify();
+    }
+
+    /**
+     * Modification (L1-ACC-02, {@code updateUser}) : le compte est lu, puis renvoyé entier avec les seuls champs
+     * demandés changés ; l'état actif et les attributs restent ; aucun mot de passe n'est envoyé. Le nom d'utilisateur
+     * changé est relu.
+     */
+    @Test
+    void updatesAUserBySendingBackItsWholeRepresentationAndChecksTheUsername() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"username\":\"fdj-0101\",\"firstName\":\"Moussa\","
+                        + "\"lastName\":\"Sané\",\"email\":\"m@fidju.test\",\"emailVerified\":true,\"enabled\":false,"
+                        + "\"attributes\":{\"cle\":[\"valeur\"]}}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(header("Authorization", "Bearer " + TOKEN))
+                .andExpect(jsonPath("$.username").value("FDJ-0199"))
+                .andExpect(jsonPath("$.firstName").value("Moussa"))
+                .andExpect(jsonPath("$.lastName").value("Diatta"))
+                .andExpect(jsonPath("$.email").value("m@fidju.test"))
+                .andExpect(jsonPath("$.emailVerified").value(true))
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.attributes.cle[0]").value("valeur"))
+                .andExpect(jsonPath("$.credentials").doesNotExist())
+                .andExpect(jsonPath("$.password").doesNotExist())
+                .andRespond(withNoContent());
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"username\":\"fdj-0199\"}",
+                        MediaType.APPLICATION_JSON));
+
+        admin.updateUser(USER, new KeycloakAdmin.UserChange("FDJ-0199", null, "Diatta", false, null));
+        server.verify();
+    }
+
+    /** Courriel effacé : envoyé vide (Keycloak ignore un champ nul) et non vérifié ; aucune relecture sans nom changé. */
+    @Test
+    void clearsTheEmailWithAnEmptyValue() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"username\":\"+221770000202\","
+                        + "\"email\":\"a@fidju.test\",\"emailVerified\":true}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(jsonPath("$.email").value(""))
+                .andExpect(jsonPath("$.emailVerified").value(false))
+                .andExpect(jsonPath("$.username").value("+221770000202"))
+                .andRespond(withNoContent());
+
+        admin.updateUser(USER, new KeycloakAdmin.UserChange(null, null, null, true, null));
+        admin.updateUser(USER, new KeycloakAdmin.UserChange(null, null, null, false, null));
+        server.verify();
+    }
+
+    /**
+     * Royaume qui n'autorise pas la modification du nom d'utilisateur ({@code editUsernameAllowed}) : Keycloak garde
+     * l'ancien sans erreur ; la relecture le voit et l'appel échoue.
+     */
+    @Test
+    void failsWhenKeycloakKeepsTheOldUsername() {
+        expectToken(TOKEN);
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"username\":\"fdj-0101\"}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.PUT))
+                .andRespond(withNoContent());
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\",\"username\":\"fdj-0101\"}",
+                        MediaType.APPLICATION_JSON));
+
+        KeycloakAdminException failure =
+                failure(() -> admin.updateUser(USER, new KeycloakAdmin.UserChange("FDJ-0199", null, null, false, null)));
+        assertThat(failure.getMessage()).contains("editUsernameAllowed").doesNotContain("0199", "0101");
+        assertThat(failure.conflict()).isNull();
+        server.verify();
+    }
+
+    @Test
+    void translatesAConflictOnUpdateAndReportsOtherFailuresWithoutTheResponseBody() {
+        expectToken(TOKEN);
+        for (String message : new String[] {"User exists with same username", "User exists with same email"}) {
+            server.expect(requestTo(USERS_URL + "/" + USER))
+                    .andExpect(method(HttpMethod.GET))
+                    .andRespond(withSuccess("{\"id\":\"" + USER + "\"}", MediaType.APPLICATION_JSON));
+            server.expect(requestTo(USERS_URL + "/" + USER))
+                    .andExpect(method(HttpMethod.PUT))
+                    .andRespond(withStatus(HttpStatus.CONFLICT)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .body("{\"errorMessage\":\"" + message + "\"}"));
+        }
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\":\"" + USER + "\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(USERS_URL + "/" + USER))
+                .andExpect(method(HttpMethod.PUT))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE).body("trace " + TOKEN));
+
+        KeycloakAdmin.UserChange change = new KeycloakAdmin.UserChange("x", null, null, true, "x@fidju.test");
+        assertThat(failure(() -> admin.updateUser(USER, change)).conflict())
+                .isEqualTo(KeycloakAdminException.Conflict.USERNAME);
+        assertThat(failure(() -> admin.updateUser(USER, change)).conflict())
+                .isEqualTo(KeycloakAdminException.Conflict.EMAIL);
+        KeycloakAdminException unavailable = failure(() -> admin.updateUser(USER, change));
+        assertThat(unavailable.httpStatus()).isEqualTo(503);
+        assertThat(unavailable.getMessage()).doesNotContain(TOKEN);
         server.verify();
     }
 

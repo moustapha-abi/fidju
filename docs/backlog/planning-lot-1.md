@@ -250,7 +250,7 @@ Ils couvrent des critères de G2 ou la section 10 du dossier. Ils ne changent pa
 
 | Travail proposé | Pourquoi | Parties | PR est. | Dépendances |
 | --- | --- | --- | --- | --- |
-| L1-MOB-00 Socle mobile partagé (`mobile/shared/`) : client d'API généré du contrat, jetons, file locale avec `Idempotency-Key`, client STOMP, carte MapLibre, bandeau réseau, structure Riverpod (ADR 0014) | Préalable à toutes les parties P et Ch | P 5 | 12,5 | — |
+| L1-MOB-00 Socle mobile partagé (`mobile/shared/`) : client d'API écrit à la main d'après le contrat (ADR 0055), jetons, file locale avec `Idempotency-Key`, client STOMP, carte MapLibre, bandeau réseau, structure Riverpod (ADR 0014) | Préalable à toutes les parties P et Ch | P 5 | 12,5 | — |
 | L1-OPS-01 Sauvegarde et restauration en recette (pgBackRest, Object Storage) | Critère 8 de G2 | I 3 | 7,5 | Conteneur Object Storage (geste humain) |
 | L1-OPS-02 Chaîne de publication mobile : signature, numéros de version, piste de test fermé, TestFlight, Crashlytics, éléments des fiches | Critère 1 de G2 | I 3, P 1 | 10 | Clé d'envoi Android et clés Apple (gestes humains) |
 | L1-QA-01 Scénarios de bout en bout des 8 critères (`tests/e2e/`) | Preuve de G2 en recette | 5 (agent `qa`) | 12,5 | Toutes les stories P0 |
@@ -477,5 +477,5 @@ Seuils fixés :
 - Inscrire en tête de `docs/backlog/lot-1.md` les reports de L1-PRC-02 et de L1-PAY-03 et préciser L1-RID-01 (D6), L1-ACC-03 (D6 bis) et L1-ACC-01 (D5) (fait).
 - Créer les issues des stories sans issue (L1-RID-01, L1-DSP-01, L1-SAF-01, L1-SAF-02, L1-NOT-01 et les quatre P1 maintenues) et des travaux de la section 3.2, avec les labels `lot-1`, module et `validation-humaine` selon les règles de `CLAUDE.md`. L1-PAY-02 a l'issue #268.
 - Ajouter à `docs/backlog/lot-1.md` les stories de la section 3.2 (L1-MOB-00, L1-OPS-01 et suivantes).
-- Écrire les premières missions Codex (ADR 0050) : client d'API généré, fichiers de traduction, `.env.example`, tests.
+- Écrire les premières missions Codex (ADR 0050) : client HTTP commun (appels écrits à la main, ADR 0055), fichiers de traduction, `.env.example`, tests.
 - Ajouter la section « Tenue de la date du 22 décembre » au point quotidien dès le vendredi 13 novembre, et la mesure du 20 novembre.
