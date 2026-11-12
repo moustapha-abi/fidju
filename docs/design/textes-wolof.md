@@ -6,8 +6,6 @@ Source unique : `prototype/js/i18n.js`. Ce tableau en est extrait ; en cas de co
 
 Points de relecture signalés : emprunts au français (« tricycle », « code promo », « matricule », « gestionnaire », « remise », « planning », « rezo »), formules de politesse, tutoiement ou vouvoiement, et longueur des libellés de bouton.
 
-Textes de l'écran de connexion du téléphone du chauffeur (12 novembre 2026, ADR 0056 : `d.cnx.trop`, `d.cnx.reessayer`, `d.cnx.toujours`, et `d.cnx.sous` raccourci) : à relire en priorité par un locuteur natif ; « simili » (minute) et « jéem nga lool » (trop d'essais) sont les points les plus incertains.
-
 Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR #54 (montant attendu de la remise ; appels sans affichage du numéro, ADR 0019 ; note du chauffeur « 4,8 ★ » et « Nouveau chauffeur », ADR 0033) l'issue #60 (montant payé sur le reçu, écart rappelé sur la tablette) et la revue de conformité de la PR #67 (position annoncée à l'envoi d'une alerte sans réseau), à relire en priorité par un locuteur natif.
 
 ## Commun aux deux apps (8 textes)
@@ -145,7 +143,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `p.hl.paiement` | Pas de réseau : payez en espèces au chauffeur. | Amul rezo : fey ci loxo, jox dawalkat bi. | [ ] |
 | `p.hl.recu` | Hors connexion. Votre reçu reste consultable. | Amul rezo. Mën ngaa xool sa kayitu fey. | [ ] |
 
-## App chauffeur (165 textes)
+## App chauffeur (162 textes)
 
 | Clé | Français | Wolof proposé | Relu |
 | --- | --- | --- | --- |
@@ -170,7 +168,7 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `d.st.fin` | Fin de service | Jeexital liggéey | [ ] |
 | `d.st.alerte` | Alerte envoyée | Alaarm dem na | [ ] |
 | `d.cnx.titre` | Connexion chauffeur | Duggu dawalkat | [ ] |
-| `d.cnx.sous` | Déconnectez-vous en fin de service. | Génnal bu sa liggéey jeexee. | [ ] |
+| `d.cnx.sous` | Tablette partagée : déconnectez-vous en fin de service. | Tablet bi ñu bokk : génnal bu sa liggéey jeexee. | [ ] |
 | `d.cnx.ident` | Identifiant (matricule) | Identifiant (matricule) | [ ] |
 | `d.cnx.mdp` | Mot de passe | Baatu jàll | [ ] |
 | `d.cnx.afficher` | Afficher | Wone | [ ] |
@@ -183,9 +181,6 @@ Textes marqués « nouveau » : ajoutés ou modifiés après les revues de la PR
 | `d.cnx.tricycle` | Tricycle {n} | Tricycle {n} | [ ] |
 | `d.cnx.tablette` | tablette | tablet | [ ] |
 | `d.cnx.horsService` | Hors service : pendant les heures d'ouverture, la tablette envoie une position espacée ; aucune en dehors. | Bu liggéey bi tëjee : ci waxtu yi FIDJU ubbi, tablet bi day yónnee fi mu nekk yoon yu sore ; bu FIDJU tëjee, dara. | [ ] |
-| `d.cnx.trop` | Trop d'essais. Réessayez dans quelques minutes, ou appelez le gestionnaire de flotte. | Jéem nga lool. Xaaral ay simili laata nga jéemaat, walla woote gestionnaire bi. | [ ] |
-| `d.cnx.reessayer` | Réessayer | Jéemaat | [ ] |
-| `d.cnx.toujours` | Toujours pas de réseau. | Amul rezo ba tey. | [ ] |
 | `d.pl.titre` | Votre planning | Sa planning | [ ] |
 | `d.pl.auj` | Aujourd'hui | Tey | [ ] |
 | `d.pl.dem` | Demain | Ëllëg | [ ] |

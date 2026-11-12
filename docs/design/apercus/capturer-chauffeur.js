@@ -30,9 +30,9 @@ const CAPTURES = [
   { f: '02-connexion-echec', hash: 'p4/connexion', variante: 0 },
   { f: '03-connexion-trop-d-essais', hash: 'p4/connexion', variante: 1 },
   { f: '04-connexion-sans-reseau', hash: 'p4/connexion', horsLigne: true },
-  { f: '05-connexion-zone-keycloak', hash: 'p4/connexion', variante: 2, langues: ['fr'] },
-  { f: '06-connexion-apres-fermeture-du-service', hash: 'p5/connexion', langues: ['fr'] },
-  { f: '07-connexion-clavier-ouvert', hash: 'p4/connexion', focus: '#ident', langues: ['fr'] },
+  { f: '05-connexion-zone-keycloak', hash: 'p4/connexion', variante: 2 },
+  { f: '06-connexion-apres-fermeture-du-service', hash: 'p5/connexion' },
+  { f: '07-connexion-clavier-ouvert', hash: 'p4/connexion', focus: '#ident' },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
@@ -115,7 +115,7 @@ function controleDansLaPage({ L, H }) {
   let echecs = 0;
   const rapport = [];
   for (const cap of CAPTURES) {
-    for (const lang of cap.langues || ['fr', 'wo']) {
+    for (const lang of ['fr']) {
       await page.goto(PROTOTYPE + '#' + cap.hash);
       await page.reload();
       await page.waitForSelector('.appareil.app-chf');
@@ -125,7 +125,6 @@ function controleDansLaPage({ L, H }) {
       }
       // Pas d'ombre ni de cadre autour de l'écran : on capture les 360 × 800 dp du téléphone
       await page.addStyleTag({ content: '.appareil.app-chf { box-shadow: none !important; border-radius: 0 !important; } .echelle { transform: none !important; }' });
-      if (lang === 'wo') await page.click('.appareil [data-lang="wo"]');
       if (cap.horsLigne) await page.click('[data-net]');
       if (cap.variante != null) await page.click('.pn-bloc .var >> nth=' + cap.variante);
       if (cap.focus) await page.focus(cap.focus);

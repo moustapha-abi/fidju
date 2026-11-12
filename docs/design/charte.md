@@ -179,7 +179,7 @@ Depuis l'ADR 0056 (12 novembre 2026), l'app chauffeur tourne sur un téléphone 
 
 - **Format de référence** : 360 × 800 dp, portrait. Barre d'état de 32 dp ; hauteur utile 768 dp. Marges latérales de 16 dp, largeur utile de 328 dp. Aucune barre de navigation (kiosque).
 - **Un geste principal par écran** : un seul bouton jaune plein par écran, en bas de la zone utile, à la hauteur de l'action (72 dp, ou 96 dp pour un geste clé). Les autres actions sont secondaires (bouton blanc à contour, lien) et ne se confondent jamais avec lui. Un écran porte une seule question ou une seule décision ; l'information qui n'aide pas ce geste est repliée ou retirée.
-- **Sans défilement pour l'action principale** : à 360 × 800 dp, taille de texte par défaut, le bouton principal et le texte qui l'explique sont visibles sans défiler, dans tous les états (nominal, erreur, hors ligne, wolof). À 130 % de taille de texte, la colonne défile ; le bouton reste atteignable.
+- **Sans défilement pour l'action principale** : à 360 × 800 dp, taille de texte par défaut, le bouton principal et le texte qui l'explique sont visibles sans défiler, dans tous les états (nominal, erreur, hors ligne). À 130 % de taille de texte, la colonne défile ; le bouton reste atteignable.
 - **Tailles retenues** (les valeurs « tablette » de la section 4 sont conservées, faute de meilleure proposition à ce stade) :
 
 | Élément | Taille |
@@ -187,13 +187,13 @@ Depuis l'ADR 0056 (12 novembre 2026), l'app chauffeur tourne sur un téléphone 
 | Action principale | 72 dp de haut, pleine largeur (328 dp), texte 21 px, 700 |
 | Geste clé (course hélée, terminer la course, encaisser) | 96 dp de haut, pleine largeur |
 | Champ de saisie, action ordinaire | 64 dp de haut au moins |
-| Action mineure (bascule FR · WO, lien « Afficher ») | 48 × 48 dp au moins ; jamais sur un geste de la course |
+| Action mineure (lien « Afficher ») | 48 × 48 dp au moins ; jamais sur un geste de la course |
 | Titre d'écran | 24 px, 800 |
 | Heure de la tablette, écran de connexion | 48 px, 800 |
 | Texte courant, texte secondaire | 14 px au moins, 15,5 px pour un message |
 | Espace entre deux zones tactiles | 8 dp au moins |
 
-- **Écran de connexion** (modèle des écrans à zone intégrée) : une colonne. En haut, la partie native sur fond noir : plaque blanche portant le logo sans slogan (32 dp de haut, zone de protection comprise dans la plaque), bascule FR · WO, heure, tricycle et appareil, rappels (déconnexion en fin de service, position hors service). En bas, une zone blanche à coins supérieurs arrondis de 24 dp : c'est la page de connexion de Keycloak intégrée (ADR 0055, décision 3), avec le titre, « Identifiant (matricule) », « Mot de passe », « Se connecter », le message d'échec neutre et « trop d'essais ». Le thème Keycloak (issue #294) reprend cette zone à l'identique. Sans réseau, la page n'est pas chargée : la zone blanche porte un message natif et un bouton « Réessayer ». À l'ouverture du clavier, la partie native se replie sur la ligne logo et bascule de langue.
+- **Écran de connexion** (modèle des écrans à zone intégrée) : une colonne. En haut, la partie native sur fond noir : plaque blanche portant le logo sans slogan (32 dp de haut, zone de protection comprise dans la plaque), à côté l'heure et la date, puis le tricycle et appareil, rappels (déconnexion en fin de service, position hors service). En bas, une zone blanche à coins supérieurs arrondis de 24 dp : c'est la page de connexion de Keycloak intégrée (ADR 0055, décision 3), avec le titre, « Identifiant (matricule) », « Mot de passe », « Se connecter », le message d'échec neutre et « trop d'essais ». Le thème Keycloak (issue #294) reprend cette zone à l'identique. Sans réseau, la page n'est pas chargée : la zone blanche porte un message natif et un bouton « Réessayer ». À l'ouverture du clavier, la partie native se replie sur la ligne logo, heure et date.
 - **Messages d'état** : rouge clair pour un échec ou un blocage (texte `#B42318`, 5,62), noir à icône jaune pour l'absence de réseau, vert sur noir `#4CC26A` pour le succès sur la partie noire (8,10). Un bouton désactivé dit pourquoi, juste au-dessus de lui.
 - **Contrastes vérifiés** sur l'écran de connexion, par script (`docs/design/apercus/capturer-chauffeur.js`) : tous les textes visibles sont à 4,5 au moins, sauf le libellé du bouton désactivé (`#6A6D64` sur `#E2E4DB`, 4,10 ; élément désactivé, hors exigence de contraste de WCAG 2.1, texte gras de 21 px donc au-dessus du seuil de 3).
 - **À éprouver sur l'appareil d'essai** (Galaxy A07, ADR 0056) : lisibilité au soleil, taille des zones tactiles avec des mains de chauffeur, saisie du matricule avec le clavier ouvert. Ces tailles sont proposées jusque-là ; le product owner tranche.

@@ -53,12 +53,12 @@
   /* Connexion chauffeur par identifiant (matricule) et mot de passe — ADR 0010.
      Téléphone en portrait, 360 × 800, une colonne (ADR 0056). Selon l'ADR 0055 (décision 3), la zone
      des champs est la page de connexion de Keycloak, intégrée dans une vue web ; le reste est natif :
-     logo, bascule FR · WO, heure, tricycle, rappels, message « sans réseau » (la page n'est alors pas chargée). */
+     logo, heure, tricycle, rappels, message « sans réseau » (la page n'est alors pas chargée). */
   E.c_connexion = function (c, d) {
     var lien = '../logo/vectoriel/logo-fidju-sans-slogan.svg';
     var nat = '<div class="chf-nat">' +
-      '<div class="chf-haut"><span class="chf-logo"><img src="' + lien + '" alt="FIDJU" height="32"></span>' + ui.langue(c, true) + '</div>' +
-      '<div class="chf-horloge"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div>' +
+      '<div class="chf-haut"><span class="chf-logo"><img src="' + lien + '" alt="FIDJU" height="32"></span>' +
+      '<div class="chf-horloge"><b>' + (c.heure || '07:02') + '</b><span>' + c.t('d.cnx.date') + '</span></div></div>' +
       '<div class="chf-vehicule">' + ic('tricycle', 28) + '<div><b>' + c.t('d.cnx.tricycle', { n: d.tri || '02' }) + '</b><span>DEMO-ZG-' + (d.tri || '02') + ' · ' + c.t('d.cnx.tablette') + ' DEMO-TAB-' + (d.tri || '02') + '</span></div></div>' +
       '<div class="chf-rappels">' +
       (d.deconnecte ? '<p class="chf-ok" role="status">' + ic('valide', 22) + '<span>' + c.t('d.cnx.deconnecte') + '</span></p>' : '<p>' + ic('horloge', 22) + '<span>' + c.t('d.cnx.sous') + '</span></p>') +
