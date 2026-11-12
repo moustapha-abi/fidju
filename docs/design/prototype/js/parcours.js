@@ -183,7 +183,7 @@
     chemin: ['connexion', 'planning', 'controle', 'km-debut', 'dispo'],
     etapes: {
       'connexion': { app: 'chf', ecran: 'c_connexion', titre: 'Connexion chauffeur', heure: '07:02',
-        note: 'Téléphone en portrait, une colonne (ADR 0056). Matricule et mot de passe créés par l\'administrateur ; pas de code SMS (ADR 0010). Les champs, le bouton et les messages d\'échec forment la page Keycloak intégrée ; le logo, l\'heure, le tricycle, les rappels et la bascule FR · WO sont natifs (ADR 0055). Un échec ne dit pas lequel des deux est faux.',
+        note: 'Téléphone en portrait, une colonne (ADR 0056). Matricule et mot de passe créés par l\'administrateur ; pas de code SMS (ADR 0010). Les champs, le bouton et les messages d\'échec forment la page Keycloak intégrée ; le logo, l\'heure, le tricycle et les rappels sont natifs (ADR 0055). En production, les deux champs sont vides à chaque affichage ; matricule ni mémorisé ni prérempli (ADR 0055, décision 3, exigences maintenues). Les valeurs affichées (DEMO-002, mot de passe) sont fictives. Un échec ne dit pas lequel des deux est faux.',
         hl: 'Sans réseau : l\'app ne charge pas la page de connexion ; elle affiche son propre message et un bouton « Réessayer » (ADR 0055, règle 4 i).',
         variantes: [{ label: 'Matricule ou mot de passe incorrect', go: 'connexion', set: { loginErreur: true, loginTrop: false }, erreur: true },
           { label: 'Trop d\'essais (blocage temporaire)', go: 'connexion', set: { loginTrop: true, loginErreur: false }, erreur: true },
