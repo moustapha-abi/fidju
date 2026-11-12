@@ -42,5 +42,35 @@ void main() {
     expect(contrastRatio(FidjuColors.white, FidjuColors.green), greaterThanOrEqualTo(minimumAA));
     expect(contrastRatio(FidjuColors.white, FidjuColors.black), greaterThanOrEqualTo(minimumAA));
     expect(contrastRatio(FidjuColors.black, FidjuColors.white), greaterThanOrEqualTo(minimumAA));
+
+    // Tous les couples supplémentaires utilisés par les composants.
+    for (final (Color foreground, Color background) pair in [
+      (FidjuColors.white, FidjuColors.red),
+      (FidjuColors.red, FidjuColors.white),
+      (FidjuColors.red, FidjuColors.gray50),
+      (FidjuColors.red, FidjuColors.redLight),
+      (FidjuColors.green, FidjuColors.greenLight),
+      (FidjuColors.black, FidjuColors.yellowLight),
+      (FidjuColors.black, FidjuColors.gray50),
+      (FidjuColors.gray600, FidjuColors.gray50),
+      (FidjuColors.gray600, FidjuColors.white),
+      (FidjuColors.gray600, FidjuColors.gray200),
+    ]) {
+      expect(contrastRatio(pair.$1, pair.$2), greaterThanOrEqualTo(minimumAA));
+    }
+    // Icône hors réseau et anneau : contraste non textuel AA (seuil 3).
+    expect(contrastRatio(FidjuColors.yellow, FidjuColors.black), greaterThanOrEqualTo(3));
+  });
+
+  test('l’échelle téléphone et tablette suit les rôles de la charte', () {
+    for (final bool tablet in [false, true]) {
+      final TextTheme theme = FidjuTheme.light(tablet: tablet).textTheme;
+      expect(theme.displayLarge!.fontSize, tablet ? 48 : 36);
+      expect(theme.displayLarge!.fontWeight, FontWeight.w800);
+      expect(theme.headlineLarge!.fontSize, 26);
+      expect(theme.labelLarge!.fontSize, tablet ? 21 : 18);
+      expect(theme.labelLarge!.fontWeight, FontWeight.w700);
+      expect(theme.bodySmall!.fontSize, tablet ? 14 : 12.5);
+    }
   });
 }

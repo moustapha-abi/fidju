@@ -1,21 +1,18 @@
 import 'package:flutter/material.dart';
 
 import 'fidju_colors.dart';
+import 'fidju_typography.dart';
 
 /// Thème Material commun aux applications FIDJU.
 abstract final class FidjuTheme {
-  /// Famille de police de la charte.
-  ///
-  /// Les fichiers de la police Outfit ne sont pas encore embarqués : tant
-  /// qu'ils manquent, Flutter utilise les polices de repli, puis la police
-  /// du système.
-  static const String fontFamily = 'Outfit';
+  /// Famille embarquée dans le paquet, graisses 400 à 800.
+  static const String fontFamily = FidjuTypography.fontFamily;
 
   /// Polices de repli quand Outfit n'est pas disponible sur l'appareil.
-  static const List<String> fontFamilyFallback = <String>['Roboto', 'sans-serif'];
+  static const List<String> fontFamilyFallback = FidjuTypography.fontFamilyFallback;
 
   /// Thème clair de la charte.
-  static ThemeData light() {
+  static ThemeData light({bool tablet = false}) {
     return ThemeData(
       colorScheme: const ColorScheme.light(
         primary: FidjuColors.yellow,
@@ -24,10 +21,18 @@ abstract final class FidjuTheme {
         onSecondary: FidjuColors.white,
         surface: FidjuColors.white,
         onSurface: FidjuColors.black,
+        error: FidjuColors.red,
+        onError: FidjuColors.white,
       ),
       scaffoldBackgroundColor: FidjuColors.white,
       fontFamily: fontFamily,
       fontFamilyFallback: fontFamilyFallback,
+      textTheme: FidjuTypography.theme(tablet: tablet),
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: FidjuColors.black,
+        selectionColor: FidjuColors.yellow,
+        selectionHandleColor: FidjuColors.black,
+      ),
     );
   }
 }

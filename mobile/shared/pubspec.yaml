@@ -16,3 +16,21 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logo/
+  fonts:
+    - family: Outfit
+      fonts:
+        - asset: fonts/Outfit-400.ttf
+          weight: 400
+        - asset: fonts/Outfit-500.ttf
+          weight: 500
+        - asset: fonts/Outfit-600.ttf
+          weight: 600
+        - asset: fonts/Outfit-700.ttf
+          weight: 700
+        - asset: fonts/Outfit-800.ttf
+          weight: 800

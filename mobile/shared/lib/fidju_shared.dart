@@ -1,3 +1,9 @@
 export 'src/fidju_colors.dart';
+export 'src/fidju_button.dart';
+export 'src/fidju_logo.dart';
+export 'src/fidju_metrics.dart';
+export 'src/fidju_states.dart';
+export 'src/fidju_text_field.dart';
 export 'src/fidju_theme.dart';
+export 'src/fidju_typography.dart';
 export 'src/wolof_fallback_localizations.dart';
