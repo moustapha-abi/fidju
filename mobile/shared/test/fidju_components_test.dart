@@ -26,8 +26,6 @@ void main() {
       testWidgets('actions sans troncature, tablette=$tablet, échelle=$scale', (tester) async {
         useCharterSurface(tester, tablet: tablet);
         int presses = 0;
-        final SemanticsHandle handle = tester.ensureSemantics();
-        addTearDown(handle.dispose);
         for (final FidjuButtonVariant variant in FidjuButtonVariant.values) {
           const String label = 'Confirmer cette action et continuer avec les informations affichées';
           await tester.pumpWidget(charterTestApp(
@@ -60,8 +58,6 @@ void main() {
         addTearDown(controller.dispose);
         final FocusNode focus = FocusNode();
         addTearDown(focus.dispose);
-        final SemanticsHandle handle = tester.ensureSemantics();
-        addTearDown(handle.dispose);
         const String label = 'Indiquez votre repère de départ';
         const String error = 'Ce repère est introuvable. Choisissez un autre lieu de départ.';
         await tester.pumpWidget(charterTestApp(
@@ -89,8 +85,6 @@ void main() {
   }
 
   testWidgets('bouton désactivé avec raison visible et sans action', (tester) async {
-    final SemanticsHandle handle = tester.ensureSemantics();
-    addTearDown(handle.dispose);
     await tester.pumpWidget(charterTestApp(FidjuButton(
       label: 'Continuer', onPressed: null, disabledReason: 'Connexion nécessaire.',
     )));
@@ -107,8 +101,6 @@ void main() {
   for (final FidjuLogoVariant variant in FidjuLogoVariant.values) {
     for (final Color background in [FidjuColors.white, FidjuColors.yellow, FidjuColors.black]) {
       testWidgets('logo $variant intact, protégé sur $background et accessible', (tester) async {
-        final SemanticsHandle handle = tester.ensureSemantics();
-        addTearDown(handle.dispose);
         final String label = variant == FidjuLogoVariant.complete
             ? 'FIDJU. Petit prix, grand confort\u00a0!' : 'FIDJU';
         await tester.pumpWidget(charterTestApp(ColoredBox(
