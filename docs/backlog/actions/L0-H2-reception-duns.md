@@ -111,3 +111,54 @@ Apple renvoie vers un formulaire dédié de D&B : [support.dnb.com/?CUST=APPLEDE
 | Play Console, compte organisation | numéro D-U-N-S obligatoire ; demande gratuite chez D&B | [Google Play, aide Play Console](https://support.google.com/googleplay/android-developer/answer/13634885) |
 
 Conséquence pour le calendrier : avec un numéro reçu aujourd'hui, Apple le reconnaît au plus tard le mardi 10 novembre ; la séance avec M. THIAM (section 3) peut se tenir à partir du mercredi 11 novembre. Le message de la section 4 reste valable en remplaçant « entre le lundi 9 et le vendredi 13 novembre » par « entre le mercredi 11 et le vendredi 13 novembre ».
+
+## 8. Point du 12 novembre 2026 : veille de la relance
+
+Aucune date de réception du D-U-N-S n'est consignée dans l'issue #11 au 12 novembre, 07 h 40 (heure de Dakar). Demain, vendredi 13 novembre, la demande du 30 octobre atteint deux semaines : c'est le seuil fixé par Apple pour écrire à Dun & Bradstreet. Date limite inscrite au planning de référence (section 7.1, ADR 0052) : 13 novembre.
+
+### Règle d'Apple, relue le 12 novembre
+
+Source : [Apple, D-U-N-S](https://developer.apple.com/support/D-U-N-S/) :
+
+- « please allow up to 5 business days to receive your number from D&B » ; aucune accélération possible ;
+- « If your application has taken longer than two weeks to process, please email D&B » : lien [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV) ;
+- « please allow up to 2 business days for Apple to receive your information from D&B ».
+
+Inchangé par rapport à la section 7.
+
+### Geste du titulaire demain, vendredi 13 novembre (10 minutes)
+
+1. Chercher dans la boîte de l'adresse ABI déclarée un e-mail de `dnb.com`.
+2. **Numéro reçu** : appliquer la section 2 (nom, adresse, forme juridique dans l'outil d'Apple) et noter la date dans #11. Ne pas envoyer la relance.
+3. **Rien reçu** : envoyer le texte de la section 5, en réponse à l'e-mail de confirmation de D&B s'il existe, sinon par le formulaire [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV). Noter la date d'envoi dans #11.
+
+### Conséquence pour la séance avec M. THIAM
+
+Planning de référence : séance au plus tard le vendredi 20 novembre (dès le D-U-N-S reconnu par Apple). Avec un numéro reçu le 13 novembre, Apple le reconnaît au plus tard le mardi 17 novembre. Le message de la section 4 devient :
+
+> Bonjour Christian,
+>
+> Le numéro D-U-N-S de Kanuuren SUARL est en cours chez Dun & Bradstreet. Dès qu'Apple le reconnaît, il nous faut une séance d'une heure ensemble pour ouvrir les comptes Google Play et Apple au nom de Kanuuren. C'est toi qui fais les gestes : les plateformes l'exigent du gérant.
+>
+> Ce qu'il faut avoir ce jour-là :
+> - ta pièce d'identité (CNI ou passeport) ;
+> - ton téléphone (codes de vérification et appel d'Apple) ;
+> - le nouveau mandat, que nous signerons tous les deux en début de séance.
+>
+> Peux-tu bloquer une heure entre le mardi 17 et le vendredi 20 novembre ? Je te confirme le jour dès que le numéro est reconnu.
+>
+> Moustapha
+
+À envoyer dès demain, avec ou sans numéro : réserver le créneau ne coûte rien et évite de perdre la semaine du 16 novembre.
+
+### Si aucun numéro n'arrive au 20 novembre
+
+Le compte Apple ne peut plus être ouvert avant la fin de novembre ; le critère 1 de G2 (TestFlight) passe sur la réserve « compte Apple » du planning (section 1.1). La Play Console exige aussi le D-U-N-S pour un compte organisation : l'Android reste démontrable en recette par APK direct, sans la piste de test.
+
+### Cases de l'issue #11 concernées
+
+- [x] Règle d'Apple relue et geste du 13 novembre décrit (12 novembre)
+- [ ] Relance envoyée à D&B, ou numéro reçu (13 novembre)
+- [ ] Créneau de la séance réservé avec M. THIAM (17 au 20 novembre)
+
+— Équipe FIDJU (agent product-owner)
