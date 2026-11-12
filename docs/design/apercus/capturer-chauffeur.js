@@ -43,9 +43,10 @@ const CAPTURES = [
 
   { lot: 'service', f: '01-planning-nominal', hash: 'p4/planning' },
   { lot: 'service', f: '02-planning-sans-reseau', hash: 'p4/planning', horsLigne: true },
-  { lot: 'service', f: '03-controle-nominal', hash: 'p4/controle' },
+  { lot: 'service', f: '03-controle-aucun-point', hash: 'p4/controle' },
   { lot: 'service', f: '04-controle-deux-points-coches', hash: 'p4/controle', clics: ['[data-act="check"][data-v="0"]', '[data-act="check"][data-v="1"]'] },
-  { lot: 'service', f: '05-controle-sans-reseau', hash: 'p4/controle', horsLigne: true },
+  { lot: 'service', f: '05-controle-sans-reseau-deux-points', hash: 'p4/controle', horsLigne: true, clics: ['[data-act="check"][data-v="0"]', '[data-act="check"][data-v="1"]'] },
+  { lot: 'service', f: '20-controle-quatre-points-coches', hash: 'p4/controle', clics: [0, 1, 2, 3].map((i) => '[data-act="check"][data-v="' + i + '"]') },
   { lot: 'service', f: '06-km-debut-nominal', hash: 'p4/km-debut' },
   { lot: 'service', f: '07-km-debut-erreur-inferieur', hash: 'p4/km-debut', variante: 0, clics: ['[data-act="kmValider"]'] },
   { lot: 'service', f: '08-km-debut-erreur-vide', hash: 'p4/km-debut', clics: Array(5).fill('.chf-clavier .eff').concat(['[data-act="kmValider"]']) },
@@ -58,6 +59,9 @@ const CAPTURES = [
   { lot: 'service', f: '15-disponible-sans-reseau', hash: 'p3/dispo', horsLigne: true },
   { lot: 'service', f: '16-km-fin-nominal', hash: 'p5/km-fin' },
   { lot: 'service', f: '17-km-fin-erreur-inferieur', hash: 'p5/km-fin', variante: 0, clics: ['[data-act="kmFinValider"]'] },
+  { lot: 'service', f: '21-km-debut-avertissement-releve-eleve', hash: 'p4/km-debut', variante: 2, clics: ['[data-act="kmValider"]'] },
+  { lot: 'service', f: '22-km-debut-avertissement-sans-reseau', hash: 'p4/km-debut', horsLigne: true, variante: 2, clics: ['[data-act="kmValider"]'] },
+  { lot: 'service', f: '23-km-fin-avertissement-releve-eleve', hash: 'p5/km-fin', variante: 1, clics: ['[data-act="kmFinValider"]'] },
   { lot: 'service', f: '18-service-ferme', hash: 'p5/ferme' },
   { lot: 'service', f: '19-service-ferme-sans-reseau', hash: 'p5/ferme', horsLigne: true },
 ];

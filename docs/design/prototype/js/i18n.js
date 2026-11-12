@@ -207,6 +207,8 @@ window.I18N = {
     'd.ctl.proprete': 'Cabine propre',
     'd.ctl.tablette': 'Téléphone fixé et alimenté',
     'd.ctl.ok': 'Tout est en ordre',
+    'd.ctl.raison': 'Touchez les quatre points pour continuer ({n} sur 4).',
+    'd.ctl.complet': 'Les quatre points sont vérifiés.',
     'd.ctl.signaler': 'Signaler un problème',
     'd.ctl.signalToast': 'Le problème sera signalé au gestionnaire',
 
@@ -217,6 +219,13 @@ window.I18N = {
     'd.km.vide': 'Saisissez le kilométrage du compteur avant de valider.',
     'd.km.ph': 'Touchez les chiffres du compteur',
     'd.km.effacer': 'Effacer',
+    'd.km.avertTitre': 'Vérifiez ce relevé',
+    'd.km.avertDernier': 'Dernier relevé',
+    'd.km.avertSaisi': 'Relevé saisi',
+    'd.km.avertEcart': 'Écart',
+    'd.km.avertTexte': 'Cet écart paraît élevé. Une faute de frappe est possible : relisez le compteur avant d\'enregistrer.',
+    'd.km.corriger': 'Corriger',
+    'd.km.confirmer': 'C\'est bien ça',
     'd.km.valider': 'Valider le kilométrage',
     'd.km.aide': 'Relevez le compteur du tricycle.',
 

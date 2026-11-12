@@ -137,12 +137,15 @@
   E.c_controle = function (c, d) {
     var items = ['d.ctl.pneus', 'd.ctl.feux', 'd.ctl.proprete', 'd.ctl.tablette'];
     d.checks = d.checks || {};
+    var n = items.filter(function (k, i) { return d.checks[i]; }).length, tout = n === items.length;
     var corps = '<h1 class="chf-h1">' + c.t('d.ctl.titre') + '</h1><p class="chf-sous">' + c.t('d.ctl.sous') + '</p>' +
       '<ul class="controles">' + items.map(function (k, i) {
         var on = !!d.checks[i];
         return '<li><button type="button" class="ctl' + (on ? ' on' : '') + '" role="checkbox" aria-checked="' + on + '" data-act="check" data-v="' + i + '"><span class="ctl-case">' + (on ? ic('valide', 22) : '') + '</span>' + c.t(k) + '</button></li>';
       }).join('') + '</ul>';
-    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="checkTout" data-go="km-debut">' + c.t('d.ctl.ok') + '</button>' +
+    /* Le bouton reste inactif tant que les quatre points ne sont pas touchés ; la raison est écrite juste au-dessus */
+    var actions = '<p class="chf-raison' + (tout ? ' ok' : '') + '" role="status">' + ic(tout ? 'valide' : 'info', 22) + '<span>' + c.t(tout ? 'd.ctl.complet' : 'd.ctl.raison', { n: n }) + '</span></p>' +
+      '<button type="button" class="btn btn-p tab-btn" ' + (tout ? 'data-go="km-debut"' : 'disabled aria-disabled="true"') + '>' + c.t('d.ctl.ok') + '</button>' +
       '<button type="button" class="btn btn-s tab-btn2" data-toast="' + ui.esc(c.t('d.ctl.signalToast')) + '">' + c.t('d.ctl.signaler') + '</button>';
     return ecranChf(c, d, corps, actions);
   };
@@ -158,14 +161,29 @@
   }
   function ecranKm(c, d, fin) {
     var val = fin ? (d.kmFin || '') : (d.km || '');
-    var dernier = fin ? '12 486' : '12 480';
+    var nb = function (n) { return Number(n).toLocaleString('fr-FR').replace(/[\s\u202f]/g, '\u00a0'); };
+    var ref = fin ? 12486 : 12480, dernier = nb(ref);
+    var actionKm = fin ? 'kmFinValider' : 'kmValider';
+    /* Relevé élevé : avertissement avant d'enregistrer, sans refus. « Corriger » est l'action principale :
+       une faute de frappe est le cas le plus probable, et un relevé enregistré à tort ne se corrige qu'au back-office. */
+    if (d.kmAvert && val) {
+      var corpsA = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('info', 36) + '</span>' +
+        '<h1 class="chf-h1">' + c.t('d.km.avertTitre') + '</h1></div>' +
+        '<dl class="chf-ecart"><div><dt>' + c.t('d.km.avertDernier') + '</dt><dd>' + dernier + '\u00a0km</dd></div>' +
+        '<div><dt>' + c.t('d.km.avertSaisi') + '</dt><dd>' + nb(val) + '\u00a0km</dd></div>' +
+        '<div class="ec"><dt>' + c.t('d.km.avertEcart') + '</dt><dd>+\u00a0' + nb(parseInt(val, 10) - ref) + '\u00a0km</dd></div></dl>' +
+        '<p class="chf-texte">' + c.t('d.km.avertTexte') + '</p>';
+      var actionsA = '<button type="button" class="btn btn-p tab-btn" data-act="kmCorriger">' + c.t('d.km.corriger') + '</button>' +
+        '<button type="button" class="btn btn-s tab-btn2" data-act="kmConfirmer">' + c.t('d.km.confirmer') + '</button>';
+      return ecranChf(c, d, corpsA, actionsA);
+    }
     var err = d.kmErreur ? '<p class="msg msg-err" role="alert">' + ic('info', 22) + '<span>' + c.t(d.kmErreur === 'vide' ? 'd.km.vide' : 'd.km.erreur', { km: dernier }) + '</span></p>' : '';
-    var aff = val ? Number(val).toLocaleString('fr-FR').replace(/[\s ]/g, ' ') : '';
+    var aff = val ? nb(val) : '';
     var corps = '<h1 class="chf-h1">' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '</h1>' +
       '<p class="chf-sous">' + c.t('d.km.dernier', { km: dernier }) + '</p>' +
       '<div class="chf-km' + (d.kmErreur ? ' err' : '') + '" role="status" aria-label="' + c.t(fin ? 'd.km.titreFin' : 'd.km.titre') + '">' + (aff ? '<b>' + aff + '</b><span>km</span>' : '<span class="ph">' + c.t('d.km.ph') + '</span>') + '</div>' +
       err + clavier(c);
-    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="' + (fin ? 'kmFinValider' : 'kmValider') + '">' + c.t('d.km.valider') + '</button>';
+    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="' + actionKm + '">' + c.t('d.km.valider') + '</button>';
     return ecranChf(c, d, corps, actions);
   }
   E.c_km_debut = function (c, d) { return ecranKm(c, d, false); };
