@@ -59,5 +59,5 @@ Pas plus d'une page. Des faits, pas d'adjectifs.
 ## Repères produit
 
 - Trois canaux de commande dès le lot 1 : app passager, opérateur au téléphone, course hélée démarrée par le chauffeur. Avec 3 tricycles, la course hélée et l'opérateur pèseront lourd.
-- Public : passagers parfois peu à l'aise avec l'écrit. Parcours en 3 écrans maximum, repères locaux plutôt qu'adresses, pictogrammes, français et wolof.
+- Public : passagers parfois peu à l'aise avec l'écrit. Parcours en 3 écrans maximum, repères locaux plutôt qu'adresses, pictogrammes, français seul (ADR 0057).
 - Les maquettes de référence sont décrites dans `docs/conception/maquettes.md`.
