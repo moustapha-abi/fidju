@@ -1,6 +1,6 @@
 # Captures : écran de connexion du chauffeur en portrait
 
-Issue #301 (première pull request), ADR 0056 (téléphone en portrait) et ADR 0055, décision 3 (zone des champs = page Keycloak intégrée). Captures de l'écran `c_connexion` du prototype, à 360 × 800 dp, densité 2 (720 × 1600 px), Chromium en français, police Outfit du site. Données fictives (matricule DEMO-002, plaque DEMO-ZG-02). Français seul (ADR 0057) : aucune bascule de langue.
+Issue #301 (première pull request), ADR 0056 (téléphone en portrait) et ADR 0055, décision 3 (zone des champs = page Keycloak intégrée). Captures de l'écran `c_connexion` du prototype, à 360 × 800 dp, densité 2 (720 × 1600 px), Chromium en français, police Outfit du site. Données fictives (matricule DEMO-002, plaque DEMO-ZG-02). Français seul (ADR 0057) : aucune bascule de langue. Libellé « Matricule » et mot « téléphone » dans les textes du chauffeur (arbitrage du 12 novembre 2026, ADR 0058) ; tailles tactiles 64, 72 et 96 dp confirmées.
 
 | Fichier | État |
 | --- | --- |

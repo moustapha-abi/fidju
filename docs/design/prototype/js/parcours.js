@@ -178,14 +178,14 @@
   P.push({
     id: 'p4', num: 4, titre: 'Prise de service du chauffeur', acteur: 'Chauffeur', appareils: ['tab'],
     resume: 'Connexion par matricule et mot de passe, planning, contrôle rapide du véhicule, kilométrage, passage au statut Disponible.',
-    erreurs: ['Identifiant ou mot de passe incorrect', 'Kilométrage inférieur au dernier relevé', 'Prise de service hors planning', 'Perte de réseau'],
+    erreurs: ['Matricule ou mot de passe incorrect', 'Kilométrage inférieur au dernier relevé', 'Prise de service hors planning', 'Perte de réseau'],
     init: function () { return { km: '12486', service: [], kmSuite: 'dispo', debut: '07:04' }; },
     chemin: ['connexion', 'planning', 'controle', 'km-debut', 'dispo'],
     etapes: {
       'connexion': { app: 'chf', ecran: 'c_connexion', titre: 'Connexion chauffeur', heure: '07:02',
-        note: 'Téléphone en portrait, une colonne (ADR 0056). Identifiant (matricule) et mot de passe créés par l\'administrateur ; pas de code SMS (ADR 0010). Les champs, le bouton et les messages d\'échec forment la page Keycloak intégrée ; le logo, l\'heure, le tricycle, les rappels et la bascule FR · WO sont natifs (ADR 0055). Un échec ne dit pas lequel des deux est faux.',
+        note: 'Téléphone en portrait, une colonne (ADR 0056). Matricule et mot de passe créés par l\'administrateur ; pas de code SMS (ADR 0010). Les champs, le bouton et les messages d\'échec forment la page Keycloak intégrée ; le logo, l\'heure, le tricycle, les rappels et la bascule FR · WO sont natifs (ADR 0055). Un échec ne dit pas lequel des deux est faux.',
         hl: 'Sans réseau : l\'app ne charge pas la page de connexion ; elle affiche son propre message et un bouton « Réessayer » (ADR 0055, règle 4 i).',
-        variantes: [{ label: 'Identifiant ou mot de passe incorrect', go: 'connexion', set: { loginErreur: true, loginTrop: false }, erreur: true },
+        variantes: [{ label: 'Matricule ou mot de passe incorrect', go: 'connexion', set: { loginErreur: true, loginTrop: false }, erreur: true },
           { label: 'Trop d\'essais (blocage temporaire)', go: 'connexion', set: { loginTrop: true, loginErreur: false }, erreur: true },
           { label: 'Voir la zone servie par Keycloak', go: 'connexion', set: { zoneKc: true }, aide: 'Cadre pointillé : la page de connexion intégrée (ADR 0055). Le reste de l\'écran est natif.' }] },
       'planning': { app: 'tab', ecran: 'c_planning', titre: 'Planning du chauffeur', heure: '07:03',
