@@ -1,12 +1,17 @@
 // Captures des écrans de l'app chauffeur en téléphone portrait (360 × 800), rendues depuis le prototype cliquable.
 //
 // Usage (depuis la racine du dépôt, Playwright et Chromium installés sur le poste) :
-//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--sans-outfit]
+//   node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--lot=connexion|service|tout] [--sans-outfit]
+//
+// Lots : « connexion » (écran de connexion, PR #305), « service » (planning, contrôle, kilométrage, hors planning,
+// disponible, service fermé : deuxième pull request de l'issue #301). Sans --lot, tous les états sont joués.
+// Les lots suivants (course, encaissement, alertes) s'ajoutent à CAPTURES au fil des migrations.
 //
 // Le script ouvre docs/design/prototype/index.html (file://), joue chaque état listé dans CAPTURES, enregistre
 // l'écran du téléphone (360 × 800 dp, densité 2) puis contrôle l'écran : aucun élément ne déborde du cadre,
 // aucun défilement dans la colonne, zones tactiles d'au moins 48 dp (64 dp pour les champs, 72 dp pour le
-// bouton principal), contraste WCAG AA de chaque texte visible. Le script échoue si un contrôle échoue ou si
+// bouton principal, 96 dp pour un geste clé), espace d'au moins 8 dp entre deux boutons, contraste WCAG AA de chaque
+// texte visible. Le script échoue si un contrôle échoue ou si
 // la console du prototype signale une erreur.
 //
 // Police : le prototype ne charge aucune police depuis Internet. Pour que les captures soient en Outfit, le
@@ -24,15 +29,37 @@ const PROTOTYPE = 'file://' + path.join(RACINE, 'docs', 'design', 'prototype', '
 const POLICE = 'file://' + path.join(RACINE, 'site', 'fonts', 'outfit-latin-wght.woff2');
 const L = 360, H = 800;
 
-// Chaque capture : adresse du parcours, langue, actions jouées avant la capture (variante, réseau, focus).
+// Chaque capture : lot, adresse du parcours, actions jouées avant la capture (variante, clics, réseau, focus).
+// `clics` : sélecteurs cliqués dans l'ordre, après la variante et le passage hors ligne.
+const KM = (n) => Array.from(String(n)).map((ch) => '.chf-clavier button[data-v="' + ch + '"]');
 const CAPTURES = [
-  { f: '01-connexion-nominal', hash: 'p4/connexion' },
-  { f: '02-connexion-echec', hash: 'p4/connexion', variante: 0 },
-  { f: '03-connexion-trop-d-essais', hash: 'p4/connexion', variante: 1 },
-  { f: '04-connexion-sans-reseau', hash: 'p4/connexion', horsLigne: true },
-  { f: '05-connexion-zone-keycloak', hash: 'p4/connexion', variante: 2 },
-  { f: '06-connexion-apres-fermeture-du-service', hash: 'p5/connexion' },
-  { f: '07-connexion-clavier-ouvert', hash: 'p4/connexion', focus: '#ident' },
+  { lot: 'connexion', f: '01-connexion-nominal', hash: 'p4/connexion' },
+  { lot: 'connexion', f: '02-connexion-echec', hash: 'p4/connexion', variante: 0 },
+  { lot: 'connexion', f: '03-connexion-trop-d-essais', hash: 'p4/connexion', variante: 1 },
+  { lot: 'connexion', f: '04-connexion-sans-reseau', hash: 'p4/connexion', horsLigne: true },
+  { lot: 'connexion', f: '05-connexion-zone-keycloak', hash: 'p4/connexion', variante: 2 },
+  { lot: 'connexion', f: '06-connexion-apres-fermeture-du-service', hash: 'p5/connexion' },
+  { lot: 'connexion', f: '07-connexion-clavier-ouvert', hash: 'p4/connexion', focus: '#ident' },
+
+  { lot: 'service', f: '01-planning-nominal', hash: 'p4/planning' },
+  { lot: 'service', f: '02-planning-sans-reseau', hash: 'p4/planning', horsLigne: true },
+  { lot: 'service', f: '03-controle-nominal', hash: 'p4/controle' },
+  { lot: 'service', f: '04-controle-deux-points-coches', hash: 'p4/controle', clics: ['[data-act="check"][data-v="0"]', '[data-act="check"][data-v="1"]'] },
+  { lot: 'service', f: '05-controle-sans-reseau', hash: 'p4/controle', horsLigne: true },
+  { lot: 'service', f: '06-km-debut-nominal', hash: 'p4/km-debut' },
+  { lot: 'service', f: '07-km-debut-erreur-inferieur', hash: 'p4/km-debut', variante: 0, clics: ['[data-act="kmValider"]'] },
+  { lot: 'service', f: '08-km-debut-erreur-vide', hash: 'p4/km-debut', clics: Array(5).fill('.chf-clavier .eff').concat(['[data-act="kmValider"]']) },
+  { lot: 'service', f: '09-km-debut-sans-reseau-erreur', hash: 'p4/km-debut', horsLigne: true, variante: 0, clics: ['[data-act="kmValider"]'] },
+  { lot: 'service', f: '10-km-debut-saisie-en-cours', hash: 'p4/km-debut', clics: Array(5).fill('.chf-clavier .eff').concat(KM(12512)) },
+  { lot: 'service', f: '11-hors-planning-nominal', hash: 'p4/hors-planning' },
+  { lot: 'service', f: '12-hors-planning-sans-reseau', hash: 'p4/hors-planning', horsLigne: true },
+  { lot: 'service', f: '13-disponible-nominal', hash: 'p4/dispo' },
+  { lot: 'service', f: '14-disponible-avec-courses-du-jour', hash: 'p3/dispo' },
+  { lot: 'service', f: '15-disponible-sans-reseau', hash: 'p3/dispo', horsLigne: true },
+  { lot: 'service', f: '16-km-fin-nominal', hash: 'p5/km-fin' },
+  { lot: 'service', f: '17-km-fin-erreur-inferieur', hash: 'p5/km-fin', variante: 0, clics: ['[data-act="kmFinValider"]'] },
+  { lot: 'service', f: '18-service-ferme', hash: 'p5/ferme' },
+  { lot: 'service', f: '19-service-ferme-sans-reseau', hash: 'p5/ferme', horsLigne: true },
 ];
 
 // Luminance relative et rapport de contraste (WCAG 2.1), exécutés dans la page.
@@ -56,27 +83,38 @@ function controleDansLaPage({ L, H }) {
   const decrit = (el) => (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : el.tagName.toLowerCase()) + ' « ' + (el.textContent || '').trim().slice(0, 28) + ' »';
   // 1. Débordements : tout élément visible doit rester dans le cadre (hors toast, invisible)
   app.querySelectorAll('*').forEach((el) => {
-    if (el.closest('.toast') || el.tagName === 'path' || el.tagName === 'rect' || el.tagName === 'circle' || el.tagName === 'svg' && el.closest('svg') !== el) return;
+    // Le contenu d'une carte SVG est rogné par son cadre (overflow masqué) : on contrôle le cadre, pas ses tracés
+    if (el.closest('.toast') || (el.closest('svg') && el.closest('svg') !== el)) return;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return;
     if (r.left < boite.left - 0.5 || r.right > boite.right + 0.5 || r.top < boite.top - 0.5 || r.bottom > boite.bottom + 0.5) pb.push('déborde du cadre : ' + decrit(el));
-    if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline' && !el.closest('svg')) pb.push('texte plus large que sa boîte : ' + decrit(el));
+    if ((el.textContent || '').trim() && el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline' && !el.closest('svg')) pb.push('texte plus large que sa boîte : ' + decrit(el));
   });
-  const bas = app.querySelector('.chf-bas');
-  if (bas && bas.scrollHeight > bas.clientHeight + 1) pb.push('la zone du bas défile (' + bas.scrollHeight + ' > ' + bas.clientHeight + ')');
-  const cnx = app.querySelector('.chf-cnx');
-  if (cnx && cnx.scrollHeight > cnx.clientHeight + 1) pb.push('la colonne défile');
+  // Aucune zone ne défile : les actions principales restent visibles (taille de texte par défaut)
+  app.querySelectorAll('.chf-bas, .chf-cnx, .chf-pan, .chf-dispo, .chf-corps').forEach((z) => {
+    if (z.scrollHeight > z.clientHeight + 1) pb.push('la zone ' + decrit(z) + ' défile (' + z.scrollHeight + ' > ' + z.clientHeight + ')');
+  });
   // 2. Zones tactiles
   const tactiles = [];
   app.querySelectorAll('button, input').forEach((el) => {
     const r = el.getBoundingClientRect();
     const zone = el.closest('label.champ') && el.tagName === 'INPUT' ? el.closest('label.champ').getBoundingClientRect() : r;
     let mini = 48;
-    if (el.classList.contains('tab-btn')) mini = 72;
-    else if (el.tagName === 'INPUT') mini = 64;
+    if (el.classList.contains('tres-grand')) mini = 96;
+    else if (el.classList.contains('tab-btn')) mini = 72;
+    else if (el.tagName === 'INPUT' || el.classList.contains('tab-btn2') || el.closest('.chf-clavier') || el.classList.contains('ctl')) mini = 64;
     tactiles.push(decrit(el) + ' : ' + Math.round(zone.width) + ' × ' + Math.round(zone.height) + ' (mini ' + mini + ')');
     if (zone.height < mini - 0.5 || zone.width < 48 - 0.5) pb.push('zone tactile trop petite : ' + decrit(el) + ' ' + Math.round(zone.width) + ' × ' + Math.round(zone.height));
   });
+  // Espace d'au moins 8 dp entre deux boutons, et aucun chevauchement
+  const boutons = Array.from(app.querySelectorAll('button')).filter((b) => b.getBoundingClientRect().width);
+  for (let i = 0; i < boutons.length; i++) {
+    for (let j = i + 1; j < boutons.length; j++) {
+      const a = boutons[i].getBoundingClientRect(), b = boutons[j].getBoundingClientRect();
+      const ecartX = Math.max(b.left - a.right, a.left - b.right), ecartY = Math.max(b.top - a.bottom, a.top - b.bottom);
+      if (Math.max(ecartX, ecartY) < 8 - 0.5) pb.push('boutons trop proches (' + Math.round(Math.max(ecartX, ecartY)) + ' dp) : ' + decrit(boutons[i]) + ' / ' + decrit(boutons[j]));
+    }
+  }
   // 3. Contrastes : chaque nœud de texte visible
   const contrastes = {};
   const w = document.createTreeWalker(app, NodeFilter.SHOW_TEXT);
@@ -97,13 +135,16 @@ function controleDansLaPage({ L, H }) {
     if (rr < seuil) pb.push('contraste insuffisant ' + rr.toFixed(2) + ' (seuil ' + seuil + ') : ' + decrit(el));
   }
   const rect = (sel) => { const e = app.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return { bas: Math.round(r.bottom - boite.top), haut: Math.round(r.top - boite.top) }; };
-  return { cadre: [Math.round(boite.width), Math.round(boite.height)], pb, tactiles, contrastes, bouton: rect('.tab-btn'), aide: rect('.chf-kc .aide') };
+  return { cadre: [Math.round(boite.width), Math.round(boite.height)], pb, tactiles, contrastes, bouton: rect('.btn-p'), aide: rect('.chf-kc .aide') };
 }
 
 (async () => {
   const sortie = process.argv[2];
   if (!sortie) { console.error('usage : node docs/design/apercus/capturer-chauffeur.js <dossier de sortie> [--sans-outfit]'); process.exit(2); }
   const sansOutfit = process.argv.includes('--sans-outfit');
+  const lotArg = (process.argv.find((a) => a.startsWith('--lot=')) || '--lot=tout').slice(6);
+  const aJouer = CAPTURES.filter((c) => lotArg === 'tout' || c.lot === lotArg);
+  if (!aJouer.length) { console.error('lot inconnu : ' + lotArg); process.exit(2); }
   fs.mkdirSync(sortie, { recursive: true });
   const navigateur = await chromium.launch({ args: ['--allow-file-access-from-files'] });
   const page = await navigateur.newPage({ viewport: { width: 1700, height: 1000 }, deviceScaleFactor: 2, locale: 'fr-FR', timezoneId: 'Africa/Dakar' });
@@ -114,7 +155,7 @@ function controleDansLaPage({ L, H }) {
 
   let echecs = 0;
   const rapport = [];
-  for (const cap of CAPTURES) {
+  for (const cap of aJouer) {
     for (const lang of ['fr']) {
       await page.goto(PROTOTYPE + '#' + cap.hash);
       await page.reload();
@@ -127,7 +168,9 @@ function controleDansLaPage({ L, H }) {
       await page.addStyleTag({ content: '.appareil.app-chf { box-shadow: none !important; border-radius: 0 !important; } .echelle { transform: none !important; }' });
       if (cap.horsLigne) await page.click('[data-net]');
       if (cap.variante != null) await page.click('.pn-bloc .var >> nth=' + cap.variante);
+      for (const sel of cap.clics || []) await page.click(sel);
       if (cap.focus) await page.focus(cap.focus);
+      await page.mouse.move(0, 0); // pas de survol : la couleur du bouton reste celle de la charte
       await page.waitForTimeout(250);
       const el = page.locator('.appareil.app-chf');
       const res = await page.evaluate(controleDansLaPage, { L, H });
@@ -140,6 +183,10 @@ function controleDansLaPage({ L, H }) {
       res.pb.forEach((p) => console.log('      - ' + p));
     }
   }
+  // Synthèse : contraste le plus faible de tous les textes visibles, toutes captures confondues
+  let pire = null;
+  rapport.forEach((r) => Object.entries(r.res.contrastes).forEach(([k, v]) => { if (!pire || v < pire.v) pire = { v, k, f: r.nom }; }));
+  if (pire) console.log('Contraste le plus faible : ' + pire.v + ' (' + pire.k + ') dans ' + pire.f);
   if (process.env.FIDJU_DETAIL) console.log(JSON.stringify(rapport[0].res.tactiles, null, 1), JSON.stringify(rapport[0].res.contrastes, null, 1));
   await navigateur.close();
   if (erreurs.length) { console.error('Erreurs dans la console du prototype :\n' + erreurs.join('\n')); process.exit(1); }
