@@ -116,7 +116,7 @@ Ordre du chemin critique (planning, section 4.2 : socle, puis connexions, puis s
 | 6 | Base locale chiffrée de la tablette, exclusion des sauvegardes | L1-MOB-00 (f) | idem | oui | 4 | cible 19 nov. |
 | 7 | Connexion du passager | L1-ACC-01, partie 4 (#90) | existants + `codex` | oui | 1, 2, 3, 5 | cible 18 nov. |
 | 8 | Destination par repères | L1-RID-01, partie 1 (#287) | `story`, `lot-1`, `ride`, `codex` | non | 1, 2, 3, 5 | cible 18 nov. |
-| 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2, 5 et ADR sur la saisie dans l’app | suspendue, texte à réécrire |
+| 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2, 5 et ADR sur la saisie dans l'app | suspendue, texte à réécrire |
 | 10 | Prise de service | L1-DRV-01, partie 3a (#107) | existants + `codex` | oui | 1 à 5, 9 | cible 20 nov. |
 | 11 | Fin de service | L1-DRV-01, partie 3b (#107) | idem | oui | 4, 10 | cible 23 nov. |
 | 12 | Envoi des positions en service | L1-TRK-01, partie 4 (#123) | existants + `codex` | oui | 4, 5, 6, 10 | cible 25 nov. |
