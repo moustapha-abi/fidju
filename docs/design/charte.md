@@ -269,6 +269,7 @@ Jeu utilisé dans le prototype (`prototype/js/icones.js`) : recherche, repère, 
 
 - Phrases courtes, au présent, qui disent quoi faire : « Payez 500 FCFA en espèces au chauffeur. »
 - Vouvoiement dans l'app passager ; formulation directe sur la tablette (« Je suis arrivé », « Je suis disponible »).
+- Typographie française (ADR 0051) : espace insécable U+00A0 devant « : ; ! ? », à l'intérieur des guillemets « » et entre un nombre et son unité de mesure, y compris en toutes lettres (« 10 minutes », « 5 jours », « 500 FCFA »). Pas d'espace insécable exigée entre un nombre et un nom compté (« 15 chiffres », « 3 courses »). Ne pas utiliser U+202F ni U+2011, non vérifiés dans la police Outfit embarquée.
 - Les textes d'interface vivent dans les fichiers de traduction `fr` et `wo` ; les textes wolof du prototype sont des propositions à relire par un locuteur natif (`docs/design/textes-wolof.md`).
 
 ## 10. Points de la charte à valider

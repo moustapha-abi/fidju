@@ -3,14 +3,16 @@ import fr from './fr.json';
 /**
  * Typographie française des textes du back-office (#177, charte section 3) :
  * espace insécable U+00A0 devant « : ; ! ? », à l'intérieur des guillemets « » et entre un
- * nombre et son unité. Les espaces fines (U+202F) et le trait d'union insécable (U+2011) ne
+ * nombre et son unité, même en toutes lettres (ADR 0051), sans les noms comptés.
+ * Les espaces fines (U+202F) et le trait d'union insécable (U+2011) ne
  * sont pas utilisés : leur rendu n'est pas vérifié dans la police Outfit embarquée.
  */
 
 const NBSP = '\u00a0';
 
-/** Unités de mesure suivies d'un nombre ou d'un paramètre d'interpolation (`{{km}} km`). */
-const UNIT_AFTER_ORDINARY_SPACE = /(?:\d|\}\}) (?:s|min|h|km|m|j|FCFA|%)(?![\p{L}\d])/u;
+/** Unités de mesure précédées d'un nombre ou d'un paramètre d'interpolation (`{{km}} km`). */
+const UNIT_AFTER_ORDINARY_SPACE =
+  /(?:\d|\}\}) (?:s|min|h|km|m|j|FCFA|%|secondes?|minutes?|heures?|jours?|semaines?|mois|ans?|années?|mètres?|kilomètres?|francs? CFA)(?![\p{L}\d])/u;
 
 interface Entry {
   readonly key: string;
@@ -103,7 +105,40 @@ describe('Typographie française des textes', () => {
       expect(typographyIssues('{{km}} km')).toHaveLength(1);
       expect(typographyIssues('500 FCFA')).toHaveLength(1);
       expect(typographyIssues('10 min')).toHaveLength(1);
-      expect(typographyIssues('10 minutes')).toEqual([]);
+      for (const unit of [
+        'seconde',
+        'secondes',
+        'minute',
+        'minutes',
+        'heure',
+        'heures',
+        'jour',
+        'jours',
+        'semaine',
+        'semaines',
+        'mois',
+        'an',
+        'ans',
+        'année',
+        'années',
+        'mètre',
+        'mètres',
+        'kilomètre',
+        'kilomètres',
+        'franc CFA',
+        'francs CFA',
+      ]) {
+        expect(typographyIssues(`10 ${unit}`)).toHaveLength(1);
+        expect(typographyIssues(`10${NBSP}${unit}`)).toEqual([]);
+        expect(typographyIssues(`{{value}} ${unit}`)).toHaveLength(1);
+        expect(typographyIssues(`{{value}}${NBSP}${unit}`)).toEqual([]);
+      }
+    });
+
+    it('conserve les espaces ordinaires devant les noms comptés', () => {
+      for (const text of ['{{max}} caractères', '9 chiffres', '10 courses', '2 comptes']) {
+        expect(typographyIssues(text)).toEqual([]);
+      }
     });
 
     it('refuse les espaces fines et le trait d’union insécable', () => {

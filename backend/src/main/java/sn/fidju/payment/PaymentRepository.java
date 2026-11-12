@@ -4,8 +4,12 @@ import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -31,6 +35,15 @@ class PaymentRepository {
     private static final String SHIFT_CASH_PAYMENTS = "SELECT id, ride_id, completed_at, amount_due_xof, amount_xof,"
             + " discrepancy_reason FROM fidju.payments"
             + " WHERE shift_id = :shiftId AND method = 'CASH' AND status = 'SUCCEEDED'";
+
+    /**
+     * Dernière tentative de paiement de chacune des courses données (index {@code payments_ride_idx}) : la plus récente
+     * par heure de réception, puis par identifiant (UUID v7, croissant dans le temps).
+     */
+    private static final String LAST_PAYMENTS_OF_RIDES = "SELECT DISTINCT ON (ride_id) id, ride_id, shift_id, method,"
+            + " status, revision, amount_xof, announced_price_xof, amount_due_xof, discrepancy_reason,"
+            + " recorded_by_user_id, recorded_by_role, occurred_at, created_at, completed_at FROM fidju.payments"
+            + " WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
 
     private static final String AFTER_POSITION = " AND (completed_at, id) > (:afterAt, :afterId)";
 
@@ -102,6 +115,45 @@ class PaymentRepository {
                         row.getLong("amount_due_xof"),
                         row.getLong("amount_xof"),
                         row.getString("discrepancy_reason")));
+    }
+
+    /**
+     * Dernière tentative de paiement de chacune des courses données ({@code UnpaidRide.lastPayment}), lue dans la
+     * transaction en cours ; une course sans paiement n'a pas d'entrée. Le motif d'écart est lu pour être rendu selon le
+     * lecteur, jamais journalisé.
+     */
+    Map<UUID, StoredPayment> findLastOfRides(Collection<UUID> rideIds) {
+        if (rideIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, StoredPayment> last = new HashMap<>();
+        jdbc.query(
+                LAST_PAYMENTS_OF_RIDES,
+                new MapSqlParameterSource("rideIds", List.copyOf(rideIds)),
+                (RowCallbackHandler) row -> {
+                    StoredPayment payment = new StoredPayment(
+                            row.getObject("id", UUID.class),
+                            row.getObject("ride_id", UUID.class),
+                            row.getObject("shift_id", UUID.class),
+                            PaymentMethod.valueOf(row.getString("method")),
+                            PaymentStatus.valueOf(row.getString("status")),
+                            row.getLong("revision"),
+                            row.getLong("amount_xof"),
+                            row.getLong("announced_price_xof"),
+                            row.getLong("amount_due_xof"),
+                            row.getString("discrepancy_reason"),
+                            row.getObject("recorded_by_user_id", UUID.class),
+                            row.getString("recorded_by_role"),
+                            instant(row.getObject("occurred_at", OffsetDateTime.class)),
+                            instant(row.getObject("created_at", OffsetDateTime.class)),
+                            instant(row.getObject("completed_at", OffsetDateTime.class)));
+                    last.put(payment.rideId(), payment);
+                });
+        return Map.copyOf(last);
+    }
+
+    private static Instant instant(OffsetDateTime value) {
+        return value == null ? null : value.toInstant();
     }
 
     private static OffsetDateTime utc(Instant instant) {

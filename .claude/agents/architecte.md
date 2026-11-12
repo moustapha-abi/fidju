@@ -1,6 +1,7 @@
 ---
 name: architecte
 description: Architecte logiciel de FIDJU. À utiliser pour définir ou faire évoluer le contrat d'API OpenAPI, le modèle de données et les migrations de référence, découper les modules Spring Modulith, rédiger une décision d'architecture (ADR) ou relire une pull request sous l'angle de la cohérence technique.
+model: opus
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 

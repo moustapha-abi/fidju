@@ -27,14 +27,21 @@
  * transmis au module Courses ({@link sn.fidju.ride.RidePaymentUpdates.SucceededPayment}) ne le contient pas. Toute
  * opération qui rend un {@code Payment} passe par {@code PaymentView.of(StoredPayment, PaymentReader)}.
  *
+ * <p>L1-PAY-02, partie 1 : liste « Courses non payées » du back-office ({@code GET /api/v1/payments/unpaid-rides},
+ * {@code listUnpaidRides}, ADR 0009) : courses {@code TERMINEE} sans paiement réussi, lues par l'API publique
+ * {@link sn.fidju.ride.RideQueries} du module Courses (vue {@code Ride} de {@code getRide}), avec leur dernière
+ * tentative de paiement ({@code PaymentView.of(StoredPayment, PaymentReader)}, motif d'écart selon le lecteur) et l'état
+ * du délai d'attente ({@code PaymentRules.isOverdue} : échéance du paiement mobile atteinte, ou course en espèces dont
+ * le service est fermé, lu par {@link sn.fidju.driver.ShiftQueries}). Aucune migration.
+ *
  * <p>Pas encore : annulation du paiement mobile
  * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), lecture des paiements
- * ({@code getPayment}, {@code listRidePayments}), courses non payées, paiement Wave, webhooks, remboursements, reçus,
- * messages WebSocket.
+ * ({@code getPayment}, {@code listRidePayments}), paiement Wave, webhooks, remboursements, reçus, messages WebSocket.
  *
  * <p>Dépend du module Courses par son API publique ({@link sn.fidju.ride.RidePaymentUpdates},
- * {@link sn.fidju.ride.RideStatus}), du module Chauffeurs par la SPI qu'il implémente
- * ({@link sn.fidju.driver.ShiftCollections}) et par son API publique ({@link sn.fidju.driver.CashHandovers} ;
+ * {@link sn.fidju.ride.RideQueries}, {@link sn.fidju.ride.RideStatus}), du module Chauffeurs par la SPI qu'il implémente
+ * ({@link sn.fidju.driver.ShiftCollections}) et par son API publique ({@link sn.fidju.driver.CashHandovers},
+ * {@link sn.fidju.driver.ShiftQueries} ;
  * dépendance prévue par {@code evenements-modules.md}, section 2, sans
  * cycle : {@code driver} ne dépend pas de {@code payment}) et du paquet technique partagé
  * ({@link sn.fidju.shared.CallingTablet}, {@link sn.fidju.shared.IdGenerator}).

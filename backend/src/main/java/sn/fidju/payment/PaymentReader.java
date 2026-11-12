@@ -27,9 +27,16 @@ record PaymentReader(UUID userId, Set<String> authorities) {
     static final String FLEET_MANAGER_AUTHORITY = "ROLE_FLEET_MANAGER";
     static final String ADMIN_AUTHORITY = "ROLE_ADMIN";
 
+    static final String SUPPORT_AUTHORITY = "ROLE_SUPPORT";
+
     PaymentReader {
         Objects.requireNonNull(userId, "userId");
         authorities = Set.copyOf(authorities);
+    }
+
+    /** Vrai si l'appelant porte le rôle {@code SUPPORT} : son accès aux courses servies est journalisé. */
+    boolean isSupport() {
+        return authorities.contains(SUPPORT_AUTHORITY);
     }
 
     /**
