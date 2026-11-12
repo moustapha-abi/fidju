@@ -87,6 +87,8 @@
     return parseInt(s, 10);
   }
   function duCourse(d) { return d.origine === 'app' ? ui.du(d) : 500; }
+  /* Au-delà de cet écart avec le dernier relevé, l'écran avertit avant d'enregistrer (sans refuser) */
+  var KM_ECART = 300;
   var ACTS = {
     dest: function (v, d) { d.dest = v; d.promo = null; d.promoSaisie = false; d.promoErreur = null; },
     'promo-ouvrir': function (v, d) { d.promoSaisie = true; d.promoErreur = null; },
@@ -103,24 +105,32 @@
     note: function (v, d) { d.note = +v; },
     connexion: function (v, d) { d.loginErreur = false; d.loginTrop = false; d.deconnecte = false; },
     check: function (v, d) { d.checks = d.checks || {}; d.checks[v] = !d.checks[v]; },
-    checkTout: function (v, d) { d.checks = { 0: true, 1: true, 2: true, 3: true }; },
     km: function (v, d) {
       var cle = S.step === 'km-fin' ? 'kmFin' : 'km';
       var s = d[cle] || '';
       if (v === 'eff') s = s.slice(0, -1); else if (s.length < 7) s = (s === '0' ? '' : s) + v;
-      d[cle] = s; d.kmErreur = false;
+      d[cle] = s; d.kmErreur = false; d.kmAvert = false;
     },
     kmValider: function (v, d) {
       var n = parseInt(d.km || '0', 10);
-      if (!n || n < 12480) { d.kmErreur = true; return false; }
-      d.kmErreur = false; d.serviceOuvert = true;
+      if (!n) { d.kmErreur = 'vide'; return false; }
+      if (n < 12480) { d.kmErreur = 'bas'; return false; }
+      d.kmErreur = false;
+      if (n - 12480 > KM_ECART && !d.kmAvert) { d.kmAvert = true; return false; }
+      d.kmAvert = false; d.serviceOuvert = true;
       return d.horsPlanning ? 'hors-planning' : (d.kmSuite || 'dispo');
     },
     kmFinValider: function (v, d) {
       var n = parseInt(d.kmFin || '0', 10);
-      if (!n || n < 12486) { d.kmErreur = true; return false; }
-      d.kmErreur = false; return 'recap';
+      if (!n) { d.kmErreur = 'vide'; return false; }
+      if (n < 12486) { d.kmErreur = 'bas'; return false; }
+      d.kmErreur = false;
+      if (n - 12486 > KM_ECART && !d.kmAvert) { d.kmAvert = true; return false; }
+      d.kmAvert = false; return 'recap';
     },
+    /* Avertissement « relevé élevé » : corriger revient à la saisie, confirmer enregistre (ADR 0060) */
+    kmCorriger: function (v, d) { d.kmAvert = false; return false; },
+    kmConfirmer: function (v, d) { d.kmAvert = true; return ACTS[S.step === 'km-fin' ? 'kmFinValider' : 'kmValider'](v, d); },
     helee: function (v, d) { d.heleeDest = null; },
     heleeDest: function (v, d) { d.heleeDest = v; },
     terminer: function () {},

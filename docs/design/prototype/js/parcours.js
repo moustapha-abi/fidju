@@ -149,8 +149,8 @@
     init: function () { return { origine: 'helee', paiement: 'especes', service: matinee().concat([course('C-DEMO-1026', '09:58', 'helee', 500, 'especes')]), courseId: 'C-DEMO-1030', apresPaye: 'dispo-apres', debut: '07:04' }; },
     chemin: ['dispo', 'helee', 'paiement', 'encaisser', 'paye', 'dispo-apres'],
     etapes: {
-      'dispo': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'Disponible', heure: '10:12',
-        note: 'Gros bouton « Course hélée : démarrer », compteurs « Courses du jour » et « Espèces à remettre ».' },
+      'dispo': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'Disponible', heure: '10:12',
+        note: 'Téléphone en portrait : carte en haut, état « Disponible » en grand, compteurs « Courses du jour » et « Espèces à remettre », puis le geste clé « Course hélée » (96 dp) et « Fermer mon service » en action secondaire. Sans réseau, aucune nouvelle course n\'arrive : l\'état le dit, la course hélée reste possible. Les écrans de la course restent en paysage tant qu\'ils ne sont pas migrés (issue #301).' },
       'helee': { app: 'tab', ecran: 'c_helee', ref: 4, statut: 'EN_COURSE', titre: 'Course hélée démarrée', heure: '10:12',
         note: 'Un seul geste crée la course au statut EN_COURSE, origine « hélée », départ à la position actuelle, prix 500 FCFA. La destination se saisit pendant ou à la fin, sans effet sur le prix. Le bouton Alerte ouvre la confirmation du parcours 6.',
         hl: 'Sans réseau : la course est créée sur la tablette et envoyée au retour du réseau.',
@@ -170,7 +170,7 @@
         note: 'Même écran que le parcours 6 : l\'alerte part avec la position de la tablette. « Revenir à la course » ramène à la course hélée. La réception par l\'opérateur au back-office se joue dans le parcours 6.',
         hl: 'Sans réseau (proposition) : l\'alerte part au retour du réseau ; le chauffeur peut appeler l\'opérateur.',
         variantes: [{ label: 'Alerte sans réseau', net: false, go: 'c-alerte-envoyee', erreur: true }] },
-      'dispo-apres': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'De nouveau disponible', heure: '10:21', note: 'Retour au statut Disponible, compteurs à jour.' }
+      'dispo-apres': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'De nouveau disponible', heure: '10:21', note: 'Retour au statut Disponible, compteurs à jour.' }
     }
   });
 
@@ -188,17 +188,18 @@
         variantes: [{ label: 'Matricule ou mot de passe incorrect', go: 'connexion', set: { loginErreur: true, loginTrop: false }, erreur: true },
           { label: 'Trop d\'essais (blocage temporaire)', go: 'connexion', set: { loginTrop: true, loginErreur: false }, erreur: true },
           { label: 'Voir la zone servie par Keycloak', go: 'connexion', set: { zoneKc: true }, aide: 'Cadre pointillé : la page de connexion intégrée (ADR 0055). Le reste de l\'écran est natif.' }] },
-      'planning': { app: 'tab', ecran: 'c_planning', titre: 'Planning du chauffeur', heure: '07:03',
-        note: 'Le chauffeur voit son planning (L1-DRV-04). Sans réseau : dernière version reçue, avec sa date.' },
-      'controle': { app: 'tab', ecran: 'c_controle', titre: 'Contrôle rapide du véhicule', heure: '07:03',
-        note: 'Contrôle prévu au parcours 4 du dossier ; liste des points proposée, à valider par le product owner (aucune story ne la détaille).' },
-      'km-debut': { app: 'tab', ecran: 'c_km_debut', titre: 'Relevé du kilométrage', heure: '07:04',
-        note: 'Pavé numérique à grosses touches. Un relevé inférieur au dernier est refusé (L1-FLT-02).',
+      'planning': { app: 'chf', ecran: 'c_planning', titre: 'Planning du chauffeur', heure: '07:03',
+        note: 'Le chauffeur voit son planning (L1-DRV-04) et prend son service d\'un geste. « Ce n\'est pas moi » ramène à la connexion. Sans réseau : dernière version reçue, avec sa date.' },
+      'controle': { app: 'chf', ecran: 'c_controle', titre: 'Contrôle avant service', heure: '07:03',
+        note: 'Contrôle prévu au parcours 4 du dossier ; liste des quatre points proposée, à valider par le product owner (aucune story ne la détaille). « Tout est en ordre » reste inactif tant que les quatre points ne sont pas touchés, avec la raison écrite au-dessus et le compte (« 2 sur 4 ») ; il ne coche rien à la place du chauffeur (choix du product owner du 12 novembre 2026, ADR 0060). « Signaler un problème » reste toujours possible.' },
+      'km-debut': { app: 'chf', ecran: 'c_km_debut', titre: 'Relevé du kilométrage', heure: '07:04',
+        note: 'Pavé numérique à grosses touches (64 dp) et gros chiffres. Un relevé inférieur au dernier est refusé avec un message clair (L1-FLT-02) ; un relevé vide aussi. Un relevé supérieur de plus de 300 km au dernier déclenche un avertissement avant l\'enregistrement, sans refus (« Corriger » en action principale, « C\'est bien ça » en secondaire ; ADR 0060). Sans réseau, le relevé est mis en file avec l\'ouverture du service.',
         variantes: [{ label: 'Kilométrage inférieur au dernier relevé', go: 'km-debut', set: { km: '12400', kmErreur: false }, erreur: true, aide: 'Puis appuyez sur « Valider le kilométrage ».' },
-          { label: 'Prise de service hors planning', go: 'km-debut', set: { horsPlanning: true }, aide: 'Puis validez le kilométrage.' }] },
-      'hors-planning': { app: 'tab', ecran: 'c_hors_planning', titre: 'Hors planning : signalement', heure: '07:04',
+          { label: 'Prise de service hors planning', go: 'km-debut', set: { horsPlanning: true }, aide: 'Puis validez le kilométrage.' },
+          { label: 'Kilométrage anormalement élevé', go: 'km-debut', set: { km: '92480', kmErreur: false, kmAvert: false }, aide: 'Puis « Valider le kilométrage » : avertissement avant d\'enregistrer, « Corriger » ou « C\'est bien ça ».' }] },
+      'hors-planning': { app: 'chf', ecran: 'c_hors_planning', titre: 'Hors planning : signalement', heure: '07:04',
         note: 'Le service s\'ouvre et le gestionnaire est averti au back-office (alerte « prise de service hors planning »).' },
-      'dispo': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'Service ouvert, disponible', heure: '07:04', set: { serviceOuvert: true },
+      'dispo': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'Service ouvert, disponible', heure: '07:04', set: { serviceOuvert: true },
         note: 'Début de service horodaté, rattaché au créneau planifié. Le chauffeur passe « Disponible ».' }
     }
   });
@@ -218,8 +219,8 @@
     },
     chemin: ['dispo', 'km-fin', 'recap', 'ferme', 'connexion', 'bo-caisse', 'bo-remise', 'bo-remise-validee'],
     etapes: {
-      'dispo': { app: 'tab', ecran: 'c_dispo', ref: 4, titre: 'Fin de journée', heure: '15:00',
-        note: 'Le chauffeur ouvre « Fermer mon service » en haut du panneau.',
+      'dispo': { app: 'chf', ecran: 'c_dispo', ref: 4, titre: 'Fin de journée', heure: '15:00',
+        note: 'Le chauffeur touche « Fermer mon service », en bas du panneau.',
         variantes: [{ label: 'Une course est en cours', go: 'fin-refusee', erreur: true },
           { label: 'Un paiement Wave est en attente', go: 'fin-wave', erreur: true, aide: 'Course C-DEMO-1022 : encaissez-la en espèces ou fermez quand même.',
             set: function (d) { var r = ui.course(d, 'C-DEMO-1022'); r.mode = 'wave'; r.statut = 'TERMINEE'; r.recu = null; d.optionB = false; } }] },
@@ -229,12 +230,14 @@
         note: 'Question ouverte L1-DRV-01. Option A : fermeture refusée tant que le paiement n\'est pas reçu ou encaissé (seul le bouton « Encaisser en espèces » existe). Option B : le bouton « Fermer quand même » laisse la course dans « Courses non payées ». À trancher par le product owner.' },
       'encaisser-fin': { app: 'tab', ecran: 'c_encaisser', ref: 4, statut: 'TERMINEE', titre: 'Encaisser avant de fermer', heure: '15:01', note: 'Encaissement en espèces de la course en attente.' },
       'paye': { app: 'tab', ecran: 'c_paye', ref: 4, statut: 'PAYEE', titre: 'Course payée', heure: '15:01', note: 'La course est payée en espèces : elle entre dans le montant attendu de la remise ; retour à la fermeture du service.' },
-      'km-fin': { app: 'tab', ecran: 'c_km_fin', titre: 'Kilométrage de fin', heure: '15:01', note: 'Relevé de fin de service, contrôlé comme le relevé de début.' },
+      'km-fin': { app: 'chf', ecran: 'c_km_fin', titre: 'Kilométrage de fin', heure: '15:01', note: 'Relevé de fin de service, contrôlé comme le relevé de début : refusé s\'il est inférieur au dernier relevé (le relevé de début du service).',
+        variantes: [{ label: 'Kilométrage inférieur au dernier relevé', go: 'km-fin', set: { kmFin: '12400', kmErreur: false }, erreur: true, aide: 'Puis appuyez sur « Valider le kilométrage ».' },
+          { label: 'Kilométrage anormalement élevé', go: 'km-fin', set: { kmFin: '92538', kmErreur: false, kmAvert: false }, erreur: true, aide: 'Puis « Valider le kilométrage » : avertissement, sans refus.' }] },
       'recap': { app: 'tab', ecran: 'c_recap', titre: 'Récapitulatif du service', heure: '15:02',
         note: 'Courses du service et montant attendu de la remise, calculé à partir des courses payées en espèces : 1 900 FCFA, ou 2 400 FCFA si la course Wave en attente a été encaissée en espèces. Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012).',
         hl: 'Sans réseau : la fermeture est mise en file derrière les encaissements en attente, pour que la remise les inclue (L1-DRV-01).' },
-      'ferme': { app: 'tab', ecran: 'c_ferme', titre: 'Service fermé, déconnexion', heure: '15:02',
-        note: 'Remise REM-DEMO-0042 créée ; la tablette déconnecte le chauffeur (ADR 0010). Déconnexion automatique proposée, à confirmer (question L1-ACC-02).' },
+      'ferme': { app: 'chf', ecran: 'c_ferme', titre: 'Service fermé, déconnexion', heure: '15:02',
+        note: 'Remise REM-DEMO-0042 créée par le système, montant à remettre au gestionnaire ; le téléphone déconnecte le chauffeur (ADR 0010). Déconnexion automatique proposée, à confirmer (question L1-ACC-02). Sans réseau, le téléphone ne peut rien affirmer : la fermeture est seulement enregistrée et mise en file, le service reste ouvert, aucun numéro de remise (créée par le serveur, ADR 0012), aucune déconnexion tant que le serveur n\'a pas accepté la fermeture (ADR 0014, point 4).' },
       'connexion': { app: 'chf', ecran: 'c_connexion', titre: 'Retour à l\'écran de connexion', heure: '15:03', set: { deconnecte: true },
         note: 'La tablette partagée revient à l\'écran de connexion pour le chauffeur suivant.',
         evt: { label: 'Le gestionnaire ouvre la caisse', go: 'bo-caisse' } },
