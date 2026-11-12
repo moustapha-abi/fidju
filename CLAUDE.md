@@ -141,7 +141,7 @@ Toute pull request qui touche au **paiement**, à l'**authentification**, aux **
 
 ## Conventions techniques
 
-- **Langue** : identifiants de code en anglais ; documentation, messages de commit, libellés d'interface en français. Textes d'interface toujours dans les fichiers de traduction, jamais en dur : `fr` et `wo` pour les apps passager et chauffeur, `fr` seul pour le back-office (ADR 0016).
+- **Langue** : identifiants de code en anglais ; documentation, messages de commit, libellés d'interface en français. Textes d'interface toujours dans les fichiers de traduction, jamais en dur. Français seul partout : apps passager et chauffeur, back-office, SMS et notifications (ADR 0057). Aucune bascule de langue.
 - **Back-end** : Java 21, Spring Boot 3, Spring Modulith. Package racine `sn.fidju`. Un module par domaine : `account`, `pricing`, `ride`, `dispatch`, `tracking`, `payment`, `driver`, `fleet`, `safety`, `notification`. Les modules communiquent par événements ou par leur API publique, jamais par leurs classes internes.
 - **API** : REST sous `/api/v1`, contrat OpenAPI d'abord. Temps réel par WebSocket STOMP sous `/ws`.
 - **Base de données** : PostgreSQL avec PostGIS et TimescaleDB. Migrations Flyway uniquement, jamais de modification de schéma à la main. Coordonnées en `geography(Point, 4326)`.

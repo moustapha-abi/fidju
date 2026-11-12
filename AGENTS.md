@@ -38,6 +38,6 @@ Appliquer les règles de `CLAUDE.md` aux fichiers modifiés et à leurs usages. 
 - **Courses et réseau dégradé** : transitions conformes aux statuts du projet et journalisées ; file locale et renvoi côté mobile.
 - **Validation sensible** : une PR touchant paiement, authentification, données personnelles ou positions GPS doit porter `validation-humaine`, recevoir la revue `conformite` et l'accord écrit du product owner titulaire avant fusion (ADR 0008). Signaler les exigences manquantes ; ne pas déduire une validation de la seule description de la PR.
 - **Preuves** : critères d'acceptation vérifiés, tests du code métier et résultats CI ; documentation actualisée en cas de changement du comportement visible, de l'API ou du modèle de données.
-- **Interface** : textes dans les traductions `fr` et `wo` pour les apps mobiles, `fr` seul pour le back-office (ADR 0016), zones tactiles d'au moins 48 dp et contrastes WCAG AA.
+- **Interface** : textes dans les fichiers de traduction, en `fr` seul pour les apps mobiles et le back-office, sans bascule de langue (ADR 0057), zones tactiles d'au moins 48 dp et contrastes WCAG AA.
 
 Formuler les constats en français, avec un emplacement précis, l'impact concret et la règle applicable. Distinguer défaut de code et validation encore attendue. Ne pas présenter comme vérifié un test non exécuté, une CI inaccessible ou une approbation absente.

@@ -19,7 +19,7 @@ Les écrans de référence sont décrits dans `docs/conception/maquettes.md`.
 - Client d'API généré ou écrit d'après `docs/api/openapi.yaml`, jamais de route inventée.
 - **Réseau dégradé** : toute action (accepter une course, la démarrer, l'encaisser) est enregistrée localement puis envoyée, avec un identifiant client unique pour éviter les doublons. Les positions sont mises en file pendant une coupure et renvoyées au retour du réseau.
 - **Positions** : envoi plus fréquent en course qu'au repos ; respect des contraintes de fond d'écran Android (service au premier plan, notification persistante).
-- **Textes** : fichiers de traduction `fr` et `wo`, aucun texte en dur. Pictogrammes doublés d'un libellé.
+- **Textes** : fichiers de traduction en `fr` seul (ADR 0057), aucun texte en dur, aucune bascule de langue. Pictogrammes doublés d'un libellé.
 - **Accessibilité** : zones tactiles d'au moins 48 dp, contrastes WCAG AA, tailles de texte adaptables.
 - **Charte** : jaune `#F6C21C`, noir `#141414`, vert `#1B7A2E`, police Outfit.
 - Tests : widgets et logique en tests unitaires, parcours principal en test d'intégration.
