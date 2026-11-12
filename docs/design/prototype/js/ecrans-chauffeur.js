@@ -180,17 +180,29 @@
     return ecranChf(c, d, corps, actions);
   };
 
-  /* Service fermé : remise créée par le système (ADR 0012), déconnexion */
+  /* Service fermé. En ligne : le serveur a accepté la fermeture, créé la remise (ADR 0012) et déconnecte le
+     chauffeur (ADR 0014, point 4). Sans réseau, le téléphone ne peut rien affirmer de cela : la fermeture est
+     seulement enregistrée sur le téléphone, mise en file, et le service reste ouvert tant que l'envoi n'est pas fait. */
   E.c_ferme = function (c, d) {
-    var t = ui.totaux(d);
-    var corps = '<div class="chf-centre"><span class="icone-ronde vert">' + ic('valide', 36) + '</span>' +
-      '<h1 class="chf-h1">' + c.t('d.ferme.titre', { h: '15:02' }) + '</h1>' +
-      '<p class="chf-texte">' + c.t('d.ferme.remise', { id: 'REM-DEMO-0042' }) + '</p></div>' +
-      '<div class="chf-remise"><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
-      (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') +
-      '<p>' + c.t('d.ferme.remettre') + '</p></div>' +
-      '<div class="chf-deco">' + ui.spinner(28) + '<span>' + c.t('d.ferme.deconnexion') + '</span></div>';
-    var actions = '<button type="button" class="btn btn-p tab-btn" data-act="deconnecter" data-go="connexion">' + c.t('d.ferme.ok') + '</button>';
+    var t = ui.totaux(d), corps, actions;
+    if (c.online) {
+      corps = '<div class="chf-centre"><span class="icone-ronde vert">' + ic('valide', 36) + '</span>' +
+        '<h1 class="chf-h1">' + c.t('d.ferme.titre', { h: '15:02' }) + '</h1>' +
+        '<p class="chf-texte">' + c.t('d.ferme.remise', { id: 'REM-DEMO-0042' }) + '</p></div>' +
+        '<div class="chf-remise"><small>' + c.t('d.cpt.especes') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
+        (t.declare !== t.attendu ? '<span>' + c.t('d.rec.declare', { m: ui.fcfa(t.declare) }) + '</span>' : '') +
+        '<p>' + c.t('d.ferme.remettre') + '</p></div>' +
+        '<div class="chf-deco">' + ui.spinner(28) + '<span>' + c.t('d.ferme.deconnexion') + '</span></div>';
+      actions = '<button type="button" class="btn btn-p tab-btn" data-act="deconnecter" data-go="connexion">' + c.t('d.ferme.ok') + '</button>';
+    } else {
+      corps = '<div class="chf-centre"><span class="icone-ronde jaune">' + ic('attente', 36) + '</span>' +
+        '<h1 class="chf-h1">' + c.t('d.ferme.hlTitre') + '</h1>' +
+        '<p class="chf-texte">' + c.t('d.ferme.hlTexte') + '</p></div>' +
+        '<div class="chf-remise indicatif"><small>' + c.t('d.ferme.hlMontant') + '</small><b>' + ui.fcfa(t.attendu) + '</b>' +
+        '<p>' + c.t('d.ferme.hlConfirme') + '</p></div>' +
+        '<p class="chf-consigne">' + ic('info', 22) + '<span>' + c.t('d.ferme.hlConsigne') + '</span></p>';
+      actions = '<button type="button" class="btn btn-p tab-btn" data-toast="' + ui.esc(c.t('d.cnx.toujours')) + '">' + ic('actualiser', 26) + c.t('d.ferme.hlEnvoyer') + '</button>';
+    }
     return ecranChf(c, d, corps, actions);
   };
 

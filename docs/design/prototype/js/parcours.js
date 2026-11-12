@@ -235,7 +235,7 @@
         note: 'Courses du service et montant attendu de la remise, calculé à partir des courses payées en espèces : 1 900 FCFA, ou 2 400 FCFA si la course Wave en attente a été encaissée en espèces. Le chauffeur ne saisit aucun montant : la remise est créée par le système à la fermeture (ADR 0012).',
         hl: 'Sans réseau : la fermeture est mise en file derrière les encaissements en attente, pour que la remise les inclue (L1-DRV-01).' },
       'ferme': { app: 'chf', ecran: 'c_ferme', titre: 'Service fermé, déconnexion', heure: '15:02',
-        note: 'Remise REM-DEMO-0042 créée par le système, montant à remettre au gestionnaire ; le téléphone déconnecte le chauffeur (ADR 0010). Déconnexion automatique proposée, à confirmer (question L1-ACC-02).' },
+        note: 'Remise REM-DEMO-0042 créée par le système, montant à remettre au gestionnaire ; le téléphone déconnecte le chauffeur (ADR 0010). Déconnexion automatique proposée, à confirmer (question L1-ACC-02). Sans réseau, le téléphone ne peut rien affirmer : la fermeture est seulement enregistrée et mise en file, le service reste ouvert, aucun numéro de remise (créée par le serveur, ADR 0012), aucune déconnexion tant que le serveur n\'a pas accepté la fermeture (ADR 0014, point 4).' },
       'connexion': { app: 'chf', ecran: 'c_connexion', titre: 'Retour à l\'écran de connexion', heure: '15:03', set: { deconnecte: true },
         note: 'La tablette partagée revient à l\'écran de connexion pour le chauffeur suivant.',
         evt: { label: 'Le gestionnaire ouvre la caisse', go: 'bo-caisse' } },

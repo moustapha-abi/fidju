@@ -10,7 +10,7 @@ Issue #301 (deuxième pull request), ADR 0056 (téléphone en portrait), ADR 005
 | `04-controle-deux-points-coches-fr.png` | Contrôle : deux points cochés |
 | `05-controle-sans-reseau-fr.png` | Contrôle sans réseau |
 | `06-km-debut-nominal-fr.png` | Kilométrage de début : relevé saisi, pavé numérique |
-| `07-km-debut-erreur-inferieur-fr.png` | Erreur : relevé inférieur au dernier (12 400 pour 12 480) |
+| `07-km-debut-erreur-inferieur-fr.png` | Erreur : relevé inférieur au dernier (12 400 pour 12 480), avec l'issue « Si le compteur est juste, prévenez le gestionnaire » |
 | `08-km-debut-erreur-vide-fr.png` | Erreur : validation sans chiffre |
 | `09-km-debut-sans-reseau-erreur-fr.png` | Sans réseau, avec l'erreur : le cas le plus chargé, tout tient |
 | `10-km-debut-saisie-en-cours-fr.png` | Saisie en cours (12 512) |
@@ -21,8 +21,8 @@ Issue #301 (deuxième pull request), ADR 0056 (téléphone en portrait), ADR 005
 | `15-disponible-sans-reseau-fr.png` | Disponible sans réseau : l'état dit qu'aucune course n'arrive |
 | `16-km-fin-nominal-fr.png` | Kilométrage de fin |
 | `17-km-fin-erreur-inferieur-fr.png` | Erreur : fin de service inférieure au dernier relevé |
-| `18-service-ferme-fr.png` | Service fermé : remise créée, montant à remettre, déconnexion |
-| `19-service-ferme-sans-reseau-fr.png` | Service fermé sans réseau |
+| `18-service-ferme-fr.png` | Service fermé (en ligne : fermeture acceptée par le serveur, qui a créé la remise et déconnecte le chauffeur, ADR 0012 et 0014) |
+| `19-service-ferme-sans-reseau-fr.png` | Fermeture enregistrée sans réseau : le téléphone n'annonce ni service fermé, ni numéro de remise, ni déconnexion ; le service reste ouvert, le montant est indicatif, « Gardez le téléphone allumé et restez à portée du réseau » (avis de conformité, condition C1) |
 
 ## Ce qui change par rapport à la tablette en paysage
 
@@ -31,6 +31,7 @@ Issue #301 (deuxième pull request), ADR 0056 (téléphone en portrait), ADR 005
 - Libellés raccourcis pour tenir sur 328 dp : « Prendre mon service » (au lieu de « Commencer la prise de service »), « Tout est en ordre » (au lieu de « Tout est en ordre, continuer »), « Contrôle avant service », « Inférieur au dernier relevé (12 480 km). Vérifiez le compteur. ». Mot « téléphone » partout (« Téléphone fixé et alimenté »).
 - Les écrans de service n'affichent plus la carte, sauf « Disponible » : elle n'aide pas le geste à ce moment.
 - Sans réseau, l'écran « Disponible » ne promet plus de course : le bloc d'état le dit.
+- Sans réseau, « Service fermé » ne ment plus : la fermeture est seulement enregistrée sur le téléphone et mise en file (le serveur seul accepte la fermeture, crée la remise et autorise la déconnexion). Le bouton devient « Réessayer l'envoi » ; il n'y a plus de « Terminer » qui déconnecterait.
 
 ## Écrans laissés en paysage (lots suivants de l'issue #301)
 

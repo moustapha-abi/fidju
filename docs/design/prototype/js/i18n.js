@@ -213,7 +213,7 @@ window.I18N = {
     'd.km.titre': 'Kilométrage de début',
     'd.km.titreFin': 'Kilométrage de fin',
     'd.km.dernier': 'Dernier relevé : {km} km',
-    'd.km.erreur': 'Inférieur au dernier relevé ({km} km). Vérifiez le compteur.',
+    'd.km.erreur': 'Inférieur au dernier relevé ({km} km). Vérifiez le compteur. Si le compteur est juste, prévenez le gestionnaire.',
     'd.km.vide': 'Saisissez le kilométrage du compteur avant de valider.',
     'd.km.ph': 'Touchez les chiffres du compteur',
     'd.km.effacer': 'Effacer',
@@ -338,7 +338,13 @@ window.I18N = {
     'd.ferme.remise': 'Remise de caisse {id} créée automatiquement.',
     'd.ferme.remettre': 'Remettez-les au gestionnaire de flotte.',
     'd.ferme.deconnexion': 'Déconnexion du téléphone…',
-    'd.ferme.ok': 'Terminer'
+    'd.ferme.ok': 'Terminer',
+    'd.ferme.hlTitre': 'Fermeture enregistrée sur le téléphone',
+    'd.ferme.hlTexte': 'Elle sera envoyée au retour du réseau. Votre service reste ouvert d\'ici là.',
+    'd.ferme.hlMontant': 'Espèces à remettre (indicatif)',
+    'd.ferme.hlConfirme': 'Montant confirmé à l\'envoi.',
+    'd.ferme.hlConsigne': 'Gardez le téléphone allumé et restez à portée du réseau.',
+    'd.ferme.hlEnvoyer': 'Réessayer l\'envoi'
   },
 
   /* Wolof — À RELIRE PAR UN LOCUTEUR NATIF */
