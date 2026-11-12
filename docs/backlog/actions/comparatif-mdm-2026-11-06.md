@@ -1,6 +1,6 @@
 # MDM gratuite pour les tablettes de l'app chauffeur : comparatif et recommandation
 
-Décision du product owner titulaire du 5 novembre 2026 : option principale retenue sous réserve d'essai, comptes MDM au nom d'ABI pendant le pilote (ADR 0045).
+Décision du product owner titulaire du 5 novembre 2026 : option principale retenue sous réserve d'essai (ADR 0045). **Mise à jour du 12 novembre 2026 (ADR 0053, l'ADR 0048 prévaut sur l'ADR 0045) :** mode « appareil perdu » exclu du pilote ; compte Google de réactivation au nom de Kanuuren SUARL ; comptes MDM d'ABI pendant l'essai (à confirmer), transférés à Kanuuren SUARL à la commande en série ; édition Professional décidée à la commande en série. Les questions 2, 3, 5 et 6 (budget de repli, décidé à la commande en série) de la section 10 ci-dessous gardent leur texte du 6 novembre et sont tranchées ainsi.
 
 - Date : 6 novembre 2026. Les pages web ont été consultées ce jour-là, et la date de mise à jour de chacune est indiquée dans les Sources.
 - Périmètre : 4 ou 5 appareils (3 tricycles et une ou deux rechanges) ou 9 ou 10 appareils (8 tricycles et rechanges). Modèle de tablette pas encore choisi (issue #13, L0-H4).
