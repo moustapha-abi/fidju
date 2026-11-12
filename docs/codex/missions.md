@@ -116,7 +116,7 @@ Ordre du chemin critique (planning, section 4.2 : socle, puis connexions, puis s
 | 6 | Base locale chiffrée de la tablette, exclusion des sauvegardes | L1-MOB-00 (f) | idem | oui | 4 | cible 19 nov. |
 | 7 | Connexion du passager | L1-ACC-01, partie 4 (#90) | existants + `codex` | oui | 1, 2, 3, 5 | cible 18 nov. |
 | 8 | Destination par repères | L1-RID-01, partie 1 (#287) | `story`, `lot-1`, `ride`, `codex` | non | 1, 2, 3, 5 | cible 18 nov. |
-| 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2, 5 et ADR sur la saisie dans l'app | suspendue, texte à réécrire |
+| 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2 et 5 | dès leur fusion |
 | 10 | Prise de service | L1-DRV-01, partie 3a (#107) | existants + `codex` | oui | 1 à 5, 9 | cible 20 nov. |
 | 11 | Fin de service | L1-DRV-01, partie 3b (#107) | idem | oui | 4, 10 | cible 23 nov. |
 | 12 | Envoi des positions en service | L1-TRK-01, partie 4 (#123) | existants + `codex` | oui | 4, 5, 6, 10 | cible 25 nov. |
@@ -166,7 +166,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue : #282, « [L1-MOB-00b] Socle mobile : Riverpod, navigation et choix de langue ».
 - Branche : `lot1/mobile-socle-etat-navigation`
 - Revues : agent `mobile`, agent `design` (bascule FR · WO sur l'accueil), `@codex review`.
-- Choix technique porté par la mission : `go_router` pour la navigation, retenu par le product owner titulaire le 12 novembre 2026 (ADR à venir, voir la mission 9).
+- Choix technique porté par la mission : `go_router` pour la navigation, retenu par le product owner titulaire le 12 novembre 2026 (ADR 0055, décision 1).
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
@@ -205,7 +205,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue : #283, « [L1-MOB-00c] Socle mobile : client HTTP, erreurs Problem Details et clés d'idempotence ».
 - Branche : `lot1/mobile-socle-client-http`
 - Revues : agent `mobile`, `@codex review`. Pas de `validation-humaine` : le client n'enregistre ni ne lit aucun jeton, il appelle une interface.
-- Appels typés **écrits à la main** d'après le contrat, avec le test de conformité de cette mission : choix du product owner titulaire du 12 novembre 2026, qui remplace sur ce point l'ADR 0014, point 3 (« généré ») ; ADR à venir, voir la mission 9. Cette mission fournit le transport et les erreurs.
+- Appels typés **écrits à la main** d'après le contrat, avec le test de conformité de cette mission : choix du product owner titulaire du 12 novembre 2026, qui remplace sur ce point l'ADR 0014, point 3 (« généré »)  ; ADR 0055, décision 2. Cette mission fournit le transport et les erreurs.
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
@@ -449,39 +449,54 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue existante : #83 (L1-ACC-02), partie tablette.
 - Branche : `lot1/account-connexion-chauffeur`
 - Revues : les cinq de l'ADR 0054, dont `design`.
-- **Mission suspendue, ne pas la lancer.** Le product owner titulaire a choisi le 12 novembre 2026 des **champs « matricule » et « mot de passe » dans l'app**, comme le prototype (`c_connexion`), contre la page de Keycloak prévue par l'ADR 0010, l'ADR 0040 et le client `fidju-driver-app` (code d'autorisation avec PKCE). Ce choix demande une ADR de l'architecte, revue par la conformité (mécanisme d'authentification, sort du mot de passe dans l'app). Le texte ci-dessous applique encore les ADR 0010 et 0040 : il sera réécrit après la fusion de cette ADR.
-- Ce que la mission ne fait pas : l'authentificateur réel (client Keycloak confidentiel par tablette, assertion JWT signée par une clé du Keystore, ADR 0040), à spécifier par l'architecte, puis à confier dans la vague 3. La mission livre l'écran, la machine d'état et le branchement sur la session, derrière une interface, testés sur un faux authentificateur.
+- Décision applicable : ADR 0055, décision 3 (mécanisme B, choisi par le product owner titulaire le 12 novembre 2026) : la page de connexion de Keycloak, au thème FIDJU, s'affiche dans une **vue web intégrée** au panneau de droite de l'écran de connexion ; le panneau de gauche, la bascule FR · WO, le message « sans réseau » et le rappel de déconnexion sont natifs ; aucun navigateur dans le kiosque. L'ADR 0055 remplace la puce « Mode kiosque » de l'ADR 0040 ; le reste de l'ADR 0040 et l'ADR 0010 s'appliquent.
+- Ce que la mission ne fait pas, et laisse à d'autres : l'assertion JWT signée par la clé de l'Android Keystore et le client confidentiel de chaque tablette (ADR 0040, à confier plus tard), placés derrière une interface avec un faux dans `test/` ; le thème Keycloak lui-même (agents `devops` et `design`) ; la configuration de la MDM ; le contrôle statique en CI de la règle 4 a (agent `devops`, `mobile.yml`), dont la mission écrit seulement le test ; le verrouillage et le déverrouillage (ADR 0021), dont la mission ne fournit que le contrôle de `sub`.
 
 ```
-@codex Mission d'implémentation (ADR 0050, ADR 0054).
+@codex Mission d'implémentation (ADR 0050, ADR 0054, ADR 0055).
 
 Lire d'abord CLAUDE.md et AGENTS.md à la racine, puis la section « Consignes communes de la vague 2 » de docs/codex/missions.md.
 Cette mission porte le label validation-humaine (authentification) : l'ADR 0054 l'autorise ; la consigne d'AGENTS.md qui demande de s'arrêter sur une story sensible ne s'applique pas à elle. Les revues obligatoires sont rappelées plus bas.
 
 Issue : #83 (L1-ACC-02, partie tablette)
 Branche : lot1/account-connexion-chauffeur
-Dossiers autorisés : mobile/chauffeur/ (lib/features/auth/, lib/app.dart, lib/l10n/, test, android/ pour l'orientation, pubspec.yaml, pubspec.lock) ; mobile/scripts/appliquer-reglages-plateforme.sh ; docs/design/captures/AAAA-MM-JJ-mobile-connexion-chauffeur/
-Hors périmètre : authentificateur réel Keycloak (client par tablette, assertion JWT signée, canal natif Kotlin, ADR 0040), écran d'enrôlement, mode kiosque, verrouillage après 30 minutes d'inactivité (ADR 0021), prise et fin de service ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
-Références : docs/decisions/0010-connexion-chauffeur-par-identifiant.md ; docs/decisions/0040-identite-de-la-tablette.md (points 1 à 5) ; docs/decisions/0021-session-de-la-tablette.md ; docs/decisions/0014-gestion-etat-flutter.md (point 4 : le mot de passe n'est conservé nulle part sur l'appareil) ; docs/api/openapi.yaml : section « Sécurité et rôles » (lignes 28 à 111) ; docs/design/charte.md (tablette : sections 4, 5, 8) ; docs/design/textes-wolof.md (clés d.cnx.*) ; docs/design/prototype/js/ecrans-chauffeur.js (écran c_connexion, à titre de ton seulement) ; mobile/shared (missions 1, 2, 5).
+Dossiers autorisés : mobile/chauffeur/ (lib/features/auth/, lib/app.dart, lib/l10n/, test, pubspec.yaml, pubspec.lock, et android/ seulement pour l'orientation paysage et FLAG_SECURE) ; mobile/scripts/appliquer-reglages-plateforme.sh ; docs/design/captures/AAAA-MM-JJ-mobile-connexion-chauffeur/
+Hors périmètre : assertion JWT signée par la clé du Keystore et client confidentiel par tablette (ADR 0040) ; thème Keycloak ; configuration MDM ; contrôle statique en CI (workflows) ; écran d'enrôlement ; mode kiosque ; verrouillage après 30 minutes d'inactivité et écran de déverrouillage (ADR 0021) ; prise et fin de service ; ne pas toucher docs/decisions/, docs/api/, aux migrations, aux workflows, à infra/ ni aux secrets.
+Références : docs/decisions/0055-arbitrages-mobiles-du-12-novembre.md, décision 3 (écran, flux, règles 4 a à 4 j, tests du point 6, exigences maintenues) ; docs/decisions/0040-identite-de-la-tablette.md (points 1 à 5) ; docs/decisions/0010-connexion-chauffeur-par-identifiant.md ; docs/decisions/0021-session-de-la-tablette.md ; docs/decisions/0014-gestion-etat-flutter.md (point 4 : le mot de passe n'est conservé nulle part sur l'appareil) ; docs/api/openapi.yaml : section « Sécurité et rôles » (lignes 28 à 111) ; docs/design/charte.md (tablette : sections 4, 5, 8) ; docs/design/textes-wolof.md (clés d.cnx.*) ; docs/design/prototype/js/ecrans-chauffeur.js (écran c_connexion, panneau de gauche et ton) ; mobile/shared (missions 1, 2, 5).
 
 À faire :
-1. Interface DriverAuthenticator (signIn() rend des jetons ; signOut) et enveloppe d'erreurs (annulé, sans réseau, refusé, serveur en erreur). Aucune implémentation réelle dans cette mission ; un faux authentificateur dans test/ seulement (jamais dans lib/).
-2. DriverLoginController (AsyncNotifier) : appel de l'authentificateur, succès : SessionController.signIn (mission 5), puis route d'accueil ; échecs classés pour l'interface. Le mot de passe et le matricule ne passent jamais par l'app : la saisie se fait sur la page de Keycloak (ADR 0010 et 0040).
-3. Écran « Connexion chauffeur » en paysage 1180 × 820 : logo, phrase « Tablette partagée : déconnectez-vous en fin de service. », bouton principal de 72 dp « Se connecter », bascule FR · WO dans l'en-tête, états en cours (anneau jaune), erreur (fond rouge clair, cause en clair, sans dire lequel du matricule ou du mot de passe est faux), sans réseau (« la connexion demande le réseau », réessayer). Zones tactiles de 64 dp au moins.
-4. Route « /connexion » et SessionGuard (mission 5) ; orientation paysage imposée dans le manifeste Android, ajoutée à mobile/scripts/appliquer-reglages-plateforme.sh.
-5. Textes fr et wo selon la consigne 4 ; captures : repos, en cours, refusé, sans réseau.
-6. Tests : un test par classe d'erreur ; succès : SessionController.signIn et navigation ; aucun mot de passe ni jeton dans les journaux, drift, shared_preferences ; le faux authentificateur n'est pas dans lib/.
+1. Dépendance : le paquet Flutter de vue web officiel, webview_flutter (et son implémentation Android, webview_flutter_android, si le lock l'exige). Aucune autre dépendance. Si webview_flutter ne permet pas une des règles ci-dessous, ne pas ajouter de code natif de vue web ni de dépendance : s'arrêter et l'écrire dans l'issue (consigne 10).
+2. Interfaces, avec un faux de chaque dans test/ seulement, jamais dans lib/ : TabletCodeExchanger (échange du code d'autorisation, du vérificateur PKCE et de l'adresse de retour contre des jetons ; l'implémentation réelle, qui signe l'assertion avec la clé du Keystore, est hors mission) ; DriverAuthConfig (origine exacte de Keycloak, identifiant du client de cette tablette, adresse de retour exacte ; valeurs lues par --dart-define en attendant la configuration gérée de la MDM, aucune valeur de production dans le code ni dans les tests) ; une interface de détection du réseau si mobile/shared n'en fournit pas. Enveloppe d'erreurs : annulé, sans réseau, refusé, serveur en erreur, jeton non conforme.
+3. DriverLoginController (AsyncNotifier) : construit la demande d'autorisation (code d'autorisation, PKCE S256, state aléatoire, prompt=login, ui_locales selon la langue choisie dans l'app) ; garde state et vérificateur PKCE en mémoire seulement ; efface la session web avant chaque demande ; au retour, vérifie state, appelle TabletCodeExchanger, contrôle le jeton (règle 4 j), puis SessionController.signIn (mission 5) et la route d'accueil. Échecs classés pour l'interface. Le matricule et le mot de passe ne passent jamais par le code de l'app : ils sont saisis dans la page de Keycloak. Rien n'est mis en file, jamais.
+4. Vue web intégrée, règles 4 a à 4 j de l'ADR 0055 :
+   a. aucune interface JavaScript : aucun appel à addJavaScriptChannel, runJavaScript ni runJavaScriptReturningResult dans le code Dart, ni à addJavascriptInterface ni evaluateJavascript dans android/ ; aucune lecture du contenu de la page ni des champs ;
+   b. HTTPS seulement ; toute erreur de certificat annule le chargement et n'est jamais ignorée ; aucun contenu mixte ; aucun accès aux fichiers ni aux contenus de l'appareil depuis la vue web ;
+   c. liste blanche, en distinguant deux cas. Navigations du document principal : admises seulement vers l'origine exacte de Keycloak (DriverAuthConfig) et le chemin /auth/realms/fidju/. Sous-ressources (feuilles de style, police, images du thème) : admises seulement sur cette même origine, sous /auth/realms/fidju/ et /auth/resources/. Refusés : toute autre adresse ou origine, les schémas intent:, tel:, mailto: et tout autre schéma, les nouvelles fenêtres, les téléchargements ; aucune activité externe lancée depuis la page ;
+   d. adresse de retour : valeur exacte de DriverAuthConfig, interceptée par l'app avant tout chargement (la navigation est refusée au navigateur intégré, l'adresse n'est jamais chargée) ; aucun filtre d'intention ajouté au manifeste Android pour son schéma ; state vérifié au retour ;
+   e. avant chaque demande de connexion, et à chaque déconnexion (fin de service, « Ce n'est pas moi », expiration, révocation), effacer cookies, stockage web, cache et données de formulaire de la vue web ; chaque demande porte prompt=login ; la mission 5 appelle cet effacement par une interface que SessionController peut notifier à chaque cas de déconnexion ;
+   f. vue web exclue du service de saisie automatique d'Android ; aucun mot de passe proposé à l'enregistrement ;
+   g. débogage de la vue web désactivé dans toute version publiée, recette comprise ; admis seulement dans les versions de développement ;
+   i. absence de réseau détectée par l'app, qui affiche son propre message sans charger la page.
+   Le mode JavaScript de la page, si Keycloak l'exige, n'est pas une interface au sens de la règle a ; ne rien ajouter qui relie la page au code de l'app.
+5. Contrôles du jeton après l'échange (règle 4 j) : rôle DRIVER présent, revendication azp égale à l'identifiant du client de cette tablette (DriverAuthConfig) ; au déverrouillage, sub égal à celui de la session ouverte (valeur attendue passée en paramètre ; l'écran de déverrouillage lui-même est hors mission). Tout autre jeton est refusé : jetons effacés, session Keycloak fermée sans mise en file, message d'échec. Le jeton est décodé sans vérification de signature (le cœur garde ses propres contrôles).
+6. Écran « Connexion chauffeur » en paysage 1180 × 820 : panneau de gauche natif d'après c_connexion (marque, heure, tricycle, tablette, rappel « Tablette partagée : déconnectez-vous en fin de service. ») ; en-tête avec bascule FR · WO ; panneau de droite : la vue web ; message « sans réseau » (« la connexion demande le réseau », réessayer) en natif ; état en cours (anneau jaune) ; échec en natif (fond rouge clair, cause en clair, sans dire lequel du matricule ou du mot de passe est faux). Logo de docs/design/logo/. Zones tactiles de 64 dp au moins, 72 dp pour les actions principales. Matricule jamais prérempli ni mémorisé.
+7. FLAG_SECURE posé sur l'écran de connexion (et prévu pour l'écran de déverrouillage, mission 11), par la plus petite modification de android/ possible ; orientation paysage imposée dans le manifeste ; les deux ajoutés à mobile/scripts/appliquer-reglages-plateforme.sh et vérifiés avec mobile/scripts/verifier-dossiers-plateforme.sh (consigne 8).
+8. Route « /connexion » et SessionGuard (mission 5), liens profonds désactivés dans l'app chauffeur (ADR 0055, décision 1).
+9. Textes fr et wo selon la consigne 4 de la vague 2 (clés d.cnx.* de docs/design/textes-wolof.md). Captures (consigne 6) : repos, en cours, refusé, sans réseau ; la page servie par Keycloak n'étant pas disponible dans les tests, la vue web est remplacée dans les captures par un emplacement neutre, ce que la pull request dit.
+10. Tests (ADR 0055, décision 3, point 6, tous obligatoires) : configuration de la vue web (aucune interface JavaScript, débogage désactivé hors développement, saisie automatique exclue) ; contrôle statique de la règle 4 a sur lib/ et android/ (test/ exclu) ; adresse hors liste blanche refusée, document principal et sous-ressources testés séparément (sous-ressource sous /auth/resources/ admise, sous un autre chemin refusée) ; schémas intent:, tel: et mailto: refusés ; nouvelle fenêtre refusée ; erreur de certificat qui annule le chargement ; adresse de retour interceptée sans chargement, state erroné refusé ; effacement de la session web avant chaque demande et à chaque cas de déconnexion ; prompt=login présent dans chaque demande ; jeton sans DRIVER, avec un autre azp, ou avec un autre sub au déverrouillage, refusé ; mot de passe et jetons absents des journaux, des messages d'exception, de drift et de shared_preferences ; message « sans réseau » affiché sans chargement de la page ; un test par classe d'erreur ; succès : SessionController.signIn et navigation ; les faux ne sont pas dans lib/.
 
 Critères d'acceptation :
-- Étant donné un chauffeur, quand il appuie sur « Se connecter » et s'authentifie sur la page de Keycloak, alors la session s'ouvre et l'accueil de la tablette s'affiche.
+- Étant donné un chauffeur, quand il appuie sur le bouton de connexion et s'authentifie dans la page de Keycloak intégrée à l'écran, alors la session s'ouvre et l'accueil de la tablette s'affiche, sans barre d'adresse ni changement d'application.
 - Étant donné un échec, quand il survient, alors un message clair s'affiche et il ne dit pas lequel du matricule ou du mot de passe est faux.
-- Étant donné aucun réseau, quand le chauffeur appuie sur « Se connecter », alors l'écran dit que la connexion demande le réseau, sans mise en file.
-- Le mot de passe n'est conservé nulle part sur l'appareil, pas même dans le stockage sécurisé, et n'apparaît dans aucun journal.
+- Étant donné aucun réseau, quand le chauffeur veut se connecter, alors l'écran dit que la connexion demande le réseau, sans charger la page et sans mise en file.
+- Étant donné une adresse hors de la liste blanche, un schéma intent: ou une nouvelle fenêtre, quand la page les demande, alors la navigation est refusée et aucune activité externe n'est lancée.
+- Étant donné un jeton sans le rôle DRIVER, ou avec un azp ou un sub inattendu, quand l'app le reçoit, alors il est refusé et les jetons sont effacés.
+- Le mot de passe n'est conservé nulle part sur l'appareil, pas même dans le stockage sécurisé, et n'apparaît dans aucun journal ni message d'exception.
 
 Revues avant fusion : relecture complète du diff par l'agent mobile ; avis de l'agent conformite sur le dernier état et corrections demandées faites ; relecture de l'agent design sur les captures ; @codex review par une autre session ; CI Mobile verte.
 Dépendance : missions 1, 2 et 5 fusionnées.
 
-Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
+Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français, corps terminé par la mention « Mission Codex, ADR 0050 et 0054 ». Ne pas fusionner.
 Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
 ```
 
