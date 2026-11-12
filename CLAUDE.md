@@ -5,7 +5,7 @@ Ce fichier est lu au début de chaque session de travail. Il s'impose à tous le
 ## Le projet en bref
 
 - FIDJU : transport de passagers en tricycle à petit prix, à Ziguinchor (Sénégal). Plateforme réalisée par Africa Blue Interaction (ABI) pour M. THIAM Christian.
-- Pilote : 3 tricycles, chauffeurs salariés, Ziguinchor ville. Chaque tricycle porte un téléphone Android fixe avec carte SIM, qui fait tourner l'app chauffeur en portrait et sert de tracker GPS (ADR 0056). Dans le code et les documents, cet appareil garde son nom technique : « tablette ».
+- Pilote : 3 tricycles, chauffeurs salariés, Ziguinchor ville. Chaque tricycle porte un téléphone Android fixe avec carte SIM, qui fait tourner l'app chauffeur en portrait et sert de tracker GPS (ADR 0056). Dans le code et les documents, cet appareil garde son nom technique : « tablette ». Les textes affichés au chauffeur disent « téléphone » (ADR 0058).
 - Applications : app passager Flutter (Android et iOS), app chauffeur Flutter (téléphone Android, ADR 0056), back-office Angular, cœur Spring Boot 3.
 - Hébergement : serveur cloud OVHcloud en Europe.
 - Product owner : Moustapha (UX/CX, arbitrages produit). Les décisions de périmètre lui reviennent.
