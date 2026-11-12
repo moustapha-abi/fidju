@@ -336,10 +336,11 @@ describe('Comptes : modification d’un compte', () => {
 
       await toggle('SUPPORT');
       expect(text(note())).toBe(
-        "Ajouter ou retirer un rôle ferme les sessions ouvertes de ce compte à l'enregistrement. " +
-          'Pour un chauffeur, sa tablette est déconnectée : changez ses rôles hors service. ' +
-          "Si c'est votre compte, vous serez déconnecté au prochain renouvellement de session " +
-          'et vous vous reconnecterez avec le double facteur.',
+        "Ajouter ou retirer un rôle ferme les sessions de ce compte à l'enregistrement : " +
+          "ses connexions en cours s'arrêtent au plus tard 5 minutes après, et un rôle retiré " +
+          'reste actif jusque-là. Un chauffeur est déconnecté de sa tablette dans ce délai : ' +
+          "changez ses rôles hors service. Si c'est votre compte, vous serez déconnecté de la " +
+          'même façon et vous vous reconnecterez avec le double facteur.',
       );
       expect(note()?.getAttribute('role')).toBe('status');
       expect(describedBy()).toContain('account-roles-sessions');
@@ -348,6 +349,19 @@ describe('Comptes : modification d’un compte', () => {
       await toggle('SUPPORT');
       expect(note()).toBeNull();
       expect(describedBy()).not.toContain('account-roles-sessions');
+    });
+
+    it('rappel des sessions : phrase sur la tablette seulement si le compte a le rôle Chauffeur', async () => {
+      await render();
+      await openEdit(OPERATOR);
+      await toggle('SUPPORT');
+      expect(byTestId('account-roles-sessions', drawer())).not.toBeNull();
+      expect(byTestId('account-roles-sessions-driver', drawer())).toBeNull();
+      // Rôle Chauffeur coché : la phrase apparaît ; décoché, elle repart.
+      await toggle('DRIVER');
+      expect(byTestId('account-roles-sessions-driver', drawer())).not.toBeNull();
+      await toggle('DRIVER');
+      expect(byTestId('account-roles-sessions-driver', drawer())).toBeNull();
     });
 
     it('rappel des sessions : présent au retrait d’un rôle, retiré au retour', async () => {
@@ -369,7 +383,8 @@ describe('Comptes : modification d’un compte', () => {
       await settle();
 
       const expected =
-        'Compte modifié. Les rôles ont changé : les sessions de ce compte ont été fermées.';
+        'Compte modifié. Les rôles ont changé : les sessions de ce compte ont été fermées ; ' +
+        "les connexions en cours s'arrêtent au plus tard dans 5 minutes.";
       expect(text(byTestId('account-edit-notice', drawer()))).toBe(expected);
       expect(drawerStatus()).toBe(expected);
     });

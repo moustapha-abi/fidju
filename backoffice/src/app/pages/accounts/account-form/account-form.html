@@ -174,14 +174,22 @@
     }
     @if (rolesChanged()) {
       <!-- Comportement du cœur (`updateUser`) : rappelé seulement si les rôles changent. -->
-      <p
+      <div
         class="alert alert-info"
         id="account-roles-sessions"
         role="status"
         data-testid="account-roles-sessions"
       >
-        {{ 'accounts.edit.sessionNote' | translate }}
-      </p>
+        <p class="session-note-line">{{ 'accounts.edit.sessionNote' | translate }}</p>
+        @if (driverInvolved()) {
+          <p class="session-note-line" data-testid="account-roles-sessions-driver">
+            {{ 'accounts.edit.sessionNoteDriver' | translate }}
+          </p>
+        }
+        <p class="session-note-line" data-testid="account-roles-sessions-self">
+          {{ 'accounts.edit.sessionNoteSelf' | translate }}
+        </p>
+      </div>
     }
   </fieldset>
 

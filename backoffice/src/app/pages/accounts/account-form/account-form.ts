@@ -296,6 +296,10 @@ export class AccountForm implements OnInit {
   protected readonly editing = computed(() => this.user() !== null);
   /** Modification d'un compte administrateur : ce rôle est gardé, hors des cases proposées. */
   protected readonly keepsAdmin = computed(() => this.user()?.roles.includes('ADMIN') ?? false);
+  /** Le compte a le rôle Chauffeur, actuellement ou dans la sélection : sa tablette est concernée. */
+  protected readonly driverInvolved = computed(
+    () => (this.user()?.roles.includes('DRIVER') ?? false) || this.checkedRoles().includes('DRIVER'),
+  );
   /** Dernier corps de modification envoyé : désigne les champs d'un refus `USER_ALREADY_EXISTS`. */
   private lastUpdate: UserUpdate | null = null;
   /** Cases de rôles cochées, suivies pour savoir si la sélection diffère de celle du compte. */
