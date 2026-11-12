@@ -205,7 +205,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue : #283, « [L1-MOB-00c] Socle mobile : client HTTP, erreurs Problem Details et clés d'idempotence ».
 - Branche : `lot1/mobile-socle-client-http`
 - Revues : agent `mobile`, `@codex review`. Pas de `validation-humaine` : le client n'enregistre ni ne lit aucun jeton, il appelle une interface.
-- Appels typés **écrits à la main** d'après le contrat, avec le test de conformité de cette mission : choix du product owner titulaire du 12 novembre 2026, qui remplace sur ce point l'ADR 0014, point 3 (« généré »)  ; ADR 0055, décision 2. Cette mission fournit le transport et les erreurs.
+- Appels typés **écrits à la main** d'après le contrat, avec le test de conformité de cette mission : choix du product owner titulaire du 12 novembre 2026, qui remplace sur ce point l'ADR 0014, point 3 (« généré »), ADR 0055, décision 2. Cette mission fournit le transport et les erreurs.
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
