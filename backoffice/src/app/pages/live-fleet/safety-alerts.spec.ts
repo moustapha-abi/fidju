@@ -42,7 +42,8 @@ const HANDLED = safetyAlert({
 @Component({
   imports: [SafetyAlerts],
   providers: [FleetAlertsStore],
-  template: `<fj-safety-alerts
+  template: `<h1 id="live-fleet-title" tabindex="-1">Flotte en direct</h1>
+    <fj-safety-alerts
     [now]="now"
     [selectedId]="selectedId()"
     (located)="located.push($event)"
@@ -316,6 +317,31 @@ describe('Alertes de sécurité', () => {
       await settle();
 
       expect(cardIds()).toEqual(['s-1']);
+    });
+
+    it('le focus reste sur le bouton de la dernière alerte tant que le bandeau la garde', async () => {
+      await render(['OPERATOR'], [OPEN, HANDLED]);
+      button('s-1', 'safety-ack-open')?.focus();
+      await settle();
+
+      realtime.pushAlert({ ...HANDLED, status: 'RESOLVED' }, 'ALERT_UPDATED');
+      await settle();
+
+      expect(document.activeElement).toBe(button('s-1', 'safety-ack-open'));
+    });
+
+    it('la dernière alerte se ferme avec le focus sur son bouton : le focus va au titre de la page', async () => {
+      await render(['OPERATOR'], [OPEN]);
+      button('s-1', 'safety-ack-open')?.focus();
+      await settle();
+      expect(document.activeElement).toBe(button('s-1', 'safety-ack-open'));
+
+      realtime.pushAlert({ ...OPEN, status: 'RESOLVED' }, 'ALERT_UPDATED');
+      await settle();
+
+      expect(root.querySelector('[data-testid="safety-alerts"]')).toBeNull();
+      expect(document.activeElement).toBe(root.querySelector('#live-fleet-title'));
+      expect(document.activeElement).not.toBe(document.body);
     });
   });
 

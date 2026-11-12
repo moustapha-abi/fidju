@@ -229,7 +229,7 @@ export class SafetyAlerts {
 
   /**
    * Après un changement de la liste : si l'élément qui avait le focus a disparu et que le focus
-   * n'est allé nulle part ailleurs, il va à la carte de l'alerte, ou au titre du bandeau.
+   * n'est allé nulle part ailleurs, il va à la carte de l'alerte, ou au titre du bandeau, ou au titre de la page si le bandeau est vide.
    */
   private keepFocus(focused: HTMLElement): void {
     const alertId = focused.closest<HTMLElement>('[data-safety-alert]')?.dataset['safetyAlert'];
@@ -272,6 +272,12 @@ export class SafetyAlerts {
     const card = Array.from(root.querySelectorAll<HTMLElement>('[data-safety-alert]')).find(
       (item) => alertId !== null && item.dataset['safetyAlert'] === alertId,
     );
-    (card ?? root.querySelector<HTMLElement>('#safety-alerts-title'))?.focus();
+    // Dernière alerte fermée : la carte et le titre du bandeau ont disparu avec lui ; le focus va
+    // au titre de la page, qui reste affiché, plutôt que de retomber sur le corps de la page.
+    (
+      card ??
+      root.querySelector<HTMLElement>('#safety-alerts-title') ??
+      this.document.getElementById('live-fleet-title')
+    )?.focus();
   }
 }
