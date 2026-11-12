@@ -184,7 +184,7 @@ window.I18N = {
     'd.cnx.date': 'Jeudi 23 octobre',
     'd.cnx.tricycle': 'Tricycle {n}',
     'd.cnx.tablette': 'téléphone',
-    'd.cnx.horsService': 'Hors service : pendant les heures d\'ouverture, le téléphone envoie une position espacée ; aucune en dehors.',
+    'd.cnx.horsService': 'Hors service, pendant les heures d\'ouverture, le téléphone envoie sa position de temps en temps pour repérer un déplacement du tricycle. Seul le gestionnaire de flotte est averti, en cas de déplacement. En dehors des heures d\'ouverture, rien n\'est envoyé.',
     'd.cnx.trop': 'Trop d\'essais. Réessayez dans quelques minutes, ou appelez le gestionnaire de flotte.',
     'd.cnx.reessayer': 'Réessayer',
     'd.cnx.toujours': 'Toujours pas de réseau.',
