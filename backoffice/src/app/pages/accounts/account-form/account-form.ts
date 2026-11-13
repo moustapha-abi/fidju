@@ -26,8 +26,7 @@ import { Observable } from 'rxjs';
 import { AccountApi } from '../../../api/account-api.service';
 import {
   ACCOUNT_LIMITS,
-  Language,
-  LANGUAGES,
+  DEFAULT_LANGUAGE,
   STAFF_ROLES,
   StaffRole,
   User,
@@ -61,21 +60,14 @@ export const CREATABLE_ROLES: readonly CreatableRole[] = [
 
 /** Champs du formulaire qu'un refus du serveur peut désigner. */
 type RefusableField =
-  | 'firstName'
-  | 'lastName'
-  | 'phoneNumber'
-  | 'email'
-  | 'language'
-  | 'roles'
-  | 'employeeNumber'
-  | 'licenseNumber';
+  'firstName' | 'lastName' | 'phoneNumber' | 'email' | 'roles' | 'employeeNumber' | 'licenseNumber';
 
 /** Champ désigné par le chemin d'une erreur de champ du serveur (`FieldError.field`). */
 function refusedField(path: string): RefusableField | null {
   if (path === 'driverProfile.employeeNumber') return 'employeeNumber';
   if (path === 'driverProfile.licenseNumber') return 'licenseNumber';
   if (path === 'roles' || path.startsWith('roles[') || path === 'driverProfile') return 'roles';
-  const direct: readonly string[] = ['firstName', 'lastName', 'phoneNumber', 'email', 'language'];
+  const direct: readonly string[] = ['firstName', 'lastName', 'phoneNumber', 'email'];
   return direct.includes(path) ? (path as RefusableField) : null;
 }
 
@@ -210,7 +202,7 @@ function updateMessageKey(error: ApiError): string | null {
  *
  * Avec `user`, le même formulaire modifie ce compte (`updateUser`, issue #83) : champs préremplis,
  * seuls les champs changés envoyés (`PATCH`), courriel vidé envoyé à `null`, rien d'envoyé sans
- * changement (« Aucune modification à enregistrer. »). La langue n'est pas proposée : elle est
+ * changement (« Aucune modification à enregistrer. »). La langue n'est pas proposée (français seul, ADR 0057) : elle est
  * absente de `UserUpdate`. Le rôle Administrateur n'est ni proposé ni retiré : un compte qui l'a
  * le garde dans `roles`. Une clé d'idempotence par compte et par corps, gardée pour un renvoi
  * après une coupure ou une erreur du serveur ; un formulaire rouvert part d'une clé neuve. Après
@@ -244,7 +236,6 @@ export class AccountForm implements OnInit {
   private readonly key = new IdempotencyKey();
 
   protected readonly roles = CREATABLE_ROLES;
-  protected readonly languages = LANGUAGES;
   protected readonly limits = ACCOUNT_LIMITS;
   protected readonly prefix = SENEGAL_PREFIX;
   protected readonly roleKey = accountRoleKey;
@@ -256,7 +247,6 @@ export class AccountForm implements OnInit {
     lastName: ['', [Validators.required, trimmed, Validators.maxLength(ACCOUNT_LIMITS.nameMax)]],
     phoneNumber: ['', [Validators.required, phoneValidator]],
     email: ['', [emailValidator, Validators.maxLength(ACCOUNT_LIMITS.emailMax)]],
-    language: ['' as Language | ''],
     roles: this.fb.group(
       {
         DRIVER: false,
@@ -298,7 +288,8 @@ export class AccountForm implements OnInit {
   protected readonly keepsAdmin = computed(() => this.user()?.roles.includes('ADMIN') ?? false);
   /** Le compte a le rôle Chauffeur, actuellement ou dans la sélection : sa tablette est concernée. */
   protected readonly driverInvolved = computed(
-    () => (this.user()?.roles.includes('DRIVER') ?? false) || this.checkedRoles().includes('DRIVER'),
+    () =>
+      (this.user()?.roles.includes('DRIVER') ?? false) || this.checkedRoles().includes('DRIVER'),
   );
   /** Dernier corps de modification envoyé : désigne les champs d'un refus `USER_ALREADY_EXISTS`. */
   private lastUpdate: UserUpdate | null = null;
@@ -331,7 +322,6 @@ export class AccountForm implements OnInit {
       ['lastName', controls.lastName],
       ['phoneNumber', controls.phoneNumber],
       ['email', controls.email],
-      ['language', controls.language],
       ['roles', controls.roles],
       ['employeeNumber', controls.employeeNumber],
       ['licenseNumber', controls.licenseNumber],
@@ -349,8 +339,6 @@ export class AccountForm implements OnInit {
       return;
     }
     const controls = this.form.controls;
-    // Langue absente de `UserUpdate` : ni proposée, ni envoyée.
-    controls.language.disable({ emitEvent: false });
     if (user.roles.includes('ADMIN')) {
       // Le rôle Administrateur, gardé, suffit au minimum d'un rôle.
       controls.roles.clearValidators();
@@ -516,7 +504,8 @@ export class AccountForm implements OnInit {
       ...(email ? { email } : {}),
       firstName: value.firstName.trim(),
       lastName: value.lastName.trim(),
-      ...(value.language ? { language: value.language } : {}),
+      // Français seul (ADR 0057) : aucun choix proposé, `fr` envoyé ; `wo` reste réservée.
+      language: DEFAULT_LANGUAGE,
       roles,
       ...(roles.includes('DRIVER')
         ? {

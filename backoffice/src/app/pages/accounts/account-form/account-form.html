@@ -108,34 +108,6 @@
         [serverKey]="refusalKey('email')"
       />
     </div>
-
-    <!-- Langue absente de `UserUpdate` : proposée à la création seulement. -->
-    @if (!editing()) {
-      <div class="field">
-        <label class="field-label" for="account-language">
-          {{ 'accounts.create.language' | translate }}
-          <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
-        </label>
-        <select
-          id="account-language"
-          class="field-input"
-          formControlName="language"
-          [attr.aria-invalid]="invalid('language')"
-          aria-describedby="account-language-help account-language-error"
-        >
-          <option value="">{{ 'accounts.create.languageNone' | translate }}</option>
-          @for (language of languages; track language) {
-            <option [value]="language">{{ 'accounts.language.' + language | translate }}</option>
-          }
-        </select>
-        <p class="field-help" id="account-language-help">
-          {{ 'accounts.create.languageHelp' | translate }}
-        </p>
-        @if (refusalKey('language'); as key) {
-          <p class="field-error" id="account-language-error">{{ key | translate }}</p>
-        }
-      </div>
-    }
   </fieldset>
 
   <fieldset

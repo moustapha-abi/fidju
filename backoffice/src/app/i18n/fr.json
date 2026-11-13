@@ -1286,7 +1286,6 @@
     },
     "language": {
       "fr": "Français",
-      "wo": "Wolof",
       "unknown": "Non renseignée"
     },
     "detail": {
@@ -1328,9 +1327,6 @@
       "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif {{prefix}} (exemple\u00a0: 77\u00a0000\u00a000\u00a000).",
       "email": "Courriel",
       "emailHelp": "Utile surtout pour un compte du back-office, pour lui remettre ses identifiants.",
-      "language": "Langue",
-      "languageNone": "Non précisée",
-      "languageHelp": "Langue de l'interface, des notifications et des SMS du compte.",
       "roles": "Rôles",
       "rolesHelp": "Cochez au moins un rôle. Le rôle Administrateur ne s'attribue pas depuis cet écran.",
       "rolesRequired": "Cochez au moins un rôle.",
