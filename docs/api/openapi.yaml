@@ -441,6 +441,11 @@ tags:
         (`CANCELLED` ou `EXPIRED`), ni remplacé par un encaissement en espèces
         (`recordCashPayment`, point 4).
 
+      **Lecture provisoire, en attente d'arbitrage, question 45** (`docs/api/README.md`) : tout
+      paiement Wave de la course au statut `FAILED`, `CANCELLED` ou `EXPIRED` lève le blocage, même
+      si le passager relance ensuite un paiement, encore `PENDING`, avant l'échéance ; `EXPIRED`
+      (session du fournisseur expirée) est lu comme « abandonné ».
+
       Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
       course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
       fermeture du service est refusée (`closeShift`, `409 WAVE_PAYMENT_PENDING`) ; l'encaissement
@@ -1660,6 +1665,11 @@ paths:
         espèces réellement encaissées. Le contrôle est fait à la réception de la demande, sur l'état
         des paiements à cet instant (un paiement confirmé juste avant la fermeture ne la bloque pas).
 
+        **Lecture provisoire, en attente d'arbitrage, question 45** (`docs/api/README.md`) : tout
+        paiement Wave de la course au statut `FAILED`, `CANCELLED` ou `EXPIRED` lève le blocage, même
+        si le passager relance ensuite un paiement, encore `PENDING`, avant l'échéance ; `EXPIRED`
+        (session du fournisseur expirée) est lu comme « abandonné ».
+
         `409 WAVE_PAYMENT_PENDING` est une erreur métier, mémorisée avec la clé d'idempotence comme
         `RIDE_IN_PROGRESS` : un rejeu avec la même clé reçoit le même refus. Une nouvelle demande de
         fermeture, après l'encaissement ou la fin de l'attente, est une nouvelle action, avec une
@@ -2539,7 +2549,7 @@ paths:
         **Véhicule de la tablette** (`vehicle`, depuis 3.8.0) : immatriculation et numéro de parc du
         véhicule auquel la tablette appelante est associée, pour l'afficher avant l'ouverture du
         service, y compris sur l'écran de connexion du chauffeur, où seule l'identité `TABLET`
-        existe (ADR 0055, décision 1). Rendu aux deux rôles ; `null` si la tablette n'est associée à
+        existe (ADR 0055, décision 3, point 1). Rendu aux deux rôles ; `null` si la tablette n'est associée à
         aucun véhicule. Aucune route n'est ajoutée pour le rôle `TABLET`, limité à `submitPositions`
         et à cette opération (ADR 0040, point 5). Le service s'ouvre toujours sur ce véhicule,
         déduit du jeton (`openShift`).
