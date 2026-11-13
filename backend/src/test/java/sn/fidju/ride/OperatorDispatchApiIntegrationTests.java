@@ -53,6 +53,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.Role;
@@ -175,12 +176,12 @@ class OperatorDispatchApiIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
-        jdbc.update("DELETE FROM fidju.odometer_readings");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
         insertVehicle(V1, "ZG-801", "ACTIVE");
         insertVehicle(V2, "ZG-802", "ACTIVE");
@@ -226,7 +227,7 @@ class OperatorDispatchApiIntegrationTests {
      */
     @Test
     void withoutAnyDriverOnShiftTheRideIsHandedOverToTheOperator() throws Exception {
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
 
@@ -504,7 +505,7 @@ class OperatorDispatchApiIntegrationTests {
     /** Bout en bout : course saisie sans chauffeur disponible, puis attribuée au chauffeur qui prend son service. */
     @Test
     void aRideHandedOverToTheOperatorIsAssignedOnceADriverIsOnShift() throws Exception {
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         String rideId = JsonPath.read(createOperatorRide(), "$.id");

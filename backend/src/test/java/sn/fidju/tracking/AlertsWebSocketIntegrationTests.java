@@ -56,6 +56,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestMaintenanceDueAlerts;
 import sn.fidju.TestTablets;
@@ -232,7 +233,7 @@ class AlertsWebSocketIntegrationTests {
         jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", V1);
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL"
                 + " WHERE vehicle_id = ?", V1);
-        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", V1);
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", V1);
         jdbc.update("DELETE FROM fidju.maintenance_records WHERE vehicle_id = ?", V1);
         jdbc.update("DELETE FROM fidju.maintenance_plans WHERE vehicle_id = ?", V1);
         jdbc.update("DELETE FROM fidju.cash_handovers WHERE shift_id IN"
