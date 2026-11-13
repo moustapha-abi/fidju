@@ -3,6 +3,7 @@
 - Statut : acceptée
 - Date : 13 novembre 2026
 - Décideur : Moustapha, product owner titulaire. Message écrit du 13 novembre 2026, 22 h 23 (heure de Dakar), dans la conversation de travail avec l'agent `product-owner`, en réponse à six questions numérotées sur LAfricaMobile : « le sender id déclaré c'est "Fidju" , 2-non, 3- ça passe mais risque d'augmenter le cout donc on ecrit sans accent, 4-Oui, 5- j'ai fourni le rccm de kanureen, 6) il reste 80 sms donc à utiliser avec parcimonie ». La question 1 (adresse de l'API) n'a pas reçu de réponse (décision 5).
+  - Le même soir, réponse au choix sur les envois en recette vers un numéro hors de la liste fermée : « Refuser et journaliser (Recommandé) » (autre option proposée : « Faux fournisseur »).
 - Remplace en partie (le texte de l'ADR citée n'est pas modifié) : ADR 0061, décision 2, sur la valeur de l'expéditeur : elle est exactement « Fidju », casse comprise, et non « FIDJU ». Le reste de l'ADR 0061 (pas de préfixe dans le texte, pas de sous-compte, ABI contractant, écrit de Kanuuren SUARL avant tout SMS réel) reste en vigueur.
 - Complète : ADR 0052 (fournisseur SMS, D5), ADR 0057 (français seul).
 - Numérotation : 0062 était libre sur `main` le 13 novembre 2026 (dernière ADR : 0061).
@@ -20,7 +21,7 @@ L'ADR 0061 fixe l'expéditeur des SMS à « FIDJU ». Six questions ont été po
 4. **Le crédit de test est de 80 SMS**, « à utiliser avec parcimonie » (question 6). Mesures techniques proposées par l'équipe pour l'économiser, présentées comme une proposition, que le titulaire peut modifier :
    - en recette, envoi réel seulement vers une liste fermée de numéros de test tenue hors du dépôt (secret de recette) ;
    - un plafond quotidien d'envois réels, paramétrable ;
-   - tout autre envoi est refusé et journalisé (sans le numéro en clair ni le code) ; l'ADR 0061 réserve le faux fournisseur au profil `dev` (D5) : l'y ajouter en recette serait un écart à D5, à décider par le titulaire (voir « Ce qui reste ouvert ») ;
+   - tout autre envoi est refusé et journalisé (sans le numéro en clair ni le code) ; pas de faux fournisseur en recette, qui reste réservé au profil `dev` (ADR 0061, D5) : réponse écrite du titulaire du 13 novembre 2026, au choix entre deux options : « Refuser et journaliser (Recommandé) » ;
    - un plan de test qui liste les envois réels prévus : premier SMS, code de connexion, accusé de réception.
    La liste fermée est un filtre sur l'envoi, non un contournement de la connexion : un numéro de la liste reçoit un vrai code par SMS réel ; aucun code fixe ni numéro qui évite le SMS n'est accepté (D5 inchangé).
 5. **L'adresse de l'API est `https://lamsms.lafricamobile.com/api`, d'après les exemples de la documentation, non confirmée par LAfricaMobile** (question 1 sans réponse). C'est un paramètre de configuration, pas une constante du code. Elle est à confirmer par ABI auprès de LAfricaMobile.
@@ -34,7 +35,6 @@ L'ADR 0061 fixe l'expéditeur des SMS à « FIDJU ». Six questions ont été po
 ## Ce qui reste ouvert
 
 - **Adresse de l'API** : non confirmée par LAfricaMobile ; ABI confirme ou corrige la valeur du paramètre.
-- **Faux fournisseur en recette** : la proposition de la décision 4 (« refusé ou faux fournisseur ») contredit l'ADR 0061 et D5 si elle autorise le faux fournisseur en recette. Recommandation : refuser et journaliser, sans faux fournisseur en recette. Réponse d'un mot attendue du titulaire.
 - **Crédit de 80 SMS** : suffisant pour les envois prévus du plan de test de S4 et S5 ; insuffisant pour des tests répétés. Le crédit d'essai de « quelques centaines de SMS » du planning (S3) n'est plus tenable : une recharge est un geste d'ABI.
 - **Écrit de Kanuuren SUARL** et registre : inchangés (ADR 0061, décision 2).
 
