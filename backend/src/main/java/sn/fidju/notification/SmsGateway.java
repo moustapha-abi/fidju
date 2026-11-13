@@ -8,6 +8,11 @@ import sn.fidju.shared.PhoneNumber;
  * (action humaine L0-H9, issue #18). Les implémentations réelles liront leurs clés dans des variables d'environnement
  * documentées dans {@code backend/.env.example}.
  *
+ * <p>Toute passerelle réelle est précédée de {@link SmsSendPolicy} (liste fermée et plafond quotidien, ADR 0062,
+ * décision 4), appelée par l'appelant avant la création du code. Le texte du code de connexion est composé par
+ * l'implémentation, sans accent (ADR 0062, décision 2) ; une panne du fournisseur se signale par
+ * {@link SmsDeliveryException} (message unique, sans le code ni le numéro).
+ *
  * <p>Règle de toutes les implémentations : le code n'est jamais écrit dans un journal, une exception ou une
  * réponse ; le numéro n'est journalisé que masqué ({@link PhoneNumber#masked()}).
  */
