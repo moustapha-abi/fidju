@@ -162,3 +162,30 @@ Le compte Apple ne peut plus être ouvert avant la fin de novembre ; le critère
 - [ ] Créneau de la séance réservé avec M. THIAM (17 au 20 novembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 9. Point du 13 novembre 2026 : jour de la relance
+
+État à 07 h 40 (heure de Dakar) : aucune réception du D-U-N-S consignée dans #11. La demande du 30 octobre a deux semaines aujourd'hui.
+
+### Ordre des gestes du titulaire (15 minutes)
+
+1. **Boîte de l'adresse ABI déclarée** : chercher un e-mail de `dnb.com` (dossiers « Promotions » et « Spam » compris).
+2. **Nouvelle recherche dans l'outil d'Apple** ([developer.apple.com/enroll/duns-lookup](https://developer.apple.com/enroll/duns-lookup/)) avec « KANUUREN SUARL », Sénégal, avant toute relance. Si un numéro est affiché, « Continue » le fait envoyer par e-mail par Apple Developer : la relance devient inutile. Ce cas arrive quand D&B attribue le numéro sans que son e-mail soit reçu.
+3. **Ni e-mail ni résultat** : envoyer la relance de la section 5 par [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV), en citant la date de la demande (30 octobre) et l'adresse du RCCM.
+4. **Dans tous les cas** : envoyer à M. THIAM le message de la section 8 pour bloquer une heure entre le 17 et le 20 novembre.
+5. Noter dans #11 la date et l'issue (numéro reçu, relance envoyée, créneau réservé).
+
+Source de l'étape 2 : guide de l'outil d'Apple repris par [Prompt Engage](https://prompt-engage.helpscoutdocs.com/article/2287-apple-developer-enrollment-how-to-get-a-d-u-n-s-number-using-apples-d-u-n-s-number-look-up-tool) (« If you have a DUNS number, it will be displayed as a result »), consulté le 13 novembre 2026.
+
+### Échéances suivantes
+
+- Relance envoyée le 13 novembre : D&B n'annonce aucun délai de réponse ; contrôle suivant dans le point du 17 novembre.
+- Numéro reconnu par Apple au plus tard le 20 novembre : séance des comptes des stores tenue dans la semaine. Sinon, réserve « compte Apple » du planning (section 1.1) sur le critère 1 de G2.
+
+### Cases de l'issue #11 concernées
+
+- [x] Ordre des gestes du 13 novembre fixé, recherche dans l'outil d'Apple ajoutée avant la relance (13 novembre)
+- [ ] Numéro trouvé ou relance envoyée à D&B (13 novembre)
+- [ ] Message de réservation envoyé à M. THIAM (13 novembre)
+
+— Équipe FIDJU (agent product-owner)
