@@ -10,11 +10,18 @@
  * événement ni registre de publications), points en service seulement (ADR 0011) ; messages {@code ALERT_RAISED} et
  * {@code ALERT_UPDATED} sur {@code /topic/alerts} (L1-TRK-02), à la création et à chaque changement de statut d'une
  * alerte, avec la vue de {@code getAlert} ({@code AlertMessages}, même mécanisme), types réservés à certains rôles
- * jamais publiés sur cette destination. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres
- * alertes.
+ * jamais publiés sur cette destination ; alerte {@code SAFETY} ouverte à la demande du module {@code safety}
+ * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1) par {@link sn.fidju.tracking.AlertRegistry} : écrite au registre dans
+ * la transaction de l'appelant, avec l'auteur du déclenchement et le compte du passager (colonnes de la migration V31,
+ * identifiants seulement), publiée sur {@code /topic/alerts} après validation, lue, filtrée par rôle et accusée comme
+ * les autres. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes, escalade par SMS des
+ * alertes {@code SAFETY} (L1-SAF-01, partie 2 : statut lu par {@code safety}, escalade enregistrée).
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
- * l'estimation du prix ({@code pricing}) et la commande ({@code ride}). Service, dépôts, contrôleurs des routes
+ * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}
+ * (création de l'alerte {@code SAFETY}), pour le module {@code safety}, avec ses types
+ * {@link sn.fidju.tracking.AlertRegistry.SafetyAlertOpening} et {@link sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert}.
+ * Service, dépôts, contrôleurs des routes
  * {@code /api/v1/zones}, {@code /api/v1/tracking/positions} et {@code /api/v1/tracking/vehicles/...}, idempotence,
  * règles de saisie et corps de requête et de réponse restent en visibilité package.
  *

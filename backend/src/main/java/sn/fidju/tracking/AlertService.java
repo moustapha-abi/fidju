@@ -65,8 +65,11 @@ class AlertService {
      *       ({@link AlertRepository#acknowledge}) ; un seul réussit, l'autre reçoit {@code 409}.
      * </ul>
      *
-     * <p>Escalade par SMS des alertes de sécurité (arrêtée par l'accusé de réception, selon le contrat) : aucune alerte
-     * {@code SAFETY} n'est produite aujourd'hui ; l'arrêt de l'escalade viendra avec la story qui les produit.
+     * <p>Alertes de sécurité ({@code SAFETY}) : elles sont produites par {@code triggerSafetyAlert} (module {@code safety},
+     * L1-SAF-01, partie 1) et s'accusent comme les autres alertes visibles du back-office. L'escalade par SMS, que
+     * l'accusé de réception arrête selon le contrat, n'existe pas encore : elle viendra avec la partie 2 de L1-SAF-01
+     * (délai d'accusé, destinataires), et c'est elle qui lira alors le statut de l'alerte ; aucun SMS ne part aujourd'hui,
+     * accusée ou non.
      *
      * <p>Ne fait rien en cas de refus : aucune écriture n'a lieu avant le dernier contrôle, d'où {@code noRollbackFor},
      * pour que le refus, mémorisé avec une clé d'idempotence dans la même transaction, ne l'annule pas.

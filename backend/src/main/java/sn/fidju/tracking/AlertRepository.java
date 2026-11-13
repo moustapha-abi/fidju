@@ -30,7 +30,8 @@ class AlertRepository {
     private static final String COLUMNS = "id, type, status, vehicle_id, driver_id, shift_id, ride_id,"
             + " ST_Y(position::geometry) AS lat, ST_X(position::geometry) AS lng, position_recorded_at, created_at,"
             + " acknowledged_at, acknowledged_by_id, acknowledged_by_role, acknowledgement_comment, resolved_at,"
-            + " maintenance_plan_id, due_odometer_km, due_date, last_maintenance_record_id";
+            + " maintenance_plan_id, due_odometer_km, due_date, last_maintenance_record_id,"
+            + " raised_by_id, raised_by_role, passenger_id";
 
     /**
      * Alerte « entretien dû » ouverte, sauf si une alerte de ce type non résolue existe déjà pour le plan (index unique
@@ -78,13 +79,30 @@ class AlertRepository {
 
     static final String LOCK_TABLET_SILENT = "SELECT pg_advisory_xact_lock(:namespace, :vehicleKey)";
 
+    /**
+     * Alerte de sécurité ouverte par le déclenchement d'un passager ou d'un chauffeur (V31). Une position absente donne
+     * un point {@code NULL} ({@code ST_MakePoint} est strict), comme pour la tablette silencieuse. Aucun doublon n'est
+     * écarté : chaque déclenchement, avec sa propre clé d'idempotence, est une alerte.
+     */
+    static final String INSERT_SAFETY = "INSERT INTO alerts (id, type, status, vehicle_id, driver_id, shift_id, ride_id,"
+            + " position, position_recorded_at, created_at, raised_by_id, raised_by_role, passenger_id)"
+            + " VALUES (CAST(:id AS uuid), 'SAFETY', 'OPEN', CAST(:vehicleId AS uuid), CAST(:driverId AS uuid),"
+            + " CAST(:shiftId AS uuid), CAST(:rideId AS uuid), ST_SetSRID(ST_MakePoint(CAST(:lng AS double precision),"
+            + " CAST(:lat AS double precision)), 4326)::geography, CAST(:positionRecordedAt AS timestamptz),"
+            + " CAST(:createdAt AS timestamptz), CAST(:raisedById AS uuid), :raisedByRole,"
+            + " CAST(:passengerId AS uuid))";
+
     private final NamedParameterJdbcTemplate jdbc;
 
     AlertRepository(NamedParameterJdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    /** Alerte lue en base. Ni coordonnée ni commentaire dans un journal. */
+    /**
+     * Alerte lue en base. Ni coordonnée ni commentaire dans un journal.
+     *
+     * @param safety auteur et passager d'une alerte {@code SAFETY} (V31), {@code null} pour les autres types
+     */
     record StoredAlert(
             UUID id,
             AlertType type,
@@ -101,7 +119,31 @@ class AlertRepository {
             String acknowledgedByRole,
             String acknowledgementComment,
             Instant resolvedAt,
-            MaintenanceDue maintenanceDue) {
+            MaintenanceDue maintenanceDue,
+            Safety safety) {
+
+        /** Alerte qui n'est pas de type {@code SAFETY} : sans auteur ni passager. */
+        StoredAlert(
+                UUID id,
+                AlertType type,
+                AlertStatus status,
+                UUID vehicleId,
+                UUID driverId,
+                UUID shiftId,
+                UUID rideId,
+                GeoPoint position,
+                Instant positionRecordedAt,
+                Instant createdAt,
+                Instant acknowledgedAt,
+                UUID acknowledgedById,
+                String acknowledgedByRole,
+                String acknowledgementComment,
+                Instant resolvedAt,
+                MaintenanceDue maintenanceDue) {
+            this(id, type, status, vehicleId, driverId, shiftId, rideId, position, positionRecordedAt, createdAt,
+                    acknowledgedAt, acknowledgedById, acknowledgedByRole, acknowledgementComment, resolvedAt,
+                    maintenanceDue, null);
+        }
 
         @Override
         public String toString() {
@@ -109,6 +151,73 @@ class AlertRepository {
                     + ", maintenancePlanId=" + (maintenanceDue == null ? null : maintenanceDue.planId())
                     + ", coordonnées et commentaire masqués]";
         }
+    }
+
+    /**
+     * Auteur du déclenchement et passager de la course d'une alerte {@code SAFETY} : identifiants de compte seulement,
+     * jamais un nom ni un numéro.
+     *
+     * @param raisedById compte qui a déclenché l'alerte
+     * @param raisedByRole son rôle, {@code PASSENGER} ou {@code DRIVER}
+     * @param passengerId compte du passager de la course, {@code null} sans compte passager
+     */
+    record Safety(UUID raisedById, String raisedByRole, UUID passengerId) {
+
+        Safety {
+            Objects.requireNonNull(raisedById, "raisedById");
+            Objects.requireNonNull(raisedByRole, "raisedByRole");
+        }
+    }
+
+    /**
+     * Alerte {@code SAFETY} à créer.
+     *
+     * @param position position du déclenchement envoyée par l'appareil, {@code null} s'il n'en a pas envoyé ;
+     *     {@code positionRecordedAt} suit (heure de réception par le serveur)
+     */
+    record NewSafetyAlert(
+            UUID id,
+            UUID rideId,
+            UUID vehicleId,
+            UUID driverId,
+            UUID shiftId,
+            Safety safety,
+            GeoPoint position,
+            Instant positionRecordedAt,
+            Instant createdAt) {
+
+        NewSafetyAlert {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(rideId, "rideId");
+            Objects.requireNonNull(safety, "safety");
+            Objects.requireNonNull(createdAt, "createdAt");
+            if ((position == null) != (positionRecordedAt == null)) {
+                throw new IllegalArgumentException("Une position va avec son heure de mesure.");
+            }
+        }
+
+        @Override
+        public String toString() {
+            return "NewSafetyAlert[id=" + id + ", rideId=" + rideId + ", coordonnées masquées]";
+        }
+    }
+
+    /** Crée l'alerte {@code SAFETY}, ouverte. */
+    void insertSafety(NewSafetyAlert alert) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("id", alert.id())
+                .addValue("rideId", alert.rideId())
+                .addValue("vehicleId", alert.vehicleId(), java.sql.Types.OTHER)
+                .addValue("driverId", alert.driverId(), java.sql.Types.OTHER)
+                .addValue("shiftId", alert.shiftId(), java.sql.Types.OTHER)
+                .addValue("lat", alert.position() == null ? null : alert.position().lat(), java.sql.Types.DOUBLE)
+                .addValue("lng", alert.position() == null ? null : alert.position().lng(), java.sql.Types.DOUBLE)
+                .addValue("positionRecordedAt", utc(alert.positionRecordedAt()))
+                .addValue("createdAt", utc(alert.createdAt()))
+                .addValue("raisedById", alert.safety().raisedById())
+                .addValue("raisedByRole", alert.safety().raisedByRole())
+                .addValue("passengerId", alert.safety().passengerId(), java.sql.Types.OTHER);
+        jdbc.update(INSERT_SAFETY, params);
     }
 
     /**
@@ -415,7 +524,17 @@ class AlertRepository {
                 rs.getString("acknowledged_by_role"),
                 rs.getString("acknowledgement_comment"),
                 instant(rs, "resolved_at"),
-                maintenanceDue(rs));
+                maintenanceDue(rs),
+                safety(rs));
+    }
+
+    /** Auteur et passager d'une alerte {@code SAFETY}, {@code null} pour une alerte sans auteur. */
+    private static Safety safety(ResultSet rs) throws SQLException {
+        UUID raisedById = rs.getObject("raised_by_id", UUID.class);
+        if (raisedById == null) {
+            return null;
+        }
+        return new Safety(raisedById, rs.getString("raised_by_role"), rs.getObject("passenger_id", UUID.class));
     }
 
     /** Plan, échéance et cycle d'une alerte {@code MAINTENANCE_DUE}, {@code null} pour une alerte sans plan. */
