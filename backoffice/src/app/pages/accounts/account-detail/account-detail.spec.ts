@@ -235,7 +235,8 @@ describe('Comptes : détail d’un compte', () => {
         ),
       ).toEqual(['Gestionnaire de flotte', 'Administrateur']);
       expect(field('account-detail-email')).toBe('gestionnaire.demo@example.invalid');
-      expect(field('account-detail-language')).toBe('Wolof');
+      // Compte reçu en `wo` (valeur réservée, ADR 0057) : affiché sans erreur, en français.
+      expect(field('account-detail-language')).toBe('Français');
     });
 
     it('montre le compte relu, pas la ligne de la liste', async () => {
@@ -244,6 +245,13 @@ describe('Comptes : détail d’un compte', () => {
 
       expect(field('account-detail-first-name')).toBe('Ousmane');
       expect(field('account-detail-state')).toBe('Désactivé');
+    });
+
+    it('affiche sans erreur un compte reçu en `wo`, valeur réservée, comme « Français »', async () => {
+      await render();
+      await openWith(DRIVER.id, { ...DRIVER, language: 'wo' });
+      expect(field('account-detail-language')).toBe('Français');
+      expect(drawer().textContent).not.toMatch(/Wolof|wo\b|accounts\./);
     });
 
     it('rend une langue absente ou inconnue par un libellé fixe', async () => {
