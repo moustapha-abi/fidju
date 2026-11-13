@@ -117,7 +117,7 @@ Ordre du chemin critique (planning, section 4.2 : socle, puis connexions, puis s
 | 5 | Session et jetons | L1-MOB-00 (e) | idem | oui | 2, 3 | cible 16 nov. |
 | 6 | Base locale chiffrée de la tablette, exclusion des sauvegardes | L1-MOB-00 (f) | idem | oui | 4 | cible 19 nov. |
 | 7 | Connexion du passager | L1-ACC-01, partie 4 (#90) | existants + `codex` | oui | 1, 2, 3, 5 | cible 18 nov. |
-| 8 | Destination par repères | L1-RID-01, partie 1 (#287) | `story`, `lot-1`, `ride`, `codex` | non | 1, 2, 3, 5 | cible 18 nov. |
+| 8 | Destination par repères | L1-RID-01, partie 1 (#287) | `story`, `lot-1`, `ride`, `codex` | non | 1, 2, 3, 5 et `listLandmarks` sans compte (#323) | après #323 et l'ouverture côté cœur |
 | 9 | Connexion du chauffeur | L1-ACC-02, partie tablette (#83) | existants + `codex` | oui | 1, 2 et 5 (écran `c_connexion` en portrait fusionné, PR #305) | dès leur fusion |
 | 10 | Prise de service, contrôle avant service | L1-DRV-01, partie 3a (#107) | existants + `codex` | oui | 1 à 5, 9 | cible 20 nov. |
 | 11 | Fin de service | L1-DRV-01, partie 3b (#107) | idem | oui | 4, 10 et écrans `c_recap` et `c_fin_refusee` en portrait (design, issue #301) | cible 23 nov. |
@@ -450,7 +450,7 @@ Critères d'acceptation :
 - Le choix d'un repère rend le repère et son point pour l'écran suivant.
 
 Revues avant fusion : relecture du diff par l'agent mobile ; relecture de l'agent design sur les captures et la charte ; @codex review par une autre session ; CI Mobile verte.
-Dépendance : missions 1, 2, 3 et 5 fusionnées.
+Dépendance : missions 1, 2, 3 et 5 fusionnées, et `listLandmarks` accessible sans compte : nouvelle version du contrat (issue #323, architecte) puis ouverture côté cœur (`LandmarkController`, `SecurityConfiguration`, agent `backend`). Avant cela, la mission n'est pas lancée. Test obligatoire : premier lancement sans jeton ni copie locale, la liste se charge.
 
 Livrable : une seule pull request, modèle .github/PULL_REQUEST_TEMPLATE.md rempli (issue liée, comment tester, grille cochée, preuves), commits « type(module): message » en français. Ne pas fusionner.
 Si une source de vérité se contredit ou si un choix de produit est nécessaire : s'arrêter et l'écrire dans l'issue.
