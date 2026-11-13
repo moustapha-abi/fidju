@@ -1,0 +1,106 @@
+# 0061 — Arbitrages du 13 novembre : 8 tricycles, expéditeur des SMS, connexion, épingle, positions, fin de service, courses non payées, numéro du client
+
+- Statut : acceptée
+- Date : 13 novembre 2026
+- Décideur : Moustapha, product owner titulaire. Message écrit du 13 novembre 2026, 21 h 52 (heure de Dakar), dans la conversation de travail avec l'agent `product-owner`, en réponse à huit questions numérotées : « 1-8, 2 FIDJU, 3-au moment de commander, 4-refus, 5-OUI, 6-OUI, 7-garder les points depart et arrivée, 8-corrige la politique ». Messages complémentaires du même soir :
+  - 21 h 52, question 1, confirmée à 21 h 55 : « 1- pilote test sera evc 8 tricycles » ;
+  - 21 h 53, sur le fournisseur SMS : « pour lafricamobile, c'est pas un sous compte un sender id au nom de fidju puis ABI fera le suivi, » ;
+  - le même soir, réponse au choix sur le texte des SMS : « Expéditeur FIDJU, sans préfixe (Recommandé) ».
+  Les huit questions et la lecture retenue de chaque réponse sont dans « Décision » ci-dessous.
+- Remplace en partie (le texte des ADR citées n'est pas modifié) : ADR 0002, décision « Le pilote couvre Ziguinchor ville avec 3 tricycles » (désormais 8). Tranche les questions D9 et D10 laissées ouvertes par l'ADR 0052 (section « Ce qui reste ouvert ») et rappelées par l'ADR 0056. Corrige, sans modifier l'ADR 0052, son point 10 : il n'y a pas de sous-compte Kanuuren chez LAfricaMobile ni d'expéditeur « Kanuuren » (décision 2).
+- Complète : ADR 0009 (paiement après la course), ADR 0011 (positions hors service), ADR 0035 (courses hélées), ADR 0052 (fournisseur SMS, expéditeur), ADR 0057 (français seul).
+- Numérotation : 0061 était libre sur `main` et sur les branches distantes le 13 novembre 2026.
+- Issues : #107 (fin de service), #123 (positions), #29 et #268 (courses non payées), #287 (commande), #90 (connexion).
+
+## Contexte
+
+Huit questions étaient ouvertes dans le backlog, le planning et les missions de Codex. Quatre bloquaient des missions (7, 8, 11 et 12 de `docs/codex/missions.md`), une bloquait le chiffrage du matériel et la commande en série (nombre de tricycles), deux touchaient la conformité (liste des courses non payées, numéro du client). Le titulaire a répondu aux huit le 13 novembre 2026.
+
+## Décision
+
+1. **Le pilote compte 8 tricycles** (question 1, D9 de l'ADR 0052). Réponse : « 8 », confirmée à 21 h 55 : « pilote test sera evc 8 tricycles ». Le message du 5 novembre qui évoquait 8 tricycles l'emporte sur l'ADR 0002, qui disait 3. Le périmètre reste Ziguinchor ville, chauffeurs salariés (ADR 0001). Chiffres de matériel : voir « Conséquences ».
+2. **Les SMS partent avec l'expéditeur « FIDJU », sans préfixe dans le texte** (question 2, D10). Réponse : « Expéditeur FIDJU, sans préfixe (Recommandé) ». Le préfixe « FIDJU : » proposé par l'agent `product-owner` n'est pas retenu : le passager voit « FIDJU » comme expéditeur. Le texte est en français seul (ADR 0057). Aucun SMS de test réel n'est envoyé avant la validation du nom « FIDJU » par l'opérateur. Le nom d'expéditeur reste un paramètre. Le passager qui reçoit un SMS avant la validation du nom n'existe pas : l'envoi réel attend la validation (la recette garde le faux fournisseur d'ici là, sauf pour la connexion, voir « Ce qui reste ouvert »).
+   **Le fournisseur n'est pas un sous-compte Kanuuren.** Message du 13 novembre 2026, 21 h 53 : il n'y a pas de sous-compte ; il y a un nom d'expéditeur (sender ID) « FIDJU » sur le compte LAfricaMobile d'ABI, dont ABI assure le suivi (demande, validation, crédit). Cela corrige l'ADR 0052, point 10, et l'issue #18 (« sous-compte Kanuuren déjà créé », expéditeur « Kanuuren »). Les identifiants d'API du compte d'ABI sont saisis dans les secrets de recette par le product owner titulaire ou par ABI, jamais par un agent. LAfricaMobile devient sous-traitant ultérieur d'ABI pour le compte de Kanuuren SUARL ; la facturation du service par ABI à Kanuuren SUARL est à qualifier hors dépôt.
+3. **La connexion du passager est demandée au moment de commander, après avoir vu le prix** (question 3). Réponse : « au moment de commander ». Le passager ouvre l'app, choisit sa destination et voit le prix sans compte ; la connexion par numéro et code SMS s'ouvre quand il touche « Commander ». Sa destination, son départ et son choix de paiement sont gardés pendant la connexion, et la commande part ensuite sans qu'il ressaisisse rien. Le parcours reste de trois écrans au plus ; l'écran de connexion (numéro, code) s'intercale et ne compte pas comme un quatrième écran du parcours de commande (lecture de l'agent `product-owner`, à corriger par le titulaire si elle est fausse).
+4. **Une destination posée sur la carte hors de la zone de service est refusée** (question 4). Réponse : « refus ». Le refus a lieu avant l'envoi, avec un message en clair et la possibilité de déplacer l'épingle ou de choisir un repère. Aucune course n'est créée avec un tarif hors zone.
+5. **Un service ouvert envoie ses positions même en dehors des heures d'ouverture** (question 5). Réponse : « OUI ». Le service ouvert prime sur les heures d'ouverture. Les heures d'ouverture ne limitent que l'envoi hors service (ADR 0011). Le sens de « OUI » est celui de la question : positions envoyées hors des heures d'ouverture tant que le service du chauffeur est ouvert.
+6. **La fin de service est refusée tant qu'un paiement Wave est en attente** (question 6, question ouverte de #107). Réponse : « OUI ». Un service ne se ferme pas tant qu'une course de ce service n'est ni payée (`PAYEE`) ni encaissée en espèces. Le chauffeur doit encaisser en espèces ou attendre la confirmation de Wave. Ce refus s'ajoute au refus pendant une course en cours.
+7. **La liste des courses non payées garde les points de départ et d'arrivée** (question 7, question Q3 de #268, issue #29). Réponse : « garder les points depart et arrivée ». C'est l'option A, l'état actuel de `listUnpaidRides` : l'option B, recommandée par la conformité (retirer les positions précises, garder le numéro), n'est pas retenue. #29 est fermée sur ce point. Les rôles qui voient la liste et sa durée de conservation ne sont pas traités ici (voir « Ce qui reste ouvert »).
+8. **La politique de confidentialité est corrigée, le comportement du cœur ne change pas** (question 8). Réponse : « corrige la politique ». Le numéro du client reste affiché au back-office après la course ; le texte public qui dit le contraire est corrigé. La correction est confiée à l'agent `conformite`, dans une pull request séparée qui cite la présente ADR.
+
+## Ce que cette ADR ne décide pas
+
+- Le prix du matériel au Sénégal, le modèle retenu après l'essai, le choix entre Galaxy A07 et repli (ADR 0056).
+- La durée de conservation et les rôles de la liste des courses non payées (voir ci-dessous).
+- Le délai de validation du nom « FIDJU » par LAfricaMobile et l'opérateur : inconnu ; à relever par ABI.
+
+## Ce qui reste ouvert
+
+- **Qui voit la liste « Courses non payées », combien de temps** : la décision 7 garde l'état actuel du contrat (quatre rôles, départ et arrivée). La conformité a demandé une ancienneté bornée (registre, #29) ; à fixer par `conformite` avec le titulaire.
+- **Numéro du client au back-office après la course** : qui le voit et jusqu'à quand. La décision 8 garde le comportement actuel ; la politique corrigée doit le décrire exactement (rôles, durée). L'agent `conformite` écrit le texte et le soumet.
+- **Course dont la destination est hors zone** (décision 4) : si un passager veut aller hors zone, il appelle l'opérateur. La règle de l'opérateur (L1-RID-02) n'est pas tranchée ici.
+- **Course hélée** (L1-RID-03) : le chauffeur ne passe pas par l'épingle de l'app passager ; la règle de la destination hors zone pour une course hélée n'est pas tranchée ici.
+- **Un paiement Wave qui n'aboutit jamais** (décision 6) : le délai d'attente du paiement est un paramètre d'administration (L1-PAY-02, valeur à fixer). Tant que ce délai n'est pas écoulé, le chauffeur ne peut ni fermer son service ni être libéré ; le passage à l'espèces après le délai reste le geste du chauffeur.
+
+## Conséquences
+
+### Par agent
+
+- **Agent `architecte`**
+  - Contrat d'API : `closeShift` doit pouvoir refuser une fermeture avec un paiement Wave en attente. Le code d'erreur n'est pas contrôlé ici (le contrat n'a pas été lu en entier, il n'est pas modifié par cette ADR) : dire si `409` avec un code nouveau (par exemple `PAYMENT_PENDING`) est ajouté, et le comportement quand la fermeture est déjà en file sur la tablette (L1-DRV-01, dernier critère).
+  - Contrat d'API : une destination hors zone doit être refusée par le cœur aussi, pas seulement par l'app (la création de course ne doit pas dépendre du contrôle de l'écran). Dire si l'erreur existe.
+  - Contrat d'API : un lot de positions envoyé hors des heures d'ouverture par un service ouvert doit être accepté ; vérifier que `submitPositions` et `getTabletReportingConfig` ne rejettent ni ne suppriment un point sur le critère des heures d'ouverture.
+  - Dossier de conception : les mentions « 3 tricycles » (sections 1, 5, 7, 8, 10, 11, dernier tableau) sont désormais fausses pour le pilote. L'agent `architecte` les met à jour ; le dimensionnement (« moins d'une position par seconde au total ») est à revérifier : huit tricycles en course à une position toutes les 5 s donnent 1,6 position par seconde au plus.
+  - ADR 0002 : le texte n'est pas modifié ; les conséquences qui dépendent de « 3 » (pas de Redis, dispatch opérateur fréquent) sont à relire. Avec 8 tricycles, la décision de ne pas utiliser Redis tient ; le dispatch opérateur sera moins fréquent sans disparaître.
+- **Agent `backend`**
+  - Décision 2 : nom d'expéditeur « FIDJU » en paramètre, gabarits de SMS en français seul sans préfixe ; adaptateur LAfricaMobile sur les identifiants du compte d'ABI ; aucun envoi réel tant que le nom n'est pas validé.
+  - Décision 4 : la création d'une course refuse une destination hors de la zone de service, avec une erreur en clair.
+  - Décision 5 : un service ouvert envoie ses positions quelles que soient les heures d'ouverture ; test automatique du cas.
+  - Décision 6 : `closeShift` refuse la fermeture tant qu'une course du service a un paiement Wave en attente (ni `PAYEE` ni encaissée en espèces). Test du cas, dont la course dont le paiement vient d'être confirmé juste avant la fermeture.
+- **Agent `mobile`**
+  - Décision 3 : l'app passager montre le prix sans connexion et ouvre la connexion au moment de « Commander ». Il faut une route de commande accessible sans session jusqu'au prix, un état de commande gardé pendant la connexion, et la reprise sans ressaisie. La garde de session provisoire de la mission 7 (toute route redirige vers la connexion) est remplacée.
+  - Décision 4 : l'épingle hors zone est refusée avant l'envoi, avec message et retour à la carte.
+  - Décision 6 : l'app chauffeur affiche le refus de fermeture quand un paiement Wave est en attente, propose « Encaisser en espèces », et ne déconnecte pas le chauffeur.
+- **Agent `design`** : écran de refus de fin de service avec paiement Wave en attente (`c_fin_refusee` du prototype, variante) ; écran de refus de l'épingle hors zone ; passage du prix sans connexion puis connexion à la commande dans le prototype passager ; exemples de SMS sans préfixe.
+- **Agent `conformite`**
+  - Décision 8 : corriger la politique de confidentialité du site (`site/confidentialite.html`, ligne sur la commande par téléphone : « Votre numéro n'est plus affiché à l'opérateur une fois la course payée ou annulée ») et `docs/conformite/politique-confidentialite-site.md`, dans une pull request séparée qui cite l'ADR 0061, label `validation-humaine`. Le texte dit à qui le numéro est affiché après la course et pendant combien de temps ; il ne promet rien que le cœur ne fasse pas.
+  - Décisions 7 et 8 : le registre des traitements (`docs/conformite/registre-traitements.md`) dit encore « masqué après `PAYEE` ou `ANNULEE` » pour l'opérateur et « vue minimale des courses non payées, sans numéro » pour le gestionnaire. Ces deux lignes contredisent les décisions 7 et 8 : à mettre à jour avec la ligne « 3 tricycles » du périmètre (ligne 16) et celle des SIM des tablettes.
+  - Décision 7 : dire si le départ et l'arrivée dans la liste exigent une durée de conservation ou une limite de rôles, et mettre à jour le dossier CDP.
+  - Décision 2 : registre, dossier CDP et politique : LAfricaMobile, sous-traitant ultérieur d'ABI pour le compte de Kanuuren SUARL (et non d'un sous-compte de Kanuuren SUARL), avant tout SMS vers un numéro de passager réel (S6 du planning).
+  - Décision 5 : l'information écrite aux chauffeurs (`docs/conformite/information-chauffeurs.md`) dit que les positions hors des heures d'ouverture ne sont pas envoyées ; elle précise que le service ouvert prime.
+- **Agent `devops`** : MDM Free (ManageEngine) jusqu'à 25 appareils : 8 tricycles plus 2 rechanges font 10 appareils, la gratuité suffit (ADR 0045, comparatif du 6 novembre) ; capacité du serveur de recette et de production revue avec l'architecte pour 8 tablettes.
+- **Agent `qa`** : critère 5 de G2 démontré avec huit tablettes ou huit appareils simulés ; scénarios pour les décisions 3, 4, 5 et 6.
+
+### Matériel, SIM et supports pour 8 tricycles (D9)
+
+Le chiffrage du 6 novembre (tablettes) et celui du 12 novembre (téléphones) contiennent chacun les deux hypothèses. Extraits, en FCFA, sans nouvelle recherche de prix.
+
+| Poste | 3 tricycles | 8 tricycles | Source |
+| --- | --- | --- | --- |
+| Appareils : Galaxy A07, à 75 000 F (estimation) | 1 rechange : 300 000 | 2 rechanges (10 appareils) : 750 000 | chiffrage du 12 novembre, 4.2 |
+| Appareils : Blackview BV4800 SE (repli), à 59 000 F hors port | 236 000 | 590 000 | chiffrage du 12 novembre, 4.2 |
+| Abonnements : Orange Illimix 2 500 F | 4 lignes : 10 000 par mois (3 actives : 7 500) | 10 lignes : 25 000 par mois (8 actives : 20 000) | chiffrage du 6 novembre, sections 4 |
+| Support verrouillable, boîtier étanche, alimentation 12 V | à chiffrer | à chiffrer, par tricycle | chiffrage du 12 novembre, 4.2 |
+| Gestion du parc (MDM) | 0 | 0 jusqu'à 25 appareils | comparatif du 6 novembre |
+| Rappel : Tab Active5, à 340 000 F l'unité, en import | 1 360 000 | 3 400 000 | chiffrage du 12 novembre, 4.2 |
+
+Le support, le boîtier et l'alimentation sont à rechiffrer pour un téléphone : le chiffrage du 6 novembre (environ 195 000 F par tricycle) visait une tablette de 8 pouces et ne s'applique pas. Avec 8 tricycles, tout écart de prix par appareil est multiplié par 10 au lieu de 4 : le prix du Galaxy A07 au Sénégal et celui des supports sont les deux chiffres à relever avant la commande en série. Le nombre de cartes SIM dépasse 3 par opérateur : les lignes sont au nom de Kanuuren SUARL (chiffrage du 6 novembre, « Lignes au nom de Kanuuren SUARL »).
+
+- **Agent `product-owner`** : `CLAUDE.md` et `README.md` passent à 8 tricycles ; stories L1-ACC-01, L1-RID-01, L1-TRK-01, L1-DRV-01, L1-PAY-02 et L1-NOT-01 mises à jour dans `docs/backlog/lot-1.md` ; missions 7, 8, 11 et 12 de `docs/codex/missions.md` ; planning (D9 et D10 tranchées, critère 5 de G2) ; point quotidien. Le chiffrage du matériel pour 8 tricycles et le rechiffrage du support sont préparés comme action humaine (L0-H4 et L0-H5) ; la commande en série reste un geste du titulaire, après un essai réussi (planning, section 7.1). Gestes d'ABI pour le fournisseur SMS : demande et suivi du nom « FIDJU », identifiants d'API et crédit dans les secrets de recette ; l'étape « premier SMS réel » du planning attend la validation du nom.
+
+### Missions de Codex (`docs/codex/missions.md`)
+
+- **Mission 7** (connexion du passager) : le texte du SMS est hors mission ; la question « quand demander la connexion » est tranchée (décision 3). La garde de session provisoire est remplacée : la mission livre l'écran de connexion ; la reprise de la commande après la connexion appartient à la mission de commande.
+- **Mission 8** (destination par repères) : l'épingle hors zone est tranchée (décision 4), hors mission.
+- **Mission 11** (fin de service) : le refus avec paiement Wave en attente est tranché (décision 6) ; le code d'erreur manque au contrat tant que l'architecte ne l'a pas ajouté : la mission n'écrit que le cas de la course en cours, et une mission séparée traite le refus Wave après la mise à jour du contrat.
+- **Mission 12** (positions) : le service ouvert envoie hors des heures d'ouverture (décision 5) ; le choix à confirmer avant la fusion est levé.
+
+### Registre
+
+Le registre des traitements, le dossier CDP, la note d'information des chauffeurs et la politique de confidentialité sont mis à jour par `conformite` (voir ci-dessus). Aucune de ces mises à jour n'est faite par la présente ADR.
+
+## Contradictions relevées pendant la rédaction
+
+1. Le registre des traitements (lignes 108 et 109) dit que le numéro est masqué après `PAYEE` ou `ANNULEE` et que la liste des courses non payées n'a pas de numéro ; les décisions 7 et 8 gardent l'état actuel du cœur.
+2. Le dossier de conception, la section 11 (critère « Les 3 tricycles remontent leur position »), et le planning (critère 5) disent 3 tricycles.
+3. Les missions 7 et 8 de Codex parlent encore de textes en français et en wolof ; l'ADR 0057 les remplace par le français seul. La présente ADR ne corrige que les questions qu'elle tranche ; la mise en conformité du reste est suivie par #306.

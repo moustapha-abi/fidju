@@ -1,6 +1,6 @@
 # Lot 1 — MVP pilote
 
-Objectif : faire rouler le pilote complet à Ziguinchor avec 3 tricycles. Les critères de sortie (G2) sont ceux de la section 11 du dossier de conception.
+Objectif : faire rouler le pilote complet à Ziguinchor avec 8 tricycles (ADR 0061, qui remplace les 3 tricycles de l'ADR 0002). Les critères de sortie (G2) sont ceux de la section 11 du dossier de conception.
 
 Arbitrages du 23 octobre 2026 intégrés : ADR 0009 à 0013.
 
@@ -22,6 +22,8 @@ Décisions du product owner titulaire du 5 novembre 2026 (soir) intégrées : AD
 
 Décisions du product owner titulaire du 8 novembre 2026 (ADR 0052, planning `docs/backlog/planning-lot-1.md`) : le lot 1 est livré au 22 décembre 2026 et le pilote démarre au retour de congé du titulaire (D1, D7). **L1-PRC-02 (codes promotionnels) et L1-PAY-03 (remboursement) sont reportées après le 22 décembre, avant l'ouverture au public** (D2) ; elles ne sont pas codées avant cette date, et pendant le pilote un remboursement se fait hors plateforme, noté par le support. Les autres P1 (L1-DRV-03, fin de L1-TRK-03, fin de L1-DRV-04, L1-PAY-04) restent dans le lot, « au cas par cas ». D6 (destination par repères et épingle, sans géocodeur) précise L1-RID-01 ; D6 bis (courriel à `contact@fidju.sn`) précise L1-ACC-03 ; D5 (connexion par SMS réel, sans code fixe en recette) précise L1-ACC-01. Fournisseur SMS : LAfricaMobile, sous-compte de Kanuuren SUARL (message du titulaire du 11 novembre 2026).
 
+Décisions du product owner titulaire du 13 novembre 2026 intégrées : ADR 0061. Pilote à 8 tricycles ; expéditeur « FIDJU » des SMS, sans préfixe ; connexion du passager au moment de commander ; destination hors zone refusée ; service ouvert qui envoie ses positions hors des heures d'ouverture ; fin de service refusée tant qu'un paiement Wave est en attente ; liste des courses non payées inchangée (départ et arrivée gardés). Critères ajoutés à L1-ACC-01, L1-RID-01, L1-TRK-01, L1-DRV-01, L1-PAY-02 et L1-NOT-01.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -42,11 +44,14 @@ Critères d'acceptation
 - Les codes ne figurent jamais dans les journaux.
 
 Précisions du 8 novembre 2026 (D5) et du 11 novembre 2026
-- Le code est envoyé par un fournisseur SMS réel : LAfricaMobile, sous-compte de Kanuuren SUARL. Aucun code fixe ni numéro de test n'est accepté en recette ; le code fixe n'existe pas en dehors du profil `dev`.
-- Étant donné la recette, quand un numéro de l'équipe demande un code, alors le SMS arrive sur ce téléphone, avec le nom d'expéditeur du sous-compte (« Kanuuren » au départ ; « FIDJU » après sa validation par le fournisseur), et le code ne figure dans aucun journal ni message d'erreur.
-- Étant donné un fournisseur sans réponse ou en erreur, quand le passager demande un code, alors l'app affiche un message en français et en wolof, ne dit pas si le numéro existe, et permet de redemander selon les plafonds de l'ADR 0031 ; la demande n'est jamais perdue en silence.
-- Le nom de l'expéditeur et les identifiants du fournisseur sont des paramètres ; les identifiants ne sont ni dans le dépôt ni dans les journaux.
-- Le texte du SMS, en français et en wolof, commence par « FIDJU : » (recommandation de l'agent `product-owner`, à confirmer par le titulaire).
+- Le code est envoyé par un fournisseur SMS réel : LAfricaMobile, compte d'ABI avec un nom d'expéditeur « FIDJU » (pas de sous-compte Kanuuren : ADR 0061, point 2). Aucun code fixe ni numéro de test n'est accepté en recette ; le code fixe n'existe pas en dehors du profil `dev`.
+- Étant donné la recette, quand un numéro de l'équipe demande un code, alors le SMS arrive sur ce téléphone, avec l'expéditeur « FIDJU » (aucun SMS réel avant la validation du nom par l'opérateur), et le code ne figure dans aucun journal ni message d'erreur.
+- Étant donné un fournisseur sans réponse ou en erreur, quand le passager demande un code, alors l'app affiche un message en français, ne dit pas si le numéro existe, et permet de redemander selon les plafonds de l'ADR 0031 ; la demande n'est jamais perdue en silence.
+- Le nom de l'expéditeur et les identifiants du fournisseur sont des paramètres ; les identifiants du compte d'ABI sont saisis dans les secrets de recette par le titulaire ou ABI ; ils ne sont ni dans le dépôt ni dans les journaux.
+- Le texte du SMS, en français seul (ADR 0057), ne porte pas de préfixe : le passager reconnaît le service à l'expéditeur « FIDJU » (décision du 13 novembre 2026, ADR 0061, point 2).
+- Étant donné un passager qui n'est pas connecté, quand il ouvre l'app, choisit sa destination et voit le prix, alors aucune connexion n'est demandée ; la connexion s'ouvre quand il touche « Commander » (décision du 13 novembre 2026, ADR 0061, point 3).
+- Étant donné une connexion ouverte depuis « Commander », quand le code est validé, alors la commande reprend avec la destination, le départ et le mode de paiement déjà choisis, sans ressaisie ; le parcours de commande garde 3 écrans au plus, l'écran de connexion s'intercalant sans compter comme l'un d'eux.
+- Étant donné un passager qui abandonne la connexion, alors aucune course n'est créée et il revient à l'écran du prix avec ses choix gardés.
 
 Questions ouvertes
 - Durée de validité du code et nombre de tentatives : à fixer avec la conformité (fixés par l'ADR 0031 : 6 chiffres, 5 minutes, 5 essais, blocage de 15 minutes, 3 demandes par heure).
@@ -216,10 +221,13 @@ Critères d'acceptation
 - Étant donné un service ouvert, quand le chauffeur le ferme, alors le système crée automatiquement la remise de caisse du service avec son montant attendu (L1-DRV-02, ADR 0012) ; le chauffeur ne saisit aucun montant de remise.
 - Étant donné un service fermé, quand la fermeture est confirmée, alors le chauffeur est déconnecté de la tablette (L1-ACC-02, ADR 0010).
 - Un service ne peut pas être fermé pendant une course en cours.
+- Étant donné une course du service dont le paiement Wave est en attente (ni `PAYEE` ni encaissée en espèces), quand le chauffeur ferme son service, alors la fermeture est refusée avec un message en clair, le chauffeur reste connecté et peut encaisser en espèces (L1-PAY-01) ou attendre la confirmation de Wave ; il ne reste aucune course non payée d'un service fermé du fait de Wave (décision du 13 novembre 2026, ADR 0061, point 6).
+- Étant donné une fermeture mise en file pendant une coupure, quand elle est rejouée et refusée pour un paiement Wave en attente, alors la tablette garde le service ouvert et affiche le refus ; aucune fermeture n'est simulée.
+- Code d'erreur du refus : à ajouter au contrat par l'architecte (ADR 0061, conséquences).
 - Étant donné des actions en file sur la tablette (encaissements, fin de course) pendant une coupure réseau, quand le chauffeur ferme son service, alors la fermeture est mise en file derrière elles et rejouée dans l'ordre au retour du réseau, de sorte que la remise de caisse inclut ces encaissements.
 
 Questions ouvertes
-- Fermeture du service pendant qu'un paiement Wave est en attente (L1-PAY-02) : refusée jusqu'au paiement ou à l'encaissement en espèces, ou autorisée avec la course laissée dans « Courses non payées ». À trancher par le product owner.
+- Tranchée le 13 novembre 2026 (ADR 0061, point 6) : fermeture refusée tant qu'un paiement Wave est en attente (critère ajouté ci-dessus). Reste à fixer : le délai d'attente du paiement Wave (L1-PAY-02), au-delà duquel le chauffeur encaisse en espèces et peut fermer.
 
 ## Suivi des positions
 
@@ -235,7 +243,8 @@ En tant que gestionnaire, je veux recevoir la position de chaque tricycle pendan
 Critères d'acceptation
 - Étant donné un service ouvert, quand la tablette a une position, alors elle l'envoie à la cadence en service, plus souvent en course qu'au repos.
 - Étant donné un tricycle hors service pendant les heures d'ouverture de FIDJU, quand la tablette a une position, alors elle l'envoie à la cadence hors service paramétrée, plus espacée qu'en service.
-- Étant donné un tricycle en dehors des heures d'ouverture, alors la tablette n'envoie aucune position.
+- Étant donné un tricycle hors service en dehors des heures d'ouverture, alors la tablette n'envoie aucune position.
+- Étant donné un service ouvert en dehors des heures d'ouverture, quand la tablette a une position, alors elle l'envoie à la cadence en service ; les heures d'ouverture ne limitent que l'envoi hors service (ADR 0061, point 5, qui précise l'ADR 0011). Un test automatique couvre ce cas.
 - Les heures d'ouverture, les cadences en service (au repos, en course) et la cadence hors service sont des paramètres d'administration ; une modification s'applique aux tablettes sans réinstallation.
 - Chaque position est stockée dans l'hypertable TimescaleDB avec sa source et l'indication « en service » ou « hors service », pour permettre une durée de conservation distincte (L0-H8).
 - Pendant une coupure réseau, les positions sont gardées et renvoyées au retour, sans doublon.
@@ -252,7 +261,7 @@ Critères d'acceptation
 Questions ouvertes
 - Tranchée : nom du nouveau chauffeur affiché au dernier point du service précédent tant que sa première position n'est pas arrivée : accepté tel quel, aucune correction (ADR 0044, qui complète l'ADR 0043).
 - Heures d'ouverture de FIDJU, cadences en service et cadence hors service : valeurs à fixer par le product owner.
-- Service ouvert en dehors des heures d'ouverture : la tablette envoie-t-elle les positions de service ? Proposition : oui, le service ouvert prime. À confirmer.
+- Tranchée le 13 novembre 2026 (ADR 0061, point 5) : service ouvert en dehors des heures d'ouverture : la tablette envoie ses positions de service ; le service ouvert prime (critère ajouté ci-dessus).
 - Authentification de la tablette pour l'envoi hors service, quand aucun chauffeur n'est connecté : à fixer par l'architecte.
 
 ### L1-TRK-02 — Alerte tablette silencieuse
@@ -380,9 +389,12 @@ Critères d'acceptation
 - Le parcours compte au plus 3 écrans (destination, prix et paiement, suivi).
 - Le mode de paiement choisi sur l'écran prix et paiement est une intention : rien n'est débité à la commande (ADR 0009).
 - La commande crée une course au statut `DEMANDEE`, puis `RECHERCHE`.
+- Étant donné une épingle posée hors de la zone de service, quand le passager la valide, alors l'app refuse avant tout envoi, avec un message en clair, et propose de déplacer l'épingle ou de choisir un repère ; le cœur refuse aussi la création d'une course dont la destination est hors zone, avec une erreur en clair ; aucune course n'est créée avec un tarif hors zone (ADR 0061, point 4).
+- Étant donné une app sans réseau, quand le passager pose une épingle, alors le contrôle de zone se fait sur la zone gardée en cache ; sans zone en cache, la commande attend le réseau.
+- Étant donné un passager non connecté, quand il touche « Commander » après avoir vu le prix, alors la connexion s'ouvre (L1-ACC-01, ADR 0061, point 3), puis la commande part avec la même `Idempotency-Key`, une seule fois.
 
 Questions ouvertes
-- Épingle posée hors de la zone de service : refus avant l'envoi, ou course acceptée avec le tarif prévu pour une destination hors zone (question du titulaire sur #235, sans réponse écrite) : à trancher avant le codage de l'écran.
+- Tranchée le 13 novembre 2026 (ADR 0061, point 4) : épingle posée hors de la zone de service : refus (voir les critères ci-dessus). Reste ouvert : la règle de l'opérateur (L1-RID-02) et du chauffeur (course hélée, L1-RID-03) pour une destination hors zone.
 
 ### L1-RID-02 — Commande saisie par l'opérateur
 
@@ -502,6 +514,8 @@ Critères d'acceptation
 - La notification serveur de Wave est vérifiée (signature) et traitée une seule fois, même reçue plusieurs fois ; une notification dont le montant diffère du montant dû ne fait pas passer la course à `PAYEE` et est journalisée.
 - Étant donné un paiement refusé, abandonné par le passager ou sans confirmation dans le délai paramétré, alors l'app invite le passager à payer en espèces au chauffeur et la tablette propose l'encaissement en espèces (L1-PAY-01).
 - Étant donné une course terminée et non payée, alors elle reste au statut `TERMINEE` et apparaît au back-office dans la liste « Courses non payées » (date, véhicule, chauffeur, montant dû, mode choisi, état du dernier paiement) ; elle en sort quand elle passe à `PAYEE`.
+- Le départ et l'arrivée de la course restent dans la liste (décision du 13 novembre 2026, ADR 0061, point 7 : option A, état actuel de `listUnpaidRides` ; l'option B de la conformité, retirer les positions précises, n'est pas retenue). La durée de conservation et les rôles qui voient la liste sont à fixer avec la conformité.
+- Étant donné un service dont une course a un paiement Wave en attente, alors ce service ne peut pas être fermé (L1-DRV-01) : une course qui entre dans « Courses non payées » n'y entre donc pas par la fermeture du service.
 - Étant donné une course déjà payée en espèces, quand une notification Wave de paiement réussi arrive ensuite, alors le paiement Wave est enregistré et la course est signalée au back-office pour remboursement (L1-PAY-03) ; elle n'est jamais ignorée.
 - Étant donné une tablette sans réseau pendant l'attente, alors elle garde l'affichage « Paiement Wave en attente » et l'encaissement en espèces reste possible, mis en file (L1-PAY-01).
 - Le délai d'attente du paiement est un paramètre d'administration ; aucune valeur n'est fixée dans le code.
@@ -693,5 +707,5 @@ En tant que passager, je veux être prévenu des étapes clés même si l'applic
 Critères d'acceptation
 - Les étapes Acceptée, Sur place et Terminée envoient une notification push.
 - Si l'appareil n'est pas joignable, un SMS part pour Acceptée et Sur place.
-- Les gabarits existent en français et en wolof ; la langue suit le profil.
+- Les gabarits existent en français seul (ADR 0057) ; l'expéditeur est « FIDJU », sans préfixe dans le texte (ADR 0061, point 2).
 - En développement et en recette, les envois passent par un faux fournisseur.
