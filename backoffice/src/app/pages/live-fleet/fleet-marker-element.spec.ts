@@ -114,4 +114,15 @@ describe('Dernière position connue d’une tablette silencieuse (Flotte en dire
     expect(element.classList).toContain('maplibregl-marker');
     expect(element.classList).not.toContain('fj-alert-marker-selected');
   });
+
+  it('marque en rouge la position d’une alerte de sécurité, et retire la marque si le type change', () => {
+    const element = document.createElement('div');
+
+    fillAlertMarker(element, { ...ALERT, kind: 'safety', label: 'Alerte de sécurité' }, false);
+    expect(element.classList).toContain('fj-alert-marker-safety');
+    expect(element.querySelector('.fj-alert-label')?.textContent).toBe('Alerte de sécurité');
+
+    fillAlertMarker(element, ALERT, false);
+    expect(element.classList).not.toContain('fj-alert-marker-safety');
+  });
 });

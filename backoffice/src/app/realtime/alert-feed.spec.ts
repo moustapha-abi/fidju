@@ -1,4 +1,4 @@
-import { maintenanceDueAlert, silentAlert } from '../../testing/tracking-fixtures';
+import { maintenanceDueAlert, safetyAlert, silentAlert } from '../../testing/tracking-fixtures';
 import { Alert } from '../api/alert.models';
 import {
   AlertFeed,
@@ -278,5 +278,104 @@ describe('AlertFeed', () => {
     small.clear();
     expect(small.size).toBe(0);
     expect(KNOWN_ALERTS_LIMIT).toBeGreaterThanOrEqual(100);
+  });
+});
+
+describe('projectAlert : alerte de sécurité (SAFETY)', () => {
+  it('garde l’auteur, le passager, le chauffeur, la course, la position et l’escalade', () => {
+    const alert = projectAlert(safetyAlert({ escalatedBySmsAt: '2026-11-05T10:44:00Z' }), [
+      'SAFETY',
+    ]);
+
+    expect(alert).toMatchObject({
+      type: 'SAFETY',
+      rideId: '0193f0c2-0000-7000-8000-0000000000f2',
+      raisedBy: { role: 'PASSENGER', displayName: 'Aminata' },
+      passenger: { displayName: 'Aminata' },
+      driver: { firstName: 'Fatou', lastName: 'DÉMO' },
+      position: { lat: 12.5598, lng: -16.2801 },
+      escalatedBySmsAt: '2026-11-05T10:44:00Z',
+    });
+  });
+
+  it('ne garde ni numéro de téléphone ni identifiant du compte de l’auteur', () => {
+    const alert = projectAlert(
+      {
+        ...safetyAlert(),
+        passenger: { id: 'p-1', displayName: 'Aminata', phoneNumber: '+221770000000' },
+        raisedBy: {
+          userId: 'u-1',
+          role: 'DRIVER',
+          displayName: 'Fatou',
+          phoneNumber: '+221780000000',
+        },
+      },
+      ['SAFETY'],
+    );
+
+    expect(alert?.passenger).toEqual({ id: 'p-1', displayName: 'Aminata' });
+    expect(alert?.raisedBy).toEqual({ role: 'DRIVER', displayName: 'Fatou' });
+    expect(JSON.stringify(alert)).not.toMatch(/2217|phone|userId/i);
+  });
+
+  it('accepte une alerte sans passager, sans auteur ni position', () => {
+    const alert = projectAlert(
+      { ...safetyAlert(), passenger: null, raisedBy: null, position: null, rideId: null },
+      ['SAFETY'],
+    );
+
+    expect(alert).toMatchObject({ passenger: null, raisedBy: null, position: null, rideId: null });
+  });
+
+  it('un rôle d’auteur inconnu n’est pas gardé', () => {
+    const alert = projectAlert({ ...safetyAlert(), raisedBy: { role: 'ROOT' } }, ['SAFETY']);
+
+    expect(alert?.raisedBy).toBeNull();
+  });
+
+  it('les champs propres à SAFETY ne passent pas pour une tablette silencieuse', () => {
+    const alert = projectAlert(
+      { ...silentAlert(), passenger: { id: 'p-1', displayName: 'Aminata' } },
+      ['TABLET_SILENT'],
+    );
+
+    expect(alert).not.toHaveProperty('passenger');
+    expect(alert).not.toHaveProperty('raisedBy');
+  });
+});
+
+describe('AlertFeed : SMS d’escalade d’une alerte de sécurité', () => {
+  const RAISED = safetyAlert({ id: 's-1', createdAt: '2026-11-05T10:42:00Z' });
+  const ESCALATED = { ...RAISED, escalatedBySmsAt: '2026-11-05T10:44:00Z' };
+  const ACKED = { ...ESCALATED, status: 'ACKNOWLEDGED' as const };
+
+  it('applique l’ALERT_UPDATED d’escalade, de même statut, mais pas un message d’avant l’escalade', () => {
+    const feed = new AlertFeed(['SAFETY']);
+    expect(feed.accept(message(RAISED))).not.toBeNull();
+
+    expect(feed.accept(message(ESCALATED, 'ALERT_UPDATED'))?.escalatedBySmsAt).toBe(
+      '2026-11-05T10:44:00Z',
+    );
+    // Le message de création rejoué après l'escalade est plus ancien : ignoré.
+    expect(feed.accept(message(RAISED))).toBeNull();
+    // Un doublon de l'escalade est ignoré.
+    expect(feed.accept(message(ESCALATED, 'ALERT_UPDATED'))).toBeNull();
+  });
+
+  it('l’accusé l’emporte sur l’escalade, quel que soit l’ordre d’arrivée', () => {
+    const feed = new AlertFeed(['SAFETY']);
+    feed.accept(message(RAISED));
+    expect(feed.accept(message(ACKED, 'ALERT_UPDATED'))?.status).toBe('ACKNOWLEDGED');
+    expect(feed.accept(message(ESCALATED, 'ALERT_UPDATED'))).toBeNull();
+  });
+
+  it('une réponse REST partie avant l’escalade garde l’alerte escaladée déjà affichée', () => {
+    const feed = new AlertFeed(['SAFETY']);
+    feed.beginRead();
+    const escalated = feed.accept(message(ESCALATED, 'ALERT_UPDATED'));
+
+    const kept = feed.reconcile([RAISED], escalated ? [escalated] : []);
+
+    expect(kept.map((alert) => alert.escalatedBySmsAt)).toEqual(['2026-11-05T10:44:00Z']);
   });
 });

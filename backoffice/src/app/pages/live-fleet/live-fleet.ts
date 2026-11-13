@@ -42,8 +42,9 @@ import {
   markerState,
   positionAge,
 } from './live-fleet-format';
+import { SafetyAlerts } from './safety-alerts';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
-import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
+import { FleetAlertsStore } from './fleet-alerts-store';
 
 /** Rôles du contrat (`x-roles`) de `listLatestVehiclePositions` : tous ceux du back-office. */
 export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES;
@@ -63,7 +64,7 @@ export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES
  *
  * Les alertes « tablette silencieuse » (L1-TRK-02) sont poussées par `/topic/alerts`
  * (`docs/api/websocket.md` § 3.3) ; elles ne sont relues à ce rythme qu'en repli de cette
- * destination (`SilentTabletAlertsStore.poll`). L'ancienneté des positions avance à chaque tour.
+ * destination (`FleetAlertsStore.poll`). L'ancienneté des positions avance à chaque tour.
  */
 export const LIVE_FLEET_REFRESH_SECONDS = 5;
 
@@ -134,19 +135,23 @@ function isAccessRefusal(error: ApiError | null): boolean {
  *
  * Tablettes silencieuses (L1-TRK-02) : panneau au-dessus de la liste des véhicules
  * (`SilentTabletAlerts`), mis à jour par `/topic/alerts` et relu au même rythme que les véhicules
- * en repli seulement (`SilentTabletAlertsStore`), et dernière position connue de chaque alerte
+ * en repli seulement (`FleetAlertsStore`), et dernière position connue de chaque alerte
  * dessinée sur la carte par un cercle en pointillé ; choisir une alerte centre la carte sur cette
  * position. Le panneau annonce lui-même les tablettes devenues silencieuses ou de nouveau actives :
  * la liste des véhicules ne les annonce plus, pour ne pas les dire deux fois. Chaque alerte à
  * traiter porte « Prendre en charge » (`acknowledgeAlert`), sauf pour le support.
+ *
+ * Alertes de sécurité (L1-SAF-01, partie 3a) : bandeau `SafetyAlerts` en tête de l'écran, alimenté
+ * par le même `FleetAlertsStore` (mêmes messages de `/topic/alerts`, même lecture), position de
+ * chaque alerte dessinée sur la carte par un repère rouge distinct, au-dessus des tricycles.
  *
  * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », demandes
  * sans chauffeur, remises de caisse, autres alertes et bouton « Appeler ».
  */
 @Component({
   selector: 'fj-live-fleet',
-  imports: [TranslatePipe, FleetMap, SilentTabletAlerts],
-  providers: [SilentTabletAlertsStore],
+  imports: [TranslatePipe, FleetMap, SafetyAlerts, SilentTabletAlerts],
+  providers: [FleetAlertsStore],
   templateUrl: './live-fleet.html',
   styleUrl: './live-fleet.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -160,7 +165,7 @@ export class LiveFleet implements OnInit {
   private readonly document = inject(DOCUMENT);
   private readonly map = viewChild(FleetMap);
   /** Alertes « tablette silencieuse » ouvertes ou prises en charge. */
-  private readonly alerts = inject(SilentTabletAlertsStore);
+  private readonly alerts = inject(FleetAlertsStore);
   private readonly realtime = inject(RealtimeService);
   private request?: Subscription;
   private zonesRequest?: Subscription;
@@ -329,7 +334,8 @@ export class LiveFleet implements OnInit {
       if (state.kind !== 'loaded') {
         return;
       }
-      const vehicles = state.items
+      const vehicles = this.alerts
+        .silent()
         .map((alert) => alert.vehicle?.id ?? '')
         .sort()
         .join(' ');
@@ -729,6 +735,17 @@ export class LiveFleet implements OnInit {
     const point = alert.position ?? { lat: 0, lng: 0 };
     const plate = alert.vehicle?.plateNumber || t('liveFleet.alerts.unknownVehicle');
     const at = formatPositionTime(alert.positionRecordedAt, now);
+    if (alert.type === 'SAFETY') {
+      return {
+        id: alert.id,
+        kind: 'safety',
+        position: [point.lng, point.lat],
+        label: t('liveFleet.safety.map.label'),
+        title: at
+          ? t('liveFleet.safety.map.title', { plate, at })
+          : t('liveFleet.safety.map.titleNoTime', { plate }),
+      };
+    }
     return {
       id: alert.id,
       position: [point.lng, point.lat],

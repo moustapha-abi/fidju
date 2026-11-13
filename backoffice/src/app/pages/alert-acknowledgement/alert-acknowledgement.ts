@@ -17,9 +17,19 @@ export const ALERT_ACKNOWLEDGE_ROLES: readonly BackofficeRole[] = [
 /**
  * Types d'alerte qui ont un texte d'introduction propre (`alertAck.intro.*`) : la fermeture
  * automatique y est écrite telle que le contrat la décrit (`acknowledgeAlert`). Les autres types
- * n'ont pas encore de volet de prise en charge ; ils reçoivent le texte sans fermeture.
+ * n'ont pas encore de volet de prise en charge ; ils reçoivent le texte sans fermeture. Pour une
+ * alerte de sécurité, le texte dit ce que le contrat dit : l'accusé arrête l'escalade par SMS.
  */
-const INTRO_TYPES: readonly AlertType[] = ['TABLET_SILENT', 'MAINTENANCE_DUE'];
+const INTRO_TYPES: readonly AlertType[] = ['TABLET_SILENT', 'MAINTENANCE_DUE', 'SAFETY'];
+
+/**
+ * Alerte de sécurité : l'accusé de réception arrête l'escalade par SMS (`acknowledgeAlert`), la
+ * consigne « Ne notez aucun détail médical » s'affiche sous le champ (issue #59, constat C25), et
+ * le volet parle d'accusé de réception (charte : bouton « Accuser réception »).
+ */
+export function isSafetyAlert(alert: Pick<Alert, 'type'>): boolean {
+  return alert.type === 'SAFETY';
+}
 
 /** Clé du texte d'introduction du volet de prise en charge, selon le type de l'alerte. */
 export function acknowledgementIntroKey(alert: Alert): string {

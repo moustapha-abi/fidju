@@ -1,5 +1,6 @@
 <header class="page-header">
-  <h1 class="page-title">{{ 'nav.fleet' | translate }}</h1>
+  <!-- Titre ciblable : le focus y revient quand le bandeau des alertes de sécurité se vide. -->
+  <h1 id="live-fleet-title" class="page-title" tabindex="-1">{{ 'nav.fleet' | translate }}</h1>
   <p class="page-intro" data-testid="live-fleet-intro">{{ 'liveFleet.intro' | translate }}</p>
   <!-- Mode actif (connexion en cours, positions en direct ou relecture toutes les 5 s), comme sur
        « Courses » ; son changement est annoncé une fois par la zone polie ci-dessous, jamais à
@@ -47,6 +48,9 @@
   }
 </p>
 
+<!-- Alertes de sécurité : en tête de l'écran, avant la carte, tant qu'il y en a une à suivre. -->
+<fj-safety-alerts [now]="now()" [selectedId]="selectedAlertId()" (located)="locateAlert($event)" />
+
 <div class="live-layout">
   <section class="map-block" aria-labelledby="live-fleet-map-title">
     <h2 id="live-fleet-map-title" class="visually-hidden">
@@ -83,6 +87,10 @@
         <span class="legend-item">
           <span class="fj-alert-legend" aria-hidden="true"></span>
           {{ 'liveFleet.legend.silent' | translate }}
+        </span>
+        <span class="legend-item">
+          <span class="fj-safety-legend" aria-hidden="true"></span>
+          {{ 'liveFleet.legend.safety' | translate }}
         </span>
       </p>
       @if (zonesFailed()) {
