@@ -25,3 +25,11 @@
 .role-option {
   font-weight: 600;
 }
+
+.session-note-line {
+  margin: 0;
+}
+
+.session-note-line + .session-note-line {
+  margin-top: 0.5rem;
+}

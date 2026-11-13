@@ -1302,6 +1302,27 @@
         "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
       }
     },
+    "edit": {
+      "open": "Modifier le compte",
+      "title": "Modifier le compte",
+      "intro": "Corrigez l'identité, les coordonnées ou les rôles du compte. Seuls les champs modifiés sont enregistrés.",
+      "emailHelp": "Videz le champ pour effacer le courriel du compte.",
+      "rolesHelpAdmin": "Ce compte garde son rôle Administrateur, qui ne se modifie pas depuis cet écran.",
+      "sessionNote": "Ajouter ou retirer un rôle ferme les sessions de ce compte à l'enregistrement\u00a0: ses connexions en cours s'arrêtent au plus tard 5\u00a0minutes après, et un rôle retiré reste actif jusque-là.",
+      "sessionNoteDriver": "Un chauffeur est déconnecté de sa tablette dans ce délai\u00a0: changez ses rôles hors service.",
+      "sessionNoteSelf": "Si c'est votre compte, vous serez déconnecté de la même façon et vous vous reconnecterez avec le double facteur.",
+      "employeeNumberHelp": "Le matricule est l'identifiant de connexion du chauffeur à la tablette\u00a0: le modifier change cet identifiant. Il est enregistré tel que saisi.",
+      "submit": "Enregistrer les modifications",
+      "back": "Retour au détail",
+      "saved": "Compte modifié.",
+      "savedRoles": "Compte modifié. Les rôles ont changé\u00a0: les sessions de ce compte ont été fermées\u00a0; les connexions en cours s'arrêtent au plus tard dans 5\u00a0minutes.",
+      "errors": {
+        "forbidden": "Votre compte n'a pas le droit de modifier un compte\u00a0: seul l'administrateur le peut.",
+        "notFound": "Ce compte est introuvable. Fermez le volet\u00a0: la liste des comptes sera relue.",
+        "uncertain": "La modification n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne l'enregistre pas deux fois.",
+        "network": "La modification n'est peut-être pas enregistrée\u00a0: vérifiez la connexion, puis réessayez. Un nouvel essai ne l'enregistre pas deux fois."
+      }
+    },
     "status": {
       "section": "Accès au compte",
       "currentEnabled": "Ce compte peut se connecter.",

@@ -68,6 +68,23 @@ export interface UserCreate {
 }
 
 /**
+ * `components.schemas.UserUpdate` : corps de `updateUser`, au moins un champ (`minProperties: 1`).
+ * Seuls les champs présents sont modifiés ; `email: null` efface le courriel ; `roles` remplace
+ * les rôles du personnel ; `driverProfile` se donne entier, exigé avec le rôle `DRIVER` quand le
+ * compte n'en a pas (`422 DRIVER_PROFILE_REQUIRED`). La langue ne se modifie pas par cette route.
+ */
+export interface UserUpdate {
+  /** Numéro E.164 (`PhoneNumber`). */
+  phoneNumber?: string;
+  email?: string | null;
+  firstName?: string;
+  lastName?: string;
+  /** Au moins un rôle, sans doublon. */
+  roles?: StaffRole[];
+  driverProfile?: DriverProfile;
+}
+
+/**
  * Limites de `UserCreate` et `DriverProfile` (`maxLength` du contrat), et longueur maximale du
  * courriel contrôlée par le cœur (`StaffUserRules.EMAIL_MAX_LENGTH`, RFC 5321).
  */
