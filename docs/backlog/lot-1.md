@@ -227,7 +227,7 @@ Critères d'acceptation
 - Étant donné des actions en file sur la tablette (encaissements, fin de course) pendant une coupure réseau, quand le chauffeur ferme son service, alors la fermeture est mise en file derrière elles et rejouée dans l'ordre au retour du réseau, de sorte que la remise de caisse inclut ces encaissements.
 
 Questions ouvertes
-- Tranchée le 13 novembre 2026 (ADR 0061, point 6) : fermeture refusée tant qu'un paiement Wave est en attente (critère ajouté ci-dessus). Reste à fixer : le délai d'attente du paiement Wave (L1-PAY-02), au-delà duquel le chauffeur encaisse en espèces et peut fermer.
+- Tranchée le 13 novembre 2026 (ADR 0061, point 6) : fermeture refusée tant qu'un paiement Wave est en attente (critère ajouté ci-dessus). Le chauffeur peut encaisser en espèces à tout moment pendant l'attente, puis fermer, sans attendre la fin du délai Wave. Reste à fixer : le délai d'attente du paiement Wave (L1-PAY-02).
 
 ## Suivi des positions
 
@@ -514,7 +514,8 @@ Critères d'acceptation
 - La notification serveur de Wave est vérifiée (signature) et traitée une seule fois, même reçue plusieurs fois ; une notification dont le montant diffère du montant dû ne fait pas passer la course à `PAYEE` et est journalisée.
 - Étant donné un paiement refusé, abandonné par le passager ou sans confirmation dans le délai paramétré, alors l'app invite le passager à payer en espèces au chauffeur et la tablette propose l'encaissement en espèces (L1-PAY-01).
 - Étant donné une course terminée et non payée, alors elle reste au statut `TERMINEE` et apparaît au back-office dans la liste « Courses non payées » (date, véhicule, chauffeur, montant dû, mode choisi, état du dernier paiement) ; elle en sort quand elle passe à `PAYEE`.
-- Le départ et l'arrivée de la course restent dans la liste (décision du 13 novembre 2026, ADR 0061, point 7 : option A, état actuel de `listUnpaidRides` ; l'option B de la conformité, retirer les positions précises, n'est pas retenue). La durée de conservation et les rôles qui voient la liste sont à fixer avec la conformité.
+- Le départ et l'arrivée de la course restent dans la liste (décision du 13 novembre 2026, ADR 0061, point 7 : option A, état actuel de `listUnpaidRides` ; l'option B de la conformité, retirer les positions précises, n'est pas retenue). Les rôles qui voient la liste restent l'opérateur, le gestionnaire de flotte, le support et l'administrateur.
+- Étant donné une course toujours impayée 90 jours après sa fin, alors elle sort de la liste « Courses non payées » et n'est plus relancée ; elle reste dans l'historique des courses jusqu'à l'anonymisation à 12 mois (#322). La durée est un paramètre d'administration, valeur 90 jours (décision du 13 novembre 2026, ADR 0061, point 9).
 - Étant donné un service dont une course a un paiement Wave en attente, alors ce service ne peut pas être fermé (L1-DRV-01) : une course qui entre dans « Courses non payées » n'y entre donc pas par la fermeture du service.
 - Étant donné une course déjà payée en espèces, quand une notification Wave de paiement réussi arrive ensuite, alors le paiement Wave est enregistré et la course est signalée au back-office pour remboursement (L1-PAY-03) ; elle n'est jamais ignorée.
 - Étant donné une tablette sans réseau pendant l'attente, alors elle garde l'affichage « Paiement Wave en attente » et l'encaissement en espèces reste possible, mis en file (L1-PAY-01).

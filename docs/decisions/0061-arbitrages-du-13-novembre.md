@@ -6,7 +6,8 @@
   - 21 h 52, question 1, confirmée à 21 h 55 : « 1- pilote test sera evc 8 tricycles » ;
   - 21 h 53, sur le fournisseur SMS : « pour lafricamobile, c'est pas un sous compte un sender id au nom de fidju puis ABI fera le suivi, » ;
   - le même soir, réponse au choix sur le texte des SMS : « Expéditeur FIDJU, sans préfixe (Recommandé) ».
-  Les huit questions et la lecture retenue de chaque réponse sont dans « Décision » ci-dessous.
+  - 22 h 00, sur la durée de séjour d'une course impayée dans la liste des courses non payées : « une course impayée est gardée 90 jours ».
+  Les neuf questions et la lecture retenue de chaque réponse sont dans « Décision » ci-dessous.
 - Remplace en partie (le texte des ADR citées n'est pas modifié) : ADR 0002, décision « Le pilote couvre Ziguinchor ville avec 3 tricycles » (désormais 8). Tranche les questions D9 et D10 laissées ouvertes par l'ADR 0052 (section « Ce qui reste ouvert ») et rappelées par l'ADR 0056. Corrige, sans modifier l'ADR 0052, son point 10 : il n'y a pas de sous-compte Kanuuren chez LAfricaMobile ni d'expéditeur « Kanuuren » (décision 2).
 - Complète : ADR 0009 (paiement après la course), ADR 0011 (positions hors service), ADR 0035 (courses hélées), ADR 0052 (fournisseur SMS, expéditeur), ADR 0057 (français seul).
 - Numérotation : 0061 était libre sur `main` et sur les branches distantes le 13 novembre 2026.
@@ -24,14 +25,15 @@ Huit questions étaient ouvertes dans le backlog, le planning et les missions de
 3. **La connexion du passager est demandée au moment de commander, après avoir vu le prix** (question 3). Réponse : « au moment de commander ». Le passager ouvre l'app, choisit sa destination et voit le prix sans compte ; la connexion par numéro et code SMS s'ouvre quand il touche « Commander ». Sa destination, son départ et son choix de paiement sont gardés pendant la connexion, et la commande part ensuite sans qu'il ressaisisse rien. Le parcours reste de trois écrans au plus ; l'écran de connexion (numéro, code) s'intercale et ne compte pas comme un quatrième écran du parcours de commande (lecture de l'agent `product-owner`, à corriger par le titulaire si elle est fausse).
 4. **Une destination posée sur la carte hors de la zone de service est refusée** (question 4). Réponse : « refus ». Le refus a lieu avant l'envoi, avec un message en clair et la possibilité de déplacer l'épingle ou de choisir un repère. Aucune course n'est créée avec un tarif hors zone.
 5. **Un service ouvert envoie ses positions même en dehors des heures d'ouverture** (question 5). Réponse : « OUI ». Le service ouvert prime sur les heures d'ouverture. Les heures d'ouverture ne limitent que l'envoi hors service (ADR 0011). Le sens de « OUI » est celui de la question : positions envoyées hors des heures d'ouverture tant que le service du chauffeur est ouvert.
-6. **La fin de service est refusée tant qu'un paiement Wave est en attente** (question 6, question ouverte de #107). Réponse : « OUI ». Un service ne se ferme pas tant qu'une course de ce service n'est ni payée (`PAYEE`) ni encaissée en espèces. Le chauffeur doit encaisser en espèces ou attendre la confirmation de Wave. Ce refus s'ajoute au refus pendant une course en cours.
+6. **La fin de service est refusée tant qu'un paiement Wave est en attente** (question 6, question ouverte de #107). Réponse : « OUI ». Un service ne se ferme pas tant qu'une course de ce service n'est ni payée (`PAYEE`) ni encaissée en espèces. Le refus porte sur un paiement encore non réglé, jamais sur le seul délai d'attente de Wave : le chauffeur peut encaisser en espèces à tout moment pendant l'attente (contrat d'API, section paiement, point 4) et fermer aussitôt son service. Ce refus s'ajoute au refus pendant une course en cours.
 7. **La liste des courses non payées garde les points de départ et d'arrivée** (question 7, question Q3 de #268, issue #29). Réponse : « garder les points depart et arrivée ». C'est l'option A, l'état actuel de `listUnpaidRides` : l'option B, recommandée par la conformité (retirer les positions précises, garder le numéro), n'est pas retenue. #29 est fermée sur ce point. Les rôles qui voient la liste et sa durée de conservation ne sont pas traités ici (voir « Ce qui reste ouvert »).
 8. **La politique de confidentialité est corrigée, le comportement du cœur ne change pas** (question 8). Réponse : « corrige la politique ». Le numéro du client reste affiché au back-office après la course ; le texte public qui dit le contraire est corrigé. La correction est confiée à l'agent `conformite`, dans une pull request séparée qui cite la présente ADR.
+9. **Une course impayée reste 90 jours dans la liste des courses non payées** (question posée le 13 novembre 2026 sur la durée de séjour dans `listUnpaidRides`, demandée par #29). Réponse écrite du 13 novembre 2026, 22 h 00 : « une course impayée est gardée 90 jours ». Lecture retenue : passé 90 jours après la fin de la course, une course toujours impayée sort de la liste et n'est plus relancée ; elle reste dans l'historique des courses jusqu'à l'anonymisation à 12 mois (issue #322). Cette durée est un paramètre d'administration, valeur 90 jours.
 
 ## Ce que cette ADR ne décide pas
 
 - Le prix du matériel au Sénégal, le modèle retenu après l'essai, le choix entre Galaxy A07 et repli (ADR 0056).
-- La durée de conservation et les rôles de la liste des courses non payées (voir ci-dessous).
+- Les rôles de la liste des courses non payées (inchangés : opérateur, gestionnaire de flotte, support, administrateur) ; la durée de séjour est fixée par la décision 9.
 - Le délai de validation du nom « FIDJU » par LAfricaMobile et l'opérateur : inconnu ; à relever par ABI.
 
 ## Ce qui reste ouvert
@@ -40,7 +42,7 @@ Huit questions étaient ouvertes dans le backlog, le planning et les missions de
 - **Numéro du client au back-office après la course** : qui le voit et jusqu'à quand. La décision 8 garde le comportement actuel ; la politique corrigée doit le décrire exactement (rôles, durée). L'agent `conformite` écrit le texte et le soumet.
 - **Course dont la destination est hors zone** (décision 4) : si un passager veut aller hors zone, il appelle l'opérateur. La règle de l'opérateur (L1-RID-02) n'est pas tranchée ici.
 - **Course hélée** (L1-RID-03) : le chauffeur ne passe pas par l'épingle de l'app passager ; la règle de la destination hors zone pour une course hélée n'est pas tranchée ici.
-- **Un paiement Wave qui n'aboutit jamais** (décision 6) : le délai d'attente du paiement est un paramètre d'administration (L1-PAY-02, valeur à fixer). Tant que ce délai n'est pas écoulé, le chauffeur ne peut ni fermer son service ni être libéré ; le passage à l'espèces après le délai reste le geste du chauffeur.
+- **Un paiement Wave qui n'aboutit jamais** (décision 6) : le délai d'attente du paiement est un paramètre d'administration (L1-PAY-02, valeur à fixer). Tant que la course n'est ni payée par Wave ni encaissée en espèces, le chauffeur ne peut pas fermer son service ; il peut encaisser en espèces à tout moment pendant l'attente, sans attendre la fin du délai, puis fermer.
 
 ## Conséquences
 
