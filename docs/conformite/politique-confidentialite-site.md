@@ -1,6 +1,6 @@
 # FIDJU — Politique de confidentialité publiée sur fidju.sn
 
-Équipe FIDJU, conformité et sécurité · projet du 29 octobre 2026, mis à jour le 30 octobre 2026 (décisions du product owner titulaire) · version publiée le 31 octobre 2026, modifiée le 31 octobre 2026 (note du chauffeur, ADR 0033) · story L0-08 (issue #81), point M20 du dossier CDP
+Équipe FIDJU, conformité et sécurité · projet du 29 octobre 2026, mis à jour le 30 octobre 2026 (décisions du product owner titulaire) · version publiée le 31 octobre 2026, modifiée le 31 octobre 2026 (note du chauffeur, ADR 0033) et le 13 novembre 2026 (numéro du client d'une commande par téléphone et suivi des courses non payées, ADR 0061) · story L0-08 (issue #81), point M20 du dossier CDP
 
 ## À l'attention de l'équipe (ne fait pas partie du texte publié)
 
@@ -8,11 +8,12 @@
 - **Adresse de publication** : `https://fidju.sn/confidentialite` (ADR 0026, 0029). C'est cette adresse qui sera donnée à Apple, à Google Play et à Wave.
 - **Ce qui est publié** : tout ce qui suit le trait horizontal, sans ce bloc. **Aucun crochet ne doit rester dans la version mise en ligne.** Une information nouvelle (avis du juriste, choix d'un prestataire) entre dans le texte par une nouvelle PR `validation-humaine`, jamais entre crochets sur la page publiée.
 - **Ce que décrit le texte** : le fonctionnement prévu des apps au lot 1 (backlog, ADR, registre). Il est à revérifier contre le code avant l'ouverture au public, puis à chaque lot (Orange Money, réservations et support au lot 2).
-- **Sources** : `registre-traitements.md` (T1 à T11, et T12 pour le site), `dossier-cdp.md`, `information-chauffeurs.md`, dossier de conception (§4, §7, §8, §10), fiche `docs/backlog/actions/L0-H6-serveur-ovh.md`, ADR 0001, 0003, 0004, 0007, 0009, 0010, 0011, 0013, 0017, 0018 (avatar du chauffeur), 0019, 0020, 0021, 0022, 0024, 0026, 0027, 0029, 0030, 0032, 0033 (note du chauffeur montrée au passager, remplace l'ADR 0018 pour la note).
+- **Sources** : `registre-traitements.md` (T1 à T11, et T12 pour le site), `dossier-cdp.md`, `information-chauffeurs.md`, dossier de conception (§4, §7, §8, §10), fiche `docs/backlog/actions/L0-H6-serveur-ovh.md`, ADR 0001, 0003, 0004, 0007, 0009, 0010, 0011, 0013, 0017, 0018 (avatar du chauffeur), 0019, 0020, 0021, 0022, 0024, 0026, 0027, 0029, 0030, 0032, 0033 (note du chauffeur montrée au passager, remplace l'ADR 0018 pour la note), 0048 (point 4 : `getRide` fermé à l'administrateur), 0061 (numéro du client au back-office et liste des courses non payées, décisions du 13 novembre 2026) ; code du cœur : `RideViews.PassengerSummary.of`, `RideReader.FLEET_RIDES_AUDIENCE`, `RideUnpaidQueries`.
 - **Versions publiées** (la date affichée est celle de la dernière mise en ligne ; si une modification est publiée un autre jour que celui écrit ici, la date est corrigée dans ce fichier et dans `site/confidentialite.html` avant la fusion) :
   - 31 octobre 2026 : première version publiée (PR #92) ;
   - 31 octobre 2026 : note moyenne du chauffeur montrée au passager pendant la course (ADR 0033, décision du product owner titulaire du 31 octobre 2026) : §3.1 « Ce que vous voyez du chauffeur » et « La note du chauffeur », §3.3 ligne « Qualité de service », §4 nouvelle finalité, §5 « le passager ». Aucune autre phrase ne change ;
-  - 31 octobre 2026 : arbitrages du product owner titulaire du 31 octobre 2026 sur la note du chauffeur (issue #58, ADR 0033) : §3.3 ligne « Qualité de service » (le chauffeur voit sa propre note, mise à jour une fois par jour ; au back-office, seuls le gestionnaire de flotte et l'administrateur la voient, pas l'opérateur ; aucun rôle dans l'attribution des courses), §7 ligne « Notes, commentaires et signalements » séparée en deux (notes et commentaires : 12 mois ; signalements : 12 mois après leur dépôt). Aucune autre phrase ne change.
+  - 31 octobre 2026 : arbitrages du product owner titulaire du 31 octobre 2026 sur la note du chauffeur (issue #58, ADR 0033) : §3.3 ligne « Qualité de service » (le chauffeur voit sa propre note, mise à jour une fois par jour ; au back-office, seuls le gestionnaire de flotte et l'administrateur la voient, pas l'opérateur ; aucun rôle dans l'attribution des courses), §7 ligne « Notes, commentaires et signalements » séparée en deux (notes et commentaires : 12 mois ; signalements : 12 mois après leur dépôt). Aucune autre phrase ne change ;
+  - 13 novembre 2026 : décisions du product owner titulaire du 13 novembre 2026 (ADR 0061 ; issue #29, case C28). La phrase « Votre numéro n'est plus affiché à l'opérateur une fois la course payée ou annulée » ne correspondait pas au cœur : `RideViews.PassengerSummary.of` sert le nom et le numéro du client d'une commande par téléphone au back-office (opérateur, gestionnaire de flotte, support) quel que soit le statut, par `getRide`, `listRides` et `/topic/fleet/rides` ; la liste des courses non payées (`listUnpaidRides`) sert nom, numéro, départ et arrivée à ces trois rôles et à l'administrateur. Le titulaire a choisi de corriger le texte plutôt que de masquer le numéro. Modifié : §3.2 « Commande par téléphone », §4 nouvelle finalité (courses non payées, réclamations et litiges), §5 « Au sein de FIDJU » (courses vues par l'opérateur, le gestionnaire de flotte et le support ; suivi des courses non payées), §7 ligne « Courses » (nom et numéro du client supprimés à 12 mois, avec le départ et l'arrivée). Aucune autre phrase ne change.
 - **Cohérence** : toute modification de la note d'information des chauffeurs ou du registre qui touche une donnée, un destinataire, un pays ou une durée entraîne celle de ce texte, et inversement. Le texte de `site/confidentialite.html` est identique à celui-ci, hors mise en forme.
 
 ### Passages retirés le 30 octobre 2026, à rétablir après l'avis du juriste ou le choix du prestataire
@@ -57,7 +58,7 @@ Passages tranchés le 30 octobre 2026 et intégrés : date de mise en ligne (31 
 
 Applications FIDJU (passager et chauffeur) et site fidju.sn
 
-Dernière mise à jour : 31 octobre 2026
+Dernière mise à jour : 13 novembre 2026
 
 ## En bref
 
@@ -117,7 +118,7 @@ Le service FIDJU est réservé aux personnes de 18 ans et plus.
 
 ### 3.2 Commande par téléphone et lien de partage
 
-- **Commande par téléphone** : l'opérateur enregistre votre numéro, votre départ et votre arrivée. Vous recevez par SMS le suivi de la course et le reçu. Votre numéro n'est plus affiché à l'opérateur une fois la course payée ou annulée.
+- **Commande par téléphone** : l'opérateur enregistre votre numéro, votre nom si vous le donnez, votre départ et votre arrivée. Vous recevez par SMS le suivi de la course et le reçu. Votre nom et votre numéro restent visibles du personnel de FIDJU au back-office après la course, y compris une fois la course payée ou annulée : de l'opérateur, du gestionnaire de flotte et du support, pour suivre la course, relancer un paiement et traiter une réclamation ou un litige ; de l'administrateur aussi, tant que la course terminée reste à payer (section 5). Ils sont gardés avec la course pendant 12 mois (section 7).
 - **Lien de partage** : un passager peut envoyer à un proche, par SMS, un lien pour suivre son trajet. Le proche reçoit le lien sur son numéro ; la page du lien n'affiche aucun numéro. Le lien cesse de fonctionner à la fin de la course. Le numéro du proche n'est pas gardé après l'envoi : seul le journal des SMS en garde une forme masquée (section 7).
 
 ### 3.3 Application chauffeur et tablette du tricycle
@@ -156,6 +157,7 @@ Le personnel de FIDJU (opérateurs, gestionnaires de flotte, support, administra
 | Créer votre compte et vous connecter | Passagers, chauffeurs |
 | Commander, attribuer et suivre une course, tenir l'historique « Mes courses » | Passagers, clients par téléphone |
 | Encaisser le prix, émettre le reçu, rembourser | Passagers, clients par téléphone, chauffeurs |
+| Suivre les courses terminées et non payées, relancer le paiement, traiter les réclamations et les litiges | Passagers, clients par téléphone |
 | Vous informer des étapes de la course, par notification ou par SMS | Passagers, clients par téléphone |
 | Porter secours lors d'une alerte | Passagers, chauffeurs |
 | Suivre la qualité du service (notes, signalements) | Passagers, chauffeurs |
@@ -181,9 +183,10 @@ Chacun ne voit que ce dont il a besoin :
 
 - **le passager** : ses courses, ses paiements et ses reçus ; la position du tricycle et la note moyenne du chauffeur pendant sa course ;
 - **le chauffeur** : pendant la course, le nom d'affichage du passager, le départ et l'arrivée ; son planning, ses encaissements et ses remises de caisse ;
-- **l'opérateur** : les courses en cours, les tricycles en service sur la carte, les alertes de sécurité ;
-- **le gestionnaire de flotte** : les tricycles en service, les alertes de la flotte, le dossier et l'activité des chauffeurs, les remises de caisse ;
-- **le support et l'administrateur** : l'assistance aux utilisateurs, les remboursements, la gestion des comptes ;
+- **l'opérateur** : les courses, en cours et passées, avec le départ et l'arrivée et, pour une commande par téléphone, le nom et le numéro du client, quel que soit l'état de la course ; les tricycles en service sur la carte, les alertes de sécurité ;
+- **le gestionnaire de flotte** : les courses, comme l'opérateur ; les tricycles en service, les alertes de la flotte, le dossier et l'activité des chauffeurs, les remises de caisse ;
+- **le support et l'administrateur** : l'assistance aux utilisateurs, les remboursements, la gestion des comptes ; le support voit aussi les courses, comme l'opérateur ;
+- **le suivi des courses non payées** : l'opérateur, le gestionnaire de flotte, le support et l'administrateur voient les courses terminées qui restent à payer, avec le départ et l'arrivée et, pour une commande par téléphone, le nom et le numéro du client, jusqu'au paiement. Ce suivi sert à relancer le paiement et à traiter les litiges. L'accès du support à cette liste est enregistré dans un journal ;
 - **le comptable** de Kanuuren SUARL : les reçus, encaissements, remboursements et remises de caisse.
 
 Les consultations sensibles (trajets d'un passager, dossier d'un chauffeur) sont enregistrées dans un journal.
@@ -214,7 +217,7 @@ Nos autres prestataires peuvent traiter certaines données hors du Sénégal, da
 | Positions liées à une course | Aussi longtemps que la course |
 | Positions du tricycle hors service | 7 jours ; si elles ont déclenché une alerte de déplacement, 30 jours après la fermeture de l'alerte |
 | Compte passager | Jusqu'à sa suppression, ou 24 mois sans connexion |
-| Courses | 12 mois ; ensuite, le départ et l'arrivée sont supprimés ou arrondis au quartier |
+| Courses | 12 mois ; ensuite, le départ et l'arrivée sont supprimés ou arrondis au quartier, et le nom et le numéro du client d'une commande par téléphone sont supprimés |
 | Reçus, paiements, remboursements, remises de caisse | Durée légale de conservation des pièces comptables, sans départ ni arrivée |
 | Notes et commentaires | 12 mois |
 | Signalements | 12 mois après leur dépôt |
