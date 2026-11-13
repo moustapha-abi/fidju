@@ -24,6 +24,8 @@ Décisions du product owner titulaire du 8 novembre 2026 (ADR 0052, planning `do
 
 Décisions du product owner titulaire du 13 novembre 2026 intégrées : ADR 0061. Pilote à 8 tricycles ; expéditeur « FIDJU » des SMS, sans préfixe ; connexion du passager au moment de commander ; destination hors zone refusée ; service ouvert qui envoie ses positions hors des heures d'ouverture ; fin de service refusée tant qu'un paiement Wave est en attente ; liste des courses non payées inchangée (départ et arrivée gardés). Critères ajoutés à L1-ACC-01, L1-RID-01, L1-TRK-01, L1-DRV-01, L1-PAY-02 et L1-NOT-01.
 
+Décisions du product owner titulaire du 13 novembre 2026, 22 h 23, intégrées : ADR 0062. L'expéditeur des SMS est exactement « Fidju » (et non « FIDJU », ADR 0061 point 2), actif chez les opérateurs ; textes des SMS sans accents (7 bits) ; pas de liste d'adresses IP chez LAfricaMobile ; crédit de test de 80 SMS, envois réels limités en recette. Critères ajoutés à L1-ACC-01 et L1-NOT-01.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -44,11 +46,14 @@ Critères d'acceptation
 - Les codes ne figurent jamais dans les journaux.
 
 Précisions du 8 novembre 2026 (D5) et du 11 novembre 2026
-- Le code est envoyé par un fournisseur SMS réel : LAfricaMobile, compte d'ABI avec un nom d'expéditeur « FIDJU » (pas de sous-compte Kanuuren : ADR 0061, point 2). Aucun code fixe ni numéro de test n'est accepté en recette ; le code fixe n'existe pas en dehors du profil `dev`.
-- Étant donné la recette, quand un numéro de l'équipe demande un code, alors le SMS arrive sur ce téléphone, avec l'expéditeur « FIDJU » (aucun SMS réel avant la validation du nom par l'opérateur ; d'ici là, la connexion par SMS réel n'est pas démontrable en recette, sans code fixe ni numéro de test, et le faux fournisseur reste réservé au profil `dev`), et le code ne figure dans aucun journal ni message d'erreur.
+- Le code est envoyé par un fournisseur SMS réel : LAfricaMobile, compte d'ABI avec un nom d'expéditeur « Fidju » (pas de sous-compte Kanuuren : ADR 0061, point 2 ; valeur « Fidju » : ADR 0062, point 1). Aucun code fixe ni numéro de test n'est accepté en recette ; le code fixe n'existe pas en dehors du profil `dev`.
+- Étant donné la recette, quand un numéro de l'équipe demande un code, alors le SMS arrive sur ce téléphone, avec l'expéditeur « Fidju » (nom actif chez les opérateurs, ADR 0062 ; sans code fixe, et le faux fournisseur reste réservé au profil `dev`), et le code ne figure dans aucun journal ni message d'erreur.
 - Étant donné un fournisseur sans réponse ou en erreur, quand le passager demande un code, alors l'app affiche un message en français, ne dit pas si le numéro existe, et permet de redemander selon les plafonds de l'ADR 0031 ; la demande n'est jamais perdue en silence.
 - Le nom de l'expéditeur et les identifiants du fournisseur sont des paramètres ; les identifiants du compte d'ABI sont saisis dans les secrets de recette par le titulaire ou ABI ; ils ne sont ni dans le dépôt ni dans les journaux.
-- Le texte du SMS, en français seul (ADR 0057), ne porte pas de préfixe : le passager reconnaît le service à l'expéditeur « FIDJU » (décision du 13 novembre 2026, ADR 0061, point 2).
+- Le texte du SMS, en français seul (ADR 0057), ne porte pas de préfixe : le passager reconnaît le service à l'expéditeur « Fidju » (ADR 0061, point 2, valeur corrigée par l'ADR 0062, point 1).
+- Le texte du code de connexion est écrit sans accents et sans caractère hors de l'alphabet GSM 03.38 de base, pour rester en 7 bits (160 caractères) ; un test automatique échoue sur tout caractère hors de cet alphabet (ADR 0062, point 2).
+- Étant donné la recette, quand un numéro qui n'est pas dans la liste fermée de numéros de test (tenue hors du dépôt) demande un code, alors aucun SMS réel ne part ; la demande est refusée et journalisée sans le numéro en clair ni le code ; quand le plafond quotidien d'envois réels est atteint, alors tout envoi réel est refusé et journalisé (ADR 0062, point 4, proposition de l'équipe). Un numéro de la liste reçoit un vrai code par SMS réel : la liste filtre l'envoi, elle ne remplace pas le code.
+- Le crédit d'essai est de 80 SMS : le plan de test liste les envois réels prévus (premier SMS, code de connexion, accusé de réception).
 - Étant donné un passager qui n'est pas connecté, quand il ouvre l'app, choisit sa destination et voit le prix, alors aucune connexion n'est demandée ; la connexion s'ouvre quand il touche « Commander » (décision du 13 novembre 2026, ADR 0061, point 3).
 - Étant donné une connexion ouverte depuis « Commander », quand le code est validé, alors la commande reprend avec la destination, le départ et le mode de paiement déjà choisis, sans ressaisie ; le parcours de commande garde 3 écrans au plus, l'écran de connexion s'intercalant sans compter comme l'un d'eux.
 - Étant donné un passager qui abandonne la connexion, alors aucune course n'est créée et il revient à l'écran du prix avec ses choix gardés.
@@ -709,5 +714,8 @@ En tant que passager, je veux être prévenu des étapes clés même si l'applic
 Critères d'acceptation
 - Les étapes Acceptée, Sur place et Terminée envoient une notification push.
 - Si l'appareil n'est pas joignable, un SMS part pour Acceptée et Sur place.
-- Les gabarits existent en français seul (ADR 0057) ; l'expéditeur est « FIDJU », sans préfixe dans le texte (ADR 0061, point 2).
+- Les gabarits existent en français seul (ADR 0057) ; l'expéditeur est « Fidju », sans préfixe dans le texte (ADR 0061, point 2 ; ADR 0062, point 1).
 - En développement et en recette, les envois passent par un faux fournisseur.
+- Les gabarits de SMS sont écrits sans accents et sans caractère hors de l'alphabet GSM 03.38 de base (7 bits, 160 caractères) ; un test automatique échoue sur tout caractère hors de cet alphabet (ADR 0062, point 2). Les textes des apps gardent leurs accents.
+- En recette, l'envoi réel est limité à la liste fermée de numéros de test et au plafond quotidien (voir L1-ACC-01) ; l'adresse de l'API (`https://lamsms.lafricamobile.com/api`, d'après la documentation, non confirmée) est un paramètre (ADR 0062, point 5).
+- Question ouverte : en recette, un envoi hors liste est refusé et journalisé ; le faux fournisseur en recette contredirait D5 (ADR 0062, « Ce qui reste ouvert »).

@@ -30,7 +30,7 @@ Réponses écrites du product owner titulaire du 8 novembre 2026, au choix parmi
 | D7 | Pilote après son retour de congé | Pas de pilote avant le 22 décembre ; aucun correctif sensible attendu pendant le congé (R9 levé) |
 | D8 | Profil marchand Wave ouvert par M. THIAM, plus l'appel au service entreprises | Gestes de la section 7.1 |
 | D9 | Nombre de tricycles du pilote | **8** (13 nov., ADR 0061) |
-| D10 | Texte et expéditeur des SMS | **Expéditeur « FIDJU », sans préfixe** (13 nov., ADR 0061) |
+| D10 | Texte et expéditeur des SMS | **Expéditeur « Fidju » (casse exacte), sans préfixe** (13 nov., ADR 0061 puis ADR 0062 pour la valeur) ; textes sans accents |
 
 **Contradiction D1 et D7, et sa résolution.** Le titulaire avait d'abord coché pour D1 l'option B (« pilote démarré » avant le 22 décembre). D7 demandait le démarrage du pilote après le retour du congé. Interrogé sur cette contradiction, il a choisi : « Lot 1 livré, pilote à mon retour ». D1 est donc l'option A (lot 1 livré, pilote après le congé), et non B.
 
@@ -78,12 +78,12 @@ Reste sur le chemin critique, dans cet ordre :
 | --- | --- | --- | --- |
 | S1 | Adaptateur LAfricaMobile derrière l'interface de passerelle SMS existante (envoi du code de connexion, SMS de secours), testé sur un bouchon HTTP, délais maximaux, jamais le code dans les journaux. PR `validation-humaine` avec avis de la conformité | agent `backend` (C2) | PR ouverte **ven. 20 nov.** |
 | S2 | Identifiants d'API du compte LAfricaMobile d'ABI saisis dans les secrets de l'environnement `recette` (fiche de la PR #75). Aucun agent ne les lit ni ne les crée | titulaire ou ABI | **ven. 20 nov.** |
-| S3 | Crédit d'essai sur le compte d'ABI (quelques centaines de SMS) | ABI (paiement) | **ven. 20 nov.** |
-| S4 | (conditionné à la validation du nom « FIDJU » par l'opérateur) Premier SMS réel envoyé de la recette à un téléphone de l'équipe, preuve jointe à #18 | agent `devops` avec `backend` | **mar. 24 nov.** |
+| S3 | Crédit d'essai sur le compte d'ABI : 80 SMS restants au 13 nov. (ADR 0062), à utiliser avec parcimonie ; recharge éventuelle : geste d'ABI | ABI (paiement) | **ven. 20 nov.** |
+| S4 | Premier SMS réel (expéditeur « Fidju », actif chez les opérateurs, ADR 0062) envoyé de la recette à un numéro de la liste fermée de numéros de test, preuve jointe à #18 ; au plus 80 SMS pour tout le plan de test | agent `devops` avec `backend` | **mar. 24 nov.** |
 | S5 | Connexion passager de bout en bout en recette par SMS réel (critères 2 et 3 de G2, sans code fixe, D5) | agent `qa` | **ven. 27 nov.** |
 | S6 | Mise à jour du registre des traitements et de la politique de confidentialité (LAfricaMobile destinataire, sous-traitant ultérieur d'ABI pour le compte de Kanuuren SUARL) | agent `conformite`, issue `validation-humaine` | **ven. 4 déc.**, et avant tout SMS vers un numéro de passager réel |
 
-**Nom d'expéditeur (corrigé le 13 novembre 2026, ADR 0061).** Il n'y a pas de sous-compte Kanuuren : le titulaire a écrit à 21 h 53 « pour lafricamobile, c'est pas un sous compte un sender id au nom de fidju puis ABI fera le suivi, ». Le nom d'expéditeur « FIDJU » est demandé sur le compte LAfricaMobile d'ABI, qui en assure le suivi. Les SMS partent avec l'expéditeur « FIDJU », sans préfixe dans le texte. **Aucun SMS de test réel n'est envoyé avant la validation du nom** : la validation passe sur le chemin critique de l'étape S4, et le délai de l'opérateur est inconnu (R5). Le nom de l'expéditeur est un paramètre, jamais une valeur du code.
+**Nom d'expéditeur (corrigé le 13 novembre 2026, ADR 0061).** Il n'y a pas de sous-compte Kanuuren : le titulaire a écrit à 21 h 53 « pour lafricamobile, c'est pas un sous compte un sender id au nom de fidju puis ABI fera le suivi, ». Le nom d'expéditeur est déclaré sur le compte LAfricaMobile d'ABI, qui en assure le suivi. **Mise à jour du 13 novembre 2026, 22 h 23 (ADR 0062)** : la valeur est exactement « Fidju » (pas « FIDJU »), le nom est actif chez Orange, Free et Expresso, la pièce fournie est le RCCM de Kanuuren SUARL ; les SMS partent sans préfixe dans le texte. La validation de l'opérateur ne bloque donc plus S4 ; restent l'écrit de Kanuuren SUARL et S6 avant tout SMS vers un numéro de passager réel. Les textes sont sans accents (7 bits). Pas de liste d'adresses IP chez LAfricaMobile. L'adresse de l'API (`https://lamsms.lafricamobile.com/api`) n'est pas confirmée. Le crédit de 80 SMS impose, en recette, une liste fermée de numéros de test, un plafond quotidien et un plan de test des envois réels (S1, S4, S5). Le nom de l'expéditeur est un paramètre, jamais une valeur du code.
 
 **Questions à poser à LAfricaMobile ou au titulaire** : le sous-compte dépend-il d'un compte parent d'ABI ? Qui est le contractant, qui paie, qui détient les identifiants, au regard des ADR 0017 et 0036 (comptes au nom de l'exploitant) ? Accusés de réception et plafond d'envoi du sous-compte ?
 
@@ -380,8 +380,8 @@ Les dates sont les **dates limites de lancement** : au-delà, le résultat ne pe
 | Action | Geste du titulaire (ou de la personne citée) | Date limite | Statut au 12 nov. |
 | --- | --- | --- | --- |
 | Décisions D1 à D8 | Réponse écrite | mar. 10 nov. | **Faites le 8 novembre** (ADR 0052) |
-| Choix du fournisseur SMS (L0-H9, #18) | Réponse | ven. 20 nov. | **Fait le 11 novembre : LAfricaMobile ; corrigé le 13 novembre : pas de sous-compte, un nom d'expéditeur « FIDJU » sur le compte d'ABI** (ADR 0061) |
-| Nom d'expéditeur « FIDJU » sur le compte LAfricaMobile d'ABI (demande, validation, crédit) | Suivi par ABI | **ven. 20 nov.** : aucun SMS réel avant sa validation | À demander (ADR 0061) |
+| Choix du fournisseur SMS (L0-H9, #18) | Réponse | ven. 20 nov. | **Fait le 11 novembre : LAfricaMobile ; corrigé le 13 novembre : pas de sous-compte, un nom d'expéditeur sur le compte d'ABI, valeur « Fidju »** (ADR 0061, ADR 0062) |
+| Nom d'expéditeur « Fidju » sur le compte LAfricaMobile d'ABI (demande, validation, crédit) | Suivi par ABI ; confirmer l'adresse de l'API | **ven. 20 nov.** | **Déclaré et actif chez les opérateurs le 13 nov.** (ADR 0062) ; adresse de l'API non confirmée ; 80 SMS de crédit |
 | Identifiants d'API LAfricaMobile dans les secrets de recette ; crédit d'essai | Saisie hors dépôt, paiement | **ven. 20 nov.** | À venir |
 | Choix entre A, B et C pour la tablette d'essai (point du 10 novembre, décision 3) | Réponse, puis achat de la SM-X306B (A : environ 611 700 FCFA, livraison à confirmer à la commande) | **ven. 13 nov.** (livraison vers le 23 nov. si le délai affiché est de 10 jours) | Pas de réponse consignée ; achat non consigné dans #13. Pas de retard avant demain |
 | L0-H5 : ligne SIM d'essai (voix et data) au nom de Kanuuren SUARL | Souscription, activation à la livraison de la tablette | **ven. 20 nov.** | À venir (après la tablette) |
@@ -422,7 +422,7 @@ Sans commande de la tablette le 13 novembre, la livraison dépasse le 27 novembr
 | R2 | Accords et revues de conformité : environ 220 accords et autant de revues `conformite` | Flux bloqués, comme les 3 et 4 novembre | Une réponse par jour ; revues de conformité dans l'ordre du chemin critique ; PR sensibles petites |
 | R3 | Comptes des stores : D-U-N-S non reçu au 6 novembre, vérification Apple non chiffrée | Critère 1 de G2 non démontré au 22 décembre | APK installable en recette ; builds prêts ; versement dans les 2 jours après l'ouverture des comptes ; critère 1 présenté comme dépendance |
 | R4 | Wave : pas d'environnement de test dans la documentation officielle, pas de réponse au 7 novembre (point du 7 novembre) | Paiement Wave réel impossible à démontrer | Bouchon de l'API Checkout ; coupe 2 de l'option C ; pilote en espèces possible |
-| R5 | Fournisseur SMS (D5 : pas de code fixe) : fournisseur choisi le 11 novembre (LAfricaMobile, compte d'ABI, nom « FIDJU ») ; restent les identifiants en recette (20 novembre) et l'adaptateur (PR le 20 novembre) | Connexion passager non démontrée en recette si l'une des deux étapes glisse | Étapes S1 à S6 de la section 0.5 ; nom d'expéditeur « FIDJU » à faire valider : il passe sur le chemin critique de S4 (premier SMS réel) |
+| R5 | Fournisseur SMS (D5 : pas de code fixe) : fournisseur choisi le 11 novembre (LAfricaMobile, compte d'ABI, nom « Fidju ») ; restent les identifiants en recette (20 novembre) et l'adaptateur (PR le 20 novembre) | Connexion passager non démontrée en recette si l'une des deux étapes glisse | Étapes S1 à S6 de la section 0.5 ; nom « Fidju » actif chez les opérateurs (ADR 0062) ; crédit de 80 SMS à ménager (liste fermée, plafond, plan de test) |
 | R6 | Tablette : appel vocal par la SIM non confirmé (ADR 0019, ADR 0045), localisation en arrière-plan en mode kiosque non essayée | App chauffeur à reprendre tard | Achat au plus tard le 13 novembre ; essais de l'appel et du GPS dès la semaine S2 |
 | R7 | Questions ouvertes et versions du contrat (3.0.0 à 3.6.2 en 8 jours) | Boucles d'ADR et de contrat sur chaque story | Questions groupées par story et tranchées aux dates de la section 7.1 ; contrats écrits avant chaque flux |
 | R8 | Deux flux sur le même dépôt du cœur : collisions de migrations Flyway et de fichiers partagés | PR à reprendre | Modules séparés par flux ; numéro de migration réservé dans l'issue |
@@ -468,7 +468,7 @@ Seuils fixés :
 | D7 | Démarrage du pilote | **Après son retour de congé** | 8 nov. |
 | D8 | Wave | **Profil marchand ouvert par M. THIAM, plus l'appel au service entreprises** | 8 nov. |
 | D9 | Nombre de tricycles du pilote | **Non tranché.** 3 (ADR 0002) ou 8 (nouvelle ADR) ; décision du titulaire et du client, après l'essai de la tablette | avant le 27 nov. |
-| D10 | Texte et expéditeur des SMS | **Expéditeur « FIDJU », sans préfixe dans le texte** ; pas de sous-compte Kanuuren, nom d'expéditeur sur le compte d'ABI | 13 nov. (ADR 0061) |
+| D10 | Texte et expéditeur des SMS | **Expéditeur « Fidju », sans préfixe dans le texte, textes sans accents** ; pas de sous-compte Kanuuren, nom d'expéditeur sur le compte d'ABI | 13 nov. (ADR 0061 ; valeur et accents : ADR 0062) |
 
 ---
 
