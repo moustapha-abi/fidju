@@ -11,6 +11,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.annotation.DirtiesContext.ClassMode;
 import org.springframework.jdbc.core.JdbcTemplate;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.notification.SmsDeliveryException;
@@ -21,7 +23,11 @@ import sn.fidju.shared.Language;
  * faux fournisseur de test qui garde les codes) est actif, donc la liste fermée et le plafond s'appliquent. Une demande
  * refusée ne crée aucun code, lève la même exception qu'un échec du fournisseur et n'écrit ni le code ni le numéro en
  * clair dans un journal.
+ *
+ * <p>Le compteur du plafond vit dans le bean de la politique : le contexte est recréé après chaque test
+ * ({@code @DirtiesContext}) pour que chaque test parte d'un compteur vide, quel que soit leur ordre.
  */
+@DirtiesContext(classMode = ClassMode.AFTER_EACH_TEST_METHOD)
 @SpringBootTest(
         properties = {
             "fidju.notification.sms.provider=reel-de-test",
