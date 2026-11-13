@@ -65,3 +65,28 @@ Les gestes 2 et 3 ne dépendent de rien : ils peuvent être faits demain même s
 - [ ] Pièces déposées sur le portail Wave Business
 
 — Équipe FIDJU (agent product-owner)
+
+## 8. Complément du 13 novembre 2026 : délai de vérification et pièces lisibles
+
+État à 07 h 40 (heure de Dakar) : aucun geste consigné dans #12 ; les gestes de la section 3 sont dus aujourd'hui.
+
+Source non officielle, à confirmer pendant l'appel (geste 3) : [Kolonell, « Wave Business API onboarding, KYC timeline », 31 juillet 2026](https://kolonell.com/en/blog/wave-business-api-onboarding-kyc-timeline-2026).
+
+| Point | Ce que dit la source | Usage pour FIDJU |
+| --- | --- | --- |
+| Pièces | RCCM, NINEA et pièce d'identité du gérant pour un compte entreprise vérifié | Déjà dans la liste du geste 5 |
+| Délai | vérification en 3 à 10 jours ouvrés après dépôt d'un dossier complet | Dépôt le 13 novembre : compte vérifié entre le 18 et le 27 novembre |
+| Refus | environ 15 % des demandes refusées, « almost always for missing or unreadable documents » | Scans en couleur, pages entières, RCCM de moins de 3 mois, nom identique sur toutes les pièces |
+| Clé de test | « The Wave sandbox key is instant » | Contredit la documentation officielle relue le 12 novembre (aucun environnement de test) : ne pas s'y fier ; poser la question pendant l'appel |
+
+Consigne ajoutée au message de la section 4, avant l'envoi à M. THIAM :
+
+> Avant de déposer les pièces : scans en couleur et lisibles, pages entières, extrait RCCM de moins de 3 mois, même nom « KANUUREN SUARL » partout. Wave refuse surtout les dossiers incomplets ou illisibles.
+
+Effet sur le planning : le compte réel n'est attendu pour aucun critère de G2 démontré en recette (section 6) ; un dépôt après le 20 novembre repousse la vérification au-delà de début décembre et réduit la marge avant le pilote.
+
+### Cases pour #12
+
+- [x] Délai de vérification et cause principale de refus relevés, consigne de lisibilité ajoutée (13 novembre)
+
+— Équipe FIDJU (agent product-owner)
