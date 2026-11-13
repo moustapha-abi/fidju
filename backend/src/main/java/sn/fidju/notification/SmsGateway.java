@@ -4,13 +4,13 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Passerelle d'envoi des SMS. Une implémentation par fournisseur ; le fournisseur réel n'est pas encore choisi
- * (action humaine L0-H9, issue #18). Les implémentations réelles liront leurs clés dans des variables d'environnement
+ * Passerelle d'envoi des SMS. Une implémentation par fournisseur ; le fournisseur est LAfricaMobile (ADR 0061 et
+ * 0062), son adaptateur reste à écrire. Les implémentations réelles liront leurs clés dans des variables d'environnement
  * documentées dans {@code backend/.env.example}.
  *
  * <p>Toute passerelle réelle est précédée de {@link SmsSendPolicy} (liste fermée et plafond quotidien, ADR 0062,
  * décision 4), appelée par l'appelant avant la création du code. Le texte du code de connexion est composé par
- * l'implémentation, sans accent (ADR 0062, décision 2) ; une panne du fournisseur se signale par
+ * l'implémentation avec {@code LoginCodeSms.text}, sans accent (ADR 0062, décision 2) ; une panne du fournisseur se signale par
  * {@link SmsDeliveryException} (message unique, sans le code ni le numéro).
  *
  * <p>Règle de toutes les implémentations : le code n'est jamais écrit dans un journal, une exception ou une
@@ -19,11 +19,11 @@ import sn.fidju.shared.PhoneNumber;
 public interface SmsGateway {
 
     /**
-     * Envoie le code de connexion au numéro. Le texte du SMS appartient à l'implémentation (aucun libellé n'est
-     * encore décidé) ; la passerelle ne reçoit que le code et la langue.
+     * Envoie le code de connexion au numéro. Le texte du SMS est celui de {@code LoginCodeSms.text}
+     * (défini dans le cœur) ; la passerelle ne reçoit que le code et la langue.
      *
      * @param language langue du SMS ; {@code null} si l'app ne l'a pas précisée
-     * @throws RuntimeException si le fournisseur refuse l'envoi : la demande de code est alors annulée (une exception
+     * @throws SmsDeliveryException si le fournisseur refuse l'envoi : la demande de code est alors annulée (une exception
      *     contrôlée levée sans être déclarée l'annule aussi) ; son message ne contient jamais le code
      */
     void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language);

@@ -221,5 +221,5 @@ fidju:
       allowed-numbers: ${FIDJU_NOTIFICATION_SMS_ALLOWED_NUMBERS:}
       # Plafond quotidien d'envois réels, jour compté en Africa/Dakar. Pas de valeur par défaut : la valeur reste à
       # fixer par le product owner. Vide : aucun envoi réel. Entier d'au moins 1. Compteur en mémoire (un seul nœud) :
-      # remis à zéro au redémarrage. Seul le profil dev fixe une valeur d'essai.
+      # remis à zéro au redémarrage. Aucun profil ne fixe de valeur.
       daily-cap: ${FIDJU_NOTIFICATION_SMS_DAILY_CAP:}

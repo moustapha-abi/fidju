@@ -6,7 +6,7 @@ import java.util.Objects;
 /**
  * Texte du SMS du code de connexion (L1-ACC-01), en français seul (ADR 0057), sans lettre accentuée ni caractère hors
  * de l'alphabet GSM de base (ADR 0062, décision 2 : {@link SmsAlphabet}). Pas de préfixe « FIDJU : » en tête : le
- * passager reconnaît le service à l'expéditeur « Fidju » (ADR 0061, décision 2). Formulation minimale et neutre ;
+ * passager reconnaît le service à l'expéditeur « Fidju » (ADR 0061, décision 2 ; valeur « Fidju » : ADR 0062, décision 1). Formulation minimale et neutre ;
  * « a » remplace « à ».
  *
  * <p>Les implémentations réelles de {@link SmsGateway} composent leur SMS avec {@link #text}.
