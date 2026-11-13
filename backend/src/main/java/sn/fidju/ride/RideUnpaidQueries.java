@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,7 +15,8 @@ import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
 
 /**
- * Implémentation de l'API publique {@link RideQueries} : courses non payées lues dans la table {@code rides}
+ * Implémentation de l'API publique {@link RideQueries} : statut et personnes d'une course ({@link #findParties},
+ * identifiants seulement) ; courses non payées lues dans la table {@code rides}
  * ({@link RideRepository#findUnpaidPage}), rendues dans la vue {@code Ride} de {@code getRide}
  * ({@link RideView#of}), convertie en arbre JSON par le même {@link ObjectMapper} que les réponses REST : le module
  * appelant la sert telle quelle, sans connaître les classes internes du module.
@@ -30,6 +32,16 @@ class RideUnpaidQueries implements RideQueries {
         this.rides = rides;
         this.fleet = fleet;
         this.mapper = mapper;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RideParties> findParties(UUID rideId) {
+        Objects.requireNonNull(rideId, "rideId");
+        // Aucune colonne ne lie encore une course à un compte passager (L1-RID-01) : passengerId reste nul.
+        return rides.findById(rideId)
+                .map(ride -> new RideParties(
+                        ride.id(), ride.status(), null, ride.driverId(), ride.vehicleId(), ride.shiftId()));
     }
 
     @Override

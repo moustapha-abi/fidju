@@ -1,0 +1,278 @@
+<header class="page-header">
+  <div class="page-head-row">
+    <h1 class="page-title">{{ 'nav.rides' | translate }}</h1>
+  </div>
+  <p class="page-intro" data-testid="unpaid-intro">{{ 'unpaidRides.intro' | translate }}</p>
+</header>
+
+<fj-rides-tabs active="unpaid" />
+
+@if (canRead()) {
+  <section class="block" aria-labelledby="unpaid-title">
+    <div class="block-head">
+      <div class="title-row">
+        <h2 id="unpaid-title" class="block-title">{{ 'unpaidRides.title' | translate }}</h2>
+        @if (state().kind === 'loaded') {
+          <!-- Compteur de la maquette ; le nombre est lu par le résumé, ci-contre. -->
+          <span
+            class="count"
+            [class.count-alert]="state().items.length > 0"
+            aria-hidden="true"
+            data-testid="unpaid-count"
+            >{{ state().items.length }}{{ state().nextCursor ? '+' : '' }}</span
+          >
+        }
+      </div>
+      <div class="refresh">
+        <div class="read-at" data-testid="unpaid-summary">
+          @if (state().kind === 'loading') {
+            <p>{{ 'unpaidRides.loading' | translate }}</p>
+          } @else if (state().kind === 'loaded' && readAt(); as at) {
+            <p>
+              {{
+                readAtKey(state().items.length)
+                  | translate: { count: state().items.length, at: (at | fjDateTime) }
+              }}
+            </p>
+            @if (state().nextCursor) {
+              <p class="read-at-note">{{ 'unpaidRides.moreAvailable' | translate }}</p>
+            }
+          }
+        </div>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          data-testid="unpaid-refresh"
+          (click)="load()"
+        >
+          {{ 'rides.refresh' | translate }}
+        </button>
+      </div>
+    </div>
+
+    <p class="visually-hidden" role="status" aria-live="polite" data-testid="unpaid-announce">
+      @if (announcement.current(); as current) {
+        {{ current.key | translate: current.params }}
+      }
+    </p>
+
+    <form
+      class="filters"
+      [formGroup]="filters"
+      (ngSubmit)="applyFilters()"
+      novalidate
+      [attr.aria-label]="'unpaidRides.filters.label' | translate"
+    >
+      <div class="field">
+        <label class="field-label" for="unpaid-overdue">{{
+          'unpaidRides.filters.overdue' | translate
+        }}</label>
+        <select id="unpaid-overdue" class="field-input" formControlName="overdue">
+          <option value="">{{ 'unpaidRides.filters.overdueAll' | translate }}</option>
+          <option value="true">{{ 'unpaidRides.filters.overdueTrue' | translate }}</option>
+          <option value="false">{{ 'unpaidRides.filters.overdueFalse' | translate }}</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="unpaid-method">{{
+          'unpaidRides.filters.method' | translate
+        }}</label>
+        <select id="unpaid-method" class="field-input" formControlName="paymentMethod">
+          <option value="">{{ 'unpaidRides.filters.methodAll' | translate }}</option>
+          @for (method of methods; track method) {
+            <option [value]="method">{{ methodKey(method) | translate }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="filter-actions">
+        <button type="submit" class="btn btn-dark">{{ 'rides.filters.apply' | translate }}</button>
+        <button type="button" class="btn btn-secondary" (click)="resetFilters()">
+          {{ 'rides.filters.reset' | translate }}
+        </button>
+      </div>
+    </form>
+
+    @if (state().kind === 'loading') {
+      <div class="state state-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>{{ 'unpaidRides.loading' | translate }}</p>
+      </div>
+    } @else if (state().kind === 'error' && state().error; as failure) {
+      <div class="state state-error" role="alert" data-testid="unpaid-error">
+        <p>{{ errorKey(failure) | translate }}</p>
+        @if (failure.status === 401) {
+          <button type="button" class="btn btn-secondary" (click)="reconnect()">
+            {{ 'auth.expired.reconnect' | translate }}
+          </button>
+        } @else if (failure.status !== 403) {
+          <button type="button" class="btn btn-secondary" (click)="load()">
+            {{ 'common.retry' | translate }}
+          </button>
+        }
+      </div>
+    } @else if (state().items.length === 0) {
+      <div class="state state-empty" data-testid="unpaid-empty">
+        <p>{{ (filtered() ? 'unpaidRides.emptyFiltered' : 'unpaidRides.empty') | translate }}</p>
+      </div>
+    } @else {
+      <div
+        class="table-scroll"
+        tabindex="0"
+        role="region"
+        [attr.aria-label]="'unpaidRides.title' | translate"
+      >
+        <table class="table">
+          <caption class="visually-hidden">
+            {{
+              'unpaidRides.caption' | translate
+            }}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">{{ 'unpaidRides.table.completedAt' | translate }}</th>
+              <th scope="col">{{ 'unpaidRides.table.vehicle' | translate }}</th>
+              <th scope="col">{{ 'unpaidRides.table.driver' | translate }}</th>
+              <th scope="col" class="num">{{ 'unpaidRides.table.amountDue' | translate }}</th>
+              <th scope="col">{{ 'unpaidRides.table.method' | translate }}</th>
+              <th scope="col">{{ 'unpaidRides.table.lastPayment' | translate }}</th>
+              <th scope="col">{{ 'unpaidRides.table.overdue' | translate }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of state().items; track item.ride.id) {
+              @let current = item.ride;
+              <tr>
+                <th scope="row" class="strong" data-testid="unpaid-completed-at">
+                  @if (current.completedAt) {
+                    @if (canOpenDetail()) {
+                      <button
+                        type="button"
+                        class="btn btn-link detail-link"
+                        [attr.data-unpaid-detail]="current.id"
+                        [attr.aria-label]="
+                          'unpaidRides.detailLabel'
+                            | translate: { at: (current.completedAt | fjDateTime) }
+                        "
+                        (click)="openDetail(item)"
+                      >
+                        {{ current.completedAt | fjDateTime }}
+                      </button>
+                    } @else {
+                      {{ current.completedAt | fjDateTime }}
+                    }
+                  } @else {
+                    <ng-container *ngTemplateOutlet="notServed" />
+                  }
+                </th>
+                <td data-testid="unpaid-vehicle">
+                  @if (current.vehicle; as vehicle) {
+                    <span class="strong">{{ vehicle.plateNumber }}</span>
+                    @if (vehicle.fleetNumber) {
+                      <span class="sub">{{
+                        'rides.table.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                      }}</span>
+                    }
+                  } @else {
+                    <ng-container *ngTemplateOutlet="notServed" />
+                  }
+                </td>
+                <td data-testid="unpaid-driver">
+                  @if (driverName(current); as name) {
+                    <span class="strong">{{ name }}</span>
+                  } @else {
+                    <ng-container *ngTemplateOutlet="notServed" />
+                  }
+                </td>
+                <td class="num" data-testid="unpaid-amount">
+                  @let due = xof(current.amountDueXof);
+                  @if (due !== null) {
+                    <span class="strong">{{
+                      'rides.amount' | translate: { amount: (due | fjInteger) }
+                    }}</span>
+                  } @else {
+                    <span class="muted">{{ 'rides.amountUnavailable' | translate }}</span>
+                  }
+                </td>
+                <td data-testid="unpaid-method">
+                  {{ methodKey(current.paymentMethod) | translate }}
+                </td>
+                <td data-testid="unpaid-last-payment">
+                  @if (item.lastPayment; as last) {
+                    <span class="badge" [class]="'pay-' + last.status">{{
+                      statusKey(last.status) | translate
+                    }}</span>
+                    <span class="sub">{{
+                      'unpaidRides.lastPaymentAt'
+                        | translate
+                          : {
+                              method: (methodKey(last.method) | translate),
+                              at: (last.createdAt | fjDateTime),
+                            }
+                    }}</span>
+                  } @else {
+                    <span class="muted">{{ 'unpaidRides.noPayment' | translate }}</span>
+                  }
+                </td>
+                <td data-testid="unpaid-overdue">
+                  @if (item.overdue) {
+                    <span class="badge overdue-yes">{{
+                      'unpaidRides.overdueYes' | translate
+                    }}</span>
+                  } @else {
+                    <span class="badge overdue-no">{{ 'unpaidRides.overdueNo' | translate }}</span>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (state().error; as failure) {
+        <div class="more-error">
+          <fj-error-alert [error]="withoutFieldMessages(failure)" />
+          @if (failure.status === 401) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+              {{ 'auth.expired.reconnect' | translate }}
+            </button>
+          } @else if (failure.status !== 403) {
+            <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+              {{ 'common.retry' | translate }}
+            </button>
+          }
+        </div>
+      }
+
+      @if (state().nextCursor) {
+        <div class="more">
+          <button
+            type="button"
+            class="btn btn-secondary"
+            [disabled]="state().loadingMore"
+            (click)="loadMore()"
+          >
+            {{ (state().loadingMore ? 'rides.loadingMore' : 'rides.more') | translate }}
+          </button>
+        </div>
+      }
+    }
+  </section>
+}
+
+<!-- Champ que le serveur ne sert pas : tiret visible, « Non renseigné » pour le lecteur d'écran. -->
+<ng-template #notServed>
+  <span class="muted" aria-hidden="true">{{ 'rides.table.noValue' | translate }}</span>
+  <span class="visually-hidden">{{ 'unpaidRides.notServed' | translate }}</span>
+</ng-template>
+
+@if (detailing(); as target) {
+  <fj-drawer
+    [title]="'rides.detail.title' | translate"
+    [subtitle]="'rides.detail.subtitle' | translate: { at: (target.createdAt | fjDateTime) }"
+    (closed)="closeDetail()"
+  >
+    <fj-ride-detail [rideId]="target.id" />
+  </fj-drawer>
+}

@@ -31,6 +31,7 @@ import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../share
 import { CancelRideForm } from './cancel-ride/cancel-ride-form';
 import { NewRideForm } from './new-ride/new-ride-form';
 import { RideDetail } from './ride-detail/ride-detail';
+import { RidesTabs } from './rides-tabs';
 import {
   applyPushedRide,
   KnownRides,
@@ -159,6 +160,7 @@ interface Notice {
     NewRideForm,
     CancelRideForm,
     RideDetail,
+    RidesTabs,
   ],
   templateUrl: './rides.html',
   styleUrl: './rides.css',

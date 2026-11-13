@@ -954,6 +954,11 @@
       "unknown": "Origine inconnue"
     },
     "create": "Créer une course pour un client",
+    "tabs": {
+      "label": "Vues des courses",
+      "all": "Toutes les courses",
+      "unpaid": "Non payées"
+    },
     "notice": {
       "created": "Course créée. Elle apparaît en tête de la liste, sans filtre.",
       "cancelled": "Course annulée. Elle reste dans la liste avec le statut «\u00a0Annulée\u00a0». Pensez à prévenir le client, et le chauffeur s'il y en avait un."
@@ -1191,6 +1196,50 @@
       "driverGone": "Ce chauffeur n'est plus disponible\u00a0: il a pris une course ou fermé son service. La liste des chauffeurs disponibles a été relue\u00a0: choisissez-en un autre."
     }
   },
+  "unpaidRides": {
+    "intro": "Courses terminées sans paiement réussi, de la plus ancienne fin de course à la plus récente. Une course sort de la liste dès qu'elle est payée. Le délai est dépassé quand l'attente du paiement mobile a expiré, ou quand une course en espèces n'est pas encaissée à la fermeture du service. Les heures sont celles de Dakar.",
+    "title": "Courses terminées non payées",
+    "caption": "Courses terminées non payées, de la plus ancienne fin de course à la plus récente",
+    "loading": "Chargement des courses non payées…",
+    "readAtNone": "Aucune course affichée · liste lue le {{at}}",
+    "readAtOne": "1 course affichée · liste lue le {{at}}",
+    "readAtMany": "{{count}} courses affichées · liste lue le {{at}}",
+    "moreAvailable": "D'autres courses non payées restent à afficher.",
+    "empty": "Aucune course terminée non payée.",
+    "emptyFiltered": "Aucune course non payée ne correspond à ces filtres.",
+    "notServed": "Non renseigné",
+    "noPayment": "Aucune tentative",
+    "lastPaymentAt": "{{method}} · {{at}}",
+    "overdueYes": "Délai dépassé",
+    "overdueNo": "Dans le délai",
+    "detailLabel": "Voir le détail de la course terminée le {{at}}",
+    "filters": {
+      "label": "Filtrer les courses non payées",
+      "overdue": "Délai",
+      "overdueAll": "Tous les délais",
+      "overdueTrue": "Délai dépassé",
+      "overdueFalse": "Dans le délai",
+      "method": "Mode choisi",
+      "methodAll": "Tous les modes"
+    },
+    "table": {
+      "completedAt": "Terminée le",
+      "vehicle": "Véhicule",
+      "driver": "Chauffeur",
+      "amountDue": "Montant dû",
+      "method": "Mode choisi",
+      "lastPayment": "Dernier paiement",
+      "overdue": "Délai"
+    },
+    "paymentStatus": {
+      "PENDING": "En attente",
+      "SUCCEEDED": "Réussi",
+      "FAILED": "Refusé",
+      "CANCELLED": "Abandonné",
+      "EXPIRED": "Expiré",
+      "unknown": "État inconnu"
+    }
+  },
   "accounts": {
     "intro": "Les comptes des chauffeurs et des utilisateurs du back-office, du plus récemment créé au plus ancien. Filtrez par rôle ou par état, ouvrez un compte par son nom pour voir son détail, ou créez un compte.",
     "title": "Liste des comptes",
@@ -1300,6 +1349,27 @@
         "invalidPhoneNumber": "Le serveur a refusé ce numéro\u00a0: ce n'est pas un numéro sénégalais valide. Vérifiez-le, puis réessayez.",
         "driverProfileRequired": "Le rôle Chauffeur exige un matricule et un numéro de permis. Complétez le profil chauffeur, puis réessayez.",
         "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+      }
+    },
+    "edit": {
+      "open": "Modifier le compte",
+      "title": "Modifier le compte",
+      "intro": "Corrigez l'identité, les coordonnées ou les rôles du compte. Seuls les champs modifiés sont enregistrés.",
+      "emailHelp": "Videz le champ pour effacer le courriel du compte.",
+      "rolesHelpAdmin": "Ce compte garde son rôle Administrateur, qui ne se modifie pas depuis cet écran.",
+      "sessionNote": "Ajouter ou retirer un rôle ferme les sessions de ce compte à l'enregistrement\u00a0: ses connexions en cours s'arrêtent au plus tard 5\u00a0minutes après, et un rôle retiré reste actif jusque-là.",
+      "sessionNoteDriver": "Un chauffeur est déconnecté de sa tablette dans ce délai\u00a0: changez ses rôles hors service.",
+      "sessionNoteSelf": "Si c'est votre compte, vous serez déconnecté de la même façon et vous vous reconnecterez avec le double facteur.",
+      "employeeNumberHelp": "Le matricule est l'identifiant de connexion du chauffeur à la tablette\u00a0: le modifier change cet identifiant. Il est enregistré tel que saisi.",
+      "submit": "Enregistrer les modifications",
+      "back": "Retour au détail",
+      "saved": "Compte modifié.",
+      "savedRoles": "Compte modifié. Les rôles ont changé\u00a0: les sessions de ce compte ont été fermées\u00a0; les connexions en cours s'arrêtent au plus tard dans 5\u00a0minutes.",
+      "errors": {
+        "forbidden": "Votre compte n'a pas le droit de modifier un compte\u00a0: seul l'administrateur le peut.",
+        "notFound": "Ce compte est introuvable. Fermez le volet\u00a0: la liste des comptes sera relue.",
+        "uncertain": "La modification n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne l'enregistre pas deux fois.",
+        "network": "La modification n'est peut-être pas enregistrée\u00a0: vérifiez la connexion, puis réessayez. Un nouvel essai ne l'enregistre pas deux fois."
       }
     },
     "status": {

@@ -163,6 +163,11 @@ class UnpaidRideServiceTests {
                     .limit(limit)
                     .toList();
         }
+
+        @Override
+        public Optional<RideParties> findParties(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     /** Un service ouvert et un service fermé. */

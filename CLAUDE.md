@@ -5,8 +5,8 @@ Ce fichier est lu au début de chaque session de travail. Il s'impose à tous le
 ## Le projet en bref
 
 - FIDJU : transport de passagers en tricycle à petit prix, à Ziguinchor (Sénégal). Plateforme réalisée par Africa Blue Interaction (ABI) pour M. THIAM Christian.
-- Pilote : 3 tricycles, chauffeurs salariés, Ziguinchor ville. Chaque tricycle porte une tablette Android fixe avec carte SIM, qui fait tourner l'app chauffeur et sert de tracker GPS.
-- Applications : app passager Flutter (Android et iOS), app chauffeur Flutter (tablette Android), back-office Angular, cœur Spring Boot 3.
+- Pilote : 3 tricycles, chauffeurs salariés, Ziguinchor ville. Chaque tricycle porte un téléphone Android fixe avec carte SIM, qui fait tourner l'app chauffeur en portrait et sert de tracker GPS (ADR 0056). Dans le code et les documents, cet appareil garde son nom technique : « tablette ». Les textes affichés au chauffeur disent « téléphone » (ADR 0058).
+- Applications : app passager Flutter (Android et iOS), app chauffeur Flutter (téléphone Android, ADR 0056), back-office Angular, cœur Spring Boot 3.
 - Hébergement : serveur cloud OVHcloud en Europe.
 - Product owner : Moustapha (UX/CX, arbitrages produit). Les décisions de périmètre lui reviennent.
 
@@ -38,7 +38,7 @@ Une ressource encore attendue est notée dans l'issue concernée avec la personn
 | --- | --- | --- |
 | `backend/` | Cœur Spring Boot 3, Spring Modulith, migrations Flyway | `backend` |
 | `mobile/passager/` | App passager Flutter, Android et iOS | `mobile` |
-| `mobile/chauffeur/` | App chauffeur Flutter, tablette Android en mode kiosque | `mobile` |
+| `mobile/chauffeur/` | App chauffeur Flutter, téléphone Android en portrait et en mode kiosque (ADR 0056) | `mobile` |
 | `backoffice/` | Back-office Angular, carte MapLibre | `backoffice` |
 | `infra/` | Docker, docker compose, CI, déploiement OVHcloud, supervision | `devops` |
 | `docs/` | Conception, décisions, backlog, API, rapports | `product-owner`, `architecte` |
@@ -141,7 +141,7 @@ Toute pull request qui touche au **paiement**, à l'**authentification**, aux **
 
 ## Conventions techniques
 
-- **Langue** : identifiants de code en anglais ; documentation, messages de commit, libellés d'interface en français. Textes d'interface toujours dans les fichiers de traduction, jamais en dur : `fr` et `wo` pour les apps passager et chauffeur, `fr` seul pour le back-office (ADR 0016).
+- **Langue** : identifiants de code en anglais ; documentation, messages de commit, libellés d'interface en français. Textes d'interface toujours dans les fichiers de traduction, jamais en dur. Français seul partout : apps passager et chauffeur, back-office, SMS et notifications (ADR 0057). Aucune bascule de langue.
 - **Back-end** : Java 21, Spring Boot 3, Spring Modulith. Package racine `sn.fidju`. Un module par domaine : `account`, `pricing`, `ride`, `dispatch`, `tracking`, `payment`, `driver`, `fleet`, `safety`, `notification`. Les modules communiquent par événements ou par leur API publique, jamais par leurs classes internes.
 - **API** : REST sous `/api/v1`, contrat OpenAPI d'abord. Temps réel par WebSocket STOMP sous `/ws`.
 - **Base de données** : PostgreSQL avec PostGIS et TimescaleDB. Migrations Flyway uniquement, jamais de modification de schéma à la main. Coordonnées en `geography(Point, 4326)`.
