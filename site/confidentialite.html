@@ -130,7 +130,7 @@
 
           <h3 id="donnees-telephone">3.2 Commande par téléphone et lien de partage</h3>
           <ul>
-            <li><strong>Commande par téléphone</strong>&nbsp;: l'opérateur enregistre votre numéro, votre nom si vous le donnez, votre départ et votre arrivée. Vous recevez par SMS le suivi de la course et le reçu. Votre nom et votre numéro restent visibles du personnel de FIDJU au back-office après la course, y compris une fois la course payée ou annulée&nbsp;: de l'opérateur, du gestionnaire de flotte et du support, pour suivre la course, relancer un paiement et traiter une réclamation ou un litige&nbsp;; de l'administrateur aussi, tant que la course terminée reste à payer (section&nbsp;5). Ils sont gardés avec la course pendant 12&nbsp;mois (section&nbsp;7).</li>
+            <li><strong>Commande par téléphone</strong>&nbsp;: l'opérateur enregistre votre numéro, votre nom si vous le donnez, votre départ et votre arrivée. Vous recevez par SMS le suivi de la course et le reçu. Votre nom et votre numéro restent visibles du personnel de FIDJU au back-office après la course, y compris une fois la course payée ou annulée&nbsp;: de l'opérateur, du gestionnaire de flotte et du support, pour suivre la course, relancer un paiement et traiter une réclamation ou un litige&nbsp;; de l'administrateur aussi, pour une course terminée qui reste à payer, jusqu'au paiement, et au plus 90&nbsp;jours après la fin de la course (section&nbsp;5). Ils sont gardés avec la course pendant 12&nbsp;mois (section&nbsp;7).</li>
             <li><strong>Lien de partage</strong>&nbsp;: un passager peut envoyer à un proche, par SMS, un lien pour suivre son trajet. Le proche reçoit le lien sur son numéro&nbsp;; la page du lien n'affiche aucun numéro. Le lien cesse de fonctionner à la fin de la course. Le numéro du proche n'est pas gardé après l'envoi&nbsp;: seul le journal des SMS en garde une forme masquée (section&nbsp;7).</li>
           </ul>
 
@@ -208,7 +208,7 @@
             <li><strong>l'opérateur</strong>&nbsp;: les courses, en cours et passées, avec le départ et l'arrivée et, pour une commande par téléphone, le nom et le numéro du client, quel que soit l'état de la course&nbsp;; les tricycles en service sur la carte, les alertes de sécurité&nbsp;;</li>
             <li><strong>le gestionnaire de flotte</strong>&nbsp;: les courses, comme l'opérateur&nbsp;; les tricycles en service, les alertes de la flotte, le dossier et l'activité des chauffeurs, les remises de caisse&nbsp;;</li>
             <li><strong>le support et l'administrateur</strong>&nbsp;: l'assistance aux utilisateurs, les remboursements, la gestion des comptes&nbsp;; le support voit aussi les courses, comme l'opérateur&nbsp;;</li>
-            <li><strong>le suivi des courses non payées</strong>&nbsp;: l'opérateur, le gestionnaire de flotte, le support et l'administrateur voient les courses terminées qui restent à payer, avec le départ et l'arrivée et, pour une commande par téléphone, le nom et le numéro du client, jusqu'au paiement. Ce suivi sert à relancer le paiement et à traiter les litiges. L'accès du support à cette liste est enregistré dans un journal&nbsp;;</li>
+            <li><strong>le suivi des courses non payées</strong>&nbsp;: l'opérateur, le gestionnaire de flotte, le support et l'administrateur voient les courses terminées qui restent à payer, avec le départ et l'arrivée et, pour une commande par téléphone, le nom et le numéro du client, jusqu'au paiement, et au plus 90&nbsp;jours après la fin de la course&nbsp;; la course reste ensuite dans l'historique (section&nbsp;7). Ce suivi sert à relancer le paiement et à traiter les litiges. L'accès du support à cette liste est enregistré dans un journal&nbsp;;</li>
             <li><strong>le comptable</strong> de Kanuuren SUARL&nbsp;: les reçus, encaissements, remboursements et remises de caisse.</li>
           </ul>
           <p>Les consultations sensibles (trajets d'un passager, dossier d'un chauffeur) sont enregistrées dans un journal.</p>
@@ -250,6 +250,7 @@
                 <tr><td>Positions du tricycle hors service</td><td>7 jours&nbsp;; si elles ont déclenché une alerte de déplacement, 30 jours après la fermeture de l'alerte</td></tr>
                 <tr><td>Compte passager</td><td>Jusqu'à sa suppression, ou 24&nbsp;mois sans connexion</td></tr>
                 <tr><td>Courses</td><td>12&nbsp;mois&nbsp;; ensuite, le départ et l'arrivée sont supprimés ou arrondis au quartier, et le nom et le numéro du client d'une commande par téléphone sont supprimés</td></tr>
+                <tr><td>Suivi des courses non payées</td><td>Jusqu'au paiement, et 90&nbsp;jours au plus après la fin de la course</td></tr>
                 <tr><td>Reçus, paiements, remboursements, remises de caisse</td><td>Durée légale de conservation des pièces comptables, sans départ ni arrivée</td></tr>
                 <tr><td>Notes et commentaires</td><td>12&nbsp;mois</td></tr>
                 <tr><td>Signalements</td><td>12&nbsp;mois après leur dépôt</td></tr>
