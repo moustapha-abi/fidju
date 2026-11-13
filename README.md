@@ -6,7 +6,7 @@ Plateforme de transport de passagers en tricycle à petit prix, à Ziguinchor (S
 
 ## Le pilote
 
-- 3 tricycles, chauffeurs salariés, Ziguinchor ville.
+- 8 tricycles (ADR 0061), chauffeurs salariés, Ziguinchor ville.
 - App passager sur Android et iOS ; app chauffeur sur tablette Android fixée au tricycle, qui sert aussi de tracker GPS.
 - Back-office web d'exploitation.
 - Paiement en espèces, Wave et Orange Money.

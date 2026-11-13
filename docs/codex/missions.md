@@ -368,7 +368,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Branche : `lot1/account-connexion-passager`
 - Revues : les cinq de l'ADR 0054, dont `design` (aucun écran de connexion du passager n'existe au prototype : la mission suit la charte, la relecture `design` fait foi).
 - Ce que la mission ne prouve pas : la connexion de bout en bout en recette (routes du cœur, jetons Keycloak du passager, fournisseur SMS, D5). Elle est testée sur un faux client d'API.
-- Appels typés écrits à la main (choix du 12 novembre 2026, mission 3). Question au titulaire (réponse avant la mission) : quand demander la connexion (la mission la place au lancement, faute d'écran de consultation).
+- Appels typés écrits à la main (choix du 12 novembre 2026, mission 3). Décision du 13 novembre 2026 (ADR 0061, point 3) : la connexion est demandée au moment de commander, après le prix. La mission livre les deux écrans de connexion et la route « /connexion » ; la reprise de la commande après la connexion appartient à la mission de commande (vague 3). Texte du SMS : hors mission (expéditeur « FIDJU », sans préfixe, ADR 0061, point 2).
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
@@ -387,7 +387,7 @@ Références : docs/api/openapi.yaml sans le lire en entier : requestOtp (428 à
 2. LoginController (AsyncNotifier) : numéro (saisie tolérante aux espaces, normalisée en +221 suivi de 9 chiffres, motif du contrat), demande du code, saisie du code (4 à 8 chiffres : ne pas fixer la longueur), vérification, succès : jetons remis à SessionController.signIn puis route d'accueil. Langue du compte envoyée à requestOtp.
 3. Deux écrans au plus : « Votre numéro » (logo sans slogan, champ avec préfixe +221, bouton principal « Recevoir le code ») et « Votre code » (rappel du numéro masqué sauf les deux derniers chiffres, champ du code, bouton « Se connecter », lien « Renvoyer le code » actif à l'heure resendAvailableAt avec décompte, lien « Changer de numéro »). Bascule FR · WO visible. Zones tactiles et tailles de la charte.
 4. Messages d'erreur en clair (jamais le code technique) : numéro invalide (contrôle local puis 422) ; OTP_INVALID (code effacé, saisie de nouveau) ; OTP_EXPIRED (proposer de redemander un code) ; OTP_LOCKED, RATE_LIMITED, OTP_RESEND_TOO_SOON avec le temps restant tiré de Retry-After ; ACCOUNT_DISABLED ; fournisseur ou serveur en erreur (5xx) : message qui ne dit pas si le numéro existe, bouton pour redemander, la demande n'est jamais perdue en silence ; sans réseau : message « la connexion demande le réseau », rien en file, bandeau hors ligne.
-5. Route « /connexion » et SessionGuard (missions 2 et 5) : toute autre route redirige vers la connexion tant qu'il n'y a pas de session (provisoire : la décision « quand demander la connexion » n'est pas prise).
+5. Route « /connexion » et SessionGuard (missions 2 et 5) : la route ne redirige pas toutes les autres vers la connexion (ADR 0061, point 3 : la connexion est demandée au moment de commander). Le garde est un outil que la commande appelle quand le passager touche « Commander » ; les écrans sans compte (destination, prix) restent accessibles. Le retour après la connexion se fait vers la route d'origine.
 6. Textes fr et wo selon la consigne 4 ; captures des états : numéro, code, code incorrect, bloqué, fournisseur en erreur, sans réseau.
 7. Tests : un test par code d'erreur ci-dessus ; renvoi avec la même clé pendant une tentative ; verifyOtp jamais en file ; numéro et code absents des journaux (capturer debugPrint et les exceptions), de drift et de shared_preferences ; succès : SessionController.signIn appelé et route d'accueil.
 
@@ -410,7 +410,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue : #287, « [L1-RID-01] Commande depuis l'app passager ».
 - Branche : `lot1/ride-destination-reperes`
 - Revues : agent `mobile`, agent `design` (écran), `@codex review`. Pas de `validation-humaine` (backlog : « Validation humaine : non »).
-- Hors mission, à écrire ensuite : carte et position de départ, épingle (question ouverte du backlog : épingle hors zone, à trancher), écran prix et paiement, commande (`createPassengerRide` absente du cœur).
+- Hors mission, à écrire ensuite : carte et position de départ, épingle (décision du 13 novembre 2026, ADR 0061, point 4 : épingle hors zone refusée avant l'envoi), écran prix et paiement, commande (`createPassengerRide` absente du cœur).
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
@@ -547,7 +547,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue existante : #107 (L1-DRV-01), partie 3b « fermeture avec récapitulatif, file ordonnée, déconnexion ».
 - Branche : `lot1/driver-fin-de-service-tablette`
 - Revues : les cinq de l'ADR 0054, dont `design`.
-- Hors mission et question ouverte : fermeture pendant qu'un paiement Wave est en attente (question de #107, options A refusée ou B autorisée) ; aucun traitement particulier n'est écrit.
+- Hors mission : fermeture pendant qu'un paiement Wave est en attente. Décision du 13 novembre 2026 (ADR 0061, point 6) : fermeture refusée. Le contrat n'a pas encore le code d'erreur correspondant (à ajouter par l'architecte) : la mission n'écrit que le cas de la course en cours ; le refus Wave est une mission suivante, après la mise à jour du contrat.
 
 ```
 @codex Mission d'implémentation (ADR 0050, ADR 0054).
@@ -558,7 +558,7 @@ Cette mission porte le label validation-humaine (données personnelles des chauf
 Issue : #107 (L1-DRV-01, partie 3b)
 Branche : lot1/driver-fin-de-service-tablette
 Dossiers autorisés : mobile/chauffeur/ (lib/features/shift/, lib/l10n/, test, pubspec.yaml, pubspec.lock) ; docs/design/captures/AAAA-MM-JJ-mobile-fin-de-service/
-Hors périmètre : paiement Wave en attente à la fermeture (question ouverte, ne rien décider), validation de la remise au back-office, compteurs de la tablette, mise à l'écart des actions d'une session expirée, prise de service ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
+Hors périmètre : paiement Wave en attente à la fermeture (tranché : refusé, ADR 0061 point 6 ; code d'erreur absent du contrat, mission suivante), validation de la remise au back-office, compteurs de la tablette, mise à l'écart des actions d'une session expirée, prise de service ; ne pas toucher docs/decisions/, docs/api/, aux workflows ni aux secrets.
 Références : docs/backlog/lot-1.md, L1-DRV-01 (critères 2 à 6) ; docs/api/openapi.yaml sans le lire en entier : closeShift (1610 à 1660, 409 RIDE_IN_PROGRESS, remise créée par le système, cashHandoverId), getShiftSummary (1703 à 1727), schémas ShiftClose et ShiftSummary (6198 à 6260) ; docs/decisions/0012-remise-de-caisse-automatique.md ; docs/decisions/0010-connexion-chauffeur-par-identifiant.md ; docs/decisions/0014-gestion-etat-flutter.md (point 4 « Déconnexion du chauffeur », point 7 « Données affichées d'un chauffeur », conséquence « Tests », cas de la tablette partagée) ; docs/design/prototype/js/ecrans-chauffeur.js (écrans c_km_fin, c_recap, c_ferme, c_fin_refusee) ; docs/design/textes-wolof.md (clés d.ferme.*, d.cnx.deconnecte) ; mobile/chauffeur (missions 9 et 10), mobile/shared (missions 4 et 5).
 
 À faire :
@@ -588,7 +588,7 @@ Si une source de vérité se contredit ou si un choix de produit est nécessaire
 - Issue existante : #123 (L1-TRK-01), partie 4 « App chauffeur : envoi, file locale et renvoi ».
 - Branche : `lot1/tracking-envoi-positions-tablette`
 - Revues : les cinq de l'ADR 0054 (sans `design` : aucun écran).
-- Choix à confirmer avant la fusion (ADR 0049, exception) : un service ouvert en dehors des heures d'ouverture envoie-t-il ses positions ? La mission applique le critère 1 du backlog (« service ouvert : envoi ») ; la question de #123 (« proposition : oui, le service ouvert prime ; à confirmer ») reste ouverte. Recommandation : oui.
+- Tranché le 13 novembre 2026 (ADR 0061, point 5) : un service ouvert envoie ses positions même en dehors des heures d'ouverture ; aucun choix à confirmer avant la fusion. La mission applique le critère 1 du backlog et le critère ajouté pour ce cas.
 - Hors mission, à écrire ensuite : lecture GPS réelle (adaptateur Android, permission, service au premier plan, essai sur la tablette d'essai), envoi hors service sous l'identité `TABLET` (ADR 0040, ADR 0014 point 6 : tant que la collecte hors service n'est pas activée, aucune lecture), mise à l'écart des actions d'une session expirée.
 - Côté cœur : `getTabletReportingConfig` et les paramètres de suivi (`getTrackingSettings`) ne sont pas réalisés (la route n'existe pas dans `backend/`) ; la mission est testée sur un faux client. Le cœur doit rendre la configuration pour la recette (migration Flyway et valeurs d'exploitation : agent `backend`, valeurs à fixer par le product owner).
 
@@ -615,6 +615,7 @@ Références : docs/backlog/lot-1.md, L1-TRK-01 (critères 1, 2, 6) ; docs/api/o
 Critères d'acceptation :
 - Étant donné un service ouvert, quand la tablette a une position, alors elle l'envoie à la cadence en service, plus souvent en course qu'au repos.
 - Étant donné un service ouvert, quand le réseau est coupé, alors les positions sont gardées dans la base du chauffeur et renvoyées au retour du réseau, sans doublon.
+- Étant donné un service ouvert en dehors des heures d'ouverture, quand la tablette a une position, alors elle l'envoie à la cadence en service (ADR 0061, point 5) ; les heures d'ouverture ne limitent pas l'envoi d'un service ouvert.
 - Étant donné aucun service ouvert, quand la tablette a une position, alors elle n'est ni lue ni gardée ni envoyée par cette mission.
 - Les cadences et la taille de lot viennent de la configuration du serveur, jamais d'une valeur codée en dur ; une modification s'applique sans réinstallation.
 - Aucune position dans les journaux ni dans les messages d'erreur.
