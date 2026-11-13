@@ -954,6 +954,11 @@
       "unknown": "Origine inconnue"
     },
     "create": "Créer une course pour un client",
+    "tabs": {
+      "label": "Vues des courses",
+      "all": "Toutes les courses",
+      "unpaid": "Non payées"
+    },
     "notice": {
       "created": "Course créée. Elle apparaît en tête de la liste, sans filtre.",
       "cancelled": "Course annulée. Elle reste dans la liste avec le statut «\u00a0Annulée\u00a0». Pensez à prévenir le client, et le chauffeur s'il y en avait un."
@@ -1189,6 +1194,50 @@
       "rideGone": "Cette course n'attend plus d'attribution\u00a0: elle a déjà été attribuée, annulée ou modifiée entre-temps. La liste des demandes a été relue.",
       "rideNotFound": "Cette course n'existe plus. La liste des demandes a été relue.",
       "driverGone": "Ce chauffeur n'est plus disponible\u00a0: il a pris une course ou fermé son service. La liste des chauffeurs disponibles a été relue\u00a0: choisissez-en un autre."
+    }
+  },
+  "unpaidRides": {
+    "intro": "Courses terminées sans paiement réussi, de la plus ancienne fin de course à la plus récente. Une course sort de la liste dès qu'elle est payée. Le délai est dépassé quand l'attente du paiement mobile a expiré, ou quand une course en espèces n'est pas encaissée à la fermeture du service. Les heures sont celles de Dakar.",
+    "title": "Courses terminées non payées",
+    "caption": "Courses terminées non payées, de la plus ancienne fin de course à la plus récente",
+    "loading": "Chargement des courses non payées…",
+    "readAtNone": "Aucune course affichée · liste lue le {{at}}",
+    "readAtOne": "1 course affichée · liste lue le {{at}}",
+    "readAtMany": "{{count}} courses affichées · liste lue le {{at}}",
+    "moreAvailable": "D'autres courses non payées restent à afficher.",
+    "empty": "Aucune course terminée non payée.",
+    "emptyFiltered": "Aucune course non payée ne correspond à ces filtres.",
+    "notServed": "Non renseigné",
+    "noPayment": "Aucune tentative",
+    "lastPaymentAt": "{{method}} · {{at}}",
+    "overdueYes": "Délai dépassé",
+    "overdueNo": "Dans le délai",
+    "detailLabel": "Voir le détail de la course terminée le {{at}}",
+    "filters": {
+      "label": "Filtrer les courses non payées",
+      "overdue": "Délai",
+      "overdueAll": "Tous les délais",
+      "overdueTrue": "Délai dépassé",
+      "overdueFalse": "Dans le délai",
+      "method": "Mode choisi",
+      "methodAll": "Tous les modes"
+    },
+    "table": {
+      "completedAt": "Terminée le",
+      "vehicle": "Véhicule",
+      "driver": "Chauffeur",
+      "amountDue": "Montant dû",
+      "method": "Mode choisi",
+      "lastPayment": "Dernier paiement",
+      "overdue": "Délai"
+    },
+    "paymentStatus": {
+      "PENDING": "En attente",
+      "SUCCEEDED": "Réussi",
+      "FAILED": "Refusé",
+      "CANCELLED": "Abandonné",
+      "EXPIRED": "Expiré",
+      "unknown": "État inconnu"
     }
   },
   "accounts": {
