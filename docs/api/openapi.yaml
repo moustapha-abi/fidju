@@ -438,13 +438,15 @@ tags:
         (heure du serveur antérieure à `mobilePaymentDeadlineAt`) ; l'attente commence à la fin de
         la course, même si le passager n'a pas encore lancé le paiement ;
       - le paiement n'est ni confirmé (`SUCCEEDED`), ni refusé (`FAILED`), ni abandonné
-        (`CANCELLED` ou `EXPIRED`), ni remplacé par un encaissement en espèces
+        (`CANCELLED` ; `EXPIRED` : question 45), ni remplacé par un encaissement en espèces
         (`recordCashPayment`, point 4).
 
-      **Lecture provisoire, en attente d'arbitrage, question 45** (`docs/api/README.md`) : tout
-      paiement Wave de la course au statut `FAILED`, `CANCELLED` ou `EXPIRED` lève le blocage, même
-      si le passager relance ensuite un paiement, encore `PENDING`, avant l'échéance ; `EXPIRED`
-      (session du fournisseur expirée) est lu comme « abandonné ».
+      **Cas non tranché, question 45** (`docs/api/README.md`) : le contrat ne fixe pas encore la
+      règle quand le passager relance un paiement Wave, encore `PENDING` avant l'échéance, après un
+      paiement refusé ou abandonné de la même course (A : la fermeture reste permise ; B : la
+      fermeture est refusée tant que le dernier paiement est `PENDING`), ni si `EXPIRED` (session du
+      fournisseur expirée) vaut « abandonné ». Le cœur et l'app ne codent pas ces cas avant
+      l'arbitrage du product owner.
 
       Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
       course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
@@ -1665,10 +1667,12 @@ paths:
         espèces réellement encaissées. Le contrôle est fait à la réception de la demande, sur l'état
         des paiements à cet instant (un paiement confirmé juste avant la fermeture ne la bloque pas).
 
-        **Lecture provisoire, en attente d'arbitrage, question 45** (`docs/api/README.md`) : tout
-        paiement Wave de la course au statut `FAILED`, `CANCELLED` ou `EXPIRED` lève le blocage, même
-        si le passager relance ensuite un paiement, encore `PENDING`, avant l'échéance ; `EXPIRED`
-        (session du fournisseur expirée) est lu comme « abandonné ».
+        **Cas non tranché, question 45** (`docs/api/README.md`) : le contrat ne fixe pas encore la
+        règle quand le passager relance un paiement Wave, encore `PENDING` avant l'échéance, après un
+        paiement refusé ou abandonné de la même course (A : la fermeture reste permise ; B : la
+        fermeture est refusée tant que le dernier paiement est `PENDING`), ni si `EXPIRED` (session du
+        fournisseur expirée) vaut « abandonné ». Le cœur et l'app ne codent pas ces cas avant
+        l'arbitrage du product owner.
 
         `409 WAVE_PAYMENT_PENDING` est une erreur métier, mémorisée avec la clé d'idempotence comme
         `RIDE_IN_PROGRESS` : un rejeu avec la même clé reçoit le même refus. Une nouvelle demande de
