@@ -189,3 +189,39 @@ Source de l'étape 2 : guide de l'outil d'Apple repris par [Prompt Engage](https
 - [ ] Message de réservation envoyé à M. THIAM (13 novembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 10. Point du 14 novembre 2026 : échéance réaliste du D-U-N-S et condition de Google
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #11 depuis le 2 novembre (ni réception, ni relance, ni créneau avec M. THIAM). Les gestes de la section 9 restent à faire ; aucun ne demande d'être en semaine sauf l'envoi à D&B, qui peut partir aujourd'hui.
+
+### Fait relevé : Google annonce jusqu'à 30 jours
+
+Source officielle : [Google, « Required information to create a Play Console developer account »](https://support.google.com/googleplay/android-developer/answer/13628312), consultée le 14 novembre 2026.
+
+| Point | Ce que dit Google | Effet pour FIDJU |
+| --- | --- | --- |
+| D-U-N-S obligatoire | « You can't create an organization developer account without a valid D-U-N-S number. » | La Play Console de Kanuuren SUARL attend le numéro, comme Apple |
+| Délai de D&B | demande gratuite, « This process can take up to 30 days » | Demande du 30 octobre : échéance réaliste **29 novembre**, et non 6 novembre (délai d'Apple, section 2) |
+| Concordance | nom légal et adresse du profil de paiement Google identiques au profil D&B | À l'étape 2 de la section 3, recopier le nom et l'adresse affichés par l'outil d'Apple, mot pour mot |
+| Sans numéro | autre méthode de vérification seulement pour une organisation qui ne peut pas en obtenir un, à demander au support **avant** de créer le compte ; ni dérogation ni prolongation | Ne pas l'invoquer : D&B couvre le Sénégal (fiches d'entreprises sénégalaises sur dnb.com) |
+
+### Conséquences
+
+- La date du 20 novembre (section 9) reste celle du planning, mais elle n'est plus probable : sans numéro le 20 novembre, la séance des comptes glisse au plus tôt à la semaine du 30 novembre. Le critère 1 de G2 (TestFlight) passe alors par la réserve « compte Apple » du planning (section 1.1). Le titulaire décide s'il l'active dès le 20 novembre.
+- La relance de la section 5 garde tout son intérêt : D&B peut attribuer le numéro sans l'avoir notifié ; la recherche dans l'outil d'Apple (section 9, geste 2) reste le premier geste.
+
+### Gestes du titulaire (inchangés, 15 minutes, ordre de la section 9)
+
+1. Boîte de l'adresse ABI déclarée, recherche d'un e-mail de `dnb.com`.
+2. Recherche « KANUUREN SUARL », Sénégal, dans l'outil d'Apple.
+3. Sans résultat : relance de la section 5 par [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV).
+4. Message de la section 8 à M. THIAM, créneau à poser entre le 17 et le 20 novembre, avec un second créneau de repli entre le 30 novembre et le 4 décembre.
+5. Noter dans #11 la date et le résultat.
+
+### Cases de l'issue #11 concernées
+
+- [x] Délai de D&B annoncé par Google (30 jours) relevé, échéance réaliste fixée au 29 novembre (14 novembre)
+- [ ] Numéro trouvé ou relance envoyée à D&B
+- [ ] Message de réservation envoyé à M. THIAM (créneau principal et créneau de repli)
+
+— Équipe FIDJU (agent product-owner)
