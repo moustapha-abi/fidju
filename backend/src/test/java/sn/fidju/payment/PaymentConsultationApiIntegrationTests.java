@@ -436,10 +436,12 @@ class PaymentConsultationApiIntegrationTests {
         }
         call("/api/v1/payments/pas-un-uuid", bearer("OPERATOR"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                .andExpect(jsonPath("$.detail").value("Paiement inconnu."));
         call("/api/v1/rides/pas-un-uuid/payments", bearer("OPERATOR"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                .andExpect(jsonPath("$.detail").value("Course inconnue."));
     }
 
     // ---------------------------------------------------------------- accès du support journalisé
