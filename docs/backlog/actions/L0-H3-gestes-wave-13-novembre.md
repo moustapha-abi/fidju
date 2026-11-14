@@ -90,3 +90,34 @@ Effet sur le planning : le compte réel n'est attendu pour aucun critère de G2 
 - [x] Délai de vérification et cause principale de refus relevés, consigne de lisibilité ajoutée (13 novembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 9. Complément du 14 novembre 2026 : webhooks de Wave, signature et adresses à accepter
+
+État à 07 h 40 (heure de Dakar) : aucun geste de la section 3 consigné dans #12 ; la question 1 (ligne de Kanuuren) reste sans réponse. Le dépôt prévu le 13 novembre n'est pas confirmé : la vérification (3 à 10 jours ouvrés, section 8) part du jour du dépôt réel.
+
+Source officielle : [docs.wave.com/webhook](https://docs.wave.com/webhook), relue le 14 novembre 2026. Elle répond à une partie de la liste des informations techniques de #12 (environnement de test, webhooks, signature).
+
+| Point | Ce que dit Wave | Destinataire |
+| --- | --- | --- |
+| Signature | en-tête `Wave-Signature` avec `t=` (horodatage) et un ou plusieurs `v1=` ; HMAC-SHA256 de l'horodatage suivi du corps brut, avec le secret du webhook | agent `backend` (adaptateur Wave, L1-PAY-02) |
+| Rejeu | rejeter une requête de plus de 5 minutes ; les exemples de Wave ne font pas ce contrôle | agent `backend`, test à prévoir |
+| Secret | affiché une seule fois à l'enregistrement de l'URL (« you won't be able to see it again ») ; un commentaire de la même page dit qu'un représentant de Wave le fournit | M. THIAM ou le titulaire le saisit directement dans les secrets de recette ; jamais un agent |
+| Méthode faible | « Shared Secret » en jeton `Bearer`, jugée moins sûre par Wave | à écarter : signature HMAC seule |
+| Adresses de Wave | Wave demande d'accepter toutes ses plages d'adresses publiques, sinon des webhooks sont rejetés au hasard ; une plage nouvelle, `87.192.0.0/19`, est annoncée pour octobre 2026 | agent `devops` : pare-feu du serveur de recette, liste relue avant chaque mise en service |
+| Test | aucun environnement de test ; « Webhook Tester » du portail Wave Business et évènement `test.test_event` | recette du webhook possible dès l'ouverture du compte, sans paiement réel |
+
+Deux listes d'adresses distinctes, à ne pas confondre :
+
+- **sortante** (section 2) : les adresses de nos serveurs, déclarées chez Wave ; irréversible ; personne n'y touche avant la liste de `devops` ;
+- **entrante** (ce point) : les plages de Wave, acceptées par notre serveur pour recevoir les webhooks ; réversible, tenue par `devops`.
+
+### Questions à ajouter à l'appel au service entreprises (geste 3)
+
+1. Qui délivre le secret de signature du webhook : le portail, à l'enregistrement de l'URL, ou un représentant de Wave ?
+2. Une clé d'API limitée au « Webhook Tester » ou à des montants de test existe-t-elle ?
+
+### Cases pour #12
+
+- [x] Signature des webhooks, contrôle du rejeu, plages d'adresses de Wave et outil de test relevés sur la documentation officielle (14 novembre)
+
+— Équipe FIDJU (agent product-owner)
