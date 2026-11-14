@@ -132,13 +132,6 @@ describe('Comptes : création d’un compte', () => {
     await settle();
   }
 
-  async function choose(id: string, value: string) {
-    const select = field(id) as unknown as HTMLSelectElement;
-    select.value = value;
-    select.dispatchEvent(new Event('change'));
-    await settle();
-  }
-
   async function check(role: string, checked = true) {
     const box = roleBox(role);
     if (!box) {
@@ -155,19 +148,18 @@ describe('Comptes : création d’un compte', () => {
     await settle();
   }
 
-  /** Opératrice et support client, avec courriel et langue. */
+  /** Opératrice et support client, avec courriel. */
   async function fillOperator() {
     await open();
     await type('account-first-name', ' Awa ');
     await type('account-last-name', 'Démo');
     await type('account-phone', '77 000 00 21');
     await type('account-email', 'awa.demo@example.invalid');
-    await choose('account-language', 'wo');
     await check('OPERATOR');
     await check('SUPPORT');
   }
 
-  /** Chauffeur, sans courriel ni langue. */
+  /** Chauffeur, sans courriel. */
   async function fillDriver() {
     await open();
     await type('account-first-name', 'Ousmane');
@@ -211,13 +203,16 @@ describe('Comptes : création d’un compte', () => {
         expect(field(id).value).toBe('');
       }
       expect(drawer().textContent).not.toMatch(/accounts\.|form\.|common\./);
+      // Français seul (ADR 0057) : aucun choix de langue, ni « Wolof » nulle part.
+      expect(drawer().querySelector('#account-language')).toBeNull();
+      expect(drawer().querySelector('option')).toBeNull();
+      expect(drawer().textContent).not.toMatch(/Wolof|Langue/);
       // Libellés reliés aux champs.
       for (const id of [
         'account-first-name',
         'account-last-name',
         'account-phone',
         'account-email',
-        'account-language',
       ]) {
         expect(drawer().querySelector(`label[for="${id}"]`)).not.toBeNull();
       }
@@ -391,7 +386,7 @@ describe('Comptes : création d’un compte', () => {
         email: 'awa.demo@example.invalid',
         firstName: 'Awa',
         lastName: 'Démo',
-        language: 'wo',
+        language: 'fr',
         roles: ['OPERATOR', 'SUPPORT'],
       });
       // Enregistrement : volet bloqué, bouton occupé, même libellé que l'annonce du volet.
@@ -428,7 +423,7 @@ describe('Comptes : création d’un compte', () => {
       expect(names).toEqual(['Awa Démo', 'Aliou Démo']);
     });
 
-    it('envoie le profil chauffeur avec le rôle Chauffeur, sans courriel ni langue vides', async () => {
+    it('envoie le profil chauffeur avec le rôle Chauffeur, sans courriel vide, la langue étant `fr`', async () => {
       await render();
       await fillDriver();
       await submit();
@@ -438,6 +433,7 @@ describe('Comptes : création d’un compte', () => {
         phoneNumber: '+221770000022',
         firstName: 'Ousmane',
         lastName: 'Démo',
+        language: 'fr',
         roles: ['DRIVER'],
         driverProfile: { employeeNumber: 'CH-DEMO-04', licenseNumber: 'PERMIS-DEMO-04' },
       });

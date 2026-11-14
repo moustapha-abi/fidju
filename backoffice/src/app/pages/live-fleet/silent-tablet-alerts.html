@@ -8,8 +8,8 @@
       @if (store.state().kind === 'loaded' && store.readAt()) {
         <p>
           {{
-            readAtKey(store.state().items.length)
-              | translate: { count: store.state().items.length, at: readAtText() }
+            readAtKey(store.silent().length)
+              | translate: { count: store.silent().length, at: readAtText() }
           }}
         </p>
         @if (store.autoFailed()) {
@@ -48,7 +48,7 @@
         </button>
       }
     </div>
-  } @else if (state.items.length === 0) {
+  } @else if (store.silent().length === 0) {
     <div class="state state-empty" data-testid="silent-alerts-empty">
       <p>{{ 'liveFleet.alerts.empty' | translate }}</p>
     </div>
@@ -57,7 +57,7 @@
       {{ 'liveFleet.alerts.centerHint' | translate }}
     </p>
     <ul class="alert-list" data-testid="silent-alerts-list">
-      @for (alert of state.items; track alert.id) {
+      @for (alert of store.silent(); track alert.id) {
         @let located = !!alert.position;
         @let toAcknowledge = alert.status === 'OPEN' && canAcknowledge();
         <li class="alert-item" [class.alert-item-selected]="selectedId() === alert.id">

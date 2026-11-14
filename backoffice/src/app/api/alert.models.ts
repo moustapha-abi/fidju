@@ -3,8 +3,9 @@
  * recopiés champ pour champ : mêmes noms, mêmes champs obligatoires, `null` là où le contrat
  * déclare `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord, puis ici.
  *
- * Volontairement absents, parce qu'aucun écran du back-office ne les affiche encore :
- * `passenger` (passager d'une alerte `SAFETY`, avec son numéro) et `raisedBy`. Le chauffeur
+ * Minimisation : `passenger` (passager d'une alerte `SAFETY`) ne reprend que l'identifiant et le
+ * nom d'affichage, jamais le numéro de téléphone que `PassengerSummary` permet de porter ;
+ * `raisedBy` ne garde que le rôle et le nom d'affichage de l'auteur du déclenchement. Le chauffeur
  * reprend `DriverSummary` sans note ni numéro (`ride.models.ts`).
  */
 import { VehicleSummary } from './driver.models';
@@ -30,6 +31,19 @@ export type AlertStatus = 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED';
 /** Statuts d'une alerte encore à suivre (`OPEN` et `ACKNOWLEDGED`, `websocket.md` § 3.3). */
 export const ACTIVE_ALERT_STATUSES: readonly AlertStatus[] = ['OPEN', 'ACKNOWLEDGED'];
 
+/**
+ * Passager d'une alerte `SAFETY` (`PassengerSummary`) réduit à ce que le back-office affiche :
+ * identifiant (absent pour un client sans compte) et nom d'affichage. Le numéro de téléphone n'a
+ * volontairement aucune place dans ce type.
+ */
+export interface SafetyPassenger {
+  id: Uuid | null;
+  displayName: string | null;
+}
+
+/** Auteur du déclenchement d'une alerte `SAFETY` (`Actor`) : rôle et nom d'affichage seuls. */
+export type SafetyRaiser = Pick<Actor, 'role' | 'displayName'>;
+
 /** `components.schemas.Alert`, sans les champs listés en tête de fichier. */
 export interface Alert {
   id: Uuid;
@@ -46,6 +60,10 @@ export interface Alert {
   position?: Point | null;
   /** Heure de la mesure de `position` (UTC). */
   positionRecordedAt?: DateTimeUtc | null;
+  /** Auteur du déclenchement d'une alerte `SAFETY` (passager ou chauffeur). */
+  raisedBy?: SafetyRaiser | null;
+  /** Passager de la course, pour une alerte `SAFETY`. */
+  passenger?: SafetyPassenger | null;
   createdAt: DateTimeUtc;
   acknowledgedAt?: DateTimeUtc | null;
   /**
@@ -59,6 +77,7 @@ export interface Alert {
    */
   acknowledgementComment?: string | null;
   resolvedAt?: DateTimeUtc | null;
+  /** Heure d'envoi du SMS d'escalade d'une alerte `SAFETY` non accusée à temps. */
   escalatedBySmsAt?: DateTimeUtc | null;
   maintenancePlanId?: Uuid | null;
   /**

@@ -1,4 +1,4 @@
-import { LANGUAGES, STAFF_ROLES, User } from '../../api/account.models';
+import { STAFF_ROLES, User } from '../../api/account.models';
 
 /** Clé de traduction d'un rôle du compte ; un rôle inconnu du client a un libellé fixe. */
 export function accountRoleKey(role: string): string {
@@ -7,10 +7,14 @@ export function accountRoleKey(role: string): string {
     : 'accounts.role.unknown';
 }
 
-/** Clé de traduction de la langue du compte ; absente ou inconnue, un libellé fixe. */
+/**
+ * Clé de traduction de la langue du compte. Français seul (ADR 0057) : `fr` et `wo` (réservée, un
+ * compte `wo` reçoit ses messages en français) s'affichent « Français » ; absente ou inconnue,
+ * un libellé fixe.
+ */
 export function accountLanguageKey(language: string | null | undefined): string {
-  return language && (LANGUAGES as readonly string[]).includes(language)
-    ? `accounts.language.${language}`
+  return language === 'fr' || language === 'wo'
+    ? 'accounts.language.fr'
     : 'accounts.language.unknown';
 }
 

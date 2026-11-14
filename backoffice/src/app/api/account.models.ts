@@ -23,7 +23,11 @@ export const STAFF_ROLES: readonly StaffRole[] = [
 /** `components.schemas.Language` : langue de l'interface, des notifications et des SMS. */
 export type Language = 'fr' | 'wo';
 
-export const LANGUAGES: readonly Language[] = ['fr', 'wo'];
+/**
+ * Seule langue proposée et envoyée (ADR 0057, français seul). `wo` reste dans le contrat, réservée :
+ * aucun écran ne la propose, mais un compte reçu en `wo` doit s'afficher sans erreur.
+ */
+export const DEFAULT_LANGUAGE: Language = 'fr';
 
 /** `components.schemas.DriverProfile`. */
 export interface DriverProfile {

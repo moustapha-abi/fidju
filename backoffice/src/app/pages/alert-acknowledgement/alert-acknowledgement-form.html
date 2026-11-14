@@ -14,12 +14,21 @@
       autocomplete="off"
       formControlName="comment"
       [attr.aria-invalid]="fieldErrorKey() ? 'true' : null"
-      aria-describedby="alert-ack-comment-help alert-ack-comment-count alert-ack-comment-error"
+      [attr.aria-describedby]="
+        safety()
+          ? 'alert-ack-comment-help alert-ack-comment-medical alert-ack-comment-count alert-ack-comment-error'
+          : 'alert-ack-comment-help alert-ack-comment-count alert-ack-comment-error'
+      "
       [readOnly]="closedOut()"
     ></textarea>
     <p class="field-help" id="alert-ack-comment-help">
       {{ 'alertAck.commentHelp' | translate }}
     </p>
+    @if (safety()) {
+      <p class="field-help" id="alert-ack-comment-medical" data-testid="alert-ack-medical">
+        {{ 'alertAck.medicalHelp' | translate }}
+      </p>
+    }
     <p
       class="field-help count"
       id="alert-ack-comment-count"

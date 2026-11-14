@@ -42,6 +42,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
@@ -538,8 +539,27 @@ class FleetPositionsWebSocketIntegrationTests {
             return connected.get(WAIT.toSeconds(), TimeUnit.SECONDS);
         }
 
+        /** Cause de la perte de la session côté client (fermeture du transport), pour le diagnostic d'un échec. */
+        volatile String transportFailure = "aucune";
+
+        @Override
+        public void handleTransportError(StompSession session, Throwable exception) {
+            transportFailure = exception.getClass().getSimpleName() + ": " + exception.getMessage();
+        }
+
+        @Override
+        public void handleException(
+                StompSession session, StompCommand command, StompHeaders headers, byte[] payload, Throwable exception) {
+            transportFailure = "exception de traitement de " + command + ": " + exception;
+        }
+
+        /**
+         * Code de la prochaine trame {@code ERROR}. Sans trame dans le délai, renvoie un texte qui dit si le transport
+         * a été fermé entre-temps : l'assertion qui compare à {@code FORBIDDEN} échoue alors, avec la cause visible.
+         */
         String nextError() throws InterruptedException {
-            return errors.poll(WAIT.toSeconds(), TimeUnit.SECONDS);
+            String code = errors.poll(WAIT.toSeconds(), TimeUnit.SECONDS);
+            return code != null ? code : "AUCUNE_TRAME_ERROR (transport : " + transportFailure + ")";
         }
     }
 

@@ -356,9 +356,9 @@
       "one": "1 entretien dû.",
       "many": "{{count}} entretiens dus.",
       "acknowledged": "Entretien dû de {{plate}} pris en charge.",
-      "changed": "Entretiens dus mis à jour : {{changes}}.",
-      "raised": "{{plate}} : entretien dû",
-      "closed": "{{plate}} : entretien dû fermé"
+      "changed": "Entretiens dus mis à jour\u00a0: {{changes}}.",
+      "raised": "{{plate}}\u00a0: entretien dû",
+      "closed": "{{plate}}\u00a0: entretien dû fermé"
     }
   },
   "maintenanceRecords": {
@@ -1286,7 +1286,6 @@
     },
     "language": {
       "fr": "Français",
-      "wo": "Wolof",
       "unknown": "Non renseignée"
     },
     "detail": {
@@ -1328,9 +1327,6 @@
       "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif {{prefix}} (exemple\u00a0: 77\u00a0000\u00a000\u00a000).",
       "email": "Courriel",
       "emailHelp": "Utile surtout pour un compte du back-office, pour lui remettre ses identifiants.",
-      "language": "Langue",
-      "languageNone": "Non précisée",
-      "languageHelp": "Langue de l'interface, des notifications et des SMS du compte.",
       "roles": "Rôles",
       "rolesHelp": "Cochez au moins un rôle. Le rôle Administrateur ne s'attribue pas depuis cet écran.",
       "rolesRequired": "Cochez au moins un rôle.",
@@ -1407,12 +1403,12 @@
     "intro": "Position et état de chaque tricycle. Choisissez un véhicule pour centrer la carte sur lui.",
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque nouvelle position et chaque tablette devenue silencieuse ou de nouveau active s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte et les tablettes silencieuses sont relues toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
-      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules et les tablettes silencieuses sont relus toutes les {{seconds}}\u00a0secondes.",
-      "announceLive": "Direct rétabli\u00a0: les positions et les tablettes silencieuses s'affichent dès leur réception.",
-      "announceFallback": "Direct interrompu\u00a0: la flotte et les tablettes silencieuses sont relues toutes les {{seconds}}\u00a0secondes."
+      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses et les alertes de sécurité sont relus toutes les {{seconds}}\u00a0secondes.",
+      "announceLive": "Direct rétabli\u00a0: les positions, les tablettes silencieuses et les alertes de sécurité s'affichent dès leur réception.",
+      "announceFallback": "Direct interrompu\u00a0: la flotte, les tablettes silencieuses et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes."
     },
     "title": "Véhicules",
     "loading": "Chargement de la flotte…",
@@ -1446,8 +1442,9 @@
     "legend": {
       "dimmed": "Grisé\u00a0: tablette silencieuse, ou hors service à sa dernière position de service (les positions hors service ne sont jamais affichées)",
       "zone": "Zone de service",
-      "zoneNamed": "Zone de service : {{names}}",
-      "silent": "Cercle en pointillé\u00a0: dernière position connue d'une tablette silencieuse"
+      "zoneNamed": "Zone de service\u00a0: {{names}}",
+      "silent": "Cercle en pointillé\u00a0: dernière position connue d'une tablette silencieuse",
+      "safety": "Cercle rouge\u00a0: position d'une alerte de sécurité"
     },
     "map": {
       "title": "Carte de la flotte",
@@ -1523,6 +1520,54 @@
       "ackBy": "Prise en charge · {{role}}",
       "ackNoTime": "Prise en charge, heure non indiquée",
       "ackComment": "Commentaire de la prise en charge"
+    },
+    "safety": {
+      "title": "Alertes de sécurité",
+      "cardLabel": "Alerte de sécurité de {{plate}}",
+      "summaryNone": "Toutes les alertes de sécurité ont fait l'objet d'un accusé de réception.",
+      "summaryOne": "1 alerte à accuser",
+      "summaryMany": "{{count}} alertes à accuser",
+      "status": {
+        "OPEN": "À accuser",
+        "ACKNOWLEDGED": "Réception accusée"
+      },
+      "since": "Déclenchée à {{at}}",
+      "raisedBy": "Déclenchée par",
+      "passenger": "Passager",
+      "driver": "Chauffeur",
+      "unknown": "Non indiqué",
+      "positionAt": "Position relevée à {{at}}",
+      "positionTimeUnknown": "Position relevée, heure inconnue",
+      "noPosition": "Position inconnue",
+      "escalatedAt": "SMS d'escalade envoyé à {{at}}",
+      "ackAtBy": "Réception accusée à {{at}} · {{role}}",
+      "ackAt": "Réception accusée à {{at}}",
+      "ackBy": "Réception accusée · {{role}}",
+      "ackNoTime": "Réception accusée, heure non indiquée",
+      "ackComment": "Commentaire de l'accusé de réception",
+      "acknowledge": "Accuser réception",
+      "acknowledgeLabel": "Accuser réception de l'alerte de sécurité de {{plate}}",
+      "acknowledgeSubtitle": "{{plate}} · alerte de sécurité depuis {{at}}",
+      "locate": "Voir sur la carte",
+      "locateLabel": "Voir sur la carte la position de l'alerte de sécurité de {{plate}}",
+      "ride": "Voir la course",
+      "rideLabel": "Voir la course de l'alerte de sécurité de {{plate}}",
+      "rideSubtitle": "Alerte de sécurité déclenchée à {{at}}",
+      "map": {
+        "label": "Alerte de sécurité",
+        "title": "{{plate}} · alerte de sécurité · position relevée à {{at}}",
+        "titleNoTime": "{{plate}} · alerte de sécurité · position relevée"
+      },
+      "announce": {
+        "changed": "Alertes de sécurité\u00a0: {{changes}}.",
+        "pendingOne": "Alertes de sécurité\u00a0: 1\u00a0alerte à accuser.",
+        "pendingMany": "Alertes de sécurité\u00a0: {{count}}\u00a0alertes à accuser.",
+        "raised": "alerte de sécurité de {{plate}}",
+        "raisedByPassenger": "alerte de sécurité de {{plate}}, déclenchée par le passager",
+        "raisedByDriver": "alerte de sécurité de {{plate}}, déclenchée par le chauffeur",
+        "closed": "alerte de sécurité de {{plate}} close",
+        "acknowledged": "Alerte de sécurité de {{plate}}\u00a0: réception accusée."
+      }
     }
   },
   "alertAck": {
@@ -1530,7 +1575,8 @@
     "intro": {
       "TABLET_SILENT": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
       "MAINTENANCE_DUE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
-      "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
+      "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
+      "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
     },
     "comment": "Commentaire",
     "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",
@@ -1552,7 +1598,10 @@
       "ADMIN": "Administrateur",
       "SYSTEM": "Système",
       "unknown": "Auteur inconnu"
-    }
+    },
+    "titleSafety": "Accuser réception de l'alerte de sécurité",
+    "medicalHelp": "Ne notez aucun détail médical.",
+    "submitSafety": "Accuser réception"
   },
   "cash": {
     "intro": "Remises de caisse créées par le système à la fermeture de chaque service. Le gestionnaire de flotte compare les espèces remises par le chauffeur au montant attendu.",

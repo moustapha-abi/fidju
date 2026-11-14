@@ -27,7 +27,7 @@ import {
 } from '../alert-acknowledgement/alert-acknowledgement';
 import { AlertAcknowledgementForm } from '../alert-acknowledgement/alert-acknowledgement-form';
 import { driverName, formatPositionTime, positionAge } from './live-fleet-format';
-import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
+import { FleetAlertsStore } from './fleet-alerts-store';
 
 /**
  * Panneau « Tablettes silencieuses » de la « Flotte en direct » (L1-TRK-02) : une ligne
@@ -60,7 +60,7 @@ import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
   host: { '(focusin)': 'focusTracked($event)' },
 })
 export class SilentTabletAlerts {
-  protected readonly store = inject(SilentTabletAlertsStore);
+  protected readonly store = inject(FleetAlertsStore);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);

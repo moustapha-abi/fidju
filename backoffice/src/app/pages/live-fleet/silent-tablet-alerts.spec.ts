@@ -17,7 +17,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
-import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
+import { FleetAlertsStore } from './fleet-alerts-store';
 
 const ALERTS_URL = '/api/v1/alerts';
 const NOW = new Date('2026-11-05T10:42:05Z');
@@ -50,12 +50,12 @@ function acknowledgedOpen(overrides: Partial<Alert> = {}): Alert {
 
 @Component({
   imports: [SilentTabletAlerts],
-  providers: [SilentTabletAlertsStore],
+  providers: [FleetAlertsStore],
   template: `<fj-silent-tablet-alerts [now]="now" />`,
 })
 class Host {
   readonly now = NOW;
-  readonly store = inject(SilentTabletAlertsStore);
+  readonly store = inject(FleetAlertsStore);
 }
 
 function text(node: Element | null | undefined): string {

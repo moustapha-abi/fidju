@@ -135,8 +135,9 @@ export async function createMapLibreFleetMap(options: FleetMapOptions): Promise<
           marker.setLngLat([...item.position]);
         }
         fillAlertMarker(marker.getElement(), item, item.id === selectedId);
-        // Sous les tricycles (1 et 2) : le repère du tricycle reste lisible et cliquable.
-        marker.getElement().style.zIndex = '0';
+        // Tablette silencieuse sous les tricycles (1 et 2) : le repère du tricycle reste lisible et
+        // cliquable. Alerte de sécurité au-dessus de tout (3) : elle ne doit jamais être masquée.
+        marker.getElement().style.zIndex = item.kind === 'safety' ? '3' : '0';
       }
     },
     fitBounds(bounds): void {
