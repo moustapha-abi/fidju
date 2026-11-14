@@ -1,5 +1,7 @@
 package sn.fidju.payment;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -8,6 +10,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -44,6 +47,20 @@ class PaymentRepository {
             + " status, revision, amount_xof, announced_price_xof, amount_due_xof, discrepancy_reason,"
             + " recorded_by_user_id, recorded_by_role, occurred_at, created_at, completed_at FROM fidju.payments"
             + " WHERE ride_id IN (:rideIds) ORDER BY ride_id, created_at DESC, id DESC";
+
+    private static final String PAYMENT_COLUMNS = "id, ride_id, shift_id, method, status, revision, amount_xof,"
+            + " announced_price_xof, amount_due_xof, discrepancy_reason, recorded_by_user_id, recorded_by_role,"
+            + " occurred_at, created_at, completed_at";
+
+    private static final String PAYMENT_BY_ID = "SELECT " + PAYMENT_COLUMNS + " FROM fidju.payments WHERE id = :id";
+
+    /** Tentatives d'une course (index {@code payments_ride_idx}), par heure de réception puis identifiant croissants. */
+    private static final String PAYMENTS_OF_RIDE =
+            "SELECT " + PAYMENT_COLUMNS + " FROM fidju.payments WHERE ride_id = :rideId";
+
+    private static final String AFTER_RIDE_POSITION = " AND (created_at, id) > (:afterAt, :afterId)";
+
+    private static final String RIDE_ORDER = " ORDER BY created_at, id LIMIT :limit";
 
     private static final String AFTER_POSITION = " AND (completed_at, id) > (:afterAt, :afterId)";
 
@@ -131,25 +148,66 @@ class PaymentRepository {
                 LAST_PAYMENTS_OF_RIDES,
                 new MapSqlParameterSource("rideIds", List.copyOf(rideIds)),
                 (RowCallbackHandler) row -> {
-                    StoredPayment payment = new StoredPayment(
-                            row.getObject("id", UUID.class),
-                            row.getObject("ride_id", UUID.class),
-                            row.getObject("shift_id", UUID.class),
-                            PaymentMethod.valueOf(row.getString("method")),
-                            PaymentStatus.valueOf(row.getString("status")),
-                            row.getLong("revision"),
-                            row.getLong("amount_xof"),
-                            row.getLong("announced_price_xof"),
-                            row.getLong("amount_due_xof"),
-                            row.getString("discrepancy_reason"),
-                            row.getObject("recorded_by_user_id", UUID.class),
-                            row.getString("recorded_by_role"),
-                            instant(row.getObject("occurred_at", OffsetDateTime.class)),
-                            instant(row.getObject("created_at", OffsetDateTime.class)),
-                            instant(row.getObject("completed_at", OffsetDateTime.class)));
+                    StoredPayment payment = payment(row);
                     last.put(payment.rideId(), payment);
                 });
         return Map.copyOf(last);
+    }
+
+    /**
+     * Paiement d'identifiant donné, lu dans la transaction en cours ; vide s'il n'existe pas. Le motif d'écart est lu
+     * pour être rendu selon le lecteur, jamais journalisé.
+     */
+    Optional<StoredPayment> findById(UUID id) {
+        return jdbc
+                .query(
+                        PAYMENT_BY_ID,
+                        new MapSqlParameterSource().addValue("id", id, Types.OTHER),
+                        (row, index) -> payment(row))
+                .stream()
+                .findFirst();
+    }
+
+    /**
+     * Tentatives de paiement d'une course (index {@code payments_ride_idx}), par heure de réception puis identifiant
+     * croissants, strictement après la position donnée, lues dans la transaction en cours. Le motif d'écart est lu pour
+     * être rendu selon le lecteur, jamais journalisé.
+     *
+     * @param after position de la dernière tentative déjà lue, ou {@code null} pour commencer au début
+     */
+    List<StoredPayment> findOfRide(UUID rideId, PaymentPosition after, int limit) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("rideId", rideId, Types.OTHER)
+                .addValue("limit", limit);
+        String sql = PAYMENTS_OF_RIDE;
+        if (after != null) {
+            sql += AFTER_RIDE_POSITION;
+            parameters.addValue("afterAt", utc(after.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                    .addValue("afterId", after.paymentId(), Types.OTHER);
+        }
+        return jdbc.query(sql + RIDE_ORDER, parameters, (row, index) -> payment(row));
+    }
+
+    /** Position d'une tentative dans la liste d'une course : heure de réception et identifiant. */
+    record PaymentPosition(Instant createdAt, UUID paymentId) {}
+
+    private static StoredPayment payment(ResultSet row) throws SQLException {
+        return new StoredPayment(
+                row.getObject("id", UUID.class),
+                row.getObject("ride_id", UUID.class),
+                row.getObject("shift_id", UUID.class),
+                PaymentMethod.valueOf(row.getString("method")),
+                PaymentStatus.valueOf(row.getString("status")),
+                row.getLong("revision"),
+                row.getLong("amount_xof"),
+                row.getLong("announced_price_xof"),
+                row.getLong("amount_due_xof"),
+                row.getString("discrepancy_reason"),
+                row.getObject("recorded_by_user_id", UUID.class),
+                row.getString("recorded_by_role"),
+                instant(row.getObject("occurred_at", OffsetDateTime.class)),
+                instant(row.getObject("created_at", OffsetDateTime.class)),
+                instant(row.getObject("completed_at", OffsetDateTime.class)));
     }
 
     private static Instant instant(OffsetDateTime value) {
