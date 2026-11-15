@@ -120,4 +120,28 @@ Deux listes d'adresses distinctes, à ne pas confondre :
 
 - [x] Signature des webhooks, contrôle du rejeu, plages d'adresses de Wave et outil de test relevés sur la documentation officielle (14 novembre)
 
+## 10. Complément du 15 novembre 2026 : durée d'une session de paiement et erreurs de paiement
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #12 depuis le 1er novembre ; dépôt du dossier Wave non confirmé.
+
+Source officielle : [Wave, « Checkout API »](https://docs.wave.com/checkout), consultée le 15 novembre 2026.
+
+| Point | Ce que dit Wave | Destinataire |
+| --- | --- | --- |
+| Durée d'une session | « By default, checkout sessions expire 30 minutes after their creation » | titulaire (question 45 du point, ADR 0061, décision 6) ; agent `backend` (bouchon local) |
+| Montant | positif, sans décimale en XOF ; aucun minimum publié | agent `backend` |
+| Environnement de test | aucun mode de test, aucune clé de test sur la page | inchangé (section 9) : seul l'outil de test des webhooks |
+| Erreurs d'un paiement refusé (`last_payment_error` du webhook) | `blocked-account`, `cross-border-payment-not-allowed`, `customer-age-restricted`, `insufficient-funds`, `kyb-limits-exceeded`, `payer-mobile-mismatch`, `payment-failure` | agent `backend` (motif d'échec, `failureReason`) ; agent `design` (texte affiché au passager) |
+| Plafond du compte marchand | l'erreur `kyb-limits-exceeded` montre que des plafonds liés à la vérification du compte (KYB) refusent des paiements | titulaire : question à l'appel du geste 3 |
+
+Effet pour la question 45 : avec la règle B, une fin de service refusée tant que le dernier paiement est `PENDING` dure au plus 30 minutes, puis la session passe à `EXPIRED`. L'attente maximale du chauffeur est donc bornée par Wave, sans réglage chez FIDJU.
+
+### Question à ajouter à l'appel au service entreprises (geste 3)
+
+3. Quels plafonds (par paiement, par jour, par mois) s'appliquent au compte marchand de Kanuuren SUARL après la vérification, et comment les relever ?
+
+### Cases pour #12
+
+- [x] Durée d'une session de paiement (30 minutes) et motifs d'échec relevés sur la documentation officielle (15 novembre)
+
 — Équipe FIDJU (agent product-owner)
