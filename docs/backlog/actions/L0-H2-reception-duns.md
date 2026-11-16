@@ -225,3 +225,50 @@ Source officielle : [Google, « Required information to create a Play Console de
 - [ ] Message de réservation envoyé à M. THIAM (créneau principal et créneau de repli)
 
 — Équipe FIDJU (agent product-owner)
+
+## 11. Point du 16 novembre 2026 : semaine de la séance, D&B peut appeler
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #11 depuis le 2 novembre. La demande du 30 octobre a 17 jours ; la semaine prévue pour la séance (17 au 20 novembre) commence demain.
+
+### Faits relevés (page D-U-N-S d'Apple, consultée le 16 novembre 2026)
+
+Source : [Apple, D-U-N-S Number](https://developer.apple.com/support/D-U-N-S/).
+
+| Point | Ce que dit Apple | Effet pour FIDJU |
+| --- | --- | --- |
+| Appel de D&B | « a D&B representative may contact you directly for more information (such as your business type or number of employees). Please have your business registration documents ready. » | Un appel manqué peut bloquer la demande sans retour écrit. Le téléphone déclaré (+221 77 205 61 35) doit être joignable et la personne qui répond doit connaître : forme SUARL, activité (transport de passagers), effectif, date d'immatriculation |
+| Accélération | « Expediting your D-U-N-S Number creation process will not shorten this waiting period. » | Ne payer aucune option d'accélération proposée par D&B ou un tiers |
+| Seul canal | courriel par [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV), au-delà de deux semaines | Le seuil est dépassé depuis le 13 novembre : la relance de la section 5 peut partir aujourd'hui |
+
+### Fiche pour un appel de D&B (à remettre à la personne qui répond au +221 77 205 61 35)
+
+| Question probable | Réponse |
+| --- | --- |
+| Nom légal | KANUUREN SUARL |
+| Forme | SUARL (société unipersonnelle à responsabilité limitée) |
+| Activité | transport de passagers en tricycle, Ziguinchor |
+| Adresse | Quartier Santhiaba, Lot N°51, Ziguinchor, Sénégal |
+| Immatriculation | RCCM SN.ZGR.2026.B.2253, 16 septembre 2026 ; NINEA 013380093 |
+| Gérant | M. THIAM Christian |
+| Effectif | à confirmer par M. THIAM avant l'envoi (chauffeurs salariés du pilote compris ou non) |
+
+### Gestes du titulaire aujourd'hui (15 minutes, ordre de la section 9)
+
+1. Boîte ABI déclarée : e-mail de `dnb.com` (dossiers « Promotions » et « Spam » compris).
+2. Recherche « KANUUREN SUARL », Sénégal, dans l'outil d'Apple.
+3. Sans résultat : relance de la section 5 par le canal ci-dessus.
+4. Fiche ci-dessus transmise à la personne qui répond au numéro déclaré.
+5. Message à M. THIAM (section 8) : la date proposée devient le **vendredi 20 novembre**, avec le repli du 30 novembre au 4 décembre.
+6. Noter dans #11 la date et le résultat.
+
+### Décision à prendre au 20 novembre
+
+Sans numéro reconnu par Apple le vendredi 20 novembre : A, activer dès ce jour la réserve « compte Apple » sur le critère 1 de G2 (TestFlight), Android démontré par APK direct ; B, attendre le numéro jusqu'au 29 novembre (délai annoncé par Google) avant de trancher. Recommandation : A, qui ne coûte rien et se lève dès le numéro reçu.
+
+### Cases de l'issue #11 concernées
+
+- [x] Appel possible de D&B relevé, fiche de réponse prête (16 novembre)
+- [ ] Numéro trouvé ou relance envoyée à D&B
+- [ ] Message de réservation envoyé à M. THIAM (20 novembre, repli 30 novembre au 4 décembre)
+
+— Équipe FIDJU (agent product-owner)
