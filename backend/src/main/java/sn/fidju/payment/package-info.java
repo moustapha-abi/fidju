@@ -34,9 +34,20 @@
  * du délai d'attente ({@code PaymentRules.isOverdue} : échéance du paiement mobile atteinte, ou course en espèces dont
  * le service est fermé, lu par {@link sn.fidju.driver.ShiftQueries}). Aucune migration.
  *
+ * <p>L1-PAY-01, partie 3 (sert L1-PAY-02) : consultation des paiements ({@code GET /api/v1/payments/{paymentId}},
+ * {@code getPayment}, et {@code GET /api/v1/rides/{rideId}/payments}, {@code listRidePayments}), pour tous les rôles
+ * du contrat sauf {@code TABLET}. Le périmètre est celui de la course, lue par l'API publique
+ * {@link sn.fidju.ride.RideQueries#findParties} ({@code PaymentConsultationService}, {@code PaymentReader#canSeePaymentsOf}) :
+ * le back-office voit tout ; le chauffeur, les paiements des courses qui lui sont attribuées depuis la tablette du
+ * véhicule de la course ; le passager, ceux de sa course (aucune course n'a encore de compte passager, L1-RID-01 : il
+ * ne voit rien pour l'instant). Hors périmètre ou inconnu : {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide}. Les
+ * tentatives d'une course sont rendues par date de création croissante, en pages à curseur ({@code PaymentCursor}) ;
+ * chaque paiement passe par {@code PaymentView.of(StoredPayment, PaymentReader)} (motif d'écart selon le lecteur).
+ * L'accès du support est journalisé, identifiants seulement. Aucune migration.
+ *
  * <p>Pas encore : annulation du paiement mobile
- * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), lecture des paiements
- * ({@code getPayment}, {@code listRidePayments}), paiement Wave, webhooks, remboursements, reçus, messages WebSocket.
+ * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), paiement Wave, webhooks,
+ * remboursements, reçus, messages WebSocket.
  *
  * <p>Dépend du module Courses par son API publique ({@link sn.fidju.ride.RidePaymentUpdates},
  * {@link sn.fidju.ride.RideQueries}, {@link sn.fidju.ride.RideStatus}), du module Chauffeurs par la SPI qu'il implémente

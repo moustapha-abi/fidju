@@ -1,8 +1,10 @@
 /**
- * Module Notifications : push FCM, SMS, gabarits FR et WO.
+ * Module Notifications : push FCM, SMS, gabarits en français seul (ADR 0057).
  *
  * <p>API publique : passerelle SMS {@link sn.fidju.notification.SmsGateway} et le code qu'elle transporte
- * ({@link sn.fidju.notification.LoginCode}). Aucun fournisseur SMS réel n'est encore choisi (action humaine L0-H9) :
+ * ({@link sn.fidju.notification.LoginCode}), politique d'envoi des SMS réels
+ * {@link sn.fidju.notification.SmsSendPolicy} (liste fermée de numéros, plafond quotidien : ADR 0062, décision 4) et
+ * {@link sn.fidju.notification.SmsDeliveryException}. Le fournisseur SMS est LAfricaMobile (ADR 0061 et 0062), son adaptateur reste à écrire :
  * seule l'implémentation factice, qui n'envoie rien, existe ({@code fidju.notification.sms.provider=fake}, valeur
  * par défaut).
  *
