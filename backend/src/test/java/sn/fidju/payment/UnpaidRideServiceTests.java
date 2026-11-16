@@ -65,7 +65,7 @@ class UnpaidRideServiceTests {
                 return Map.of();
             }
         };
-        service = new UnpaidRideService(rides, shifts, noPayment, CLOCK);
+        service = new UnpaidRideService(rides, shifts, noPayment, CLOCK, new UnpaidRideListingProperties(90));
     }
 
     @Test

@@ -185,6 +185,10 @@ fidju:
   # payment:
   #   idempotent-responses:
   #     retention: 30d
+  #   # Durée de séjour d'une course impayée dans listUnpaidRides, en jours de 24 heures depuis la fin de la course
+  #   # (ADR 0061, décision 9 ; PaymentSettings.unpaidRideListingDays du contrat). Défaut 90, de 1 à 364 : une autre
+  #   # valeur empêche le cœur de démarrer. Remplacée par la table des paramètres d'administration quand elle existera.
+  #   unpaid-ride-listing-days: 90
   # pricing:
   #   idempotent-responses:
   #     retention: 24h
