@@ -215,3 +215,11 @@ fidju:
       # Fournisseur SMS. Seul « fake » existe (n'envoie rien, ne journalise jamais le code) : aucun fournisseur
       # réel n'est choisi (L0-H9). Toute autre valeur empêche le démarrage tant qu'aucune implémentation n'existe.
       provider: fake
+      # Liste fermée des numéros autorisés à recevoir un SMS réel (ADR 0062, décision 4), séparés par des virgules, au
+      # format +221 suivi de 9 chiffres. Valeurs hors du dépôt (secret de recette). Vide : aucun envoi réel (refus par
+      # défaut). Sans effet avec le faux fournisseur. Une entrée mal formée empêche le démarrage.
+      allowed-numbers: ${FIDJU_NOTIFICATION_SMS_ALLOWED_NUMBERS:}
+      # Plafond quotidien d'envois réels, jour compté en Africa/Dakar. Pas de valeur par défaut : la valeur reste à
+      # fixer par le product owner. Vide : aucun envoi réel. Entier d'au moins 1. Compteur en mémoire (un seul nœud) :
+      # remis à zéro au redémarrage. Aucun profil ne fixe de valeur.
+      daily-cap: ${FIDJU_NOTIFICATION_SMS_DAILY_CAP:}
