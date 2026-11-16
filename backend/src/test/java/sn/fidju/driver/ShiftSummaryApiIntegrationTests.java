@@ -38,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
@@ -111,7 +112,7 @@ class ShiftSummaryApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
-        jdbc.update("DELETE FROM fidju.odometer_readings");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
         insertVehicle(V1, "ZG-901");
         insertVehicle(V2, "ZG-902");
@@ -145,7 +146,7 @@ class ShiftSummaryApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.rides");
         jdbc.update("DELETE FROM fidju.ride_idempotent_requests");
         // Les remises référencent les services (cash_handovers_shift_fk) : supprimées avant eux.
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
     }
 

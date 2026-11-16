@@ -110,25 +110,25 @@ class ShiftApiIntegrationTests {
      */
     @AfterEach
     void removeCashHandovers() {
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
     }
 
     @BeforeEach
     void emptyTables() {
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         // Les plans d'entretien (module fleet) référencent les véhicules (maintenance_plans_vehicle_fk).
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
-        jdbc.update("DELETE FROM fidju.odometer_readings");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
         insertVehicle(V1, "ZG-101", "T1", 1_000, "ACTIVE");
         insertVehicle(V2, "ZG-102", null, 2_000, "ACTIVE");

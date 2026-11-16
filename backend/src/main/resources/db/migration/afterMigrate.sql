@@ -140,9 +140,11 @@ END
 $$;
 
 -- Journal des validations des remises de caisse (L1-DRV-02, partie 2, V24 ; même règle que ride_events et
--- planned_shift_changes). Une validation est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et
--- DELETE (purge future, durée de conservation des remises non fixée), perd UPDATE et TRUNCATE. Même avec les
--- identifiants de fidju_app, le valideur, l'heure, les montants ou le commentaire d'une validation ne se réécrivent pas.
+-- planned_shift_changes). Une validation est écrite une fois et jamais modifiée ni supprimée : fidju_app garde SELECT et
+-- INSERT, perd UPDATE, DELETE et TRUNCATE (constat 9 de la revue conformité de #215, issue #216). DELETE n'est pas gardé :
+-- la durée de conservation des remises n'est pas fixée et aucune purge n'existe ; la purge, quand sa durée sera décidée,
+-- rendra DELETE dans la même pull request. Même avec les identifiants de fidju_app, le valideur, l'heure, les montants ou
+-- le commentaire d'une validation ne se réécrivent pas et aucune ligne ne s'efface.
 -- La remise elle-même ne se modifie plus une fois validée (déclencheur cash_handovers_validated_guard, V24, qui vaut
 -- pour tous les rôles).
 --
@@ -152,16 +154,18 @@ $$;
 DO $$
 BEGIN
     IF to_regclass('"${flyway:defaultSchema}".cash_handover_validations') IS NOT NULL THEN
-        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handover_validations FROM fidju_app;
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".cash_handover_validations FROM fidju_app;
     END IF;
 END
 $$;
 
 -- Relevés de kilométrage (L1-FLT-02, partie 5a, V25 ; défense en profondeur sur le modèle de cash_handovers). Un relevé
--- est écrit une fois ; la seule modification admise est son invalidation par une correction. fidju_app garde SELECT,
--- INSERT et DELETE, perd UPDATE et TRUNCATE sur la table, et ne reçoit que UPDATE des colonnes de l'invalidation : même
--- avec les identifiants de fidju_app, le véhicule, le kilométrage, l'origine, l'auteur ou l'heure d'un relevé ne se
--- réécrivent pas. Le déclencheur odometer_readings_guard (V25) refuse en plus, à tous les rôles, toute autre
+-- est écrit une fois ; la seule modification admise est son invalidation par une correction, et aucun relevé ne se
+-- supprime. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE sur la table (DELETE : constat 9 de la
+-- revue conformité de #215, issue #216 ; la durée de conservation n'est pas fixée et aucune purge n'existe, la purge,
+-- quand sa durée sera décidée, rendra DELETE dans la même pull request), et ne reçoit que UPDATE des colonnes de
+-- l'invalidation : même avec les identifiants de fidju_app, le véhicule, le kilométrage, l'origine, l'auteur ou l'heure
+-- d'un relevé ne se réécrivent pas et aucune ligne ne s'efface. Le déclencheur odometer_readings_guard (V25) refuse en plus, à tous les rôles, toute autre
 -- modification et une seconde invalidation.
 --
 -- Même règle que pour cash_handovers : le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à
@@ -170,7 +174,7 @@ $$;
 DO $$
 BEGIN
     IF to_regclass('"${flyway:defaultSchema}".odometer_readings') IS NOT NULL THEN
-        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".odometer_readings FROM fidju_app;
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".odometer_readings FROM fidju_app;
         GRANT UPDATE (status, invalidation_reason, invalidated_by_user_id, invalidated_by_role, invalidated_at,
             replacement_reading_id)
             ON TABLE "${flyway:defaultSchema}".odometer_readings TO fidju_app;

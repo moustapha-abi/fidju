@@ -34,6 +34,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestMaintenanceDueAlerts;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
@@ -88,7 +89,7 @@ class MaintenanceDueAlertIntegrationTests {
         jdbc.update("DELETE FROM fidju.alerts WHERE vehicle_id = ?", VEHICLE);
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL"
                 + " WHERE vehicle_id = ?", VEHICLE);
-        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", VEHICLE);
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", VEHICLE);
         jdbc.update("DELETE FROM fidju.maintenance_records WHERE vehicle_id = ?", VEHICLE);
         jdbc.update("DELETE FROM fidju.maintenance_plans WHERE vehicle_id = ?", VEHICLE);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", VEHICLE);

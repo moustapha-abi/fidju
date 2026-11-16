@@ -39,6 +39,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
@@ -166,7 +167,7 @@ class SilentTabletIntegrationTests {
                 V1, V2);
         jdbc.update("DELETE FROM fidju.shifts WHERE vehicle_id IN (?, ?)", V1, V2);
         jdbc.update("DELETE FROM fidju.tablets WHERE id = ?", T1);
-        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id IN (?, ?)", V1, V2);
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings WHERE vehicle_id IN (?, ?)", V1, V2);
         jdbc.update("DELETE FROM fidju.vehicles WHERE id IN (?, ?)", V1, V2);
         jdbc.update("DELETE FROM fidju.users WHERE id = ?", AWA);
     }
