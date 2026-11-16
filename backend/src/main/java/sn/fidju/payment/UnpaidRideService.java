@@ -62,6 +62,10 @@ class UnpaidRideService {
         this.payments = payments;
         this.clock = clock;
         this.listing = listing;
+        String warning = UnpaidRideListingProperties.warningFor(listing.unpaidRideListingDays());
+        if (warning != null) {
+            log.warn(warning);
+        }
     }
 
     /**

@@ -3,6 +3,10 @@ package sn.fidju.payment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.time.Clock;
 import java.time.Duration;
@@ -17,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -170,6 +175,32 @@ class UnpaidRideListingBoundTests {
         assertThat(ids(service(45, rides).list(OPERATOR, none, null, 20))).containsExactly(fortyDaysOld.rideId());
         assertThat(ids(service(364, rides).list(OPERATOR, none, null, 20)))
                 .containsExactly(threeSixtyDaysOld.rideId(), hundredDaysOld.rideId(), fortyDaysOld.rideId());
+    }
+
+    @Test
+    void aValueOtherThanNinetyIsWarnedAtStartupWithThePrivacyReminder() {
+        assertThat(UnpaidRideListingProperties.warningFor(90)).isNull();
+        String warning = UnpaidRideListingProperties.warningFor(30);
+        assertThat(warning)
+                .contains("fidju.payment.unpaid-ride-listing-days")
+                .contains("30 jours")
+                .contains("politique de confidentialité")
+                .contains("registre des traitements");
+
+        Logger logger = (Logger) LoggerFactory.getLogger(UnpaidRideService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            service(90);
+            assertThat(appender.list).isEmpty();
+            service(30);
+            assertThat(appender.list).hasSize(1);
+            assertThat(appender.list.get(0).getLevel()).isEqualTo(Level.WARN);
+            assertThat(appender.list.get(0).getFormattedMessage()).isEqualTo(warning);
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 
     // ---------------------------------------------------------------- outils
