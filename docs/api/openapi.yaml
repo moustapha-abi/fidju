@@ -461,7 +461,13 @@ tags:
       `SUCCEEDED`, la course passe `PAYEE` comme pour tout paiement mobile réussi (point 3) ; s'il
       échoue ou est abandonné, la course reste `TERMINEE` et figure dans « Courses non payées »
       (point 5). Il n'entre jamais dans la remise de caisse du service fermé (ADR 0012), qui ne
-      compte que les espèces réellement encaissées.
+      compte que les espèces réellement encaissées. Un encaissement en espèces enregistré après la
+      fermeture (`recordCashPayment`, y compris une demande mise en file et rejouée) annule ce
+      paiement Orange Money comme pendant le service ; la course entre alors dans la caisse attendue
+      du service fermé tant que la remise n'est pas validée (`CashHandover.expectedAmountXof`,
+      recalculé tant que la remise est `PENDING_VALIDATION`). Un succès reçu ensuite est traité
+      comme un succès reçu pour un paiement annulé : rapprochement par le support, remboursement
+      possible (`createRefund`), selon `receiveWaveWebhook` et `receiveOrangeMoneyWebhook`.
 
       Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
       course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
@@ -1699,7 +1705,12 @@ paths:
         valable et suit son cours chez le fournisseur. S'il passe `SUCCEEDED`, la course passe
         `PAYEE` normalement ; sinon elle reste `TERMINEE` et figure dans « Courses non payées ». Il
         ne compte pas dans la remise de caisse du service fermé, qui ne compte que les espèces
-        réellement encaissées (ADR 0012).
+        réellement encaissées (ADR 0012). Un encaissement en espèces enregistré après la fermeture
+        (`recordCashPayment`, y compris une demande mise en file et rejouée) annule ce paiement
+        Orange Money comme pendant le service ; la course entre alors dans la caisse attendue du
+        service fermé tant que la remise n'est pas validée. Un succès reçu ensuite est traité comme
+        un succès reçu pour un paiement annulé : rapprochement par le support, remboursement
+        possible (`createRefund`), selon `receiveWaveWebhook` et `receiveOrangeMoneyWebhook`.
 
         `409 WAVE_PAYMENT_PENDING` est une erreur métier, mémorisée avec la clé d'idempotence comme
         `RIDE_IN_PROGRESS` : un rejeu avec la même clé reçoit le même refus. Une nouvelle demande de
@@ -6408,12 +6419,19 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: Paiements mobiles réussis des courses du service (information, rien à remettre).
+          description: |
+            Paiements mobiles réussis des courses du service (information, rien à remettre). Peut
+            augmenter après la fermeture quand un paiement mobile réussit tard (par exemple un
+            paiement Orange Money relancé, description du tag `payment`), sans effet sur
+            `cashCollectedXof` ni sur la remise de caisse (depuis 3.8.1).
         unpaidRideCount:
           type: integer
           format: int32
           minimum: 0
-          description: Courses `TERMINEE` sans paiement réussi (elles figurent dans `listUnpaidRides`).
+          description: |
+            Courses `TERMINEE` sans paiement réussi (elles figurent dans `listUnpaidRides`). Peut
+            diminuer après la fermeture quand un paiement mobile réussit tard, sans effet sur
+            `cashCollectedXof` ni sur la remise de caisse (depuis 3.8.1).
         cashHandoverId:
           type: [string, 'null']
           format: uuid
