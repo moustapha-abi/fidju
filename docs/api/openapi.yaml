@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.8.0
+  version: 3.8.1
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -439,15 +439,29 @@ tags:
         la course, même si le passager n'a pas encore lancé le paiement ;
       - le paiement n'est ni confirmé (`SUCCEEDED`), ni refusé (`FAILED`), ni abandonné
         (`CANCELLED` ou `EXPIRED`), ni remplacé par un encaissement en espèces
-        (`recordCashPayment`, point 4).
+        (`recordCashPayment`, point 4), ni relancé en Orange Money (dernier paiement mobile
+        `ORANGE_MONEY`, voir « Relance en Orange Money » ci-dessous, depuis 3.8.1).
 
       **Nouvelle tentative de paiement** (question 45, tranchée le 16 novembre 2026 par le product
       owner, option B ; `docs/api/README.md`) : pendant l'attente (avant `mobilePaymentDeadlineAt`),
       la fermeture du service est refusée (`409 WAVE_PAYMENT_PENDING`) tant que le **dernier**
-      paiement mobile de la course est `PENDING`, même si un paiement antérieur de la même course a
-      été refusé ou abandonné. `FAILED` vaut paiement refusé ; `CANCELLED` et `EXPIRED` (session du
-      fournisseur expirée) valent paiement abandonné. Un dernier paiement dans l'un de ces trois
-      statuts n'est plus en attente.
+      paiement mobile de la course est un paiement Wave (`Payment.method` = `WAVE`) `PENDING`, même
+      si un paiement antérieur de la même course a été refusé ou abandonné. `FAILED` vaut paiement
+      refusé ; `CANCELLED` et `EXPIRED` (session du fournisseur expirée) valent paiement abandonné.
+      Un dernier paiement dans l'un de ces trois statuts n'est plus en attente. Tant qu'aucun
+      paiement mobile n'a été lancé pour la course, l'attente court (ADR 0061, décision 6) et la
+      fermeture reste refusée jusqu'à l'échéance.
+
+      **Relance en Orange Money** (arbitrage écrit du product owner titulaire du 16 novembre 2026,
+      depuis 3.8.1 ; Orange Money relève du lot 2, voir `initiateMobileMoneyPayment`) : un dernier
+      paiement mobile Orange Money (`Payment.method` = `ORANGE_MONEY`) `PENDING` ne bloque pas la
+      fermeture du service. Le refus `409 WAVE_PAYMENT_PENDING` ne vise que le paiement Wave en
+      attente défini ci-dessus. Ce paiement Orange Money reste valable après la fermeture : la
+      fermeture ne l'annule ni ne le rejette, et il suit son cours chez le fournisseur. S'il passe
+      `SUCCEEDED`, la course passe `PAYEE` comme pour tout paiement mobile réussi (point 3) ; s'il
+      échoue ou est abandonné, la course reste `TERMINEE` et figure dans « Courses non payées »
+      (point 5). Il n'entre jamais dans la remise de caisse du service fermé (ADR 0012), qui ne
+      compte que les espèces réellement encaissées.
 
       Une fois le paiement refusé, abandonné ou le délai écoulé, il n'est plus en attente : la
       course reste `TERMINEE` et entre dans « Courses non payées » (point 5). Pendant l'attente, la
@@ -1658,7 +1672,7 @@ paths:
         service a un paiement Wave en attente, au sens défini dans la description du tag `payment`
         (course `TERMINEE` avec le mode `WAVE`, délai d'attente compté depuis la fin de la course et
         non écoulé, paiement ni confirmé, ni refusé, ni abandonné, ni remplacé par un encaissement en
-        espèces) : `409 WAVE_PAYMENT_PENDING`. Rien n'est enregistré : le service reste ouvert,
+        espèces, ni relancé en Orange Money) : `409 WAVE_PAYMENT_PENDING`. Rien n'est enregistré : le service reste ouvert,
         aucune remise de caisse n'est créée, le chauffeur reste connecté. Le chauffeur peut encaisser
         en espèces à tout moment pendant l'attente (`recordCashPayment`) ; la course passe alors
         `PAYEE` et la fermeture est permise, sans attendre la fin du délai. Elle est permise aussi
@@ -1671,10 +1685,21 @@ paths:
         **Nouvelle tentative de paiement** (question 45, tranchée le 16 novembre 2026 par le product
         owner, option B ; `docs/api/README.md`) : pendant l'attente (avant `mobilePaymentDeadlineAt`),
         la fermeture du service est refusée (`409 WAVE_PAYMENT_PENDING`) tant que le **dernier**
-        paiement mobile de la course est `PENDING`, même si un paiement antérieur de la même course a
-        été refusé ou abandonné. `FAILED` vaut paiement refusé ; `CANCELLED` et `EXPIRED` (session du
-        fournisseur expirée) valent paiement abandonné. Un dernier paiement dans l'un de ces trois
-        statuts n'est plus en attente.
+        paiement mobile de la course est un paiement Wave (`Payment.method` = `WAVE`) `PENDING`,
+        même si un paiement antérieur de la même course a été refusé ou abandonné. `FAILED` vaut
+        paiement refusé ; `CANCELLED` et `EXPIRED` (session du fournisseur expirée) valent paiement
+        abandonné. Un dernier paiement dans l'un de ces trois statuts n'est plus en attente. Tant
+        qu'aucun paiement mobile n'a été lancé pour la course, l'attente court et la fermeture reste
+        refusée jusqu'à l'échéance (ADR 0061, décision 6).
+
+        **Relance en Orange Money** (arbitrage écrit du product owner titulaire du 16 novembre 2026,
+        depuis 3.8.1 ; Orange Money relève du lot 2) : un dernier paiement mobile Orange Money
+        (`Payment.method` = `ORANGE_MONEY`) `PENDING` ne bloque pas la fermeture : pas de
+        `409 WAVE_PAYMENT_PENDING` pour lui. La fermeture ne l'annule ni ne le rejette ; il reste
+        valable et suit son cours chez le fournisseur. S'il passe `SUCCEEDED`, la course passe
+        `PAYEE` normalement ; sinon elle reste `TERMINEE` et figure dans « Courses non payées ». Il
+        ne compte pas dans la remise de caisse du service fermé, qui ne compte que les espèces
+        réellement encaissées (ADR 0012).
 
         `409 WAVE_PAYMENT_PENDING` est une erreur métier, mémorisée avec la clé d'idempotence comme
         `RIDE_IN_PROGRESS` : un rejeu avec la même clé reçoit le même refus. Une nouvelle demande de
