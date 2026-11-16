@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.notification.LoginCode;
 import sn.fidju.notification.SmsGateway;
+import sn.fidju.notification.SmsSendPolicy;
 import sn.fidju.shared.IdGenerator;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
@@ -75,6 +76,7 @@ public class OtpService {
     private final Clock clock;
     private final OtpProperties properties;
     private final SmsGateway sms;
+    private final SmsSendPolicy smsPolicy;
     private final OtpCodes codes = new OtpCodes(new SecureRandom());
 
     OtpService(
@@ -83,7 +85,9 @@ public class OtpService {
             IdGenerator ids,
             Clock clock,
             OtpProperties properties,
-            SmsGateway sms) {
+            SmsGateway sms,
+            SmsSendPolicy smsPolicy) {
+        this.smsPolicy = smsPolicy;
         this.requests = requests;
         this.states = states;
         this.ids = ids;
@@ -99,6 +103,8 @@ public class OtpService {
      * @param language langue du SMS, {@code null} si l'app ne l'a pas précisée
      * @throws OtpException {@code VALIDATION_ERROR}, {@code OTP_LOCKED}, {@code RATE_LIMITED},
      *     {@code OTP_RESEND_TOO_SOON}
+     * @throws sn.fidju.notification.SmsDeliveryException si la politique d'envoi refuse le numéro (liste fermée,
+     *     plafond quotidien) : aucun code n'est créé et l'erreur est celle d'un échec du fournisseur
      */
     public OtpRequestCreated request(String phoneNumber, Language language) {
         PhoneNumber phone = parsePhoneNumber(phoneNumber);
@@ -111,6 +117,9 @@ public class OtpService {
         rejectIfLocked(state, now);
         rejectIfTooManyRequests(phone, now);
         rejectIfTooSoon(phone, now);
+        // Politique d'envoi des SMS réels (liste fermée, plafond quotidien : ADR 0062, décision 4) : avant tout code. Un
+        // refus lève la même exception qu'un échec du fournisseur et annule la transaction, donc aucun code n'est créé.
+        smsPolicy.authorize(phone);
 
         requests.supersedeActive(phone.value(), now);
         String code = codes.newCode(properties.codeLength());

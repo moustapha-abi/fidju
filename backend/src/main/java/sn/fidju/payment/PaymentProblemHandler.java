@@ -9,6 +9,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
@@ -58,10 +59,20 @@ class PaymentProblemHandler {
         return problem(PaymentErrorCode.VALIDATION_ERROR, detail, field, request);
     }
 
-    /** En-tête d'un type invalide ({@code Idempotency-Key} qui n'est pas un UUID). */
+    /**
+     * Paramètre d'un type invalide ({@code Idempotency-Key} qui n'est pas un UUID). Un identifiant de chemin qui n'est
+     * pas un UUID ne désigne aucun paiement ni aucune course : {@code 404 RESOURCE_NOT_FOUND}, comme un identifiant
+     * inconnu (même règle que {@code getRide}).
+     */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, Object>> invalidParameter(
             MethodArgumentTypeMismatchException e, HttpServletRequest request) {
+        if (e.getParameter().hasParameterAnnotation(PathVariable.class)) {
+            PaymentException notFound = "rideId".equals(e.getName())
+                    ? PaymentException.rideNotFound()
+                    : PaymentException.paymentNotFound();
+            return problem(notFound.code(), notFound.getMessage(), null, request);
+        }
         return problem(
                 PaymentErrorCode.VALIDATION_ERROR,
                 "Le paramètre " + e.getName() + " est invalide.",

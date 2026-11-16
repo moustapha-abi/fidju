@@ -8,18 +8,20 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import sn.fidju.payment.PaymentConsultationService.PaymentPage;
 import sn.fidju.payment.UnpaidRideViews.UnpaidRideFilter;
 import sn.fidju.payment.UnpaidRideViews.UnpaidRidePage;
 import sn.fidju.shared.CallingTablet;
 
 /**
- * Routes des paiements (tag {@code payment} du contrat) réalisées : {@code recordCashPayment} et
- * {@code listUnpaidRides}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
+ * Routes des paiements (tag {@code payment} du contrat) réalisées : {@code recordCashPayment},
+ * {@code listUnpaidRides}, {@code getPayment} et {@code listRidePayments}. Les rôles reprennent l'extension {@code x-roles} de l'opération ; ils sont aussi vérifiés
  * par le filtre de sécurité, avant toute lecture de la requête ({@code SecurityConfiguration}), après les contrôles
  * d'entrée des jetons {@code DRIVER} (tablette identifiée et non révoquée). Les erreurs de lecture de la requête sont
  * rendues par {@link PaymentProblemHandler} ; les refus métier de l'encaissement sont rendus, et mémorisés avec la clé
@@ -42,14 +44,56 @@ class PaymentController {
     /** {@code x-roles} de {@code listUnpaidRides}. */
     static final String UNPAID_RIDES_ROLES = "hasAnyRole('OPERATOR', 'FLEET_MANAGER', 'SUPPORT', 'ADMIN')";
 
+    /** {@code x-roles} de {@code getPayment} et de {@code listRidePayments} : tous les rôles du contrat sauf {@code TABLET}. */
+    static final String CONSULTATION_ROLES =
+            "hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR', 'FLEET_MANAGER', 'SUPPORT', 'ADMIN')";
+
     private final PaymentService payments;
     private final PaymentIdempotency idempotency;
     private final UnpaidRideService unpaidRides;
+    private final PaymentConsultationService consultation;
 
-    PaymentController(PaymentService payments, PaymentIdempotency idempotency, UnpaidRideService unpaidRides) {
+    PaymentController(
+            PaymentService payments,
+            PaymentIdempotency idempotency,
+            UnpaidRideService unpaidRides,
+            PaymentConsultationService consultation) {
         this.payments = payments;
         this.idempotency = idempotency;
         this.unpaidRides = unpaidRides;
+        this.consultation = consultation;
+    }
+
+    /**
+     * {@code getPayment} : 200 et le paiement (schéma {@code Payment}). Paiement inconnu, identifiant qui n'est pas un
+     * UUID, ou paiement d'une course hors du périmètre de l'appelant (passager ou chauffeur d'une autre course,
+     * chauffeur hors de la tablette du véhicule de la course) : même réponse {@code 404 RESOURCE_NOT_FOUND}, qui ne
+     * révèle pas son existence. Le motif d'écart suit {@link PaymentReader#seesDiscrepancyReason}.
+     */
+    @GetMapping("/api/v1/payments/{paymentId}")
+    @PreAuthorize(CONSULTATION_ROLES)
+    public PaymentView getPayment(@PathVariable("paymentId") UUID paymentId) {
+        return consultation.get(PaymentCaller.currentReader(), paymentId, callingVehicleId());
+    }
+
+    /**
+     * {@code listRidePayments} : 200 et une page de paiements (schéma {@code PaymentPage}), par heure de réception
+     * croissante. {@code limit} hors bornes ou curseur illisible (curseur d'une autre course compris) :
+     * {@code 400 VALIDATION_ERROR}. Course inconnue ou hors du périmètre de l'appelant : {@code 404
+     * RESOURCE_NOT_FOUND}.
+     */
+    @GetMapping("/api/v1/rides/{rideId}/payments")
+    @PreAuthorize(CONSULTATION_ROLES)
+    public PaymentPage listRidePayments(
+            @PathVariable("rideId") UUID rideId,
+            @RequestParam(name = "cursor", required = false) String cursor,
+            @RequestParam(name = "limit", required = false) Integer limit) {
+        return consultation.listOfRide(PaymentCaller.currentReader(), rideId, cursor, limit, callingVehicleId());
+    }
+
+    /** Véhicule de la tablette appelante (jeton {@code DRIVER}), {@code null} pour tout autre jeton. */
+    private static UUID callingVehicleId() {
+        return CallingTablet.current().map(CallingTablet::vehicleId).orElse(null);
     }
 
     /**

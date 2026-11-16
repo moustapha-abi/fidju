@@ -92,6 +92,10 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/payments/unpaid-rides} ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : en plus,
  *       quelle que soit la méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou
  *       {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/payments/{paymentId}} ({@code getPayment}) et {@code GET /api/v1/rides/{rideId}/payments}
+ *       ({@code listRidePayments}, tag {@code payment}, L1-PAY-01) : en plus, l'un des rôles {@code PASSENGER},
+ *       {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de
+ *       la même façon ({@code TABLET} refusé) ;
  *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover},
  *       {@code listCashHandoverPayments} et {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle
  *       que soit la méthode, l'un des rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre
@@ -327,6 +331,22 @@ class SecurityConfiguration {
     };
 
     /**
+     * Consultation d'un paiement ({@code getPayment}, tag {@code payment}, L1-PAY-01) : un seul segment après
+     * {@code /api/v1/payments/}, en {@code GET}. Les chemins littéraux ({@code cash}, {@code unpaid-rides}) sont
+     * déclarés avant ; les autres routes du tag sont en {@code POST} ou sur plus d'un segment.
+     */
+    static final String PAYMENT_PATH = "/api/v1/payments/*";
+
+    /** Paiements d'une course ({@code listRidePayments}, tag {@code payment}, L1-PAY-01) : mêmes {@code x-roles}. */
+    static final String RIDE_PAYMENTS_PATH = "/api/v1/rides/*/payments";
+
+    /** {@code x-roles} de {@code getPayment} et de {@code listRidePayments} : tous les rôles du contrat sauf {@code TABLET}. */
+    static final String[] PAYMENT_READ_ROLES = {
+        Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
+        Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /**
      * Remises de caisse (tag {@code driver}, L1-DRV-02) : {@code listCashHandovers}, {@code getCashHandover},
      * {@code listCashHandoverPayments} et {@code validateCashHandover}, seules routes sous ce chemin.
      */
@@ -440,6 +460,11 @@ class SecurityConfiguration {
                         // refus au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle
                         // que soit la méthode (même principe que C57).
                         .requestMatchers(UNPAID_RIDES_PATHS).hasAnyRole(UNPAID_RIDES_ROLES)
+                        // Consultation des paiements (getPayment et listRidePayments, x-roles [PASSENGER, DRIVER,
+                        // OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus au filtre de TABLET, avant toute lecture
+                        // des paramètres ; placé après les chemins littéraux du tag.
+                        .requestMatchers(HttpMethod.GET, PAYMENT_PATH).hasAnyRole(PAYMENT_READ_ROLES)
+                        .requestMatchers(HttpMethod.GET, RIDE_PAYMENTS_PATH).hasAnyRole(PAYMENT_READ_ROLES)
                         // Remises de caisse (x-roles [DRIVER, FLEET_MANAGER, ADMIN], [FLEET_MANAGER] pour la
                         // validation) : refus au filtre de PASSENGER, OPERATOR, SUPPORT et TABLET, avant toute lecture
                         // des paramètres et quelle que soit la méthode (même principe que C57) ; @PreAuthorize précise
