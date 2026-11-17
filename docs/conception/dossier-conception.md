@@ -145,7 +145,7 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 
 Les prix sont stockés en francs CFA entiers (XOF, sans décimale). Chaque course garde le prix annoncé au passager (le tarif en vigueur à sa création), la réduction promotionnelle et le montant dû (prix annoncé moins réduction), distincts du prix final, pour tracer tout écart. La catégorie des positions permet une durée de conservation propre aux positions hors service.
 
-Une course est gardée après 12 mois pour la caisse, les paiements et les statistiques, mais sans le nom ni le numéro du client d'une course saisie par l'opérateur, ni son départ et son arrivée précis (politique de confidentialité, §7 ; ADR 0061, décision 8). L'anonymisation est une mise à jour en place, faite une fois par une tâche planifiée du module `ride`, qui ne touche ni aux montants, ni aux statuts, ni au journal des transitions. Inventaire des colonnes, contraintes, tâche et questions ouvertes : [anonymisation-courses.md](anonymisation-courses.md) (issue #322).
+Une course est gardée après 12 mois pour la caisse, les paiements et les statistiques, mais sans le nom ni le numéro du client d'une course saisie par l'opérateur, ni son départ et son arrivée précis (politique de confidentialité, §7 ; ADR 0061, décision 8). L'anonymisation est une mise à jour en place, faite une fois par une tâche planifiée du module `ride`, qui ne touche ni aux montants, ni aux statuts, ni au journal des transitions. Le résultat est une course **pseudonymisée**, pas anonyme : elle garde les identifiants du chauffeur, des auteurs des transitions et de l'annulation (et, plus tard, du compte passager) ainsi que ses horodatages ; elle reste une donnée personnelle. La purge des positions à 3 mois (ADR 0022) et celle des estimations de prix (ADR 0035) sont des conditions préalables avant toute donnée réelle : sans elles, le départ et l'arrivée resteraient retrouvables. Inventaire des colonnes, contraintes, tâche et questions ouvertes : [anonymisation-courses.md](anonymisation-courses.md) (issue #322).
 
 ## 6. Flux temps réel
 
@@ -246,7 +246,7 @@ La plateforme géolocalise des personnes en continu : la protection des données
 - Dossier chauffeur (pièce d'identité, permis, photo) : accès réservé au gestionnaire de flotte et à l'administrateur, fichiers chiffrés, consultations journalisées.
 - Minimisation : le chauffeur ne voit le numéro du passager que pendant la course ; l'historique de trajet n'est visible que du passager et du support habilité.
 - Durées de conservation à fixer avec la conformité (point ouvert en section 12) : positions en service, positions hors service (durée qui peut être plus courte), pièces du dossier chauffeur ; purge automatique des positions par la politique de rétention TimescaleDB.
-- Courses : anonymisation à 12 mois du nom et du numéro du client, du départ et de l'arrivée, la course restant pour les comptes ([anonymisation-courses.md](anonymisation-courses.md), #322).
+- Courses : anonymisation à 12 mois du nom et du numéro du client, du départ et de l'arrivée, la course restant, pseudonymisée, pour les comptes ([anonymisation-courses.md](anonymisation-courses.md), #322).
 - Droits d'accès et de suppression exercés depuis l'app ou auprès du support.
 
 ## 9. Exigences non fonctionnelles

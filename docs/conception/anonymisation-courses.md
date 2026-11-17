@@ -11,6 +11,8 @@ La politique publiée annonce : « Courses : 12 mois ; ensuite, le départ et l'
 
 La course elle-même reste : elle porte les montants, les statuts et les horodatages dont ont besoin la caisse, les paiements, les remboursements, les remises de caisse et les statistiques. L'anonymisation est donc une **mise à jour en place** de la ligne `rides`, faite une seule fois, par une tâche planifiée du module `ride`, et jamais une suppression de la course.
 
+**Portée exacte du mot « anonymisation ».** Le terme reprend celui de la politique et de l'issue, mais le résultat n'est pas anonyme au sens strict : il est **pseudonymisé**. La course gardée conserve des identifiants de personnes : `driver_id` (chauffeur), `cancelled_by_user_id` (auteur d'une annulation), `ride_events.actor_user_id` (auteur de chaque transition), et plus tard `passenger_id` (compte passager, L1-RID-01), ainsi que ses horodatages, son véhicule et son service. Croisées avec d'autres données (annuaire des comptes, positions du tricycle tant qu'elles existent, section 2.2), ces valeurs permettent de rattacher la course à une personne. Ce qui est garanti à 12 mois est donc l'effacement du nom et du numéro du client et du départ et de l'arrivée précis, pas l'impossibilité de toute ré-identification. La course pseudonymisée reste une donnée personnelle, soumise à sa propre durée de conservation (question 7) ; le registre des traitements doit la décrire ainsi.
+
 La durée de conservation de la course anonymisée elle-même (au-delà de 12 mois) n'est fixée par aucun document : voir la question 7.
 
 ## 2. Inventaire des données visées
@@ -45,7 +47,7 @@ Colonnes gardées telles quelles (ni nom, ni numéro, ni lieu) : `id`, `origin`,
 | `payment_idempotent_requests.response_body` | V21 | réponse d'un encaissement (motif d'écart) ; pas de départ ni d'arrivée relevé | 30 jours (ADR 0047). Hors périmètre. |
 | `price_estimates.customer_phone`, `pickup`, `dropoff` | V8 | numéro du client et points de l'estimation reprise par une course opérateur (`rides.price_estimate_id`, sans clé étrangère) | suppression 24 heures après `expires_at` (ADR 0035, point 3). **Cette purge n'est pas écrite dans le cœur à la date du document** (aucune suppression dans `sn.fidju.pricing`) : prérequis, section 5.7. |
 | `pricing_idempotent_requests.response_body` | V8 | estimation rendue, avec ses points | 24 heures (ADR 0035, `PricingIdempotentResponsePurge`). |
-| `vehicle_positions` (hypertable) | V9 | positions du tricycle, liées au véhicule et au service, **pas à la course** (aucune colonne `ride_id`) | ADR 0022 : 3 mois en service puis agrégats ; « positions liées à une course conservées avec la course ». Aucune purge n'est écrite à ce jour (partie 2 de L1-TRK-01). Écart à signaler : section 5.7. |
+| `vehicle_positions` (hypertable) | V9 | positions du tricycle, liées au véhicule et au service, **pas à la course** (aucune colonne `ride_id`) | **Redonne le départ et l'arrivée** : le point de `vehicle_positions`, croisé avec le véhicule (`vehicle_id`) et les heures de la course gardée (`accepted_at`, `started_at`, `completedAt` lu dans `ride_events`), restitue le trajet, donc le départ et l'arrivée précis, même après l'effacement des colonnes de `rides`. ADR 0022 : points en service gardés 3 mois puis remplacés par des agrégats sans identifiant de chauffeur ni de véhicule. Aucune purge n'est écrite à ce jour (partie 2 de L1-TRK-01) : **condition préalable**, section 5.7. |
 | `alerts.position`, `alerts.ride_id` | V22, V31 | position du déclenchement d'une alerte `SAFETY`, rattachée à la course | durée propre aux alertes de sécurité (« 12 mois après leur clôture », politique §7 ; #59). Hors périmètre : l'anonymisation de la course ne touche pas au registre de `tracking`. |
 | `payments.discrepancy_reason` | V21 | motif d'écart, texte libre | pièce comptable (T5, « durée légale », politique §7). Hors périmètre. |
 | `event_publication.serialized_event` | V16 | événements entre modules ; `RideStatusChanged`, `RideShareLinkSmsRequested`, `RideReceiptSmsRequested` ne portent que des identifiants (evenements-modules.md, règle 6) ; publications terminées supprimées à la complétion (règle 11) | rien à faire. |
@@ -61,9 +63,11 @@ Colonnes gardées telles quelles (ni nom, ni numéro, ni lieu) : `id`, `origin`,
 - **Tracé de course** ou toute table qui rattache des positions à une course (ADR 0022) : même règle, effacé ou arrondi avec la course.
 - **`passenger_id`** (course commandée depuis l'app, L1-RID-01) : identifiant de compte, ni nom ni numéro ; le nom et le numéro restent dans l'annuaire des comptes, avec la durée du compte. Hors de la ligne « Courses » de la politique ; voir section 6, point d'attention 2.
 
-### 2.4 Journaux applicatifs
+### 2.4 Journaux et sauvegardes
 
-Les commentaires des migrations V10, V11 et V13 fixent que départ, arrivée, libellés, numéro, nom, indication et motif ne sont **jamais journalisés** par le cœur. Les journaux techniques sont gardés 30 jours. La tâche d'anonymisation ne journalise que des nombres (section 5.5).
+- **Journaux applicatifs** : les commentaires des migrations V10, V11 et V13 fixent que départ, arrivée, libellés, numéro, nom, indication et motif ne sont **jamais journalisés** par le cœur. Les journaux techniques sont gardés 30 jours. La tâche d'anonymisation ne journalise que des nombres (section 5.5).
+- **Journal du serveur PostgreSQL** : une violation de contrainte de vérification y écrit, par défaut, une ligne `DETAIL: Failing row contains (…)` avec **toutes les valeurs de la ligne refusée** (numéro, nom, coordonnées, libellés). Le cœur ne la maîtrise pas, et cela vaut pour toute écriture refusée de `rides`, pas seulement pour la tâche. Mesure à demander à l'agent `devops` (dossier `infra/`) : réglage `log_error_verbosity = terse`, qui retire les lignes `DETAIL` du journal du serveur, et durée de ce journal alignée sur les journaux techniques (30 jours). Une ligne déjà écrite y reste jusqu'à sa rotation.
+- **Sauvegardes** : 30 jours glissants (ADR 0030, point 3). Une course anonymisée garde sa forme d'avant dans les sauvegardes jusqu'à leur rotation, soit au plus 30 jours après l'anonymisation ; la politique (§7) le dit déjà (« Une donnée supprimée reste dans les sauvegardes jusqu'à la fin de leur rotation »). Une restauration ramène des courses non anonymisées : la tâche les traite à sa passe suivante, puisque la sélection ne dépend que de `anonymized_at` et de l'échéance.
 
 ## 3. Ce que fait l'anonymisation
 
@@ -194,12 +198,16 @@ Un message par passe, seulement si des courses ont été traitées : nombre de c
 
 ### 5.6 Invariant avec les réponses mémorisées
 
-Les réponses mémorisées de `ride` et de `payment` (copies de la course) sont supprimées à 30 jours (ADR 0047, point 6). Le cœur refuse de démarrer si `fidju.ride.idempotent-responses.retention` ou `fidju.payment.idempotent-responses.retention` atteint la durée d'anonymisation : sinon une copie non anonymisée survivrait à la course.
+Les réponses mémorisées sont supprimées à 30 jours (ADR 0047, point 6), à 24 heures pour `pricing` (ADR 0035). Toute table de réponses mémorisées qui recopie une course ou l'un de ses champs visés garderait, si sa durée était allongée au-delà de 12 mois, une copie non anonymisée. Aujourd'hui : `ride_idempotent_requests` (la course), `payment_idempotent_requests` (paiement d'une course), `pricing_idempotent_requests` (points de l'estimation reprise), `safety_idempotent_requests` (alerte d'une course, avec sa position). Pour ne dépendre d'aucun inventaire à tenir à jour, le contrôle porte sur **toutes** les tables de réponses mémorisées du cœur : le cœur refuse de démarrer si l'une des durées `fidju.<module>.idempotent-responses.retention` (`account`, `driver`, `payment`, `pricing`, `ride`, `safety`, `tracking`, et tout module qui en ajoutera une) atteint la durée d'anonymisation. Une nouvelle table de réponses mémorisées entre dans ce contrôle dans la pull request qui la crée ; le test de démarrage les énumère toutes.
 
-### 5.7 Prérequis signalés
+### 5.7 Conditions préalables, avant toute donnée réelle
 
-- **Purge des estimations de prix** (ADR 0035, point 3) : non écrite dans le cœur. Sans elle, `price_estimates` garde le numéro du client et les points d'une course opérateur au-delà de 12 mois. Elle doit être livrée au plus tard avec l'anonymisation ; elle reste propre à `pricing` (aucune écriture de `ride` dans la table d'un autre module).
-- **Purge des positions** (ADR 0022) : non écrite. L'ADR 0022 dit « positions liées à une course conservées avec la course » alors que `vehicle_positions` ne porte aucun lien vers une course et que les points en service sont purgés à 3 mois. Tant qu'aucune table ne rattache de positions à une course, il n'y a rien à anonymiser à 12 mois. Si une story crée ce rattachement, elle applique la section 2.3.
+L'anonymisation de `rides` ne tient pas la promesse de la politique si d'autres tables gardent le départ, l'arrivée ou le numéro. Deux purges sont donc des **conditions avant toute donnée réelle**, au même titre que l'anonymisation elle-même :
+
+- **Purge des positions à 3 mois** (ADR 0022) : non écrite. Le croisement de `vehicle_positions` (`vehicle_id`, `recorded_at`, `point`, `shift_id`) avec le véhicule et les heures de la course gardée redonne son trajet, donc son départ et son arrivée (section 2.2). Sans cette purge, les points en service restent sans limite et l'effacement des colonnes de `rides` est contourné. Elle reste propre à `tracking` (politique de rétention TimescaleDB, remplacement par des agrégats sans identifiant de chauffeur ni de véhicule).
+- **Purge des estimations de prix 24 heures après `expires_at`** (ADR 0035, point 3) : non écrite dans le cœur. Sans elle, `price_estimates` garde le numéro du client et les points d'une course opérateur au-delà de 12 mois. Elle reste propre à `pricing` (aucune écriture de `ride` dans la table d'un autre module).
+
+L'ADR 0022 dit aussi « positions liées à une course conservées avec la course ». Aucune table ne rattache aujourd'hui de positions à une course : la purge à 3 mois couvre donc tous les points en service, ceux d'une course compris. Si une story crée ce rattachement, elle applique la section 2.3 (positions effacées ou arrondies avec la course à 12 mois).
 
 ### 5.8 Effets sur les autres traitements
 
@@ -229,11 +237,13 @@ Aucun message STOMP n'est ajouté (`docs/api/websocket.md` inchangé).
 
 Toutes les parties portent le label `validation-humaine` (données personnelles et positions). Chacune se relit en moins de 30 minutes.
 
+**Activation unique de la tâche.** La sélection (`anonymized_at IS NULL`) et la garde `rides_anonymized_guard` empêchent de revenir sur une course déjà anonymisée. Si la tâche tournait après la partie 2 seule, elle poserait `anonymized_at` sans toucher au départ ni à l'arrivée, et la partie 3 ne pourrait plus les traiter. Choix retenu : **les parties 2 et 3 sont relues dans deux pull requests, mais la tâche n'est planifiée qu'à la partie 3**. La partie 2 livre l'anonymisation des données du client comme une méthode testée directement, sans `@Scheduled` ni déclenchement par configuration ; la partie 3 complète la même mise à jour (une seule instruction `UPDATE` par lot, données du client et lieux ensemble), porte `rides_anonymized_ck` et la garde à leur forme complète, et seulement alors planifie la tâche. Justification : aucune base, de recette comme de production, ne contient jamais une course marquée anonymisée avec un départ précis ; la garde reste stricte, sans exception de rattrapage qui affaiblirait l'irréversibilité ; aucune donnée réelle n'existe avant la partie 3, qui doit de toute façon précéder l'ouverture (ADR 0061, décision 8). Un rattrapage dans la partie 3 aurait demandé un second marqueur ou une exception dans la garde, pour un état intermédiaire sans utilité.
+
 1. **Migration, partie indépendante des questions** : colonne `anonymized_at`, nouvelle `rides_operator_ck` (forme de la section 4.2 adaptée à l'option retenue, ou forme B par défaut si la migration précède la réponse, puis élargie), `rides_anonymized_ck` limitée aux colonnes du client et aux repères, garde `rides_anonymized_guard`, index `rides_anonymization_due_idx`. Tests de migration sur base réelle (Testcontainers, comme les tests de V18) :
    - une course `OPERATEUR` sans numéro et non anonymisée est toujours refusée ; anonymisée, elle est acceptée ;
    - `rides_anonymized_ck` refuse une course anonymisée qui garde un numéro, un nom, une langue, une indication ou un repère ;
    - la garde refuse la remise à `NULL` de `anonymized_at` et la réécriture d'un numéro, pour `fidju_app` comme pour le propriétaire ; elle laisse passer un changement de statut et de révision.
-2. **Tâche, partie client** : `RideAnonymization` sur `customer_phone`, `customer_name`, `customer_language`, `driver_note`, repères, `anonymized_at`, `revision`. Propriétés, contrôles au démarrage (sections 5.2 et 5.6). Tests avec horloge simulée :
+2. **Anonymisation, partie client, sans planification** : `RideAnonymization` sur `customer_phone`, `customer_name`, `customer_language`, `driver_note`, repères, `anonymized_at`, `revision`. Propriétés, contrôles au démarrage (sections 5.2 et 5.6). Tests avec horloge simulée :
    - bornes : une course dont l'horodatage de départ est 12 mois moins une milliseconde avant l'heure du cœur est gardée, 12 mois plus une milliseconde est anonymisée ;
    - idempotence : deuxième passe sans effet, `revision` avancée une seule fois ;
    - lots : `batch-size + 1` courses dues traitées en une passe, en deux transactions ;
@@ -241,13 +251,15 @@ Toutes les parties portent le label `validation-humaine` (données personnelles 
    - invariants : `version`, nombre de lignes de `ride_events`, montants de `rides`, lignes de `payments` et de `cash_handovers` identiques avant et après ;
    - journal : le message ne contient ni numéro, ni nom, ni coordonnée, ni identifiant de course (capture du journal) ;
    - démarrage refusé si la durée dépasse 12 mois, si elle ne dépasse pas 364 jours (maximum de `unpaidRideListingDays`), ou si une durée de réponses mémorisées l'atteint.
-3. **Tâche, partie départ et arrivée**, après la réponse à la question 2 : migration complémentaire (option A : `pickup_point` nullable et `rides_pickup_ck` ; option B : données du mécanisme d'arrondi), extension de `rides_anonymized_ck` et de la garde. Tests : course hélée sans destination, course avec et sans repère, point situé à la limite de deux quartiers (option B), course anonymisée relue par `getRide`.
+3. **Anonymisation, partie départ et arrivée, et planification de la tâche**, après la réponse à la question 2 : migration complémentaire (option A : `pickup_point` nullable et `rides_pickup_ck` ; option B : données du mécanisme d'arrondi), extension de `rides_anonymized_ck` et de la garde, `@Scheduled` (section 5.3). Test supplémentaire : une course est traitée en une seule fois, client et lieux ensemble, et aucune course n'est marquée anonymisée avec un point précis. Tests : course hélée sans destination, course avec et sans repère, point situé à la limite de deux quartiers (option B), course anonymisée relue par `getRide`.
 4. **Lecture et effets** : `RideRepository` et `RideViews` acceptent les champs nuls ; `sendRideReceiptSms` répond `422 RECEIPT_RECIPIENT_UNKNOWN` ; l'envoi automatique du reçu se termine sans rejeu ; `listRides` par numéro n'inclut pas les courses anonymisées. Tests d'API sur une course anonymisée, par rôle (opérateur, gestionnaire, support, passager). Après la pull request de contrat (section 6).
-5. **Prérequis** (pull requests séparées, déjà dues) : purge des estimations de prix (ADR 0035), purge des positions (ADR 0022).
+5. **Conditions préalables** (pull requests séparées, déjà dues, fusionnées avant toute donnée réelle ; section 5.7) : purge des positions à 3 mois (ADR 0022, `tracking`), purge des estimations de prix (ADR 0035, `pricing`). Hors de `backend` : réglage du journal du serveur PostgreSQL par `devops` (section 2.4).
 
 ## 8. Questions ouvertes
 
-Elles sont à trancher par le product owner titulaire ; les questions 2 et 5 demandent aussi l'avis de l'agent `conformite`. Aucune n'est tranchée par ce document.
+Elles sont à trancher par le product owner titulaire. Aucune n'est tranchée par ce document.
+
+**Avis de l'agent `conformite`** (revue du commit `c5b3c52`, 17 novembre 2026) : question 1, d'accord avec B ; question 2, favorable à A ; question 4, d'accord avec A ; question 5, favorable à B, ou C à défaut ; question 6, d'accord avec A ; question 7, d'accord avec A. Le mécanisme B1 de la question 2 est écarté.
 
 1. **Point de départ des 12 mois.**
    - A : fin de la course — passage à `TERMINEE` (lu dans `ride_events`), annulation (`cancelled_at`), création pour une course jamais terminée ; c'est la référence de la décision 9 de l'ADR 0061 (« 90 jours après la fin de la course »).
@@ -256,10 +268,10 @@ Elles sont à trancher par le product owner titulaire ; les questions 2 et 5 dem
 2. **Départ et arrivée : suppression ou arrondi au quartier** (la politique publiée admet les deux).
    - A : suppression (points, libellés et repères nuls). Simple, sans donnée de référence, résultat sans lieu. Coût : `pickup_point` devient nullable en base et `Ride.pickup` dans le contrat, changement incompatible pour les trois clients.
    - B : arrondi. Mécanismes possibles :
-     - B1, repère le plus proche parmi les 60 repères de `landmarks` (V20), point du repère et son quartier (`neighborhood`, un repère sans quartier) : données déjà là, mais répartition inégale (13 repères à l'Escale) et aucun arrondi quand le départ est le repère lui-même ;
+     - B1, repère le plus proche parmi les 60 repères de `landmarks` (V20) : **écarté**. Un repère n'est pas un quartier, et un départ choisi sur un repère ne serait pas arrondi du tout (son point est déjà celui du repère) ; s'y ajoutent une répartition inégale (13 repères à l'Escale) et un repère sans quartier ;
      - B2, point de quartier le plus proche : nouvelle table de référence des quartiers, tirée des 31 points de quartier d'OpenStreetMap relevés par `docs/cartographie/couverture-osm-ziguinchor.md` (aucun contour : rattachement approximatif), liste à valider par le product owner comme les repères ; c'est la lecture la plus proche du texte publié ;
      - B3, grille de coordonnées (pas fixe en degrés, sans libellé) : sans donnée, mais le pas est une valeur à choisir et le résultat n'est pas un « quartier ».
-   - Recommandation : **A**. Aucune story du lot 1 n'utilise le lieu d'une course passée de plus de 12 mois (pas de travail spéculatif) ; minimisation complète ; pas de jeu de données nouveau à valider. Si une statistique par quartier est voulue, **B2**.
+   - Recommandation : **A**. Aucune story du lot 1 n'utilise le lieu d'une course passée de plus de 12 mois (pas de travail spéculatif) ; minimisation complète ; pas de jeu de données nouveau à valider. Si une statistique par quartier est voulue, **B2**. Avis de la conformité : favorable à A.
 3. **Statistiques attendues sur les courses anonymisées.** Seule la réponse à cette question peut justifier l'option B de la question 2. Options : A, aucune statistique de lieu (nombres et montants seulement) ; B, demande par quartier. Recommandation : **A** au lot 1.
 4. **Signaler l'anonymisation dans l'API** (`Ride.anonymizedAt`, facultatif et nullable, back-office seulement).
    - A : ajouter le champ (évolution compatible du contrat) ; le back-office affiche « Données du client supprimées » au lieu de champs vides inexpliqués.
@@ -269,7 +281,7 @@ Elles sont à trancher par le product owner titulaire ; les questions 2 et 5 dem
    - A : garder le motif tel quel ;
    - B : l'effacer à 12 mois (`RideCancellationInfo.reason` nullable, changement incompatible du contrat, et `rides_cancellation_ck` adaptée) ;
    - C : le remplacer par un texte fixe, choisi par le product owner (contrat inchangé).
-   - Recommandation : **B**, regroupé avec le changement de contrat de la question 2 si l'option A y est retenue ; sinon **C**. Avis de la conformité attendu.
+   - Recommandation : **B**, regroupé avec le changement de contrat de la question 2 si l'option A y est retenue ; sinon **C**. Avis de la conformité : favorable à B, ou C à défaut.
 6. **Courses restées dans un statut non terminal** (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) depuis plus de 12 mois.
    - A : les anonymiser comme les autres ;
    - B : les exclure et les signaler à l'exploitation.
@@ -278,6 +290,6 @@ Elles sont à trancher par le product owner titulaire ; les questions 2 et 5 dem
 
 ## 9. Points d'attention pour la conformité
 
-1. L'ADR 0022 (« positions liées à une course conservées avec la course ») suppose un rattachement qui n'existe pas en base (section 5.7).
-2. Une course commandée depuis l'app gardera `passenger_id` après l'anonymisation : la course est alors pseudonyme, pas anonyme, tant que le compte existe. La politique n'annonce que l'effacement du départ, de l'arrivée, du nom et du numéro ; le sort de ce lien à la suppression du compte relève de L1-ACC-03 (#93).
+1. L'ADR 0022 (« positions liées à une course conservées avec la course ») suppose un rattachement qui n'existe pas en base. Sans lui, les points en service de `vehicle_positions`, croisés avec le véhicule et les heures de la course gardée, redonnent son départ et son arrivée : la purge à 3 mois est une condition préalable avant toute donnée réelle (sections 2.2 et 5.7).
+2. Une course commandée depuis l'app gardera `passenger_id` après l'anonymisation : la course reste pseudonymisée (section 1), pas anonyme, tant que le compte existe. La politique n'annonce que l'effacement du départ, de l'arrivée, du nom et du numéro ; le sort de ce lien à la suppression du compte relève de L1-ACC-03 (#93).
 3. `ride_events.actor_user_id` et `rides.cancelled_by_user_id` gardent l'identifiant du compte auteur (passager, chauffeur, opérateur) ; même remarque.
