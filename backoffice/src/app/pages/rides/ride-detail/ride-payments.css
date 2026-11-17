@@ -1,0 +1,140 @@
+/*
+ * Paiements d'une course : une carte par tentative dans le volet de 460 px (pas de tableau à
+ * défiler). Fond, rayon et libellés du récapitulatif du détail (charte §5) ; pastilles d'état
+ * des « Courses non payées ».
+ */
+.payments {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.payment {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+}
+
+.payment:focus-visible {
+  outline: 3px solid var(--fj-black);
+  outline-offset: 2px;
+}
+
+.payment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.payment-method {
+  margin: 0;
+  font-weight: 800;
+}
+
+.payment-amounts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.payment-amounts dt {
+  flex: 0 0 auto;
+  color: var(--fj-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.payment-amounts dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* Écart non nul : texte de l'avertissement de la charte (#6E5200 sur #F4F5F0, 6,7:1). */
+.payment-amounts dd.gap-flag {
+  color: var(--fj-on-yellow-light);
+}
+
+.payment-reason {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--fj-border);
+}
+
+.payment-reason-label {
+  margin: 0;
+  color: var(--fj-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Texte libre du chauffeur : retours à la ligne gardés, jamais de défilement horizontal. */
+.payment-reason-text {
+  margin: 0;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Pastille d'état (mêmes couleurs que « Courses non payées » : attente en avertissement, échec
+   en neutre contour gris, réussi en vert ; contrastes AA). */
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pay-PENDING {
+  background: var(--fj-yellow-light);
+  color: var(--fj-on-yellow-light);
+  box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
+}
+
+.pay-FAILED,
+.pay-CANCELLED,
+.pay-EXPIRED,
+.pay-unknown {
+  background: var(--fj-surface);
+  color: var(--fj-text);
+  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
+}
+
+.pay-SUCCEEDED {
+  background: var(--fj-green);
+  color: var(--fj-on-green);
+}
+
+.payments-empty {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fj-field-bg);
+  color: var(--fj-text);
+}
+
+.payments-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.payments-more {
+  align-self: flex-start;
+}

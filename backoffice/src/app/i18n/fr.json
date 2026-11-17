@@ -1013,6 +1013,32 @@
       "noDiscount": "Aucune",
       "amountDue": "Montant dû",
       "paymentMethod": "Mode de paiement prévu",
+      "payments": {
+        "title": "Paiements",
+        "listLabel": "Paiements de la course, du plus ancien au plus récent",
+        "loading": "Chargement des paiements…",
+        "loadingMore": "Chargement…",
+        "more": "Afficher plus de paiements",
+        "empty": "Aucun paiement enregistré pour cette course.",
+        "notFound": "Les paiements de cette course ne sont pas disponibles.",
+        "countOne": "1 paiement affiché.",
+        "countMany": "{{count}} paiements affichés.",
+        "amount": "Montant",
+        "due": "Montant dû",
+        "gap": "Écart",
+        "refunded": "Remboursé",
+        "createdAt": "Lancé le",
+        "completedAt": "Terminé le",
+        "reason": "Motif d'écart saisi par le chauffeur",
+        "status": {
+          "PENDING": "En attente",
+          "SUCCEEDED": "Réussi",
+          "FAILED": "Refusé",
+          "CANCELLED": "Abandonné",
+          "EXPIRED": "Expiré",
+          "unknown": "État inconnu"
+        }
+      },
       "stepsTitle": "Étapes",
       "steps": {
         "createdAt": "Créée le",

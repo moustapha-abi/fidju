@@ -204,7 +204,11 @@ describe('Courses : liste', () => {
     return text(zone);
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    // Les paiements d'une course, lus à l'ouverture du volet, ont leur suite (`ride-payments.spec.ts`).
+    http.match((r) => r.url.endsWith('/payments'));
+    http.verify();
+  });
 
   describe('affichage', () => {
     it('annonce le chargement, puis demande la première page avec la taille prévue', async () => {

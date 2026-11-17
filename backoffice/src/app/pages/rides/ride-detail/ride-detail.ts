@@ -33,6 +33,7 @@ import {
   rideStatusKey,
 } from '../ride-format';
 import { RideHistory } from './ride-history';
+import { RidePayments } from './ride-payments';
 
 type DetailState =
   | { readonly kind: 'loading' }
@@ -67,12 +68,15 @@ const STEPS = [
  * Erreurs : message choisi par le statut, sans texte reçu du serveur ; réessai sauf refus 403 ou
  * course introuvable (404), reconnexion après un 401. Le volet se ferme toujours par « Fermer ».
  *
+ * Sous le récapitulatif du paiement, la section « Paiements » (`RidePayments`) liste les tentatives
+ * de paiement de la course (`listRidePayments`) ; son échec reste dans sa section.
+ *
  * Sous les étapes, la section « Historique » (`RideHistory`) liste les transitions de la course
  * (`listRideEvents`), lues une fois la course affichée ; son échec reste dans sa section.
  */
 @Component({
   selector: 'fj-ride-detail',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, RideHistory],
+  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, IntegerPipe, RidePayments, RideHistory],
   templateUrl: './ride-detail.html',
   styleUrl: './ride-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
