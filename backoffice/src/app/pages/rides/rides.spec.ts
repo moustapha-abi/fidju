@@ -1018,6 +1018,70 @@ describe('Courses : liste', () => {
       await settle();
     }
 
+    /** Refus 401 ou 403 servi à la prochaine lecture de la première page. */
+    function refuse(status: number) {
+      expectRides().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+        status,
+        statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+      });
+    }
+
+    it.each([401, 403])(
+      'ne réaffiche aucune ligne sur un message poussé après un refus %i de la relecture automatique (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+        await settle();
+        refuse(status);
+        await settle();
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+
+        // Le flux s'ouvre après le refus : la liste reste vide, l'erreur reste affichée.
+        realtime.open();
+        await settle();
+        http.expectNone((r) => r.url === RIDES_URL);
+        await push(newer(HAILED, { status: 'TERMINEE' }));
+        await push(ride({ id: 'r-9', status: 'DEMANDEE', createdAt: '2026-10-31T11:00:00Z' }));
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        http.expectNone((r) => r.url === RIDES_URL);
+      },
+    );
+
+    it.each([401, 403])(
+      'vide la liste et affiche l’erreur sur un refus %i de la resynchronisation en direct (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        await goLive([HAILED, OPERATOR]);
+        expect(rows()).toHaveLength(2);
+
+        // Session rouverte : resynchronisation, refusée.
+        realtime.open();
+        await settle();
+        refuse(status);
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(hasButton('Se reconnecter')).toBe(status === 401);
+
+        // Aucune relecture ni ligne sans geste de l'utilisateur, minuteur et flux compris.
+        await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+        vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 3);
+        await settle();
+        realtime.open();
+        await settle();
+        http.expectNone((r) => r.url === RIDES_URL);
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      },
+    );
+
     function modeText(): string {
       return typed(root.querySelector('[data-testid="rides-mode"]'));
     }
