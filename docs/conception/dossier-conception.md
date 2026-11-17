@@ -133,7 +133,7 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Tarif | Prix unique d'une course, avec historique | montant en XOF, date d'effet, date de fin, auteur de la modification |
 | Code promotionnel | Réduction créée par l'administrateur | code, type de réduction (montant en XOF ou pourcentage), valeur, période de validité, nombre d'usages total et par passager, actif, auteur |
 | Usage de code promotionnel | Journal des réductions appliquées | code, course, passager, réduction en XOF, statut (appliqué, libéré par une annulation), horodatages |
-| Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, code promotionnel, réduction, montant dû, prix final, mode de paiement prévu (intention), échéance du paiement mobile, statut, horodatages de chaque étape |
+| Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, code promotionnel, réduction, montant dû, prix final, mode de paiement prévu (intention), échéance du paiement mobile, statut, horodatages de chaque étape, date d'anonymisation (à 12 mois, voir ci-dessous) |
 | Événement de course | Journal des changements de statut | course, statut, acteur, horodatage, position |
 | Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut, montant remboursé, révision (compteur propre au paiement, qui ordonne ses états) |
 | Remboursement | Remboursement d'un paiement par le support ou l'administrateur | paiement, montant, mode (API du fournisseur ou manuel), motif, description de l'opération manuelle, référence du fournisseur, statut, auteur |
@@ -144,6 +144,8 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Alerte | Événement à traiter | type (sortie de zone, alerte de sécurité, tablette silencieuse, circulation hors service, entretien dû, permis bientôt expiré, prise de service hors planning), véhicule, chauffeur, course, service, statut |
 
 Les prix sont stockés en francs CFA entiers (XOF, sans décimale). Chaque course garde le prix annoncé au passager (le tarif en vigueur à sa création), la réduction promotionnelle et le montant dû (prix annoncé moins réduction), distincts du prix final, pour tracer tout écart. La catégorie des positions permet une durée de conservation propre aux positions hors service.
+
+Une course est gardée après 12 mois pour la caisse, les paiements et les statistiques, mais sans le nom ni le numéro du client d'une course saisie par l'opérateur, ni son départ et son arrivée précis (politique de confidentialité, §7 ; ADR 0061, décision 8). L'anonymisation est une mise à jour en place, faite une fois par une tâche planifiée du module `ride`, qui ne touche ni aux montants, ni aux statuts, ni au journal des transitions. Inventaire des colonnes, contraintes, tâche et questions ouvertes : [anonymisation-courses.md](anonymisation-courses.md) (issue #322).
 
 ## 6. Flux temps réel
 
@@ -244,6 +246,7 @@ La plateforme géolocalise des personnes en continu : la protection des données
 - Dossier chauffeur (pièce d'identité, permis, photo) : accès réservé au gestionnaire de flotte et à l'administrateur, fichiers chiffrés, consultations journalisées.
 - Minimisation : le chauffeur ne voit le numéro du passager que pendant la course ; l'historique de trajet n'est visible que du passager et du support habilité.
 - Durées de conservation à fixer avec la conformité (point ouvert en section 12) : positions en service, positions hors service (durée qui peut être plus courte), pièces du dossier chauffeur ; purge automatique des positions par la politique de rétention TimescaleDB.
+- Courses : anonymisation à 12 mois du nom et du numéro du client, du départ et de l'arrivée, la course restant pour les comptes ([anonymisation-courses.md](anonymisation-courses.md), #322).
 - Droits d'accès et de suppression exercés depuis l'app ou auprès du support.
 
 ## 9. Exigences non fonctionnelles
