@@ -145,3 +145,36 @@ Effet pour la question 45 : avec la règle B, une fin de service refusée tant q
 - [x] Durée d'une session de paiement (30 minutes) et motifs d'échec relevés sur la documentation officielle (15 novembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 11. Complément du 17 novembre 2026 : fermer une session Wave et rembourser un paiement
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #12 depuis le 1er novembre ; dépôt du dossier Wave non confirmé ; question 1 (ligne de Kanuuren) sans réponse.
+
+Fait du 16 novembre qui rend ce point utile : le titulaire a arbitré qu'un passager peut relancer son paiement en Orange Money sans bloquer la fin de service (#323, contrat 3.8.1 en #331). Une session Wave encore ouverte peut alors être payée en plus du paiement Orange Money.
+
+Source officielle : [Wave, « Checkout API »](https://docs.wave.com/checkout), consultée le 17 novembre 2026.
+
+| Point | Ce que dit Wave | Destinataire |
+| --- | --- | --- |
+| Fermer une session | `POST /v1/checkout/sessions/:id/expire` : « Expires an open Checkout Session, preventing it from being completed by any user » ; `409` si la session est déjà payée ou expirée | agent `architecte` (contrat 3.8.1 ou suivant : expirer la session Wave ouverte quand un autre moyen de paiement est lancé ou que les espèces sont encaissées) ; agent `backend` (adaptateur Wave) |
+| Paiement en cours au moment de la fermeture | non documenté | titulaire : question 4 à l'appel du geste 3 |
+| Rembourser | `POST /v1/checkout/sessions/:id/refund`, sans paramètre : remboursement total seulement ; un second appel ne crée pas de seconde opération | agent `backend` ; agent `architecte` (aucune route de remboursement au contrat) |
+| Échec d'un remboursement | erreur `checkout-refund-failed` : paiement non réussi, compte du payeur bloqué, ou solde du compte marchand insuffisant | titulaire : garder un solde sur le compte Wave de Kanuuren ; question 5 à l'appel |
+| Statuts | `checkout_status` : `open`, `complete`, `expired` ; `payment_status` : `processing`, `cancelled`, `succeeded` | agent `backend` (correspondance avec `PaymentStatus`) |
+| Clé d'idempotence | non documentée ; `client_reference` (255 caractères) sert à relier la session à la course | agent `backend` : `client_reference` = identifiant du paiement FIDJU |
+
+Effets à faire trancher plus tard (aucun n'est codé sans décision) :
+
+1. Double paiement (Wave payé après un paiement Orange Money ou des espèces) : remboursement automatique, remboursement par l'administrateur, ou avoir. L'ADR 0009 (paiement après la course) ne le traite pas. Question à poser au titulaire quand l'agent `architecte` écrira la règle.
+2. Le remboursement débite le solde marchand : sans solde, il échoue.
+
+### Questions à ajouter à l'appel au service entreprises (geste 3)
+
+4. Si un passager valide le paiement dans son application Wave au moment où nous fermons la session, le paiement passe-t-il ou est-il refusé ?
+5. Un remboursement est-il possible sans limite de durée, et est-il facturé au marchand ?
+
+### Cases pour #12
+
+- [x] Fermeture d'une session, remboursement et statuts Wave relevés sur la documentation officielle (17 novembre)
+
+— Équipe FIDJU (agent product-owner)
