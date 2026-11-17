@@ -825,6 +825,61 @@ describe('Courses : liste', () => {
       expect(summaryText()).not.toContain('a échoué');
     });
 
+    it.each([401, 403])(
+      'traite un refus %i de la relecture comme une lecture manuelle en échec : liste effacée (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+
+        await tick();
+        expectRides().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelector('[data-testid="rides-summary"] .read-at-warning')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        expect(hasButton('Réessayer')).toBe(false);
+        if (status === 401) {
+          button('Se reconnecter').click();
+          expect(auth.login).toHaveBeenCalledOnce();
+        } else {
+          expect(hasButton('Se reconnecter')).toBe(false);
+        }
+
+        // Aucune relecture sans geste de l'utilisateur tant que l'accès est refusé.
+        await tick();
+        await tick();
+        http.expectNone((r) => r.url === RIDES_URL);
+      },
+    );
+
+    it('garde la liste sur une erreur 500 ou réseau de la relecture automatique (#175)', async () => {
+      await load([HAILED, OPERATOR]);
+
+      await tick();
+      expectRides().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+
+      await tick();
+      expectRides().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+    });
+
     it('annonce une fois le premier échec de la relecture automatique, pas les suivants', async () => {
       await load([HAILED]);
 
