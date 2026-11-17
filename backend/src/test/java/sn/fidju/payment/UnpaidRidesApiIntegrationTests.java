@@ -65,7 +65,7 @@ import sn.fidju.account.security.TestTokens;
  */
 @SpringBootTest(properties = "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER)
 @AutoConfigureMockMvc
-@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
+@Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class, UnpaidRideTestClockConfiguration.class})
 @ExtendWith(OutputCaptureExtension.class)
 class UnpaidRidesApiIntegrationTests {
 
@@ -94,6 +94,9 @@ class UnpaidRidesApiIntegrationTests {
     @Autowired
     private ObjectMapper mapper;
 
+    @Autowired
+    private UnpaidRideTestClockConfiguration.SettableClock clock;
+
     private UUID driverA;
     private UUID driverB;
     private UUID openShift;
@@ -101,6 +104,8 @@ class UnpaidRidesApiIntegrationTests {
 
     @BeforeEach
     void anOpenAndAClosedShift() {
+        // Un jour après la fin des courses de référence : toutes dans la borne de séjour de 90 jours.
+        clock.set(T0.plus(Duration.ofDays(1)));
         emptyTables();
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
         TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
@@ -386,6 +391,50 @@ class UnpaidRidesApiIntegrationTests {
         list("OPERATOR", "")
                 .andExpect(jsonPath("$.items.length()").value(20))
                 .andExpect(jsonPath("$.nextCursor").isString());
+    }
+
+    // ---------------------------------------------------------------- durée de séjour (ADR 0061, décision 9)
+
+    /** Une course terminée il y a 89 jours 23 heures est listée ; il y a 90 jours et 1 seconde, elle n'est plus. */
+    @Test
+    void aRideIsListedForNinetyDaysAfterItsEnd() throws Exception {
+        Instant now = Instant.parse("2026-11-16T12:00:00Z");
+        clock.set(now);
+        UUID inside = insertUnpaid("HELEE", "CASH", driverA, V1, openShift,
+                now.minus(Duration.ofDays(89)).minus(Duration.ofHours(23)));
+        UUID onTheLimit = insertUnpaid("HELEE", "CASH", driverA, V1, openShift, now.minus(Duration.ofDays(90)));
+        insertUnpaid("HELEE", "CASH", driverA, V1, openShift, now.minus(Duration.ofDays(90)).minusSeconds(1));
+
+        assertThat(allIds("", 20)).containsExactly(onTheLimit, inside);
+
+        // Le temps passe : la borne est évaluée à chaque requête.
+        clock.set(now.plusSeconds(1));
+        assertThat(allIds("", 20)).containsExactly(inside);
+    }
+
+    /** Aucun filtre ni aucune page ne fait réapparaître une course sortie. */
+    @Test
+    void theBoundAppliesBeforeTheFiltersAndThroughThePagination() throws Exception {
+        Instant now = Instant.parse("2026-11-16T12:00:00Z");
+        clock.set(now);
+        Instant gone = now.minus(Duration.ofDays(91));
+        Instant kept = now.minus(Duration.ofDays(5));
+        insertUnpaid("HELEE", "CASH", driverB, V2, closedShift, gone);
+        insertUnpaid("HELEE", "CASH", driverA, V1, openShift, gone.plusSeconds(60));
+        UUID overdue = insertUnpaid("HELEE", "CASH", driverB, V2, closedShift, kept);
+        UUID recent = insertUnpaid("HELEE", "WAVE", driverA, V1, openShift, kept.plusSeconds(60));
+
+        assertThat(allIds("", 20)).containsExactly(overdue, recent);
+        assertThat(allIds("overdue=true", 20)).containsExactly(overdue);
+        assertThat(allIds("overdue=false", 20)).containsExactly(recent);
+        assertThat(allIds("driverId=" + driverB, 20)).containsExactly(overdue);
+        assertThat(allIds("shiftId=" + closedShift, 20)).containsExactly(overdue);
+        assertThat(allIds("paymentMethod=CASH", 20)).containsExactly(overdue);
+        assertThat(allIds("from=" + gone.minusSeconds(3600), 20)).containsExactly(overdue, recent);
+        assertThat(allIds("to=" + kept.plusSeconds(30), 20)).containsExactly(overdue);
+        assertThat(allIds("from=" + gone.minusSeconds(3600) + "&to=" + gone.plusSeconds(3600), 20)).isEmpty();
+        assertThat(allIds("", 1)).containsExactly(overdue, recent);
+        assertThat(allIds("overdue=true", 1)).containsExactly(overdue);
     }
 
     // ---------------------------------------------------------------- sortie à PAYEE

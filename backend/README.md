@@ -128,6 +128,13 @@ Les tables `<module>_idempotent_requests` gardent, par appelant et par clé, la 
 - **Droits** : suppression sous `fidju_app`, qui a `DELETE` sur ces tables (`roles-coeur.sh` ; `afterMigrate.sql` ne le retire pas).
 - **Index** : aucun sur `created_at`. Au volume du pilote (3 tricycles, au plus quelques milliers de lignes par table sur 30 jours), un parcours séquentiel horaire coûte moins qu'un index tenu à chaque écriture idempotente.
 
+### Durée de séjour des courses impayées (`listUnpaidRides`)
+
+ADR 0061, décision 9, écrite dans le contrat 3.8.0 (`PaymentSettings.unpaidRideListingDays`) : la liste ne rend que les courses dont l'heure du serveur ne dépasse pas `ride.completedAt + unpaidRideListingDays × 24 h`. Passé ce délai, une course toujours impayée sort de la liste ; elle reste dans l'historique des courses.
+
+- **Propriété** : `fidju.payment.unpaid-ride-listing-days`, défaut `90`, de 1 à 364 ; une autre valeur empêche le cœur de démarrer, avec un message qui nomme la propriété (`UnpaidRideListingProperties`). `getPaymentSettings` et `updatePaymentSettings` ne sont pas encore dans le cœur : la table des paramètres d'administration remplacera cette propriété comme source de la valeur en vigueur. **Toute autre valeur que 90 impose de mettre à jour au préalable la politique de confidentialité et le registre des traitements** (avis de l'agent conformite) : au démarrage, une valeur différente de 90 est journalisée en `WARN`, avec le nom de la propriété et la valeur, sans donnée personnelle.
+- **Règle** : évaluée à chaque requête, avec l'horloge du cœur ; la limite est incluse (une course terminée il y a exactement 90 jours est listée). Elle s'applique avant `overdue`, `driverId`, `shiftId`, `paymentMethod`, `from`, `to` et la pagination par curseur : elle relève au besoin l'heure de début de la lecture (`from`) sans jamais l'abaisser, si bien qu'aucun filtre ni curseur ne fait réapparaître une course sortie.
+
 ### Configuration par profil
 
 | Profil | Adresse et rôles | Mots de passe |
