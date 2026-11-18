@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.8.1
+  version: 3.9.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -31,6 +31,24 @@ info:
     porte l'extension `x-roles` : liste des rôles autorisés parmi `PASSENGER`, `DRIVER`, `OPERATOR`,
     `FLEET_MANAGER`, `SUPPORT`, `ADMIN` et `TABLET`. Une liste vide signifie une route publique (sans
     jeton), protégée autrement (limitation de débit, signature du fournisseur ou jeton de partage).
+
+    **Opérations ouvertes aussi sans compte** (ADR 0061, décision 3) : `createPriceEstimate` et
+    `listLandmarks`. Elles déclarent `security: [{}, {bearerAuth: []}]` : l'appel sans jeton est
+    admis, et `x-roles` liste les rôles admis **quand un jeton est présenté**. Règles communes :
+
+    - **Sans en-tête `Authorization`**, l'appel est anonyme : le cœur ne cherche aucun identifiant
+      d'appelant (ni compte, ni appareil, ni numéro) et ne rattache rien à un compte.
+    - **Avec un jeton**, le jeton est contrôlé comme sur toute autre route : jeton invalide ou expiré,
+      `401 UNAUTHENTICATED`, jamais un repli sur l'appel anonyme ; rôle absent de `x-roles`,
+      `403 FORBIDDEN` (`TABLET` compris, refus par défaut ci-dessous) ; contrôles de la tablette pour
+      `DRIVER`.
+    - **Limite de débit des appels anonymes** : par adresse IP de l'appelant et globale (tous les
+      appels anonymes de l'opération), `429 RATE_LIMITED` avec `Retry-After`. L'adresse IP est celle
+      que voit le proxy inverse de confiance de la plateforme, jamais un en-tête fourni par le client.
+      Elle sert au seul compteur de la limite, en mémoire, le temps de la fenêtre : elle n'est ni
+      enregistrée avec la réponse, ni journalisée avec les points demandés. Seuils et fenêtres sont
+      des paramètres de configuration serveur, sans valeur dans le contrat (question 51 de
+      `docs/api/README.md`) ; les appels avec jeton n'entrent pas dans ces limites.
 
     `TABLET` n'est pas un utilisateur : c'est l'identité propre de chaque tablette embarquée, le
     compte de service de son client Keycloak, qui sert uniquement à envoyer les positions hors
@@ -117,7 +135,9 @@ info:
     opérations appelées depuis les apps mobiles et la tablette (rôles `PASSENGER`, `DRIVER` ou
     `TABLET`), ainsi que sur la route publique `requestOtp`, et facultatif mais recommandé ailleurs.
     Seule exception : `verifyOtp`, qui ne porte pas cet en-tête (voir la règle sur les secrets
-    ci-dessous).
+    ci-dessous). Un appel **anonyme** de `createPriceEstimate` (section « Sécurité et rôles ») n'a
+    pas d'appelant auquel rattacher la clé : l'en-tête y est facultatif, ignoré s'il est envoyé, et
+    rien n'est mémorisé.
 
     **Aucun secret mémorisé.** Une réponse qui contient des jetons (accès, renouvellement,
     identité) ou un autre secret d'authentification (code, mot de passe, clé) n'est **jamais**
@@ -360,6 +380,13 @@ tags:
         au paiement mobile, attendu à l'encaissement en espèces et compté dans la caisse attendue.
       - L'usage est enregistré à la création de la course (journal `listPromoCodeRedemptions`) et
         libéré si la course est annulée. Pas de code sur une course hélée.
+
+      **Prix vu sans compte** (ADR 0061, décision 3) : le passager voit le prix avant de se
+      connecter ; la connexion s'ouvre quand il touche « Commander ». `createPriceEstimate` admet
+      donc l'appel sans jeton, sans code promotionnel, et cette estimation anonyme n'est pas
+      enregistrée ; après la connexion, l'app demande une estimation avec le jeton du passager pour
+      les mêmes points, puis commande (`createPassengerRide`), sans ressaisie. Règles détaillées dans
+      l'opération.
   - name: ride
     description: |
       Courses : création (app passager, opérateur, course hélée), consultation, transitions,
@@ -3003,9 +3030,49 @@ paths:
         Erreurs : `422 PROMO_CODE_INVALID` (inconnu, inactif ou hors période),
         `422 PROMO_CODE_EXHAUSTED`, `422 PROMO_CODE_PASSENGER_LIMIT_REACHED`. Le chauffeur (course
         hélée) ne peut pas saisir de code. Sans code, `discountXof` vaut 0.
+
+        **Conservation** (ADR 0035, point 3 ; issue #121) : une estimation enregistrée est supprimée
+        24 heures après `expiresAt`, et sa réponse mémorisée avec la clé d'idempotence 24 heures
+        après sa création.
+
+        **Appel sans compte** (ADR 0061, décision 3 ; règles communes dans la section « Sécurité et
+        rôles ») : sans en-tête `Authorization`, l'estimation est calculée pour l'affichage du prix
+        avant la connexion.
+
+        - **Ce que l'appelant anonyme envoie** : `pickup` et `dropoff` seulement. `promoCode` ou
+          `customerPhone` dans un appel anonyme : `401 UNAUTHENTICATED`, rien n'est calculé (le code
+          promotionnel se vérifie contre les usages d'un passager, ADR 0013, et le numéro du client
+          est réservé à l'opérateur).
+        - **Ce qu'il reçoit** : le même schéma `PriceEstimate` qu'avec un jeton, avec le contrôle de
+          zone (`422 OUTSIDE_SERVICE_AREA`), le tarif en vigueur, `discountXof` à 0, `amountDueXof`
+          égal à `priceXof`, `promoCode` à `null`, les points envoyés, et la distance, la durée et le
+          tracé quand ils sont calculables. Aucune donnée personnelle : la réponse ne contient que
+          ce que l'appelant a envoyé et des données publiques du tarif.
+        - **Rien n'est enregistré** : ni l'estimation, ni ses points, ni la réponse (aucune
+          mémorisation avec une clé d'idempotence, l'en-tête `Idempotency-Key` étant ignoré). `id`
+          est généré pour respecter le schéma mais ne désigne aucune estimation : repris dans
+          `createPassengerRide` ou `createOperatorRide`, il est traité comme une estimation inconnue
+          (`404 RESOURCE_NOT_FOUND`). Aucun appel anonyme n'est journalisé avec ses points ni avec
+          l'adresse IP de l'appelant.
+        - **Commande** : après la connexion, l'app demande une nouvelle estimation avec le jeton du
+          passager, pour les mêmes points et avec le code promotionnel éventuel, puis commande avec
+          l'identifiant de cette estimation. Si le prix ou le montant dû diffère de celui affiché
+          sans compte (tarif modifié entre-temps, réduction du code), l'app affiche le nouveau
+          montant avant d'envoyer la commande.
+        - **Limite de débit** : `429 RATE_LIMITED` avec `Retry-After`, par adresse IP et globale,
+          seuils et fenêtres en configuration serveur (question 51 de `docs/api/README.md`). Tout
+          appel anonyme compte, quelle que soit sa réponse.
+
+        **Avec un jeton** (`PASSENGER`, `OPERATOR`, `DRIVER`) : comportement inchangé.
+        `Idempotency-Key` y reste obligatoire (absent : `400 IDEMPOTENCY_KEY_MISSING`), l'estimation
+        est enregistrée, rattachée au compte appelant, et seule une estimation de ce compte est
+        reprise à la création de sa course.
+      security:
+        - {}
+        - bearerAuth: []
       x-roles: [PASSENGER, OPERATOR, DRIVER]
       parameters:
-        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
       requestBody:
         required: true
         content:
@@ -3029,6 +3096,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /api/v1/admin/pricing/fare:
     put:
       tags: [pricing]
@@ -3255,7 +3324,20 @@ paths:
       tags: [ride]
       operationId: listLandmarks
       summary: Lister les repères locaux
-      description: Repères proposés en raccourcis et dans la recherche (liste issue de la story L0-06). Tri par nom.
+      description: |
+        Repères proposés en raccourcis et dans la recherche (liste issue de la story L0-06). Tri par nom.
+
+        **Appel sans compte** (ADR 0061, décision 3 ; règles communes dans la section « Sécurité et
+        rôles ») : sans en-tête `Authorization`, la liste est servie au passager qui choisit sa
+        destination avant de se connecter. Elle est identique avec ou sans jeton : nom, quartier et
+        point de lieux publics de Ziguinchor, aucune donnée personnelle. Rien n'est enregistré ni
+        rattaché à un appelant. Limite de débit des appels anonymes : `429 RATE_LIMITED` avec
+        `Retry-After`, par adresse IP et globale, seuils et fenêtres en configuration serveur
+        (question 51 de `docs/api/README.md`). Avec un jeton (`PASSENGER`, `DRIVER`, `OPERATOR`) :
+        comportement inchangé.
+      security:
+        - {}
+        - bearerAuth: []
       x-roles: [PASSENGER, DRIVER, OPERATOR]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -3273,6 +3355,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /api/v1/places/search:
     get:
       tags: [ride]
@@ -3390,6 +3474,11 @@ paths:
         après la course (ADR 0009). Erreurs : `ESTIMATE_EXPIRED`, `PAYMENT_PROVIDER_NOT_AVAILABLE`
         (Orange Money au lot 1), `PROMO_CODE_EXHAUSTED`, `PROMO_CODE_PASSENGER_LIMIT_REACHED`,
         `OUTSIDE_SERVICE_AREA` (ci-dessous).
+
+        **Estimation reprise** : seule une estimation demandée avec le jeton du passager appelant est
+        reprise. L'identifiant d'une estimation anonyme (`createPriceEstimate` sans jeton, ADR 0061,
+        décision 3), qui n'est pas enregistrée, ou d'une estimation d'un autre compte reçoit
+        `404 RESOURCE_NOT_FOUND`.
 
         **Destination hors zone** (ADR 0061, décision 4) : le cœur contrôle lui-même la destination
         (`dropoff.point`) contre la zone de service à la création, sans se fier au contrôle de l'app
@@ -5115,7 +5204,7 @@ components:
       description: Trop de requêtes (`RATE_LIMITED`, `OTP_LOCKED`, `OTP_RESEND_TOO_SOON`).
       headers:
         Retry-After:
-          description: Nombre de secondes avant de réessayer (pour `OTP_LOCKED`, temps restant du blocage du numéro). Toujours présent sur les réponses `429` de `requestOtp` et `verifyOtp`.
+          description: Nombre de secondes avant de réessayer (pour `OTP_LOCKED`, temps restant du blocage du numéro). Toujours présent sur les réponses `429` de `requestOtp`, `verifyOtp`, `createPriceEstimate` et `listLandmarks`.
           schema:
             type: integer
             format: int32
@@ -7318,7 +7407,7 @@ components:
         id:
           type: string
           format: uuid
-          description: Identifiant à reprendre à la création de la course.
+          description: Identifiant à reprendre à la création de la course. Pour une estimation anonyme (appel sans jeton), identifiant généré mais non enregistré, refusé à la création d'une course (`404 RESOURCE_NOT_FOUND`).
         priceXof:
           type: integer
           format: int64
@@ -7854,7 +7943,7 @@ components:
         priceEstimateId:
           type: string
           format: uuid
-          description: Estimation valide ; le prix annoncé, le code promotionnel, la réduction et le montant dû en sont repris.
+          description: Estimation valide, demandée avec le jeton du passager appelant ; le prix annoncé, le code promotionnel, la réduction et le montant dû en sont repris. L'identifiant d'une estimation anonyme n'est pas accepté (`404 RESOURCE_NOT_FOUND`).
         pickup:
           $ref: '#/components/schemas/Place'
         dropoff:
