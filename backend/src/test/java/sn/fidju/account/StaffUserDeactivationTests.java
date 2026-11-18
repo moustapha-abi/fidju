@@ -27,6 +27,7 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.StaffUserViews.User;
+import sn.fidju.account.security.AccountSessions;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
@@ -48,6 +49,7 @@ class StaffUserDeactivationTests {
     private StaffUserRepository users;
     private KeycloakAdminJournal keycloak;
     private AccountDeactivationGuard guard;
+    private AccountSessions sessions;
     private StaffUserService service;
 
     @BeforeEach
@@ -55,12 +57,14 @@ class StaffUserDeactivationTests {
         users = mock(StaffUserRepository.class);
         keycloak = mock(KeycloakAdminJournal.class);
         guard = mock(AccountDeactivationGuard.class);
+        sessions = mock(AccountSessions.class);
         StaticListableBeanFactory guards = new StaticListableBeanFactory(Map.<String, Object>of("guard", guard));
         service = new StaffUserService(
                 users,
                 keycloak,
                 mock(StaffUserAccessTrace.class),
                 guards.getBeanProvider(AccountDeactivationGuard.class),
+                sessions,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

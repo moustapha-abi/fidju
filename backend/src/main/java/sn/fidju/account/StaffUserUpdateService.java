@@ -10,8 +10,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.StaffUserViews.User;
+import sn.fidju.account.security.AccountSessions;
 
 /**
  * Modification d'un compte chauffeur ou back-office ({@code updateUser}, L1-ACC-02) : identité, rôles et profil
@@ -63,6 +66,12 @@ import sn.fidju.account.StaffUserViews.User;
  * retirés dans Keycloak ({@code REMOVE_REALM_ROLES}), pour qu'une session ouverte sans double facteur ne les garde
  * pas ; si elle échoue aussi, un journal {@code ERROR} signale le compte à reprendre à la main.
  *
+ * <p><b>Sessions STOMP</b> : dès qu'un appel de modification des rôles va être tenté dans Keycloak (retrait, ajout ou
+ * révocation des sessions), les sessions {@code /ws} ouvertes du compte sont fermées à la fin de la transaction
+ * ({@code ERROR} {@code TOKEN_EXPIRED}, {@link AccountSessions}), validée ou annulée : un échec en cours de route peut
+ * laisser dans Keycloak des rôles déjà changés. Aucune fermeture sans changement de rôles, ni sur un refus décidé avant
+ * (identité comprise).
+ *
  * <p>Un refus métier ({@link AccountException}) est toujours décidé avant toute écriture, locale ou dans Keycloak :
  * la transaction est validée (pour la mémorisation par clé d'idempotence) sans rien laisser derrière elle.
  */
@@ -78,13 +87,19 @@ class StaffUserUpdateService {
     private final StaffUserRepository users;
     private final KeycloakAdminJournal keycloak;
     private final StaffUserChangeTrace changeTrace;
+    private final AccountSessions sessions;
     private final Clock clock;
 
     StaffUserUpdateService(
-            StaffUserRepository users, KeycloakAdminJournal keycloak, StaffUserChangeTrace changeTrace, Clock clock) {
+            StaffUserRepository users,
+            KeycloakAdminJournal keycloak,
+            StaffUserChangeTrace changeTrace,
+            AccountSessions sessions,
+            Clock clock) {
         this.users = users;
         this.keycloak = keycloak;
         this.changeTrace = changeTrace;
+        this.sessions = sessions;
         this.clock = clock;
     }
 
@@ -134,6 +149,13 @@ class StaffUserUpdateService {
         }
         Set<Role> backOfficeRolesAdded = backOfficeRoles(result.rolesAdded());
         boolean rolesChanged = !result.rolesRemoved().isEmpty() || !result.rolesAdded().isEmpty();
+        if (rolesChanged) {
+            // Au moins un appel de modification des rôles va être tenté dans Keycloak (retrait, ajout ou révocation des
+            // sessions) : les sessions STOMP du compte seront fermées à la fin de la transaction, validée ou annulée,
+            // car un échec en cours de route peut laisser dans Keycloak des rôles déjà changés. Aucune fermeture sans
+            // changement de rôles, ni sur un refus décidé avant (404, 400, 422, 409, échec de l'identité).
+            closeSessionsAfterCompletion(userId);
+        }
         try {
             if (!result.rolesRemoved().isEmpty()) {
                 keycloak.removeRealmRoles(authorId, userId, result.rolesRemoved());
@@ -175,6 +197,38 @@ class StaffUserUpdateService {
         log.info("Compte {} modifié par {} : champs changés {}.", userId, authorId,
                 result.changed().stream().map(StaffUserUpdate.Field::contractName).toList());
         return StaffUserService.view(users.findById(userId).orElseThrow());
+    }
+
+    /**
+     * Ferme les sessions STOMP du compte ({@code TOKEN_EXPIRED}, motif « rôles modifiés ») à la fin de la transaction en
+     * cours, quelle qu'en soit l'issue : après la validation, donc après la révocation des sessions Keycloak, ou après
+     * l'annulation. Hors transaction, fermeture immédiate. Une seule fermeture par transaction et par compte.
+     */
+    private void closeSessionsAfterCompletion(UUID userId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            sessions.close(userId, AccountSessions.Closure.ROLES_CHANGED);
+            return;
+        }
+        for (TransactionSynchronization registered : TransactionSynchronizationManager.getSynchronizations()) {
+            if (registered instanceof RolesChangedClosure closure && closure.userId.equals(userId)) {
+                return;
+            }
+        }
+        TransactionSynchronizationManager.registerSynchronization(new RolesChangedClosure(userId));
+    }
+
+    private final class RolesChangedClosure implements TransactionSynchronization {
+
+        private final UUID userId;
+
+        RolesChangedClosure(UUID userId) {
+            this.userId = userId;
+        }
+
+        @Override
+        public void afterCompletion(int status) {
+            sessions.close(userId, AccountSessions.Closure.ROLES_CHANGED);
+        }
     }
 
     private static Set<Role> backOfficeRoles(Set<Role> roles) {

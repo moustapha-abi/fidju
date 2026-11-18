@@ -57,8 +57,7 @@ class StompAccessInterceptorSubscribeTests {
             new TabletEntryControls(null, null),
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            mock(TaskScheduler.class),
-            mock(MessageChannel.class));
+            new StompSessions(mock(TaskScheduler.class), mock(MessageChannel.class)));
 
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})

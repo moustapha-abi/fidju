@@ -20,6 +20,7 @@ import sn.fidju.account.KeycloakAdmin.ExistingKeycloakUser;
 import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.StaffUserViews.User;
 import sn.fidju.account.StaffUserViews.UserPage;
+import sn.fidju.account.security.AccountSessions;
 
 /**
  * Comptes chauffeurs et back-office (L1-ACC-02, partie 2a) : création dans Keycloak et dans la table locale, lecture,
@@ -67,6 +68,7 @@ class StaffUserService implements UserDirectory {
     private final KeycloakAdminJournal keycloak;
     private final StaffUserAccessTrace accessTrace;
     private final ObjectProvider<AccountDeactivationGuard> deactivationGuards;
+    private final AccountSessions sessions;
     private final Clock clock;
 
     StaffUserService(
@@ -74,11 +76,13 @@ class StaffUserService implements UserDirectory {
             KeycloakAdminJournal keycloak,
             StaffUserAccessTrace accessTrace,
             ObjectProvider<AccountDeactivationGuard> deactivationGuards,
+            AccountSessions sessions,
             Clock clock) {
         this.users = users;
         this.keycloak = keycloak;
         this.accessTrace = accessTrace;
         this.deactivationGuards = deactivationGuards;
+        this.sessions = sessions;
         this.clock = clock;
     }
 
@@ -168,6 +172,10 @@ class StaffUserService implements UserDirectory {
      * pire, le compte reste actif dans Keycloak avec ses sessions jusqu'au renvoi : il peut encore s'y connecter, mais
      * le cœur refuse tous ses jetons.
      *
+     * <p><b>Sessions STOMP</b> : les sessions {@code /ws} ouvertes du compte sont fermées ({@code ERROR}
+     * {@code ACCOUNT_DISABLED}, {@link AccountSessions}) après la validation de la transaction, y compris sur
+     * {@link IncompleteOperationException} ; aucune sur {@code 404} ni {@code 409 RIDE_IN_PROGRESS}.
+     *
      * <p><b>Renvoi</b> (avec ou sans la même clé) sur un compte déjà inactif : la ligne locale n'est pas réécrite (auteur
      * et heure de la désactivation gardés), les deux appels à Keycloak sont refaits (sans effet s'ils l'ont déjà été),
      * puis {@code 200}. Aucun chemin ne rend le compte actif : seul {@link #activate} le fait.
@@ -186,6 +194,10 @@ class StaffUserService implements UserDirectory {
                     AccountException.Code.RIDE_IN_PROGRESS,
                     "Ce chauffeur a une course en cours : il ne peut pas être désactivé avant la fin de la course.");
         }
+        // Sessions STOMP du compte fermées après la validation de la transaction, qu'elle se termine par une réussite
+        // ou par IncompleteOperationException (le compte local inactif est alors validé) ; rien avant, et rien sur les
+        // refus ci-dessus. Enregistré avant l'écriture : un échec de l'écriture annule la transaction, donc ne ferme rien.
+        closeSessionsAfterCommit(userId);
         if (user.enabled()) {
             users.updateEnabled(userId, false, authorId, clock.instant().truncatedTo(ChronoUnit.MILLIS));
         }
@@ -222,6 +234,24 @@ class StaffUserService implements UserDirectory {
         keycloak.setEnabled(authorId, userId, true);
         log.info("Compte {} réactivé par {}.", userId, authorId);
         return view(users.findById(userId).orElseThrow());
+    }
+
+    /**
+     * Ferme les sessions STOMP du compte ({@code ACCOUNT_DISABLED}) après la validation de la transaction en cours :
+     * c'est cette validation qui fait refuser les jetons du compte par le cœur. Hors transaction, il n'y a aucune
+     * validation à attendre : fermeture immédiate. La fermeture ne lève jamais d'exception.
+     */
+    private void closeSessionsAfterCommit(UUID userId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            sessions.close(userId, AccountSessions.Closure.ACCOUNT_DISABLED);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                sessions.close(userId, AccountSessions.Closure.ACCOUNT_DISABLED);
+            }
+        });
     }
 
     private boolean hasRideInProgress(UUID driverId) {
