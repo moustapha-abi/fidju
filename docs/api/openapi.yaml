@@ -45,8 +45,10 @@ info:
     - **Limite de débit des appels anonymes** : par adresse IP de l'appelant et globale (tous les
       appels anonymes de l'opération), `429 RATE_LIMITED` avec `Retry-After`. L'adresse IP est celle
       que voit le proxy inverse de confiance de la plateforme, jamais un en-tête fourni par le client.
-      Elle sert au seul compteur de la limite, en mémoire, le temps de la fenêtre : elle n'est ni
-      enregistrée avec la réponse, ni journalisée avec les points demandés. Seuils et fenêtres sont
+      Dans le cœur, elle ne sert qu'au compteur de la limite, en mémoire, le temps de la fenêtre.
+      Elle n'est ni enregistrée avec la réponse, ni journalisée avec les points demandés. Le journal
+      d'accès du frontal la garde avec la route et l'heure, sans le corps de la requête (journaux
+      techniques, registre T9). Seuils et fenêtres sont
       des paramètres de configuration serveur, sans valeur dans le contrat (question 51 de
       `docs/api/README.md`) ; les appels avec jeton n'entrent pas dans ces limites.
 
@@ -3046,14 +3048,14 @@ paths:
         - **Ce qu'il reçoit** : le même schéma `PriceEstimate` qu'avec un jeton, avec le contrôle de
           zone (`422 OUTSIDE_SERVICE_AREA`), le tarif en vigueur, `discountXof` à 0, `amountDueXof`
           égal à `priceXof`, `promoCode` à `null`, les points envoyés, et la distance, la durée et le
-          tracé quand ils sont calculables. Aucune donnée personnelle : la réponse ne contient que
-          ce que l'appelant a envoyé et des données publiques du tarif.
+          tracé quand ils sont calculables. Aucune donnée d'un compte ni d'un tiers : la réponse ne
+          contient que les points envoyés par l'appelant et des données publiques du tarif.
         - **Rien n'est enregistré** : ni l'estimation, ni ses points, ni la réponse (aucune
           mémorisation avec une clé d'idempotence, l'en-tête `Idempotency-Key` étant ignoré). `id`
           est généré pour respecter le schéma mais ne désigne aucune estimation : repris dans
           `createPassengerRide` ou `createOperatorRide`, il est traité comme une estimation inconnue
-          (`404 RESOURCE_NOT_FOUND`). Aucun appel anonyme n'est journalisé avec ses points ni avec
-          l'adresse IP de l'appelant.
+          (`404 RESOURCE_NOT_FOUND`). Le cœur ne journalise aucun appel anonyme avec ses points ni avec
+          l'adresse IP de l'appelant (journal d'accès du frontal : section « Sécurité et rôles »).
         - **Commande** : après la connexion, l'app demande une nouvelle estimation avec le jeton du
           passager, pour les mêmes points et avec le code promotionnel éventuel, puis commande avec
           l'identifiant de cette estimation. Si le prix ou le montant dû diffère de celui affiché
