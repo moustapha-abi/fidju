@@ -44,6 +44,9 @@ class FleetServiceTests {
     private final ObjectProvider<VehicleShiftGuard> guards = mock(ObjectProvider.class);
     private final VehicleShiftGuard guard = mock(VehicleShiftGuard.class);
 
+    private final org.springframework.context.ApplicationEventPublisher events =
+            mock(org.springframework.context.ApplicationEventPublisher.class);
+
     private FleetService service;
 
     @BeforeEach
@@ -51,7 +54,7 @@ class FleetServiceTests {
         when(guards.orderedStream()).thenAnswer(invocation -> Stream.of(guard));
         when(vehicles.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(tablets.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        service = new FleetService(vehicles, tablets, ids, Clock.fixed(NOW, ZoneOffset.UTC), guards);
+        service = new FleetService(vehicles, tablets, ids, Clock.fixed(NOW, ZoneOffset.UTC), guards, events);
     }
 
     // ---------------------------------------------------------------- véhicules
@@ -394,6 +397,7 @@ class FleetServiceTests {
         assertThat(revoked.associatedAt()).isEqualTo(NOW);
         assertThat(revoked.model()).isEqualTo(FleetEntitiesTests.tablet().model());
         verify(tablets).saveAndFlush(tablet);
+        verify(events).publishEvent(new TabletRevoked(TABLET_ID, NOW_MILLIS));
         // Service ouvert : la révocation n'en dépend pas et ne le touche pas (ADR 0041, point 3).
         verify(guard, never()).hasOpenShift(any());
     }
@@ -407,6 +411,7 @@ class FleetServiceTests {
 
         assertThat(service.revokeTablet(TABLET_ID).revokedAt()).isEqualTo(first);
         verify(tablets, never()).saveAndFlush(any());
+        verify(events, never()).publishEvent(any(Object.class));
     }
 
     @Test

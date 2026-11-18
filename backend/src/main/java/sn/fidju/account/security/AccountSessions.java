@@ -20,7 +20,9 @@ public interface AccountSessions {
         /** Compte désactivé ({@code deactivateUser}). */
         ACCOUNT_DISABLED(Code.ACCOUNT_DISABLED, "compte désactivé"),
         /** Rôles du compte modifiés ({@code updateUser}) : le client renouvelle son jeton (section 5, étape 3). */
-        ROLES_CHANGED(Code.TOKEN_EXPIRED, "rôles modifiés");
+        ROLES_CHANGED(Code.TOKEN_EXPIRED, "rôles modifiés"),
+        /** Tablette révoquée ({@code revokeTablet}, ADR 0040, point 9) : ses jetons sont refusés dès lors. */
+        TABLET_REVOKED(Code.TABLET_REVOKED, "tablette révoquée");
 
         private final Code code;
         private final String reason;
@@ -44,4 +46,10 @@ public interface AccountSessions {
      * n'a aucune session ouverte. Ne lève jamais d'exception.
      */
     void close(UUID accountId, Closure closure);
+
+    /**
+     * Ferme toutes les sessions ouvertes avec un jeton du client de la tablette {@code tabletId} (la tablette résolue
+     * au {@code CONNECT}). Sans effet si la tablette n'a aucune session ouverte. Ne lève jamais d'exception.
+     */
+    void closeTablet(UUID tabletId, Closure closure);
 }

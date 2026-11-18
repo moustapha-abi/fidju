@@ -16,7 +16,7 @@
  * {@link sn.fidju.fleet.OdometerReadingSource}, {@link sn.fidju.fleet.OdometerReadingStatus},
  * {@link sn.fidju.fleet.OdometerReadingCorrection}, {@link sn.fidju.fleet.NewOdometerReading}), dont les relevés de prise
  * et de fin de service appelés par le module {@code driver} ; SPI {@link sn.fidju.fleet.VehicleShiftGuard} et
- * {@link sn.fidju.fleet.ShiftOdometerCorrections}. Événement publié : {@link sn.fidju.fleet.MaintenanceDueChanged}
+ * {@link sn.fidju.fleet.ShiftOdometerCorrections}. Événements publiés : {@link sn.fidju.fleet.TabletRevoked} (révocation d'une tablette, consommé par {@code account} pour fermer ses sessions STOMP, L1-ACC, #349) et {@link sn.fidju.fleet.MaintenanceDueChanged}
  * (réévaluation d'une échéance d'entretien, consommé par {@code tracking} pour l'alerte {@code MAINTENANCE_DUE} ;
  * L1-FLT-02, partie 6a). Entités, dépôts, règles de calcul de l'échéance, registre des relevés
  * et contrôleurs des routes {@code /api/v1/vehicles} (relevés de kilométrage compris), {@code /api/v1/tablets},

@@ -258,11 +258,20 @@ final class StompAccessInterceptor implements ChannelInterceptor {
         }
         // Session inscrite au registre avant la relecture de l'annuaire : une désactivation validée après la première
         // lecture ferme cette session (déjà inscrite) ou est vue par la relecture, jamais ni l'une ni l'autre.
-        sessions.open(accessor.getSessionId(), userId, expiresAt);
+        sessions.open(accessor.getSessionId(), userId, expiresAt, tablet == null ? null : tablet.tabletId());
         Optional<DirectoryUser> reread = users.findById(userId);
         if (reread.isPresent() && !reread.get().enabled()) {
             sessions.forget(accessor.getSessionId());
             throw refusal(Code.ACCOUNT_DISABLED, "compte désactivé", headers, userId);
+        }
+        if (tablet != null) {
+            // Même principe pour la tablette : une révocation validée après le premier contrôle ferme cette session
+            // (déjà inscrite) ou est vue par cette relecture.
+            TabletEntryControls.Outcome again = tablets.check(jwt, authentication.getAuthorities());
+            if (again.refused()) {
+                sessions.forget(accessor.getSessionId());
+                throw refusal(code(again.refusal()), again.reason(), headers, userId);
+            }
         }
         // Marque de la session authentifiée par CONNECT : seule source de l'appelant pour les trames suivantes.
         attributes.put(AUTHENTICATION_ATTRIBUTE, authentication);

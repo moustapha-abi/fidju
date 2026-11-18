@@ -58,10 +58,13 @@ final class StompSessions implements AccountSessions {
     /** Session ouverte : la tâche d'expiration est posée après l'enregistrement de l'entrée. */
     private static final class Open {
         private final UUID accountId;
+        /** Tablette résolue au CONNECT ({@code DRIVER}), {@code null} pour les autres sessions. */
+        private final UUID tabletId;
         private volatile ScheduledFuture<?> task;
 
-        Open(UUID accountId) {
+        Open(UUID accountId, UUID tabletId) {
             this.accountId = accountId;
+            this.tabletId = tabletId;
         }
 
         void cancel() {
@@ -78,10 +81,15 @@ final class StompSessions implements AccountSessions {
      * programmation) trouve déjà sa session.
      */
     void open(String sessionId, UUID accountId, Instant expiresAt) {
+        open(sessionId, accountId, expiresAt, null);
+    }
+
+    /** Comme {@link #open(String, UUID, Instant)}, avec la tablette de la session ({@code null} si elle n'en a pas). */
+    void open(String sessionId, UUID accountId, Instant expiresAt, UUID tabletId) {
         if (sessionId == null) {
             return;
         }
-        Open open = new Open(accountId);
+        Open open = new Open(accountId, tabletId);
         Open previous = sessions.put(sessionId, open);
         if (previous != null) {
             previous.cancel();
@@ -140,6 +148,34 @@ final class StompSessions implements AccountSessions {
             }
         } catch (RuntimeException e) {
             LOG.warn("Fermeture des sessions STOMP du compte {} impossible ({}) : {}.", accountId,
+                    closure.code(), e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    public void closeTablet(UUID tabletId, Closure closure) {
+        try {
+            // Au plus une poignée de sessions au pilote (ADR 0006) : parcours du registre, sans second index.
+            for (Map.Entry<String, Open> entry : Map.copyOf(sessions).entrySet()) {
+                Open open = entry.getValue();
+                String sessionId = entry.getKey();
+                if (!tabletId.equals(open.tabletId)) {
+                    continue;
+                }
+                if (sendError(sessionId, closure.code())) {
+                    if (sessions.remove(sessionId, open)) {
+                        open.cancel();
+                        detach(sessionId, open.accountId);
+                    }
+                    LOG.info("Session STOMP {} fermée ({}) : {}, tablette {}.", sessionId, closure.code(),
+                            closure.reason(), tabletId);
+                } else {
+                    LOG.warn("Session STOMP {} : fermeture impossible ({}) : {}, tablette {}.", sessionId,
+                            closure.code(), closure.reason(), tabletId);
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.warn("Fermeture des sessions STOMP de la tablette {} impossible ({}) : {}.", tabletId,
                     closure.code(), e.getClass().getSimpleName());
         }
     }
