@@ -74,7 +74,7 @@ Critères d'acceptation
 - Les rôles opérateur, gestionnaire, support et administrateur existent dans Keycloak et sont vérifiés par l'API.
 - Le back-office exige mot de passe et double facteur.
 - Étant donné un chauffeur créé par l'administrateur dans Keycloak, avec son matricule comme identifiant et un mot de passe, quand il saisit identifiant et mot de passe sur la tablette, alors il est connecté. Aucun code SMS n'est demandé au chauffeur ; les passagers gardent la connexion par code SMS (L1-ACC-01) (ADR 0010).
-- Étant donné un identifiant ou un mot de passe erroné, quand le chauffeur valide, alors un message en français et en wolof indique l'échec sans préciser lequel des deux est faux ; au-delà du nombre de tentatives paramétré, la connexion est bloquée pendant la durée paramétrée.
+- Étant donné un identifiant ou un mot de passe erroné, quand le chauffeur valide, alors un message en français indique l'échec sans préciser lequel des deux est faux ; au-delà du nombre de tentatives paramétré, la connexion est bloquée pendant la durée paramétrée.
 - Étant donné un chauffeur désactivé par l'administrateur, quand il tente de se connecter, alors la connexion est refusée.
 - Étant donné une tablette partagée entre les chauffeurs d'un même tricycle, quand le chauffeur ferme son service (L1-DRV-01), alors il est déconnecté et la tablette revient à l'écran de connexion : la session ne reste pas ouverte pour le chauffeur suivant.
 - Étant donné une session laissée ouverte sur la tablette, quand le délai d'expiration paramétré est écoulé, alors la session expire et la tablette revient à l'écran de connexion.
@@ -106,17 +106,17 @@ Exigences des stores (textes à revérifier sur les pages officielles avant chaq
 Critères d'acceptation
 
 Dans l'app passager
-- Étant donné un passager connecté, quand il ouvre l'onglet « Compte », alors il voit « Supprimer mon compte », avec un pictogramme, en français ou en wolof selon son profil, à deux appuis au plus de l'accueil.
+- Étant donné un passager connecté, quand il ouvre l'onglet « Compte », alors il voit « Supprimer mon compte », avec un pictogramme, en français, à deux appuis au plus de l'accueil.
 - Étant donné un passager qui appuie sur « Supprimer mon compte », alors un écran de confirmation dit, en phrases courtes avec pictogrammes : ce qui est supprimé, ce qui est gardé et pendant combien de temps (pièces comptables), le délai de traitement, et que la suppression est définitive. Il propose « Annuler » et « Supprimer définitivement », distincts par la couleur et la position, zones tactiles d'au moins 48 dp.
 - Étant donné l'écran de confirmation, quand le passager appuie sur « Annuler », alors rien ne change et il revient à « Compte ».
 - Étant donné un passager qui confirme, quand le serveur accepte la demande, alors l'app affiche « Compte supprimé » avec le délai d'effacement, efface du téléphone les jetons, l'historique en cache et la file locale du compte, et revient à l'écran de connexion. Le parcours tient en 3 écrans : « Compte », confirmation, résultat.
-- Étant donné une course du passager dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) ou terminée non payée (`TERMINEE`), quand il demande la suppression, alors l'app applique la règle retenue à la question ouverte 2 et en affiche la raison en français et en wolof.
-- Les libellés sont dans les fichiers de traduction `fr` et `wo`, jamais en dur.
+- Étant donné une course du passager dans un statut actif (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE`) ou terminée non payée (`TERMINEE`), quand il demande la suppression, alors l'app applique la règle retenue à la question ouverte 2 et en affiche la raison en français.
+- Les libellés sont dans le fichier de traduction `fr`, jamais en dur (ADR 0057).
 
 Réseau dégradé et erreurs
 - Étant donné une app sans réseau, quand le passager confirme la suppression, alors l'app l'indique clairement et applique la règle retenue à la question ouverte 3 ; elle n'affiche jamais « Compte supprimé » sans réponse du serveur.
 - Étant donné une réponse perdue après la confirmation, quand l'app renvoie la demande avec la même clé `Idempotency-Key`, alors la demande est traitée une seule fois et l'app reçoit le même résultat.
-- Étant donné une erreur du serveur, alors l'app affiche un message en français et en wolof, le compte reste actif et le passager peut réessayer.
+- Étant donné une erreur du serveur, alors l'app affiche un message en français, le compte reste actif et le passager peut réessayer.
 - Étant donné un compte supprimé, quand une autre installation de l'app (autre téléphone) appelle l'API avec un ancien jeton, alors l'appel est refusé et l'app revient à l'écran de connexion.
 
 Effets sur le serveur
@@ -165,7 +165,7 @@ Questions ouvertes
 9. Notes données et reçues par le passager, signalements, alertes de sécurité en cours de traitement : supprimées, rendues anonymes ou gardées pour leur propre durée (T7, T8). Note moyenne du chauffeur recalculée ou non.
 10. Limite d'usage par passager des codes promotionnels (L1-PRC-02) : un passager qui supprime son compte puis en recrée un retrouve ses usages. Garder une empreinte du numéro pour cette seule limite, ou accepter ce risque.
 11. SMS de confirmation après la suppression : oui ou non.
-12. Langue de la page web : français seul, comme le reste du site (L0-08), ou français et wolof.
+12. Langue de la page web : tranchée par l'ADR 0057 : français seul, comme le reste du site (L0-08).
 13. Suppression d'une partie des données sans supprimer le compte : permise mais non exigée par Google Play ; hors périmètre du lot 1, sauf avis contraire.
 14. Libellés, pictogrammes et emplacement dans l'onglet « Compte » : à faire figurer dans les maquettes et le prototype (agent `design`) ; l'écran « Compte » n'est pas encore décrit dans `docs/conception/maquettes.md`.
 
@@ -195,7 +195,7 @@ En tant que gestionnaire, je veux suivre le kilométrage et planifier les entret
 
 Critères d'acceptation
 - Étant donné un chauffeur qui ouvre ou ferme son service (L1-DRV-01), quand il saisit le kilométrage sur la tablette, alors le relevé est enregistré sur le service et sur le véhicule.
-- Étant donné un kilométrage saisi inférieur au dernier relevé du véhicule, quand le chauffeur valide, alors la saisie est refusée avec un message ; seul le gestionnaire peut corriger un relevé au back-office, et la correction est journalisée (qui, quand, ancienne et nouvelle valeur).
+- Étant donné un kilométrage saisi inférieur au dernier relevé du véhicule, quand le chauffeur valide, alors la saisie est refusée avec un message qui invite à vérifier le compteur et ajoute : « Si le compteur est juste, prévenez le gestionnaire. » ; seul le gestionnaire peut corriger un relevé au back-office, et la correction est journalisée (qui, quand, ancienne et nouvelle valeur).
 - Étant donné un véhicule, quand le gestionnaire planifie un entretien, alors il en fixe la nature et l'échéance, par seuil de kilométrage ou par date.
 - Étant donné un entretien planifié, quand le kilométrage du véhicule atteint le seuil ou que la date est atteinte, alors une alerte « entretien dû » apparaît au back-office avec le véhicule, la nature de l'entretien et l'échéance.
 - Étant donné un véhicule à entretenir, quand le gestionnaire le passe au statut `MAINTENANCE`, alors il n'est plus proposé au dispatch (L1-DSP-01) ni à l'attribution manuelle (L1-DSP-02).
@@ -203,6 +203,7 @@ Critères d'acceptation
 - Étant donné un entretien réalisé, quand le gestionnaire l'enregistre (date, kilométrage, description, en un seul champ, ADR 0046) et remet le véhicule au statut `ACTIVE`, alors l'entretien rejoint l'historique du véhicule, consultable au back-office.
 - Chaque changement de statut de véhicule est journalisé (qui, quand, ancien et nouveau statut).
 - Étant donné une tablette sans réseau, quand le chauffeur saisit le kilométrage, alors le relevé est mis en file avec l'ouverture ou la fermeture du service et renvoyé au retour du réseau, sans doublon.
+- Étant donné un kilométrage saisi supérieur de plus de 300 km au dernier relevé du véhicule, à l'ouverture comme à la fermeture du service, quand le chauffeur valide, alors le téléphone affiche le dernier relevé, le relevé saisi et l'écart, et propose « Corriger » ou « C'est bien ça » ; le relevé n'est pas refusé (ADR 0060, point 2). Le refus d'un relevé inférieur au dernier ne change pas.
 
 Questions ouvertes
 - Statuts de véhicule : `ACTIVE`, `MAINTENANCE`, `RETIRED` retenus de fait, sauf avis contraire du product owner.
@@ -210,6 +211,8 @@ Questions ouvertes
 - Alerte anticipée avant l'échéance (en kilomètres ou en jours) : souhaitée ou non, et valeur à paramétrer.
 - Prise de service sur un véhicule au statut `MAINTENANCE` : refusée ou seulement signalée.
 - Coût de l'entretien à enregistrer : oui ou non.
+- Seuil de 300 km de l'avertissement : valeur de départ (ADR 0060), à remplacer si le titulaire retient l'estimation des kilomètres parcourus par les positions du téléphone, comparée au relevé saisi. Non tranché.
+- Contrôle côté cœur : le cœur doit-il savoir que le chauffeur a confirmé un relevé élevé, et revérifier le relevé à sa réception ? À proposer par l'architecte (ADR 0060) ; sans changement du contrat, l'avertissement reste un contrôle de l'app seule.
 
 ### L1-DRV-01 — Prise et fin de service
 
@@ -226,6 +229,9 @@ Critères d'acceptation
 - Étant donné un service ouvert, quand le chauffeur le ferme, alors le système crée automatiquement la remise de caisse du service avec son montant attendu (L1-DRV-02, ADR 0012) ; le chauffeur ne saisit aucun montant de remise.
 - Étant donné un service fermé, quand la fermeture est confirmée, alors le chauffeur est déconnecté de la tablette (L1-ACC-02, ADR 0010).
 - Un service ne peut pas être fermé pendant une course en cours.
+- Étant donné un chauffeur qui ouvre son service, quand il arrive au contrôle avant service, alors le bouton « Tout est en ordre » reste inactif tant que le chauffeur n'a pas touché chacun des points de contrôle, et la raison est écrite au-dessus du bouton ; le téléphone ne coche jamais un point à la place du chauffeur ; « Signaler un problème » reste possible à tout moment (ADR 0060, point 1).
+- Étant donné un relevé kilométrique supérieur de plus de 300 km au dernier relevé, à l'ouverture comme à la fermeture du service, quand le chauffeur valide, alors le téléphone avertit (dernier relevé, relevé saisi, écart) et propose « Corriger » ou « C'est bien ça » ; le relevé n'est pas refusé (ADR 0060, point 2 ; critère détaillé en L1-FLT-02).
+- Étant donné un téléphone sans réseau, quand le chauffeur ferme son service, alors le téléphone affiche seulement que la fermeture est « enregistrée sur le téléphone » et mise en file : ni numéro de remise, ni message « Service fermé », ni déconnexion tant que le serveur n'a pas accepté la fermeture ; le service reste ouvert et le montant de la remise est indicatif.
 - Étant donné une course du service dont le paiement Wave est en attente (ni `PAYEE` ni encaissée en espèces), quand le chauffeur ferme son service, alors la fermeture est refusée avec un message en clair et le chauffeur reste connecté. Un paiement est « en attente » quand la course est terminée avec le paiement Wave choisi, le délai d'attente court depuis la fin de la course (contrat d'API, section paiement, point 2) et n'est pas écoulé, et le paiement n'est ni confirmé, ni refusé, ni abandonné, ni remplacé par un encaissement en espèces. Le chauffeur peut encaisser en espèces à tout moment pendant l'attente (L1-PAY-01) puis fermer, sans attendre la fin du délai (décision du 13 novembre 2026, ADR 0061, point 6).
 - Étant donné un paiement Wave refusé, abandonné ou dont le délai est écoulé, quand le chauffeur ferme son service, alors la fermeture est permise ; la course reste `TERMINEE` et entre dans « Courses non payées » (L1-PAY-02) ; aucun encaissement n'est déclaré à la place du chauffeur et la remise de caisse ne compte que les espèces réellement encaissées (ADR 0012).
 - Étant donné une fermeture mise en file pendant une coupure, quand elle est rejouée et refusée pour un paiement Wave en attente, alors la tablette garde le service ouvert et affiche le refus ; aucune fermeture n'est simulée.
@@ -234,6 +240,9 @@ Critères d'acceptation
 
 Questions ouvertes
 - Tranchée le 13 novembre 2026 (ADR 0061, point 6) : fermeture refusée tant qu'un paiement Wave est en attente (critère ajouté ci-dessus). Le chauffeur peut encaisser en espèces à tout moment pendant l'attente, puis fermer, sans attendre la fin du délai Wave. Reste à fixer : le délai d'attente du paiement Wave (L1-PAY-02).
+- Liste des points du contrôle avant service (aujourd'hui : pneus et freins, feux et klaxon, cabine propre, téléphone fixé et alimenté) : à valider par le titulaire (ADR 0060). Non tranché.
+- Trace du contrôle avant service : aucune, simple (qui, quand, résultat) ou point par point. Une trace est une donnée personnelle du chauffeur : registre et note d'information à mettre à jour avant le premier service réel (ADR 0060). Non tranché.
+- Seuil de 300 km et contrôle côté cœur du relevé élevé : voir les questions ouvertes de L1-FLT-02 (ADR 0060). Non tranchés.
 
 ## Suivi des positions
 
@@ -364,7 +373,7 @@ Critères d'acceptation
 - Étant donné un code valide, quand le passager le saisit sur l'écran prix et paiement, alors la réduction et le montant dû s'affichent avant qu'il commande.
 - Le prix annoncé reste le tarif en vigueur ; la réduction est portée à part sur la course (`discountXof`) ; le montant dû est le prix annoncé moins la réduction, en FCFA entiers, et n'est jamais négatif.
 - La réduction est figée sur la course à sa création, même si le code est modifié ou expire ensuite.
-- Étant donné un code inconnu, expiré, hors période, épuisé ou déjà utilisé le nombre de fois permis par ce passager, quand le passager le saisit, alors un message en français et en wolof en donne la raison et la commande reste possible sans réduction.
+- Étant donné un code inconnu, expiré, hors période, épuisé ou déjà utilisé le nombre de fois permis par ce passager, quand le passager le saisit, alors un message en français en donne la raison et la commande reste possible sans réduction.
 - Étant donné deux passagers qui utilisent en même temps le dernier usage disponible d'un code, alors un seul obtient la réduction.
 - Chaque usage est journalisé (code, passager, course, réduction accordée).
 - Le montant dû sert au paiement en espèces (L1-PAY-01), au paiement Wave (L1-PAY-02), au reçu (L1-PAY-04) et au montant attendu de la remise de caisse (L1-DRV-02).
@@ -478,7 +487,7 @@ Critères d'acceptation
 - Note du chauffeur (ADR 0033) : étant donné un chauffeur qui a reçu au moins 5 notes de passagers sur les 12 derniers mois glissants, quand le passager est sur un écran de suivi (Acceptée, Sur place, En course), alors la carte du chauffeur affiche sa note moyenne au format « 4,8 ★ » : une décimale, virgule, étoile ; une moyenne entière s'affiche « 5,0 ★ ».
 - Étant donné un chauffeur qui a moins de 5 notes sur les 12 derniers mois glissants (notes plus anciennes non comptées), alors la carte du chauffeur affiche « Nouveau chauffeur » sur les trois écrans de suivi, sans moyenne.
 - La moyenne, la fenêtre de 12 mois, le seuil et l'arrondi sont calculés par le serveur (`DriverSummary.averageRating`, `null` sous le seuil) ; l'app affiche la valeur reçue sans la recalculer ni l'arrondir. Ni le nombre de notes ni les commentaires ne sont envoyés au passager ; la note n'est renseignée ni dans les autres statuts, ni dans la vue du chauffeur, ni dans les vues du back-office (test d'API sur chaque vue).
-- Libellé accessible : le lecteur d'écran annonce « Note moyenne 4,8 sur 5 » (l'étoile seule n'est pas lue), ou « Nouveau chauffeur » ; textes dans les fichiers de traduction `fr` et `wo`, le wolof relu par un locuteur natif avant publication.
+- Libellé accessible : le lecteur d'écran annonce « Note moyenne 4,8 sur 5 » (l'étoile seule n'est pas lue), ou « Nouveau chauffeur » ; textes dans le fichier de traduction `fr` (ADR 0057).
 - Étant donné une course qui passe à `TERMINEE`, alors le passager et le chauffeur voient le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; la course passe à `PAYEE` à l'encaissement en espèces (L1-PAY-01) ou à la confirmation du paiement mobile (L1-PAY-02).
 - Une course terminée et non payée reste au statut `TERMINEE` (ADR 0009).
 - Back-office, liste « Courses » (décision du product owner titulaire du 2 novembre 2026) : étant donné la liste ouverte, alors elle est relue automatiquement toutes les 30 secondes, comme « Demandes sans chauffeur », et à tout moment avec « Actualiser » ; la relecture est suspendue tant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et l'introduction de la page le dit. Quand le cœur publiera `/topic/fleet/rides` (`docs/api/websocket.md`, section 3.2), la liste passera aux mises à jour poussées, la relecture toutes les 30 secondes restant le repli pendant une coupure.
@@ -575,7 +584,7 @@ En tant que passager, je veux retrouver le reçu de ma course afin de garder une
 
 Critères d'acceptation
 - Étant donné une course passée au statut `PAYEE`, quand le passager ouvre « Mes courses », alors il retrouve son reçu : date et heure (fuseau `Africa/Dakar`), départ, arrivée, prix annoncé, réduction, montant payé, mode de paiement, référence de transaction pour un paiement mobile.
-- Étant donné un reçu affiché, quand le passager demande l'envoi par SMS, alors le reçu part par SMS à son numéro, en français ou en wolof selon son profil.
+- Étant donné un reçu affiché, quand le passager demande l'envoi par SMS, alors le reçu part par SMS à son numéro, en français.
 - Étant donné une course saisie par l'opérateur (L1-RID-02), quand elle passe à `PAYEE`, alors le reçu part par SMS au numéro saisi par l'opérateur.
 - Étant donné une course remboursée (L1-PAY-03), alors le reçu indique le remboursement (date, montant).
 - Étant donné un paiement en espèces dont le montant payé diffère du montant dû, alors le reçu ajoute une ligne « Montant dû ». Aucun libellé n'y suggère un solde à payer, et le motif de l'écart n'est pas montré au passager. Sans écart, le reçu n'a pas de ligne « Montant dû » (ADR 0023).
