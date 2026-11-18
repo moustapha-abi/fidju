@@ -272,8 +272,9 @@ describe('AuthService', () => {
     expect(oidc.authorize).not.toHaveBeenCalled();
     expect(assign).not.toHaveBeenCalled();
 
-    // Second refus après une reconnexion : toujours aucune redirection automatique.
+    // Refus simultanés ou répétés : un seul passage à l'état final, aucune redirection.
     auth.markAccountDisabled();
+    expect(oidc.logoffLocal).toHaveBeenCalledOnce();
     expect(auth.status()).toBe('disabled');
     expect(oidc.authorize).not.toHaveBeenCalled();
 
