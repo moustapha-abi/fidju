@@ -2,6 +2,7 @@ package sn.fidju.account;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -210,7 +211,8 @@ class AccountStompClosureIntegrationTests {
         Subscribed session = subscribed(operator);
         keycloak.failEnabledChange(true);
 
-        asAdmin(post(USERS + "/" + operator + "/deactivate")).andExpect(status().is5xxServerError());
+        assertThatThrownBy(() -> asAdmin(post(USERS + "/" + operator + "/deactivate")))
+                .hasCauseInstanceOf(IncompleteOperationException.class);
 
         assertThat(session.connection.nextError()).isEqualTo("ACCOUNT_DISABLED");
         awaitClosed(session.session);
@@ -306,10 +308,10 @@ class AccountStompClosureIntegrationTests {
         Subscribed session = subscribed(operator);
         keycloak.failRoleAssignment(true);
 
-        asAdmin(patch(USERS + "/" + operator)
+        assertThatThrownBy(() -> asAdmin(patch(USERS + "/" + operator)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"roles\":[\"OPERATOR\",\"SUPPORT\",\"FLEET_MANAGER\"]}"))
-                .andExpect(status().is5xxServerError());
+                        .content("{\"roles\":[\"OPERATOR\",\"SUPPORT\",\"FLEET_MANAGER\"]}")))
+                .hasCauseInstanceOf(KeycloakAdminException.class);
 
         assertThat(session.connection.nextError()).isEqualTo("TOKEN_EXPIRED");
         awaitClosed(session.session);
@@ -321,10 +323,10 @@ class AccountStompClosureIntegrationTests {
         Subscribed session = subscribed(operator);
         keycloak.failLogout(true);
 
-        asAdmin(patch(USERS + "/" + operator)
+        assertThatThrownBy(() -> asAdmin(patch(USERS + "/" + operator)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"roles\":[\"SUPPORT\"]}"))
-                .andExpect(status().is5xxServerError());
+                        .content("{\"roles\":[\"SUPPORT\"]}")))
+                .hasCauseInstanceOf(KeycloakAdminException.class);
 
         assertThat(session.connection.nextError()).isEqualTo("TOKEN_EXPIRED");
         awaitClosed(session.session);
@@ -336,10 +338,10 @@ class AccountStompClosureIntegrationTests {
         Subscribed session = subscribed(operator);
         keycloak.failUpdate(true);
 
-        asAdmin(patch(USERS + "/" + operator)
+        assertThatThrownBy(() -> asAdmin(patch(USERS + "/" + operator)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"firstName\":\"Nouveau\",\"roles\":[\"SUPPORT\"]}"))
-                .andExpect(status().is5xxServerError());
+                        .content("{\"firstName\":\"Nouveau\",\"roles\":[\"SUPPORT\"]}")))
+                .hasCauseInstanceOf(KeycloakAdminException.class);
 
         publishMarker();
         session.inbox.next(MARKER);
