@@ -180,6 +180,8 @@ export class Rides implements OnInit {
   private readonly document = inject(DOCUMENT);
   private readonly realtime = inject(RealtimeService);
   private ridesRequest?: Subscription;
+  /** Contrôle d'accès du volet de détail ouvert (`probeDetailAccess`), sans effet sur la liste. */
+  private detailProbe?: Subscription;
   /** Lecture en cours lancée par le minuteur, pas par l'opérateur. */
   private silentRequest = false;
   /** Courses reçues pendant une lecture, appliquées à sa réponse (la plus récente par course). */
@@ -198,6 +200,12 @@ export class Rides implements OnInit {
    */
   private resyncDue = false;
   private pushAnnounceTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /**
+   * Relecture automatique suspendue par un refus d'accès (401 ou 403) : la liste est en erreur et
+   * le minuteur ne relit plus. Remplace l'indication du mode, qui laisserait croire le contraire.
+   */
+  protected readonly refreshPaused = computed(() => isAccessRefusal(this.rides().error));
 
   /** Mises à jour poussées actives : la relecture toutes les 30 secondes est arrêtée. */
   protected readonly live = computed(() => this.mode() === 'live');
@@ -330,6 +338,7 @@ export class Rides implements OnInit {
       this.announcement.cancel();
       this.modeAnnouncement.cancel();
       this.ridesRequest?.unsubscribe();
+      this.detailProbe?.unsubscribe();
       // Mémoire de la page vidée : ni dernier état connu, ni message en attente ne lui survivent.
       this.known.clear();
       this.received.clear();
@@ -548,6 +557,8 @@ export class Rides implements OnInit {
     if (!target) {
       return;
     }
+    this.detailProbe?.unsubscribe();
+    this.detailProbe = undefined;
     this.detailing.set(null);
     this.drawerClosed();
     this.restoreFocus(target.id, 'rideDetail');
@@ -610,6 +621,12 @@ export class Rides implements OnInit {
    * ramène à la première page).
    */
   private tick(): void {
+    // Volet de détail ouvert : la liste n'est pas relue derrière lui, mais l'accès est contrôlé à
+    // la même cadence, pour qu'un refus ne reste pas invisible.
+    if (this.detailing() !== null) {
+      this.probeDetailAccess();
+      return;
+    }
     if (this.live()) {
       const blocked =
         this.rides().kind !== 'loaded' ||
@@ -636,6 +653,46 @@ export class Rides implements OnInit {
       return;
     }
     this.silentRefresh();
+  }
+
+  /**
+   * Contrôle d'accès pendant qu'un volet de détail est ouvert : la course affichée est relue par
+   * son identifiant (`getRide`), même rôle que la liste, et la réponse est écartée : le volet et
+   * la liste ne changent pas. Sur un refus 401 ou 403 (rôle retiré, session close), le volet est
+   * fermé, ses données effacées de l'écran, et la liste passe à l'état d'erreur de #335. Toute
+   * autre erreur est ignorée : le volet garde ses données, le tour suivant réessaie.
+   */
+  private probeDetailAccess(): void {
+    const target = this.detailing();
+    if (!target || this.detailProbe || this.document.visibilityState === 'hidden') {
+      return;
+    }
+    const probe = new Subscription();
+    this.detailProbe = probe;
+    const request = this.rideApi.getRide(target.id).subscribe({
+      next: () => this.endProbe(probe),
+      error: (failure: unknown) => {
+        this.endProbe(probe);
+        const error = toApiError(failure);
+        if (!isAccessRefusal(error) || this.detailing()?.id !== target.id) {
+          return;
+        }
+        this.detailing.set(null);
+        this.dropSilentRefresh();
+        this.resyncAfterDrawer = false;
+        this.received.clear();
+        this.rides.set({ ...INITIAL_RIDES, kind: 'error', error });
+        this.announce(null);
+        this.readDone();
+      },
+    });
+    probe.add(request);
+  }
+
+  private endProbe(probe: Subscription): void {
+    if (this.detailProbe === probe) {
+      this.detailProbe = undefined;
+    }
   }
 
   /**

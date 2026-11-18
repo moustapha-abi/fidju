@@ -133,6 +133,11 @@ export class UnassignedRides implements OnInit {
   private silentRequest = false;
 
   protected readonly refreshSeconds = UNASSIGNED_REFRESH_SECONDS;
+  /**
+   * Relecture automatique suspendue par un refus d'accès (401 ou 403) : l'indication de la
+   * relecture toutes les 30 secondes laisserait croire qu'elle continue.
+   */
+  protected readonly refreshPaused = computed(() => isAccessRefusal(this.state().error));
 
   protected readonly state = signal<UnassignedState>(INITIAL_STATE);
   /** Heure de la dernière lecture réussie de la première page. */

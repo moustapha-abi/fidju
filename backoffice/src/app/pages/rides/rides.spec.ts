@@ -768,8 +768,12 @@ describe('Courses : liste', () => {
       await settle();
 
       await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+      // Seul l'accès est contrôlé derrière le volet (`getRide`, réponse écartée).
+      detailProbe(OPERATOR).flush(OPERATOR);
       await tick();
       http.expectNone((r) => r.url === RIDES_URL);
+      detailProbe(OPERATOR).flush(OPERATOR);
 
       drawerButton('Fermer').click();
       await settle();
@@ -779,6 +783,193 @@ describe('Courses : liste', () => {
       await tick();
       expectRides().flush({ items: [HAILED, OPERATOR], nextCursor: null });
       await settle();
+    });
+
+    /** Relecture de la course du volet de détail, faite par le minuteur pour contrôler l'accès. */
+    function detailProbe(item: Ride): TestRequest {
+      return http.expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${item.id}`);
+    }
+
+    async function openDetail(item: Ride) {
+      root.querySelector<HTMLElement>(`[data-ride-detail="${item.id}"]`)?.click();
+      await settle();
+      detailProbe(item).flush(item);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${item.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+    }
+
+    function refusal(status: number) {
+      return {
+        body: problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'),
+        init: {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        },
+      };
+    }
+
+    const PAUSED_LABEL = 'Relecture automatique suspendue';
+    const PAUSED_TEXT =
+      "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.";
+
+    it.each([401, 403])(
+      'remplace l’indication du mode par « Relecture automatique suspendue » après un refus %i',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        realtime.drop();
+        await settle();
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          `Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s`,
+        );
+
+        await tick();
+        const { body, init } = refusal(status);
+        expectRides().flush(body, init);
+        await settle();
+
+        const mode = root.querySelector('[data-testid="rides-mode"]');
+        expect(typed(mode?.querySelector('.mode-badge'))).toBe(PAUSED_LABEL);
+        expect(typed(mode?.querySelector('.mode-badge + span'))).toBe(PAUSED_TEXT);
+        expect(typed(mode)).not.toContain('toutes les');
+        expect(typed(mode)).not.toContain('Le direct est indisponible');
+      },
+    );
+
+    it.each([401, 403])(
+      'affiche « Relecture automatique suspendue » aussi après un refus %i d’une lecture manuelle',
+      async (status) => {
+        await load([HAILED]);
+        button('Actualiser').click();
+        await settle();
+        const { body, init } = refusal(status);
+        expectRides().flush(body, init);
+        await settle();
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          PAUSED_LABEL,
+        );
+      },
+    );
+
+    it('garde l’indication du mode sur une erreur 500 de la relecture automatique', async () => {
+      await load([HAILED]);
+      realtime.drop();
+      await settle();
+      await tick();
+      expectRides().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+      expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+        `Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s`,
+      );
+    });
+
+    it('volet de détail ouvert : l’accès est contrôlé à chaque tour, sans relire la liste ni toucher au volet', async () => {
+      await load([HAILED, OPERATOR]);
+      await openDetail(OPERATOR);
+      expect(root.querySelector('dialog')).not.toBeNull();
+      const before = text(root.querySelector('dialog'));
+
+      for (let turn = 0; turn < 3; turn++) {
+        await tick();
+        http.expectNone((r) => r.url === RIDES_URL);
+        detailProbe(OPERATOR).flush({ ...OPERATOR, status: 'ACCEPTEE', revision: 9 });
+        await settle();
+      }
+
+      // La réponse du contrôle est écartée : le volet et la liste gardent leurs données.
+      expect(root.querySelector('dialog')).not.toBeNull();
+      expect(text(root.querySelector('dialog'))).toBe(before);
+      expect(rows()).toHaveLength(2);
+      expect(cell(1, 'ride-status')).not.toBe('Acceptée');
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('volet de détail ouvert : ne lance pas un second contrôle tant que le premier n’a pas de réponse', async () => {
+      await load([HAILED, OPERATOR]);
+      await openDetail(OPERATOR);
+
+      await tick();
+      const first = detailProbe(OPERATOR);
+      await tick();
+      await tick();
+      http.expectNone((r) => r.url === `${RIDES_URL}/${OPERATOR.id}`);
+      first.flush(OPERATOR);
+      await settle();
+
+      await tick();
+      detailProbe(OPERATOR).flush(OPERATOR);
+    });
+
+    it.each([401, 403])(
+      'volet de détail ouvert : un refus %i ferme le volet, efface ses données et affiche l’erreur',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        await openDetail(OPERATOR);
+        expect(root.querySelector('dialog')).not.toBeNull();
+        expect(text(root.querySelector('dialog'))).toContain('Hôpital régional (démo)');
+
+        await tick();
+        const { body, init } = refusal(status);
+        detailProbe(OPERATOR).flush(body, init);
+        await settle();
+
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('fj-ride-detail')).toBeNull();
+        expect(text(root)).not.toContain('Hôpital régional (démo)');
+        expect(text(root)).not.toContain(formatPhoneNumber('+221770000001'));
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          PAUSED_LABEL,
+        );
+
+        // Plus aucune lecture sans geste de l'utilisateur.
+        await tick();
+        await tick();
+        http.expectNone((r) => r.url === RIDES_URL || r.url === `${RIDES_URL}/${OPERATOR.id}`);
+      },
+    );
+
+    it('volet de détail ouvert : une erreur 500 du contrôle laisse le volet ouvert et réessaie au tour suivant', async () => {
+      await load([HAILED, OPERATOR]);
+      await openDetail(OPERATOR);
+
+      await tick();
+      detailProbe(OPERATOR).flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+      expect(root.querySelector('dialog')).not.toBeNull();
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+
+      await tick();
+      detailProbe(OPERATOR).flush(OPERATOR);
+      await settle();
+      expect(root.querySelector('dialog')).not.toBeNull();
+    });
+
+    it('volet de détail fermé avant la réponse du contrôle : le contrôle est abandonné, la liste reste', async () => {
+      await load([HAILED, OPERATOR]);
+      await openDetail(OPERATOR);
+
+      await tick();
+      const pending = detailProbe(OPERATOR);
+      drawerButton('Fermer').click();
+      await settle();
+      expect(pending.cancelled).toBe(true);
+      expect(rows()).toHaveLength(2);
     });
 
     it('est suspendue pendant que le volet « Nouvelle course » est ouvert', async () => {
@@ -1340,6 +1531,11 @@ describe('Courses : liste', () => {
       vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 2);
       await settle();
       http.expectNone((r) => r.url === RIDES_URL);
+      // Seul l'accès est contrôlé derrière le volet (`getRide`, réponse écartée).
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${HAILED.id}`)
+        .flush(HAILED);
+      await settle();
 
       // Volet fermé : la tentative reprend au tour suivant du minuteur.
       Array.from(root.querySelectorAll<HTMLButtonElement>('dialog button'))
@@ -1421,6 +1617,95 @@ describe('Courses : liste', () => {
       });
       await settle();
       expect(rows()).toHaveLength(3);
+    });
+
+    it('volet de détail ouvert, en direct : un message retenu est abandonné après un refus 403 du contrôle d’accès', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      root.querySelector<HTMLElement>(`[data-ride-detail="${OPERATOR.id}"]`)?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(OPERATOR);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+
+      // Course avec un numéro de client, retenue derrière le volet.
+      const phone = formatPhoneNumber('+221770000009');
+      await push(
+        ride({
+          id: 'r-9',
+          revision: 1,
+          status: 'DEMANDEE',
+          createdAt: '2026-10-31T11:00:00Z',
+          passenger: { id: null, displayName: 'Client RETENU', phoneNumber: '+221770000009' },
+        }),
+      );
+      expect(rows()).toHaveLength(2);
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expect(text(root)).not.toContain(phone);
+      expect(text(root)).not.toContain('Client RETENU');
+
+      // Message reçu après le refus : rien n'est affiché, aucune lecture n'est lancée.
+      await push(
+        ride({
+          id: 'r-10',
+          revision: 1,
+          status: 'DEMANDEE',
+          createdAt: '2026-10-31T11:05:00Z',
+          passenger: { id: null, displayName: 'Client TARDIF', phoneNumber: '+221770000010' },
+        }),
+      );
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 2);
+      await settle();
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expect(text(root)).not.toContain(formatPhoneNumber('+221770000010'));
+      expect(text(root)).not.toContain('Client TARDIF');
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('volet de détail ouvert, en direct : un refus 403 ferme le volet, efface la liste et affiche l’erreur', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      root.querySelector<HTMLElement>(`[data-ride-detail="${OPERATOR.id}"]`)?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(OPERATOR);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+        'Relecture automatique suspendue',
+      );
     });
 
     it('volet ouvert : la relecture de fermeture en échec est réessayée au tour suivant, puis plus de relecture', async () => {
