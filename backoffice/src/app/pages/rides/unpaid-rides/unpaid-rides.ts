@@ -298,8 +298,19 @@ export class UnpaidRides implements OnInit {
           this.state.set({ ...INITIAL, kind: 'error', error });
           this.readAt.set(null);
           this.announcement.set(null);
+          this.focusError();
         },
       }),
+    );
+  }
+
+  /** Volet fermé par un refus : le focus passe au message d'erreur (`role="alert"`), pas à `body`. */
+  private focusError(): void {
+    afterNextRender(
+      () => {
+        this.host.nativeElement.querySelector<HTMLElement>('[data-testid="unpaid-error"]')?.focus();
+      },
+      { injector: this.injector },
     );
   }
 

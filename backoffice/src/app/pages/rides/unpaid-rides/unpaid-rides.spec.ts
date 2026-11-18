@@ -498,6 +498,9 @@ describe('Courses non payées', () => {
         expect(root.querySelector('tbody')).toBeNull();
         expect(root.querySelector('[data-testid="unpaid-error"]')).not.toBeNull();
         expect(hasButton('Se reconnecter')).toBe(status === 401);
+        const banner = root.querySelector('[data-testid="unpaid-error"]');
+        expect(banner?.getAttribute('role')).toBe('alert');
+        expect(document.activeElement).toBe(banner);
         expect(root.textContent).not.toContain('CONFIDENTIEL');
         expect(root.textContent).not.toContain('770000009');
         expect(root.textContent).not.toContain('DEMO-ZG-02');
