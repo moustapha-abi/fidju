@@ -2,7 +2,8 @@ package sn.fidju.account.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -61,6 +62,7 @@ class StompSessionsTests {
             tasks.add(invocation.getArgument(0, Runnable.class));
             return future;
         });
+        when(outbound.send(any())).thenReturn(true);
         previousLevel = logger.getLevel();
         logger.setLevel(Level.INFO);
         log.start();
@@ -129,21 +131,90 @@ class StompSessionsTests {
         verify(outbound, times(1)).send(any());
     }
 
-    /** Envoi en échec sur une session : les autres sont fermées quand même, et aucune entrée ne reste. */
+    /**
+     * Envoi en échec sur une session : les autres sont fermées quand même ; la session en échec reste inscrite avec sa
+     * tâche d'expiration (non annulée), et une nouvelle fermeture la ferme.
+     */
     @Test
-    void aFailedSendDoesNotStopTheOtherSessions() {
+    void aFailedSendKeepsTheSessionAndItsExpiryAndDoesNotStopTheOtherSessions() {
         sessions.open("s1", ALICE, EXPIRY);
         sessions.open("s2", ALICE, EXPIRY);
-        doThrow(new IllegalStateException("Échec simulé.")).doReturn(true).when(outbound).send(any());
+        when(outbound.send(any())).thenAnswer(invocation -> {
+            Message<?> message = invocation.getArgument(0);
+            if ("s1".equals(StompHeaderAccessor.wrap(message).getSessionId())) {
+                throw new IllegalStateException("Échec simulé.");
+            }
+            return true;
+        });
 
         sessions.close(ALICE, Closure.ACCOUNT_DISABLED);
 
         verify(outbound, times(2)).send(any());
-        assertThat(sessions.pendingExpiries()).isZero();
+        assertThat(sessions.pendingExpiries()).isEqualTo(1);
+        assertThat(sessions.sessionsOf(ALICE)).isEqualTo(1);
+        verify(futures.get(0), never()).cancel(false);
+        verify(futures.get(1)).cancel(false);
         assertThat(log.list).anySatisfy(event -> {
             assertThat(event.getLevel()).isEqualTo(Level.WARN);
-            assertThat(event.getFormattedMessage()).contains("fermeture impossible", "ACCOUNT_DISABLED");
+            assertThat(event.getFormattedMessage()).contains("fermeture impossible", "ACCOUNT_DISABLED", "s1");
         });
+
+        // Le canal rétabli, une nouvelle fermeture ferme la session restée ouverte.
+        doReturn(true).when(outbound).send(any());
+        sessions.close(ALICE, Closure.ACCOUNT_DISABLED);
+        verify(futures.get(0)).cancel(false);
+        assertThat(sessions.pendingExpiries()).isZero();
+        assertThat(sessions.accountsTracked()).isZero();
+    }
+
+    /** Canal qui refuse la trame sans exception ({@code send} renvoie faux) : même traitement, session gardée. */
+    @Test
+    void aRefusedFrameKeepsTheSessionAndItsExpiry() {
+        sessions.open("s1", ALICE, EXPIRY);
+        doReturn(false).when(outbound).send(any());
+
+        sessions.close(ALICE, Closure.ROLES_CHANGED);
+
+        assertThat(sessions.pendingExpiries()).isEqualTo(1);
+        verify(futures.get(0), never()).cancel(false);
+        assertThat(log.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
+                .contains("fermeture impossible", "TOKEN_EXPIRED"));
+    }
+
+    /** Aucune entrée vide dans le registre par compte après déconnexion, expiration et fermeture. */
+    @Test
+    void noEmptyAccountEntryRemainsAfterDisconnectExpiryOrClosure() {
+        sessions.open("s1", ALICE, EXPIRY);
+        sessions.open("s2", BOB, EXPIRY);
+        sessions.open("s3", ALICE, EXPIRY);
+        assertThat(sessions.accountsTracked()).isEqualTo(2);
+
+        sessions.forget("s1");
+        assertThat(sessions.accountsTracked()).isEqualTo(2);
+        sessions.forget("s3");
+        assertThat(sessions.accountsTracked()).isEqualTo(1);
+
+        tasks.get(1).run();
+        assertThat(sessions.accountsTracked()).isZero();
+
+        sessions.open("s4", ALICE, EXPIRY);
+        sessions.close(ALICE, Closure.ACCOUNT_DISABLED);
+        assertThat(sessions.accountsTracked()).isZero();
+        assertThat(sessions.pendingExpiries()).isZero();
+    }
+
+    /** Un {@code DISCONNECT} qui passe pendant l'inscription ne laisse aucune entrée orpheline. */
+    @Test
+    void aDisconnectDuringTheSchedulingLeavesNoOrphanEntry() {
+        doAnswer(invocation -> {
+            sessions.forget("s1");
+            return mock(ScheduledFuture.class);
+        }).when(scheduler).schedule(any(Runnable.class), any(Instant.class));
+
+        sessions.open("s1", ALICE, EXPIRY);
+
+        assertThat(sessions.pendingExpiries()).isZero();
+        assertThat(sessions.accountsTracked()).isZero();
     }
 
     /** Déconnexion de la session : entrée retirée, tâche annulée, plus rien à fermer. */

@@ -94,8 +94,10 @@ final class StompSessions implements AccountSessions {
         });
         open.task = scheduler.schedule(() -> expire(sessionId, open), expiresAt);
         if (sessions.get(sessionId) != open) {
-            // Session fermée entre l'enregistrement et la programmation : la tâche posée n'a plus lieu d'être.
+            // Session retirée entre l'enregistrement et la programmation : la tâche posée n'a plus lieu d'être, et
+            // l'entrée du compte ajoutée entre-temps ne doit pas rester orpheline.
             open.cancel();
+            detach(sessionId, accountId);
         }
     }
 
@@ -117,17 +119,18 @@ final class StompSessions implements AccountSessions {
     @Override
     public void close(UUID accountId, Closure closure) {
         try {
-            Set<String> ids = byAccount.remove(accountId);
-            if (ids == null) {
-                return;
-            }
-            for (String sessionId : ids) {
-                Open open = sessions.remove(sessionId);
+            for (String sessionId : sessionIdsOf(accountId)) {
+                Open open = sessions.get(sessionId);
                 if (open == null) {
                     continue;
                 }
-                open.cancel();
                 if (sendError(sessionId, closure.code())) {
+                    // La tâche d'expiration n'est annulée qu'après un envoi réussi : si l'envoi échoue, la session reste
+                    // inscrite avec son expiration et sera fermée au plus tard à l'expiration de son jeton.
+                    if (sessions.remove(sessionId, open)) {
+                        open.cancel();
+                        detach(sessionId, accountId);
+                    }
                     LOG.info("Session STOMP {} fermée ({}) : {}, compte {}.", sessionId, closure.code(),
                             closure.reason(), accountId);
                 } else {
@@ -139,6 +142,16 @@ final class StompSessions implements AccountSessions {
             LOG.warn("Fermeture des sessions STOMP du compte {} impossible ({}) : {}.", accountId,
                     closure.code(), e.getClass().getSimpleName());
         }
+    }
+
+    /** Copie des identifiants de session du compte, prise sous le verrou de l'entrée. */
+    private Set<String> sessionIdsOf(UUID accountId) {
+        Set<String> copy = new HashSet<>();
+        byAccount.computeIfPresent(accountId, (id, ids) -> {
+            copy.addAll(ids);
+            return ids;
+        });
+        return copy;
     }
 
     /** Trame {@code ERROR} {@code TOKEN_EXPIRED} à la session, une seule fois ; sans effet si l'entrée a été retirée. */
@@ -168,8 +181,9 @@ final class StompSessions implements AccountSessions {
         error.setSessionId(sessionId);
         error.setLeaveMutable(true);
         try {
-            clientOutbound.send(MessageBuilder.createMessage(EMPTY, error.getMessageHeaders()));
-            return true;
+            boolean sent = clientOutbound.send(MessageBuilder.createMessage(EMPTY, error.getMessageHeaders()));
+            // Le canal peut refuser la trame sans lever d'exception : même traitement qu'un échec.
+            return sent;
         } catch (RuntimeException e) {
             LOG.debug("Envoi de la trame ERROR à la session {} en échec ({}).", sessionId, e.getClass().getSimpleName());
             return false;
@@ -179,6 +193,11 @@ final class StompSessions implements AccountSessions {
     /** Nombre de fermetures programmées en attente (une par session ouverte), pour les tests. */
     int pendingExpiries() {
         return sessions.size();
+    }
+
+    /** Nombre de comptes ayant une entrée dans le registre par compte, pour les tests (aucune entrée vide). */
+    int accountsTracked() {
+        return byAccount.size();
     }
 
     /** Nombre de sessions enregistrées pour ce compte, pour les tests. */

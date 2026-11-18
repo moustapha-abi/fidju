@@ -2,6 +2,9 @@ package sn.fidju.account;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -42,6 +45,7 @@ import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -50,6 +54,7 @@ import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestTablets;
+import sn.fidju.account.security.AccountSessions;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 
@@ -119,6 +124,10 @@ class AccountStompClosureIntegrationTests {
 
     @Autowired
     private ScriptedKeycloakAdmin keycloak;
+
+    /** Espion du registre réel : les tests « rien n'est fermé » vérifient qu'aucune fermeture n'a été demandée. */
+    @MockitoSpyBean
+    private AccountSessions accountSessions;
 
     private ThreadPoolTaskScheduler clientScheduler;
     private WebSocketStompClient client;
@@ -218,11 +227,15 @@ class AccountStompClosureIntegrationTests {
         session.inbox.next(MARKER);
         assertThat(session.session.isConnected()).isTrue();
         assertThat(session.connection.errors).isEmpty();
+        verify(accountSessions, never()).close(any(), any());
     }
 
-    /** Compte désactivé hors de l'API (ligne locale) : la session ouverte ne peut plus s'abonner ({@code SUBSCRIBE}). */
+    /**
+     * Compte désactivé hors de l'API (ligne locale), sans passer par la fermeture : la session encore ouverte est refusée
+     * au {@code SUBSCRIBE} ({@code ACCOUNT_DISABLED}), puis fermée par Spring.
+     */
     @Test
-    void aSubscribeOfADisabledAccountIsRefusedWithoutAnyClosure() throws Exception {
+    void aSubscribeOfAnAccountDisabledBehindTheRegistryIsRefused() throws Exception {
         Subscribed session = subscribed(operator);
         jdbc.update("UPDATE fidju.users SET enabled = false WHERE id = ?", operator);
 
@@ -284,6 +297,7 @@ class AccountStompClosureIntegrationTests {
         session.inbox.next(MARKER);
         assertThat(session.session.isConnected()).isTrue();
         assertThat(session.connection.errors).isEmpty();
+        verify(accountSessions, never()).close(any(), any());
     }
 
     /** Échec de l'ajout dans Keycloak : erreur serveur, mais les sessions sont fermées (rôles peut-être changés). */
@@ -331,6 +345,7 @@ class AccountStompClosureIntegrationTests {
         session.inbox.next(MARKER);
         assertThat(session.session.isConnected()).isTrue();
         assertThat(session.connection.errors).isEmpty();
+        verify(accountSessions, never()).close(any(), any());
     }
 
     // ---------------------------------------------------------------- outils

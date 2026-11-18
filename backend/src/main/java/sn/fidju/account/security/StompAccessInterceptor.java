@@ -256,10 +256,17 @@ final class StompAccessInterceptor implements ChannelInterceptor {
                     CallingTablet.REQUEST_ATTRIBUTE,
                     new CallingTablet(tablet.tabletId(), tablet.vehicleId(), tablet.associatedAt()));
         }
+        // Session inscrite au registre avant la relecture de l'annuaire : une désactivation validée après la première
+        // lecture ferme cette session (déjà inscrite) ou est vue par la relecture, jamais ni l'une ni l'autre.
+        sessions.open(accessor.getSessionId(), userId, expiresAt);
+        Optional<DirectoryUser> reread = users.findById(userId);
+        if (reread.isPresent() && !reread.get().enabled()) {
+            sessions.forget(accessor.getSessionId());
+            throw refusal(Code.ACCOUNT_DISABLED, "compte désactivé", headers, userId);
+        }
         // Marque de la session authentifiée par CONNECT : seule source de l'appelant pour les trames suivantes.
         attributes.put(AUTHENTICATION_ATTRIBUTE, authentication);
         accessor.setUser(authentication);
-        sessions.open(accessor.getSessionId(), userId, expiresAt);
     }
 
     private static String bearerToken(StompHeaderAccessor accessor) {

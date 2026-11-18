@@ -88,6 +88,7 @@ class StompAccessInterceptorAccountClosureTests {
     @BeforeEach
     void schedulerAndLog() {
         when(scheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(invocation -> mock(ScheduledFuture.class));
+        when(outbound.send(any())).thenReturn(true);
         interceptorLogger.setLevel(Level.DEBUG);
         sessionsLogger.setLevel(Level.DEBUG);
         log.start();
@@ -184,8 +185,42 @@ class StompAccessInterceptorAccountClosureTests {
         Message<byte[]> again = subscribe("s1");
         assertThat(interceptor.preSend(again, mock(MessageChannel.class))).isSameAs(again);
 
-        // CONNECT + 3 SUBSCRIBE : une lecture de l'annuaire par trame, jamais mise en cache.
-        verify(users, times(4)).findById(ALICE);
+        // CONNECT (deux lectures : avant et après l'inscription) + 3 SUBSCRIBE : jamais mis en cache.
+        verify(users, times(5)).findById(ALICE);
+    }
+
+    /**
+     * Désactivation validée entre la première lecture de l'annuaire et l'inscription de la session : la relecture après
+     * l'inscription la voit, la session est retirée du registre et le {@code CONNECT} est refusé.
+     */
+    @Test
+    void aDeactivationCommittedDuringTheConnectIsSeenByTheSecondRead() {
+        when(users.findById(ALICE))
+                .thenReturn(Optional.of(user(ALICE, true)))
+                .thenReturn(Optional.of(user(ALICE, false)));
+
+        assertThatThrownBy(() -> interceptor.preSend(connect("s1", ALICE_TOKEN), mock(MessageChannel.class)))
+                .isInstanceOfSatisfying(RealtimeRefusal.class, e -> assertThat(e.code()).isEqualTo(Code.ACCOUNT_DISABLED));
+
+        assertThat(sessions.sessionsOf(ALICE)).isZero();
+        assertThat(sessions.accountsTracked()).isZero();
+        assertThat(interceptor.pendingExpiries()).isZero();
+    }
+
+    /**
+     * Désactivation validée après l'inscription : la fermeture trouve la session déjà inscrite et lui envoie
+     * {@code ACCOUNT_DISABLED}.
+     */
+    @Test
+    void aDeactivationCommittedAfterTheRegistrationClosesTheSession() {
+        when(users.findById(ALICE)).thenReturn(Optional.of(user(ALICE, true)));
+        interceptor.preSend(connect("s1", ALICE_TOKEN), mock(MessageChannel.class));
+
+        sessions.close(ALICE, Closure.ACCOUNT_DISABLED);
+
+        ArgumentCaptor<Message<?>> sent = messages();
+        verify(outbound, times(1)).send(sent.capture());
+        assertThat(StompHeaderAccessor.wrap(sent.getValue()).getMessage()).isEqualTo("ACCOUNT_DISABLED");
     }
 
     /** Compte inconnu de l'annuaire : le {@code SUBSCRIBE} suit la règle du {@code CONNECT} (pas de refus d'état). */
