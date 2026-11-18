@@ -66,7 +66,7 @@ Le lot 1 livré au 22 décembre comprend toutes les stories P0, la notation (L1-
 ### 0.4 Effets des ADR 0049 et 0050
 
 - **ADR 0049 (accord permanent).** L'accord écrit du titulaire n'est plus demandé PR par PR : seulement quand une PR porte un choix ouvert entre deux options. Les 220 accords prévus en 7.2 tombent à quelques dizaines de choix, posés avec une réponse d'un mot au point quotidien. La charge du titulaire se réduit ; le risque change : une PR bloquée par un choix (#267, #269, #270, #271 depuis le 8 novembre) arrête son flux tant que la réponse manque. Les choix doivent être posés **groupés, en tête du point, le jour où ils naissent**.
-- **ADR 0050 (Codex sur tâches bornées).** Codex peut prendre : traductions et typographie, fichiers `.env.example`, tests, client d'API généré du contrat, écrans répétitifs sans `validation-humaine` (L1-RID-01 est sans validation humaine). Il ne peut pas prendre les PR `validation-humaine` (connexion, paiement, positions GPS, comptes), qui forment l'essentiel du chemin critique mobile. **Allègement estimé 3 à 5 parties sur les 47 mobiles, soit 1 à 2 jours par flux [E]. Il n'est pas compté dans la marge** tant qu'aucune mission n'est écrite (`docs/codex/missions.md`). Aucune mission de socle mobile ni de client d'API n'est encore écrite : à proposer le 13 novembre. Le wolof reste relu par un locuteur natif (7.1).
+- **ADR 0050 (Codex sur tâches bornées).** Codex peut prendre : traductions et typographie, fichiers `.env.example`, tests, client d'API généré du contrat, écrans répétitifs sans `validation-humaine` (L1-RID-01 est sans validation humaine). Il ne peut pas prendre les PR `validation-humaine` (connexion, paiement, positions GPS, comptes), qui forment l'essentiel du chemin critique mobile. **Allègement estimé 3 à 5 parties sur les 47 mobiles, soit 1 à 2 jours par flux [E]. Il n'est pas compté dans la marge** tant qu'aucune mission n'est écrite (`docs/codex/missions.md`). Aucune mission de socle mobile ni de client d'API n'est encore écrite : à proposer le 13 novembre. Plus de relecture de textes en wolof : français seul (ADR 0057).
 
 ### 0.5 Fournisseur SMS (D5)
 
@@ -201,7 +201,7 @@ Médiane : 2,35 **[M]**. **Facteur retenu : × 2,5** (scénarios nominal et prud
 - **Unité** : la « partie », au sens des issues (une PR prévue). PR estimées = parties × 2,5. Jours de flux = PR estimées / débit.
 - **Flux** : un agent sur un dossier, avec les tâches planifiées toutes les heures, 7 jours sur 7. Un jour de flux = un jour calendaire.
 - **Débit du cœur, du back-office, de l'infra** : 3,1 PR par jour **[M]**.
-- **Débit mobile** : **non mesuré**. Hypothèse : 2,5 PR par jour (nominal) ou 2 (prudent et pessimiste), en dessous du cœur, pour les captures Android et iOS, la relecture `design` et les textes en wolof. **À mesurer le 13 novembre** (section 9).
+- **Débit mobile** : **non mesuré**. Hypothèse : 2,5 PR par jour (nominal) ou 2 (prudent et pessimiste), en dessous du cœur, pour les captures Android et iOS et la relecture `design` ; plus de textes en wolof (ADR 0057). **À mesurer le 13 novembre** (section 9).
 - **Début** : lundi 9 novembre 2026, jour 1.
 
 ---
@@ -215,7 +215,7 @@ Parties restantes par dossier : **C** cœur, **BO** back-office, **P** app passa
 | Story | Prio | G2 | État au 8 novembre **[M]** | Reste à faire **[E]** | Parties C / BO / P / Ch / I | PR est. | Dépendances |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | L1-ACC-01 Connexion par numéro | P0 | 2 | En cours : contrat (#91), service du code (#97). Aucune route publique, aucun jeton passager | Routes `requestOtp` et `verifyOtp` avec plafonds par adresse IP et global ; émission des jetons Keycloak du passager ; création du compte ; purge. App : numéro, code, erreurs, sans réseau. Client Keycloak passager en recette | 4 / 0 / 2 / 0 / 1 | 17,5 | ADR du mécanisme de jetons (architecte) ; D5 ; L0-H9 pour le pilote (adaptateur SMS réel : 1 partie de plus) |
-| L1-ACC-02 Comptes chauffeurs et back-office | P0 | 2 à 7 | En cours : rôles (#84), double facteur (#101), annuaire et création (#168, #181, #188) | Modification, désactivation, réactivation, paramètres de session et de blocage. Tablette : enrôlement par code QR et clé du Keystore (ADR 0040), connexion par matricule, messages fr et wo, blocage, expiration, sans réseau. Clients Keycloak des tablettes | 2 / 1 / 0 / 4 / 1 | 20 | Tablette d'essai ; MDM (ADR 0045) |
+| L1-ACC-02 Comptes chauffeurs et back-office | P0 | 2 à 7 | En cours : rôles (#84), double facteur (#101), annuaire et création (#168, #181, #188) | Modification, désactivation, réactivation, paramètres de session et de blocage. Tablette : enrôlement par code QR et clé du Keystore (ADR 0040), connexion par matricule, messages en français, blocage, expiration, sans réseau. Clients Keycloak des tablettes | 2 / 1 / 0 / 4 / 1 | 20 | Tablette d'essai ; MDM (ADR 0045) |
 | L1-ACC-03 Suppression du compte passager | P0 | 1 (stores) | Pas commencée (#93) | Route de suppression, désactivation et révocation, effacement planifié, demandes hors app au back-office ; écrans « Compte » ; page de `fidju.sn` | 4 / 2 / 2 / 0 / 1 | 22,5 | Questions ouvertes 1 à 5 et 7 (D6 bis, section 10) ; contrat (architecte) ; textes (conformité) |
 | L1-FLT-01 Véhicules et tablettes | P0 | 5 | **Fait** : parties 1 à 4 (#86, #88, #98, #99) | Vérification en recette, fermeture de #85 | 0 | 0 | — |
 | L1-FLT-02 Entretien | P1 | — | **Fait côté cœur et back-office** (12 PR) | Saisie du kilométrage sur la tablette, comptée dans L1-DRV-01 | 0 | 0 | — |
@@ -241,7 +241,7 @@ Parties restantes par dossier : **C** cœur, **BO** back-office, **P** app passa
 | L1-PAY-04 Reçu | P1 | — | Pas commencée, pas d'issue | Reçu, envoi par SMS, « Mes courses » | 2 / 0 / 1 / 0 / 0 | 7,5 | Mentions légales (#31) ; **report conditionnel** (section 6) |
 | L1-SAF-01 Bouton d'alerte | P0 | — | Pas commencée, pas d'issue | Alerte, accusé, SMS d'escalade, réglages ; réception au back-office ; bouton dans les deux apps | 2 / 2 / 1 / 1 / 0 | 15 | Destinataires de l'escalade (#59) |
 | L1-SAF-02 Notation mutuelle | P1 | **2** (« notée ») | Pas commencée, pas d'issue | Note, moyenne sur 12 mois, purge, signalement ; écran de note ; signalement par le chauffeur | 3 / 0 / 1 / 1 / 0 | 12,5 | — ; signalement par le chauffeur : **coupe 4 de l'option C** |
-| L1-NOT-01 Push et SMS de secours | P0 | 3 | Pas commencée, pas d'issue (faux fournisseur SMS seulement, aucun FCM) | FCM, appareils, gabarits fr et wo, SMS de secours, SMS des courses opérateur ; push dans les deux apps | 4 / 0 / 1 / 1 / 0 | 15 | Projet Firebase (geste humain) ; clé APNs (compte Apple) |
+| L1-NOT-01 Push et SMS de secours | P0 | 3 | Pas commencée, pas d'issue (faux fournisseur SMS seulement, aucun FCM) | FCM, appareils, gabarits en français, SMS de secours, SMS des courses opérateur ; push dans les deux apps | 4 / 0 / 1 / 1 / 0 | 15 | Projet Firebase (geste humain) ; clé APNs (compte Apple) |
 
 Bilan au 8 novembre **[M]** : 8 stories faites côté cœur et back-office (L1-FLT-01, L1-FLT-02, L1-DRV-02, L1-DSP-02, L1-TRK-02, L1-TRK-04, L1-PRC-01, L1-RID-02), 9 en cours, 11 pas commencées. Seules L1-FLT-01, L1-PRC-01, L1-TRK-04 et L1-DRV-02 peuvent être fermées sans les apps mobiles ; les autres attendent une partie mobile ou L1-NOT-01. Dix stories n'ont pas encore d'issue (L1-RID-01, L1-DSP-01, L1-PAY-02, L1-SAF-01, L1-SAF-02, L1-NOT-01 et les quatre P1 sans issue).
 
@@ -401,7 +401,7 @@ Les dates sont les **dates limites de lancement** : au-delà, le résultat ne pe
 | L0-H7 : courrier à la commune | Envoi par M. THIAM | **au plus tard le 11 déc.** (au lieu du 20 nov.), avant le pilote ; délai de la commune inconnu : plus tôt est préférable | Assoupli par D7 |
 | Comptes stores ouverts ; clé APNs ; clé d'API App Store Connect saisie hors dépôt | Gestes du titulaire et de M. THIAM | lun. 7 déc. | À venir |
 | Wave réel : ADR d'exception si aucun environnement de test, clés et liste blanche des adresses IP | Décision, saisie des clés hors dépôt | lun. 7 déc., ou après le 22 déc. si le réel n'est pas démontré | À venir |
-| Relecture des textes en wolof des deux apps par un locuteur natif | Relecture, ou désignation du relecteur | ven. 11 déc. | À venir |
+| Relecture des textes en wolof des deux apps par un locuteur natif | Sans objet : français seul, wolof abandonné (ADR 0057) | sans objet | Sans objet (ADR 0057) |
 | Fiches des stores (textes, captures, sécurité des données) | Validation | ven. 11 déc. | À venir |
 | Note d'information signée par chaque chauffeur, comptes des chauffeurs, pose des tablettes | Gestes de Kanuuren SUARL et du technicien | **après le retour du congé** (D7) | Assoupli par D7 |
 | Décision « lot 1 livré » | Réponse écrite | **mar. 22 déc.** | À venir |

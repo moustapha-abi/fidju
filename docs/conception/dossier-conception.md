@@ -65,7 +65,7 @@ La plateforme se découpe en douze modules ; les neuf premiers forment le MVP du
 | Chauffeurs et caisse | Dossier chauffeur (pièce d'identité, permis avec date d'expiration, photo) et alerte avant expiration du permis, planning et pointage des services, courses réalisées, remise de caisse créée par le système à la fin du service (voir ADR 0012), suivi des écarts | 1 |
 | Flotte et suivi | Fiche véhicule, tablette associée (IMEI, numéro de SIM), kilométrage relevé à chaque prise et fin de service, entretiens planifiés par seuil ou par date et historique, véhicule en entretien exclu du dispatch, géofences, positions hors service espacées pendant les heures d'ouverture (voir ADR 0011), alertes (tablette silencieuse, sortie de zone, circulation hors service, entretien dû) | 1 |
 | Sécurité | Bouton d'alerte, partage de trajet, notation mutuelle, signalements (enregistrés au lot 1, traités par le support au lot 2) | 1 |
-| Notifications | Push, SMS de secours, gabarits de messages en français et en wolof | 1 |
+| Notifications | Push, SMS de secours, gabarits de messages en français seul (ADR 0057) | 1 |
 | Réservations | Courses planifiées, trajets récurrents | 2 |
 | Pilotage | Tableaux de bord : courses, temps d'attente, taux d'acceptation, taux d'utilisation de la flotte, encaissements | 2 |
 | Support | Tickets de réclamation, objets perdus, historique client | 2 |
@@ -263,7 +263,7 @@ Valeurs de départ proposées pour le pilote, recalibrées sur les mesures terra
 | Téléphones passagers | Android 8 et plus (2 Go de RAM) et iOS 15 et plus, application de moins de 30 Mo |
 | Consommation de données | mode économe par défaut : tuiles mises en cache, positions groupées hors course |
 | Réseau dégradé | actions mises en file sur l'appareil et rejouées au retour du réseau ; SMS de secours pour les statuts critiques |
-| Langues | français et wolof pour les apps passager et chauffeur ; français seul pour le back-office (ADR 0016) ; besoin en diola ou en mandinka à vérifier sur le terrain à Ziguinchor |
+| Langues | français seul partout : apps passager et chauffeur, back-office, SMS et notifications, aucune bascule de langue (ADR 0057, qui remplace en partie l'ADR 0002 et l'ADR 0016) ; la valeur `wo` du contrat est réservée, aucune interface ne la propose ; besoin en diola ou en mandinka à vérifier sur le terrain à Ziguinchor |
 | Accessibilité | zones tactiles d'au moins 48 dp, contrastes conformes WCAG AA, commande en 3 écrans maximum, course hélée démarrée en un geste |
 | Dimensionnement | pilote : 8 tricycles (ADR 0061, décision 1), jusqu'à environ 1,6 position par seconde au total (calcul ci-dessous) ; architecture prévue pour monter à 500 véhicules sans refonte |
 | Rétention et compression | compression TimescaleDB des positions après 7 jours, purge selon la durée de conservation retenue |
@@ -365,7 +365,7 @@ Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus
 - [ ] Comptes développeur Apple et Google Play au nom de FIDJU
 - [ ] Modèle de tablette et fixation
 - [ ] Opérateur des cartes SIM selon la couverture à Ziguinchor
-- [ ] Langues de l'interface au-delà du français et du wolof
+- [ ] Langues de l'interface au-delà du français (français seul, ADR 0057)
 - [ ] Durées de conservation des positions GPS en service et hors service, et des pièces du dossier chauffeur
 - [ ] Charte des applications à partir du logo FIDJU (jaune, noir, vert)
 - [ ] Valeurs des paramètres d'exploitation : délai d'attente du paiement mobile, heures d'ouverture, cadence des positions hors service, seuil de déplacement hors service, préavis d'expiration du permis, durée de session de la tablette
