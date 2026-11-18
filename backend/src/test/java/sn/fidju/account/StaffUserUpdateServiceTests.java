@@ -30,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.StaffUserUpdate.Field;
 import sn.fidju.account.StaffUserViews.User;
+import sn.fidju.account.security.AccountSessions;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
@@ -52,6 +53,7 @@ class StaffUserUpdateServiceTests {
     private StaffUserRepository users;
     private KeycloakAdminJournal keycloak;
     private StaffUserChangeTrace trace;
+    private AccountSessions sessions;
     private StaffUserUpdateService service;
 
     @BeforeEach
@@ -59,7 +61,8 @@ class StaffUserUpdateServiceTests {
         users = mock(StaffUserRepository.class);
         keycloak = mock(KeycloakAdminJournal.class);
         trace = mock(StaffUserChangeTrace.class);
-        service = new StaffUserUpdateService(users, keycloak, trace, Clock.fixed(NOW, ZoneOffset.UTC));
+        sessions = mock(AccountSessions.class);
+        service = new StaffUserUpdateService(users, keycloak, trace, sessions, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test

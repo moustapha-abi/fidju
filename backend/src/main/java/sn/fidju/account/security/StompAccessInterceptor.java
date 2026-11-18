@@ -7,8 +7,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ScheduledFuture;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,12 +17,9 @@ import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessageType;
-import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
-import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.messaging.support.MessageHeaderAccessor;
-import org.springframework.scheduling.TaskScheduler;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -75,7 +70,8 @@ import sn.fidju.shared.RealtimeRefusal.Code;
  * envoie une trame {@code ERROR} {@code TOKEN_EXPIRED} et ferme la session ; aucun renouvellement n'a lieu sur une
  * session ouverte.
  *
- * <p><strong>{@code SUBSCRIBE}</strong> : contrôlé à chaque trame d'après les rôles du jeton. Destinations servies
+ * <p><strong>{@code SUBSCRIBE}</strong> : contrôlé à chaque trame. L'état actif du compte est relu dans l'annuaire, sans
+ * cache : compte désactivé, {@code ACCOUNT_DISABLED}. Puis d'après les rôles du jeton. Destinations servies
  * ({@link #SUBSCRIBERS}) : {@code /topic/fleet/rides}, pour {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT}
  * ({@code ADMIN} refusé) ; {@code /topic/fleet/positions}, pour {@code OPERATOR}, {@code FLEET_MANAGER},
  * {@code SUPPORT} et {@code ADMIN} ; {@code /topic/alerts}, pour les mêmes quatre rôles. Toute autre destination, y
@@ -132,34 +128,12 @@ final class StompAccessInterceptor implements ChannelInterceptor {
     private static final Pattern UUID_FORM =
             Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
-    private static final byte[] EMPTY = new byte[0];
-
     private final JwtDecoder decoder;
     private final Converter<Jwt, ? extends AbstractAuthenticationToken> authentications;
     private final TabletEntryControls tablets;
     private final UserDirectory users;
     private final Clock clock;
-    private final TaskScheduler scheduler;
-    private final MessageChannel clientOutbound;
-
-    /**
-     * Fermeture programmée de chaque session ouverte, à l'expiration de son jeton. L'entrée est posée avant la
-     * programmation de la tâche : une tâche qui se déclenche aussitôt (jeton expiré entre le contrôle et la
-     * programmation) trouve déjà sa session.
-     */
-    private final Map<String, Expiry> expiries = new ConcurrentHashMap<>();
-
-    /** Expiration d'une session : la tâche est posée après l'enregistrement de l'entrée dans {@link #expiries}. */
-    private static final class Expiry {
-        private volatile ScheduledFuture<?> task;
-
-        void cancel() {
-            ScheduledFuture<?> current = task;
-            if (current != null) {
-                current.cancel(false);
-            }
-        }
-    }
+    private final StompSessions sessions;
 
     StompAccessInterceptor(
             JwtDecoder decoder,
@@ -167,15 +141,13 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             TabletEntryControls tablets,
             UserDirectory users,
             Clock clock,
-            TaskScheduler scheduler,
-            MessageChannel clientOutbound) {
+            StompSessions sessions) {
         this.decoder = decoder;
         this.authentications = authentications;
         this.tablets = tablets;
         this.users = users;
         this.clock = clock;
-        this.scheduler = scheduler;
-        this.clientOutbound = clientOutbound;
+        this.sessions = sessions;
     }
 
     @Override
@@ -190,7 +162,7 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             case HEARTBEAT -> {
                 // Battement de cœur : admis à tout moment.
             }
-            case DISCONNECT -> forget(SimpMessageHeaderAccessor.getSessionId(headers));
+            case DISCONNECT -> sessions.forget(SimpMessageHeaderAccessor.getSessionId(headers));
             default -> {
                 // Toute autre trame exige une session authentifiée par CONNECT, jamais par la poignée de main HTTP.
                 Authentication authentication = connectedAuthentication(headers);
@@ -284,10 +256,17 @@ final class StompAccessInterceptor implements ChannelInterceptor {
                     CallingTablet.REQUEST_ATTRIBUTE,
                     new CallingTablet(tablet.tabletId(), tablet.vehicleId(), tablet.associatedAt()));
         }
+        // Session inscrite au registre avant la relecture de l'annuaire : une désactivation validée après la première
+        // lecture ferme cette session (déjà inscrite) ou est vue par la relecture, jamais ni l'une ni l'autre.
+        sessions.open(accessor.getSessionId(), userId, expiresAt);
+        Optional<DirectoryUser> reread = users.findById(userId);
+        if (reread.isPresent() && !reread.get().enabled()) {
+            sessions.forget(accessor.getSessionId());
+            throw refusal(Code.ACCOUNT_DISABLED, "compte désactivé", headers, userId);
+        }
         // Marque de la session authentifiée par CONNECT : seule source de l'appelant pour les trames suivantes.
         attributes.put(AUTHENTICATION_ATTRIBUTE, authentication);
         accessor.setUser(authentication);
-        scheduleExpiry(accessor.getSessionId(), expiresAt);
     }
 
     private static String bearerToken(StompHeaderAccessor accessor) {
@@ -310,59 +289,9 @@ final class StompAccessInterceptor implements ChannelInterceptor {
         };
     }
 
-    // ---------------------------------------------------------------- expiration du jeton
-
-    private void scheduleExpiry(String sessionId, Instant expiresAt) {
-        if (sessionId == null) {
-            return;
-        }
-        // Entrée enregistrée avant la programmation : la tâche peut se déclencher pendant schedule(...).
-        Expiry expiry = new Expiry();
-        Expiry previous = expiries.put(sessionId, expiry);
-        if (previous != null) {
-            previous.cancel();
-        }
-        expiry.task = scheduler.schedule(() -> expire(sessionId, expiry), expiresAt);
-    }
-
-    /**
-     * Trame {@code ERROR} {@code TOKEN_EXPIRED} à la session ; Spring la ferme après l'envoi. Sans effet si l'entrée de
-     * cette expiration a déjà été retirée (session fermée, ou expiration remplacée).
-     */
-    private void expire(String sessionId, Expiry expiry) {
-        if (!expiries.remove(sessionId, expiry)) {
-            return;
-        }
-        StompHeaderAccessor error = StompHeaderAccessor.create(StompCommand.ERROR);
-        error.setMessage(Code.TOKEN_EXPIRED.name());
-        error.setSessionId(sessionId);
-        error.setLeaveMutable(true);
-        try {
-            clientOutbound.send(MessageBuilder.createMessage(EMPTY, error.getMessageHeaders()));
-            LOG.info("Session STOMP {} fermée : jeton expiré.", sessionId);
-        } catch (RuntimeException e) {
-            LOG.warn("Session STOMP {} : fermeture à l'expiration du jeton impossible ({}).", sessionId,
-                    e.getClass().getSimpleName());
-        }
-    }
-
-    /**
-     * Retire l'expiration de la session et annule sa tâche si elle est déjà posée ; une tâche posée ensuite ne trouve
-     * plus son entrée et ne fait rien.
-     */
-    private void forget(String sessionId) {
-        if (sessionId == null) {
-            return;
-        }
-        Expiry expiry = expiries.remove(sessionId);
-        if (expiry != null) {
-            expiry.cancel();
-        }
-    }
-
-    /** Nombre d'expirations en attente, pour les tests. */
+    /** Nombre de fermetures programmées en attente, pour les tests. */
     int pendingExpiries() {
-        return expiries.size();
+        return sessions.pendingExpiries();
     }
 
     // ---------------------------------------------------------------- SUBSCRIBE
@@ -374,6 +303,12 @@ final class StompAccessInterceptor implements ChannelInterceptor {
             if (expiresAt == null || !expiresAt.isAfter(clock.instant())) {
                 throw refusal(Code.TOKEN_EXPIRED, "jeton expiré", headers, userId);
             }
+        }
+        // État actif relu à chaque SUBSCRIBE, sans cache : un compte désactivé ne s'abonne plus, même si sa session
+        // n'a pas encore été fermée (même règle que le CONNECT : un compte inconnu de l'annuaire n'est pas refusé ici).
+        Optional<DirectoryUser> account = users.findById(userId);
+        if (account.isPresent() && !account.get().enabled()) {
+            throw refusal(Code.ACCOUNT_DISABLED, "compte désactivé", headers, userId);
         }
         String destination = SimpMessageHeaderAccessor.getDestination(headers);
         Set<Role> allowed = destination == null ? null : SUBSCRIBERS.get(destination);

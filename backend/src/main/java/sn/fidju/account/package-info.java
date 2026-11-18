@@ -22,7 +22,9 @@
  * sections 1 et 4) : jeton à la trame {@code CONNECT}, mêmes contrôles que l'API REST, autorisation de chaque
  * {@code SUBSCRIBE}, refus de toute trame {@code SEND}. Elle refuse enfin, sur l'API REST comme à la trame
  * {@code CONNECT}, le jeton d'un compte désactivé ({@code 403 ACCOUNT_DISABLED}), d'après l'annuaire du module relu à
- * chaque requête.
+ * chaque requête, et à chaque trame {@code SUBSCRIBE}. Elle tient le registre des sessions STOMP ouvertes par compte
+ * ({@code security.AccountSessions}, interne au module) : la désactivation d'un compte et la modification de ses rôles
+ * ferment ses sessions, après la validation (ou la fin) de la transaction.
  */
 @ApplicationModule(displayName = "Comptes")
 package sn.fidju.account;
