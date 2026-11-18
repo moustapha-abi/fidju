@@ -825,6 +825,61 @@ describe('Courses : liste', () => {
       expect(summaryText()).not.toContain('a échoué');
     });
 
+    it.each([401, 403])(
+      'traite un refus %i de la relecture comme une lecture manuelle en échec : liste effacée (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+
+        await tick();
+        expectRides().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelector('[data-testid="rides-summary"] .read-at-warning')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        expect(hasButton('Réessayer')).toBe(false);
+        if (status === 401) {
+          button('Se reconnecter').click();
+          expect(auth.login).toHaveBeenCalledOnce();
+        } else {
+          expect(hasButton('Se reconnecter')).toBe(false);
+        }
+
+        // Aucune relecture sans geste de l'utilisateur tant que l'accès est refusé.
+        await tick();
+        await tick();
+        http.expectNone((r) => r.url === RIDES_URL);
+      },
+    );
+
+    it('garde la liste sur une erreur 500 ou réseau de la relecture automatique (#175)', async () => {
+      await load([HAILED, OPERATOR]);
+
+      await tick();
+      expectRides().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+
+      await tick();
+      expectRides().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+    });
+
     it('annonce une fois le premier échec de la relecture automatique, pas les suivants', async () => {
       await load([HAILED]);
 
@@ -962,6 +1017,70 @@ describe('Courses : liste', () => {
       realtime.pushRide(item);
       await settle();
     }
+
+    /** Refus 401 ou 403 servi à la prochaine lecture de la première page. */
+    function refuse(status: number) {
+      expectRides().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+        status,
+        statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+      });
+    }
+
+    it.each([401, 403])(
+      'ne réaffiche aucune ligne sur un message poussé après un refus %i de la relecture automatique (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+        await settle();
+        refuse(status);
+        await settle();
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+
+        // Le flux s'ouvre après le refus : la liste reste vide, l'erreur reste affichée.
+        realtime.open();
+        await settle();
+        http.expectNone((r) => r.url === RIDES_URL);
+        await push(newer(HAILED, { status: 'TERMINEE' }));
+        await push(ride({ id: 'r-9', status: 'DEMANDEE', createdAt: '2026-10-31T11:00:00Z' }));
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        http.expectNone((r) => r.url === RIDES_URL);
+      },
+    );
+
+    it.each([401, 403])(
+      'vide la liste et affiche l’erreur sur un refus %i de la resynchronisation en direct (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        await goLive([HAILED, OPERATOR]);
+        expect(rows()).toHaveLength(2);
+
+        // Session rouverte : resynchronisation, refusée.
+        realtime.open();
+        await settle();
+        refuse(status);
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(hasButton('Se reconnecter')).toBe(status === 401);
+
+        // Aucune relecture ni ligne sans geste de l'utilisateur, minuteur et flux compris.
+        await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+        vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 3);
+        await settle();
+        realtime.open();
+        await settle();
+        http.expectNone((r) => r.url === RIDES_URL);
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      },
+    );
 
     function modeText(): string {
       return typed(root.querySelector('[data-testid="rides-mode"]'));

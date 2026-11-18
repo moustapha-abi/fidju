@@ -75,6 +75,11 @@ const INITIAL_STATE: UnassignedState = {
   extraPages: false,
 };
 
+/** Refus d'accès : la relecture automatique les traite comme une lecture de l'opérateur (#175). */
+function isAccessRefusal(error: ApiError | null): boolean {
+  return error?.status === 401 || error?.status === 403;
+}
+
 /** Annonce de la page : clé de traduction et paramètres. */
 interface Notice {
   readonly key: string;
@@ -363,6 +368,7 @@ export class UnassignedRides implements OnInit {
     const current = this.state();
     const busy =
       current.kind === 'loading' ||
+      isAccessRefusal(current.error) ||
       this.silentRequest ||
       current.loadingMore ||
       current.extraPages ||
@@ -404,10 +410,18 @@ export class UnassignedRides implements OnInit {
           this.announce(this.changed(page.items.length));
         }
       },
-      error: () => {
+      error: (failure: unknown) => {
+        this.silentRequest = false;
+        const error = toApiError(failure);
+        if (isAccessRefusal(error)) {
+          // Rôle retiré ou session close pendant que la page est ouverte : comme une lecture de
+          // l'opérateur en échec, la liste est effacée et l'erreur affichée (#175).
+          this.state.set({ ...INITIAL_STATE, kind: 'error', error });
+          this.announce(null);
+          return;
+        }
         // La liste affichée reste. Le premier échec après une relecture réussie est annoncé une
         // fois, sans alerte ; un échec répété ne réannonce rien.
-        this.silentRequest = false;
         if (this.state().kind === 'loaded' && !this.autoFailed()) {
           this.autoFailed.set(true);
           this.announce({ key: 'unassigned.autoFailed' });
