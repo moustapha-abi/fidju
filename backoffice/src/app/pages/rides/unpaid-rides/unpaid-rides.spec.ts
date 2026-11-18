@@ -21,7 +21,13 @@ import { formatInteger } from '../../../shared/format.pipes';
 import { ANNOUNCE_DELAY_MS } from '../../../shared/live-message';
 import { RidesPage } from '../rides-page';
 import { UNPAID_RIDE_ROLES } from '../rides-tabs';
-import { paymentStatusKey, UNPAID_PAGE_SIZE, UnpaidRides } from './unpaid-rides';
+import { RIDES_REFRESH_SECONDS } from '../rides';
+import {
+  paymentStatusKey,
+  UNPAID_ACCESS_CHECK_SECONDS,
+  UNPAID_PAGE_SIZE,
+  UnpaidRides,
+} from './unpaid-rides';
 
 const UNPAID_URL = '/api/v1/payments/unpaid-rides';
 const RIDES_URL = '/api/v1/rides';
@@ -374,6 +380,182 @@ describe('Courses non payées', () => {
       retry.flush({ items: [CASH_NO_DRIVER], nextCursor: null });
       await settle();
       expect(root.querySelectorAll('tbody tr')).toHaveLength(2);
+    });
+  });
+
+  describe('contrôle d’accès du volet de détail', () => {
+    const RIDE_URL = `${RIDES_URL}/r-1`;
+    const TICK = UNPAID_ACCESS_CHECK_SECONDS * 1000;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function openDetail() {
+      await load();
+      root.querySelector<HTMLButtonElement>('[data-unpaid-detail="r-1"]')?.click();
+      await settle();
+      // Lecture du volet lui-même (RideDetail), servie une fois.
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === RIDE_URL)
+        .flush({ ...WAVE_OVERDUE.ride });
+      await settle();
+      // Paiements et historique du volet : pages vides.
+      http
+        .match((r) => r.url === `${RIDE_URL}/payments` || r.url === `${RIDE_URL}/events`)
+        .forEach((request) => request.flush({ items: [], nextCursor: null }));
+      await settle();
+    }
+
+    function expectCheck(): TestRequest {
+      return http.expectOne((r) => r.method === 'GET' && r.url === RIDE_URL);
+    }
+
+    function refuse(request: TestRequest, status: number) {
+      request.flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+        status,
+        statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+      });
+    }
+
+    async function closeDrawer() {
+      const close = Array.from(root.querySelectorAll('dialog button')).find(
+        (item) => text(item) === 'Fermer',
+      ) as HTMLButtonElement;
+      close.click();
+      await settle();
+    }
+
+    it('reprend la cadence de « Courses »', () => {
+      expect(UNPAID_ACCESS_CHECK_SECONDS).toBe(RIDES_REFRESH_SECONDS);
+    });
+
+    it('relit la course du volet à chaque tour, réponse jetée', async () => {
+      await openDetail();
+      for (let turn = 0; turn < 2; turn++) {
+        vi.advanceTimersByTime(TICK);
+        await settle();
+        expectCheck().flush({ ...WAVE_OVERDUE.ride, amountDueXof: 9999 });
+        await settle();
+      }
+      expect(root.querySelector('dialog')).not.toBeNull();
+      expect(root.textContent).not.toContain('9999');
+      http.expectNone((r) => r.url === UNPAID_URL);
+    });
+
+    it('aucun contrôle volet fermé', async () => {
+      await load();
+      vi.advanceTimersByTime(TICK * 3);
+      await settle();
+      http.expectNone((r) => r.url.startsWith(RIDES_URL));
+    });
+
+    it('aucun contrôle onglet masqué, reprise au tour suivant', async () => {
+      await openDetail();
+      const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+      try {
+        vi.advanceTimersByTime(TICK * 2);
+        await settle();
+        http.expectNone((r) => r.url === RIDE_URL);
+      } finally {
+        visibility.mockRestore();
+      }
+      vi.advanceTimersByTime(TICK);
+      await settle();
+      expectCheck().flush({ ...WAVE_OVERDUE.ride });
+    });
+
+    it('un seul contrôle en vol', async () => {
+      await openDetail();
+      vi.advanceTimersByTime(TICK);
+      await settle();
+      const first = expectCheck();
+      vi.advanceTimersByTime(TICK * 2);
+      await settle();
+      http.expectNone((r) => r.url === RIDE_URL);
+      first.flush({ ...WAVE_OVERDUE.ride });
+      await settle();
+      vi.advanceTimersByTime(TICK);
+      await settle();
+      expectCheck().flush({ ...WAVE_OVERDUE.ride });
+    });
+
+    it.each([401, 403])(
+      'refus %i : volet fermé, liste et client effacés, erreur affichée, plus de requête',
+      async (status) => {
+        await openDetail();
+        vi.advanceTimersByTime(TICK);
+        await settle();
+        refuse(expectCheck(), status);
+        await settle();
+
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('fj-ride-detail')).toBeNull();
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelector('[data-testid="unpaid-error"]')).not.toBeNull();
+        expect(hasButton('Se reconnecter')).toBe(status === 401);
+        expect(root.textContent).not.toContain('CONFIDENTIEL');
+        expect(root.textContent).not.toContain('770000009');
+        expect(root.textContent).not.toContain('DEMO-ZG-02');
+        const state = JSON.stringify(
+          (fixture.componentInstance as unknown as { state: () => unknown }).state(),
+        );
+        expect(state).not.toContain('CONFIDENTIEL');
+        expect(state).not.toContain('770000009');
+        expect(state).not.toContain('r-1');
+
+        vi.advanceTimersByTime(TICK * 3);
+        await settle();
+        http.expectNone((r) => r.url.startsWith(RIDES_URL) || r.url === UNPAID_URL);
+      },
+    );
+
+    it('erreur 500 : volet gardé, nouvel essai au tour suivant', async () => {
+      await openDetail();
+      vi.advanceTimersByTime(TICK);
+      await settle();
+      expectCheck().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+      expect(root.querySelector('dialog')).not.toBeNull();
+      expect(root.querySelector('[data-testid="unpaid-error"]')).toBeNull();
+
+      vi.advanceTimersByTime(TICK);
+      await settle();
+      expectCheck().flush({ ...WAVE_OVERDUE.ride });
+      await settle();
+      expect(root.querySelector('dialog')).not.toBeNull();
+    });
+
+    it('fermeture avant la réponse : contrôle abandonné, aucun effet d’un refus tardif', async () => {
+      await openDetail();
+      vi.advanceTimersByTime(TICK);
+      await settle();
+      const pending = expectCheck();
+      await closeDrawer();
+      expect(pending.cancelled).toBe(true);
+      expect(root.querySelector('[data-testid="unpaid-error"]')).toBeNull();
+      expect(root.querySelectorAll('tbody tr')).toHaveLength(2);
+      vi.advanceTimersByTime(TICK * 3);
+      await settle();
+      http.expectNone((r) => r.url === RIDE_URL);
+    });
+
+    it('destruction de la page : minuteur arrêté et contrôle abandonné', async () => {
+      await openDetail();
+      vi.advanceTimersByTime(TICK);
+      await settle();
+      const pending = expectCheck();
+      fixture.destroy();
+      expect(pending.cancelled).toBe(true);
+      vi.advanceTimersByTime(TICK * 3);
+      http.expectNone((r) => r.url === RIDE_URL);
     });
   });
 
