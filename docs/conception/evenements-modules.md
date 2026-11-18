@@ -226,6 +226,7 @@ La transmission de la position à `ride` n'est **pas un événement** : un écou
 - **SPI définies** : `MobilePaymentTimeoutPolicy` (délai d'attente du paiement mobile, `PaymentSettings.mobilePaymentTimeoutSeconds`), implémentée par `payment`. `ride` la lit au passage à `TERMINEE` pour fixer `mobilePaymentDeadlineAt` ; le paramètre appartient à `payment`, et `ride` ne peut pas l'appeler directement sans cycle.
 - **Implémente** : `ShiftRideStatistics` (`driver`), `VehiclePositionObserver` (`tracking`, appelée après validation, hors registre de publications).
 - **Appels** : `PromoCodeRedemptions` à la création et à l'annulation (section 3.5).
+- **Anonymisation à 12 mois** (#322, [anonymisation-courses.md](anonymisation-courses.md)) : tâche planifiée interne au module, qui efface le nom et le numéro du client et le départ et l'arrivée précis des courses échues. Elle n'appelle aucun autre module, ne publie aucun événement ni message STOMP, n'écrit pas dans `ride_events` et fait avancer `revision` d'une unité, sans changer `version`.
 - **Événements consommés** : aucun au lot 1.
 - **Événements publiés** :
 
