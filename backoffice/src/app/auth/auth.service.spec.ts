@@ -250,6 +250,37 @@ describe('AuthService', () => {
     expect(token).not.toBe(oidc.token);
   });
 
+  it('renouvellement forcé : un jeton identique à l’ancien est un échec (null)', async () => {
+    const auth = setup();
+    await auth.initialize();
+    oidc.forceRefreshSession.mockReturnValueOnce(
+      of({ isAuthenticated: true, userData: ID_CLAIMS, accessToken: oidc.token, idToken: 'x' }),
+    );
+
+    expect(await firstValueFrom(auth.renewAccessToken())).toBeNull();
+  });
+
+  it('compte désactivé : jetons effacés, état final, aucune redirection avant le clic', async () => {
+    const auth = setup();
+    await auth.initialize();
+
+    auth.markAccountDisabled();
+
+    expect(oidc.logoffLocal).toHaveBeenCalledOnce();
+    expect(auth.status()).toBe('disabled');
+    expect(auth.session()).toBeNull();
+    expect(oidc.authorize).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+
+    // Second refus après une reconnexion : toujours aucune redirection automatique.
+    auth.markAccountDisabled();
+    expect(auth.status()).toBe('disabled');
+    expect(oidc.authorize).not.toHaveBeenCalled();
+
+    auth.login('/');
+    expect(oidc.authorize).toHaveBeenCalledOnce();
+  });
+
   it('renouvellement forcé : émet null quand Keycloak refuse (erreur ou session non ouverte)', async () => {
     const auth = setup();
     await auth.initialize();

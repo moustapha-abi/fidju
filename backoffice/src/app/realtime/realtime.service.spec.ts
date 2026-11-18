@@ -333,8 +333,9 @@ describe('RealtimeService', () => {
     last().connected();
     last().refuse('ACCOUNT_DISABLED');
 
-    expect(auth.signInAgain).toHaveBeenCalledOnce();
-    expect(auth.signInAgain).toHaveBeenCalledWith('/');
+    expect(auth.markAccountDisabled).toHaveBeenCalledOnce();
+    expect(auth.signInAgain).not.toHaveBeenCalled();
+    expect(auth.login).not.toHaveBeenCalled();
     expect(auth.renewAccessToken).not.toHaveBeenCalled();
     expect(service.mode()).toBe('fallback');
     vi.advanceTimersByTime(120_000);

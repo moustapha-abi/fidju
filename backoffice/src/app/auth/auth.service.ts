@@ -6,7 +6,7 @@ import {
   OidcSecurityService,
   PublicEventsService,
 } from 'angular-auth-oidc-client';
-import { catchError, filter, firstValueFrom, map, Observable, of, take } from 'rxjs';
+import { catchError, filter, firstValueFrom, map, Observable, of, switchMap, take } from 'rxjs';
 
 import { APP_LOCATION } from './app-location';
 import { backofficeRolesFromClaims, BackofficeRole } from './roles';
@@ -20,7 +20,10 @@ import { clearLoginTransients } from './split-security-storage';
  * - `authenticated` : jetons valides en mémoire ;
  * - `unauthenticated` : aucune session, la garde lance la connexion ;
  * - `error` : retour de Keycloak refusé ou invalide, pas de nouvelle tentative automatique ;
- * - `expired` : renouvellement refusé par Keycloak, l'utilisateur se reconnecte d'un geste.
+ * - `expired` : renouvellement refusé par Keycloak, l'utilisateur se reconnecte d'un geste ;
+ * - `disabled` : le cœur a fermé la session pour compte désactivé (`ACCOUNT_DISABLED`), jetons
+ *   effacés ; état final, la connexion ne repart qu'au clic, pour ne jamais boucler si la
+ *   désactivation est restée inachevée dans Keycloak.
  */
 export type AuthStatus =
   | 'pending'
@@ -29,7 +32,8 @@ export type AuthStatus =
   | 'authenticated'
   | 'unauthenticated'
   | 'error'
-  | 'expired';
+  | 'expired'
+  | 'disabled';
 
 export interface UserSession {
   /** Identifiant de connexion Keycloak (`preferred_username`). */
@@ -156,11 +160,32 @@ export class AuthService {
    * refuse (sessions révoquées) : l'ancien jeton n'est jamais renvoyé.
    */
   renewAccessToken(): Observable<string | null> {
-    return this.oidc.forceRefreshSession().pipe(
-      take(1),
-      map((response) => (response?.isAuthenticated && response.accessToken) || null),
-      catchError(() => of(null)),
+    return this.accessToken().pipe(
+      catchError(() => of('')),
+      switchMap((current) =>
+        this.oidc.forceRefreshSession().pipe(
+          take(1),
+          // Le même jeton qu'avant l'appel (renouvellement déjà en cours, bibliothèque qui rend
+          // le jeton en mémoire) n'est pas un renouvellement : échec.
+          map((response) => {
+            const token = response?.isAuthenticated ? response.accessToken : '';
+            return token && token !== current ? token : null;
+          }),
+          catchError(() => of(null)),
+        ),
+      ),
     );
+  }
+
+  /**
+   * Compte désactivé (`ACCOUNT_DISABLED`, `docs/api/websocket.md`, section 5, étape 3) : jetons
+   * effacés, puis état final affiché à l'utilisateur. Aucune redirection automatique : la connexion
+   * ne repart qu'au clic (`login`).
+   */
+  markAccountDisabled(): void {
+    this.endLocally();
+    this.sessionState.set(null);
+    this.statusState.set('disabled');
   }
 
   /**

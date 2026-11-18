@@ -100,7 +100,7 @@ const SEEN_MESSAGES_LIMIT = 500;
 /**
  * Codes de refus du cœur après lesquels aucune nouvelle tentative n'est faite : un nouvel essai
  * reçoit le même refus (`websocket.md`, sections 1, 4 et 5). La page reste en repli.
- * `ACCOUNT_DISABLED` a son propre traitement (retour à la connexion, jetons effacés).
+ * `ACCOUNT_DISABLED` a son propre traitement (jetons effacés, écran « compte désactivé »).
  */
 const FINAL_REFUSALS = new Set([
   'FORBIDDEN',
@@ -136,7 +136,8 @@ type Listener = (message: RealtimeEnvelope) => void;
  *   à Keycloak (`AuthService.renewAccessToken`), et le `CONNECT` part avec lui, jamais avec
  *   l'ancien ; puis délai croissant si le refus se répète. Si le renouvellement échoue, ou si le
  *   `CONNECT` qui suit reçoit `UNAUTHENTICATED`, plus de tentative : retour à l'écran de connexion.
- * - **`ACCOUNT_DISABLED`** : jetons effacés, retour à l'écran de connexion, aucune reconnexion.
+ * - **`ACCOUNT_DISABLED`** : jetons effacés, écran « compte désactivé » (`AuthService.markAccountDisabled`),
+ *   aucune reconnexion ni redirection automatique : la connexion ne repart qu'au clic.
  * - **Autres refus** : `UNAUTHENTICATED` deux fois de suite, `FORBIDDEN`, `TABLET_REVOKED`,
  *   `TABLET_IDENTITY_REQUIRED` : plus de tentative tant que la page reste ouverte.
  * - **Messages** : enveloppe vérifiée, doublons écartés par `messageId` ; un corps illisible est
@@ -516,7 +517,7 @@ export class RealtimeService {
     }
     if (code === 'ACCOUNT_DISABLED') {
       this.refuse();
-      this.auth.signInAgain('/');
+      this.auth.markAccountDisabled();
       return;
     }
     if (code !== null && FINAL_REFUSALS.has(code)) {

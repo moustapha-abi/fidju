@@ -16,6 +16,7 @@ export class FakeAuthService {
   readonly accessToken = vi.fn(() => of('jeton-de-test'));
   readonly renewAccessToken = vi.fn(() => of<string | null>('jeton-renouvele-de-test'));
   readonly signInAgain = vi.fn();
+  readonly markAccountDisabled = vi.fn();
 
   constructor(roles: readonly BackofficeRole[] = ['ADMIN'], displayName = 'Awa Diatta') {
     this.signIn(roles, displayName);
