@@ -10,7 +10,7 @@ import {
   OnInit,
   signal,
 } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -19,6 +19,7 @@ import { Subscription } from 'rxjs';
 import { PaymentApi, UnpaidRideQuery } from '../../../api/payment-api.service';
 import { PAYMENT_STATUSES, UnpaidRide } from '../../../api/payment.models';
 import { ApiError, errorMessageKey, toApiError } from '../../../api/problem';
+import { RideApi } from '../../../api/ride-api.service';
 import { PAYMENT_METHODS, PaymentMethod, Ride } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
 import { Drawer } from '../../../shared/drawer';
@@ -28,10 +29,21 @@ import { LiveMessage } from '../../../shared/live-message';
 import { RideDetail } from '../ride-detail/ride-detail';
 import { exactXof, rideDriverName, ridePaymentMethodKey } from '../ride-format';
 import { RidesTabs, UNPAID_RIDE_ROLES } from '../rides-tabs';
-import { RIDE_READ_ROLES } from '../rides';
+import { RIDE_READ_ROLES, RIDES_REFRESH_SECONDS } from '../rides';
 
 /** Taille d'une page de courses non payées (`limit`, de 1 à 100 dans le contrat). */
 export const UNPAID_PAGE_SIZE = 20;
+
+/**
+ * Cadence du contrôle d'accès du volet de détail : la même que la relecture automatique de
+ * « Courses » (`RIDES_REFRESH_SECONDS`, 30 secondes), dont elle reprend la valeur.
+ */
+export const UNPAID_ACCESS_CHECK_SECONDS = RIDES_REFRESH_SECONDS;
+
+/** Refus d'accès du serveur : session close (401) ou rôle retiré (403). */
+function isAccessRefusal(error: ApiError): boolean {
+  return error.status === 401 || error.status === 403;
+}
 
 /** Filtres appliqués : paramètres de `listUnpaidRides` sans curseur ni taille de page. */
 type UnpaidFilters = Pick<UnpaidRideQuery, 'overdue' | 'paymentMethod'>;
@@ -108,7 +120,13 @@ export class UnpaidRides implements OnInit {
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly rideApi = inject(RideApi);
+  private readonly document = inject(DOCUMENT);
   private request?: Subscription;
+  /** Contrôle d'accès en vol du volet de détail ; un seul à la fois. */
+  private accessCheck?: Subscription;
+  /** Minuteur du contrôle d'accès, actif seulement pendant qu'un volet est ouvert. */
+  private accessTimer: ReturnType<typeof setInterval> | undefined;
 
   protected readonly methods = PAYMENT_METHODS;
 
@@ -142,6 +160,7 @@ export class UnpaidRides implements OnInit {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
+      this.stopAccessCheck();
       this.request?.unsubscribe();
       this.announcement.cancel();
     });
@@ -243,6 +262,70 @@ export class UnpaidRides implements OnInit {
 
   protected openDetail(item: UnpaidRide): void {
     this.detailing.set(item.ride);
+    this.stopAccessCheck();
+    this.accessTimer = setInterval(
+      () => this.checkDetailAccess(),
+      UNPAID_ACCESS_CHECK_SECONDS * 1000,
+    );
+  }
+
+  /**
+   * Contrôle d'accès à chaque tour du minuteur, volet ouvert : la course du volet est relue par
+   * `getRide` (mêmes rôles que la liste) et la réponse est jetée. Sur 401 ou 403, le volet est
+   * fermé (`RideDetail` détruit), la liste et les données qu'elle porte sont effacées de l'écran
+   * et de l'état, et l'état d'erreur de la page s'affiche, sans autre contrôle. Toute autre
+   * erreur laisse le volet ouvert : le tour suivant réessaie. Aucun contrôle onglet masqué.
+   */
+  private checkDetailAccess(): void {
+    const target = this.detailing();
+    if (!target || this.accessCheck || this.document.visibilityState === 'hidden') {
+      return;
+    }
+    const check = new Subscription();
+    this.accessCheck = check;
+    check.add(
+      this.rideApi.getRide(target.id).subscribe({
+        next: () => this.endCheck(check),
+        error: (failure: unknown) => {
+          this.endCheck(check);
+          const error = toApiError(failure);
+          if (!isAccessRefusal(error) || this.detailing()?.id !== target.id) {
+            return;
+          }
+          this.stopAccessCheck();
+          this.detailing.set(null);
+          this.request?.unsubscribe();
+          this.state.set({ ...INITIAL, kind: 'error', error });
+          this.readAt.set(null);
+          this.announcement.set(null);
+          this.focusError();
+        },
+      }),
+    );
+  }
+
+  /** Volet fermé par un refus : le focus passe au message d'erreur (`role="alert"`), pas à `body`. */
+  private focusError(): void {
+    afterNextRender(
+      () => {
+        this.host.nativeElement.querySelector<HTMLElement>('[data-testid="unpaid-error"]')?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private endCheck(check: Subscription): void {
+    if (this.accessCheck === check) {
+      this.accessCheck = undefined;
+    }
+  }
+
+  /** Arrête le minuteur et abandonne le contrôle en vol. */
+  private stopAccessCheck(): void {
+    clearInterval(this.accessTimer);
+    this.accessTimer = undefined;
+    this.accessCheck?.unsubscribe();
+    this.accessCheck = undefined;
   }
 
   /** Volet fermé : le focus revient à la date de la course, ou à défaut à « Actualiser ». */
@@ -251,6 +334,7 @@ export class UnpaidRides implements OnInit {
     if (!target) {
       return;
     }
+    this.stopAccessCheck();
     this.detailing.set(null);
     afterNextRender(
       () => {

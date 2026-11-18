@@ -100,7 +100,7 @@
         <p>{{ 'unpaidRides.loading' | translate }}</p>
       </div>
     } @else if (state().kind === 'error' && state().error; as failure) {
-      <div class="state state-error" role="alert" data-testid="unpaid-error">
+      <div class="state state-error" role="alert" tabindex="-1" data-testid="unpaid-error">
         <p>{{ errorKey(failure) | translate }}</p>
         @if (failure.status === 401) {
           <button type="button" class="btn btn-secondary" (click)="reconnect()">
