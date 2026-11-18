@@ -242,29 +242,76 @@ describe('RealtimeService', () => {
     expect(clients).toHaveLength(2);
   });
 
-  it('TOKEN_EXPIRED : nouveau CONNECT aussitôt avec le jeton du moment, puis délai si le refus se répète', () => {
+  it('TOKEN_EXPIRED : renouvellement forcé, puis CONNECT avec le nouveau jeton (jamais l’ancien), puis délai si le refus se répète', () => {
     setup();
     auth.accessToken.mockReturnValue(of('jeton-ancien'));
     watch();
     last().connected();
+    expect(last().options.accessToken).toBe('jeton-ancien');
+    auth.accessToken.mockClear();
 
-    auth.accessToken.mockReturnValue(of('jeton-renouvele'));
+    auth.renewAccessToken.mockReturnValue(of('jeton-renouvele'));
     last().refuse('TOKEN_EXPIRED');
 
+    expect(auth.renewAccessToken).toHaveBeenCalledOnce();
+    // Le jeton du moment n'est pas relu : seul le jeton renouvelé part dans CONNECT.
+    expect(auth.accessToken).not.toHaveBeenCalled();
     expect(clients).toHaveLength(2);
     expect(last().options.accessToken).toBe('jeton-renouvele');
     // Coupure courte : l'affichage reste en direct.
     expect(service.mode()).toBe('live');
 
-    // Le nouveau CONNECT est refusé de même : plus de tentative immédiate.
+    // Le nouveau CONNECT est refusé de même : plus de tentative immédiate ni de renouvellement.
     last().refuse('TOKEN_EXPIRED');
     expect(clients).toHaveLength(2);
+    expect(auth.renewAccessToken).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(1_000);
     expect(clients).toHaveLength(3);
+    expect(auth.signInAgain).not.toHaveBeenCalled();
 
     last().connected();
     expect(sessions).toBe(2);
     expect(service.mode()).toBe('live');
+  });
+
+  it('TOKEN_EXPIRED : renouvellement en échec, retour à la connexion et plus aucune tentative', () => {
+    setup();
+    watch();
+    last().connected();
+
+    auth.renewAccessToken.mockReturnValue(of(null));
+    last().refuse('TOKEN_EXPIRED');
+
+    expect(auth.signInAgain).toHaveBeenCalledOnce();
+    expect(service.mode()).toBe('fallback');
+    vi.advanceTimersByTime(120_000);
+    window.dispatchEvent(new Event('online'));
+    expect(clients).toHaveLength(1);
+  });
+
+  it('UNAUTHENTICATED après le renouvellement forcé : retour à la connexion, plus aucune tentative', () => {
+    setup();
+    watch();
+    last().connected();
+    auth.renewAccessToken.mockReturnValue(of('jeton-renouvele'));
+    last().refuse('TOKEN_EXPIRED');
+    expect(clients).toHaveLength(2);
+
+    last().refuse('UNAUTHENTICATED');
+
+    expect(auth.signInAgain).toHaveBeenCalledOnce();
+    expect(service.mode()).toBe('fallback');
+    vi.advanceTimersByTime(120_000);
+    expect(clients).toHaveLength(2);
+  });
+
+  it('UNAUTHENTICATED sans renouvellement forcé : pas de retour immédiat à la connexion', () => {
+    setup();
+    watch();
+    last().refuse('UNAUTHENTICATED');
+
+    expect(auth.signInAgain).not.toHaveBeenCalled();
+    expect(auth.renewAccessToken).not.toHaveBeenCalled();
   });
 
   it('FORBIDDEN : repli tout de suite et plus aucune tentative', () => {
@@ -276,13 +323,20 @@ describe('RealtimeService', () => {
     vi.advanceTimersByTime(120_000);
     window.dispatchEvent(new Event('online'));
     expect(clients).toHaveLength(1);
+    expect(auth.signInAgain).not.toHaveBeenCalled();
+    expect(auth.renewAccessToken).not.toHaveBeenCalled();
   });
 
-  it('ACCOUNT_DISABLED : repli tout de suite et plus aucune tentative', () => {
+  it('ACCOUNT_DISABLED : repli, retour à la connexion et plus aucune tentative', () => {
     setup();
     watch();
+    last().connected();
     last().refuse('ACCOUNT_DISABLED');
 
+    expect(auth.markAccountDisabled).toHaveBeenCalledOnce();
+    expect(auth.signInAgain).not.toHaveBeenCalled();
+    expect(auth.login).not.toHaveBeenCalled();
+    expect(auth.renewAccessToken).not.toHaveBeenCalled();
     expect(service.mode()).toBe('fallback');
     vi.advanceTimersByTime(120_000);
     window.dispatchEvent(new Event('online'));

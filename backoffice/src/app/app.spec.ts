@@ -251,6 +251,25 @@ describe('App', () => {
     expect(auth.login).toHaveBeenCalledWith('/flotte');
   });
 
+  it('affiche « Compte désactivé » sans redirection, et ne se reconnecte qu’au clic', async () => {
+    const fixture = TestBed.createComponent(App);
+    await TestBed.inject(Router).navigateByUrl('/flotte');
+    await fixture.whenStable();
+
+    auth.status.set('disabled');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('nav')).toBeNull();
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Compte désactivé');
+    expect(root.querySelector('.status-text')?.textContent?.trim()).toBe(
+      'Votre compte est désactivé. Prévenez un administrateur de FIDJU.',
+    );
+    expect(auth.login).not.toHaveBeenCalled();
+    (root.querySelector('.status-card button') as HTMLButtonElement).click();
+    expect(auth.login).toHaveBeenCalledWith('/flotte');
+  });
+
   for (const status of ['expired', 'signingOut', 'unauthenticated'] as const) {
     it(`ferme la page « Courses » et vide sa mémoire des courses (statut ${status})`, async () => {
       TestBed.overrideProvider(RealtimeService, { useValue: new FakeRealtimeService() });

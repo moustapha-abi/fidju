@@ -42,6 +42,10 @@
       "title": "Vous êtes déconnecté",
       "message": "La session du back-office est fermée sur ce navigateur."
     },
+    "disabled": {
+      "title": "Compte désactivé",
+      "reconnect": "Se reconnecter"
+    },
     "expired": {
       "title": "Votre session a expiré",
       "message": "Pour continuer, reconnectez-vous. Vous reviendrez sur la page où vous étiez.",

@@ -100,10 +100,10 @@ const SEEN_MESSAGES_LIMIT = 500;
 /**
  * Codes de refus du cœur après lesquels aucune nouvelle tentative n'est faite : un nouvel essai
  * reçoit le même refus (`websocket.md`, sections 1, 4 et 5). La page reste en repli.
+ * `ACCOUNT_DISABLED` a son propre traitement (jetons effacés, écran « compte désactivé »).
  */
 const FINAL_REFUSALS = new Set([
   'FORBIDDEN',
-  'ACCOUNT_DISABLED',
   'TABLET_IDENTITY_REQUIRED',
   'TABLET_REVOKED',
 ]);
@@ -131,10 +131,15 @@ type Listener = (message: RealtimeEnvelope) => void;
  * - **Jeton** : jeton d'accès du service d'authentification, relu à chaque tentative et posé dans
  *   la trame `CONNECT` (`Authorization: Bearer …`), jamais dans l'URL.
  * - **Reconnexion** : délai croissant (double à chaque échec) avec une part aléatoire, plafonné ;
- *   tentative immédiate au retour du réseau (`online`). `TOKEN_EXPIRED` : nouveau `CONNECT` aussitôt
- *   avec le jeton du moment (renouvelé 30 s avant l'expiration par le client OIDC), puis délai
- *   croissant si le refus se répète. `UNAUTHENTICATED` deux fois de suite, `FORBIDDEN`,
- *   `ACCOUNT_DISABLED` : plus de tentative tant que la page reste ouverte.
+ *   tentative immédiate au retour du réseau (`online`).
+ * - **`TOKEN_EXPIRED`** (rôles modifiés, jeton pas forcément expiré) : un nouveau jeton est demandé
+ *   à Keycloak (`AuthService.renewAccessToken`), et le `CONNECT` part avec lui, jamais avec
+ *   l'ancien ; puis délai croissant si le refus se répète. Si le renouvellement échoue, ou si le
+ *   `CONNECT` qui suit reçoit `UNAUTHENTICATED`, plus de tentative : retour à l'écran de connexion.
+ * - **`ACCOUNT_DISABLED`** : jetons effacés, écran « compte désactivé » (`AuthService.markAccountDisabled`),
+ *   aucune reconnexion ni redirection automatique : la connexion ne repart qu'au clic.
+ * - **Autres refus** : `UNAUTHENTICATED` deux fois de suite, `FORBIDDEN`, `TABLET_REVOKED`,
+ *   `TABLET_IDENTITY_REQUIRED` : plus de tentative tant que la page reste ouverte.
  * - **Messages** : enveloppe vérifiée, doublons écartés par `messageId` ; un corps illisible est
  *   ignoré. Rien n'est écrit dans la console : ni jeton, ni trame, ni contenu.
  */
@@ -195,6 +200,8 @@ export class RealtimeService {
   private unauthenticated = 0;
   /** Une reconnexion immédiate après `TOKEN_EXPIRED` a déjà été tentée, sans session depuis. */
   private expiredRetried = false;
+  /** Le `CONNECT` en cours porte un jeton obtenu par renouvellement forcé (`TOKEN_EXPIRED`). */
+  private connectRenewed = false;
   private refused = false;
 
   constructor() {
@@ -344,7 +351,7 @@ export class RealtimeService {
           this.retryLater();
           return;
         }
-        this.launch(attempt, token);
+        this.launch(attempt, token, false);
       },
       error: () => {
         if (attempt === this.generation) {
@@ -354,7 +361,29 @@ export class RealtimeService {
     });
   }
 
-  private launch(attempt: number, accessToken: string): void {
+  /**
+   * Après `TOKEN_EXPIRED` : jeton renouvelé de force auprès de Keycloak, puis nouveau client. Un
+   * renouvellement refusé ramène à l'écran de connexion, sans autre tentative.
+   */
+  private renewAndOpen(): void {
+    this.retryTimer = undefined;
+    const attempt = ++this.generation;
+    this.tokenRequest?.unsubscribe();
+    this.tokenRequest = this.auth.renewAccessToken().subscribe((token) => {
+      if (attempt !== this.generation) {
+        return;
+      }
+      if (!token) {
+        this.refuse();
+        this.auth.signInAgain();
+        return;
+      }
+      this.launch(attempt, token, true);
+    });
+  }
+
+  private launch(attempt: number, accessToken: string, renewed: boolean): void {
+    this.connectRenewed = renewed;
     let refusal: string | null = null;
     const client = this.factory({
       url: this.url,
@@ -382,6 +411,7 @@ export class RealtimeService {
     this.failures = 0;
     this.unauthenticated = 0;
     this.expiredRetried = false;
+    this.connectRenewed = false;
     this.subscriptions.clear();
     this.liveDestinations.clear();
     this.probing = null;
@@ -485,8 +515,19 @@ export class RealtimeService {
       this.retryLater();
       return;
     }
+    if (code === 'ACCOUNT_DISABLED') {
+      this.refuse();
+      this.auth.markAccountDisabled();
+      return;
+    }
     if (code !== null && FINAL_REFUSALS.has(code)) {
       this.refuse();
+      return;
+    }
+    if (code === 'UNAUTHENTICATED' && this.connectRenewed) {
+      // Jeton tout juste renouvelé et pourtant refusé : seule une nouvelle connexion y remédie.
+      this.refuse();
+      this.auth.signInAgain();
       return;
     }
     if (code === 'UNAUTHENTICATED') {
@@ -498,7 +539,7 @@ export class RealtimeService {
     }
     if (code === 'TOKEN_EXPIRED' && !this.expiredRetried) {
       this.expiredRetried = true;
-      this.open();
+      this.renewAndOpen();
       return;
     }
     this.retryLater();
@@ -585,6 +626,7 @@ export class RealtimeService {
     this.failures = 0;
     this.unauthenticated = 0;
     this.expiredRetried = false;
+    this.connectRenewed = false;
     this.modeState.set('pending');
     this.destinationsChanged.update((value) => value + 1);
   }
