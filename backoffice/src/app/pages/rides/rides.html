@@ -11,22 +11,27 @@
   <!-- Mode actif (connexion en cours, mises à jour en direct ou relecture toutes les 30 s) ; son
        changement est annoncé une fois par la zone polie ci-dessous, jamais à chaque message reçu. -->
   <p class="page-mode" data-testid="rides-mode" [attr.data-mode]="mode()">
-    @switch (mode()) {
-      @case ('live') {
-        <span class="badge mode-badge mode-live">{{ 'rides.mode.liveLabel' | translate }}</span>
-        &ngsp;<span>{{ 'rides.mode.live' | translate: { seconds: refreshSeconds } }}</span>
-      }
-      @case ('pending') {
-        <span class="badge mode-badge mode-pending">{{
-          'rides.mode.pendingLabel' | translate
-        }}</span>
-        &ngsp;<span>{{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
-      }
-      @default {
-        <span class="badge mode-badge mode-fallback">{{
-          'rides.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
-        }}</span>
-        &ngsp;<span>{{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
+    @if (refreshPaused()) {
+      <span class="badge mode-badge mode-fallback">{{ 'rides.mode.pausedLabel' | translate }}</span>
+      &ngsp;<span>{{ 'rides.mode.paused' | translate }}</span>
+    } @else {
+      @switch (mode()) {
+        @case ('live') {
+          <span class="badge mode-badge mode-live">{{ 'rides.mode.liveLabel' | translate }}</span>
+          &ngsp;<span>{{ 'rides.mode.live' | translate: { seconds: refreshSeconds } }}</span>
+        }
+        @case ('pending') {
+          <span class="badge mode-badge mode-pending">{{
+            'rides.mode.pendingLabel' | translate
+          }}</span>
+          &ngsp;<span>{{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
+        }
+        @default {
+          <span class="badge mode-badge mode-fallback">{{
+            'rides.mode.fallbackLabel' | translate: { seconds: refreshSeconds }
+          }}</span>
+          &ngsp;<span>{{ 'rides.mode.fallback' | translate: { seconds: refreshSeconds } }}</span>
+        }
       }
     }
   </p>

@@ -577,6 +577,62 @@ describe('Demandes sans chauffeur : liste', () => {
       },
     );
 
+    const PAUSED_INTRO = `Courses qui attendent un chauffeur, de la plus ancienne à la plus récente${NBSP}: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.`;
+    const PAUSED_LABEL = 'Relecture automatique suspendue';
+    const PAUSED_TEXT =
+      "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.";
+
+    it.each([401, 403])(
+      'remplace l’indication de la relecture par « Relecture automatique suspendue » après un refus %i',
+      async (status) => {
+        await load([OLDEST, MIDDLE]);
+        expect(root.querySelector('[data-testid="unassigned-mode"]')).toBeNull();
+        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toContain(
+          `La liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes`,
+        );
+
+        await tick();
+        expectQueue().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+
+        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toBe(PAUSED_INTRO);
+        const mode = root.querySelector('[data-testid="unassigned-mode"]');
+        expect(typed(mode?.querySelector('.mode-badge'))).toBe(PAUSED_LABEL);
+        expect(typed(mode?.querySelector('.mode-badge + span'))).toBe(PAUSED_TEXT);
+        expect(typed(root)).not.toContain('est relue toutes les');
+      },
+    );
+
+    it.each([401, 403])(
+      'affiche « Relecture automatique suspendue » aussi quand la première lecture est refusée (%i)',
+      async (status) => {
+        await render();
+        expectQueue().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+        expect(typed(root.querySelector('[data-testid="unassigned-mode"] .mode-badge'))).toBe(
+          PAUSED_LABEL,
+        );
+        expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toBe(PAUSED_INTRO);
+      },
+    );
+
+    it('garde l’indication de la relecture sur une erreur 500 de la relecture automatique', async () => {
+      await load([OLDEST]);
+      await tick();
+      expectQueue().flush(problem(500, 'INTERNAL_ERROR'), { status: 500, statusText: 'Erreur' });
+      await settle();
+      expect(root.querySelector('[data-testid="unassigned-mode"]')).toBeNull();
+      expect(typed(root.querySelector('[data-testid="unassigned-intro"]'))).toContain(
+        `La liste est relue toutes les ${UNASSIGNED_REFRESH_SECONDS}${NBSP}secondes`,
+      );
+    });
+
     it('garde la liste sur une erreur 500 ou réseau de la relecture automatique (#175)', async () => {
       await load([OLDEST, MIDDLE]);
 

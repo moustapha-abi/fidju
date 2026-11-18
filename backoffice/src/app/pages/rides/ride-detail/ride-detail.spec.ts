@@ -707,8 +707,11 @@ describe('Courses : détail d’une course', () => {
       await render();
       await openWith(ONGOING.id, ONGOING);
 
+      // La liste n'est pas relue derrière le volet ; seul l'accès est contrôlé (`getRide`, écarté).
       await tick();
+      expectGetRide(ONGOING.id).flush(ONGOING);
       await tick();
+      expectGetRide(ONGOING.id).flush(ONGOING);
       http.expectNone((r) => r.url === RIDES_URL);
 
       await close();
