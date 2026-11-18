@@ -921,6 +921,7 @@ describe('Courses : liste', () => {
         expect(root.querySelector('dialog')).toBeNull();
         expect(root.querySelector('fj-ride-detail')).toBeNull();
         expect(text(root)).not.toContain('Hôpital régional (démo)');
+        expect(text(root)).not.toContain(formatPhoneNumber('+221770000001'));
         expect(rows()).toHaveLength(0);
         expect(root.querySelector('tbody')).toBeNull();
         expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
@@ -1616,6 +1617,65 @@ describe('Courses : liste', () => {
       });
       await settle();
       expect(rows()).toHaveLength(3);
+    });
+
+    it('volet de détail ouvert, en direct : un message retenu est abandonné après un refus 403 du contrôle d’accès', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      root.querySelector<HTMLElement>(`[data-ride-detail="${OPERATOR.id}"]`)?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(OPERATOR);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+
+      // Course avec un numéro de client, retenue derrière le volet.
+      const phone = formatPhoneNumber('+221770000009');
+      await push(
+        ride({
+          id: 'r-9',
+          revision: 1,
+          status: 'DEMANDEE',
+          createdAt: '2026-10-31T11:00:00Z',
+          passenger: { id: null, displayName: 'Client RETENU', phoneNumber: '+221770000009' },
+        }),
+      );
+      expect(rows()).toHaveLength(2);
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expect(text(root)).not.toContain(phone);
+      expect(text(root)).not.toContain('Client RETENU');
+
+      // Message reçu après le refus : rien n'est affiché, aucune lecture n'est lancée.
+      await push(
+        ride({
+          id: 'r-10',
+          revision: 1,
+          status: 'DEMANDEE',
+          createdAt: '2026-10-31T11:05:00Z',
+          passenger: { id: null, displayName: 'Client TARDIF', phoneNumber: '+221770000010' },
+        }),
+      );
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 2);
+      await settle();
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expect(text(root)).not.toContain(formatPhoneNumber('+221770000010'));
+      expect(text(root)).not.toContain('Client TARDIF');
+      http.expectNone((r) => r.url === RIDES_URL);
     });
 
     it('volet de détail ouvert, en direct : un refus 403 ferme le volet, efface la liste et affiche l’erreur', async () => {
