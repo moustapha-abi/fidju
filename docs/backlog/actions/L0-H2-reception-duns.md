@@ -272,3 +272,39 @@ Sans numéro reconnu par Apple le vendredi 20 novembre : A, activer dès ce jour
 - [ ] Message de réservation envoyé à M. THIAM (20 novembre, repli 30 novembre au 4 décembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 12. Point du 18 novembre 2026 : la réserve « compte Apple » et la vérification des développeurs Android
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #11 depuis le 2 novembre. La demande du 30 octobre a 19 jours ; la séance prévue le vendredi 20 novembre n'est pas réservée avec M. THIAM.
+
+### Fait relevé : Google impose la vérification des développeurs hors Play, par pays
+
+Source officielle : [Google, « Understanding Android developer verification »](https://support.google.com/android-developer-console/answer/16561738?hl=en), consultée le 18 novembre 2026.
+
+| Point | Ce que dit Google | Effet pour FIDJU |
+| --- | --- | --- |
+| Pays concernés depuis le 30 septembre 2026 | Indonésie, Singapour, Thaïlande | Sénégal non concerné en 2026 |
+| Extension | « expanded globally for all apps on certified Android devices in 2027 » | Le pilote, s'il démarre en 2027, tombera sous la règle : une APK installée hors Play devra venir d'un développeur vérifié |
+| Installation par ADB | toujours permise pour développer et tester sur ses propres appareils | La démonstration Android du jalon G2 par APK direct (option A de la décision du 20 novembre) reste possible |
+| Appareils gérés | une app distribuée par le magasin d'une organisation sur des appareils gérés n'a pas à être vérifiée ; Google conseille de l'enregistrer quand même | L'app chauffeur, poussée par la console de gestion sur les téléphones en mode kiosque (ADR 0056), n'est pas bloquée ; à confirmer avec l'agent `devops` (#303) |
+| Compte de distribution limitée | gratuit, jusqu'à 20 appareils, sans pièce d'identité | Repli possible pour la recette si la Play Console de Kanuuren tarde, sans remplacer le compte organisation |
+
+### Conséquence pour la décision du 20 novembre
+
+L'option A (réserve « compte Apple » activée le 20 novembre, Android démontré par APK direct) ne se heurte à aucune règle de Google en 2026. Elle ne dispense pas de la Play Console de Kanuuren SUARL : l'app passager reste publiée sur Google Play, et toute APK distribuée hors Play en 2027 devra être signée par le compte vérifié de Kanuuren. Recommandation inchangée : A.
+
+### Gestes du titulaire (inchangés, 15 minutes, ordre de la section 11)
+
+1. Boîte ABI déclarée : e-mail de `dnb.com` (dossiers « Promotions » et « Spam » compris).
+2. Recherche « KANUUREN SUARL », Sénégal, dans l'outil d'Apple.
+3. Sans résultat : relance de la section 5 par [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV).
+4. Message à M. THIAM aujourd'hui au plus tard : séance le vendredi 20 novembre si le numéro est reconnu, sinon repli du 30 novembre au 4 décembre.
+5. Noter dans #11 la date et le résultat.
+
+### Cases de l'issue #11 concernées
+
+- [x] Règle de vérification des développeurs Android relevée : Sénégal non concerné en 2026, APK direct et appareils gérés possibles (18 novembre)
+- [ ] Numéro trouvé ou relance envoyée à D&B
+- [ ] Message de réservation envoyé à M. THIAM (20 novembre, repli 30 novembre au 4 décembre)
+
+— Équipe FIDJU (agent product-owner)
