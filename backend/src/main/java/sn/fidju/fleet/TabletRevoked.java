@@ -6,8 +6,8 @@ import java.util.UUID;
 
 /**
  * Événement publié quand une tablette vient d'être révoquée ({@code revokeTablet}, ADR 0040, point 9). Publié par
- * {@link FleetService} dans la transaction de la révocation ; les consommateurs l'écoutent après la validation
- * ({@code @TransactionalEventListener(AFTER_COMMIT)}) : rien n'est livré si la révocation est refusée ou annulée. Une
+ * {@link FleetService} dans la transaction de la révocation ; les consommateurs l'écoutent en
+ * {@code @ApplicationModuleListener} (après la validation, enregistré au registre de publications) : rien n'est livré si la révocation est refusée ou annulée. Une
  * tablette déjà révoquée n'en publie pas de nouveau.
  *
  * <p>Consommé par le module {@code account}, qui ferme les sessions STOMP ouvertes avec un jeton du client de la

@@ -1,18 +1,20 @@
 package sn.fidju.account.security;
 
+import org.springframework.modulith.events.ApplicationModuleListener;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 import sn.fidju.fleet.TabletRevoked;
 
 /**
  * Ferme les sessions STOMP d'une tablette révoquée ({@code docs/api/websocket.md}, section 1, « Tablette révoquée en
- * cours de session »), sans attendre l'expiration du jeton. L'écoute a lieu après la validation de la transaction de
- * {@code revokeTablet} : c'est cette validation qui fait refuser les jetons de la tablette ; sur un refus ou une
- * erreur, l'événement n'est pas livré et aucune session n'est fermée.
+ * cours de session »), sans attendre l'expiration du jeton. Écoute {@link TabletRevoked} en
+ * {@code @ApplicationModuleListener}, comme les autres écouteurs du dépôt (règle 5 de
+ * {@code docs/conception/evenements-modules.md}) : livraison après la validation de la transaction de
+ * {@code revokeTablet}, dans sa propre transaction, enregistrée au registre de publications puis marquée terminée ;
+ * sur un refus ou une erreur, l'événement n'est pas livré et aucune session n'est fermée. La classe n'est pas
+ * {@code final} : Spring Modulith l'enveloppe d'un mandataire.
  */
 @Component
-final class TabletRevocationClosure {
+class TabletRevocationClosure {
 
     private final AccountSessions sessions;
 
@@ -20,8 +22,8 @@ final class TabletRevocationClosure {
         this.sessions = sessions;
     }
 
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    void onTabletRevoked(TabletRevoked event) {
+    @ApplicationModuleListener
+    public void onTabletRevoked(TabletRevoked event) {
         sessions.closeTablet(event.tabletId(), AccountSessions.Closure.TABLET_REVOKED);
     }
 }

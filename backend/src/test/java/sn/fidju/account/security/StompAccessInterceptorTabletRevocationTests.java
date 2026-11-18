@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -28,6 +29,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
+import sn.fidju.account.security.AccountSessions.Closure;
 import sn.fidju.fleet.TabletDirectory;
 import sn.fidju.fleet.TabletIdentity;
 
@@ -43,7 +45,8 @@ class StompAccessInterceptorTabletRevocationTests {
     private static final String CLIENT = "fidju-tablette-" + TABLET;
 
     private final TabletDirectory directory = mock(TabletDirectory.class);
-    private final StompSessions sessions = new StompSessions(scheduler(), mock(MessageChannel.class));
+    private final MessageChannel outbound = outbound();
+    private final StompSessions sessions = new StompSessions(scheduler(), outbound);
     private final StompAccessInterceptor interceptor = new StompAccessInterceptor(
             token -> jwt(),
             jwt -> new JwtAuthenticationToken(
@@ -58,8 +61,13 @@ class StompAccessInterceptorTabletRevocationTests {
         when(directory.findByClientId(CLIENT)).thenReturn(Optional.of(new TabletIdentity(TABLET, null, null, null)));
 
         interceptor.preSend(connect(), mock(MessageChannel.class));
-
         assertThat(interceptor.pendingExpiries()).isEqualTo(1);
+
+        // Fermée par la tablette : preuve que la session est inscrite avec elle.
+        sessions.closeTablet(TABLET, Closure.TABLET_REVOKED);
+
+        verify(outbound).send(any());
+        assertThat(interceptor.pendingExpiries()).isZero();
     }
 
     /** Tablette révoquée entre le contrôle d'entrée et l'inscription : refus, aucune session inscrite. */
@@ -73,6 +81,12 @@ class StompAccessInterceptorTabletRevocationTests {
                 .hasMessageContaining("TABLET_REVOKED");
 
         assertThat(interceptor.pendingExpiries()).isZero();
+    }
+
+    private static MessageChannel outbound() {
+        MessageChannel channel = mock(MessageChannel.class);
+        when(channel.send(any())).thenReturn(true);
+        return channel;
     }
 
     private static TaskScheduler scheduler() {
