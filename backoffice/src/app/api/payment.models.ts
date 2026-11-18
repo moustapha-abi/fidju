@@ -4,10 +4,14 @@
  * contrat déclare `[type, 'null']`. Le contrat fait foi : toute évolution s'y fait d'abord, puis
  * ici.
  *
- * Volontairement absents de `Payment` : `discrepancyReason` (motif d'écart d'un encaissement,
- * absent pour l'opérateur et le support ; la liste « Courses non payées » ne le montre à aucun
- * rôle, par minimisation), `checkoutUrl`, `providerReference` et `failureReason`, inutiles au
- * suivi des courses non payées.
+ * `discrepancyReason` (motif d'écart d'un encaissement en espèces, texte libre saisi par le
+ * chauffeur) n'est servi qu'au gestionnaire de flotte et à l'administrateur ; il est absent pour
+ * l'opérateur et le support, et traité comme `null` quand il manque. Seul le détail d'une course
+ * l'affiche ; la liste « Courses non payées » ne le montre à aucun rôle, par minimisation.
+ *
+ * Volontairement absents de `Payment` : `checkoutUrl`, `providerReference`, `failureReason`,
+ * `recordedBy` (acteur, avec son identifiant de compte), `expiresAt` et `pendingRefundAmountXof`,
+ * inutiles au suivi des paiements d'une course.
  */
 import { DateTimeUtc, PageInfo, Uuid } from './fleet.models';
 import { PaymentMethod, Ride } from './ride.models';
@@ -23,7 +27,7 @@ export const PAYMENT_STATUSES: readonly PaymentStatus[] = [
   'EXPIRED',
 ];
 
-/** `components.schemas.Payment`, sans `discrepancyReason` (voir l'en-tête du fichier). */
+/** `components.schemas.Payment`, réduit aux champs lus par le back-office (voir l'en-tête). */
 export interface Payment {
   id: Uuid;
   rideId: Uuid;
@@ -32,7 +36,11 @@ export interface Payment {
   revision: number;
   /** Montant payé ou demandé, en francs CFA entiers (`int64`). */
   amountXof: number;
+  /** Montant dû de la course (prix annoncé moins la réduction), pour comparaison. */
+  amountDueXof?: number | null;
   refundedAmountXof: number;
+  /** Motif d'écart saisi par le chauffeur ; absent pour l'opérateur et le support. */
+  discrepancyReason?: string | null;
   createdAt: DateTimeUtc;
   completedAt?: DateTimeUtc | null;
 }
@@ -47,6 +55,11 @@ export interface UnpaidRide {
    * espèces non encaissée à la fermeture du service. Calculé par le serveur seul.
    */
   overdue: boolean;
+}
+
+/** `components.schemas.PaymentPage`. */
+export interface PaymentPage extends PageInfo {
+  items: Payment[];
 }
 
 /** `components.schemas.UnpaidRidePage`. */

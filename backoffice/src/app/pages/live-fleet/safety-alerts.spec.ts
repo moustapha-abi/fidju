@@ -43,11 +43,7 @@ const HANDLED = safetyAlert({
   imports: [SafetyAlerts],
   providers: [FleetAlertsStore],
   template: `<h1 id="live-fleet-title" tabindex="-1">Flotte en direct</h1>
-    <fj-safety-alerts
-    [now]="now"
-    [selectedId]="selectedId()"
-    (located)="located.push($event)"
-  />`,
+    <fj-safety-alerts [now]="now" [selectedId]="selectedId()" (located)="located.push($event)" />`,
 })
 class Host {
   readonly now = NOW;
@@ -418,7 +414,7 @@ describe('Alertes de sécurité', () => {
       );
       request.flush(ride({ id: OPEN.rideId ?? '' }));
       await settle();
-      http.match((r) => r.url.endsWith('/events'));
+      http.match((r) => r.url.endsWith('/events') || r.url.endsWith('/payments'));
 
       expect(drawer()).not.toBeNull();
       expect(text(drawer()?.querySelector('h2, h1, [role="heading"]'))).toBe('Détail de la course');

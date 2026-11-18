@@ -3,7 +3,8 @@ import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
 import { API_BASE, toParams } from './http-options';
-import { UnpaidRidePage } from './payment.models';
+import { PaymentPage, UnpaidRidePage } from './payment.models';
+import { Uuid } from './fleet.models';
 import { PaymentMethod } from './ride.models';
 
 /**
@@ -22,6 +23,14 @@ export interface UnpaidRideQuery {
   paymentMethod?: PaymentMethod;
 }
 
+/** Paramètres de `listRidePayments` ; les valeurs absentes ne sont pas envoyées. */
+export interface RidePaymentQuery {
+  /** Curseur opaque renvoyé dans `nextCursor` de la page précédente. */
+  cursor?: string;
+  /** De 1 à 100 ; 20 par défaut côté serveur. */
+  limit?: number;
+}
+
 /**
  * Client des paiements (tag `payment` de `docs/api/openapi.yaml`). `listUnpaidRides` est lu par
  * OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN (`x-roles`) ; le motif d'écart du dernier paiement
@@ -31,6 +40,18 @@ export interface UnpaidRideQuery {
 @Injectable({ providedIn: 'root' })
 export class PaymentApi {
   private readonly http = inject(HttpClient);
+
+  /**
+   * `listRidePayments` : une page des tentatives de paiement d'une course, par date de création
+   * croissante. Lu par OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN (`x-roles`) ; `discrepancyReason`
+   * n'est servi qu'au gestionnaire de flotte et à l'administrateur. Course inconnue ou hors de
+   * portée : 404.
+   */
+  listRidePayments(rideId: Uuid, query: RidePaymentQuery = {}): Observable<PaymentPage> {
+    return this.http.get<PaymentPage>(`${API_BASE}/rides/${encodeURIComponent(rideId)}/payments`, {
+      params: toParams(query),
+    });
+  }
 
   /**
    * `listUnpaidRides` : une page de courses `TERMINEE` sans paiement réussi, triée par le serveur

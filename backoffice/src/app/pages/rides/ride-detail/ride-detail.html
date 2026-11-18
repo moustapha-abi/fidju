@@ -205,6 +205,9 @@
           </dl>
         </section>
 
+        <!-- Lus après la course : un échec des paiements reste dans sa section. -->
+        <fj-ride-payments [rideId]="rideId()" />
+
         <section class="section" aria-labelledby="ride-detail-steps">
           <h3 class="section-title" id="ride-detail-steps">
             {{ 'rides.detail.stepsTitle' | translate }}

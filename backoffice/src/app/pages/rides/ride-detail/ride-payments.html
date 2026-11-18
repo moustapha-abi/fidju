@@ -1,0 +1,190 @@
+@if (allowed()) {
+  @let current = state();
+  <section
+    class="section"
+    aria-labelledby="ride-payments-title"
+    data-testid="ride-payments"
+    [attr.aria-busy]="current.kind === 'loading' || current.loadingMore"
+  >
+    <h3 class="section-title" id="ride-payments-title">
+      {{ 'rides.detail.payments.title' | translate }}
+    </h3>
+
+    <!-- Seule zone annoncée de la section : chargement, puis nombre de paiements affichés. -->
+    <p
+      class="visually-hidden"
+      role="status"
+      aria-live="polite"
+      data-testid="ride-payments-announce"
+    >
+      @if (announcement.current(); as notice) {
+        {{ notice.key | translate: notice.params }}
+      }
+    </p>
+
+    @switch (current.kind) {
+      @case ('loading') {
+        <div class="state" data-testid="ride-payments-loading">
+          <span class="spinner" aria-hidden="true"></span>
+          <p>{{ 'rides.detail.payments.loading' | translate }}</p>
+        </div>
+      }
+      @case ('error') {
+        @if (current.error; as failure) {
+          <div class="payments-error" data-testid="ride-payments-error">
+            <!-- Message annoncé de lui-même : le focus reste où l'utilisateur l'a laissé. -->
+            <fj-error-alert
+              [error]="failure"
+              [messageOverride]="errorOverride(failure)"
+              [focusTarget]="false"
+            />
+            @if (failure.status === 401) {
+              <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+                {{ 'auth.expired.reconnect' | translate }}
+              </button>
+            } @else if (canRetry(failure)) {
+              <button
+                type="button"
+                class="btn btn-secondary btn-small"
+                data-testid="ride-payments-retry"
+                (click)="retry()"
+              >
+                {{ 'common.retry' | translate }}
+              </button>
+            }
+          </div>
+        }
+      }
+      @case ('loaded') {
+        @if (current.items.length === 0) {
+          <p class="payments-empty" data-testid="ride-payments-empty">
+            {{ 'rides.detail.payments.empty' | translate }}
+          </p>
+        } @else {
+          <ul class="payments" [attr.aria-label]="'rides.detail.payments.listLabel' | translate">
+            @for (payment of current.items; track payment.id) {
+              @let amount = xof(payment.amountXof);
+              @let due = xof(payment.amountDueXof);
+              @let refunded = xof(payment.refundedAmountXof);
+              @let diff = gap(payment);
+              @let reasonText = reason(payment);
+              <li
+                class="payment"
+                tabindex="-1"
+                data-ride-payment
+                [attr.data-payment-method]="payment.method"
+              >
+                <div class="payment-head">
+                  <p class="payment-method" data-testid="ride-payment-method">
+                    {{ methodKey(payment.method) | translate }}
+                  </p>
+                  <span
+                    [class]="'badge ' + statusClass(payment.status)"
+                    data-testid="ride-payment-status"
+                    >{{ statusKey(payment.status) | translate }}</span
+                  >
+                </div>
+                <dl class="payment-amounts">
+                  <div class="recap-item">
+                    <dt>{{ 'rides.detail.payments.amount' | translate }}</dt>
+                    <dd data-testid="ride-payment-amount">
+                      @if (amount !== null) {
+                        {{ 'rides.amount' | translate: { amount: (amount | fjInteger) } }}
+                      } @else {
+                        {{ 'rides.amountUnavailable' | translate }}
+                      }
+                    </dd>
+                  </div>
+                  @if (payment.method === 'CASH' && due !== null) {
+                    <div class="recap-item">
+                      <dt>{{ 'rides.detail.payments.due' | translate }}</dt>
+                      <dd data-testid="ride-payment-due">
+                        {{ 'rides.amount' | translate: { amount: (due | fjInteger) } }}
+                      </dd>
+                    </div>
+                  }
+                  @if (diff; as gapInfo) {
+                    <div class="recap-item">
+                      <dt>{{ 'rides.detail.payments.gap' | translate }}</dt>
+                      <dd [class.gap-flag]="gapInfo.amount !== 0" data-testid="ride-payment-gap">
+                        {{ gapInfo.key | translate: { amount: (gapInfo.amount | fjInteger) } }}
+                      </dd>
+                    </div>
+                  }
+                  @if (refunded !== null && refunded > 0) {
+                    <div class="recap-item">
+                      <dt>{{ 'rides.detail.payments.refunded' | translate }}</dt>
+                      <dd data-testid="ride-payment-refunded">
+                        {{ 'rides.amount' | translate: { amount: (refunded | fjInteger) } }}
+                      </dd>
+                    </div>
+                  }
+                  <div class="recap-item">
+                    <dt>{{ 'rides.detail.payments.createdAt' | translate }}</dt>
+                    <dd data-testid="ride-payment-created-at">
+                      {{ payment.createdAt | fjDateTime }}
+                    </dd>
+                  </div>
+                  @if (payment.completedAt) {
+                    <div class="recap-item">
+                      <dt>{{ 'rides.detail.payments.completedAt' | translate }}</dt>
+                      <dd data-testid="ride-payment-completed-at">
+                        {{ payment.completedAt | fjDateTime }}
+                      </dd>
+                    </div>
+                  }
+                </dl>
+                @if (reasonText) {
+                  <div class="payment-reason" data-testid="ride-payment-reason">
+                    <p class="payment-reason-label">
+                      {{ 'rides.detail.payments.reason' | translate }}
+                    </p>
+                    <!-- Texte libre du chauffeur : interpolation seule, jamais innerHTML. -->
+                    <p class="payment-reason-text">{{ reasonText }}</p>
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+
+          @if (current.retry === 'more' && current.error; as failure) {
+            <div class="payments-error" data-testid="ride-payments-more-error">
+              <fj-error-alert
+                [error]="failure"
+                [messageOverride]="errorOverride(failure)"
+                [focusTarget]="false"
+              />
+              @if (failure.status === 401) {
+                <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
+                  {{ 'auth.expired.reconnect' | translate }}
+                </button>
+              } @else if (canRetry(failure)) {
+                <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+                  {{ 'common.retry' | translate }}
+                </button>
+              }
+            </div>
+          }
+
+          @if (current.nextCursor) {
+            <button
+              #moreButton
+              type="button"
+              class="btn btn-secondary payments-more"
+              data-testid="ride-payments-more"
+              [fjBusy]="current.loadingMore"
+              (click)="loadMore()"
+            >
+              {{
+                (current.loadingMore
+                  ? 'rides.detail.payments.loadingMore'
+                  : 'rides.detail.payments.more'
+                ) | translate
+              }}
+            </button>
+          }
+        }
+      }
+    }
+  </section>
+}

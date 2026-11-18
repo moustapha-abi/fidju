@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
 
 import { problem } from '../../testing/fleet-fixtures';
-import { unpaidRide } from '../../testing/payment-fixtures';
+import { payment, unpaidRide } from '../../testing/payment-fixtures';
 import { PaymentApi } from './payment-api.service';
 import { toApiError } from './problem';
 
@@ -66,5 +66,51 @@ describe('PaymentApi', () => {
 
     const failure = await result.catch((error: unknown) => toApiError(error));
     expect(failure).toMatchObject({ status: 403 });
+  });
+
+  describe('listRidePayments', () => {
+    const RIDE_ID = '0193f0c2-0000-7000-8000-0000000000d1';
+    const PAYMENTS_URL = `/api/v1/rides/${RIDE_ID}/payments`;
+
+    it('lit les paiements de la course, sans paramètre par défaut', async () => {
+      const result = firstValueFrom(api.listRidePayments(RIDE_ID));
+
+      const request = http.expectOne((r) => r.url === PAYMENTS_URL);
+      expect(request.request.method).toBe('GET');
+      expect(request.request.params.keys()).toEqual([]);
+      request.flush({
+        items: [payment({ method: 'CASH', status: 'SUCCEEDED', discrepancyReason: 'Monnaie' })],
+        nextCursor: 'suite',
+      });
+
+      const page = await result;
+      expect(page.items).toHaveLength(1);
+      expect(page.items[0]).toMatchObject({ method: 'CASH', discrepancyReason: 'Monnaie' });
+      expect(page.nextCursor).toBe('suite');
+    });
+
+    it('envoie le curseur et la taille de page du contrat', () => {
+      api.listRidePayments(RIDE_ID, { cursor: 'curseur-2', limit: 50 }).subscribe();
+
+      const params = http.expectOne((r) => r.url === PAYMENTS_URL).request.params;
+      expect(params.get('cursor')).toBe('curseur-2');
+      expect(params.get('limit')).toBe('50');
+    });
+
+    it("encode l'identifiant de course dans le chemin", () => {
+      api.listRidePayments('a/b').subscribe();
+
+      http.expectOne('/api/v1/rides/a%2Fb/payments').flush({ items: [], nextCursor: null });
+    });
+
+    it.each([401, 403, 404])('rend le refus %i du serveur en erreur lisible', async (status) => {
+      const result = firstValueFrom(api.listRidePayments(RIDE_ID));
+      http
+        .expectOne((r) => r.url === PAYMENTS_URL)
+        .flush(problem(status, 'ERREUR'), { status, statusText: 'Erreur' });
+
+      const failure = await result.catch((error: unknown) => toApiError(error));
+      expect(failure).toMatchObject({ status });
+    });
   });
 });

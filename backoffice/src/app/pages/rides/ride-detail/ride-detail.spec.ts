@@ -202,6 +202,8 @@ describe('Courses : détail d’une course', () => {
     // L'historique, lu après la course, a sa propre suite de tests (`ride-history.spec.ts`) : les
     // lectures que les tests du volet laissent en attente sont écartées ici.
     http.match((r) => r.url.endsWith('/events'));
+    // Idem pour les paiements (`ride-payments.spec.ts`).
+    http.match((r) => r.url.endsWith('/payments'));
     http.verify();
   });
 
