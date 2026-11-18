@@ -49,6 +49,15 @@ class FakeOidc {
   );
   logoffLocal = vi.fn();
   getAccessToken = vi.fn(() => of(this.token));
+  forceRefreshSession = vi.fn(
+    (): Observable<LoginResponse> =>
+      of({
+        isAuthenticated: true,
+        userData: ID_CLAIMS,
+        accessToken: 'jeton-renouvele',
+        idToken: 'jeton-identite',
+      }),
+  );
   getPayloadFromIdToken = vi.fn(() => of(this.idClaims));
   getPayloadFromAccessToken = vi.fn(() => of(this.accessClaims));
 }
@@ -228,6 +237,52 @@ describe('AuthService', () => {
     await Promise.resolve();
 
     expect(auth.roles()).toEqual(['ADMIN']);
+  });
+
+  it('renouvellement forcé : émet le nouveau jeton demandé à Keycloak', async () => {
+    const auth = setup();
+    await auth.initialize();
+
+    const token = await firstValueFrom(auth.renewAccessToken());
+
+    expect(oidc.forceRefreshSession).toHaveBeenCalledOnce();
+    expect(token).toBe('jeton-renouvele');
+    expect(token).not.toBe(oidc.token);
+  });
+
+  it('renouvellement forcé : émet null quand Keycloak refuse (erreur ou session non ouverte)', async () => {
+    const auth = setup();
+    await auth.initialize();
+
+    oidc.forceRefreshSession.mockReturnValueOnce(throwError(() => new Error('invalid_grant')));
+    expect(await firstValueFrom(auth.renewAccessToken())).toBeNull();
+
+    oidc.forceRefreshSession.mockReturnValueOnce(notAuthenticated());
+    expect(await firstValueFrom(auth.renewAccessToken())).toBeNull();
+  });
+
+  it('signInAgain : jetons effacés, session fermée, départ vers la connexion', async () => {
+    const auth = setup();
+    await auth.initialize();
+    sessionStorage.setItem('fidju.oidc.login.authStateControl', '{}');
+
+    auth.signInAgain('/');
+
+    expect(oidc.logoffLocal).toHaveBeenCalledOnce();
+    expect(sessionStorage.getItem('fidju.oidc.login.authStateControl')).toBeNull();
+    expect(auth.session()).toBeNull();
+    expect(auth.status()).toBe('redirecting');
+    expect(oidc.authorize).toHaveBeenCalledOnce();
+  });
+
+  it('signInAgain sans adresse : rouvre la page courante après la connexion', async () => {
+    const auth = setup();
+    await auth.initialize();
+    TestBed.inject(Location).go('/flotte');
+
+    auth.signInAgain();
+
+    expect(sessionStorage.getItem(RETURN_URL_STORAGE_KEY)).toBe('/flotte');
   });
 
   it('fournit le jeton d’accès courant', async () => {

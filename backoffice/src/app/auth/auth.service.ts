@@ -6,7 +6,7 @@ import {
   OidcSecurityService,
   PublicEventsService,
 } from 'angular-auth-oidc-client';
-import { catchError, filter, firstValueFrom, Observable, of, take } from 'rxjs';
+import { catchError, filter, firstValueFrom, map, Observable, of, take } from 'rxjs';
 
 import { APP_LOCATION } from './app-location';
 import { backofficeRolesFromClaims, BackofficeRole } from './roles';
@@ -147,6 +147,31 @@ export class AuthService {
   /** Jeton d'accès courant, ou chaîne vide sans session. */
   accessToken(): Observable<string> {
     return this.oidc.getAccessToken().pipe(take(1));
+  }
+
+  /**
+   * Renouvellement forcé : demande un nouveau jeton d'accès à Keycloak (jeton de rafraîchissement),
+   * même si l'actuel n'a pas expiré (`TOKEN_EXPIRED` après un changement de rôles,
+   * `docs/api/websocket.md`, section 5, étape 3). Émet le nouveau jeton, ou `null` si Keycloak
+   * refuse (sessions révoquées) : l'ancien jeton n'est jamais renvoyé.
+   */
+  renewAccessToken(): Observable<string | null> {
+    return this.oidc.forceRefreshSession().pipe(
+      take(1),
+      map((response) => (response?.isAuthenticated && response.accessToken) || null),
+      catchError(() => of(null)),
+    );
+  }
+
+  /**
+   * Efface les jetons (accès, identité, rafraîchissement) et l'état de connexion du navigateur,
+   * puis renvoie l'utilisateur à la page de connexion Keycloak. Sans adresse, la page courante
+   * est rouverte après la connexion.
+   */
+  signInAgain(returnUrl?: string): void {
+    this.endLocally();
+    this.sessionState.set(null);
+    this.login(returnUrl ?? (this.location.path() || '/'));
   }
 
   hasAnyRole(roles: readonly BackofficeRole[]): boolean {
