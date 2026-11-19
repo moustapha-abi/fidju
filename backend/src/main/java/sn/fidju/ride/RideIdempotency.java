@@ -44,7 +44,7 @@ import sn.fidju.shared.IdGenerator;
  * </ol>
  *
  * <p>Le rejeu d'une réponse de succès peut être adapté à l'état actuel ({@link Call#onReplay}) : le rejeu de
- * {@code markRideArrived}, {@code startRide} ou {@code completeRide} ne redonne jamais le numéro du client au chauffeur
+ * {@code markRideArrived}, {@code startRide}, {@code setRideDropoff} ou {@code completeRide} ne redonne jamais le numéro du client au chauffeur
  * si la course n'est plus {@code ACCEPTEE} ou {@code SUR_PLACE} (ADR 0019).
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée. La réponse mémorisée est l'objet {@code Ride} renvoyé, qui
@@ -93,7 +93,7 @@ class RideIdempotency {
      * @param successStatus code HTTP de la réponse de succès
      * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur
      * @param onReplay appliqué au corps d'une réponse de succès mémorisée avant de la rejouer, dans la transaction du
-     *     rejeu ({@code markRideArrived}, {@code startRide}, {@code completeRide} : périmètre actuel de l'appelant
+     *     rejeu ({@code markRideArrived}, {@code startRide}, {@code setRideDropoff}, {@code completeRide} : périmètre actuel de l'appelant
      *     revérifié, puis retrait du numéro du client selon le statut actuel de la course, ADR 0019) ; une
      *     {@link RideException} levée ici est rendue comme refus, sans être mémorisée ; identité pour les autres opérations
      */

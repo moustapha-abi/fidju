@@ -23,6 +23,11 @@ enum RideErrorCode {
      * {@code completeRide}).
      */
     INVALID_RIDE_TRANSITION(409, "Transition de course interdite"),
+    /**
+     * 409 : destination non modifiable ({@code setRideDropoff}) : course d'une autre origine que {@code HELEE}, ou
+     * hélée hors du statut {@code EN_COURSE}.
+     */
+    DROPOFF_NOT_EDITABLE(409, "Destination non modifiable"),
     /** 409 : chauffeur hors service, occupé, ou dont le véhicule n'est pas {@code ACTIVE}. */
     DRIVER_NOT_AVAILABLE(409, "Chauffeur non disponible"),
     /** 422 : même clé d'idempotence, requête différente. */

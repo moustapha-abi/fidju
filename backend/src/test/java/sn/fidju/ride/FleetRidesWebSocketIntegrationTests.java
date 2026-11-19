@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -499,6 +500,46 @@ class FleetRidesWebSocketIntegrationTests {
         assertThat(handedOver.get("revision").asLong()).isGreaterThan(searching.get("revision").asLong());
     }
 
+    // ---------------------------------------------------------------- RIDE_UPDATED
+
+    /**
+     * La destination d'une course hélée donnée par le chauffeur ({@code setRideDropoff}) est poussée en
+     * {@code RIDE_UPDATED} : {@code version} inchangée, {@code revision} avancée, prix annoncé inchangé, vue
+     * {@code Ride} du back-office (websocket.md, section 3.2). Aucun {@code RIDE_STATUS_CHANGED} ne l'accompagne.
+     */
+    @Test
+    void aDropoffSetByTheDriverIsPushedAsARideUpdated() throws Exception {
+        UUID ride = insertHailedRideInProgress();
+        Inbox inbox = subscribedInbox("OPERATOR");
+
+        mvc.perform(put("/api/v1/rides/" + ride + "/dropoff")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.driverOn(T1).subject(driver.toString()).bearer())
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dropoff\":{\"point\":{\"lat\":0.3,\"lng\":0.6},\"label\":\"Lieu fictif\"}}"))
+                .andExpect(status().isOk());
+
+        Frame frame = inbox.next("RIDE_UPDATED");
+        JsonNode message = JSON.readTree(frame.body());
+        assertThat(UUID.fromString(message.get("messageId").asText()).version()).isEqualTo(7);
+        assertThat(message.get("sentAt").asText()).matches(UTC_INSTANT);
+        JsonNode data = message.get("data");
+        assertThat(data.get("rideId").asText()).isEqualTo(ride.toString());
+        assertThat(data.get("version").asLong()).isEqualTo(1);
+        assertThat(data.get("revision").asLong()).isEqualTo(2);
+        assertThat(data.get("changes")).hasSize(1);
+        assertThat(data.get("changes").get(0).asText()).isEqualTo("dropoff");
+        JsonNode pushed = data.get("ride");
+        assertThat(pushed.get("revision").asLong()).isEqualTo(2);
+        assertThat(pushed.get("status").asText()).isEqualTo("EN_COURSE");
+        assertThat(pushed.get("announcedPriceXof").asLong()).isEqualTo(500);
+        assertThat(pushed.get("dropoff").get("label").asText()).isEqualTo("Lieu fictif");
+        assertThat(pushed).isEqualTo(getRide(ride));
+        assertThat(inbox.frames.stream().map(Frame::body).filter(body -> body.contains("RIDE_STATUS_CHANGED")))
+                .isEmpty();
+    }
+
     // ---------------------------------------------------------------- outils
 
     private static void assertEnvelope(JsonNode message) {
@@ -506,6 +547,23 @@ class FleetRidesWebSocketIntegrationTests {
         assertThat(UUID.fromString(message.get("messageId").asText()).version()).isEqualTo(7);
         assertThat(message.get("sentAt").asText()).matches(UTC_INSTANT);
         assertThat(message.has("data")).isTrue();
+    }
+
+    /** Course hélée en cours du chauffeur sur V1, sans destination, prix annoncé 500, version 1 et révision 1. */
+    private UUID insertHailedRideInProgress() {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, fare_id, announced_price_xof, discount_xof, amount_due_xof, payment_method,"
+                        + " created_at, started_at) VALUES (?, 'HELEE', 'EN_COURSE', 1, 1, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography, ?, 500, 0, 500, 'CASH', now(), now())",
+                id,
+                driver,
+                V1,
+                shift,
+                fare);
+        return id;
     }
 
     /** Course saisie par l'opérateur, attribuée au chauffeur sur V1, écrite directement (version et révision à 1). */

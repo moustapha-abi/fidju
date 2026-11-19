@@ -43,7 +43,7 @@ import sn.fidju.tracking.ServiceZones;
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
  * arrivée au point de prise en charge, démarrage et fin de la course par le chauffeur (L1-RID-04, parties 3a et 3b),
- * annulation avec motif (L1-RID-04, partie 1), consultation d'une course, de son journal des transitions (L1-RID-04)
+ * annulation avec motif (L1-RID-04, partie 1), destination d'une course hélée en cours ({@code setRideDropoff}, L1-RID-03), consultation d'une course, de son journal des transitions (L1-RID-04)
  * et liste des courses ; bascule en dispatch opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1) ; passage à {@code PAYEE}
  * sur un paiement réussi, demandé par le module {@code payment} ({@link RidePaymentUpdates}, L1-PAY-01, partie 1).
  *
@@ -381,6 +381,55 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 settled.version(),
                 settled.revision());
         return view(settled, reader, new HashMap<>());
+    }
+
+    /**
+     * Destination d'une course hélée en cours ({@code setRideDropoff}, L1-RID-03), dans cet ordre :
+     *
+     * <ol>
+     *   <li>course lue et verrouillée jusqu'à la fin de la transaction ({@link RideRepository#lockById}) ;
+     *   <li>course inconnue, attribuée à un autre chauffeur, ou rattachée à un autre véhicule que celui de la tablette
+     *       appelante : {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide} ;
+     *   <li>course d'une autre origine que {@code HELEE}, ou hors du statut {@code EN_COURSE}
+     *       ({@link RideRules#mayEditDropoff}) : {@code 409 DROPOFF_NOT_EDITABLE} ;
+     *   <li>destination hors de la zone de service : {@code 422 OUTSIDE_SERVICE_AREA} (même règle que
+     *       {@code createHailedRide}) ;
+     *   <li>destination écrite, qui remplace la précédente ; {@code revision} avance de 1, {@code version}, le statut,
+     *       le prix annoncé, la réduction et le montant dû ne changent pas ; message {@code RIDE_UPDATED}
+     *       ({@code changes = ["dropoff"]}) préparé pour {@code /topic/fleet/rides}, envoyé après validation.
+     * </ol>
+     *
+     * <p>Pas de ligne au journal des événements de course ni d'événement {@link RideStatusChanged} : le journal ne
+     * décrit que des transitions de statut (rang égal à {@code Ride.version}, statuts de départ et d'arrivée
+     * différents), et aucune transition n'a lieu. Un rappel avec la même destination est un changement comme un autre.
+     *
+     * <p>Journaux : identifiants seulement, jamais la destination.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView setDropoff(UUID rideId, RideReader reader, RideDropoffOrder order) {
+        StoredRide ride = rides.lockById(rideId)
+                .filter(found -> RideRules.isAssignedDriverOnCallingVehicle(reader, found))
+                .orElseThrow(RideException::notFound);
+        if (!RideRules.mayEditDropoff(ride)) {
+            throw new RideException(
+                    RideErrorCode.DROPOFF_NOT_EDITABLE,
+                    "La destination n'est modifiable que pour une course hélée en cours.");
+        }
+        if (!serviceZones.isInServiceArea(order.dropoff().point())) {
+            throw new RideException(
+                    RideErrorCode.OUTSIDE_SERVICE_AREA, "L'arrivée est hors de la zone de service.");
+        }
+
+        StoredRide updated = ride.withDropoff(order.dropoff());
+        rides.updateStatus(ride, updated);
+        realtime.updated(updated, List.of("dropoff"));
+        log.info(
+                "Destination de la course {} renseignée par le chauffeur {} (véhicule {}) : révision {}.",
+                updated.id(),
+                reader.userId(),
+                updated.vehicleId(),
+                updated.revision());
+        return view(updated, reader, new HashMap<>());
     }
 
     /**

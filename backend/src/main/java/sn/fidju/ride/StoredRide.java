@@ -410,6 +410,47 @@ record StoredRide(
     }
 
     /**
+     * La même course avec une autre destination ({@code setRideDropoff}, L1-RID-03) : seule {@code revision} avance de
+     * 1 ; {@code version} ne change pas (aucune transition de statut). Prix annoncé, réduction et montant dû ne
+     * changent pas (ADR 0007 et 0013).
+     *
+     * @param newDropoff destination déjà contrôlée
+     * @throws IllegalStateException si la destination n'est pas modifiable ({@link RideRules#mayEditDropoff})
+     */
+    StoredRide withDropoff(Place newDropoff) {
+        if (!RideRules.mayEditDropoff(this)) {
+            throw new IllegalStateException(
+                    "Course " + id + " : destination non modifiable (" + origin + ", " + status + ").");
+        }
+        return new StoredRide(
+                id,
+                origin,
+                status,
+                version,
+                revision + 1,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                newDropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                arrivedAt,
+                startedAt,
+                completedAt,
+                cancellation,
+                paid);
+    }
+
+    /**
      * La même course terminée à montant dû nul, passée aussitôt à {@code PAYEE} sans paiement (contrat, opération
      * {@code completeRide} et tag {@code payment}) : prix final nul, heure de passage à {@code PAYEE}, aucun dernier
      * paiement ni statut de paiement ; {@code version} et {@code revision} avancent de 1.
