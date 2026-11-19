@@ -331,6 +331,12 @@ body {
   color: var(--fj-text-secondary);
 }
 
+/* Consigne de saisie (ne pas écrire de nom ni de numéro de client) : texte noir en gras, sans cadre. */
+.field-help--notice {
+  color: var(--fj-text);
+  font-weight: 600;
+}
+
 .field-error {
   color: var(--fj-red);
   font-weight: 600;
