@@ -12,6 +12,7 @@ import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth'
 import { problem } from '../../../../testing/fleet-fixtures';
 import { CashHandover } from '../../../api/driver.models';
 import { BackofficeRole } from '../../../auth/roles';
+import fr from '../../../i18n/fr.json';
 import { provideI18n } from '../../../i18n/i18n';
 import { CashHandovers } from '../cash-handovers';
 
@@ -226,6 +227,21 @@ describe('Caisse : validation d’une remise', () => {
       expect(document.activeElement).toBe(amountInput());
       expect(amountInput().getAttribute('aria-invalid')).toBe('true');
       expect(text(el('#cash-validate-amount-error'))).toBe('Ce champ est obligatoire.');
+    });
+
+    it('affiche sous le commentaire la consigne de ne pas écrire le nom ni le numéro du client', async () => {
+      await openDetail();
+
+      const notice = el('#cash-validate-comment-notice');
+      expect(text(notice)).toBe("N'écrivez ni le nom ni le numéro du client.");
+      expect(
+        el('#cash-validate-comment')
+          ?.getAttribute('aria-describedby')
+          ?.split(' ')
+          .includes('cash-validate-comment-notice'),
+      ).toBe(true);
+      expect(el('#cash-validate-comment-help')).not.toBeNull();
+      expect(fr.cash.validate.commentNotice).toBe("N'écrivez ni le nom ni le numéro du client.");
     });
 
     it('affiche l’écart nul et laisse le commentaire facultatif', async () => {
