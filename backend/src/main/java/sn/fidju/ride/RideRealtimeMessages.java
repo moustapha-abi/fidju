@@ -1,6 +1,7 @@
 package sn.fidju.ride;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import sn.fidju.fleet.FleetService;
@@ -28,8 +29,11 @@ import sn.fidju.shared.RealtimePublisher;
  * transition, compte compris (le back-office le reçoit aussi dans {@code listRideEvents}), {@code SYSTEM} sans compte
  * pour une action du système.
  *
- * <p>Pas encore : {@code RIDE_UPDATED} (aucun changement hors statut n'est réalisé : {@code setRideDropoff} manque) ;
- * {@code PAYMENT_TIMEOUT} (échéance du paiement mobile, L1-PAY-02) ; destination {@code /topic/rides/{rideId}/status}
+ * <p>{@code RIDE_UPDATED} sur la même destination, pour le seul changement hors statut réalisé : la destination d'une
+ * course hélée ({@code setRideDropoff}, {@code changes = ["dropoff"]}). Il fait avancer {@code revision}, pas
+ * {@code version}.
+ *
+ * <p>Pas encore : {@code PAYMENT_TIMEOUT} (échéance du paiement mobile, L1-PAY-02) ; destination {@code /topic/rides/{rideId}/status}
  * et ses vues par abonné.
  */
 @Component
@@ -39,6 +43,8 @@ class RideRealtimeMessages {
     static final String FLEET_RIDES = "/topic/fleet/rides";
 
     static final String RIDE_STATUS_CHANGED = "RIDE_STATUS_CHANGED";
+
+    static final String RIDE_UPDATED = "RIDE_UPDATED";
 
     private static final String SYSTEM_ROLE = "SYSTEM";
 
@@ -72,6 +78,33 @@ class RideRealtimeMessages {
                 event.occurredAt(),
                 view);
         publisher.publishAfterCommit(FLEET_RIDES, RIDE_STATUS_CHANGED, data);
+    }
+
+    /**
+     * {@code RIDE_UPDATED} d'un changement hors statut ({@code websocket.md}, section 3.2) : {@code changes} liste les
+     * champs modifiés, {@code ride} est la course dans son état après le changement. {@code version} ne change pas,
+     * {@code revision} avance. À appeler dans la transaction du changement, après l'écriture de la course ; envoyé
+     * après validation de la transaction.
+     */
+    void updated(StoredRide ride, List<String> changes) {
+        VehicleSummary vehicle =
+                ride.vehicleId() == null ? null : VehicleSummary.of(fleet.getVehicle(ride.vehicleId()));
+        RideView view = RideView.of(ride, vehicle, RideReader.FLEET_RIDES_AUDIENCE);
+        publisher.publishAfterCommit(
+                FLEET_RIDES,
+                RIDE_UPDATED,
+                new RideUpdatedData(ride.id(), ride.version(), ride.revision(), changes, view));
+    }
+
+    /** Contenu ({@code data}) de {@code RIDE_UPDATED} ; {@code revision} est celle de {@code ride}. */
+    record RideUpdatedData(UUID rideId, long version, long revision, List<String> changes, RideView ride) {
+
+        /** Ni lieux, ni client : identifiants et noms de champs seulement. */
+        @Override
+        public String toString() {
+            return "RideUpdatedData[rideId=" + rideId + ", version=" + version + ", revision=" + revision
+                    + ", changes=" + changes + "]";
+        }
     }
 
     /**

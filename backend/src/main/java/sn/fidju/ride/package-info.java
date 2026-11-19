@@ -15,7 +15,9 @@
  * création comprise, écrit une ligne du journal des événements de course (table {@code ride_events}, en ajout seul),
  * publie {@link sn.fidju.ride.RideStatusChanged} et, après validation de la transaction, le message
  * {@code RIDE_STATUS_CHANGED} sur {@code /topic/fleet/rides} (L1-RID-04, {@code docs/api/websocket.md}, section 3.2 ;
- * {@link sn.fidju.ride.RideRealtimeMessages}).
+ * {@link sn.fidju.ride.RideRealtimeMessages}). La destination d'une course hélée en cours ({@code setRideDropoff},
+ * L1-RID-03) n'est pas une transition : ni ligne de journal ni {@link sn.fidju.ride.RideStatusChanged}, mais
+ * {@code revision} avance et le message {@code RIDE_UPDATED} ({@code changes = ["dropoff"]}) part sur le même sujet.
  *
  * <p>API publique : l'événement {@link sn.fidju.ride.RideStatusChanged} et ses types ({@link sn.fidju.ride.RideStatus},
  * {@link sn.fidju.ride.RideOrigin}), selon {@code docs/conception/evenements-modules.md}, section 3.6 ; la bascule en
@@ -35,11 +37,11 @@
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Pas encore : commande depuis l'app passager ({@code createPassengerRide}, L1-RID-01) et lien d'une course à un
- * compte passager, destination d'une course hélée en cours ({@code setRideDropoff}), échéance du paiement mobile à la
+ * compte passager, échéance du paiement mobile à la
  * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), attribution automatique
  * (L1-DSP-01 : en attendant, toute course qui entre en {@code RECHERCHE} bascule aussitôt chez l'opérateur), SMS au
- * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code RIDE_UPDATED},
- * {@code PAYMENT_TIMEOUT}, destination {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
+ * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
+ * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
  * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche
  * de lieux ({@code searchPlaces}, qui attend le géocodeur auto-hébergé), contrôle du
