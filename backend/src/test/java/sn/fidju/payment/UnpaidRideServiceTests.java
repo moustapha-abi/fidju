@@ -197,5 +197,10 @@ class UnpaidRideServiceTests {
         public Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public Optional<ShiftPeriod> lockShift(UUID shiftId) {
+            throw new UnsupportedOperationException();
+        }
     }
 }

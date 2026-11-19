@@ -52,6 +52,8 @@
         <button type="button" class="btn btn-secondary" (click)="loadVehicles()">
           {{ 'common.retry' | translate }}
         </button>
+      } @else {
+        <fj-back-home />
       }
     </div>
   } @else if (vehicleItems().length === 0) {
@@ -211,6 +213,8 @@
         <button type="button" class="btn btn-secondary" (click)="loadTablets()">
           {{ 'common.retry' | translate }}
         </button>
+      } @else {
+        <fj-back-home />
       }
     </div>
   } @else if (tabletItems().length === 0) {

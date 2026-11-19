@@ -16,6 +16,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { MaintenanceDueAlerts, MaintenancePlanTarget } from './maintenance-due-alerts';
+import { expectBackHome } from '../../../testing/back-home';
 
 /** « Vidange (démo) », échéance par kilométrage et par date, ouverte le 6 novembre à 09:15. */
 const A1 = maintenanceDueAlert();
@@ -325,6 +326,7 @@ describe('Entretiens dus', () => {
       expect(root.querySelectorAll('button')).toHaveLength(0);
       fixture.componentInstance.refresh();
       http.expectNone((r) => r.url === '/api/v1/alerts');
+      expectBackHome(root);
     });
   });
 

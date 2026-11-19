@@ -45,6 +45,7 @@ import {
 import { SafetyAlerts } from './safety-alerts';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
 import { FleetAlertsStore } from './fleet-alerts-store';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listLatestVehiclePositions` : tous ceux du back-office. */
 export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES;
@@ -150,7 +151,7 @@ function isAccessRefusal(error: ApiError | null): boolean {
  */
 @Component({
   selector: 'fj-live-fleet',
-  imports: [TranslatePipe, FleetMap, SafetyAlerts, SilentTabletAlerts],
+  imports: [BackHome, TranslatePipe, FleetMap, SafetyAlerts, SilentTabletAlerts],
   providers: [FleetAlertsStore],
   templateUrl: './live-fleet.html',
   styleUrl: './live-fleet.css',

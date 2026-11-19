@@ -215,6 +215,9 @@ class FleetPositionsWebSocketIntegrationTests {
         jdbc.update("DELETE FROM fidju.vehicle_positions");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
         jdbc.update("DELETE FROM fidju.alerts WHERE vehicle_id = ?", V1);
+        // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
+        // ce test n'en suppose aucune.
+        jdbc.update("DELETE FROM fidju.zones");
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
         TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");

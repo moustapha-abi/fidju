@@ -77,6 +77,8 @@
             <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
               {{ 'common.retry' | translate }}
             </button>
+          } @else {
+            <fj-back-home [small]="true" />
           }
         </div>
       } @else if (list.items.length === 0) {

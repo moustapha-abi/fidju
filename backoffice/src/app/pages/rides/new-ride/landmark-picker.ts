@@ -21,6 +21,7 @@ import { ErrorAlert } from '../../../shared/error-alert';
 import { LandmarkCatalog } from './landmark-catalog';
 import { filterLandmarks } from './landmark-search';
 import { PlaceRole } from './place-map-adapter';
+import { BackHome } from '../../../shared/back-home';
 
 /**
  * Choix d'un repère pour le départ ou la destination (L1-RID-02, partie 4b) : un bouton qui
@@ -45,7 +46,7 @@ export const LANDMARKS_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright'
 
 @Component({
   selector: 'fj-landmark-picker',
-  imports: [TranslatePipe, ErrorAlert],
+  imports: [BackHome, TranslatePipe, ErrorAlert],
   templateUrl: './landmark-picker.html',
   styleUrl: './landmark-picker.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

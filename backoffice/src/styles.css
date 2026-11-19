@@ -79,6 +79,7 @@ body {
   font: inherit;
   font-size: 0.9375rem;
   font-weight: 700;
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -328,6 +329,12 @@ body {
 
 .field-help {
   color: var(--fj-text-secondary);
+}
+
+/* Consigne de saisie (ne pas écrire de nom ni de numéro de client) : texte noir en gras, sans cadre. */
+.field-help--notice {
+  color: var(--fj-text);
+  font-weight: 600;
 }
 
 .field-error {

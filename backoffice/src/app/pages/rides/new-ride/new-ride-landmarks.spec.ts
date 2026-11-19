@@ -16,6 +16,7 @@ import { Landmark } from '../../../api/ride.models';
 import { provideI18n } from '../../../i18n/i18n';
 import { Rides } from '../rides';
 import { PLACE_MAP_FACTORY } from './place-map-adapter';
+import { expectBackHome } from '../../../../testing/back-home';
 
 const RIDES_URL = '/api/v1/rides';
 const LANDMARKS_URL = '/api/v1/places/landmarks';
@@ -517,6 +518,7 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
       expect(() => button('Réessayer', panel('pickup') as HTMLElement)).toThrow();
       expect(() => button('Se reconnecter', panel('pickup') as HTMLElement)).toThrow();
       expectAttribution('pickup');
+      expectBackHome(panel('pickup') as HTMLElement);
     });
 
     it('dit que le serveur ne répond pas sans bloquer la saisie', async () => {

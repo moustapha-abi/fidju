@@ -12,6 +12,7 @@ import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth'
 import { problem } from '../../../../testing/fleet-fixtures';
 import { CashHandover } from '../../../api/driver.models';
 import { BackofficeRole } from '../../../auth/roles';
+import fr from '../../../i18n/fr.json';
 import { provideI18n } from '../../../i18n/i18n';
 import { CashHandovers } from '../cash-handovers';
 
@@ -228,6 +229,31 @@ describe('Caisse : validation d’une remise', () => {
       expect(text(el('#cash-validate-amount-error'))).toBe('Ce champ est obligatoire.');
     });
 
+    it('affiche sous le commentaire la consigne de ne pas écrire le nom ni le numéro du client', async () => {
+      await openDetail();
+
+      const notice = el('#cash-validate-comment-notice');
+      expect(text(notice)).toBe("N'écrivez ni le nom ni le numéro du client.");
+      expect(
+        el('#cash-validate-comment')
+          ?.getAttribute('aria-describedby')
+          ?.split(' ')
+          .includes('cash-validate-comment-notice'),
+      ).toBe(true);
+      expect(notice?.classList.contains('field-help--notice')).toBe(true);
+      expect(el('#cash-validate-comment')?.getAttribute('aria-describedby')).toBe(
+        'cash-validate-comment-notice cash-validate-comment-help cash-validate-comment-error',
+      );
+      const help = el('#cash-validate-comment-help');
+      expect(help).not.toBeNull();
+      // Une seule fois dans le formulaire, avant l'aide.
+      expect(root.textContent?.split("N'écrivez ni le nom ni le numéro du client.").length).toBe(2);
+      expect(
+        notice!.compareDocumentPosition(help!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(fr.cash.validate.commentNotice).toBe("N'écrivez ni le nom ni le numéro du client.");
+    });
+
     it('affiche l’écart nul et laisse le commentaire facultatif', async () => {
       await openDetail();
       await type(amountInput(), '1900');
@@ -267,9 +293,7 @@ describe('Caisse : validation d’une remise', () => {
       expect(el('#cash-validate-comment-help')?.textContent).toContain(
         '1\u00a0000 caractères au plus.',
       );
-      expect(text(el('#cash-validate-comment-help'))).toContain(
-        'ni nom ni numéro de passager, ni information sensible',
-      );
+      expect(text(el('#cash-validate-comment-help'))).toContain("Pas d'information sensible");
 
       await review();
       expect(el('[data-testid="cash-validate-confirm"]')).toBeNull();

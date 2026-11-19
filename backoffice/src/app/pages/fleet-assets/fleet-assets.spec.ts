@@ -15,6 +15,7 @@ import { Tablet, Vehicle } from '../../api/fleet.models';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { FleetAssets } from './fleet-assets';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const V1 = vehicle({ id: 'v1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01', tabletId: 't1' });
 const V2 = vehicle({
@@ -233,6 +234,7 @@ describe('Véhicules et tablettes', () => {
     const error = root.querySelector('.state-error') as HTMLElement;
     expect(error.textContent).toContain("n'a pas le droit");
     expect(error.querySelector('button')).toBeNull();
+    expectBackHome(root);
   });
 
   it('propose de se reconnecter sur un 401', async () => {
@@ -246,6 +248,7 @@ describe('Véhicules et tablettes', () => {
 
     button('Se reconnecter').click();
     expect(auth.login).toHaveBeenCalledOnce();
+    expectNoBackHome(root);
   });
 
   it('montre les véhicules à l’opérateur, sans tablettes ni écriture', async () => {

@@ -26,6 +26,7 @@ import { focusErrorAlertIn } from '../../shared/error-focus';
 import { FieldMessage } from '../../shared/field-message';
 import { IntegerPipe } from '../../shared/format.pipes';
 import { dispatchSettingValidator, parseDispatchSetting } from './dispatch-settings-format';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôle du contrat (`x-roles`) de `updateDispatchSettings` : lecture ouverte à OPERATOR et ADMIN. */
 export const DISPATCH_SETTINGS_ADMIN_ROLES: readonly BackofficeRole[] = ['ADMIN'];
@@ -88,7 +89,15 @@ type Notice = 'saved' | 'replayed';
  */
 @Component({
   selector: 'fj-dispatch-settings',
-  imports: [ReactiveFormsModule, TranslatePipe, FieldMessage, ErrorAlert, BusyButton, IntegerPipe],
+  imports: [
+    BackHome,
+    ReactiveFormsModule,
+    TranslatePipe,
+    FieldMessage,
+    ErrorAlert,
+    BusyButton,
+    IntegerPipe,
+  ],
   templateUrl: './dispatch-settings.html',
   styleUrl: './dispatch-settings.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

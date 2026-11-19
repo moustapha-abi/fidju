@@ -6,7 +6,7 @@
   @if (auth.hasBackofficeRole()) {
     <p class="message">{{ 'accessDenied.pageMessage' | translate }}</p>
     <a class="btn btn-primary" [routerLink]="['/', homePath]">
-      {{ 'accessDenied.backHome' | translate }}
+      {{ 'common.backHome' | translate }}
     </a>
   } @else {
     <p class="message">{{ 'accessDenied.noRoleMessage' | translate }}</p>

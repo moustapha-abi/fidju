@@ -26,6 +26,7 @@ import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe } from '../../../shared/format.pipes';
 import { formatPhoneNumber, ridePlaceLabel } from '../../rides/ride-format';
+import { BackHome } from '../../../shared/back-home';
 
 /** Taille d'une page de chauffeurs disponibles (`limit` maximal du contrat). */
 export const AVAILABLE_DRIVERS_PAGE_SIZE = 100;
@@ -93,7 +94,14 @@ function isFinalRefusal(error: ApiError): boolean {
  */
 @Component({
   selector: 'fj-assign-ride-form',
-  imports: [ReactiveFormsModule, TranslatePipe, ErrorAlert, BusyButton, DakarDateTimePipe],
+  imports: [
+    BackHome,
+    ReactiveFormsModule,
+    TranslatePipe,
+    ErrorAlert,
+    BusyButton,
+    DakarDateTimePipe,
+  ],
   templateUrl: './assign-ride-form.html',
   styleUrls: ['../../rides/cancel-ride/cancel-ride-form.css', './assign-ride-form.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

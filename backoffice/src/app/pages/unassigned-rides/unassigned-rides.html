@@ -86,6 +86,8 @@
         <button type="button" class="btn btn-secondary" (click)="loadRides()">
           {{ 'common.retry' | translate }}
         </button>
+      } @else {
+        <fj-back-home />
       }
     </div>
   } @else if (state().items.length === 0) {

@@ -20,8 +20,8 @@ import sn.fidju.account.Role;
  *
  * <p>Un appelant qui a plusieurs rôles voit l'union de ce que voit chacun. Une alerte invisible est filtrée de la liste,
  * même demandée par le filtre {@code type}, et rendue {@code 404 RESOURCE_NOT_FOUND} par {@code getAlert}, pour ne pas
- * révéler son existence. Les types restreints ne sont pas encore produits (seuls {@link AlertType#TABLET_SILENT} et
- * {@link AlertType#MAINTENANCE_DUE} le sont) : la règle est en place pour les stories qui les produiront.
+ * révéler son existence. Les types restreints ne sont pas tous produits à ce jour : la règle est en place pour les stories qui
+ * produiront les autres.
  *
  * <p>Accusé de réception ({@code acknowledgeAlert}, {@code x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]}, sans
  * {@code SUPPORT}) : mêmes restrictions par type ; une alerte que l'appelant ne peut pas accuser est rendue

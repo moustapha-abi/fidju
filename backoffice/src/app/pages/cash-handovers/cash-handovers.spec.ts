@@ -23,6 +23,7 @@ import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { CASH_HANDOVER_READ_ROLES } from './cash-format';
 import { CASH_HANDOVER_PAGE_SIZE, CashHandovers } from './cash-handovers';
+import { expectBackHome } from '../../../testing/back-home';
 
 const LIST_URL = '/api/v1/cash-handovers';
 const DRIVERS_URL = '/api/v1/drivers';
@@ -424,6 +425,7 @@ describe('Caisse : remises de caisse', () => {
       expect(error?.getAttribute('role')).toBe('alert');
       expect(text(error)).toContain('Votre compte n');
       expect(error?.querySelector('button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('erreur du serveur : message et « Réessayer » qui relit la liste', async () => {

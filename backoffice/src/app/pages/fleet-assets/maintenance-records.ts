@@ -22,6 +22,7 @@ import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { MaintenanceRecordForm } from './maintenance-record-form';
 import { MAINTENANCE_PAGE_SIZE, MAINTENANCE_ROLES } from './maintenance-plans';
+import { BackHome } from '../../shared/back-home';
 
 interface RecordsState {
   readonly kind: 'loading' | 'loaded' | 'error';
@@ -61,6 +62,7 @@ interface Notice {
 @Component({
   selector: 'fj-maintenance-records',
   imports: [
+    BackHome,
     TranslatePipe,
     DakarDateTimePipe,
     IntegerPipe,
