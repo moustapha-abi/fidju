@@ -255,8 +255,11 @@ Ils couvrent des critères de G2 ou la section 10 du dossier. Ils ne changent pa
 | L1-OPS-01 Sauvegarde et restauration en recette (pgBackRest, Object Storage) | Critère 8 de G2 | I 3 | 7,5 | Conteneur Object Storage (geste humain) |
 | L1-OPS-02 Chaîne de publication mobile : signature, numéros de version, piste de test fermé, TestFlight, Crashlytics, éléments des fiches | Critère 1 de G2 | I 3, P 1 | 10 | Clé d'envoi Android et clés Apple (gestes humains) |
 | L1-QA-01 Scénarios de bout en bout des 8 critères (`tests/e2e/`) | Preuve de G2 en recette | 5 (agent `qa`) | 12,5 | Toutes les stories P0 |
+| L1-RID-05 Anonymisation des courses à 12 mois (story ajoutée le 19 novembre 2026, ADR 0063, décision 20 ; #322) | Préalable à toute donnée réelle (ADR 0061, décision 8) | C 4 (découpage du modèle `anonymisation-courses.md`, §7, purges préalables comptées dans la ligne suivante), BO et P à chiffrer | à chiffrer | Réponses de l'ADR 0063 ; contrat à faire évoluer par l'architecte |
 | Purges et suites de conformité (ADR 0047, #216, #238, #243) | Préalable à toute donnée réelle | C 2 | 5 | — |
 | L1-OPS-03 Environnement de production | Option B seulement | I 4 | 10 | Serveur commandé, secrets saisis (gestes humains) |
+
+Les totaux de la section 3.3 ne comprennent pas L1-RID-05, ajoutée le 19 novembre 2026 : son chiffrage reste à faire par le product owner délégué avec `architecte` et `backend`, avant toute modification des dates.
 
 ### 3.3 Totaux par flux, option A1
 
