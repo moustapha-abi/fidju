@@ -3634,8 +3634,10 @@ paths:
         absent, `passenger.displayName`, `passenger.phoneNumber` et `customerLanguage` à `null`.
         Les autres opérations qui rendent un `Ride` (transitions de statut, `setRideDropoff`,
         `changeRidePaymentMethod`, `assignRideManually`, `acceptDispatchOffer`,
-        `listUnassignedRides`) le rendent sous la même forme quand la course est anonymisée, de
-        même que l'objet `Ride` des messages WebSocket (`docs/api/websocket.md`). Course supprimée
+        `listUnassignedRides`) le rendent sous la même forme quand la course est anonymisée, si
+        l'opération réussit (règle à fixer, question 56 de `docs/api/README.md` ; en aucun cas une
+        écriture ne réintroduit une donnée effacée), de même que l'objet `Ride` des messages
+        WebSocket (`docs/api/websocket.md`). Course supprimée
         à l'échéance légale (décision 17) : `404 RESOURCE_NOT_FOUND`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       responses:
@@ -3887,7 +3889,12 @@ paths:
       tags: [ride]
       operationId: listRideEvents
       summary: Historique des événements de la course
-      description: Journal des transitions, par ordre chronologique croissant (`sequence`).
+      description: |
+        Journal des transitions, par ordre chronologique croissant (`sequence`).
+
+        **Course anonymisée** (ADR 0063, décisions 12 et 15 ; depuis 3.12.0) : les événements
+        restent tous rendus, avec leurs statuts, auteurs et heures ; `position` et `reason` valent
+        `null` dans chacun. L'anonymisation n'ajoute aucun événement.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -7278,7 +7285,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
-          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement).
+          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement). Pour `OUT_OF_ZONE`, premier point de sortie du service, jamais complété ni remplacé par les points suivants (ADR 0063, décisions 1 et 2).
         positionRecordedAt:
           type: [string, 'null']
           format: date-time
@@ -7814,12 +7821,12 @@ components:
           description: Absent pour un client sans compte (course opérateur) ou une course hélée.
         displayName:
           type: [string, 'null']
-          description: '`null` pour une course anonymisée (ADR 0063).'
+          description: '`null` pour toute course anonymisée, commandée depuis l''app comme saisie par l''opérateur (ADR 0063).'
         phoneNumber:
           oneOf:
             - $ref: '#/components/schemas/PhoneNumber'
             - type: 'null'
-          description: '`null` pour une course anonymisée (ADR 0063).'
+          description: '`null` pour toute course anonymisée, commandée depuis l''app comme saisie par l''opérateur (ADR 0063).'
     DriverSummary:
       type: object
       description: |
@@ -7905,9 +7912,13 @@ components:
         - `dropoff` : `null` (arrivée supprimée : point, libellé et repère).
         - `cancellation.reason` : **absent** (motif d'annulation effacé) ; `cancellation` garde
           `cancelledBy`, `fromStatus` et `cancelledAt`.
-        - `passenger.displayName` et `passenger.phoneNumber` (nom et numéro du client d'une
-          course saisie par l'opérateur) : `null` ; `passenger.id` est gardé.
+        - `passenger.displayName` et `passenger.phoneNumber` : `null` pour toute course
+          anonymisée, commandée depuis l'app comme saisie par l'opérateur ; `passenger.id` est
+          gardé.
         - `customerLanguage` : `null`.
+        - Positions des événements de course (`RideEvent.position`, `listRideEvents`) et motif
+          repris dans l'événement d'annulation (`RideEvent.reason`) : `null`.
+        - Lien de partage (`SharedRideView`) : `pickup` et `dropoff` à `null`.
         - L'indication pour le chauffeur (`OperatorRideCreate.note`), qui n'est rendue par aucun
           champ de `Ride`, est effacée de la même façon.
 
@@ -8207,6 +8218,9 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
+          description: |
+            Position envoyée avec la transition (`RideTransition.position`, `RideCompletion.position`,
+            `RideCancellation.position`). `null` pour une course anonymisée (ADR 0063, décision 12).
         reason:
           type: [string, 'null']
           description: Motif (annulation). `null` pour une course anonymisée (ADR 0063, décision 15).
@@ -8264,10 +8278,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Place'
             - type: 'null'
+          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
         dropoff:
           oneOf:
             - $ref: '#/components/schemas/Place'
             - type: 'null'
+          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
         lastPosition:
           oneOf:
             - $ref: '#/components/schemas/Point'
