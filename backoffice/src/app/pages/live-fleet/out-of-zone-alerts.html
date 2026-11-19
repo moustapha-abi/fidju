@@ -52,7 +52,7 @@
     <ul class="alert-list" data-testid="zone-alerts-list">
       @for (alert of store.outOfZone(); track alert.id) {
         @let located = !!alert.position;
-        @let toAcknowledge = alert.status === 'OPEN' && canAcknowledge();
+        @let toAcknowledge = canAcknowledge();
         <li class="alert-item" [class.alert-item-selected]="selectedId() === alert.id">
           <!-- Ligne entière cliquable (zone de plus de 48 px), toujours un bouton : le focus ne se
                perd pas quand une position arrive ou disparaît à la relecture. -->
@@ -79,13 +79,9 @@
                   <span class="plate">{{ 'liveFleet.alerts.unknownVehicle' | translate }}</span>
                 }
               </span>
-              <span
-                class="badge"
-                [class.badge-open]="alert.status === 'OPEN'"
-                [class.badge-neutral]="alert.status !== 'OPEN'"
-                data-testid="alert-status"
-                >{{ statusKey(alert) | translate }}</span
-              >
+              <span class="badge badge-open" data-testid="alert-status">{{
+                'liveFleet.alerts.status.OPEN' | translate
+              }}</span>
             </span>
             <span class="alert-line alert-time" data-testid="alert-exit">
               {{ 'liveFleet.zone.exitAt' | translate: { at: time(exitTime(alert)) } }}
@@ -99,35 +95,20 @@
               </span>
             }
           </button>
-          @if (alert.status === 'ACKNOWLEDGED' || toAcknowledge) {
+          @if (toAcknowledge) {
             <div class="alert-extra">
-              @if (alert.status === 'ACKNOWLEDGED') {
-                @let ack = ackLine(alert);
-                <p class="alert-line alert-time ack-line" data-testid="alert-ack">
-                  {{ ack.key | translate: ack.params }}
-                </p>
-                @if (acknowledgementComment(alert); as comment) {
-                  <div class="ack-comment-block">
-                    <p class="ack-comment-label">{{ 'liveFleet.alerts.ackComment' | translate }}</p>
-                    <!-- Texte libre : interpolation seule, jamais innerHTML. -->
-                    <p class="ack-comment" data-testid="alert-ack-comment">{{ comment }}</p>
-                  </div>
-                }
-              }
-              @if (toAcknowledge) {
-                <button
-                  type="button"
-                  class="btn btn-dark btn-small ack-button"
-                  data-testid="alert-ack-open"
-                  [attr.data-ack-alert]="alert.id"
-                  [attr.aria-label]="
-                    'liveFleet.zone.acknowledgeLabel' | translate: { plate: plateOf(alert) }
-                  "
-                  (click)="openAcknowledgement(alert)"
-                >
-                  {{ 'liveFleet.alerts.acknowledge' | translate }}
-                </button>
-              }
+              <button
+                type="button"
+                class="btn btn-dark btn-small ack-button"
+                data-testid="alert-ack-open"
+                [attr.data-ack-alert]="alert.id"
+                [attr.aria-label]="
+                  'liveFleet.zone.acknowledgeLabel' | translate: { plate: plateOf(alert) }
+                "
+                (click)="openAcknowledgement(alert)"
+              >
+                {{ 'liveFleet.alerts.acknowledge' | translate }}
+              </button>
             </div>
           }
         </li>

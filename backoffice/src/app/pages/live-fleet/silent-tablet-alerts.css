@@ -220,3 +220,8 @@
 .block-title:focus {
   outline: none;
 }
+
+/* Zone cliquable d'au moins 48 px. */
+.ack-button {
+  min-height: 48px;
+}

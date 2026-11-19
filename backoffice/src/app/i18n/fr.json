@@ -1622,6 +1622,7 @@
         "changed": "Sorties de zone mises à jour\u00a0: {{changes}}.",
         "raised": "{{plate}}\u00a0: sortie de zone",
         "closed": "{{plate}}\u00a0: alerte close",
+        "handled": "{{plate}}\u00a0: sortie de zone prise en charge",
         "acknowledged": "Sortie de zone de {{plate}} prise en charge."
       },
       "acknowledgeLabel": "Prendre en charge la sortie de zone de {{plate}}",
@@ -1681,7 +1682,7 @@
     "intro": {
       "TABLET_SILENT": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
       "MAINTENANCE_DUE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
-      "OUT_OF_ZONE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte ne se ferme pas d'elle-même au retour du véhicule dans la zone\u00a0: une nouvelle alerte n'est ouverte qu'à une nouvelle sortie après cette prise en charge.",
+      "OUT_OF_ZONE": "La prise en charge est enregistrée avec votre compte et l'heure. Elle retire cette alerte de la flotte en direct\u00a0; le retour du véhicule dans la zone ne la ferme pas. Une nouvelle alerte n'est ouverte qu'à une nouvelle sortie après cette prise en charge.",
       "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
       "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
     },

@@ -298,15 +298,50 @@ describe('FleetAlertsStore : /topic/alerts', () => {
       realtime.pushAlert(ZONE);
       expect(store.outOfZone().map((alert) => alert.id)).toEqual(['z-1']);
 
-      realtime.pushAlert(
-        { ...ZONE, status: 'ACKNOWLEDGED', acknowledgedAt: '2026-11-05T10:41:00Z' },
-        'ALERT_UPDATED',
-      );
-      expect(store.outOfZone()[0].status).toBe('ACKNOWLEDGED');
-
       realtime.pushAlert({ ...ZONE, status: 'RESOLVED' }, 'ALERT_UPDATED');
       expect(store.outOfZone()).toEqual([]);
       http.expectNone((r) => r.url === ALERTS_URL);
+    });
+
+    it('prise en charge (ADR 0063, décision 4) : une sortie ACKNOWLEDGED lue au chargement est absente', () => {
+      loadLive([ZONE, outOfZoneAlert({ id: 'z-2', status: 'ACKNOWLEDGED' })]);
+
+      expect(store.outOfZone().map((alert) => alert.id)).toEqual(['z-1']);
+      expect(store.shownItems().map((alert) => alert.id)).toEqual(['z-1']);
+    });
+
+    it('ALERT_UPDATED vers ACKNOWLEDGED retire la sortie, et l’annonce comme prise en charge', () => {
+      vi.useFakeTimers();
+      try {
+        loadLive([ZONE]);
+        realtime.pushAlert({ ...ZONE, status: 'ACKNOWLEDGED' }, 'ALERT_UPDATED');
+        vi.advanceTimersByTime(ANNOUNCE_DELAY_MS);
+
+        expect(store.outOfZone()).toEqual([]);
+        expect(store.shownItems()).toEqual([]);
+        expect(JSON.stringify(store.zoneAnnouncement.current())).toContain('DEMO-ZG-02');
+        expect(JSON.stringify(store.zoneAnnouncement.current())).not.toContain('Fatou');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('ne change rien pour une tablette silencieuse ou une alerte de sécurité prise en charge', () => {
+      loadLive([
+        silentAlert({ id: 'a-1', status: 'ACKNOWLEDGED' }),
+        safetyAlert({ id: 's-1', status: 'ACKNOWLEDGED' }),
+      ]);
+
+      expect(store.silent().map((alert) => alert.id)).toEqual(['a-1']);
+      expect(store.safety().map((alert) => alert.id)).toEqual(['s-1']);
+      expect(store.shownItems()).toHaveLength(2);
+    });
+
+    it('la prise en charge rendue par le serveur (replace) retire la sortie', () => {
+      loadLive([ZONE]);
+      store.replace({ ...ZONE, status: 'ACKNOWLEDGED' });
+
+      expect(store.outOfZone()).toEqual([]);
     });
 
     it('n’invente aucune fermeture : une sortie de zone reste affichée tant que le serveur ne la ferme pas', () => {

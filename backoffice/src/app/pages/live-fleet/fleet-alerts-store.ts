@@ -47,6 +47,10 @@ export interface AlertNotice {
 
 const INITIAL: SilentTabletAlertsState = { kind: 'loading', items: [], error: null };
 
+function isOpenOutOfZone(alert: Alert): boolean {
+  return alert.type === OUT_OF_ZONE_ALERT_TYPE && alert.status === 'OPEN';
+}
+
 function isAccessRefusal(error: ApiError | null): boolean {
   return error?.status === 401 || error?.status === 403;
 }
@@ -66,9 +70,10 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * nouvelle alerte apparaît, une alerte prise en charge prend son statut, son heure, le rôle de son
  * auteur et son commentaire, une alerte close (`RESOLVED`) disparaît. Un état plus ancien que
  * celui déjà appliqué est ignoré ; les autres types d'alerte (`MAINTENANCE_DUE`, `OFF_DUTY_MOVEMENT`…)
- * le sont aussi, sans erreur. Une sortie de zone n'est jamais close par le panneau : aucune
- * fermeture automatique au retour dans la zone (ADR 0063, décision 4), seul un `RESOLVED` reçu la
- * retire.
+ * le sont aussi, sans erreur. Une sortie de zone prise en charge (`ACKNOWLEDGED`) est retirée de
+ * l'écran : l'accusé de réception la ferme (ADR 0063, décision 4) mais le cœur la laisse
+ * `ACKNOWLEDGED`, sans `RESOLVED`. Aucune fermeture au retour dans la zone ; la lecture reste
+ * unique, le filtre est côté client (`outOfZone`, `shownItems`).
  *
  * Resynchronisation (section 5) : à chaque abonnement (première connexion, reconnexion), la liste
  * est relue sans être effacée et fusionnée avec les messages reçus pendant la lecture. En échec,
@@ -148,9 +153,16 @@ export class FleetAlertsStore {
   readonly safety = computed(() =>
     this.current().items.filter((alert) => alert.type === SAFETY_ALERT_TYPE),
   );
-  /** Sorties de zone ouvertes ou prises en charge, dans l'ordre d'arrivée de la liste. */
-  readonly outOfZone = computed(() =>
-    this.current().items.filter((alert) => alert.type === OUT_OF_ZONE_ALERT_TYPE),
+  /**
+   * Sorties de zone à traiter (`OPEN`), dans l'ordre d'arrivée de la liste : une sortie prise en
+   * charge n'est plus affichée (ADR 0063, décision 4 : l'accusé la ferme).
+   */
+  readonly outOfZone = computed(() => this.current().items.filter(isOpenOutOfZone));
+  /** Alertes affichées sur la carte et mises en avant : sans les sorties de zone prises en charge. */
+  readonly shownItems = computed(() =>
+    this.current().items.filter(
+      (alert) => alert.type !== OUT_OF_ZONE_ALERT_TYPE || alert.status === 'OPEN',
+    ),
   );
   /** Mode de `/topic/alerts`. */
   readonly mode = this.realtime.modeOf(ALERTS_TOPIC);
@@ -431,8 +443,7 @@ export class FleetAlertsStore {
       list.filter((alert) => alert.type === type);
     const silent = only(SILENT_TABLET_ALERT_TYPE);
     const safety = only(SAFETY_ALERT_TYPE);
-    const zone = only(OUT_OF_ZONE_ALERT_TYPE);
-    this.zoneAnnouncer.announce(zone(before), zone(after));
+    this.zoneAnnouncer.announce(before.filter(isOpenOutOfZone), after.filter(isOpenOutOfZone));
     this.safetyAnnouncer.announce(safety(before), safety(after));
     return this.changeAnnouncer.announce(silent(before), silent(after));
   }
@@ -446,8 +457,15 @@ export class FleetAlertsStore {
       this.translate.instant(key, params) as string;
     const plate = (alert: Alert) =>
       alert.vehicle?.plateNumber || t('liveFleet.alerts.unknownVehicle');
+    // Retirée de la liste : prise en charge (toujours connue, `ACKNOWLEDGED`) ou close (`RESOLVED`).
+    const handled = (alert: Alert) =>
+      this.current().items.some((item) => item.id === alert.id && item.status === 'ACKNOWLEDGED');
     const changes = [
-      ...closed.map((alert) => t('liveFleet.zone.announce.closed', { plate: plate(alert) })),
+      ...closed.map((alert) =>
+        t(handled(alert) ? 'liveFleet.zone.announce.handled' : 'liveFleet.zone.announce.closed', {
+          plate: plate(alert),
+        }),
+      ),
       ...raised.map((alert) => t('liveFleet.zone.announce.raised', { plate: plate(alert) })),
     ];
     return {

@@ -26,9 +26,15 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Sortie de zone à traiter. */
 const OPEN = outOfZoneAlert({ id: 'a-1' });
 
-/** Sortie de zone déjà prise en charge par le gestionnaire, avec un commentaire. */
-const HANDLED = outOfZoneAlert({
+/** Seconde sortie de zone à traiter. */
+const SECOND = outOfZoneAlert({
   id: 'a-2',
+  vehicle: { id: 'v-3', plateNumber: 'DEMO-ZG-03', fleetNumber: null },
+});
+
+/** Sortie de zone déjà prise en charge par le gestionnaire : le panneau ne l'affiche plus. */
+const HANDLED = outOfZoneAlert({
+  id: 'a-3',
   status: 'ACKNOWLEDGED',
   vehicle: { id: 'v-3', plateNumber: 'DEMO-ZG-03', fleetNumber: null },
   acknowledgedAt: '2026-11-05T10:40:00Z',
@@ -78,7 +84,7 @@ describe('Sorties de zone : prise en charge', () => {
     }
   }
 
-  async function render(roles: readonly BackofficeRole[], alerts: Alert[] = [OPEN, HANDLED]) {
+  async function render(roles: readonly BackofficeRole[], alerts: Alert[] = [OPEN, SECOND]) {
     realtime = new FakeRealtimeService();
     TestBed.configureTestingModule({
       imports: [Host],
@@ -98,6 +104,10 @@ describe('Sorties de zone : prise en charge', () => {
     await settle();
     expectList().flush({ items: alerts, nextCursor: null });
     await settle();
+  }
+
+  function store(): FleetAlertsStore {
+    return fixture.componentInstance.store;
   }
 
   function expectList(): TestRequest {
@@ -260,7 +270,7 @@ describe('Sorties de zone : prise en charge', () => {
 
   describe('mises à jour poussées', () => {
     it('une nouvelle sortie de zone apparaît sans relecture, et s’annonce par immatriculation', async () => {
-      await render(['OPERATOR'], [HANDLED]);
+      await render(['OPERATOR'], [SECOND]);
       realtime.pushAlert(
         outOfZoneAlert({
           id: 'a-9',
@@ -278,20 +288,24 @@ describe('Sorties de zone : prise en charge', () => {
       }
     });
 
-    it('une alerte accusée ailleurs prend son statut et le rôle de son auteur', async () => {
+    it('une alerte accusée ailleurs (ALERT_UPDATED) disparaît du panneau, et l’annonce le dit', async () => {
       await render(['OPERATOR']);
       realtime.pushAlert(acknowledgedOpen(), 'ALERT_UPDATED');
       await settle();
 
-      expect(text(item('a-1').querySelector('[data-testid="alert-status"]'))).toBe(
-        'Prise en charge',
+      expect(root.querySelector('[data-alert="a-1"]')).toBeNull();
+      expect(root.querySelector('[data-alert="a-2"]')).not.toBeNull();
+      http.expectNone((r) => r.method === 'GET' && r.url === ALERTS_URL);
+      const said = await announced();
+      expect(said).toBe(
+        'Sorties de zone mises à jour : DEMO-ZG-02 : sortie de zone prise en charge.',
       );
-      expect(text(item('a-1').querySelector('[data-testid="alert-ack"]'))).toContain(
-        "Opérateur d'exploitation",
-      );
+      for (const hidden of ['Fatou', 'DÉMO', '12.57', '-16.20', '12,57', '-16,20']) {
+        expect(said).not.toContain(hidden);
+      }
     });
 
-    it('une alerte RESOLVED disparaît ; une alerte accusée reste affichée (aucune fermeture au retour dans la zone)', async () => {
+    it('une alerte RESOLVED disparaît aussi, avec son annonce', async () => {
       await render(['OPERATOR']);
       realtime.pushAlert(outOfZoneAlert({ id: 'a-1', status: 'RESOLVED' }), 'ALERT_UPDATED');
       await settle();
@@ -307,7 +321,7 @@ describe('Sorties de zone : prise en charge', () => {
       it(`propose « Prendre en charge » sur une alerte à traiter (${role})`, async () => {
         await render([role]);
 
-        expect(ackButtons().map((button) => button.dataset['ackAlert'])).toEqual(['a-1']);
+        expect(ackButtons().map((button) => button.dataset['ackAlert'])).toEqual(['a-1', 'a-2']);
         expect(text(ackButtons()[0])).toBe('Prendre en charge');
         expect(ackButtons()[0].getAttribute('aria-label')).toBe(
           'Prendre en charge la sortie de zone de DEMO-ZG-02',
@@ -315,39 +329,34 @@ describe('Sorties de zone : prise en charge', () => {
       });
     }
 
-    it('ne propose pas le bouton au support, qui voit pourtant la prise en charge', async () => {
+    it('ne propose pas le bouton au support, qui voit pourtant les sorties à traiter', async () => {
       await render(['SUPPORT']);
 
       expect(ackButtons()).toHaveLength(0);
-      expect(text(item('a-2').querySelector('[data-testid="alert-ack"]'))).toBe(
-        'Prise en charge à 10:40:00 · Gestionnaire de flotte',
-      );
+      expect(root.querySelector('[data-alert="a-2"]')).not.toBeNull();
     });
   });
 
-  it('montre l’auteur par son rôle seulement, l’heure de Dakar et le commentaire', async () => {
-    await render(['OPERATOR']);
+  it('n’affiche pas une sortie prise en charge lue au chargement, ni son auteur ni son commentaire', async () => {
+    await render(['OPERATOR'], [OPEN, HANDLED]);
 
-    expect(text(item('a-2').querySelector('[data-testid="alert-status"]'))).toBe('Prise en charge');
-    expect(text(item('a-2').querySelector('[data-testid="alert-ack"]'))).toBe(
-      'Prise en charge à 10:40:00 · Gestionnaire de flotte',
-    );
-    expect(text(item('a-2').querySelector('[data-testid="alert-ack-comment"]'))).toBe(
-      'Chauffeur joint (démo)',
-    );
-    expect(text(item('a-2'))).not.toContain('Nom à ne pas montrer');
-    expect(text(item('a-2'))).not.toContain('u-fm');
-    // Le bouton de la ligne (centrer la carte) ne contient pas le commentaire.
-    expect(text(root.querySelector('[data-alert="a-2"]'))).not.toContain('Chauffeur joint');
+    expect(root.querySelector('[data-alert="a-3"]')).toBeNull();
+    expect(root.querySelector('[data-alert="a-1"]')).not.toBeNull();
+    expect(text(root.querySelector('[data-testid="zone-alerts-summary"]'))).toContain('1 alerte');
+    expect(text(root)).not.toContain('Chauffeur joint');
+    expect(text(root)).not.toContain('Gestionnaire de flotte');
+    expect(await announced()).toBe('1 sortie de zone.');
   });
 
-  it('rend un commentaire hostile en texte, jamais en HTML', async () => {
-    const hostile = '<img src=x onerror="alert(1)"><b>gras</b>';
-    await render(['OPERATOR'], [outOfZoneAlert({ ...HANDLED, acknowledgementComment: hostile })]);
+  it('une sortie prise en charge reste absente après une relecture', async () => {
+    await render(['OPERATOR']);
+    realtime.pushAlert(acknowledgedOpen(), 'ALERT_UPDATED');
+    await settle();
+    store().refresh(true);
+    expectList().flush({ items: [acknowledgedOpen(), SECOND], nextCursor: null });
+    await settle();
 
-    const shown = item('a-2').querySelector('[data-testid="alert-ack-comment"]');
-    expect(shown?.textContent).toBe(hostile);
-    expect(shown?.querySelector('img, b')).toBeNull();
+    expect(root.querySelector('[data-alert="a-1"]')).toBeNull();
   });
 
   it('ouvre le volet sur le commentaire, puis enregistre la prise en charge', async () => {
@@ -360,13 +369,11 @@ describe('Sorties de zone : prise en charge', () => {
       'DEMO-ZG-02 · sortie de zone à 10:37:30',
     );
     expect(document.activeElement?.id).toBe('alert-ack-comment');
-    // Introduction propre à la sortie de zone : aucune fermeture automatique (ADR 0063, décision 4).
+    // Introduction propre à la sortie de zone (ADR 0063, décision 4) : la prise en charge la retire.
     expect(text(drawer()?.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
-      "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. " +
-        "Elle est enregistrée avec votre compte et l'heure ; les autres comptes voient " +
-        "votre rôle et l'heure. L'alerte ne se ferme pas d'elle-même au retour du véhicule " +
-        "dans la zone : une nouvelle alerte n'est ouverte qu'à une nouvelle sortie après cette " +
-        'prise en charge.',
+      "La prise en charge est enregistrée avec votre compte et l'heure. Elle retire cette " +
+        'alerte de la flotte en direct ; le retour du véhicule dans la zone ne la ferme pas. ' +
+        "Une nouvelle alerte n'est ouverte qu'à une nouvelle sortie après cette prise en charge.",
     );
 
     await typeComment('Chauffeur joint (démo)');
@@ -377,33 +384,17 @@ describe('Sorties de zone : prise en charge', () => {
     request.flush(acknowledgedOpen({ acknowledgementComment: 'Chauffeur joint (démo)' }));
     await settle();
 
-    // Volet fermé, ligne à jour sans attendre la relecture, puis liste relue.
+    // Volet fermé, ligne retirée sans attendre la relecture, puis liste relue.
     expect(drawer()).toBeNull();
-    expect(text(item('a-1').querySelector('[data-testid="alert-status"]'))).toBe('Prise en charge');
-    expect(text(item('a-1').querySelector('[data-testid="alert-ack"]'))).toBe(
-      "Prise en charge à 10:42:30 · Opérateur d'exploitation",
-    );
-    expect(text(item('a-1').querySelector('[data-testid="alert-ack-comment"]'))).toBe(
-      'Chauffeur joint (démo)',
-    );
-    expect(ackButtons()).toHaveLength(0);
+    expect(root.querySelector('[data-alert="a-1"]')).toBeNull();
+    expect(ackButtons().map((button) => button.dataset['ackAlert'])).toEqual(['a-2']);
     expect(await announced()).toBe('Sortie de zone de DEMO-ZG-02 prise en charge.');
-    expect((document.activeElement as HTMLElement | null)?.dataset['alert']).toBe('a-1');
+    // La ligne a disparu : le focus va au titre du panneau.
+    expect(document.activeElement?.id).toBe('zone-alerts-title');
 
-    expectList().flush({ items: [acknowledgedOpen(), HANDLED], nextCursor: null });
+    expectList().flush({ items: [acknowledgedOpen(), SECOND], nextCursor: null });
     await settle();
-  });
-
-  it('sans commentaire, n’affiche aucun bloc de commentaire', async () => {
-    await render(['OPERATOR']);
-    await openFor('a-1');
-    await submit();
-    expectAcknowledge().flush(acknowledgedOpen());
-    await settle();
-    expectList().flush({ items: [acknowledgedOpen(), HANDLED], nextCursor: null });
-    await settle();
-
-    expect(item('a-1').querySelector('[data-testid="alert-ack-comment"]')).toBeNull();
+    expect(root.querySelector('[data-alert="a-1"]')).toBeNull();
   });
 
   it('409 : message dans le volet et liste relue aussitôt', async () => {
@@ -421,21 +412,19 @@ describe('Sorties de zone : prise en charge', () => {
     );
     // Relecture aussitôt : l'alerte a été prise en charge par un autre compte.
     expectList().flush({
-      items: [acknowledgedOpen({ acknowledgedBy: { role: 'FLEET_MANAGER' } }), HANDLED],
+      items: [acknowledgedOpen({ acknowledgedBy: { role: 'FLEET_MANAGER' } }), SECOND],
       nextCursor: null,
     });
     await settle();
-    expect(text(item('a-1').querySelector('[data-testid="alert-ack"]'))).toBe(
-      'Prise en charge à 10:42:30 · Gestionnaire de flotte',
-    );
+    expect(root.querySelector('[data-alert="a-1"]')).toBeNull();
 
-    // Fermeture : le bouton qui a ouvert le volet a disparu, le focus va à la ligne de l'alerte.
+    // Fermeture : la ligne et le bouton ont disparu, le focus va au titre du panneau.
     Array.from(drawer()?.querySelectorAll('button') ?? [])
       .find((button) => text(button) === 'Fermer')
       ?.click();
     await settle();
     expect(drawer()).toBeNull();
-    expect((document.activeElement as HTMLElement | null)?.dataset['alert']).toBe('a-1');
+    expect(document.activeElement?.id).toBe('zone-alerts-title');
   });
 
   it('404 : alerte disparue, liste relue ; le focus revient au titre du panneau', async () => {
@@ -451,7 +440,7 @@ describe('Sorties de zone : prise en charge', () => {
     expect(text(drawer()?.querySelector('fj-error-alert'))).toContain(
       'Cette alerte est introuvable',
     );
-    expectList().flush({ items: [HANDLED], nextCursor: null });
+    expectList().flush({ items: [SECOND], nextCursor: null });
     await settle();
 
     Array.from(drawer()?.querySelectorAll('button') ?? [])
@@ -484,7 +473,7 @@ describe('Sorties de zone : prise en charge', () => {
       ?.click();
     await settle();
     expect(drawer()).toBeNull();
-    expectList().flush({ items: [OPEN, HANDLED], nextCursor: null });
+    expectList().flush({ items: [OPEN, SECOND], nextCursor: null });
     await settle();
     expect(document.activeElement?.getAttribute('data-ack-alert')).toBe('a-1');
   });
@@ -506,7 +495,7 @@ describe('Sorties de zone : prise en charge', () => {
   });
 
   describe('focus quand un message change la liste', () => {
-    it('va à la ligne de l’alerte quand « Prendre en charge » disparaît (prise en charge ailleurs)', async () => {
+    it('va au titre du panneau quand la sortie disparaît parce qu’elle est prise en charge ailleurs', async () => {
       await render(['OPERATOR']);
       const button = root.querySelector<HTMLButtonElement>('[data-ack-alert="a-1"]');
       button?.focus();
@@ -516,7 +505,7 @@ describe('Sorties de zone : prise en charge', () => {
       await settle();
 
       expect(root.querySelector('[data-ack-alert="a-1"]')).toBeNull();
-      expect(document.activeElement).toBe(root.querySelector('button[data-alert="a-1"]'));
+      expect(document.activeElement).toBe(root.querySelector('#zone-alerts-title'));
     });
 
     it('va au titre du panneau quand la ligne qui avait le focus disparaît (alerte fermée)', async () => {

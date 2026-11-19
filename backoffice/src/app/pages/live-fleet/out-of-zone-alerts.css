@@ -119,41 +119,13 @@
   cursor: default;
 }
 
-/* Prise en charge, sous la ligne cliquable. */
+/* Prise en charge, sous la ligne cliquable. Zone cliquable d'au moins 48 px. */
 .alert-extra {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
   padding: 0 14px 12px;
-}
-
-.ack-line {
-  margin: 0;
-  font-weight: 600;
-}
-
-/* Commentaire libre : fond blanc (texte noir 18,4:1), retours à la ligne gardés, coupure partout. */
-.ack-comment-block {
-  align-self: stretch;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--fj-surface);
-}
-
-.ack-comment-label {
-  margin: 0 0 2px;
-  color: var(--fj-text-secondary);
-  font-size: 0.8125rem;
-  font-weight: 700;
-}
-
-.ack-comment {
-  margin: 0;
-  font-size: 0.875rem;
-  line-height: 1.45;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .alert-head {
@@ -194,13 +166,6 @@
   box-shadow: inset 0 0 0 1.5px var(--fj-yellow);
 }
 
-/* Prise en charge : neutre, texte noir sur blanc. */
-.badge-neutral {
-  background: #ffffff;
-  color: var(--fj-text);
-  box-shadow: inset 0 0 0 1px var(--fj-border-strong);
-}
-
 .alert-line {
   font-size: 0.875rem;
   line-height: 1.4;
@@ -219,4 +184,8 @@
 /* Titre qui reçoit le focus après la fermeture d'un volet dont l'alerte a disparu. */
 .block-title:focus {
   outline: none;
+}
+
+.ack-button {
+  min-height: 48px;
 }

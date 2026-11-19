@@ -18,11 +18,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { Alert } from '../../api/alert.models';
 import { AuthService } from '../../auth/auth.service';
 import { Drawer } from '../../shared/drawer';
-import {
-  ALERT_ACKNOWLEDGE_ROLES,
-  acknowledgementComment,
-  acknowledgerRoleKey,
-} from '../alert-acknowledgement/alert-acknowledgement';
+import { ALERT_ACKNOWLEDGE_ROLES } from '../alert-acknowledgement/alert-acknowledgement';
 import { AlertAcknowledgementForm } from '../alert-acknowledgement/alert-acknowledgement-form';
 import { formatPositionTime, positionAge } from './live-fleet-format';
 import { FleetAlertsStore } from './fleet-alerts-store';
@@ -35,12 +31,15 @@ import { FleetAlertsStore } from './fleet-alerts-store';
  * immatriculation, comme les annonces. Choisir une alerte centre la carte sur son premier point
  * hors zone (`Alert.position`) ; une alerte sans position l'écrit et ne déplace pas la carte.
  *
- * Aucune fermeture automatique au retour dans la zone (décision 4) : le panneau n'invente rien,
- * une alerte ne le quitte que prise en charge puis close par le serveur (`RESOLVED`).
+ * L'accusé de réception ferme la sortie (ADR 0063, décision 4) : le cœur la laisse `ACKNOWLEDGED`,
+ * sans `RESOLVED`, et le panneau ne montre donc que les sorties `OPEN` ; une sortie prise en
+ * charge (par ce volet, un autre poste ou une relecture) en disparaît, avec la carte, et l'annonce
+ * le dit. Aucune fermeture au retour dans la zone : le panneau n'invente rien. Pour cette raison,
+ * rôle, heure et commentaire de la prise en charge ne sont plus affichés ici.
  *
  * Prise en charge (`acknowledgeAlert`) : mêmes règles que le panneau « Tablettes silencieuses »
- * (`ALERT_ACKNOWLEDGE_ROLES`, volet `AlertAcknowledgementForm`, ligne mise à jour par la réponse
- * du serveur, annonce, focus rendu à la ligne, liste relue après un refus qui dit que l'alerte a
+ * (`ALERT_ACKNOWLEDGE_ROLES`, volet `AlertAcknowledgementForm`, ligne retirée avec la réponse du
+ * serveur, annonce, focus au titre du panneau, liste relue après un refus qui dit que l'alerte a
  * changé).
  *
  * Aucune coordonnée brute affichée ni annoncée. Les textes reçus du serveur (commentaire compris)
@@ -68,9 +67,6 @@ export class OutOfZoneAlerts {
   readonly selectedId = input<string | null>(null);
   /** Alerte choisie qui a une dernière position connue : l'écran centre la carte sur elle. */
   readonly located = output<Alert>();
-
-  private readonly acknowledgerRoleKey = acknowledgerRoleKey;
-  protected readonly acknowledgementComment = acknowledgementComment;
 
   /** « Prendre en charge » proposé au compte (rôles du contrat de `acknowledgeAlert`). */
   protected readonly canAcknowledge = computed(() => this.auth.hasAnyRole(ALERT_ACKNOWLEDGE_ROLES));
@@ -167,32 +163,9 @@ export class OutOfZoneAlerts {
     return positionAge(value, this.now());
   }
 
-  protected statusKey(alert: Alert): string {
-    return alert.status === 'OPEN' || alert.status === 'ACKNOWLEDGED'
-      ? `liveFleet.alerts.status.${alert.status}`
-      : 'liveFleet.alerts.status.unknown';
-  }
-
   /** Heure de la sortie : le point enregistré, à défaut l'ouverture de l'alerte. */
   exitTime(alert: Alert): string | null | undefined {
     return alert.positionRecordedAt || alert.createdAt;
-  }
-
-  /** Ligne « Prise en charge » : heure à Dakar et rôle de l'auteur, quand ils sont servis. */
-  protected ackLine(alert: Alert): { key: string; params: Record<string, string> } {
-    const at = this.time(alert.acknowledgedAt);
-    const roleKey = this.acknowledgerRoleKey(alert);
-    const role = roleKey ? (this.translate.instant(roleKey) as string) : '';
-    if (at) {
-      return {
-        key: role ? 'liveFleet.alerts.ackAtBy' : 'liveFleet.alerts.ackAt',
-        params: { at, role },
-      };
-    }
-    return {
-      key: role ? 'liveFleet.alerts.ackBy' : 'liveFleet.alerts.ackNoTime',
-      params: { role },
-    };
   }
 
   /**

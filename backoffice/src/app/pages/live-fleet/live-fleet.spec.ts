@@ -2127,6 +2127,41 @@ describe('Flotte en direct', () => {
       );
     });
 
+    it('une sortie prise en charge lue au chargement n’est ni dans le panneau ni sur la carte', async () => {
+      await load(
+        [ON_RIDE, AVAILABLE],
+        ['OPERATOR'],
+        [EXIT, outOfZoneAlert({ id: 'z-3', status: 'ACKNOWLEDGED' })],
+      );
+
+      expect(zoneRows().map((item) => item.dataset['alert'])).toEqual(['z-1']);
+      expect(map.alerts.map((marker) => marker.id)).toEqual(['z-1']);
+    });
+
+    it('ALERT_UPDATED vers ACKNOWLEDGED retire la ligne et le marqueur, et l’annonce', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [EXIT]);
+      realtime.open();
+      await settle();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush({ items: [EXIT], nextCursor: null });
+      await settle();
+      for (const request of http.match((r) => r.url === POSITIONS_URL)) {
+        request.flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      }
+      expect(map.alerts.map((marker) => marker.id)).toEqual(['z-1']);
+
+      realtime.pushAlert({ ...EXIT, status: 'ACKNOWLEDGED' }, 'ALERT_UPDATED');
+      await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+      await settle();
+
+      expect(zoneRows()).toHaveLength(0);
+      expect(map.alerts).toEqual([]);
+      const said = text(zonePanel().querySelector('[data-testid="zone-alerts-announce"]'));
+      expect(said).toBe(
+        'Sorties de zone mises à jour : DEMO-ZG-02 : sortie de zone prise en charge.',
+      );
+    });
+
     it('« localiser » centre la carte sur le premier point hors zone et met la ligne en avant', async () => {
       await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [EXIT]);
 

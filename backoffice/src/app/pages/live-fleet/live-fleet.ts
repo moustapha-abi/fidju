@@ -221,7 +221,7 @@ export class LiveFleet implements OnInit {
   /** Alerte choisie, tant qu'elle est encore affichée avec une position. */
   protected readonly selectedAlertId = computed(() => {
     const chosen = this.chosenAlertId();
-    return this.alerts.state().items.some((alert) => alert.id === chosen && alert.position)
+    return this.alerts.shownItems().some((alert) => alert.id === chosen && alert.position)
       ? chosen
       : null;
   });
@@ -263,8 +263,8 @@ export class LiveFleet implements OnInit {
   protected readonly alertMarkers = computed<readonly AlertMapMarker[]>(() => {
     const now = this.now();
     return this.alerts
-      .state()
-      .items.filter((alert) => alert.position)
+      .shownItems()
+      .filter((alert) => alert.position)
       .map((alert) => this.alertMarker(alert, now));
   });
 
