@@ -10,12 +10,12 @@ import sn.fidju.shared.PhoneNumber;
 /**
  * Faux fournisseur SMS, actif par défaut ({@code fidju.notification.sms.provider} absent ou {@code fake}), tous
  * profils confondus. L'ADR 0062 (décision 4) l'exclut en recette, où l'envoi réel passe par la liste fermée : la
- * bascule du défaut est suivie dans une issue à part, ce comportement n'est pas encore changé. Il n'envoie rien et ne journalise que le numéro masqué et la langue, jamais le
- * code.
+ * bascule du défaut est suivie dans l'issue #353, ce comportement n'est pas encore changé. Il n'envoie rien et ne
+ * journalise que le numéro masqué et la langue, jamais le code.
  *
  * <p>Toute autre valeur de {@code fidju.notification.sms.provider} désactive ce faux fournisseur : seule la valeur
- * {@code lafricamobile} active une passerelle réelle ; toute autre valeur empêche le cœur de démarrer (aucune passerelle
- * SMS), plutôt que de faire croire à un envoi.
+ * {@code lafricamobile} active une passerelle réelle ; toute autre valeur empêche le cœur de démarrer (aucune
+ * passerelle SMS), plutôt que de faire croire à un envoi.
  */
 @Component
 @ConditionalOnProperty(prefix = "fidju.notification.sms", name = "provider", havingValue = "fake", matchIfMissing = true)

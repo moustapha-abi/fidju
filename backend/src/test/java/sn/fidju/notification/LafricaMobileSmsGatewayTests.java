@@ -137,9 +137,10 @@ class LafricaMobileSmsGatewayTests {
 
     @Test
     void senderComesFromTheProperties() throws Exception {
-        LafricaMobileProperties properties =
-                new LafricaMobileProperties(apiUrl(), ACCOUNT, PASSWORD, "Autre", Duration.ofSeconds(2), Duration.ofSeconds(5));
-        new LafricaMobileSmsGateway(LafricaMobileSmsConfiguration.restClient(properties), URI.create(apiUrl()), properties)
+        LafricaMobileProperties properties = new LafricaMobileProperties(
+                apiUrl(), ACCOUNT, PASSWORD, "Autre", Duration.ofSeconds(2), Duration.ofSeconds(5));
+        new LafricaMobileSmsGateway(
+                        LafricaMobileSmsConfiguration.restClient(properties), URI.create(apiUrl()), properties)
                 .sendLoginCode(PhoneNumber.of(NUMBER), new LoginCode(CODE), null);
 
         Map<String, String> body = JSON.readValue(received.get(0).body(), new TypeReference<>() {});
@@ -215,7 +216,9 @@ class LafricaMobileSmsGatewayTests {
             context.getLogger("org.springframework.web.client").setLevel(null);
         }
 
-        // Le journal DEBUG du client écrit le corps par son toString(), masqué.
+        // Preuve positive : le journal DEBUG du client (DefaultRestClient, « Writing [corps] as ... ») est écrit, et
+        // le corps y figure sous sa forme masquée.
+        assertThat(output.getAll()).contains("Payload[masqué]");
         assertNothingSensitive(output.getAll());
         assertThat(output.getAll()).doesNotContain(ACCOUNT).doesNotContain("Ne le donnez a personne");
     }

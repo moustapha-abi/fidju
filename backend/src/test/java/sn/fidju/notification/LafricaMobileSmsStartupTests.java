@@ -129,7 +129,8 @@ class LafricaMobileSmsStartupTests {
     void httpIsAcceptedInTheDevProfile() {
         runner("dev")
                 .withPropertyValues(valid(PREFIX + "api-url", "http://localhost:8099/api"))
-                .run(context -> assertThat(context.getBean(SmsGateway.class)).isInstanceOf(LafricaMobileSmsGateway.class));
+                .run(context -> assertThat(context.getBean(SmsGateway.class))
+                        .isInstanceOf(LafricaMobileSmsGateway.class));
     }
 
     @Test
@@ -140,7 +141,14 @@ class LafricaMobileSmsStartupTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"api.exemple.invalid/secret-chemin", "/secret-chemin", "https://", "https://u:p@api.exemple.invalid/secret-chemin", "https://api exemple/secret-chemin"})
+    @ValueSource(
+            strings = {
+                "api.exemple.invalid/secret-chemin",
+                "/secret-chemin",
+                "https://",
+                "https://u:p@api.exemple.invalid/secret-chemin",
+                "https://api exemple/secret-chemin"
+            })
     void aMalformedOrRelativeAddressIsRefusedWithoutQuotingIt(String url) {
         runner().withPropertyValues(valid(PREFIX + "api-url", url)).run(context -> {
             assertThat(context).hasFailed();
@@ -164,14 +172,17 @@ class LafricaMobileSmsStartupTests {
     @ParameterizedTest
     @ValueSource(strings = {"FidjuFidjuFi", "123Fidju", "0"})
     void anInvalidSenderIsRefused(String sender) {
-        runner().withPropertyValues(valid(PREFIX + "sender", sender)).run(context -> assertRefused(context, PREFIX + "sender"));
+        runner().withPropertyValues(valid(PREFIX + "sender", sender))
+                .run(context -> assertRefused(context, PREFIX + "sender"));
     }
 
     @Test
     void theExpectedSenderIsAccepted() {
-        runner().withPropertyValues(valid(PREFIX + "sender", "Fidju")).run(context -> assertThat(context).hasNotFailed());
+        runner().withPropertyValues(valid(PREFIX + "sender", "Fidju"))
+                .run(context -> assertThat(context).hasNotFailed());
         runner().withPropertyValues(valid(PREFIX + "sender", "A")).run(context -> assertThat(context).hasNotFailed());
-        runner().withPropertyValues(valid(PREFIX + "sender", "Fidju123456")).run(context -> assertThat(context).hasNotFailed());
+        runner().withPropertyValues(valid(PREFIX + "sender", "Fidju123456"))
+                .run(context -> assertThat(context).hasNotFailed());
     }
 
     @Test

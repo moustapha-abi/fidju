@@ -6,7 +6,8 @@ import sn.fidju.shared.PhoneNumber;
 /**
  * Passerelle d'envoi des SMS. Une implémentation par fournisseur ; le fournisseur est LAfricaMobile (ADR 0061 et
  * 0062), dont l'adaptateur est actif avec {@code fidju.notification.sms.provider=lafricamobile}. Les implémentations
- * réelles lisent leurs clés dans des variables d'environnement documentées dans la section « Adaptateur LAfricaMobile » de {@code backend/README.md}.
+ * réelles lisent leurs clés dans des variables d'environnement documentées dans la section « Adaptateur LAfricaMobile »
+ * de {@code backend/README.md}.
  *
  * <p>Toute passerelle réelle est précédée de {@link SmsSendPolicy} (liste fermée et plafond quotidien, ADR 0062,
  * décision 4), appelée par l'appelant avant la création du code. Le texte du code de connexion est composé par

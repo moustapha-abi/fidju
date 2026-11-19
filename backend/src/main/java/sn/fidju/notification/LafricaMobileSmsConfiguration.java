@@ -15,14 +15,14 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Adaptateur LAfricaMobile de la passerelle SMS, actif avec {@code fidju.notification.sms.provider=lafricamobile}.
- * Valide les paramètres au démarrage : un paramètre manquant ou invalide empêche le démarrage, avec un message qui nomme
- * la propriété et ne reprend jamais sa valeur (identifiant, mot de passe, adresse : rien n'est cité).
+ * Valide les paramètres au démarrage : un paramètre manquant ou invalide empêche le démarrage, avec un message qui
+ * nomme la propriété et ne reprend jamais sa valeur (identifiant, mot de passe, adresse : rien n'est cité).
  *
- * <p>Appels sortants (ADR 0062) : {@code https} obligatoire hors du profil {@code dev} ({@code http} refusé), certificat
- * vérifié par le magasin de confiance du JDK, aucun repli. Le client HTTP, propre à cet adaptateur, n'écrit lui-même
- * aucun journal ; celui de Spring ({@code org.springframework.web.client}, niveau {@code DEBUG}) écrit le corps par son
- * {@code toString()}, que l'adaptateur masque ({@code Payload}), et la catégorie est fixée à {@code INFO} dans
- * {@code application.yml} et {@code application-recette.yml}.
+ * <p>Appels sortants (ADR 0062) : {@code https} obligatoire hors du profil {@code dev} ({@code http} refusé),
+ * certificat vérifié par le magasin de confiance du JDK, aucun repli. Le client HTTP, propre à cet adaptateur, n'écrit
+ * lui-même aucun journal ; celui de Spring ({@code org.springframework.web.client}, niveau {@code DEBUG}) écrit le
+ * corps par son {@code toString()}, que l'adaptateur masque ({@code Payload}), et la catégorie est fixée à {@code INFO}
+ * dans {@code application.yml} et {@code application-recette.yml}.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "fidju.notification.sms", name = "provider", havingValue = "lafricamobile")

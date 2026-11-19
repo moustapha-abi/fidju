@@ -7,7 +7,8 @@ import sn.fidju.shared.PhoneNumber;
  * pour ménager le crédit d'essai. À appeler <b>avant</b> de créer un code et d'appeler {@link SmsGateway} : une
  * demande refusée ne crée aucun code.
  *
- * <p>Le faux fournisseur ({@code provider=fake}, valeur par défaut de tous les profils) n'est pas soumis à la politique : {@link #authorize} n'y refuse rien.
+ * <p>Le faux fournisseur ({@code provider=fake}, valeur par défaut de tous les profils) n'est pas soumis à la politique
+ * : {@link #authorize} n'y refuse rien.
  */
 public interface SmsSendPolicy {
 

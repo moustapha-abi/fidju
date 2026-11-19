@@ -88,19 +88,19 @@ final class LafricaMobileSmsGateway implements SmsGateway {
     }
 
     /**
-     * Lit au plus {@link #MAX_RESPONSE_BYTES} octets : la borne vaut pour la mémoire et les journaux, pas pour la durée.
-     * À la fermeture de l'échange, le client du JDK vide le reste du flux ; une réponse très longue ou sans fin n'est donc
-     * limitée que par le délai de lecture de chaque lecture, non par une échéance totale. Le corps n'est ni journalisé
-     * ni conservé au-delà de l'échange.
+     * Lit au plus {@link #MAX_RESPONSE_BYTES} octets : la borne vaut pour la mémoire et les journaux, pas pour la
+     * durée. À la fermeture de l'échange, {@code SimpleClientHttpResponse.close()} de Spring vide le reste du flux ;
+     * une réponse très longue ou sans fin n'est donc limitée que par le délai de lecture de chaque lecture, non par une
+     * échéance totale. Le corps n'est ni journalisé ni conservé au-delà de l'échange.
      */
     private static String read(InputStream stream) throws IOException {
         return new String(stream.readNBytes(MAX_RESPONSE_BYTES), StandardCharsets.UTF_8);
     }
 
     /**
-     * Corps JSON de la requête ; les noms des composants sont ceux des champs de l'API. {@link #toString()} masque tout :
-     * le client HTTP de Spring écrit le corps par {@code toString()} dans son journal {@code DEBUG}
-     * ({@code org.springframework.web.client}).
+     * Corps JSON de la requête ; les noms des composants sont ceux des champs de l'API. {@link #toString()} masque tout
+     * : le client HTTP de Spring écrit le corps par {@code toString()} dans son journal {@code DEBUG} ({@code
+     * org.springframework.web.client}).
      */
     private record Payload(String accountid, String password, String sender, String text, String to) {
 
