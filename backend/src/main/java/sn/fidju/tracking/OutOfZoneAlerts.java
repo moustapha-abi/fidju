@@ -26,8 +26,8 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *
  * <p><strong>Règle</strong> : un point en service, mesuré pendant un service, est une <em>sortie</em> quand il est hors
  * de la zone de service et que le point précédent du <strong>même service</strong> (par heure de mesure) était dans la
- * zone. Le contrat ne dit rien du premier point d'un service : sans point précédent dans ce service, un premier point
- * hors zone vaut sortie (question ouverte de l'issue #111). Tant que le véhicule reste hors zone, les points suivants
+ * zone. Le contrat ne dit rien du premier point d'un service ; l'ADR 0063 (section A, décision 1) le tranche : sans
+ * point précédent dans ce service, un premier point hors zone vaut sortie. Tant que le véhicule reste hors zone, les points suivants
  * ne sont pas des sorties : pas de doublon par position. Les points hors service n'entrent jamais ici (c'est l'autre
  * alerte).
  *
@@ -46,21 +46,30 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  * <p><strong>Lots renvoyés après une coupure</strong> : les points du lot sont traités dans l'ordre de leur heure de
  * mesure, après leur enregistrement, et le point précédent est lu dans les positions enregistrées du service, pas dans
  * l'ordre d'arrivée. L'alerte porte la position et l'heure de mesure ({@code positionRecordedAt}) du premier point hors
- * zone ; {@code createdAt} reste l'heure du serveur (ADR 0015, point 6). Rejouer un lot ne crée rien de plus : une
- * alerte existe déjà pour (service, heure de sortie), ce que le dépôt vérifie sous le verrou du véhicule. L'état se
- * déduit des positions déjà stockées : aucune colonne ni migration.
+ * zone ; {@code createdAt} reste l'heure du serveur (ADR 0015, point 6). Rejouer un lot ne crée rien de plus : les points déjà
+ * enregistrés ne sont pas réexaminés, et le dépôt refuse l'insertion quand le service a une alerte ouverte ou déjà une
+ * alerte pour cette heure de sortie. La règle « une alerte ouverte par service » est tenue par la migration V33 ; l'état
+ * de la zone se déduit des positions déjà stockées.
+ *
+ * <p><strong>Pendant un service, après le dernier accusé</strong> (ADR 0063, section A : une nouvelle alerte n'est
+ * créée qu'à une nouvelle sortie après l'accusé) : aucune alerte n'est créée (a) pour un service clos, quelle que soit
+ * l'heure de mesure du point, et (b) pour une sortie mesurée avant le dernier accusé de réception d'une alerte
+ * {@code OUT_OF_ZONE} du même service, par exemple un point plus ancien de l'excursion déjà alertée arrivé après
+ * l'accusé. Limite acceptée : une excursion distincte, découverte tardivement et mesurée avant l'accusé, n'ouvre pas
+ * d'alerte.
  *
  * <p><strong>Point tardif dans la zone</strong> : pour chaque point du lot dans la zone, le point en service déjà
  * enregistré qui le suit immédiatement dans le même service (hors lot : un point du lot est examiné à son tour) est
  * réexaminé ; s'il est hors zone, il devient une sortie selon l'ordre de mesure, et l'alerte porte sa position et son
  * heure de mesure (même insertion sans doublon). Exemple : lot 1 hors zone à 08:01 et 08:03, lot 2 tardif dans la zone
  * à 08:02 : 08:03 est une sortie, mais l'alerte de 08:01 est encore ouverte, donc une seule alerte ; si elle a été
- * accusée entre-temps, une seconde alerte, à 08:03.
+ * accusée à 08:02, une seconde alerte, à 08:03 ; accusée à 08:04, aucune (sortie mesurée avant l'accusé).
  *
  * <p>Aucune fermeture automatique : le contrat ne prévoit pas de {@code RESOLVED} pour ce type
  * ({@code acknowledgeAlert}). L'alerte se traite par l'accusé de réception. Limite connue : un point plus ancien arrivé
- * dans un lot ultérieur, hors zone, devant un point hors zone déjà alerté, ne crée rien tant que l'alerte du service
- * est ouverte ; une fois accusée, il crée sa propre alerte, et l'alerte déjà créée n'est pas retirée.
+ * dans un lot ultérieur, hors zone, devant un point hors zone déjà alerté, ne crée rien : tant que l'alerte du service
+ * est ouverte, le dépôt refuse ; une fois accusée, la sortie est antérieure à l'accusé. L'alerte déjà créée n'est pas
+ * retirée.
  *
  * <p><strong>Temps réel</strong> : {@code ALERT_RAISED} sur {@code /topic/alerts} ({@link AlertMessages}), envoyé après
  * la validation de la transaction qui enregistre le lot.
@@ -103,6 +112,12 @@ class OutOfZoneAlerts {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public int detectOnPositions(ShiftPeriod shift, List<NewPosition> accepted) {
+        if (!shift.isOpen()) {
+            // Service clos (points mesurés pendant le service, reçus après sa fermeture) : pas d'alerte.
+            log.debug("Service {} clos : pas d'alerte de sortie de zone (véhicule {}).", shift.shiftId(),
+                    shift.vehicleId());
+            return 0;
+        }
         List<NewPosition> ordered = accepted.stream()
                 .filter(NewPosition::onDuty)
                 .sorted(Comparator.comparing(NewPosition::recordedAt))
@@ -164,8 +179,9 @@ class OutOfZoneAlerts {
         boolean inserted = alerts.insertOutOfZone(new NewOutOfZoneAlert(
                 alertId, shift.vehicleId(), shift.driverId(), shift.shiftId(), point, recordedAt, now));
         if (!inserted) {
-            // Alerte du service encore ouverte (non accusée), ou sortie déjà alertée : rien de plus.
-            log.debug("Sortie de zone sans nouvelle alerte : une alerte est déjà ouverte pour le service {} (véhicule {}).",
+            // Alerte du service ouverte, sortie déjà alertée ou mesurée avant le dernier accusé : rien de plus.
+            log.debug("Sortie de zone sans nouvelle alerte (alerte ouverte, sortie déjà alertée ou mesurée avant le dernier"
+                            + " accusé) pour le service {} (véhicule {}).",
                     shift.shiftId(), shift.vehicleId());
             return 0;
         }

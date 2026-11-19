@@ -191,7 +191,7 @@ class OutOfZoneIntegrationTests {
     @Test
     void exitThenAcknowledgementThenNewExitRaiseTwoAlerts() throws Exception {
         submit(point(60, INSIDE), point(120, OUTSIDE));
-        acknowledgeTheOpenAlert();
+        acknowledgeTheOpenAlert(150);
         submit(point(180, INSIDE));
         assertThat(count()).isEqualTo(1);
         submit(point(240, OUTSIDE));
@@ -206,7 +206,7 @@ class OutOfZoneIntegrationTests {
     @Test
     void acknowledgingWhileStillOutsideRaisesNothingUntilANewExit() throws Exception {
         submit(point(60, INSIDE), point(120, OUTSIDE));
-        acknowledgeTheOpenAlert();
+        acknowledgeTheOpenAlert(150);
         submit(point(180, OUTSIDE), point(240, OUTSIDE));
 
         assertThat(count()).isEqualTo(1);
@@ -257,7 +257,7 @@ class OutOfZoneIntegrationTests {
     void aLateInsidePointMakesTheStoredFollowingPointOutsideAnExitOnceTheFirstAlertIsAcknowledged() throws Exception {
         submit(point(60, OUTSIDE), point(180, OUTSIDE));
         assertThat(count()).isEqualTo(1);
-        acknowledgeTheOpenAlert();
+        acknowledgeTheOpenAlert(100);
 
         submit(point(120, INSIDE));
 
@@ -477,6 +477,60 @@ class OutOfZoneIntegrationTests {
         assertThat(published()).hasSize(1);
     }
 
+    /**
+     * Sortie mesurée avant le dernier accusé (+200 s), arrivée après lui : pas d'alerte. Cas du point plus ancien de la
+     * même excursion : alerte à +180 s (premier point du service, hors zone), accusée à +200 s, puis lot tardif dans la
+     * zone à +60 s et hors zone à +120 s.
+     */
+    @Test
+    void anOlderPointOfTheSameExcursionArrivingAfterTheAcknowledgementRaisesNothing() throws Exception {
+        submit(point(180, OUTSIDE));
+        assertThat(count()).isEqualTo(1);
+        acknowledgeTheOpenAlert(200);
+
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(180));
+        assertThat(raised()).hasSize(1);
+    }
+
+    /** Lot tardif dont la sortie (+180 s) est mesurée avant l'accusé (+200 s) : aucune alerte de plus. */
+    @Test
+    void aLateExitMeasuredBeforeTheAcknowledgementRaisesNothing() throws Exception {
+        submit(point(60, OUTSIDE), point(180, OUTSIDE));
+        acknowledgeTheOpenAlert(200);
+
+        submit(point(120, INSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(60));
+        assertThat(raised()).hasSize(1);
+    }
+
+    /** Vraie nouvelle sortie après l'accusé : nouvelle alerte, même arrivée dans un lot tardif et en désordre. */
+    @Test
+    void aNewExitMeasuredAfterTheAcknowledgementRaisesANewAlertEvenInALateBatch() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        acknowledgeTheOpenAlert(150);
+
+        submit(point(300, OUTSIDE), point(240, INSIDE), point(180, OUTSIDE));
+
+        // +180 s suit +120 s hors zone : pas une sortie ; +300 s suit +240 s dans la zone : sortie après l'accusé.
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120), t0.plusSeconds(300));
+        assertThat(raised()).hasSize(2);
+    }
+
+    /** Service clos : points mesurés pendant le service, reçus après sa fermeture, aucune alerte. */
+    @Test
+    void pointsOfAClosedShiftRaiseNoAlert() throws Exception {
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz, end_odometer_km = 10"
+                + " WHERE id = ?", t0.plusSeconds(200).toString(), shift);
+
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+
+        assertThat(count()).isZero();
+        assertThat(published()).isEmpty();
+    }
+
     /** Le filet de la base, sans passer par la détection : une seconde alerte ouverte du service est refusée. */
     @Test
     void theDatabaseRefusesASecondOpenAlertOfTheSameShift() {
@@ -552,8 +606,21 @@ class OutOfZoneIntegrationTests {
                 .stream().map(Timestamp::toInstant).toList();
     }
 
+    /**
+     * Accusé de réception par un opérateur, par l'API, de l'unique alerte « sortie de zone » ouverte, puis daté de
+     * {@code secondsAfterStart} secondes après le début du service (l'horloge des tests est celle du serveur, les
+     * positions sont mesurées une heure plus tôt) ; la création de l'alerte est ramenée à cet instant au plus tard
+     * (contrainte {@code alerts_acknowledged_at_ck}).
+     */
+    private void acknowledgeTheOpenAlert(long secondsAfterStart) throws Exception {
+        UUID id = acknowledgeTheOpenAlert();
+        Instant at = t0.plusSeconds(secondsAfterStart);
+        jdbc.update("UPDATE fidju.alerts SET created_at = LEAST(created_at, ?::timestamptz),"
+                + " acknowledged_at = ?::timestamptz WHERE id = ?", at.toString(), at.toString(), id);
+    }
+
     /** Accusé de réception par un opérateur, par l'API, de l'unique alerte « sortie de zone » ouverte. */
-    private void acknowledgeTheOpenAlert() throws Exception {
+    private UUID acknowledgeTheOpenAlert() throws Exception {
         UUID id = jdbc.queryForObject(
                 "SELECT id FROM fidju.alerts WHERE type = 'OUT_OF_ZONE' AND status = 'OPEN'", UUID.class);
         mvc.perform(post("/api/v1/alerts/" + id + "/acknowledge")
@@ -562,6 +629,7 @@ class OutOfZoneIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"comment\":\"Pris en charge\"}"))
                 .andExpect(status().isOk());
+        return id;
     }
 
     private static Instant instant(Object value) {

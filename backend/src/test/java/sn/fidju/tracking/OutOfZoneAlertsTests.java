@@ -247,6 +247,17 @@ class OutOfZoneAlertsTests {
         verifyNoInteractions(alerts, zones, positions, messages);
     }
 
+    /** Service clos : points mesurés pendant le service et reçus après sa fermeture, aucune alerte, rien n'est lu. */
+    @Test
+    void aClosedShiftRaisesNothing() {
+        ShiftPeriod closed = new ShiftPeriod(SHIFT, DRIVER, VEHICLE, T0, T0.plusSeconds(600));
+
+        int created = detection.detectOnPositions(closed, List.of(point(0, INSIDE), point(60, OUTSIDE)));
+
+        assertThat(created).isZero();
+        verifyNoInteractions(alerts, zones, positions, messages);
+    }
+
     @Test
     void theVehicleLockIsTakenBeforeAnyAlertIsRead() {
         detect(point(0, INSIDE));

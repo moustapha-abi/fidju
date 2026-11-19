@@ -462,7 +462,10 @@ class AlertRepository {
      *       y compris pour un lot renvoyé après une coupure ; après l'accusé de réception, une nouvelle sortie en ouvre
      *       une autre (décision du product owner titulaire du 19 novembre 2026) ;</li>
      *   <li>pas de seconde alerte pour la même heure de sortie du service (le {@code NOT EXISTS}, qui ne voit que des
-     *       alertes validées) : une sortie déjà alertée puis accusée ne rouvre rien si on la revoit.</li>
+     *       alertes validées) : une sortie déjà alertée puis accusée ne rouvre rien si on la revoit ;</li>
+     *   <li>pas d'alerte pour une sortie mesurée avant le dernier accusé de réception d'une alerte du service : une
+     *       nouvelle alerte n'est créée qu'à une nouvelle sortie après l'accusé (ADR 0063, section A), pas pour un point
+     *       plus ancien de l'excursion déjà alertée arrivé en retard.</li>
      * </ul>
      * Position et heure de mesure sont celles du point de sortie. Le verrou du véhicule ({@link #lockOutOfZone}), tenu
      * jusqu'à la validation de la transaction, fait passer deux lots du véhicule l'un après l'autre ; l'index garde la
@@ -477,6 +480,9 @@ class AlertRepository {
             + " WHERE NOT EXISTS (SELECT 1 FROM alerts a WHERE a.type = 'OUT_OF_ZONE'"
             + " AND a.shift_id = CAST(:shiftId AS uuid)"
             + " AND a.position_recorded_at = CAST(:positionRecordedAt AS timestamptz))"
+            + " AND NOT EXISTS (SELECT 1 FROM alerts k WHERE k.type = 'OUT_OF_ZONE'"
+            + " AND k.shift_id = CAST(:shiftId AS uuid)"
+            + " AND k.acknowledged_at > CAST(:positionRecordedAt AS timestamptz))"
             + " ON CONFLICT (shift_id) WHERE type = 'OUT_OF_ZONE' AND status = 'OPEN' DO NOTHING";
 
     /** Espace de noms du verrou « sortie de zone » par véhicule (voir {@link #TABLET_SILENT_LOCK_NAMESPACE}). */
