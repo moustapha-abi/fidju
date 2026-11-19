@@ -26,7 +26,7 @@ Décisions du product owner titulaire du 13 novembre 2026 intégrées : ADR 0061
 
 Décisions du product owner titulaire du 13 novembre 2026, 22 h 23, intégrées : ADR 0062. L'expéditeur des SMS est exactement « Fidju » (et non « FIDJU », ADR 0061 point 2), actif chez les opérateurs ; textes des SMS sans accents (7 bits) ; pas de liste d'adresses IP chez LAfricaMobile ; crédit de test de 80 SMS, envois réels limités en recette. Critères ajoutés à L1-ACC-01 et L1-NOT-01.
 
-Décisions du product owner titulaire du 19 novembre 2026, 16 h 12, intégrées : ADR 0063. Alerte de sortie de zone : le premier point d'un service hors zone vaut sortie, une seule alerte `OUT_OF_ZONE` ouverte par service jusqu'à son accusé (L1-TRK-03). Attribution automatique : paramètres jamais saisis, bascule immédiate chez l'opérateur (L1-DSP-01). Refus 403 du back-office : bouton « Retour à l'accueil » (L1-ACC-02). Estimation et repères sans compte : `searchPlaces` réservée aux comptes, code promotionnel refusé sans compte, estimation anonyme non reprise à la commande (L1-RID-01, L1-ACC-01, L1-PRC-02). Anonymisation des courses à 12 mois après leur création : périmètre effacé selon `docs/conception/anonymisation-courses.md` §3.1, course restant pseudonymisée, `anonymizedAt` ajouté (L1-PAY-02, L1-ACC-03 ; aucune story d'anonymisation n'existe encore : à proposer au titulaire). Lecture du motif d'écart hors de la vue de caisse tracée (L1-PAY-01, L1-DRV-02).
+Décisions du product owner titulaire du 19 novembre 2026, 16 h 12, intégrées : ADR 0063. Alerte de sortie de zone : le premier point d'un service hors zone vaut sortie, une seule alerte `OUT_OF_ZONE` ouverte par service jusqu'à son accusé (L1-TRK-03). Attribution automatique : paramètres jamais saisis, bascule immédiate chez l'opérateur (L1-DSP-01). Refus 403 du back-office : bouton « Retour à l'accueil » (L1-ACC-02). Estimation et repères sans compte : `searchPlaces` réservée aux comptes, code promotionnel refusé sans compte, estimation anonyme non reprise à la commande (L1-RID-01, L1-ACC-01, L1-PRC-02). Anonymisation des courses à 12 mois après leur création : périmètre effacé selon `docs/conception/anonymisation-courses.md` §3.1, course restant pseudonymisée, `anonymizedAt` ajouté (L1-PAY-02, L1-ACC-03 ; story L1-RID-05 ajoutée, décision 20). Lecture du motif d'écart hors de la vue de caisse tracée (L1-PAY-01, L1-DRV-02).
 
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
@@ -506,6 +506,45 @@ Critères d'acceptation
 - Une course terminée et non payée reste au statut `TERMINEE` (ADR 0009).
 - Back-office, liste « Courses » (décision du product owner titulaire du 2 novembre 2026) : étant donné la liste ouverte, alors elle est relue automatiquement toutes les 30 secondes, comme « Demandes sans chauffeur », et à tout moment avec « Actualiser » ; la relecture est suspendue tant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et l'introduction de la page le dit. Quand le cœur publiera `/topic/fleet/rides` (`docs/api/websocket.md`, section 3.2), la liste passera aux mises à jour poussées, la relecture toutes les 30 secondes restant le repli pendant une coupure.
 - Back-office, motif d'annulation (ADR 0046, décisions du product owner titulaire des 2 et 3 novembre 2026) : étant donné une course `ANNULEE`, quand l'opérateur, le gestionnaire de flotte ou le support ouvre sa vue de détail, alors le motif d'annulation (`Ride.cancellation.reason`) y est affiché. Comme sur l'écran de la PR #179 (`backoffice/README.md`), il est accompagné du rôle de l'auteur, du statut au moment de l'annulation (`fromStatus`, s'il est servi, ce champ n'étant pas requis au contrat) et de l'heure. Le motif est lu par `getRide`, dont les rôles au back-office sont l'opérateur (`OPERATOR`), le gestionnaire de flotte (`FLEET_MANAGER`) et le support (`SUPPORT`) ; le gestionnaire de flotte voit le motif (option A du 3 novembre 2026).
+
+### L1-RID-05 — Anonymisation des courses à 12 mois
+
+- Module : ride
+- Agents : backend, backoffice, mobile, architecte, conformite, devops
+- Priorité : P0 (avant toute donnée réelle, ADR 0061, décision 8)
+- Validation humaine : oui (données personnelles)
+- Issue : #322 ; PR #333 ; décisions 11 à 17, 19 et 20 de l'ADR 0063 ; modèle `docs/conception/anonymisation-courses.md`
+
+En tant que titulaire de FIDJU, je veux que les données personnelles d'une course soient effacées 12 mois après sa création afin de tenir la promesse de la politique de confidentialité (§7) et de ne pas garder de trajets précis de clients (ADR 0061, décision 8).
+
+Critères d'acceptation
+- Étant donné une course créée depuis plus de 12 mois (durée `fidju.ride.anonymization.retention`, valeur `P12M`, point de départ : création de la course), quel que soit son statut, y compris non terminée ou `TERMINEE` impayée, quand la passe planifiée s'exécute, alors sont effacés : nom, numéro et langue du client, indication pour le chauffeur, libellés et repères de départ et d'arrivée, départ, arrivée, motif d'annulation (modèle §3.1 ; ADR 0063, décisions 11, 12, 15 et 16) ; `anonymizedAt` est renseigné ; `revision` augmente de 1, une seule fois.
+- Les montants, statuts, paiements, service, chauffeur et véhicule ne changent pas : le montant attendu d'une remise de caisse et le nombre de courses en espèces restent les mêmes avant et après (modèle §3.3).
+- L'anonymisation n'est pas une transition : aucune ligne n'est ajoutée à `ride_events`, aucun événement `RideStatusChanged` ni message STOMP n'est publié.
+- Étant donné une course anonymisée, quand elle est relue (`getRide`, `listRides`, historique du passager, back-office), alors `Ride.pickup` et l'arrivée sont absents, `anonymizedAt` est présent (décisions 12 et 14), et aucun écran ne tombe en erreur ; aucune statistique de lieu n'est produite sur ces courses (décision 13).
+- La course anonymisée reste pseudonymisée : les identifiants du chauffeur, du compte passager et des auteurs d'annulation et de transition subsistent ; elle reste une donnée personnelle jusqu'à sa suppression, et aucun texte ne la dit « anonyme » sans cette réserve.
+- Étant donné une passe relancée après un arrêt, ou deux passes consécutives, alors une course n'est traitée qu'une fois et la seconde passe ne change ni la course ni sa révision ; une course verrouillée par une autre transaction (confirmation tardive d'un paiement) est reprise à la passe suivante, sans attente.
+- L'anonymisation est irréversible : `anonymizedAt` ne revient jamais à nul et les colonnes effacées ne sont plus réécrites (garde en base).
+- Étant donné une course anonymisée dont le paiement Wave est confirmé tardivement, alors elle peut passer de `TERMINEE` à `PAYEE` ; `sendRideReceiptSms` répond `422 RECEIPT_RECIPIENT_UNKNOWN` et l'envoi automatique du reçu se termine sans erreur ni rejeu (modèle §5.8).
+- Le cœur refuse de démarrer si la durée dépasse 12 mois ou ne dépasse pas le maximum de `unpaidRideListingDays` (modèle §5.2).
+- La contrainte `rides_operator_ck` (migration V11) est remplacée pour admettre l'anonymisation (modèle §4.2).
+- Journal : un message par passe, seulement si des courses ont été traitées (nombre et limite appliquée) ; jamais d'identifiant de course, de numéro, de nom, de point, de libellé ni de motif.
+- Étant donné un échec d'un lot, alors il est journalisé sous une forme réduite (nom de la contrainte seulement), la passe suivante reprend ce lot, et un échec répété apparaît dans la supervision (`devops`).
+- Étant donné la course anonymisée, quand la durée légale de conservation des pièces comptables est écoulée (paramètre ; valeur à préciser par un juriste, ADR 0063, décision 17), alors elle est supprimée, avec ses événements, ses paiements, remboursements et remises, dans un même mouvement ; aucune valeur n'est fixée dans le code.
+- Motif d'écart et commentaire de validation d'une remise (ADR 0063, décision 19) : ils ne sont pas effacés à 12 mois ; ils sont gardés avec les pièces comptables et supprimés avec elles. Les écrans de saisie (app chauffeur pour le motif d'écart, back-office pour le commentaire de validation) affichent : « N'écrivez ni le nom ni le numéro du client. »
+- Étant donné une restauration de sauvegarde, alors les anonymisations intervenues depuis la sauvegarde sont rejouées (comme les suppressions de comptes, L1-ACC-03).
+- Tests automatiques avec horloge simulée aux bornes (juste avant et juste après l'échéance), course hélée sans destination, course avec et sans repère, course non terminée, course `TERMINEE` impayée, lecture par rôle (opérateur, gestionnaire, support, passager), reprise après arrêt.
+
+Réseau dégradé et erreurs
+- Étant donné une app passager ou chauffeur qui garde en cache une course ensuite anonymisée, quand elle la relit au retour du réseau, alors elle affiche la course sans départ ni arrivée, sans erreur ni écran vide.
+- Étant donné un lot qui échoue, alors aucune course du lot n'est à moitié anonymisée (une transaction par lot) et la lecture des courses continue de fonctionner.
+
+Conditions préalables, avant toute donnée réelle (modèle §5.7)
+- Purge des positions à 3 mois (ADR 0022, module `tracking`) et purge des estimations de prix (ADR 0035, module `pricing`) : pull requests séparées, fusionnées avant toute donnée réelle. Sans elles, les décisions 12 et 13 sont contournées.
+- Réglage du journal du serveur PostgreSQL (`devops`, modèle §2.4).
+
+Questions ouvertes
+- Durée légale de conservation des pièces comptables (repère indicatif de la conformité : dix ans, à confirmer par un juriste) : décision 17 de l'ADR 0063.
 
 ## Paiement
 
