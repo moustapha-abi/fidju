@@ -8,16 +8,23 @@
  * L1-DSP-01. Les routes de la file des demandes sans chauffeur et de l'attribution manuelle sont servies par le module
  * Courses, qui rend le schéma {@code Ride} et tient la transition.
  *
+ * <p>L1-DSP-01, partie 2 : paramètres d'attribution (rayon de recherche, délai de réponse, nombre de tentatives).
+ * Routes {@code GET} et {@code PUT /api/v1/admin/dispatch/settings} ({@code DispatchSettingsController}), stockage
+ * en une seule ligne ({@code dispatch_settings}, migration V32) sans aucune valeur par défaut, et journal des
+ * modifications ({@code dispatch_settings_changes} : qui, quand, anciennes et nouvelles valeurs). API publique de
+ * lecture : {@link sn.fidju.dispatch.DispatchSettingsService#current()} (vide tant que rien n'a été saisi), pas encore
+ * utilisée : la bascule de l'ADR 0039 ne la consulte pas.
+ *
  * <p>Pas encore : attribution automatique (L1-DSP-01 : classement par temps d'arrivée, rayon, propositions
- * successives, lecture de {@link sn.fidju.driver.DriverAvailability}), paramètres d'attribution, messages
- * {@code /user/queue/dispatch/offers}.
+ * successives, lecture de {@link sn.fidju.driver.DriverAvailability}), messages {@code /user/queue/dispatch/offers}.
  *
  * <p>Dépend, par son API publique, du module Courses ({@link sn.fidju.ride.RideStatusChanged},
  * {@link sn.fidju.ride.RideAssignment}). La dépendance au module Chauffeurs, prévue par
- * {@code docs/conception/evenements-modules.md} (section 2), reste déclarée pour L1-DSP-01. Aucune API publique au
- * lot 1.
+ * {@code docs/conception/evenements-modules.md} (section 2), reste déclarée pour L1-DSP-01. Dépend aussi du paquet
+ * technique partagé (identifiants, horloge). Seule API publique : {@link sn.fidju.dispatch.DispatchSettingsService}
+ * et {@link sn.fidju.dispatch.DispatchSettings}.
  */
-@ApplicationModule(displayName = "Attribution", allowedDependencies = {"ride", "driver"})
+@ApplicationModule(displayName = "Attribution", allowedDependencies = {"ride", "driver", "shared"})
 package sn.fidju.dispatch;
 
 import org.springframework.modulith.ApplicationModule;
