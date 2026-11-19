@@ -160,15 +160,16 @@ describe('Prise en charge d’une alerte : saisie', () => {
     );
   });
 
-  it('sortie de zone : dit que la prise en charge retire l’alerte de la flotte en direct (ADR 0063)', async () => {
+  it('sortie de zone : dit que la prise en charge ferme l’alerte et la retire de la flotte en direct (ADR 0063)', async () => {
     host.alert.set(silentAlert({ id: 'a-1', type: 'OUT_OF_ZONE' }));
     await settle();
 
     const intro = text(root.querySelector('[data-testid="alert-ack-intro"]'));
-    expect(intro).toContain('Elle retire cette alerte de la flotte en direct');
-    expect(intro).toContain("Une nouvelle alerte n'est ouverte qu'à une nouvelle sortie");
-    expect(intro).not.toContain('fermeture automatique');
-    expect(intro).not.toContain('tablette');
+    expect(intro).toBe(
+      "La prise en charge est enregistrée avec votre compte et l'heure. Elle ferme cette alerte " +
+        "et la retire de la flotte en direct. Une nouvelle alerte n'est ouverte qu'à une " +
+        'nouvelle sortie de zone.',
+    );
   });
 
   describe('alerte de sécurité', () => {

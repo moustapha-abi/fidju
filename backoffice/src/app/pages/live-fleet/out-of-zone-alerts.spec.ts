@@ -369,11 +369,11 @@ describe('Sorties de zone : prise en charge', () => {
       'DEMO-ZG-02 · sortie de zone à 10:37:30',
     );
     expect(document.activeElement?.id).toBe('alert-ack-comment');
-    // Introduction propre à la sortie de zone (ADR 0063, décision 4) : la prise en charge la retire.
+    // Introduction propre à la sortie de zone (ADR 0063, décision 4) : la prise en charge la ferme.
     expect(text(drawer()?.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
-      "La prise en charge est enregistrée avec votre compte et l'heure. Elle retire cette " +
-        'alerte de la flotte en direct ; le retour du véhicule dans la zone ne la ferme pas. ' +
-        "Une nouvelle alerte n'est ouverte qu'à une nouvelle sortie après cette prise en charge.",
+      "La prise en charge est enregistrée avec votre compte et l'heure. Elle ferme cette alerte " +
+        "et la retire de la flotte en direct. Une nouvelle alerte n'est ouverte qu'à une " +
+        'nouvelle sortie de zone.',
     );
 
     await typeComment('Chauffeur joint (démo)');
