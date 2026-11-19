@@ -2,6 +2,7 @@ package sn.fidju.tracking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -77,7 +78,7 @@ class OutOfZoneAlertsTests {
                     .map(position -> new PositionRepository.MeasuredPoint(
                             new GeoPoint(position.lat(), position.lng()), position.recordedAt()));
         });
-        when(alerts.insertOutOfZone(any())).thenReturn(true);
+        when(alerts.insertOutOfZone(any(), anyBoolean())).thenReturn(true);
         detection = new OutOfZoneAlerts(
                 zones, positions, alerts, messages, new IdGenerator(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
@@ -111,7 +112,7 @@ class OutOfZoneAlertsTests {
         stored.add(position(60, OUTSIDE));
         detect(point(120, OUTSIDE), point(180, OUTSIDE));
 
-        verify(alerts, never()).insertOutOfZone(any());
+        verify(alerts, never()).insertOutOfZone(any(), anyBoolean());
         verifyNoInteractions(messages);
     }
 
@@ -133,13 +134,13 @@ class OutOfZoneAlertsTests {
      */
     @Test
     void returnAndSecondExitInTheSameBatchWhileTheFirstAlertIsOpenRaiseASingleAlert() {
-        when(alerts.insertOutOfZone(any())).thenReturn(true, false);
+        when(alerts.insertOutOfZone(any(), anyBoolean())).thenReturn(true, false);
 
         int created = detect(point(0, INSIDE), point(60, OUTSIDE), point(120, INSIDE), point(180, OUTSIDE));
 
         assertThat(created).isEqualTo(1);
         ArgumentCaptor<NewOutOfZoneAlert> captor = ArgumentCaptor.forClass(NewOutOfZoneAlert.class);
-        verify(alerts, times(2)).insertOutOfZone(captor.capture());
+        verify(alerts, times(2)).insertOutOfZone(captor.capture(), anyBoolean());
         assertThat(captor.getAllValues())
                 .extracting(NewOutOfZoneAlert::positionRecordedAt)
                 .containsExactly(T0.plusSeconds(60), T0.plusSeconds(180));
@@ -154,20 +155,20 @@ class OutOfZoneAlertsTests {
 
         assertThat(created).isEqualTo(2);
         ArgumentCaptor<NewOutOfZoneAlert> captor = ArgumentCaptor.forClass(NewOutOfZoneAlert.class);
-        verify(alerts, times(2)).insertOutOfZone(captor.capture());
+        verify(alerts, times(2)).insertOutOfZone(captor.capture(), anyBoolean());
         verify(messages, times(2)).raised(any());
     }
 
     /** Alerte du service encore ouverte (insertion refusée) : rien n'est annoncé, quel que soit le lot. */
     @Test
     void anExitRefusedByTheRepositoryAnnouncesNothing() {
-        when(alerts.insertOutOfZone(any())).thenReturn(false);
+        when(alerts.insertOutOfZone(any(), anyBoolean())).thenReturn(false);
         stored.add(position(0, INSIDE));
 
         int created = detect(point(60, OUTSIDE));
 
         assertThat(created).isZero();
-        verify(alerts).insertOutOfZone(any());
+        verify(alerts).insertOutOfZone(any(), anyBoolean());
         verifyNoInteractions(messages);
     }
 
@@ -193,7 +194,7 @@ class OutOfZoneAlertsTests {
         assertThat(detect(point(120, INSIDE))).isEqualTo(1);
 
         ArgumentCaptor<NewOutOfZoneAlert> captor = ArgumentCaptor.forClass(NewOutOfZoneAlert.class);
-        verify(alerts, times(2)).insertOutOfZone(captor.capture());
+        verify(alerts, times(2)).insertOutOfZone(captor.capture(), anyBoolean());
         assertThat(captor.getAllValues())
                 .extracting(NewOutOfZoneAlert::positionRecordedAt)
                 .containsExactly(T0.plusSeconds(60), T0.plusSeconds(180));
@@ -206,12 +207,12 @@ class OutOfZoneAlertsTests {
         detect(point(60, INSIDE), point(180, INSIDE));
 
         assertThat(detect(point(120, INSIDE))).isZero();
-        verify(alerts, never()).insertOutOfZone(any());
+        verify(alerts, never()).insertOutOfZone(any(), anyBoolean());
     }
 
     @Test
     void aReplayedBatchRaisesNoSecondAlert() {
-        when(alerts.insertOutOfZone(any())).thenReturn(true, false);
+        when(alerts.insertOutOfZone(any(), anyBoolean())).thenReturn(true, false);
         stored.add(position(0, INSIDE));
         stored.add(position(60, OUTSIDE));
 
@@ -225,7 +226,7 @@ class OutOfZoneAlertsTests {
     @Test
     void pointsInsideTheZoneRaiseNothing() {
         assertThat(detect(point(0, INSIDE), point(60, INSIDE))).isZero();
-        verify(alerts, never()).insertOutOfZone(any());
+        verify(alerts, never()).insertOutOfZone(any(), anyBoolean());
     }
 
     @Test
@@ -234,7 +235,7 @@ class OutOfZoneAlertsTests {
         doReturn(new ServiceAreaCheck(0, false)).when(zones).checkServiceArea(any());
 
         assertThat(detect(point(0, OUTSIDE), point(60, OUTSIDE))).isZero();
-        verify(alerts, never()).insertOutOfZone(any());
+        verify(alerts, never()).insertOutOfZone(any(), anyBoolean());
         verifyNoInteractions(messages);
     }
 
@@ -247,15 +248,27 @@ class OutOfZoneAlertsTests {
         verifyNoInteractions(alerts, zones, positions, messages);
     }
 
-    /** Service clos : points mesurés pendant le service et reçus après sa fermeture, aucune alerte, rien n'est lu. */
+    /** Service clos : la décision « une seule alerte au total » est demandée au dépôt (drapeau {@code true}). */
     @Test
-    void aClosedShiftRaisesNothing() {
+    void aClosedShiftAsksTheRepositoryForAtMostOneAlertInTotal() {
         ShiftPeriod closed = new ShiftPeriod(SHIFT, DRIVER, VEHICLE, T0, T0.plusSeconds(600));
+        when(alerts.insertOutOfZone(any(), anyBoolean())).thenReturn(true, false);
 
-        int created = detection.detectOnPositions(closed, List.of(point(0, INSIDE), point(60, OUTSIDE)));
+        int created = detection.detectOnPositions(
+                closed, List.of(point(0, INSIDE), point(60, OUTSIDE), point(120, INSIDE), point(180, OUTSIDE)));
 
-        assertThat(created).isZero();
-        verifyNoInteractions(alerts, zones, positions, messages);
+        assertThat(created).isEqualTo(1);
+        verify(alerts, times(2)).insertOutOfZone(any(), eq(true));
+        verify(alerts, never()).insertOutOfZone(any(), eq(false));
+        verify(messages, times(1)).raised(any());
+    }
+
+    /** Service ouvert : le drapeau est {@code false}, la règle est l'index des alertes ouvertes. */
+    @Test
+    void anOpenShiftDoesNotAskForTheClosedShiftRule() {
+        detect(point(0, INSIDE), point(60, OUTSIDE));
+
+        verify(alerts).insertOutOfZone(any(), eq(false));
     }
 
     @Test
@@ -290,7 +303,7 @@ class OutOfZoneAlertsTests {
 
     private NewOutOfZoneAlert onlyAlert() {
         ArgumentCaptor<NewOutOfZoneAlert> captor = ArgumentCaptor.forClass(NewOutOfZoneAlert.class);
-        verify(alerts).insertOutOfZone(captor.capture());
+        verify(alerts).insertOutOfZone(captor.capture(), anyBoolean());
         return captor.getValue();
     }
 

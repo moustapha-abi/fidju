@@ -455,7 +455,7 @@ class AlertRepository {
     }
 
     /**
-     * Alerte « sortie de zone » ouverte (L1-TRK-03), à deux conditions, toutes deux sans effet quand elles échouent :
+     * Alerte « sortie de zone » ouverte (L1-TRK-03), à plusieurs conditions, toutes sans effet quand elles échouent :
      * <ul>
      *   <li>une seule alerte ouverte (non accusée) par service : index unique partiel
      *       {@code alerts_out_of_zone_open_shift_uk} (V33), sur lequel {@code ON CONFLICT DO NOTHING} écarte l'insertion,
@@ -467,6 +467,8 @@ class AlertRepository {
      *       nouvelle alerte n'est créée qu'à une nouvelle sortie après l'accusé (ADR 0063, section A), pas pour un point
      *       plus ancien de l'excursion déjà alertée arrivé en retard.</li>
      * </ul>
+     * Pour un service clos, une seule alerte au total, tous statuts confondus (choix B du titulaire du 19 novembre 2026) :
+     * le troisième {@code NOT EXISTS} la refuse si le service en porte déjà une, ouverte ou accusée.
      * Position et heure de mesure sont celles du point de sortie. Le verrou du véhicule ({@link #lockOutOfZone}), tenu
      * jusqu'à la validation de la transaction, fait passer deux lots du véhicule l'un après l'autre ; l'index garde la
      * contrainte en base même si ce verrou venait à manquer.
@@ -483,6 +485,8 @@ class AlertRepository {
             + " AND NOT EXISTS (SELECT 1 FROM alerts k WHERE k.type = 'OUT_OF_ZONE'"
             + " AND k.shift_id = CAST(:shiftId AS uuid)"
             + " AND k.acknowledged_at > CAST(:positionRecordedAt AS timestamptz))"
+            + " AND (NOT CAST(:shiftClosed AS boolean) OR NOT EXISTS (SELECT 1 FROM alerts c"
+            + " WHERE c.type = 'OUT_OF_ZONE' AND c.shift_id = CAST(:shiftId AS uuid)))"
             + " ON CONFLICT (shift_id) WHERE type = 'OUT_OF_ZONE' AND status = 'OPEN' DO NOTHING";
 
     /** Espace de noms du verrou « sortie de zone » par véhicule (voir {@link #TABLET_SILENT_LOCK_NAMESPACE}). */
@@ -538,7 +542,7 @@ class AlertRepository {
      *
      * @return vrai si l'alerte a été créée
      */
-    boolean insertOutOfZone(NewOutOfZoneAlert alert) {
+    boolean insertOutOfZone(NewOutOfZoneAlert alert, boolean shiftClosed) {
         return jdbc.update(
                         INSERT_OUT_OF_ZONE,
                         new MapSqlParameterSource()
@@ -546,6 +550,7 @@ class AlertRepository {
                                 .addValue("vehicleId", alert.vehicleId())
                                 .addValue("driverId", alert.driverId())
                                 .addValue("shiftId", alert.shiftId())
+                                .addValue("shiftClosed", shiftClosed)
                                 .addValue("lat", alert.position().lat())
                                 .addValue("lng", alert.position().lng())
                                 .addValue("positionRecordedAt", utc(alert.positionRecordedAt()))

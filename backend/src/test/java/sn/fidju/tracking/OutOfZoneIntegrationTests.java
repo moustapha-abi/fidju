@@ -83,6 +83,9 @@ class OutOfZoneIntegrationTests {
     private JdbcTemplate jdbc;
 
     @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
+
+    @Autowired
     private LoggingSystem loggingSystem;
 
     @MockitoSpyBean
@@ -519,16 +522,115 @@ class OutOfZoneIntegrationTests {
         assertThat(raised()).hasSize(2);
     }
 
-    /** Service clos : points mesurés pendant le service, reçus après sa fermeture, aucune alerte. */
-    @Test
-    void pointsOfAClosedShiftRaiseNoAlert() throws Exception {
+    private void closeShift(long secondsAfterStart) {
         jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz, end_odometer_km = 10"
-                + " WHERE id = ?", t0.plusSeconds(200).toString(), shift);
+                + " WHERE id = ?", t0.plusSeconds(secondsAfterStart).toString(), shift);
+    }
+
+    /** Service clos : des points mesurés pendant le service et reçus après sa fermeture créent une alerte. */
+    @Test
+    void positionsReceivedAfterTheClosingOfTheShiftRaiseOneAlert() throws Exception {
+        closeShift(200);
 
         submit(point(60, INSIDE), point(120, OUTSIDE));
 
-        assertThat(count()).isZero();
-        assertThat(published()).isEmpty();
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
+        assertThat(raised()).hasSize(1);
+    }
+
+    /** Service clos, alerte déjà créée par un premier lot : un second lot hors zone ne crée rien, même après un retour. */
+    @Test
+    void aSecondBatchAfterTheClosingRaisesNoSecondAlert() throws Exception {
+        closeShift(300);
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        assertThat(count()).isEqualTo(1);
+
+        submit(point(180, INSIDE), point(240, OUTSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
+        assertThat(raised()).hasSize(1);
+    }
+
+    /** Deux sorties dans un même lot reçu après la fermeture : une alerte. */
+    @Test
+    void twoExitsInOneBatchAfterTheClosingRaiseASingleAlert() throws Exception {
+        closeShift(400);
+
+        submit(point(60, INSIDE), point(120, OUTSIDE), point(180, INSIDE), point(240, OUTSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
+    }
+
+    /** Service clos dont l'alerte a été accusée avant la fermeture : aucune nouvelle alerte. */
+    @Test
+    void aClosedShiftWithAnAcknowledgedAlertRaisesNothing() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        acknowledgeTheOpenAlert(150);
+        closeShift(200);
+
+        submit(point(160, INSIDE), point(190, OUTSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
+        assertThat(raised()).hasSize(1);
+    }
+
+    /** Service clos dont l'alerte est restée ouverte : aucune nouvelle alerte. */
+    @Test
+    void aClosedShiftWithAnOpenAlertRaisesNothing() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        closeShift(200);
+
+        submit(point(160, INSIDE), point(190, OUTSIDE));
+
+        assertThat(count()).isEqualTo(1);
+        assertThat(count("status = 'OPEN'")).isEqualTo(1);
+    }
+
+    /**
+     * Fermeture du service (même verrous que {@code closeShift} : véhicule puis service) et envoi de positions en même
+     * temps, répété : jamais d'interblocage ni d'erreur, et une seule alerte, que le lot passe avant ou après la
+     * fermeture.
+     */
+    @Test
+    void closingTheShiftWhileThePositionsAreStoredNeitherDeadlocksNorDuplicates() throws Exception {
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(transactions);
+        for (int round = 0; round < 8; round++) {
+            emptyAlertsAndPositions();
+            jdbc.update("UPDATE fidju.shifts SET status = 'OPEN', ended_at = NULL, end_odometer_km = NULL WHERE id = ?",
+                    shift);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            try {
+                Future<Void> positions = pool.submit(() -> {
+                    go.await();
+                    submit(point(60, INSIDE), point(120, OUTSIDE));
+                    return null;
+                });
+                Future<Void> closing = pool.submit(() -> {
+                    go.await();
+                    tx.executeWithoutResult(status -> {
+                        jdbc.queryForObject("SELECT id FROM fidju.vehicles WHERE id = ? FOR UPDATE", UUID.class, V1);
+                        jdbc.queryForObject("SELECT id FROM fidju.shifts WHERE id = ? FOR UPDATE", UUID.class, shift);
+                        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(),"
+                                + " end_odometer_km = 10 WHERE id = ?", shift);
+                    });
+                    return null;
+                });
+                go.countDown();
+                positions.get(30, TimeUnit.SECONDS);
+                closing.get(30, TimeUnit.SECONDS);
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(count()).as("tour %d", round).isEqualTo(1);
+        }
+    }
+
+    private void emptyAlertsAndPositions() {
+        jdbc.update("DELETE FROM fidju.alerts");
+        jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", V1);
+        jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
     }
 
     /** Le filet de la base, sans passer par la détection : une seconde alerte ouverte du service est refusée. */

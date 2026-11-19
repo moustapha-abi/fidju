@@ -120,7 +120,12 @@ class PositionService {
             }
             throw new PositionException(PositionErrorCode.RESOURCE_NOT_FOUND, "Service inconnu.");
         }
-        ShiftPeriod shift = found.get();
+        // Service relu sous son verrou de ligne (celui de la fermeture), avant tout verrou d'alerte : ordre du service
+        // puis des alertes, comme SilentTabletAlerts#detect. Une fermeture concurrente attend la fin de ce lot, ou s'est
+        // terminée avant : l'état (ouvert ou fermé) vu ici est celui sur lequel l'alerte de sortie de zone se décide.
+        ShiftPeriod shift = shifts.lockShift(batch.shiftId())
+                .filter(locked -> locked.shiftId().equals(found.get().shiftId()))
+                .orElseThrow(() -> new PositionException(PositionErrorCode.RESOURCE_NOT_FOUND, "Service inconnu."));
 
         List<Rejection> rejected = new ArrayList<>();
         List<NewPosition> accepted = new ArrayList<>();
