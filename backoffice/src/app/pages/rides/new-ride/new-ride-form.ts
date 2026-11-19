@@ -24,7 +24,7 @@ import { Subscription } from 'rxjs';
 import { IdempotencyKey } from '../../../api/idempotency';
 import { PricingApi } from '../../../api/pricing-api.service';
 import { PriceEstimate, PriceEstimateRequest } from '../../../api/pricing.models';
-import { ApiError, toApiError } from '../../../api/problem';
+import { ApiError, isAccessDenied, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import {
   Landmark,
@@ -116,6 +116,11 @@ export class NewRideForm {
   readonly busy = output<boolean>();
   /** Échec dont l'issue est inconnue : la course a pu être créée ; le parent relit la liste. */
   readonly uncertain = output<void>();
+  /**
+   * Refus d'accès (401 ou 403) d'une requête du volet : le parent ferme le volet et efface les
+   * données de l'écran ; la saisie n'est jamais renvoyée.
+   */
+  readonly denied = output<ApiError>();
 
   private readonly pricingApi = inject(PricingApi);
   private readonly rideApi = inject(RideApi);
@@ -315,6 +320,10 @@ export class NewRideForm {
           this.estimateKey.afterFailure(error);
           this.estimating.set(false);
           this.announcement.set(null);
+          if (isAccessDenied(error)) {
+            this.denied.emit(error);
+            return;
+          }
           this.showError(error);
           // Le volet n'est pas « occupé » pendant l'estimation : le focus va ici au message.
           this.focusErrorAlert();
@@ -343,6 +352,10 @@ export class NewRideForm {
         this.rideKey.afterFailure(error);
         this.saving.set(false);
         this.busy.emit(false);
+        if (isAccessDenied(error)) {
+          this.denied.emit(error);
+          return;
+        }
         if (isOutcomeUnknown(error)) {
           this.uncertain.emit();
         }

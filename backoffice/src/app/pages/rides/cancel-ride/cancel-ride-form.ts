@@ -15,7 +15,7 @@ import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { IdempotencyKey } from '../../../api/idempotency';
-import { ApiError, toApiError } from '../../../api/problem';
+import { ApiError, isAccessDenied, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import { Ride, RIDE_CANCELLATION_LIMITS, RideCancellation } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
@@ -90,6 +90,11 @@ export class CancelRideForm {
    * volet, même si les filtres ou la pagination l'écartent de la liste relue.
    */
   readonly refreshed = output<Ride>();
+  /**
+   * Refus d'accès (401 ou 403) d'une requête du volet : le parent ferme le volet et efface les
+   * données de l'écran ; le motif saisi n'est jamais renvoyé.
+   */
+  readonly denied = output<ApiError>();
 
   private readonly rideApi = inject(RideApi);
   private readonly auth = inject(AuthService);
@@ -167,6 +172,10 @@ export class CancelRideForm {
   private failed(error: ApiError): void {
     // Clé gardée sans réponse, après une 5xx, une 429 ou une requête encore en cours.
     this.key.afterFailure(error);
+    if (isAccessDenied(error)) {
+      this.refused(error);
+      return;
+    }
     if (error.code === 'RIDE_NOT_CANCELLABLE') {
       // Le parent relit la liste ; la course est relue ici par son identifiant, envoi toujours en
       // cours : une seule annonce de l'échec, avec un message juste selon l'issue de la relecture.
@@ -176,11 +185,25 @@ export class CancelRideForm {
           this.refreshed.emit(ride);
           this.showFailure(error, null);
         },
-        error: () => this.showFailure(error, 'rides.cancel.notCancellableUnread'),
+        error: (unread: unknown) => {
+          const refusal = toApiError(unread);
+          if (isAccessDenied(refusal)) {
+            this.refused(refusal);
+            return;
+          }
+          this.showFailure(error, 'rides.cancel.notCancellableUnread');
+        },
       });
       return;
     }
     this.showFailure(error, null);
+  }
+
+  /** Refus 401 ou 403 : rien n'est affiché dans le volet, la page prend le relais. */
+  private refused(error: ApiError): void {
+    this.saving.set(false);
+    this.busy.emit(false);
+    this.denied.emit(error);
   }
 
   private showFailure(error: ApiError, messageKey: string | null): void {

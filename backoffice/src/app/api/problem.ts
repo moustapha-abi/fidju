@@ -129,6 +129,14 @@ const CODE_MESSAGES: Partial<Record<FleetErrorCode, string>> = {
  * Clé de traduction du message d'une erreur : d'abord le code métier du contrat, puis le
  * statut HTTP (les clients tolèrent un code inconnu).
  */
+/**
+ * Refus d'accès : session close (401) ou rôle retiré (403). Les volets d'une page le remontent à
+ * la page, qui ferme le volet et efface les données du client au lieu de le montrer en place.
+ */
+export function isAccessDenied(error: ApiError | null): boolean {
+  return error?.status === 401 || error?.status === 403;
+}
+
 export function errorMessageKey(error: ApiError): string {
   const byCode = error.code ? CODE_MESSAGES[error.code as FleetErrorCode] : undefined;
   if (byCode) {

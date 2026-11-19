@@ -19,7 +19,7 @@ import { DispatchApi, ManualAssignment } from '../../../api/dispatch-api.service
 import { DriverApi } from '../../../api/driver-api.service';
 import { Driver } from '../../../api/driver.models';
 import { IdempotencyKey } from '../../../api/idempotency';
-import { ApiError, errorMessageKey, toApiError } from '../../../api/problem';
+import { ApiError, errorMessageKey, isAccessDenied, toApiError } from '../../../api/problem';
 import { Ride } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
@@ -119,6 +119,11 @@ export class AssignRideForm implements OnInit {
   readonly uncertain = output<void>();
   /** La course n'attend plus l'opérateur (ou a disparu) : le parent relit la liste. */
   readonly stale = output<void>();
+  /**
+   * Refus d'accès (401 ou 403) d'une requête du volet : le parent ferme le volet et efface les
+   * données (client compris) de l'écran ; le choix n'est jamais renvoyé.
+   */
+  readonly denied = output<ApiError>();
 
   private readonly dispatchApi = inject(DispatchApi);
   private readonly driverApi = inject(DriverApi);
@@ -186,8 +191,14 @@ export class AssignRideForm implements OnInit {
           });
           this.keepChoiceIfListed(items);
         },
-        error: (failure: unknown) =>
-          this.drivers.set({ ...INITIAL_DRIVERS, kind: 'error', error: toApiError(failure) }),
+        error: (failure: unknown) => {
+          const error = toApiError(failure);
+          if (isAccessDenied(error)) {
+            this.denied.emit(error);
+            return;
+          }
+          this.drivers.set({ ...INITIAL_DRIVERS, kind: 'error', error });
+        },
       });
   }
 
@@ -215,8 +226,14 @@ export class AssignRideForm implements OnInit {
             loadingMore: false,
           });
         },
-        error: (failure: unknown) =>
-          this.drivers.set({ ...this.drivers(), error: toApiError(failure), loadingMore: false }),
+        error: (failure: unknown) => {
+          const error = toApiError(failure);
+          if (isAccessDenied(error)) {
+            this.denied.emit(error);
+            return;
+          }
+          this.drivers.set({ ...this.drivers(), error, loadingMore: false });
+        },
       });
   }
 
@@ -266,6 +283,11 @@ export class AssignRideForm implements OnInit {
     // Clé gardée sans réponse, après une 5xx, une 429 ou une requête encore en cours.
     this.key.afterFailure(error);
     this.saving.set(false);
+    if (isAccessDenied(error)) {
+      this.busy.emit(false);
+      this.denied.emit(error);
+      return;
+    }
     if (isOutcomeUnknown(error)) {
       this.uncertain.emit();
     }
