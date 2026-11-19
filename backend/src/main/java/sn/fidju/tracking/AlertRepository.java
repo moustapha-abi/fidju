@@ -454,6 +454,89 @@ class AlertRepository {
                 UUID.class));
     }
 
+    /**
+     * Alerte « sortie de zone » ouverte (L1-TRK-03), sauf si le service en porte déjà une pour la même heure de sortie :
+     * rejouer un lot ne crée pas de doublon. Position et heure de mesure sont celles du premier point hors zone ; le
+     * {@code NOT EXISTS} ne voit que des alertes validées, d'où le verrou du véhicule ({@link #lockOutOfZone}), tenu
+     * jusqu'à la validation de la transaction qui crée l'alerte.
+     */
+    static final String INSERT_OUT_OF_ZONE = "INSERT INTO alerts (id, type, status, vehicle_id, driver_id, shift_id,"
+            + " position, position_recorded_at, created_at)"
+            + " SELECT CAST(:id AS uuid), 'OUT_OF_ZONE', 'OPEN', CAST(:vehicleId AS uuid), CAST(:driverId AS uuid),"
+            + " CAST(:shiftId AS uuid), ST_SetSRID(ST_MakePoint(CAST(:lng AS double precision),"
+            + " CAST(:lat AS double precision)), 4326)::geography, CAST(:positionRecordedAt AS timestamptz),"
+            + " CAST(:createdAt AS timestamptz)"
+            + " WHERE NOT EXISTS (SELECT 1 FROM alerts a WHERE a.type = 'OUT_OF_ZONE'"
+            + " AND a.shift_id = CAST(:shiftId AS uuid)"
+            + " AND a.position_recorded_at = CAST(:positionRecordedAt AS timestamptz))";
+
+    /** Espace de noms du verrou « sortie de zone » par véhicule (voir {@link #TABLET_SILENT_LOCK_NAMESPACE}). */
+    static final int OUT_OF_ZONE_LOCK_NAMESPACE = 0x4f4f5a4e;
+
+    /**
+     * Alerte « sortie de zone » à créer : toujours pendant un service (véhicule, chauffeur et service connus), à la
+     * position et à l'heure de mesure du premier point hors zone.
+     */
+    record NewOutOfZoneAlert(
+            UUID id,
+            UUID vehicleId,
+            UUID driverId,
+            UUID shiftId,
+            GeoPoint position,
+            Instant positionRecordedAt,
+            Instant createdAt) {
+
+        NewOutOfZoneAlert {
+            Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(vehicleId, "vehicleId");
+            Objects.requireNonNull(driverId, "driverId");
+            Objects.requireNonNull(shiftId, "shiftId");
+            Objects.requireNonNull(position, "position");
+            Objects.requireNonNull(positionRecordedAt, "positionRecordedAt");
+            Objects.requireNonNull(createdAt, "createdAt");
+        }
+
+        @Override
+        public String toString() {
+            return "NewOutOfZoneAlert[id=" + id + ", vehicleId=" + vehicleId + ", shiftId=" + shiftId
+                    + ", coordonnées masquées]";
+        }
+    }
+
+    /**
+     * Verrou consultatif de transaction du véhicule pour l'alerte « sortie de zone » : deux lots d'un même véhicule
+     * passent l'un après l'autre, le second voit les alertes validées du premier. Même principe que
+     * {@link #lockTabletSilent}, autre espace de noms.
+     */
+    void lockOutOfZone(UUID vehicleId) {
+        jdbc.query(
+                LOCK_TABLET_SILENT,
+                new MapSqlParameterSource()
+                        .addValue("namespace", OUT_OF_ZONE_LOCK_NAMESPACE)
+                        .addValue("vehicleKey", tabletSilentLockKey(vehicleId)),
+                (ResultSetExtractor<Void>) resultSet -> null);
+    }
+
+    /**
+     * Crée l'alerte « sortie de zone », sauf si le service en porte déjà une pour cette heure de sortie.
+     *
+     * @return vrai si l'alerte a été créée
+     */
+    boolean insertOutOfZone(NewOutOfZoneAlert alert) {
+        return jdbc.update(
+                        INSERT_OUT_OF_ZONE,
+                        new MapSqlParameterSource()
+                                .addValue("id", alert.id())
+                                .addValue("vehicleId", alert.vehicleId())
+                                .addValue("driverId", alert.driverId())
+                                .addValue("shiftId", alert.shiftId())
+                                .addValue("lat", alert.position().lat())
+                                .addValue("lng", alert.position().lng())
+                                .addValue("positionRecordedAt", utc(alert.positionRecordedAt()))
+                                .addValue("createdAt", utc(alert.createdAt())))
+                == 1;
+    }
+
     Optional<StoredAlert> find(UUID id) {
         return jdbc.query(
                         "SELECT " + COLUMNS + " FROM alerts WHERE id = :id",

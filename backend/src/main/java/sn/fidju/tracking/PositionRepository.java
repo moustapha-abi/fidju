@@ -70,6 +70,17 @@ class PositionRepository {
             + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ?"
             + " ORDER BY recorded_at DESC LIMIT 1";
 
+    /**
+     * Position en service du service donné immédiatement <strong>antérieure</strong> à une heure de mesure (alerte
+     * {@code OUT_OF_ZONE}, L1-TRK-03 : le point précédent du même service dit si le véhicule était déjà hors zone). Même
+     * index partiel que {@link #LATEST_OF_SHIFT} ; la borne basse sur l'heure de mesure (pas avant l'ouverture du
+     * service) limite la lecture aux morceaux récents de l'hypertable.
+     */
+    static final String PREVIOUS_OF_SHIFT = "SELECT ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lng"
+            + " FROM vehicle_positions"
+            + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ? AND recorded_at < ?"
+            + " ORDER BY recorded_at DESC LIMIT 1";
+
     private final JdbcTemplate jdbc;
 
     PositionRepository(JdbcTemplate jdbc) {
@@ -136,6 +147,22 @@ class PositionRepository {
                 shiftId,
                 utc(shiftStartedAt));
         return found.stream().findFirst();
+    }
+
+    /**
+     * Point du service donné qui précède {@code before} (heure de mesure), tel qu'enregistré ; vide s'il n'y en a pas.
+     * Le point n'est jamais journalisé.
+     */
+    Optional<GeoPoint> findPointBefore(UUID vehicleId, UUID shiftId, Instant shiftStartedAt, Instant before) {
+        return jdbc.query(
+                        PREVIOUS_OF_SHIFT,
+                        (rs, rowNum) -> new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
+                        vehicleId,
+                        shiftId,
+                        utc(shiftStartedAt),
+                        utc(before))
+                .stream()
+                .findFirst();
     }
 
     private static LatestPosition latestPosition(ResultSet rs) throws SQLException {

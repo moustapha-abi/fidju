@@ -46,6 +46,8 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *   <li>si au moins un point nouveau est enregistré, l'alerte « tablette silencieuse » ouverte ou accusée du véhicule
  *       est close ({@link SilentTabletAlerts#resolveOnPositions}), dans la même transaction et sous le verrou
  *       « tablette silencieuse » du véhicule, tenu jusqu'à la validation des positions ;
+ *   <li>si au moins un point nouveau est enregistré, l'alerte « sortie de zone » est créée pour chaque sortie de la zone
+ *       de service du lot ({@link OutOfZoneAlerts}), dans la même transaction ;
  *   <li>si le point en service le plus récent du lot est enregistré et plus récent que la dernière position en service
  *       connue du véhicule avant le lot, le message {@code VEHICLE_POSITION} est préparé pour
  *       {@code /topic/fleet/positions} ({@link FleetPositionMessages}), puis envoyé après la validation de la
@@ -66,6 +68,7 @@ class PositionService {
     private final PositionRepository positions;
     private final TrackingProperties properties;
     private final SilentTabletAlerts silentTablets;
+    private final OutOfZoneAlerts outOfZone;
     private final FleetPositionMessages fleetPositions;
     private final Clock clock;
 
@@ -74,12 +77,14 @@ class PositionService {
             PositionRepository positions,
             TrackingProperties properties,
             SilentTabletAlerts silentTablets,
+            OutOfZoneAlerts outOfZone,
             FleetPositionMessages fleetPositions,
             Clock clock) {
         this.shifts = shifts;
         this.positions = positions;
         this.properties = properties;
         this.silentTablets = silentTablets;
+        this.outOfZone = outOfZone;
         this.fleetPositions = fleetPositions;
         this.clock = clock;
     }
@@ -147,6 +152,9 @@ class PositionService {
         if (stored > 0) {
             // Retour des positions : l'alerte « tablette silencieuse » du véhicule se ferme (L1-TRK-02).
             silentTablets.resolveOnPositions(vehicleId, now);
+            // Sortie de la zone de service pendant le service (L1-TRK-03), sur les points du lot dans l'ordre de leur
+            // heure de mesure ; ALERT_RAISED envoyé après la validation de cette transaction.
+            outOfZone.detectOnPositions(shift, accepted);
             LatestPosition live = FleetPositionMessages.livePosition(before, latestOnDuty(vehicleId), newestOnDuty);
             if (live != null) {
                 fleetPositions.vehiclePosition(vehicleId, live);
