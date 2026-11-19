@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { map, Observable } from 'rxjs';
 
 import { Uuid } from './fleet.models';
 import { API_BASE, idempotencyHeaders, toParams } from './http-options';
@@ -20,8 +20,35 @@ export interface ManualAssignment {
 }
 
 /**
+ * `components.schemas.DispatchSettings` : trois entiers `int32`, minimum 1, tous obligatoires.
+ * Le contrat ne fixe aucune valeur par défaut ni aucun maximum métier.
+ */
+export interface DispatchSettings {
+  /** Rayon de recherche des chauffeurs autour du départ, en mètres. */
+  searchRadiusMeters: number;
+  /** Délai de réponse d'un chauffeur à une proposition, en secondes. */
+  offerTimeoutSeconds: number;
+  /** Nombre maximal de propositions avant bascule en dispatch opérateur. */
+  maxAttempts: number;
+}
+
+/** Bornes du contrat : `minimum: 1` et `format: int32` (aucun plafond métier). */
+export const DISPATCH_SETTINGS_LIMITS = { min: 1, max: 2_147_483_647 } as const;
+
+/** Réponse de `updateDispatchSettings` et indication d'un rejeu de la réponse mémorisée. */
+export interface DispatchSettingsSaved {
+  readonly settings: DispatchSettings;
+  /**
+   * En-tête `Idempotent-Replayed: true` : réponse mémorisée de la requête d'origine. Elle rend les
+   * valeurs de cette requête, pas forcément celles en vigueur : l'écran les relit par `GET`.
+   */
+  readonly replayed: boolean;
+}
+
+/**
  * Client du dispatch (tag `dispatch` de `docs/api/openapi.yaml`). Rôles (`x-roles`) :
- * `listUnassignedRides` et `assignRideManually` sont réservés à OPERATOR.
+ * `listUnassignedRides` et `assignRideManually` sont réservés à OPERATOR ;
+ * `getDispatchSettings` : OPERATOR et ADMIN ; `updateDispatchSettings` : ADMIN seul.
  */
 @Injectable({ providedIn: 'root' })
 export class DispatchApi {
@@ -53,5 +80,35 @@ export class DispatchApi {
       body,
       { headers: idempotencyHeaders(idempotencyKey) },
     );
+  }
+
+  /**
+   * `getDispatchSettings` : paramètres d'attribution en vigueur. Jamais saisis :
+   * `404 DISPATCH_SETTINGS_NOT_SET` (le contrat ne fixe aucune valeur par défaut).
+   */
+  getDispatchSettings(): Observable<DispatchSettings> {
+    return this.http.get<DispatchSettings>(`${API_BASE}/admin/dispatch/settings`);
+  }
+
+  /**
+   * `updateDispatchSettings` : les trois valeurs ensemble, qui remplacent l'ensemble des paramètres
+   * en vigueur. `Idempotency-Key` facultatif dans le contrat, toujours envoyé par l'écran.
+   * Refus : `400` (validation), `422 IDEMPOTENCY_KEY_REUSED`, `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`.
+   */
+  updateDispatchSettings(
+    body: DispatchSettings,
+    idempotencyKey?: string,
+  ): Observable<DispatchSettingsSaved> {
+    return this.http
+      .put<DispatchSettings>(`${API_BASE}/admin/dispatch/settings`, body, {
+        headers: idempotencyHeaders(idempotencyKey),
+        observe: 'response',
+      })
+      .pipe(
+        map((response) => ({
+          settings: response.body as DispatchSettings,
+          replayed: response.headers.get('Idempotent-Replayed') === 'true',
+        })),
+      );
   }
 }

@@ -65,6 +65,7 @@ describe('App', () => {
       'Caisse',
       'Véhicules et tablettes',
       'Tarifs et zones',
+      "Réglages d'attribution",
       'Support',
       'Comptes',
     ]);
@@ -81,6 +82,7 @@ describe('App', () => {
         'Chauffeurs et services',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        "Réglages d'attribution",
       ],
     ],
     [
@@ -106,6 +108,7 @@ describe('App', () => {
         'Caisse',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        "Réglages d'attribution",
         'Support',
         'Comptes',
       ],
