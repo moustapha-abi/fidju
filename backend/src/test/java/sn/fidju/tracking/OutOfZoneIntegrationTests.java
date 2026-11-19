@@ -174,25 +174,90 @@ class OutOfZoneIntegrationTests {
         assertThat(published()).hasSize(1);
     }
 
+    /** Décision du 19 novembre 2026 : une seule alerte ouverte par service, même après un retour dans la zone. */
     @Test
-    void returningInsideThenLeavingAgainRaisesASecondAlert() throws Exception {
+    void twoSuccessiveExitsWithoutAcknowledgementRaiseASingleAlert() throws Exception {
         submit(point(60, INSIDE), point(120, OUTSIDE));
         submit(point(180, INSIDE));
         assertThat(count()).isEqualTo(1);
         submit(point(240, OUTSIDE));
 
-        List<Timestamp> times = jdbc.queryForList(
-                "SELECT position_recorded_at FROM fidju.alerts ORDER BY position_recorded_at", Timestamp.class);
-        assertThat(times).extracting(Timestamp::toInstant)
-                .containsExactly(t0.plusSeconds(120), t0.plusSeconds(240));
-        assertThat(published()).hasSize(2);
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
+        assertThat(count("status = 'OPEN'")).isEqualTo(1);
+        assertThat(published()).hasSize(1);
     }
 
-    /** Lot 1 hors zone à +60 s et +180 s ; lot 2 tardif dans la zone à +120 s : deux alertes, la seconde au point de +180 s. */
+    /** Sortie, accusé de réception, retour dans la zone, nouvelle sortie : deux alertes. */
     @Test
-    void aLateInsidePointMakesTheStoredFollowingPointOutsideAnExit() throws Exception {
+    void exitThenAcknowledgementThenNewExitRaiseTwoAlerts() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        acknowledgeTheOpenAlert();
+        submit(point(180, INSIDE));
+        assertThat(count()).isEqualTo(1);
+        submit(point(240, OUTSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120), t0.plusSeconds(240));
+        assertThat(count("status = 'ACKNOWLEDGED'")).isEqualTo(1);
+        assertThat(count("status = 'OPEN'")).isEqualTo(1);
+        assertThat(raised()).hasSize(2);
+    }
+
+    /** L'accusé ne fait pas sortir le véhicule une seconde fois : tant qu'il reste hors zone, rien de plus. */
+    @Test
+    void acknowledgingWhileStillOutsideRaisesNothingUntilANewExit() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        acknowledgeTheOpenAlert();
+        submit(point(180, OUTSIDE), point(240, OUTSIDE));
+
+        assertThat(count()).isEqualTo(1);
+        assertThat(raised()).hasSize(1);
+    }
+
+    /** Deux sorties dans le même lot, sans accusé entre elles : une seule alerte, à la première. */
+    @Test
+    void twoExitsInTheSameBatchRaiseASingleAlert() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE), point(180, INSIDE), point(240, OUTSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
+        assertThat(published()).hasSize(1);
+    }
+
+    /**
+     * Lot de positions mis en mémoire pendant une coupure, renvoyé en désordre alors que l'alerte du service est encore
+     * ouverte : il contient une vraie nouvelle sortie (240 s) et ne crée aucun doublon.
+     */
+    @Test
+    void aBatchResentAfterAnOutageWhileTheAlertIsOpenRaisesNoDuplicate() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        assertThat(count()).isEqualTo(1);
+
+        submit(point(300, OUTSIDE), point(180, INSIDE), point(240, OUTSIDE), point(150, OUTSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
+        assertThat(published()).hasSize(1);
+    }
+
+    /**
+     * Lot 1 hors zone à +60 s et +180 s ; lot 2 tardif dans la zone à +120 s : le point de +180 s devient une sortie,
+     * mais l'alerte de +60 s est encore ouverte : une seule alerte.
+     */
+    @Test
+    void aLateInsidePointDoesNotRaiseASecondAlertWhileTheFirstIsOpen() throws Exception {
         submit(point(60, OUTSIDE), point(180, OUTSIDE));
         assertThat(count()).isEqualTo(1);
+
+        submit(point(120, INSIDE));
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(60));
+        assertThat(published()).hasSize(1);
+    }
+
+    /** Même lots, mais l'alerte de +60 s est accusée avant le lot tardif : deux alertes, la seconde au point de +180 s. */
+    @Test
+    void aLateInsidePointMakesTheStoredFollowingPointOutsideAnExitOnceTheFirstAlertIsAcknowledged() throws Exception {
+        submit(point(60, OUTSIDE), point(180, OUTSIDE));
+        assertThat(count()).isEqualTo(1);
+        acknowledgeTheOpenAlert();
 
         submit(point(120, INSIDE));
 
@@ -204,7 +269,7 @@ class OutOfZoneIntegrationTests {
         assertThat(instant(rows.get(1).get("position_recorded_at"))).isEqualTo(t0.plusSeconds(180));
         assertThat((Double) rows.get(1).get("lat")).isEqualTo(OUTSIDE[0], org.assertj.core.api.Assertions.offset(1e-9));
         assertThat((Double) rows.get(1).get("lng")).isEqualTo(OUTSIDE[1], org.assertj.core.api.Assertions.offset(1e-9));
-        assertThat(published()).hasSize(2);
+        assertThat(raised()).hasSize(2);
     }
 
     @Test
@@ -250,12 +315,24 @@ class OutOfZoneIntegrationTests {
     @Test
     void aReplayedBatchCreatesNoDuplicate() throws Exception {
         submit(point(60, INSIDE), point(120, OUTSIDE), point(180, INSIDE), point(240, OUTSIDE));
-        assertThat(count()).isEqualTo(2);
+        assertThat(count()).isEqualTo(1);
 
         submit(point(60, INSIDE), point(120, OUTSIDE), point(180, INSIDE), point(240, OUTSIDE));
 
-        assertThat(count()).isEqualTo(2);
-        assertThat(published()).hasSize(2);
+        assertThat(count()).isEqualTo(1);
+        assertThat(published()).hasSize(1);
+    }
+
+    /** Même rejeu après l'accusé de réception : les points déjà enregistrés ne sont pas réexaminés. */
+    @Test
+    void aBatchReplayedAfterTheAcknowledgementCreatesNoDuplicate() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE), point(180, INSIDE), point(240, OUTSIDE));
+        acknowledgeTheOpenAlert();
+
+        submit(point(60, INSIDE), point(120, OUTSIDE), point(180, INSIDE), point(240, OUTSIDE));
+
+        assertThat(count()).isEqualTo(1);
+        assertThat(raised()).hasSize(1);
     }
 
     @Test
@@ -376,6 +453,56 @@ class OutOfZoneIntegrationTests {
         assertThat(published()).hasSize(1);
     }
 
+    /** Deux lots différents du même service, chacun avec sa sortie, envoyés en même temps : une seule alerte ouverte. */
+    @Test
+    void twoConcurrentBatchesWithDifferentExitsRaiseASingleOpenAlert() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Void> first = pool.submit(() -> {
+                submit(point(60, INSIDE), point(120, OUTSIDE));
+                return null;
+            });
+            Future<Void> second = pool.submit(() -> {
+                submit(point(180, INSIDE), point(240, OUTSIDE));
+                return null;
+            });
+            first.get(30, TimeUnit.SECONDS);
+            second.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(count()).isEqualTo(1);
+        assertThat(count("status = 'OPEN'")).isEqualTo(1);
+        assertThat(published()).hasSize(1);
+    }
+
+    /** Le filet de la base, sans passer par la détection : une seconde alerte ouverte du service est refusée. */
+    @Test
+    void theDatabaseRefusesASecondOpenAlertOfTheSameShift() {
+        String insert = "INSERT INTO fidju.alerts (id, type, status, vehicle_id, driver_id, shift_id, created_at)"
+                + " VALUES (?, 'OUT_OF_ZONE', ?, ?, ?, ?, now())";
+        jdbc.update(insert, UUID.randomUUID(), "OPEN", V1, AWA, shift);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> jdbc.update(insert, UUID.randomUUID(), "OPEN", V1, AWA, shift))
+                .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+    }
+
+    /** Une alerte « sortie de zone » sans service n'existe pas. */
+    @Test
+    void anOutOfZoneAlertWithoutShiftIsRefusedByTheDatabase() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
+                        "INSERT INTO fidju.alerts (id, type, status, vehicle_id, driver_id, created_at)"
+                                + " VALUES (?, 'OUT_OF_ZONE', 'OPEN', ?, ?, now())", UUID.randomUUID(), V1, AWA))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    /** Messages {@code ALERT_RAISED} seulement : l'accusé de réception publie {@code ALERT_UPDATED} sur le même sujet. */
+    private List<RealtimeMessage> raised() {
+        return published().stream().filter(message -> "ALERT_RAISED".equals(message.type())).toList();
+    }
+
     private List<RealtimeMessage> published() {
         ArgumentCaptor<RealtimeMessage> captor = ArgumentCaptor.forClass(RealtimeMessage.class);
         verify(broker, atLeast(0)).convertAndSend(eq(ALERTS_TOPIC), captor.capture());
@@ -410,6 +537,31 @@ class OutOfZoneIntegrationTests {
 
     private int count() {
         return jdbc.queryForObject("SELECT count(*) FROM fidju.alerts WHERE type = 'OUT_OF_ZONE'", Integer.class);
+    }
+
+    private int count(String condition) {
+        return jdbc.queryForObject(
+                "SELECT count(*) FROM fidju.alerts WHERE type = 'OUT_OF_ZONE' AND " + condition, Integer.class);
+    }
+
+    /** Heures de mesure du point de sortie des alertes, de la plus ancienne à la plus récente. */
+    private List<Instant> alertTimes() {
+        return jdbc.queryForList(
+                        "SELECT position_recorded_at FROM fidju.alerts WHERE type = 'OUT_OF_ZONE'"
+                                + " ORDER BY position_recorded_at", Timestamp.class)
+                .stream().map(Timestamp::toInstant).toList();
+    }
+
+    /** Accusé de réception par un opérateur, par l'API, de l'unique alerte « sortie de zone » ouverte. */
+    private void acknowledgeTheOpenAlert() throws Exception {
+        UUID id = jdbc.queryForObject(
+                "SELECT id FROM fidju.alerts WHERE type = 'OUT_OF_ZONE' AND status = 'OPEN'", UUID.class);
+        mvc.perform(post("/api/v1/alerts/" + id + "/acknowledge")
+                        .header(HttpHeaders.AUTHORIZATION,
+                                TestTokens.tokenFor("OPERATOR").subject(UUID.randomUUID().toString()).bearer())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"comment\":\"Pris en charge\"}"))
+                .andExpect(status().isOk());
     }
 
     private static Instant instant(Object value) {

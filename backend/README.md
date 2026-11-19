@@ -106,6 +106,7 @@ Le rappel suppose que ces tables existent, ce qui est toujours le cas après une
 | `V28__user_access_traces.sql` (L1-ACC-02, issue #83 ; ADR 0041, point 7) | `staff_user_access_traces` | journal des consultations de `getUser` : identifiant UUID v7 du cœur, compte consulté (`user_id`), auteur (`accessed_by_user_id`, `sub` du jeton), heure (`accessed_at`, UTC) ; rien d'autre. Sans clé étrangère vers `users`. Index `(user_id, accessed_at DESC)`. **Durée de conservation non fixée**, aucune purge ; `fidju_app` n'a que `SELECT` et `INSERT` (`afterMigrate.sql`) |
 | `V29__keycloak_admin_calls_enable_disable.sql` (L1-ACC-02, issue #83) | `keycloak_admin_calls` | trois actions de plus au journal d'audit des appels d'administration Keycloak : `DISABLE_USER`, `ENABLE_USER`, `LOGOUT_USER` (désactivation, réactivation, révocation des sessions). Droits inchangés (ajout seul pour `fidju_app`) |
 | `V30__staff_user_changes.sql` (L1-ACC-02, issue #83) | `staff_user_changes`, `keycloak_admin_calls` | journal des modifications de `updateUser` : identifiant UUID v7 du cœur, compte modifié (`user_id`), auteur (`changed_by_user_id`, `sub` du jeton), heure (`changed_at`, UTC), noms des champs changés (`changed_fields`, limités par `staff_user_changes_fields_ck` aux sept noms du schéma `UserUpdate` : aucune valeur ne peut y entrer) ; pas de clé étrangère vers `users` ; `fidju_app` : `SELECT` et `INSERT` seuls (`afterMigrate.sql`), durée de conservation non fixée (question ouverte de l'ADR 0041), aucune purge. Deux actions de plus au journal d'audit Keycloak : `UPDATE_USER` (identité), `REMOVE_REALM_ROLES` (rôles retirés, portés par la colonne `roles` comme `ASSIGN_REALM_ROLES`) |
+| `V33__out_of_zone_one_open_alert_per_shift.sql` (L1-TRK-03, partie 3a, issue #111) | `alerts` | une seule alerte `OUT_OF_ZONE` ouverte par service (`alerts_out_of_zone_open_shift_uk`, index unique partiel) ; service, véhicule et chauffeur toujours connus (`alerts_out_of_zone_shift_ck`) ; la version 32 est prise par `dispatch_settings` (`main`) |
 
 ### Conservation des réponses mémorisées des routes idempotentes
 
@@ -415,6 +416,19 @@ Vue « Flotte en direct » du back-office. Le module dépend désormais, par leu
   - **Escalade par SMS** des alertes de sécurité (arrêtée par l'accusé selon le contrat) : les alertes `SAFETY` sont produites depuis L1-SAF-01, partie 1 (section « Module Sécurité ») ; l'escalade par SMS viendra avec la partie suivante.
 - **Diffusion** : `ALERT_RAISED` à la création, `ALERT_UPDATED` à l'accusé de réception et à la fermeture au retour des positions, sur `/topic/alerts` (voir « Temps réel »).
 - **Pas encore** : paramètres d'administration (`TrackingSettings`) ; autres types d'alerte. L'alerte `MAINTENANCE_DUE` est produite depuis L1-FLT-02, partie 6a (section « Alerte « entretien dû » » du module Flotte).
+
+### Alerte de sortie de la zone de service (L1-TRK-03, partie 3a, issue #111)
+
+Alerte `OUT_OF_ZONE` ouverte pendant un service quand un point en service sort de la zone de service (`sn.fidju.tracking.OutOfZoneAlerts`, appelée par `PositionService` après l'insertion du lot). Décisions du product owner titulaire du 19 novembre 2026 :
+
+- **Sortie** : point en service hors zone dont le point précédent du même service (par heure de mesure) était dans la zone ; sans point précédent dans ce service, un premier point hors zone vaut sortie.
+- **Une seule alerte ouverte par service** : tant que l'alerte `OUT_OF_ZONE` d'un service n'est pas accusée (statut `OPEN`), aucune autre n'est créée pour ce service, même après un retour dans la zone et une nouvelle sortie, et même pour un lot de positions renvoyé après une coupure. Une nouvelle sortie après l'accusé de réception (`acknowledgeAlert`) ouvre une nouvelle alerte. Contrainte tenue par la base : index unique partiel `alerts_out_of_zone_open_shift_uk` sur `alerts (shift_id) WHERE type = 'OUT_OF_ZONE' AND status = 'OPEN'` (`V33__out_of_zone_one_open_alert_per_shift.sql`, qui ajoute aussi `alerts_out_of_zone_shift_ck` : véhicule, chauffeur et service toujours connus). La création insère avec `ON CONFLICT ... DO NOTHING` : aucune lecture préalable, donc aucune fenêtre entre la lecture et l'écriture ; le verrou consultatif du véhicule (`AlertRepository.lockOutOfZone`) fait en plus passer les lots d'un même véhicule l'un après l'autre. Un lot rejoué n'est pas réexaminé : seuls les points réellement insérés le sont.
+- **Aucune zone de service tracée = aucune alerte.**
+- **Pas de fermeture automatique** : le contrat ne prévoit pas de `RESOLVED` pour ce type ; l'alerte se traite par l'accusé de réception.
+- **Temps réel** : `ALERT_RAISED` sur `/topic/alerts` après validation de la transaction du lot ; rien quand la création est refusée parce qu'une alerte du service est ouverte.
+- **Journal** : identifiants de l'alerte, du véhicule, du service et du chauffeur ; jamais une coordonnée.
+
+Tests : `tracking.OutOfZoneAlertsTests` (règle de sortie, dépôts simulés, sans base) ; `tracking.OutOfZoneIntegrationTests` (sur la vraie base : deux sorties sans accusé = une alerte, sortie, accusé, nouvelle sortie = deux alertes, lot renvoyé après une coupure sans doublon, deux lots concurrents = une alerte, refus de l'index et de la contrainte par la base).
 
 ## Module Comptes : code SMS de connexion (`sn.fidju.account`)
 

@@ -115,8 +115,9 @@ class OutOfZoneAlertsTests {
         verifyNoInteractions(messages);
     }
 
+    /** Le dépôt accepte l'insertion (alerte précédente accusée) : la nouvelle sortie ouvre une nouvelle alerte. */
     @Test
-    void returningInsideThenLeavingAgainRaisesASecondAlert() {
+    void returningInsideThenLeavingAgainAfterTheAcknowledgementRaisesASecondAlert() {
         stored.add(position(0, INSIDE));
         stored.add(position(60, OUTSIDE));
 
@@ -126,19 +127,50 @@ class OutOfZoneAlertsTests {
         assertThat(onlyAlert().positionRecordedAt()).isEqualTo(T0.plusSeconds(180));
     }
 
+    /**
+     * Deux sorties dans le même lot : la détection tente les deux insertions et c'est le dépôt (index unique partiel,
+     * V33) qui refuse la seconde, l'alerte du service étant ouverte ; une seule alerte est annoncée.
+     */
     @Test
-    void returnAndSecondExitInTheSameBatchRaiseTwoAlerts() {
+    void returnAndSecondExitInTheSameBatchWhileTheFirstAlertIsOpenRaiseASingleAlert() {
+        when(alerts.insertOutOfZone(any())).thenReturn(true, false);
+
         int created = detect(point(0, INSIDE), point(60, OUTSIDE), point(120, INSIDE), point(180, OUTSIDE));
 
-        assertThat(created).isEqualTo(2);
+        assertThat(created).isEqualTo(1);
         ArgumentCaptor<NewOutOfZoneAlert> captor = ArgumentCaptor.forClass(NewOutOfZoneAlert.class);
         verify(alerts, times(2)).insertOutOfZone(captor.capture());
         assertThat(captor.getAllValues())
                 .extracting(NewOutOfZoneAlert::positionRecordedAt)
                 .containsExactly(T0.plusSeconds(60), T0.plusSeconds(180));
+        verify(messages, times(1)).raised(captor.getAllValues().get(0).id());
+        verify(messages, never()).raised(captor.getAllValues().get(1).id());
     }
 
-    /** Lot renvoyé en désordre après une coupure : l'ordre de mesure compte, pas l'ordre d'arrivée. */
+    /** Une fois la première alerte accusée, le dépôt accepte la seconde : deux alertes, deux annonces. */
+    @Test
+    void returnAndSecondExitInTheSameBatchAfterTheAcknowledgementRaiseTwoAlerts() {
+        int created = detect(point(0, INSIDE), point(60, OUTSIDE), point(120, INSIDE), point(180, OUTSIDE));
+
+        assertThat(created).isEqualTo(2);
+        ArgumentCaptor<NewOutOfZoneAlert> captor = ArgumentCaptor.forClass(NewOutOfZoneAlert.class);
+        verify(alerts, times(2)).insertOutOfZone(captor.capture());
+        verify(messages, times(2)).raised(any());
+    }
+
+    /** Alerte du service encore ouverte (insertion refusée) : rien n'est annoncé, quel que soit le lot. */
+    @Test
+    void anExitRefusedByTheRepositoryAnnouncesNothing() {
+        when(alerts.insertOutOfZone(any())).thenReturn(false);
+        stored.add(position(0, INSIDE));
+
+        int created = detect(point(60, OUTSIDE));
+
+        assertThat(created).isZero();
+        verify(alerts).insertOutOfZone(any());
+        verifyNoInteractions(messages);
+    }
+
     @Test
     void anUnorderedBatchRaisesTheAlertAtTheFirstPointOutsideInMeasuredOrder() {
         int created = detect(point(180, OUTSIDE), point(60, OUTSIDE), point(0, INSIDE), point(120, OUTSIDE));

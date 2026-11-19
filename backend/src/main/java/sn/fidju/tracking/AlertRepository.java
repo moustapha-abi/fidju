@@ -455,10 +455,18 @@ class AlertRepository {
     }
 
     /**
-     * Alerte « sortie de zone » ouverte (L1-TRK-03), sauf si le service en porte déjà une pour la même heure de sortie :
-     * rejouer un lot ne crée pas de doublon. Position et heure de mesure sont celles du premier point hors zone ; le
-     * {@code NOT EXISTS} ne voit que des alertes validées, d'où le verrou du véhicule ({@link #lockOutOfZone}), tenu
-     * jusqu'à la validation de la transaction qui crée l'alerte.
+     * Alerte « sortie de zone » ouverte (L1-TRK-03), à deux conditions, toutes deux sans effet quand elles échouent :
+     * <ul>
+     *   <li>une seule alerte ouverte (non accusée) par service : index unique partiel
+     *       {@code alerts_out_of_zone_open_shift_uk} (V33), sur lequel {@code ON CONFLICT DO NOTHING} écarte l'insertion,
+     *       y compris pour un lot renvoyé après une coupure ; après l'accusé de réception, une nouvelle sortie en ouvre
+     *       une autre (décision du product owner titulaire du 19 novembre 2026) ;</li>
+     *   <li>pas de seconde alerte pour la même heure de sortie du service (le {@code NOT EXISTS}, qui ne voit que des
+     *       alertes validées) : une sortie déjà alertée puis accusée ne rouvre rien si on la revoit.</li>
+     * </ul>
+     * Position et heure de mesure sont celles du point de sortie. Le verrou du véhicule ({@link #lockOutOfZone}), tenu
+     * jusqu'à la validation de la transaction, fait passer deux lots du véhicule l'un après l'autre ; l'index garde la
+     * contrainte en base même si ce verrou venait à manquer.
      */
     static final String INSERT_OUT_OF_ZONE = "INSERT INTO alerts (id, type, status, vehicle_id, driver_id, shift_id,"
             + " position, position_recorded_at, created_at)"
@@ -468,7 +476,8 @@ class AlertRepository {
             + " CAST(:createdAt AS timestamptz)"
             + " WHERE NOT EXISTS (SELECT 1 FROM alerts a WHERE a.type = 'OUT_OF_ZONE'"
             + " AND a.shift_id = CAST(:shiftId AS uuid)"
-            + " AND a.position_recorded_at = CAST(:positionRecordedAt AS timestamptz))";
+            + " AND a.position_recorded_at = CAST(:positionRecordedAt AS timestamptz))"
+            + " ON CONFLICT (shift_id) WHERE type = 'OUT_OF_ZONE' AND status = 'OPEN' DO NOTHING";
 
     /** Espace de noms du verrou « sortie de zone » par véhicule (voir {@link #TABLET_SILENT_LOCK_NAMESPACE}). */
     static final int OUT_OF_ZONE_LOCK_NAMESPACE = 0x4f4f5a4e;
@@ -518,7 +527,8 @@ class AlertRepository {
     }
 
     /**
-     * Crée l'alerte « sortie de zone », sauf si le service en porte déjà une pour cette heure de sortie.
+     * Crée l'alerte « sortie de zone », sauf si le service en porte déjà une ouverte (non accusée) ou une pour cette
+     * heure de sortie.
      *
      * @return vrai si l'alerte a été créée
      */

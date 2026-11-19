@@ -28,8 +28,16 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  * de la zone de service et que le point précédent du <strong>même service</strong> (par heure de mesure) était dans la
  * zone. Le contrat ne dit rien du premier point d'un service : sans point précédent dans ce service, un premier point
  * hors zone vaut sortie (question ouverte de l'issue #111). Tant que le véhicule reste hors zone, les points suivants
- * ne sont pas des sorties : pas de doublon par position. Un retour dans la zone puis une nouvelle sortie crée une
- * nouvelle alerte. Les points hors service n'entrent jamais ici (c'est l'autre alerte).
+ * ne sont pas des sorties : pas de doublon par position. Les points hors service n'entrent jamais ici (c'est l'autre
+ * alerte).
+ *
+ * <p><strong>Une seule alerte ouverte par service</strong> (décision du product owner titulaire du 19 novembre 2026) :
+ * tant que l'alerte {@code OUT_OF_ZONE} d'un service n'est pas accusée (statut {@code OPEN}), aucune autre n'est créée
+ * pour ce service, même après un retour dans la zone et une nouvelle sortie, et même pour un lot de positions renvoyé
+ * après une coupure. Une nouvelle sortie après l'accusé de réception ouvre une nouvelle alerte. La règle est tenue par
+ * la base (index unique partiel, migration V33) : la détection tente l'insertion et ignore le refus, sans lecture
+ * préalable, donc sans fenêtre entre la lecture et l'écriture ; le verrou du véhicule ne fait que passer les lots
+ * l'un après l'autre.
  *
  * <p><strong>Sans zone de service tracée</strong> : aucune alerte, on ne sort pas d'une zone qui n'existe pas. C'est
  * pourquoi la zone est lue par le dépôt interne ({@link ZoneRepository#checkServiceArea}), qui distingue « aucune zone »
@@ -46,12 +54,13 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  * enregistré qui le suit immédiatement dans le même service (hors lot : un point du lot est examiné à son tour) est
  * réexaminé ; s'il est hors zone, il devient une sortie selon l'ordre de mesure, et l'alerte porte sa position et son
  * heure de mesure (même insertion sans doublon). Exemple : lot 1 hors zone à 08:01 et 08:03, lot 2 tardif dans la zone
- * à 08:02 : deux alertes, 08:01 et 08:03.
+ * à 08:02 : 08:03 est une sortie, mais l'alerte de 08:01 est encore ouverte, donc une seule alerte ; si elle a été
+ * accusée entre-temps, une seconde alerte, à 08:03.
  *
  * <p>Aucune fermeture automatique : le contrat ne prévoit pas de {@code RESOLVED} pour ce type
  * ({@code acknowledgeAlert}). L'alerte se traite par l'accusé de réception. Limite connue : un point plus ancien arrivé
- * dans un lot ultérieur, hors zone, devant un point hors zone déjà alerté, crée sa propre alerte ; l'alerte déjà créée
- * n'est pas retirée.
+ * dans un lot ultérieur, hors zone, devant un point hors zone déjà alerté, ne crée rien tant que l'alerte du service
+ * est ouverte ; une fois accusée, il crée sa propre alerte, et l'alerte déjà créée n'est pas retirée.
  *
  * <p><strong>Temps réel</strong> : {@code ALERT_RAISED} sur {@code /topic/alerts} ({@link AlertMessages}), envoyé après
  * la validation de la transaction qui enregistre le lot.
@@ -149,12 +158,15 @@ class OutOfZoneAlerts {
         return raise(shift, next.get().point(), next.get().recordedAt(), now);
     }
 
-    /** Crée l'alerte (sans doublon, sous le verrou du véhicule) et annonce {@code ALERT_RAISED} ; 1 si créée. */
+    /** Crée l'alerte (sans doublon : une seule ouverte par service, sous le verrou du véhicule) et annonce {@code ALERT_RAISED} ; 1 si créée. */
     private int raise(ShiftPeriod shift, GeoPoint point, Instant recordedAt, Instant now) {
         UUID alertId = ids.newId();
         boolean inserted = alerts.insertOutOfZone(new NewOutOfZoneAlert(
                 alertId, shift.vehicleId(), shift.driverId(), shift.shiftId(), point, recordedAt, now));
         if (!inserted) {
+            // Alerte du service encore ouverte (non accusée), ou sortie déjà alertée : rien de plus.
+            log.debug("Sortie de zone sans nouvelle alerte : une alerte est déjà ouverte pour le service {} (véhicule {}).",
+                    shift.shiftId(), shift.vehicleId());
             return 0;
         }
         log.info("Alerte {} « sortie de zone » ouverte : véhicule {}, service {}, chauffeur {}.",
