@@ -11,7 +11,6 @@ import {
   signal,
 } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
@@ -21,12 +20,10 @@ import { Driver } from '../../../api/driver.models';
 import { IdempotencyKey } from '../../../api/idempotency';
 import { ApiError, errorMessageKey, isAccessDenied, toApiError } from '../../../api/problem';
 import { Ride } from '../../../api/ride.models';
-import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe } from '../../../shared/format.pipes';
 import { formatPhoneNumber, ridePlaceLabel } from '../../rides/ride-format';
-import { BackHome } from '../../../shared/back-home';
 
 /** Taille d'une page de chauffeurs disponibles (`limit` maximal du contrat). */
 export const AVAILABLE_DRIVERS_PAGE_SIZE = 100;
@@ -65,12 +62,10 @@ function isOutcomeUnknown(error: ApiError): boolean {
 
 /**
  * Refus définitif : la course ne peut plus être attribuée depuis ce volet (elle n'attend plus
- * l'opérateur, elle a disparu, ou l'action est interdite au compte). Il ne reste qu'à fermer.
+ * l'opérateur, elle a disparu). Il ne reste qu'à fermer.
  */
 function isFinalRefusal(error: ApiError): boolean {
-  return (
-    error.code === 'RIDE_NOT_AWAITING_OPERATOR' || error.status === 403 || error.status === 404
-  );
+  return error.code === 'RIDE_NOT_AWAITING_OPERATOR' || error.status === 404;
 }
 
 /**
@@ -94,14 +89,7 @@ function isFinalRefusal(error: ApiError): boolean {
  */
 @Component({
   selector: 'fj-assign-ride-form',
-  imports: [
-    BackHome,
-    ReactiveFormsModule,
-    TranslatePipe,
-    ErrorAlert,
-    BusyButton,
-    DakarDateTimePipe,
-  ],
+  imports: [ReactiveFormsModule, TranslatePipe, ErrorAlert, BusyButton, DakarDateTimePipe],
   templateUrl: './assign-ride-form.html',
   styleUrls: ['../../rides/cancel-ride/cancel-ride-form.css', './assign-ride-form.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -127,8 +115,6 @@ export class AssignRideForm implements OnInit {
 
   private readonly dispatchApi = inject(DispatchApi);
   private readonly driverApi = inject(DriverApi);
-  private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly key = new IdempotencyKey();
   private driversRequest?: Subscription;
@@ -273,10 +259,6 @@ export class AssignRideForm implements OnInit {
   /** Erreur sans les messages de champ reçus du serveur, jamais recopiés à l'écran. */
   protected withoutFieldMessages(error: ApiError): ApiError {
     return { ...error, fieldErrors: [] };
-  }
-
-  protected reconnect(): void {
-    this.auth.login(this.router.url);
   }
 
   private failed(error: ApiError): void {

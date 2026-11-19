@@ -660,11 +660,16 @@ export class Rides implements OnInit {
   /**
    * Contrôle d'accès pendant qu'un volet est ouvert (détail, « Nouvelle course » ou « Annuler la
    * course ») : la course du volet est relue par son identifiant (`getRide`), ou, pour la création,
-   * la première ligne de la liste (`listRides`, même famille de rôles) ; la réponse est écartée :
+   * la première ligne de la liste (`listRides`) ; la réponse est écartée :
    * le volet et la liste ne changent pas. Sur un refus 401 ou 403 (rôle retiré, session close),
    * tous les volets sont fermés, leurs données effacées de l'écran, et la liste passe à l'état
    * d'erreur de #335 (`accessRefused`). Toute autre erreur est ignorée : le volet garde ses
-   * données, le tour suivant réessaie. Pas de contrôle pendant un envoi : sa réponse dit déjà si
+   * données, le tour suivant réessaie.
+   *
+   * Limite : `getRide` et `listRides` admettent plus de rôles (OPERATOR, FLEET_MANAGER, SUPPORT)
+   * que `createOperatorRide` et `cancelRide` (OPERATOR seul). Un compte passé d'OPERATOR à
+   * SUPPORT ou FLEET_MANAGER garde donc le volet ouvert jusqu'à l'envoi, qui reçoit le 403, ferme
+   * le volet et efface tout (`denied`). Pas de contrôle pendant un envoi : sa réponse dit déjà si
    * l'accès est refusé (`saved`, `denied`), et le volet ne peut pas être fermé sous lui.
    */
   private probeAccess(): void {
@@ -714,6 +719,8 @@ export class Rides implements OnInit {
     this.cancelOutcomeUnknown = false;
     this.notice.set(null);
     this.dropSilentRefresh();
+    clearTimeout(this.pushAnnounceTimer);
+    this.pushAnnounceTimer = undefined;
     this.resyncAfterDrawer = false;
     this.received.clear();
     this.known.clear();

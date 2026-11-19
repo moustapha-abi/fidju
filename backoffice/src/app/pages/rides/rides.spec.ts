@@ -1122,6 +1122,26 @@ describe('Courses : liste', () => {
         expectState(403);
       });
 
+      it.each([401, 403])(
+        'un refus %i de l’envoi de l’annulation (denied) ferme le volet et efface liste et client',
+        async (status) => {
+          await load([HAILED, OPERATOR]);
+          await openCancel();
+          const reason = drawer().querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+          reason.value = 'Client injoignable (démo)';
+          reason.dispatchEvent(new Event('input'));
+          drawer().querySelector('form')?.dispatchEvent(new Event('submit'));
+          await settle();
+          const { body, init } = refusal(status);
+          http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel')).flush(body, init);
+          await settle();
+
+          expectNoRideData();
+          expectState(status);
+          expect(text(root)).not.toContain('Client injoignable (démo)');
+        },
+      );
+
       it('pas de contrôle d’accès pendant l’envoi de l’annulation : sa réponse suffit', async () => {
         await load([HAILED, OPERATOR]);
         await openCancel();
@@ -1516,6 +1536,32 @@ describe('Courses : liste', () => {
       await push({ ...OPERATOR, status: 'RECHERCHE', version: OPERATOR.version + 5 });
 
       expect(cell(1, 'ride-status')).toBe('Acceptée');
+    });
+
+    it('refus d’accès : l’annonce regroupée en attente est annulée avec les volets', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      await push(ride({ id: 'r-4', revision: 1, createdAt: '2026-10-31T10:25:00Z' }));
+      expect(rows()).toHaveLength(3);
+
+      // Volet d'annulation ouvert puis envoi refusé, avant la fin du délai de regroupement.
+      (root.querySelector(`[data-cancel-ride="${OPERATOR.id}"]`) as HTMLButtonElement).click();
+      await settle();
+      const dialog = root.querySelector('dialog') as HTMLDialogElement;
+      const reason = dialog.querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+      reason.value = 'Client injoignable (démo)';
+      reason.dispatchEvent(new Event('input'));
+      dialog.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await settle();
+      http
+        .expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel'))
+        .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+      expect(root.querySelector('.state-error')).not.toBeNull();
+
+      // Le délai passé, aucune annonce « Liste mise à jour » ne vient décrire une liste effacée.
+      await new Promise((resolve) => setTimeout(resolve, RIDES_PUSH_ANNOUNCE_MS));
+      expect(await announced()).toBe('');
     });
 
     it('ajoute une nouvelle course en tête et l’annonce une seule fois, regroupée', async () => {

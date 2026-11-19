@@ -11,14 +11,12 @@ import {
   viewChild,
 } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { IdempotencyKey } from '../../../api/idempotency';
 import { ApiError, isAccessDenied, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import { Ride, RIDE_CANCELLATION_LIMITS, RideCancellation } from '../../../api/ride.models';
-import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { FieldMessage } from '../../../shared/field-message';
@@ -38,11 +36,11 @@ function isOutcomeUnknown(error: ApiError): boolean {
 
 /**
  * Refus définitif : la course ne peut plus être annulée depuis ce volet (déjà prise en charge,
- * terminée ou annulée ; disparue ; action interdite au compte). Le bouton de confirmation est
+ * terminée ou annulée). Le bouton de confirmation est
  * retiré, il ne reste qu'à fermer le volet.
  */
 function isFinalRefusal(error: ApiError): boolean {
-  return error.code === 'RIDE_NOT_CANCELLABLE' || error.status === 403 || error.status === 404;
+  return error.code === 'RIDE_NOT_CANCELLABLE' || error.status === 404;
 }
 
 /**
@@ -97,8 +95,6 @@ export class CancelRideForm {
   readonly denied = output<ApiError>();
 
   private readonly rideApi = inject(RideApi);
-  private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly key = new IdempotencyKey();
 
   protected readonly limits = RIDE_CANCELLATION_LIMITS;
@@ -163,10 +159,6 @@ export class CancelRideForm {
       },
       error: (failure: unknown) => this.failed(toApiError(failure)),
     });
-  }
-
-  protected reconnect(): void {
-    this.auth.login(this.router.url);
   }
 
   private failed(error: ApiError): void {

@@ -17,7 +17,6 @@ import {
   ReactiveFormsModule,
   Validators,
 } from '@angular/forms';
-import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
@@ -35,7 +34,6 @@ import {
   Ride,
 } from '../../../api/ride.models';
 import { Position } from '../../../api/zone.models';
-import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { focusErrorAlertIn } from '../../../shared/error-focus';
@@ -124,8 +122,6 @@ export class NewRideForm {
 
   private readonly pricingApi = inject(PricingApi);
   private readonly rideApi = inject(RideApi);
-  private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly estimateKey = new IdempotencyKey();
   private readonly rideKey = new IdempotencyKey();
@@ -280,10 +276,6 @@ export class NewRideForm {
     } else {
       this.requestEstimate();
     }
-  }
-
-  protected reconnect(): void {
-    this.auth.login(this.router.url);
   }
 
   private requestEstimate(): void {
