@@ -16,6 +16,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { PricingZones } from './pricing-zones';
 import { ZonesSection } from './zones/zones-section';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 /** Partie « zones » remplacée : elle a ses propres tests (`zones-section.spec.ts`). */
 @Component({ selector: 'fj-zones-section', template: '<section>Zones (simulées)</section>' })
@@ -247,6 +248,7 @@ describe('Tarifs et zones', () => {
 
       expect(root.textContent).toContain("Votre compte n'a pas le droit");
       expect(hasButton('Réessayer')).toBe(false);
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {
@@ -259,6 +261,7 @@ describe('Tarifs et zones', () => {
 
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalled();
+      expectNoBackHome(root);
     });
 
     it('place le focus sur le champ du montant à l’ouverture du volet', async () => {

@@ -34,6 +34,7 @@ import {
 import { AlertAcknowledgementForm } from '../alert-acknowledgement/alert-acknowledgement-form';
 import { maintenanceDueLines } from './maintenance-due-format';
 import { MAINTENANCE_ROLES } from './maintenance-plans';
+import { BackHome } from '../../shared/back-home';
 
 /** Type d'alerte suivi par la section (L1-FLT-02, partie 6c). */
 export const MAINTENANCE_DUE_ALERT_TYPE: AlertType = 'MAINTENANCE_DUE';
@@ -131,7 +132,7 @@ function isAccessRefusal(error: ApiError | null): boolean {
  */
 @Component({
   selector: 'fj-maintenance-due-alerts',
-  imports: [TranslatePipe, DakarDateTimePipe, Drawer, AlertAcknowledgementForm],
+  imports: [BackHome, TranslatePipe, DakarDateTimePipe, Drawer, AlertAcknowledgementForm],
   templateUrl: './maintenance-due-alerts.html',
   styleUrls: ['./fleet-assets.css', './maintenance-due-alerts.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

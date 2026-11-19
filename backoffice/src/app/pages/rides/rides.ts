@@ -48,6 +48,7 @@ import {
   ridePlaceLabel,
   rideStatusKey,
 } from './ride-format';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôles du back-office dans le contrat (`x-roles`) de `listRides` : sans ADMIN. */
 export const RIDE_READ_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'];
@@ -156,6 +157,7 @@ interface Notice {
 @Component({
   selector: 'fj-rides',
   imports: [
+    BackHome,
     TranslatePipe,
     ReactiveFormsModule,
     DakarDateTimePipe,

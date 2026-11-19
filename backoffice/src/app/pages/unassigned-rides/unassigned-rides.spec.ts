@@ -29,6 +29,7 @@ import {
   UnassignedRides,
 } from './unassigned-rides';
 import { waitingTime } from './waiting-time';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const QUEUE_URL = '/api/v1/dispatch/unassigned-rides';
 const NOW = new Date('2026-11-02T10:30:00Z');
@@ -302,6 +303,7 @@ describe('Demandes sans chauffeur : liste', () => {
 
       expect(text(root.querySelector('.state-error'))).toContain("n'a pas le droit");
       expect(root.querySelector('.state-error button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {
@@ -311,6 +313,7 @@ describe('Demandes sans chauffeur : liste', () => {
 
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalled();
+      expectNoBackHome(root);
     });
   });
 

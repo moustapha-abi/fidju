@@ -24,6 +24,7 @@ import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
 import { DriversList } from './drivers/drivers-list';
 import { PlannedShifts } from './planning/planned-shifts';
 import { PLANNED_SHIFT_ROLES } from './planning/planning-format';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listShifts`. */
 export const SHIFT_READ_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'ADMIN'];
@@ -77,6 +78,7 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
 @Component({
   selector: 'fj-drivers-shifts',
   imports: [
+    BackHome,
     TranslatePipe,
     ReactiveFormsModule,
     DakarDateTimePipe,

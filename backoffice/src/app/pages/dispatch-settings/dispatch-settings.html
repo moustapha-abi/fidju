@@ -27,6 +27,8 @@
       <button type="button" class="btn btn-secondary" (click)="retry()">
         {{ 'common.retry' | translate }}
       </button>
+    } @else {
+      <fj-back-home />
     }
   </div>
 } @else {

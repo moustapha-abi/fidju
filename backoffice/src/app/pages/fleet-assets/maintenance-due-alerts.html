@@ -75,6 +75,8 @@
           <button type="button" class="btn btn-secondary" (click)="reload()">
             {{ 'common.retry' | translate }}
           </button>
+        } @else {
+          <fj-back-home />
         }
       </div>
     } @else if (current.items.length === 0) {

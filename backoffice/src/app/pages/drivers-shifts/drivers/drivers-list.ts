@@ -21,6 +21,7 @@ import { BackofficeRole } from '../../../auth/roles';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { formatDakarDateTime } from '../../../shared/format.pipes';
 import { LiveMessage } from '../../../shared/live-message';
+import { BackHome } from '../../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listDrivers`. */
 export const DRIVER_READ_ROLES: readonly BackofficeRole[] = [
@@ -92,7 +93,7 @@ const RATING = new Intl.NumberFormat('fr-FR', {
  */
 @Component({
   selector: 'fj-drivers-list',
-  imports: [TranslatePipe, ReactiveFormsModule, ErrorAlert],
+  imports: [BackHome, TranslatePipe, ReactiveFormsModule, ErrorAlert],
   templateUrl: './drivers-list.html',
   styleUrls: ['../drivers-shifts.css', './drivers-list.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

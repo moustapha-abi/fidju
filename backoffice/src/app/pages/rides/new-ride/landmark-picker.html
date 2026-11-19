@@ -103,6 +103,8 @@
             <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
               {{ 'common.retry' | translate }}
             </button>
+          } @else {
+            <fj-back-home [small]="true" />
           }
         }
       }

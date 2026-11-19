@@ -34,6 +34,7 @@ import {
 } from '../rides/ride-format';
 import { AssignRideForm, RideAssigned } from './assign-ride/assign-ride-form';
 import { waitingTime } from './waiting-time';
+import { BackHome } from '../../shared/back-home';
 
 /**
  * Rôles du contrat (`x-roles`) de `listUnassignedRides` et `assignRideManually` : l'opérateur
@@ -108,6 +109,7 @@ interface Notice {
 @Component({
   selector: 'fj-unassigned-rides',
   imports: [
+    BackHome,
     TranslatePipe,
     DakarDateTimePipe,
     IntegerPipe,

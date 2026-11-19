@@ -133,6 +133,8 @@
         <button type="button" class="btn btn-secondary" (click)="loadShifts()">
           {{ 'common.retry' | translate }}
         </button>
+      } @else {
+        <fj-back-home />
       }
     </div>
   } @else if (shifts().items.length === 0) {

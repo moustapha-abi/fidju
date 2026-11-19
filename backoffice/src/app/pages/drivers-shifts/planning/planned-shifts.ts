@@ -39,6 +39,7 @@ import {
   plannedShiftDriverName,
   plannedShiftStatusKey,
 } from './planning-format';
+import { BackHome } from '../../../shared/back-home';
 
 /** Taille d'une page de créneaux (`limit`, de 1 à 100 dans le contrat). */
 export const PLANNED_SHIFT_PAGE_SIZE = 20;
@@ -84,6 +85,7 @@ type PeriodError = 'invalidFrom' | 'invalidTo' | 'toBeforeFrom';
 @Component({
   selector: 'fj-planned-shifts',
   imports: [
+    BackHome,
     TranslatePipe,
     ReactiveFormsModule,
     DakarDateTimePipe,

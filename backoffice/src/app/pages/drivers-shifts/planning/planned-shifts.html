@@ -173,6 +173,8 @@
         <button type="button" class="btn btn-secondary" (click)="loadPlanning()">
           {{ 'common.retry' | translate }}
         </button>
+      } @else {
+        <fj-back-home />
       }
     </div>
   } @else if (planning().items.length === 0) {

@@ -28,6 +28,7 @@ import {
   UNPAID_PAGE_SIZE,
   UnpaidRides,
 } from './unpaid-rides';
+import { expectBackHome } from '../../../../testing/back-home';
 
 const UNPAID_URL = '/api/v1/payments/unpaid-rides';
 const RIDES_URL = '/api/v1/rides';
@@ -325,6 +326,7 @@ describe('Courses non payées', () => {
       );
       expect(hasButton('Réessayer')).toBe(false);
       expect(root.querySelector('table')).toBeNull();
+      expectBackHome(root);
     });
 
     it('réseau : « Réessayer » relit la première page', async () => {

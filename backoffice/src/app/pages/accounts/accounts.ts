@@ -27,6 +27,7 @@ import { LiveMessage } from '../../shared/live-message';
 import { accountEmployeeNumber, accountName, accountRoleKey } from './account-format';
 import { AccountChange, AccountDetail } from './account-detail/account-detail';
 import { AccountForm } from './account-form/account-form';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listUsers` et de `getUser` : l'administrateur seul. */
 export const ACCOUNT_READ_ROLES: readonly BackofficeRole[] = ['ADMIN'];
@@ -85,7 +86,15 @@ interface Notice {
  */
 @Component({
   selector: 'fj-accounts',
-  imports: [TranslatePipe, ReactiveFormsModule, ErrorAlert, Drawer, AccountDetail, AccountForm],
+  imports: [
+    BackHome,
+    TranslatePipe,
+    ReactiveFormsModule,
+    ErrorAlert,
+    Drawer,
+    AccountDetail,
+    AccountForm,
+  ],
   templateUrl: './accounts.html',
   styleUrl: './accounts.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
