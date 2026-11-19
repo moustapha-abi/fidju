@@ -423,7 +423,7 @@ class RideDropoffApiIntegrationTests {
         expectProblem(setDropoff(driverA, "DRIVER", ride, key, body(DROPOFF_LAT, DROPOFF_LNG, OTHER_LABEL)), 422,
                 "IDEMPOTENCY_KEY_REUSED");
         expectProblem(setDropoff(driverA, "DRIVER", ride, key,
-                        body.replace("}}", "}},\"occurredAt\":\"2026-11-07T08:00:00Z\"")), 422,
+                        body.substring(0, body.length() - 1) + ",\"occurredAt\":\"2026-11-07T08:00:00Z\"}"), 422,
                 "IDEMPOTENCY_KEY_REUSED");
         UUID other = insertHailedRide(driverA, V1, shiftA, "ANNULEE", false);
         expectProblem(setDropoff(driverA, "DRIVER", other, key, body), 422, "IDEMPOTENCY_KEY_REUSED");
