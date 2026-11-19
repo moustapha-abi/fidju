@@ -80,6 +80,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code DRIVER} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/dispatch/settings} : en plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ;
+ *       toute autre méthode sur ce chemin ({@code updateDispatchSettings}) : le rôle {@code ADMIN} ; vérifiés par le
+ *       filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
  *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/safety/alerts} ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : en plus, quelle que
@@ -275,6 +278,12 @@ class SecurityConfiguration {
     /** Attribution manuelle d'une course ({@code assignRideManually}, tag {@code dispatch}, L1-DSP-02). */
     static final String RIDE_ASSIGNMENT_PATH = "/api/v1/dispatch/rides/*/assignment";
 
+    /** Paramètres d'attribution ({@code getDispatchSettings} et {@code updateDispatchSettings}, L1-DSP-01). */
+    static final String DISPATCH_SETTINGS_PATH = "/api/v1/admin/dispatch/settings";
+
+    /** {@code x-roles} de {@code getDispatchSettings} ; {@code updateDispatchSettings} est réservée à {@code ADMIN}. */
+    static final String[] DISPATCH_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
+
     /** Repères locaux ({@code listLandmarks}, tag {@code ride}, L1-RID-02) : seule route sous ce chemin. */
     static final String[] LANDMARK_PATHS = {"/api/v1/places/landmarks", "/api/v1/places/landmarks/**"};
 
@@ -445,6 +454,11 @@ class SecurityConfiguration {
                         // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
                         .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())
+                        // Paramètres d'attribution (x-roles [OPERATOR, ADMIN] en lecture, [ADMIN] en écriture) : refus
+                        // au filtre des autres rôles, avant toute lecture de l'en-tête Idempotency-Key ou du corps
+                        // (même principe que C57).
+                        .requestMatchers(HttpMethod.GET, DISPATCH_SETTINGS_PATH).hasAnyRole(DISPATCH_SETTINGS_READ_ROLES)
+                        .requestMatchers(DISPATCH_SETTINGS_PATH).hasRole(Role.ADMIN.name())
                         // Repères locaux (listLandmarks, x-roles [PASSENGER, DRIVER, OPERATOR]) : refus au filtre des
                         // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
                         // méthode (même principe que C57).
