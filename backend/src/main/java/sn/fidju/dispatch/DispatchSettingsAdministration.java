@@ -21,8 +21,10 @@ import sn.fidju.shared.IdGenerator;
  * enregistré.
  *
  * <p>Des valeurs identiques à celles en vigueur ne changent rien : la réponse est la même {@code 200}, sans nouvelle
- * ligne de journal ni nouvelle date. C'est ce qui rend un renvoi de la même requête (même avec la même
- * {@code Idempotency-Key}, que le module ne mémorise pas, comme la modification du tarif) sans effet en double.
+ * ligne de journal ni nouvelle date. Sans {@code Idempotency-Key}, c'est ce qui rend un renvoi de la même requête sans
+ * effet en double. Avec la clé, {@link DispatchIdempotency} mémorise la réponse et la rejoue : un renvoi tardif d'une
+ * ancienne requête n'est plus réappliqué après une saisie plus récente. Cette classe est appelée dans la transaction
+ * de {@link DispatchIdempotency} (même transaction que la mémorisation).
  */
 @Service
 @Transactional

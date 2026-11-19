@@ -11,7 +11,10 @@
  * <p>L1-DSP-01, partie 2 : paramètres d'attribution (rayon de recherche, délai de réponse, nombre de tentatives).
  * Routes {@code GET} et {@code PUT /api/v1/admin/dispatch/settings} ({@code DispatchSettingsController}), stockage
  * en une seule ligne ({@code dispatch_settings}, migration V32) sans aucune valeur par défaut, et journal des
- * modifications ({@code dispatch_settings_changes} : qui, quand, anciennes et nouvelles valeurs). API publique de
+ * modifications ({@code dispatch_settings_changes} : qui, quand, anciennes et nouvelles valeurs). L'{@code Idempotency-Key},
+ * facultative sur {@code PUT}, est mémorisée quand elle est envoyée ({@code DispatchIdempotency}, table
+ * {@code dispatch_idempotent_requests} de la migration V32, conservée 30 jours, ADR 0047) : un renvoi tardif d'une
+ * ancienne saisie n'efface pas une saisie plus récente. API publique de
  * lecture : {@link sn.fidju.dispatch.DispatchSettingsService#current()} (vide tant que rien n'a été saisi), pas encore
  * utilisée : la bascule de l'ADR 0039 ne la consulte pas.
  *

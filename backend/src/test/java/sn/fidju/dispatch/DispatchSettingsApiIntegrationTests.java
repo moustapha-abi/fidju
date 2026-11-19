@@ -3,6 +3,7 @@ package sn.fidju.dispatch;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -68,6 +69,7 @@ class DispatchSettingsApiIntegrationTests {
         JdbcTemplate owner = TestDatabase.owner();
         owner.update("DELETE FROM fidju.dispatch_settings");
         owner.update("DELETE FROM fidju.dispatch_settings_changes");
+        owner.update("DELETE FROM fidju.dispatch_idempotent_requests");
         TestTablets.ensureRoleTablet(jdbc);
     }
 
@@ -456,6 +458,192 @@ class DispatchSettingsApiIntegrationTests {
         assertThat(journalRows()).isEqualTo(1);
     }
 
+    /** Même clé, même corps : la réponse mémorisée est rejouée telle quelle, une seule ligne de journal. */
+    @Test
+    void aKeyedReplayGetsTheStoredResponseWithTheReplayedHeader() throws Exception {
+        UUID admin = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+
+        String first = mvc.perform(putKeyed(BODY, admin, key))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String second = mvc.perform(putKeyed(BODY, admin, key))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertThat(second).isEqualTo(first);
+        assertThat(JsonPath.<Integer>read(second, "$.searchRadiusMeters")).isEqualTo(1500);
+        assertThat(JsonPath.<Integer>read(second, "$.offerTimeoutSeconds")).isEqualTo(20);
+        assertThat(JsonPath.<Integer>read(second, "$.maxAttempts")).isEqualTo(3);
+        assertThat(settingsRows()).isEqualTo(1);
+        assertThat(journalRows()).isEqualTo(1);
+        assertThat(idempotentRows()).isEqualTo(1);
+    }
+
+    /**
+     * Scénario de la revue : A avec la clé K, puis une saisie B (sans clé), puis le renvoi tardif de A avec K. Le renvoi
+     * reçoit la réponse mémorisée de A, les paramètres en vigueur restent B, le journal ne bouge pas.
+     */
+    @Test
+    void aLateReplayOfAnOlderRequestDoesNotOverwriteALaterSave() throws Exception {
+        UUID admin = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        mvc.perform(putKeyed(BODY, admin, key)).andExpect(status().isOk());
+        mvc.perform(put(OTHER_BODY, "ADMIN", admin)).andExpect(status().isOk());
+        assertThat(journalRows()).isEqualTo(2);
+
+        mvc.perform(putKeyed(BODY, admin, key))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.searchRadiusMeters").value(1500))
+                .andExpect(jsonPath("$.offerTimeoutSeconds").value(20))
+                .andExpect(jsonPath("$.maxAttempts").value(3));
+
+        mvc.perform(get("ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.searchRadiusMeters").value(2500))
+                .andExpect(jsonPath("$.offerTimeoutSeconds").value(30))
+                .andExpect(jsonPath("$.maxAttempts").value(5));
+        assertThat(journalRows()).isEqualTo(2);
+        assertThat(settingsRows()).isEqualTo(1);
+    }
+
+    /** Idem quand B porte sa propre clé. */
+    @Test
+    void aLateReplayAfterASaveWithAnotherKeyDoesNotOverwriteIt() throws Exception {
+        UUID admin = UUID.randomUUID();
+        UUID keyA = UUID.randomUUID();
+        mvc.perform(putKeyed(BODY, admin, keyA)).andExpect(status().isOk());
+        mvc.perform(putKeyed(OTHER_BODY, admin, UUID.randomUUID())).andExpect(status().isOk());
+
+        mvc.perform(putKeyed(BODY, admin, keyA))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+
+        mvc.perform(get("ADMIN")).andExpect(jsonPath("$.searchRadiusMeters").value(2500));
+        assertThat(journalRows()).isEqualTo(2);
+        assertThat(idempotentRows()).isEqualTo(2);
+    }
+
+    /** Même clé, autres valeurs : 422, rien n'est traité ni mémorisé. */
+    @Test
+    void theSameKeyWithAnotherBodyIsRefusedAndWritesNothing() throws Exception {
+        UUID admin = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        mvc.perform(putKeyed(BODY, admin, key)).andExpect(status().isOk());
+
+        mvc.perform(putKeyed(OTHER_BODY, admin, key))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_REUSED"))
+                .andExpect(jsonPath("$.status").value(422))
+                .andExpect(jsonPath("$.type").value("https://fidju.sn/problems/idempotency-key-reused"))
+                .andExpect(jsonPath("$.instance").value(PATH));
+
+        mvc.perform(get("ADMIN")).andExpect(jsonPath("$.searchRadiusMeters").value(1500));
+        assertThat(journalRows()).isEqualTo(1);
+        assertThat(idempotentRows()).isEqualTo(1);
+    }
+
+    /** La clé est rattachée à l'appelant : un autre administrateur qui envoie la même clé fait une autre requête. */
+    @Test
+    void theSameKeyFromAnotherAdministratorIsAnotherRequest() throws Exception {
+        UUID key = UUID.randomUUID();
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        mvc.perform(putKeyed(BODY, first, key)).andExpect(status().isOk());
+
+        mvc.perform(putKeyed(OTHER_BODY, second, key))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.searchRadiusMeters").value(2500));
+
+        mvc.perform(get("ADMIN")).andExpect(jsonPath("$.searchRadiusMeters").value(2500));
+        assertThat(journalRows()).isEqualTo(2);
+        assertThat(idempotentRows()).isEqualTo(2);
+    }
+
+    /** Une requête invalide est refusée avant la clé : rien n'est mémorisé, la clé reste utilisable. */
+    @Test
+    void anInvalidKeyedBodyIsRefusedAndNotStored() throws Exception {
+        UUID admin = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+
+        mvc.perform(putKeyed("{\"searchRadiusMeters\":0,\"offerTimeoutSeconds\":20,\"maxAttempts\":3}", admin, key))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        assertThat(idempotentRows()).isZero();
+
+        mvc.perform(putKeyed(BODY, admin, key))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+        assertThat(journalRows()).isEqualTo(1);
+    }
+
+    /** Sans en-tête, rien n'est mémorisé. */
+    @Test
+    void withoutAKeyNothingIsStored() throws Exception {
+        mvc.perform(put(BODY, "ADMIN")).andExpect(status().isOk());
+        mvc.perform(put(OTHER_BODY, "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"));
+
+        assertThat(idempotentRows()).isZero();
+    }
+
+    /** Valeurs identiques à celles en vigueur, avec une autre clé : 200, rien au journal, nouvelle clé mémorisée. */
+    @Test
+    void identicalValuesWithANewKeyChangeNothingButStoreTheKey() throws Exception {
+        UUID admin = UUID.randomUUID();
+        mvc.perform(put(BODY, "ADMIN", admin)).andExpect(status().isOk());
+
+        mvc.perform(putKeyed(BODY, admin, UUID.randomUUID()))
+                .andExpect(status().isOk())
+                .andExpect(header().doesNotExist("Idempotent-Replayed"))
+                .andExpect(jsonPath("$.searchRadiusMeters").value(1500));
+
+        assertThat(journalRows()).isEqualTo(1);
+        assertThat(idempotentRows()).isEqualTo(1);
+    }
+
+    /** Requête de même clé en cours de traitement (verrou tenu) : 409, rien n'est mémorisé ni écrit. */
+    @Test
+    void aRequestWhoseKeyIsBeingProcessedGetsConflict() throws Exception {
+        UUID admin = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+        try (java.sql.Connection holder = jdbc.getDataSource().getConnection()) {
+            holder.setAutoCommit(false);
+            try (java.sql.PreparedStatement lock = holder.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+                lock.setLong(1, DispatchIdempotency.lockKey(admin, key));
+                lock.execute();
+            }
+            try {
+                mvc.perform(putKeyed(BODY, admin, key))
+                        .andExpect(status().isConflict())
+                        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                        .andExpect(jsonPath("$.code").value("IDEMPOTENCY_REQUEST_IN_PROGRESS"))
+                        .andExpect(jsonPath("$.status").value(409))
+                        .andExpect(jsonPath("$.instance").value(PATH));
+                assertThat(settingsRows()).isZero();
+                assertThat(idempotentRows()).isZero();
+            } finally {
+                holder.rollback();
+            }
+        }
+
+        // Verrou libéré : la même clé est traitée.
+        mvc.perform(putKeyed(BODY, admin, key)).andExpect(status().isOk());
+        assertThat(journalRows()).isEqualTo(1);
+    }
+
     /** Deux premières saisies en même temps : l'une après l'autre, jamais d'erreur ni de ligne en double. */
     @Test
     void concurrentFirstSavesAreSerialized() throws Exception {
@@ -505,6 +693,14 @@ class DispatchSettingsApiIntegrationTests {
                 .header(HttpHeaders.AUTHORIZATION, TestTokens.tokenFor(role).subject(subject.toString()).bearer())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body);
+    }
+
+    private MockHttpServletRequestBuilder putKeyed(String body, UUID subject, UUID key) {
+        return put(body, "ADMIN", subject).header("Idempotency-Key", key.toString());
+    }
+
+    private int idempotentRows() {
+        return jdbc.queryForObject("SELECT count(*) FROM fidju.dispatch_idempotent_requests", Integer.class);
     }
 
     private int settingsRows() {

@@ -75,3 +75,32 @@ COMMENT ON COLUMN dispatch_settings_changes.changed_by_user_id IS
 COMMENT ON COLUMN dispatch_settings_changes.changed_at IS 'Heure de la modification, horloge du cœur (UTC).';
 COMMENT ON COLUMN dispatch_settings_changes.previous_radius_meters IS
     'Anciennes valeurs (trois colonnes previous_*) : NULL à la première saisie.';
+
+-- 3. dispatch_idempotent_requests : réponses mémorisées de updateDispatchSettings quand l'en-tête Idempotency-Key est
+--    envoyé (facultatif sur cette opération). Même forme que safety_idempotent_requests (V31) : sans elle, le renvoi
+--    tardif d'une requête A (clé K) après une saisie B réappliquerait A et effacerait B. Clé rattachée à l'appelant
+--    (sub du jeton). Conservée 30 jours (ADR 0047, point 6), purgée par DispatchIdempotentResponsePurge. Les droits de
+--    fidju_app (SELECT, INSERT, DELETE pour la purge) viennent des droits par défaut : aucun GRANT ici.
+CREATE TABLE dispatch_idempotent_requests (
+    id              uuid        NOT NULL,
+    caller_id       uuid        NOT NULL,
+    idempotency_key uuid        NOT NULL,
+    operation       varchar(40) NOT NULL,
+    request_hash    bytea       NOT NULL,
+    response_status integer     NOT NULL,
+    response_body   text        NOT NULL,
+    created_at      timestamptz NOT NULL,
+    CONSTRAINT dispatch_idempotent_requests_pk PRIMARY KEY (id),
+    CONSTRAINT dispatch_idempotent_requests_caller_key_uk UNIQUE (caller_id, idempotency_key),
+    -- Empreinte SHA-256 de l'opération et des trois valeurs.
+    CONSTRAINT dispatch_idempotent_requests_request_hash_ck CHECK (octet_length(request_hash) = 32),
+    CONSTRAINT dispatch_idempotent_requests_response_status_ck CHECK (response_status BETWEEN 200 AND 499)
+);
+
+COMMENT ON TABLE dispatch_idempotent_requests IS
+    'Réponses mémorisées des opérations du module dispatch par clé Idempotency-Key (updateDispatchSettings, L1-DSP-01) ; conservées 30 jours (ADR 0047).';
+COMMENT ON COLUMN dispatch_idempotent_requests.caller_id IS 'Appelant : identifiant du compte Keycloak (sub du jeton).';
+COMMENT ON COLUMN dispatch_idempotent_requests.request_hash IS
+    'Empreinte SHA-256 de l''opération et des trois valeurs envoyées.';
+COMMENT ON COLUMN dispatch_idempotent_requests.response_body IS
+    'Réponse rendue : les trois paramètres d''attribution ; supprimée avec la ligne.';

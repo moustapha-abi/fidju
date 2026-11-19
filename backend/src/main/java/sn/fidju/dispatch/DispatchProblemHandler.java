@@ -1,9 +1,6 @@
 package sn.fidju.dispatch;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -18,12 +15,14 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * {@code application/problem+json}, avec le champ {@code code} du contrat : {@code 400 VALIDATION_ERROR} (champ en
  * cause dans {@code errors[0].field}) et {@code 404 DISPATCH_SETTINGS_NOT_SET}. Le champ {@code detail} est un texte
  * fixe du module, jamais le message d'une exception technique. Les refus d'accès (401, 403) sont rendus par la sécurité
- * du cœur ({@code sn.fidju.account.security}).
+ * du cœur ({@code sn.fidju.account.security}). Les {@code 409 IDEMPOTENCY_REQUEST_IN_PROGRESS} et
+ * {@code 422 IDEMPOTENCY_KEY_REUSED} sont rendus par {@link DispatchIdempotency}, avec le même corps
+ * ({@link DispatchProblems}).
  */
 @RestControllerAdvice(assignableTypes = DispatchSettingsController.class)
 class DispatchProblemHandler {
 
-    static final String TYPE_BASE = "https://fidju.sn/problems/";
+    static final String TYPE_BASE = DispatchProblems.TYPE_BASE;
 
     @ExceptionHandler(DispatchException.class)
     public ResponseEntity<Map<String, Object>> dispatchError(DispatchException e, HttpServletRequest request) {
@@ -61,18 +60,8 @@ class DispatchProblemHandler {
 
     private static ResponseEntity<Map<String, Object>> problem(
             DispatchErrorCode code, String detail, String field, HttpServletRequest request) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("type", TYPE_BASE + code.name().toLowerCase(Locale.ROOT).replace('_', '-'));
-        body.put("title", code.title());
-        body.put("status", code.httpStatus());
-        body.put("detail", detail);
-        body.put("instance", request.getRequestURI());
-        body.put("code", code.name());
-        if (code == DispatchErrorCode.VALIDATION_ERROR && field != null) {
-            body.put("errors", List.of(Map.of("field", field, "message", detail)));
-        }
         return ResponseEntity.status(code.httpStatus())
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                .body(body);
+                .body(DispatchProblems.body(code, detail, field, request.getRequestURI()));
     }
 }
