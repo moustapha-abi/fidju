@@ -62,7 +62,8 @@ import sn.fidju.tracking.RoutingUnavailableException;
  * remontée dans la pull request). Le classement à vol d'oiseau, que le dossier écarte, n'est pas utilisé en repli.
  *
  * <p><strong>Concurrence</strong> : toute proposition, clôture ou retrait prend d'abord le verrou consultatif unique du
- * module ({@link DispatchOffers#lockProposals}), si bien que deux expirations, ou une expiration et une relecture
+ * module ({@link DispatchOffers#lockProposals}), puis, juste avant d'insérer, le verrou du service du candidat
+ * ({@link DriverAvailability#lockIfAvailable}, voir {@link #firstStillAvailable}), si bien que deux expirations, ou une expiration et une relecture
  * d'événement, passent l'une après l'autre ; les index uniques de la migration V34 (une proposition en attente par
  * course et par chauffeur, un rang par course) restent la dernière garde. Le verrou est tenu pendant les appels au
  * service d'itinéraires (délais bornés, {@code fidju.routing.osrm.*}) : au pilote, quelques courses par heure.
@@ -212,7 +213,43 @@ class DispatchAttribution {
             handOver(rideId, HandoverReason.NO_CANDIDATE);
             return;
         }
-        offer(rideId, ranked.get(0), made + 1, current);
+        Optional<Candidate> chosen = firstStillAvailable(ranked);
+        if (chosen.isEmpty()) {
+            handOver(rideId, HandoverReason.NO_CANDIDATE);
+            return;
+        }
+        offer(rideId, chosen.get(), made + 1, current);
+    }
+
+    /**
+     * Premier candidat classé encore disponible, revérifié juste avant l'insertion : le classement a pu durer le temps
+     * des appels au service d'itinéraires, pendant lesquels le chauffeur a pu fermer son service ou recevoir une
+     * attribution manuelle. {@link DriverAvailability#lockIfAvailable} relit la disponibilité en verrouillant le service
+     * ouvert du chauffeur, du même verrou que la fermeture du service ({@code ShiftService.close}) et l'attribution
+     * manuelle ({@code RideService.assignByOperator}) : jusqu'à la fin de la transaction, le chauffeur ne peut plus ni
+     * fermer ni être attribué à une autre course, et la proposition est insérée sur un état qui reste vrai. Un candidat
+     * devenu indisponible, ou dont le service ouvert n'est plus celui de sa position, est écarté sans consommer de
+     * tentative (le rang n'est pris qu'à l'insertion) ; les suivants sont essayés dans l'ordre du classement.
+     *
+     * <p>Ordre des verrous : verrou consultatif du module (pris en tête de {@link #start}, {@link #expireNext} et
+     * {@link #withdraw}), puis lignes de service, un candidat à la fois dans l'ordre du classement. Les autres chemins
+     * ({@code close}, attribution manuelle, course hélée) ne prennent jamais le verrou consultatif tant qu'ils tiennent
+     * un verrou de service : l'écouteur {@link OperatorHandover} s'exécute après leur validation, dans sa propre
+     * transaction. Aucun cycle n'est donc possible.
+     */
+    private Optional<Candidate> firstStillAvailable(List<Candidate> ranked) {
+        for (Candidate candidate : ranked) {
+            AvailableDriver ranking = candidate.driver();
+            Optional<AvailableDriver> fresh = availability.lockIfAvailable(ranking.driverId());
+            if (fresh.isPresent()
+                    && fresh.get().shiftId().equals(ranking.shiftId())
+                    && fresh.get().vehicleId().equals(ranking.vehicleId())) {
+                return Optional.of(candidate);
+            }
+            log.info("Candidat au rang {} du classement devenu indisponible avant la proposition, suivant.",
+                    ranked.indexOf(candidate) + 1);
+        }
+        return Optional.empty();
     }
 
     /** Candidats dans le rayon, classés par temps d'arrivée au départ. */

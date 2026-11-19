@@ -128,6 +128,10 @@ class DispatchAttributionTests {
         when(settings.current()).thenReturn(Optional.of(SETTINGS));
         when(rideQueries.findSearch(RIDE)).thenReturn(Optional.of(new RideSearch(RIDE, RideStatus.RECHERCHE, PICKUP)));
         when(availability.availableDrivers()).thenAnswer(call -> List.copyOf(available));
+        // Comme la base : un chauffeur est revérifié (et verrouillé) s'il est encore dans la liste des disponibles.
+        when(availability.lockIfAvailable(any(UUID.class))).thenAnswer(call -> available.stream()
+                .filter(driver -> driver.driverId().equals(call.getArgument(0)))
+                .findFirst());
         // Comme PostGIS : seuls les véhicules demandés qui ont une position en service dans le rayon sortent.
         when(positions.findOnDutyWithin(anyCollection(), any(GeoPoint.class), anyInt()))
                 .thenAnswer(call -> {
@@ -259,6 +263,69 @@ class DispatchAttributionTests {
         assertThat(offers.rows()).isEmpty();
         assertThat(handedOver).containsExactly(RIDE);
         verifyNoInteractions(positions);
+    }
+
+    /** Classement fait, puis le meilleur candidat ferme son service pendant les appels d'itinéraires : le suivant est proposé. */
+    @Test
+    void aCandidateWhoBecameUnavailableBeforeTheInsertionIsSkippedForTheNextRankedOne() {
+        driver(DRIVER_A, 12.561111, 300);
+        AvailableDriver best = driver(DRIVER_B, 12.562222, 120);
+        driver(DRIVER_C, 12.563333, 200);
+        // Le chauffeur B est classé premier, puis n'est plus disponible à la revérification sous verrou.
+        when(availability.lockIfAvailable(DRIVER_B)).thenReturn(Optional.empty());
+
+        attribution.start(RIDE);
+
+        InMemoryDispatchOffers.Stored offer = onlyPending();
+        assertThat(offer.offer.driverId()).isEqualTo(DRIVER_C);
+        assertThat(offer.offer.attempt()).isEqualTo(1);
+        assertThat(offer.offer.vehicleId()).isNotEqualTo(best.vehicleId());
+        assertThat(handedOver).isEmpty();
+        verify(availability).lockIfAvailable(DRIVER_B);
+        verify(availability).lockIfAvailable(DRIVER_C);
+        verify(availability, org.mockito.Mockito.never()).lockIfAvailable(DRIVER_A);
+    }
+
+    /** Un service fermé puis rouvert (autre service) depuis le classement : la position lue n'est plus la sienne. */
+    @Test
+    void aCandidateWhoseOpenShiftChangedSinceTheRankingIsSkipped() {
+        driver(DRIVER_A, 12.561111, 300);
+        AvailableDriver best = driver(DRIVER_B, 12.562222, 120);
+        when(availability.lockIfAvailable(DRIVER_B))
+                .thenReturn(Optional.of(new AvailableDriver(DRIVER_B, best.vehicleId(), UUID.randomUUID())));
+
+        attribution.start(RIDE);
+
+        assertThat(onlyPending().offer.driverId()).isEqualTo(DRIVER_A);
+    }
+
+    /** Tous les candidats classés sont devenus indisponibles : règle « faute de candidat », aucune proposition. */
+    @Test
+    void whenEveryRankedCandidateBecameUnavailableTheRideGoesToTheOperatorWithoutConsumingAnAttempt() {
+        driver(DRIVER_A, 12.561111, 300);
+        driver(DRIVER_B, 12.562222, 120);
+        when(availability.lockIfAvailable(any(UUID.class))).thenReturn(Optional.empty());
+
+        attribution.start(RIDE);
+
+        assertThat(offers.rows()).isEmpty();
+        assertThat(handedOver).containsExactly(RIDE);
+        assertThat(published).isEmpty();
+    }
+
+    /** Un candidat écarté à l'insertion ne consomme pas de tentative : le rang de la proposition suivante reste le bon. */
+    @Test
+    void aCandidateSkippedAtInsertionDoesNotConsumeAnAttempt() {
+        driver(DRIVER_A, 12.561111, 300);
+        driver(DRIVER_B, 12.562222, 120);
+        when(availability.lockIfAvailable(DRIVER_B)).thenReturn(Optional.empty());
+        // Un seul essai permis : la proposition faite au deuxième du classement est bien la première.
+        when(settings.current()).thenReturn(Optional.of(new DispatchSettings(1500, 20, 1)));
+
+        attribution.start(RIDE);
+
+        assertThat(onlyPending().offer.driverId()).isEqualTo(DRIVER_A);
+        assertThat(handedOver).isEmpty();
     }
 
     @Test
