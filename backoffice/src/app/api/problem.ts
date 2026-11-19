@@ -53,7 +53,8 @@ export type FleetErrorCode =
   | 'PLANNED_SHIFT_NOT_EDITABLE'
   | 'PLANNED_SHIFT_START_IN_PAST'
   | 'CASH_HANDOVER_ALREADY_VALIDATED'
-  | 'DISCREPANCY_COMMENT_REQUIRED';
+  | 'DISCREPANCY_COMMENT_REQUIRED'
+  | 'DISPATCH_SETTINGS_NOT_SET';
 
 /** Erreur d'appel à l'API, réduite à ce dont l'interface a besoin. */
 export interface ApiError {
