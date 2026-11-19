@@ -70,6 +70,9 @@ logging:
     # Journal de repli de Spring (SimpLogging) : StompDecoder et les canaux du courtier y écrivent quand leur propre
     # journal n'est pas actif. Sans niveau explicite, il hériterait de org.springframework.web (groupe « web », trace).
     org.springframework.web.SimpLogging: INFO
+    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit « Writing [<corps>] » ; l'adaptateur SMS en masque le corps,
+    # mais la catégorie reste fixée à INFO (corps de requêtes vers les fournisseurs : SMS, Keycloak).
+    org.springframework.web.client: INFO
 
 management:
   endpoints:
@@ -221,7 +224,7 @@ fidju:
       # Fournisseur SMS : « fake » (n'envoie rien, ne journalise jamais le code ; valeur par défaut) ou « lafricamobile »
       # (adaptateur réel, paramètres fidju.notification.sms.lafricamobile.*, variables
       # FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL, _ACCOUNT_ID, _PASSWORD, _SENDER, _CONNECT_TIMEOUT, _READ_TIMEOUT :
-      # backend/.env.example). Toute autre valeur empêche le démarrage. Avec « lafricamobile », la liste fermée et le
+      # backend/README.md, « Adaptateur LAfricaMobile »). Toute autre valeur empêche le démarrage. Avec « lafricamobile », la liste fermée et le
       # plafond ci-dessous s'appliquent.
       provider: ${FIDJU_NOTIFICATION_SMS_PROVIDER:fake}
       # Liste fermée des numéros autorisés à recevoir un SMS réel (ADR 0062, décision 4), séparés par des virgules, au

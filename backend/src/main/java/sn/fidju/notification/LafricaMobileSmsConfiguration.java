@@ -19,8 +19,10 @@ import org.springframework.web.client.RestClient;
  * la propriété et ne reprend jamais sa valeur (identifiant, mot de passe, adresse : rien n'est cité).
  *
  * <p>Appels sortants (ADR 0062) : {@code https} obligatoire hors du profil {@code dev} ({@code http} refusé), certificat
- * vérifié par le magasin de confiance du JDK, aucun repli ; le client HTTP, propre à cet adaptateur, ne journalise ni
- * corps ni en-têtes, à aucun niveau.
+ * vérifié par le magasin de confiance du JDK, aucun repli. Le client HTTP, propre à cet adaptateur, n'écrit lui-même
+ * aucun journal ; celui de Spring ({@code org.springframework.web.client}, niveau {@code DEBUG}) écrit le corps par son
+ * {@code toString()}, que l'adaptateur masque ({@code Payload}), et la catégorie est fixée à {@code INFO} dans
+ * {@code application.yml} et {@code application-recette.yml}.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "fidju.notification.sms", name = "provider", havingValue = "lafricamobile")
@@ -92,8 +94,8 @@ class LafricaMobileSmsConfiguration {
     }
 
     /**
-     * Client HTTP propre à cet adaptateur, avec ses délais. Pas de redirection suivie sur un {@code POST}, pas de
-     * journalisation des requêtes ni des réponses, aucune confiance supplémentaire accordée aux certificats.
+     * Client HTTP propre à cet adaptateur, avec ses délais. Pas de redirection suivie sur un {@code POST}, aucune
+     * confiance supplémentaire accordée aux certificats.
      */
     static RestClient restClient(LafricaMobileProperties properties) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();

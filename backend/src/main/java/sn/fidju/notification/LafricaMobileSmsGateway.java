@@ -4,8 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,12 +52,7 @@ final class LafricaMobileSmsGateway implements SmsGateway {
     public void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language) {
         // Hors du try : un gabarit hors alphabet est un défaut du code, pas une panne du fournisseur.
         String text = LoginCodeSms.text(code);
-        Map<String, String> body = new LinkedHashMap<>();
-        body.put("accountid", accountId);
-        body.put("password", password);
-        body.put("sender", sender);
-        body.put("text", text);
-        body.put("to", recipient.value());
+        Payload body = new Payload(accountId, password, sender, text, recipient.value());
 
         Exchange result;
         try {
@@ -94,9 +87,27 @@ final class LafricaMobileSmsGateway implements SmsGateway {
         return new SmsDeliveryException();
     }
 
-    /** Lit au plus {@link #MAX_RESPONSE_BYTES} octets : le corps n'est ni journalisé ni conservé au-delà de l'échange. */
+    /**
+     * Lit au plus {@link #MAX_RESPONSE_BYTES} octets : la borne vaut pour la mémoire et les journaux, pas pour la durée.
+     * À la fermeture de l'échange, le client du JDK vide le reste du flux ; une réponse très longue ou sans fin n'est donc
+     * limitée que par le délai de lecture de chaque lecture, non par une échéance totale. Le corps n'est ni journalisé
+     * ni conservé au-delà de l'échange.
+     */
     private static String read(InputStream stream) throws IOException {
         return new String(stream.readNBytes(MAX_RESPONSE_BYTES), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Corps JSON de la requête ; les noms des composants sont ceux des champs de l'API. {@link #toString()} masque tout :
+     * le client HTTP de Spring écrit le corps par {@code toString()} dans son journal {@code DEBUG}
+     * ({@code org.springframework.web.client}).
+     */
+    private record Payload(String accountid, String password, String sender, String text, String to) {
+
+        @Override
+        public String toString() {
+            return "Payload[masqué]";
+        }
     }
 
     private record Exchange(int status, String body) {

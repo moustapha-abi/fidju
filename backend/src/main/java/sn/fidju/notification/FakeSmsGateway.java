@@ -8,8 +8,9 @@ import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Faux fournisseur SMS, actif par défaut ({@code fidju.notification.sms.provider} absent ou {@code fake}) en
- * développement comme en recette : il n'envoie rien et ne journalise que le numéro masqué et la langue, jamais le
+ * Faux fournisseur SMS, actif par défaut ({@code fidju.notification.sms.provider} absent ou {@code fake}), tous
+ * profils confondus. L'ADR 0062 (décision 4) l'exclut en recette, où l'envoi réel passe par la liste fermée : la
+ * bascule du défaut est suivie dans une issue à part, ce comportement n'est pas encore changé. Il n'envoie rien et ne journalise que le numéro masqué et la langue, jamais le
  * code.
  *
  * <p>Toute autre valeur de {@code fidju.notification.sms.provider} désactive ce faux fournisseur : seule la valeur

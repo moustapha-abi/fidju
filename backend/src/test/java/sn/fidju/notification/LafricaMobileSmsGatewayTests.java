@@ -205,6 +205,22 @@ class LafricaMobileSmsGatewayTests {
     }
 
     @Test
+    void springClientDebugLogsNeverShowTheBodySecrets(CapturedOutput output) {
+        LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
+        context.getLogger("org.springframework.web.client").setLevel(Level.TRACE);
+        context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).setLevel(Level.TRACE);
+        try {
+            send(gateway());
+        } finally {
+            context.getLogger("org.springframework.web.client").setLevel(null);
+        }
+
+        // Le journal DEBUG du client écrit le corps par son toString(), masqué.
+        assertNothingSensitive(output.getAll());
+        assertThat(output.getAll()).doesNotContain(ACCOUNT).doesNotContain("Ne le donnez a personne");
+    }
+
+    @Test
     void propertiesToStringNeverShowsThePasswordNorTheAccount() {
         String text = properties("https://exemple.invalid/api", Duration.ofSeconds(5)).toString();
 
