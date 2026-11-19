@@ -27,7 +27,8 @@
  *
  * <p>L1-DSP-01, partie 4a : deux API publiques lues par le module {@code dispatch} pour chercher les chauffeurs d'une
  * course. {@link sn.fidju.tracking.PositionQueries} (véhicules dont la dernière position <strong>en service</strong>
- * est dans un rayon autour d'un point, PostGIS {@code ST_DWithin} ; aucune position hors service n'en sort) et
+ * du service ouvert donné est dans un rayon autour d'un point, PostGIS {@code ST_DWithin} ; ni position hors service,
+ * ni position d'un service précédent du véhicule, ADR 0047 décision 2, n'en sort) et
  * {@link sn.fidju.tracking.RoutingService} (temps d'arrivée et distance d'itinéraire entre deux points, avec ses types
  * {@link sn.fidju.tracking.RoutingService.RouteEstimate} et {@link sn.fidju.tracking.RoutingUnavailableException}) : adaptateur
  * OSRM auto-hébergé ({@code fidju.routing.provider=osrm}, adresse {@code FIDJU_ROUTING_OSRM_BASE_URL}) et faux

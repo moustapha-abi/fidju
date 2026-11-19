@@ -19,6 +19,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.driver.AvailableDriver;
 import sn.fidju.driver.DriverAvailability;
+import sn.fidju.driver.ShiftPeriod;
+import sn.fidju.driver.ShiftQueries;
 import sn.fidju.ride.RideAssignment;
 import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.RideSearch;
@@ -26,6 +28,7 @@ import sn.fidju.ride.RideStatus;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.shared.IdGenerator;
 import sn.fidju.tracking.PositionQueries;
+import sn.fidju.tracking.PositionQueries.ShiftOnVehicle;
 import sn.fidju.tracking.PositionQueries.VehiclePosition;
 import sn.fidju.tracking.RoutingService;
 import sn.fidju.tracking.RoutingService.RouteEstimate;
@@ -37,7 +40,8 @@ import sn.fidju.tracking.RoutingUnavailableException;
  *
  * <ol>
  *   <li>Les chauffeurs disponibles ({@link DriverAvailability#availableDrivers} : en service, véhicule {@code ACTIVE},
- *       sans course active) dont la dernière position en service est dans le rayon paramétré autour du départ
+ *       sans course active) dont la dernière position en service <em>de leur service ouvert</em> (jamais celle d'un service
+ *       précédent du véhicule, ADR 0047, décision 2) est dans le rayon paramétré autour du départ
  *       ({@link PositionQueries#findOnDutyWithin}) sont retenus ; un chauffeur qui a déjà une proposition en attente, ou
  *       à qui cette course a déjà été proposée, ne l'est pas.
  *   <li>Ils sont classés par temps d'arrivée au départ calculé par le service d'itinéraires
@@ -85,6 +89,7 @@ class DispatchAttribution {
     private final DispatchOffers offers;
     private final DriverAvailability availability;
     private final PositionQueries positions;
+    private final ShiftQueries shiftQueries;
     private final RoutingService routing;
     private final RideQueries rideQueries;
     private final RideAssignment rides;
@@ -97,6 +102,7 @@ class DispatchAttribution {
             DispatchOffers offers,
             DriverAvailability availability,
             PositionQueries positions,
+            ShiftQueries shiftQueries,
             RoutingService routing,
             RideQueries rideQueries,
             RideAssignment rides,
@@ -107,6 +113,7 @@ class DispatchAttribution {
         this.offers = offers;
         this.availability = availability;
         this.positions = positions;
+        this.shiftQueries = shiftQueries;
         this.routing = routing;
         this.rideQueries = rideQueries;
         this.rides = rides;
@@ -213,17 +220,24 @@ class DispatchAttribution {
         Set<UUID> excluded = new HashSet<>(offers.driversOfferedForRide(rideId));
         excluded.addAll(offers.driversWithPendingOffer());
         Map<UUID, AvailableDriver> byVehicle = new HashMap<>();
+        List<ShiftOnVehicle> shifts = new ArrayList<>();
         for (AvailableDriver driver : availability.availableDrivers()) {
-            if (!excluded.contains(driver.driverId())) {
-                byVehicle.putIfAbsent(driver.vehicleId(), driver);
+            if (excluded.contains(driver.driverId()) || byVehicle.containsKey(driver.vehicleId())) {
+                continue;
+            }
+            // Seule la position du service ouvert de ce chauffeur compte, pas celle d'un service précédent du même
+            // véhicule (ADR 0047, décision 2) : le début du service vient de l'API publique du module Chauffeurs.
+            Optional<ShiftPeriod> shift = shiftQueries.findShift(driver.shiftId());
+            if (shift.isPresent() && shift.get().isOpen()) {
+                byVehicle.put(driver.vehicleId(), driver);
+                shifts.add(new ShiftOnVehicle(driver.vehicleId(), driver.shiftId(), shift.get().startedAt()));
             }
         }
         if (byVehicle.isEmpty()) {
             return List.of();
         }
         List<Candidate> candidates = new ArrayList<>();
-        for (VehiclePosition position :
-                positions.findOnDutyWithin(byVehicle.keySet(), pickup, current.searchRadiusMeters())) {
+        for (VehiclePosition position : positions.findOnDutyWithin(shifts, pickup, current.searchRadiusMeters())) {
             RouteEstimate route = routing.route(position.point(), pickup);
             candidates.add(new Candidate(
                     byVehicle.get(position.vehicleId()), route.durationSeconds(), route.distanceMeters()));

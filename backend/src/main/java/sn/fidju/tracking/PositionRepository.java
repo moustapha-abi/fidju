@@ -3,6 +3,7 @@ package sn.fidju.tracking;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -71,17 +72,21 @@ class PositionRepository {
             + " ORDER BY recorded_at DESC LIMIT 1";
 
     /**
-     * Dernière position en service de chacun des véhicules donnés, gardée si elle est à au plus un rayon d'un point
-     * (recherche des candidats à une course, {@link PositionQueries#findOnDutyWithin}). Même lecture que
-     * {@link #LATEST_ON_DUTY} (la dernière position en service d'abord, puis le filtre : un véhicule dont la dernière
-     * position est hors du rayon n'est pas retenu sur une position plus ancienne qui serait dans le rayon). Paramètres :
-     * tableau d'identifiants, longitude, latitude du centre, rayon en mètres.
+     * Dernière position en service de chacun des services ouverts donnés, gardée si elle est à au plus un rayon d'un
+     * point (recherche des candidats à une course, {@link PositionQueries#findOnDutyWithin}). Même lecture que
+     * {@link #LATEST_ON_DUTY}, mais restreinte au service : {@code shift_id} égal à celui du service ouvert (jamais la
+     * position d'un service précédent du même véhicule, ADR 0047, décision 2) et heure de mesure pas avant son ouverture
+     * (borne qui limite aussi la lecture aux morceaux récents de l'hypertable). Le filtre du rayon vient après : un
+     * service dont la dernière position est hors du rayon n'est pas retenu sur une position plus ancienne qui serait
+     * dans le rayon. Paramètres : tableaux de véhicules, de services et d'heures d'ouverture, puis longitude et latitude
+     * du centre, et rayon en mètres.
      */
     static final String LATEST_ON_DUTY_WITHIN = "SELECT v.vehicle_id, p.recorded_at,"
             + " ST_Y(p.point::geometry) AS lat, ST_X(p.point::geometry) AS lng"
-            + " FROM unnest(?) AS v(vehicle_id)"
+            + " FROM unnest(?, ?, ?) AS v(vehicle_id, shift_id, started_at)"
             + " CROSS JOIN LATERAL (SELECT recorded_at, point FROM vehicle_positions"
-            + " WHERE vehicle_positions.vehicle_id = v.vehicle_id AND on_duty"
+            + " WHERE vehicle_positions.vehicle_id = v.vehicle_id AND vehicle_positions.shift_id = v.shift_id"
+            + " AND on_duty AND recorded_at >= v.started_at"
             + " ORDER BY recorded_at DESC LIMIT 1) p"
             + " WHERE ST_DWithin(p.point, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)";
 
@@ -138,22 +143,28 @@ class PositionRepository {
     }
 
     /**
-     * Dernière position en service des véhicules donnés qui est à au plus {@code radiusMeters} mètres de
+     * Dernière position en service des services ouverts donnés qui est à au plus {@code radiusMeters} mètres de
      * {@code center} (voir {@link #LATEST_ON_DUTY_WITHIN}). Aucune coordonnée n'est journalisée.
      */
     List<PositionQueries.VehiclePosition> findLatestOnDutyWithin(
-            Collection<UUID> vehicleIds, GeoPoint center, int radiusMeters) {
-        if (vehicleIds.isEmpty()) {
+            Collection<PositionQueries.ShiftOnVehicle> shifts, GeoPoint center, int radiusMeters) {
+        if (shifts.isEmpty()) {
             return List.of();
         }
-        UUID[] ids = Set.copyOf(vehicleIds).toArray(UUID[]::new);
+        List<PositionQueries.ShiftOnVehicle> distinct = List.copyOf(Set.copyOf(shifts));
+        UUID[] vehicleIds = distinct.stream().map(PositionQueries.ShiftOnVehicle::vehicleId).toArray(UUID[]::new);
+        UUID[] shiftIds = distinct.stream().map(PositionQueries.ShiftOnVehicle::shiftId).toArray(UUID[]::new);
+        Timestamp[] startedAt =
+                distinct.stream().map(shift -> Timestamp.from(shift.startedAt())).toArray(Timestamp[]::new);
         return jdbc.query(
                 connection -> {
                     PreparedStatement ps = connection.prepareStatement(LATEST_ON_DUTY_WITHIN);
-                    ps.setArray(1, connection.createArrayOf("uuid", ids));
-                    ps.setDouble(2, center.lng());
-                    ps.setDouble(3, center.lat());
-                    ps.setDouble(4, radiusMeters);
+                    ps.setArray(1, connection.createArrayOf("uuid", vehicleIds));
+                    ps.setArray(2, connection.createArrayOf("uuid", shiftIds));
+                    ps.setArray(3, connection.createArrayOf("timestamptz", startedAt));
+                    ps.setDouble(4, center.lng());
+                    ps.setDouble(5, center.lat());
+                    ps.setDouble(6, radiusMeters);
                     return ps;
                 },
                 (rs, rowNum) -> new PositionQueries.VehiclePosition(

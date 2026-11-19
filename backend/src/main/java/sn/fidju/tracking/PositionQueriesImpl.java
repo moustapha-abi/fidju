@@ -3,7 +3,6 @@ package sn.fidju.tracking;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.shared.GeoPoint;
@@ -20,12 +19,12 @@ class PositionQueriesImpl implements PositionQueries {
 
     @Override
     @Transactional(readOnly = true)
-    public List<VehiclePosition> findOnDutyWithin(Collection<UUID> vehicleIds, GeoPoint center, int radiusMeters) {
-        Objects.requireNonNull(vehicleIds, "vehicleIds");
+    public List<VehiclePosition> findOnDutyWithin(Collection<ShiftOnVehicle> shifts, GeoPoint center, int radiusMeters) {
+        Objects.requireNonNull(shifts, "shifts");
         Objects.requireNonNull(center, "center");
         if (radiusMeters < 1) {
             throw new IllegalArgumentException("Le rayon est d'au moins 1 mètre.");
         }
-        return positions.findLatestOnDutyWithin(vehicleIds, center, radiusMeters);
+        return positions.findLatestOnDutyWithin(shifts, center, radiusMeters);
     }
 }

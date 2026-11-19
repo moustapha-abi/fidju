@@ -20,10 +20,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,6 +34,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import sn.fidju.driver.AvailableDriver;
 import sn.fidju.driver.DriverAvailability;
+import sn.fidju.driver.ShiftPeriod;
+import sn.fidju.driver.ShiftQueries;
 import sn.fidju.ride.RideAssignment;
 import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.RideSearch;
@@ -39,6 +43,7 @@ import sn.fidju.ride.RideStatus;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.shared.IdGenerator;
 import sn.fidju.tracking.PositionQueries;
+import sn.fidju.tracking.PositionQueries.ShiftOnVehicle;
 import sn.fidju.tracking.PositionQueries.VehiclePosition;
 import sn.fidju.tracking.RoutingService;
 import sn.fidju.tracking.RoutingService.RouteEstimate;
@@ -56,6 +61,7 @@ class DispatchAttributionTests {
     private static final UUID RIDE = UUID.fromString("0190d0a0-0000-7000-8000-0000000000a1");
     private static final GeoPoint PICKUP = new GeoPoint(12.560123, -16.270456);
     private static final DispatchSettings SETTINGS = new DispatchSettings(1500, 20, 3);
+    private static final Instant SHIFT_START = T0.minusSeconds(3600);
 
     private static final UUID DRIVER_A = UUID.fromString("0190d0a0-0000-7000-8000-00000000d00a");
     private static final UUID DRIVER_B = UUID.fromString("0190d0a0-0000-7000-8000-00000000d00b");
@@ -90,6 +96,8 @@ class DispatchAttributionTests {
     private final DispatchSettingsService settings = mock(DispatchSettingsService.class);
     private final DriverAvailability availability = mock(DriverAvailability.class);
     private final PositionQueries positions = mock(PositionQueries.class);
+    private final ShiftQueries shiftQueries = mock(ShiftQueries.class);
+    private final Set<UUID> closedShifts = new HashSet<>();
     private final RideQueries rideQueries = mock(RideQueries.class);
     private final List<UUID> handedOver = new ArrayList<>();
     private final RideAssignment rides = rideId -> handedOver.add(rideId);
@@ -123,12 +131,24 @@ class DispatchAttributionTests {
         // Comme PostGIS : seuls les véhicules demandés qui ont une position en service dans le rayon sortent.
         when(positions.findOnDutyWithin(anyCollection(), any(GeoPoint.class), anyInt()))
                 .thenAnswer(call -> {
-                    Collection<UUID> asked = call.getArgument(0);
-                    return positionByVehicle.entrySet().stream()
-                            .filter(entry -> asked.contains(entry.getKey()))
-                            .map(Map.Entry::getValue)
+                    Collection<ShiftOnVehicle> asked = call.getArgument(0);
+                    return asked.stream()
+                            .map(shift -> positionByVehicle.get(shift.vehicleId()))
+                            .filter(java.util.Objects::nonNull)
                             .toList();
                 });
+        // Service ouvert de chaque chauffeur disponible, ouvert une heure avant T0 ; un service inconnu ou fermé est rendu
+        // tel que configuré par le test.
+        when(shiftQueries.findShift(any(UUID.class))).thenAnswer(call -> {
+            UUID shiftId = call.getArgument(0);
+            if (closedShifts.contains(shiftId)) {
+                return Optional.of(new ShiftPeriod(shiftId, UUID.randomUUID(), UUID.randomUUID(), SHIFT_START, T0));
+            }
+            return available.stream()
+                    .filter(driver -> driver.shiftId().equals(shiftId))
+                    .findFirst()
+                    .map(driver -> new ShiftPeriod(shiftId, driver.driverId(), driver.vehicleId(), SHIFT_START, null));
+        });
         RoutingService routing = (from, to) -> {
             if (routingDown) {
                 throw new RoutingUnavailableException("Service d'itinéraires indisponible.");
@@ -136,7 +156,8 @@ class DispatchAttributionTests {
             return new RouteEstimate(etaByLatitude.get(from.lat()), etaByLatitude.get(from.lat()) * 5);
         };
         attribution = new DispatchAttribution(
-                settings, offers, availability, positions, routing, rideQueries, rides, events, new IdGenerator(), clock);
+                settings, offers, availability, positions, shiftQueries, routing, rideQueries, rides, events,
+                new IdGenerator(), clock);
     }
 
     /** Chauffeur disponible, de véhicule et de service propres, avec sa dernière position (latitude = identifiant d'itinéraire). */
@@ -219,8 +240,25 @@ class DispatchAttributionTests {
         attribution.start(RIDE);
 
         assertThat(onlyPending().offer.driverId()).isEqualTo(DRIVER_A);
+        // Seul le service ouvert du chauffeur disponible est demandé, avec son heure d'ouverture.
+        AvailableDriver only = available.get(0);
         verify(positions).findOnDutyWithin(
-                eq(java.util.Set.of(available.get(0).vehicleId())), any(GeoPoint.class), anyInt());
+                eq(List.of(new ShiftOnVehicle(only.vehicleId(), only.shiftId(), SHIFT_START))),
+                any(GeoPoint.class),
+                anyInt());
+    }
+
+    /** Un service fermé entre la lecture de disponibilité et celle du service : le chauffeur n'est pas candidat. */
+    @Test
+    void aDriverWhoseShiftIsNoLongerOpenIsNotACandidate() {
+        AvailableDriver driver = driver(DRIVER_A, 12.561111, 300);
+        closedShifts.add(driver.shiftId());
+
+        attribution.start(RIDE);
+
+        assertThat(offers.rows()).isEmpty();
+        assertThat(handedOver).containsExactly(RIDE);
+        verifyNoInteractions(positions);
     }
 
     @Test
