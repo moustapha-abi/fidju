@@ -670,6 +670,11 @@ class SilentTabletIntegrationTests {
             public Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId) {
                 return shiftQueries.lockOpenShiftOfDriver(driverId);
             }
+
+            @Override
+            public Optional<ShiftPeriod> lockShift(UUID shiftId) {
+                return shiftQueries.lockShift(shiftId);
+            }
         };
         return new SilentTabletAlerts(
                 stale, positionRepository, alertRepository, trackingProperties, ids, clock, transactionManager,
