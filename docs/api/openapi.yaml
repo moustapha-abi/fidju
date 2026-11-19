@@ -406,7 +406,7 @@ tags:
       | création → `EN_COURSE` | `createHailedRide` | chauffeur |
       | `RECHERCHE` → `ACCEPTEE` | `acceptDispatchOffer` (module dispatch) | chauffeur |
       | refus d'une proposition (pas de changement de statut) | `declineDispatchOffer` (module dispatch) | chauffeur |
-      | `RECHERCHE` → `DISPATCH_OPERATEUR` | automatique, faute de candidat, ou aussitôt tant que les paramètres d'attribution n'ont jamais été saisis (`getDispatchSettings`) | système |
+      | `RECHERCHE` → `DISPATCH_OPERATEUR` | automatique, faute de candidat | système |
       | `DISPATCH_OPERATEUR` → `ACCEPTEE` | `assignRideManually` (module dispatch) | opérateur |
       | `ACCEPTEE` → `SUR_PLACE` | `markRideArrived` | chauffeur |
       | `SUR_PLACE` → `EN_COURSE` | `startRide` | chauffeur |
@@ -4124,11 +4124,11 @@ paths:
         porterait des valeurs que personne n'a décidées, et rendre les champs nullables romprait
         le schéma `DispatchSettings`.
 
-        **Conséquence dans le cœur** (ADR 0039, point 2) : tant que les paramètres n'ont jamais
-        été saisis, aucune proposition automatique n'est faite ; toute course qui entre en
-        `RECHERCHE` passe aussitôt en `DISPATCH_OPERATEUR`, même si un chauffeur est disponible.
-        La règle « faute de candidat » (dossier, section 6) s'applique à partir du premier
-        `updateDispatchSettings` réussi.
+        **Comportement du cœur sans paramètres** : tant que L1-DSP-01 n'est pas livrée, l'ADR 0039
+        (point 2) s'applique : toute course qui entre en `RECHERCHE` passe aussitôt en
+        `DISPATCH_OPERATEUR`. Ce que fait le cœur après cette livraison si les paramètres n'ont
+        toujours jamais été saisis n'est pas décidé (question ouverte 11 du README du contrat) ;
+        le contrat ne le fixe pas.
       x-roles: [OPERATOR, ADMIN]
       responses:
         '200':
@@ -4150,8 +4150,7 @@ paths:
       description: |
         Rayon de recherche, délai de réponse et nombre de tentatives, calibrés pendant le pilote.
         Les trois valeurs sont toujours envoyées ensemble et remplacent l'ensemble des paramètres
-        en vigueur ; aucune mise à jour partielle. Le premier appel réussi active l'attribution
-        automatique (voir `getDispatchSettings`). Les nouvelles valeurs s'appliquent aux nouvelles
+        en vigueur ; aucune mise à jour partielle. Les nouvelles valeurs s'appliquent aux nouvelles
         propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été
         faite. Action journalisée.
       x-roles: [ADMIN]
@@ -8239,8 +8238,7 @@ components:
       description: |
         Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
         Tant qu'ils n'ont jamais été saisis, `getDispatchSettings` répond
-        `404 DISPATCH_SETTINGS_NOT_SET` et l'attribution automatique est inactive : toute course
-        qui entre en `RECHERCHE` passe aussitôt en `DISPATCH_OPERATEUR` (ADR 0039, point 2).
+        `404 DISPATCH_SETTINGS_NOT_SET`.
       required: [searchRadiusMeters, offerTimeoutSeconds, maxAttempts]
       properties:
         searchRadiusMeters:
