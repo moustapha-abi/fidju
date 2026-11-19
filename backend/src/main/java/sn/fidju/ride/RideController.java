@@ -219,8 +219,9 @@ class RideController {
      * {@code setRideDropoff} : 200 et la course avec sa destination (schéma {@code Ride}). Course inconnue, d'un autre
      * chauffeur ou d'un autre véhicule que celui de la tablette appelante : {@code 404 RESOURCE_NOT_FOUND} ; course non
      * hélée ou hors du statut {@code EN_COURSE} : {@code 409 DROPOFF_NOT_EDITABLE} ; destination hors de la zone de
-     * service : {@code 422 OUTSIDE_SERVICE_AREA}. Corps {@code RideDropoffUpdate} obligatoire, contrôlé avant la clé
-     * d'idempotence ; l'empreinte mémorisée avec la clé comprend la course visée, la tablette appelante et tout le
+     * service : {@code 422 OUTSIDE_SERVICE_AREA}. Ordre : en-tête {@code Idempotency-Key} obligatoire
+     * ({@code 400 IDEMPOTENCY_KEY_MISSING}), puis corps {@code RideDropoffUpdate} obligatoire et contrôlé
+     * ({@code 400 VALIDATION_ERROR}), l'un et l'autre avant toute mémorisation par {@link RideIdempotency} ; l'empreinte mémorisée avec la clé comprend la course visée, la tablette appelante et tout le
      * corps.
      */
     @PutMapping("/api/v1/rides/{rideId}/dropoff")
@@ -253,7 +254,8 @@ class RideController {
      *
      * <ul>
      *   <li>l'empreinte comprend la tablette appelante ({@link RideRules#fingerprint(UUID, UUID, RideTransitionOrder)}
-     *       et {@link RideRules#fingerprint(UUID, UUID, RideCompletionOrder)}) : la même clé depuis une autre tablette
+     *       et {@link RideRules#fingerprint(UUID, UUID, RideCompletionOrder)} et
+     *       {@link RideRules#fingerprint(UUID, UUID, RideDropoffOrder)}) : la même clé depuis une autre tablette
      *       reçoit {@code 422 IDEMPOTENCY_KEY_REUSED}, jamais la réponse mémorisée (ADR 0040, point 5) ;
      *   <li>au rejeu d'une réponse de succès, le statut actuel de la course est relu : s'il n'est plus {@code ACCEPTEE}
      *       ou {@code SUR_PLACE} ({@link RideRules#driverSeesCustomerPhone}), {@code passenger.phoneNumber} est rendu

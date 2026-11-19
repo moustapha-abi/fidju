@@ -464,6 +464,37 @@ class RideDropoffApiIntegrationTests {
                 .andExpect(header().doesNotExist(RideIdempotency.REPLAYED_HEADER));
     }
 
+    /**
+     * Règle « Tablette appelante » (ADR 0040, point 5) : après un succès, la tablette est dissociée de son véhicule ;
+     * le rejeu de la même requête (même clé, même tablette) reçoit {@code 404 RESOURCE_NOT_FOUND}, sans rien rejouer.
+     */
+    @Test
+    void replayingAfterTheTabletLeftTheVehicleIsNotFound() throws Exception {
+        UUID ride = insertHailedRide(driverA, V1, shiftA, "EN_COURSE", false);
+        UUID key = UUID.randomUUID();
+        String body = body(DROPOFF_LAT, DROPOFF_LNG, DROPOFF_LABEL);
+        String tabletToken = bearer(driverA, "DRIVER");
+        mvc.perform(put(path(ride))
+                        .header(HttpHeaders.AUTHORIZATION, tabletToken)
+                        .header(KEY, key.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk());
+
+        jdbc.update("UPDATE fidju.tablets SET vehicle_id = NULL, associated_at = NULL WHERE id = ?", T1);
+
+        String replay = expectProblem(mvc.perform(put(path(ride))
+                                .header(HttpHeaders.AUTHORIZATION, tabletToken)
+                                .header(KEY, key.toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body)),
+                        404, "RESOURCE_NOT_FOUND")
+                .andExpect(header().doesNotExist(RideIdempotency.REPLAYED_HEADER))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(replay).doesNotContain(DROPOFF_LABEL);
+        assertStoredResponseCount(1);
+    }
+
     // ---------------------------------------------------------------- journaux
 
     @Test
