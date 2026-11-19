@@ -16,6 +16,7 @@
     "cash": "Caisse",
     "vehiclesTablets": "Véhicules et tablettes",
     "pricingZones": "Tarifs et zones",
+    "dispatchSettings": "Réglages d'attribution",
     "support": "Support",
     "accounts": "Comptes"
   },
@@ -571,6 +572,48 @@
     "notice": {
       "updated": "Nouveau tarif enregistré\u00a0: {{amount}}\u00a0FCFA par course, pour les courses créées à partir de maintenant.",
       "updatedUnavailable": "Nouveau tarif enregistré, pour les courses créées à partir de maintenant. Le montant renvoyé par le serveur ne peut pas être affiché exactement."
+    }
+  },
+  "dispatchSettings": {
+    "intro": "Les trois réglages de la recherche automatique d'un chauffeur pour une course demandée. Seul l'administrateur les saisit ; aucune valeur n'est fixée d'avance.",
+    "loading": "Chargement des réglages…",
+    "current": {
+      "title": "Réglages en vigueur",
+      "searchRadius": "Rayon de recherche",
+      "offerTimeout": "Délai de réponse du chauffeur",
+      "maxAttempts": "Nombre de tentatives",
+      "meters": "{{value}} m",
+      "seconds": "{{value}} s",
+      "attempts": "{{value}}"
+    },
+    "notSet": {
+      "title": "Réglages jamais saisis",
+      "text": "Aucun réglage d'attribution n'a encore été saisi. Tant qu'ils ne le sont pas, toute course demandée passe aussitôt en dispatch opérateur : l'opérateur l'attribue à la main depuis « Demandes sans chauffeur ».",
+      "readOnly": "Seul l'administrateur saisit ces réglages."
+    },
+    "readOnly": "Lecture seule : seul l'administrateur modifie ces réglages.",
+    "form": {
+      "titleFirst": "Saisir les réglages",
+      "title": "Modifier les réglages",
+      "searchRadius": "Rayon de recherche, en mètres",
+      "searchRadiusHelp": "Distance autour du point de départ dans laquelle les chauffeurs sont recherchés.",
+      "offerTimeout": "Délai de réponse, en secondes",
+      "offerTimeoutHelp": "Temps laissé à un chauffeur pour répondre à une proposition.",
+      "maxAttempts": "Nombre de tentatives",
+      "maxAttemptsHelp": "Nombre maximal de propositions avant que la course soit confiée à l'opérateur.",
+      "format": "Nombre entier, sans décimale ni espace, de 1 à 2 147 483 647. Les trois valeurs sont enregistrées ensemble.",
+      "effect": "Les nouvelles valeurs s'appliquent aux nouvelles propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été faite.",
+      "submit": "Enregistrer les réglages",
+      "emptyHint": "Renseignez les trois valeurs pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
+    },
+    "notice": {
+      "saved": "Réglages enregistrés. Ils s'appliquent aux nouvelles propositions.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les réglages en vigueur ont été relus : vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
     }
   },
   "zones": {

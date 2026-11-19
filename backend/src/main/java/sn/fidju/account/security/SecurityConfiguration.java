@@ -76,10 +76,13 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
  *       {@code OPERATOR} ; {@code POST /api/v1/rides/{rideId}/arrive}, {@code POST /api/v1/rides/{rideId}/start} et
- *       {@code POST /api/v1/rides/{rideId}/complete} : en plus, le rôle {@code DRIVER} ; vérifiés par le filtre de la
- *       même façon ;
+ *       {@code POST /api/v1/rides/{rideId}/complete} et {@code PUT /api/v1/rides/{rideId}/dropoff} : en plus, le rôle
+ *       {@code DRIVER} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/dispatch/settings} : en plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ;
+ *       toute autre méthode sur ce chemin ({@code updateDispatchSettings}) : le rôle {@code ADMIN} ; vérifiés par le
+ *       filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
  *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/safety/alerts} ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : en plus, quelle que
@@ -263,6 +266,9 @@ class SecurityConfiguration {
         "/api/v1/rides/*/arrive", "/api/v1/rides/*/start", "/api/v1/rides/*/complete"
     };
 
+    /** Destination d'une course hélée ({@code setRideDropoff}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
+    static final String RIDE_DROPOFF_PATH = "/api/v1/rides/*/dropoff";
+
     /** {@code x-roles} de {@code cancelRide}. */
     static final String[] RIDE_CANCEL_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
 
@@ -271,6 +277,12 @@ class SecurityConfiguration {
 
     /** Attribution manuelle d'une course ({@code assignRideManually}, tag {@code dispatch}, L1-DSP-02). */
     static final String RIDE_ASSIGNMENT_PATH = "/api/v1/dispatch/rides/*/assignment";
+
+    /** Paramètres d'attribution ({@code getDispatchSettings} et {@code updateDispatchSettings}, L1-DSP-01). */
+    static final String DISPATCH_SETTINGS_PATH = "/api/v1/admin/dispatch/settings";
+
+    /** {@code x-roles} de {@code getDispatchSettings} ; {@code updateDispatchSettings} est réservée à {@code ADMIN}. */
+    static final String[] DISPATCH_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
 
     /** Repères locaux ({@code listLandmarks}, tag {@code ride}, L1-RID-02) : seule route sous ce chemin. */
     static final String[] LANDMARK_PATHS = {"/api/v1/places/landmarks", "/api/v1/places/landmarks/**"};
@@ -438,9 +450,15 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, RIDE_EVENTS_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_DRIVER_TRANSITION_PATHS).hasRole(Role.DRIVER.name())
+                        .requestMatchers(HttpMethod.PUT, RIDE_DROPOFF_PATH).hasRole(Role.DRIVER.name())
                         // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
                         .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())
+                        // Paramètres d'attribution (x-roles [OPERATOR, ADMIN] en lecture, [ADMIN] en écriture) : refus
+                        // au filtre des autres rôles, avant toute lecture de l'en-tête Idempotency-Key ou du corps
+                        // (même principe que C57).
+                        .requestMatchers(HttpMethod.GET, DISPATCH_SETTINGS_PATH).hasAnyRole(DISPATCH_SETTINGS_READ_ROLES)
+                        .requestMatchers(DISPATCH_SETTINGS_PATH).hasRole(Role.ADMIN.name())
                         // Repères locaux (listLandmarks, x-roles [PASSENGER, DRIVER, OPERATOR]) : refus au filtre des
                         // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
                         // méthode (même principe que C57).

@@ -410,6 +410,47 @@ final class RideRules {
     }
 
     /**
+     * Vrai si le chauffeur peut renseigner ou remplacer la destination ({@code setRideDropoff}) : course hélée au
+     * statut {@code EN_COURSE} seulement (contrat : « Pour une course {@code HELEE} au statut {@code EN_COURSE} » ;
+     * « Peut être rappelée tant que la course est {@code EN_COURSE} » ; « Autre origine : {@code 409
+     * DROPOFF_NOT_EDITABLE} »). Le contrat ne dit pas le code d'une course hélée hors {@code EN_COURSE} : même refus,
+     * le plus proche (question ouverte, voir le compte rendu de L1-RID-03).
+     */
+    static boolean mayEditDropoff(StoredRide ride) {
+        return ride.origin() == RideOrigin.HELEE && ride.status() == RideStatus.EN_COURSE;
+    }
+
+    /**
+     * Corps {@code RideDropoffUpdate}, obligatoire : {@code dropoff} obligatoire au format {@code Place} (point
+     * obligatoire, libellé d'au plus 200 caractères) ; {@code occurredAt} facultatif, contrôlé dans son seul format à
+     * la lecture du corps.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static RideDropoffOrder dropoffUpdate(RideDropoffRequest body) {
+        if (body == null) {
+            throw RideException.invalid("dropoff", "Le champ dropoff est obligatoire.");
+        }
+        return new RideDropoffOrder(place("dropoff", body.dropoff()), truncated(body.occurredAt()));
+    }
+
+    /**
+     * Forme canonique d'une destination donnée pour l'idempotence : la course visée, la tablette appelante (comme
+     * {@link #fingerprint(UUID, UUID, RideTransitionOrder)}, ADR 0040 point 5), la destination et l'heure du geste.
+     * Seule son empreinte SHA-256 est conservée, jamais cette forme.
+     *
+     * @param tabletId tablette appelante, ou {@code null} si aucune n'est résolue
+     */
+    static String fingerprint(UUID rideId, UUID tabletId, RideDropoffOrder order) {
+        return new StringBuilder()
+                .append("rideId=").append(rideId)
+                .append("|tabletId=").append(tabletId == null ? "-" : tabletId)
+                .append("|dropoff=").append(canonical(order.dropoff()))
+                .append("|occurredAt=").append(order.occurredAt() == null ? "-" : order.occurredAt())
+                .toString();
+    }
+
+    /**
      * Vrai si la fin de course exige une destination dans le corps ({@code completeRide} : « Pour une course hélée sans
      * destination, {@code dropoff} est obligatoire », {@code 422 DROPOFF_REQUIRED}) : course hélée sans destination
      * enregistrée, corps sans destination.
