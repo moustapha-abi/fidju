@@ -217,6 +217,8 @@ L'ADR 0022 dit aussi « positions liées à une course conservées avec la cours
 
 ## 6. Effets sur le contrat d'API (propositions, à faire dans une pull request dédiée de l'architecte)
 
+**Porté par le contrat 3.12.0** (ADR 0063, décisions 11 à 17) : options A des questions 2 et 4, option B de la question 5. Forme retenue : un champ effacé qui n'était pas nullable devient absent (`Ride.pickup`, `RideCancellationInfo.reason`, tous deux retirés de `required`), un champ déjà nullable vaut `null` ; `Ride.anonymizedAt` ajouté. Détail dans la description du schéma `Ride` (« Course anonymisée ») et dans l'historique des versions de `docs/api/README.md`. Le tableau ci-dessous garde les constats faits sur le contrat 3.8.0.
+
 Le contrat 3.8.0 n'est pas modifié par ce document. Constats :
 
 | Schéma, champ | Aujourd'hui | Après anonymisation | Changement proposé |
