@@ -218,9 +218,12 @@ fidju:
     silent-tablet-threshold-seconds: ${FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS:}
   notification:
     sms:
-      # Fournisseur SMS. Seul « fake » existe (n'envoie rien, ne journalise jamais le code) : aucun fournisseur
-      # réel n'est choisi (L0-H9). Toute autre valeur empêche le démarrage tant qu'aucune implémentation n'existe.
-      provider: fake
+      # Fournisseur SMS : « fake » (n'envoie rien, ne journalise jamais le code ; valeur par défaut) ou « lafricamobile »
+      # (adaptateur réel, paramètres fidju.notification.sms.lafricamobile.*, variables
+      # FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_API_URL, _ACCOUNT_ID, _PASSWORD, _SENDER, _CONNECT_TIMEOUT, _READ_TIMEOUT :
+      # backend/.env.example). Toute autre valeur empêche le démarrage. Avec « lafricamobile », la liste fermée et le
+      # plafond ci-dessous s'appliquent.
+      provider: ${FIDJU_NOTIFICATION_SMS_PROVIDER:fake}
       # Liste fermée des numéros autorisés à recevoir un SMS réel (ADR 0062, décision 4), séparés par des virgules, au
       # format +221 suivi de 9 chiffres. Valeurs hors du dépôt (secret de recette). Vide : aucun envoi réel (refus par
       # défaut). Sans effet avec le faux fournisseur. Une entrée mal formée empêche le démarrage.

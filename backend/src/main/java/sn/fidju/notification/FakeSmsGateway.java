@@ -12,9 +12,9 @@ import sn.fidju.shared.PhoneNumber;
  * développement comme en recette : il n'envoie rien et ne journalise que le numéro masqué et la langue, jamais le
  * code.
  *
- * <p>Toute autre valeur de {@code fidju.notification.sms.provider} désactive ce faux fournisseur : tant qu'aucun
- * fournisseur réel n'existe, le cœur refuse alors de démarrer (aucune passerelle SMS), plutôt que de faire croire à
- * un envoi.
+ * <p>Toute autre valeur de {@code fidju.notification.sms.provider} désactive ce faux fournisseur : seule la valeur
+ * {@code lafricamobile} active une passerelle réelle ; toute autre valeur empêche le cœur de démarrer (aucune passerelle
+ * SMS), plutôt que de faire croire à un envoi.
  */
 @Component
 @ConditionalOnProperty(prefix = "fidju.notification.sms", name = "provider", havingValue = "fake", matchIfMissing = true)
