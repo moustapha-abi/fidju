@@ -284,6 +284,37 @@ class OutOfZoneIntegrationTests {
         assertThat((Double) alert.get("lat")).isEqualTo(OUTSIDE[0], org.assertj.core.api.Assertions.offset(1e-9));
     }
 
+    /**
+     * Cas discriminant de l'isolement : le service 1 finit hors zone et le premier point du service 2 est lui aussi hors
+     * zone. Une lecture du point précédent dans le service 1 y verrait un point hors zone et ne créerait aucune alerte ;
+     * dans le service 2, il n'y a pas de point précédent, c'est une sortie.
+     */
+    @Test
+    void aFirstPointOutsideInANewShiftRaisesOneAlertOfThatShift() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        assertThat(count()).isEqualTo(1);
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz, end_odometer_km = 10"
+                + " WHERE id = ?", t0.plusSeconds(150).toString(), shift);
+        UUID second = UUID.randomUUID();
+        jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
+                        + " VALUES (?, ?, ?, 'OPEN', ?::timestamptz, 0)",
+                second, AWA, V1, t0.plusSeconds(200).toString());
+
+        submit(second, point(260, OUTSIDE));
+
+        assertThat(count()).isEqualTo(2);
+        List<Map<String, Object>> ofSecond = jdbc.queryForList("SELECT position_recorded_at,"
+                + " ST_Y(position::geometry) AS lat, ST_X(position::geometry) AS lng"
+                + " FROM fidju.alerts WHERE shift_id = ?", second);
+        assertThat(ofSecond).hasSize(1);
+        assertThat(instant(ofSecond.get(0).get("position_recorded_at"))).isEqualTo(t0.plusSeconds(260));
+        assertThat((Double) ofSecond.get(0).get("lat"))
+                .isEqualTo(OUTSIDE[0], org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat((Double) ofSecond.get(0).get("lng"))
+                .isEqualTo(OUTSIDE[1], org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat(count()).isEqualTo(2);
+    }
+
     @Test
     void theAlertAddsNothingToTheModulithPublicationRegistry() throws Exception {
         int before = jdbc.queryForObject("SELECT count(*) FROM fidju.event_publication", Integer.class);
