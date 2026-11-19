@@ -81,6 +81,17 @@ class PositionRepository {
             + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ? AND recorded_at < ?"
             + " ORDER BY recorded_at DESC LIMIT 1";
 
+    /**
+     * Position en service du service donné immédiatement <strong>postérieure</strong> à une heure de mesure (alerte
+     * {@code OUT_OF_ZONE} : un point en retard dans la zone peut faire d'un point déjà enregistré une sortie). Même
+     * index partiel que {@link #PREVIOUS_OF_SHIFT}.
+     */
+    static final String NEXT_OF_SHIFT = "SELECT ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lng,"
+            + " recorded_at"
+            + " FROM vehicle_positions"
+            + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ? AND recorded_at > ?"
+            + " ORDER BY recorded_at ASC LIMIT 1";
+
     private final JdbcTemplate jdbc;
 
     PositionRepository(JdbcTemplate jdbc) {
@@ -161,6 +172,32 @@ class PositionRepository {
                         shiftId,
                         utc(shiftStartedAt),
                         utc(before))
+                .stream()
+                .findFirst();
+    }
+
+    /** Point enregistré avec son heure de mesure. Le point n'est jamais journalisé. */
+    record MeasuredPoint(GeoPoint point, Instant recordedAt) {
+
+        @Override
+        public String toString() {
+            return "MeasuredPoint[recordedAt=" + recordedAt + ", coordonnées masquées]";
+        }
+    }
+
+    /**
+     * Point du service donné qui suit {@code after} (heure de mesure), tel qu'enregistré ; vide s'il n'y en a pas.
+     */
+    Optional<MeasuredPoint> findPointAfter(UUID vehicleId, UUID shiftId, Instant shiftStartedAt, Instant after) {
+        return jdbc.query(
+                        NEXT_OF_SHIFT,
+                        (rs, rowNum) -> new MeasuredPoint(
+                                new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
+                                rs.getObject("recorded_at", OffsetDateTime.class).toInstant()),
+                        vehicleId,
+                        shiftId,
+                        utc(shiftStartedAt),
+                        utc(after))
                 .stream()
                 .findFirst();
     }

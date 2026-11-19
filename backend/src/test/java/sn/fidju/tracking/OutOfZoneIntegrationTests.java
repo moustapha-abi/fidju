@@ -188,6 +188,35 @@ class OutOfZoneIntegrationTests {
         assertThat(published()).hasSize(2);
     }
 
+    /** Lot 1 hors zone à +60 s et +180 s ; lot 2 tardif dans la zone à +120 s : deux alertes, la seconde au point de +180 s. */
+    @Test
+    void aLateInsidePointMakesTheStoredFollowingPointOutsideAnExit() throws Exception {
+        submit(point(60, OUTSIDE), point(180, OUTSIDE));
+        assertThat(count()).isEqualTo(1);
+
+        submit(point(120, INSIDE));
+
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT position_recorded_at,"
+                + " ST_Y(position::geometry) AS lat, ST_X(position::geometry) AS lng FROM fidju.alerts"
+                + " ORDER BY position_recorded_at");
+        assertThat(rows).hasSize(2);
+        assertThat(instant(rows.get(0).get("position_recorded_at"))).isEqualTo(t0.plusSeconds(60));
+        assertThat(instant(rows.get(1).get("position_recorded_at"))).isEqualTo(t0.plusSeconds(180));
+        assertThat((Double) rows.get(1).get("lat")).isEqualTo(OUTSIDE[0], org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat((Double) rows.get(1).get("lng")).isEqualTo(OUTSIDE[1], org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat(published()).hasSize(2);
+    }
+
+    @Test
+    void aLateInsidePointBeforeAStoredPointInsideRaisesNothing() throws Exception {
+        submit(point(60, INSIDE), point(180, INSIDE));
+
+        submit(point(120, INSIDE));
+
+        assertThat(count()).isZero();
+        assertThat(published()).isEmpty();
+    }
+
     @Test
     void withoutAnyServiceZoneNoAlertIsRaised() throws Exception {
         jdbc.update("DELETE FROM fidju.zones");

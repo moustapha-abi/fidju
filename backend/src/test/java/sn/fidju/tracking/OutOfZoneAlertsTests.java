@@ -68,6 +68,14 @@ class OutOfZoneAlertsTests {
                     .max(Comparator.comparing(NewPosition::recordedAt))
                     .map(position -> new GeoPoint(position.lat(), position.lng()));
         });
+        when(positions.findPointAfter(eq(VEHICLE), eq(SHIFT), eq(T0), any())).thenAnswer(call -> {
+            Instant after = call.getArgument(3);
+            return stored.stream()
+                    .filter(position -> position.recordedAt().isAfter(after))
+                    .min(Comparator.comparing(NewPosition::recordedAt))
+                    .map(position -> new PositionRepository.MeasuredPoint(
+                            new GeoPoint(position.lat(), position.lng()), position.recordedAt()));
+        });
         when(alerts.insertOutOfZone(any())).thenReturn(true);
         detection = new OutOfZoneAlerts(
                 zones, positions, alerts, messages, new IdGenerator(), Clock.fixed(NOW, ZoneOffset.UTC));
@@ -142,6 +150,30 @@ class OutOfZoneAlertsTests {
     void aFirstPointOutsideWithoutAnyPreviousPointOfTheShiftIsAnExit() {
         assertThat(detect(point(0, OUTSIDE))).isEqualTo(1);
         assertThat(onlyAlert().positionRecordedAt()).isEqualTo(T0);
+    }
+
+    /** Lot 1 hors zone à 08:01 et 08:03 ; lot 2 tardif dans la zone à 08:02 : le point de 08:03 devient une sortie. */
+    @Test
+    void aLateInsidePointMakesTheStoredFollowingPointOutsideAnExit() {
+        assertThat(detect(point(60, OUTSIDE), point(180, OUTSIDE))).isEqualTo(1);
+
+        assertThat(detect(point(120, INSIDE))).isEqualTo(1);
+
+        ArgumentCaptor<NewOutOfZoneAlert> captor = ArgumentCaptor.forClass(NewOutOfZoneAlert.class);
+        verify(alerts, times(2)).insertOutOfZone(captor.capture());
+        assertThat(captor.getAllValues())
+                .extracting(NewOutOfZoneAlert::positionRecordedAt)
+                .containsExactly(T0.plusSeconds(60), T0.plusSeconds(180));
+        assertThat(captor.getAllValues().get(1).position()).isEqualTo(new GeoPoint(OUTSIDE, 0));
+        verify(messages, times(2)).raised(any());
+    }
+
+    @Test
+    void aLateInsidePointFollowedByAStoredPointInsideRaisesNothing() {
+        detect(point(60, INSIDE), point(180, INSIDE));
+
+        assertThat(detect(point(120, INSIDE))).isZero();
+        verify(alerts, never()).insertOutOfZone(any());
     }
 
     @Test

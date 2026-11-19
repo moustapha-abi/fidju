@@ -6,7 +6,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -39,6 +41,12 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  * zone ; {@code createdAt} reste l'heure du serveur (ADR 0015, point 6). Rejouer un lot ne crée rien de plus : une
  * alerte existe déjà pour (service, heure de sortie), ce que le dépôt vérifie sous le verrou du véhicule. L'état se
  * déduit des positions déjà stockées : aucune colonne ni migration.
+ *
+ * <p><strong>Point tardif dans la zone</strong> : pour chaque point du lot dans la zone, le point en service déjà
+ * enregistré qui le suit immédiatement dans le même service (hors lot : un point du lot est examiné à son tour) est
+ * réexaminé ; s'il est hors zone, il devient une sortie selon l'ordre de mesure, et l'alerte porte sa position et son
+ * heure de mesure (même insertion sans doublon). Exemple : lot 1 hors zone à 08:01 et 08:03, lot 2 tardif dans la zone
+ * à 08:02 : deux alertes, 08:01 et 08:03.
  *
  * <p>Aucune fermeture automatique : le contrat ne prévoit pas de {@code RESOLVED} pour ce type
  * ({@code acknowledgeAlert}). L'alerte se traite par l'accusé de réception. Limite connue : un point plus ancien arrivé
@@ -97,6 +105,7 @@ class OutOfZoneAlerts {
         // Verrou avant toute lecture des alertes : deux lots du véhicule qui se croisent passent l'un après l'autre.
         alerts.lockOutOfZone(vehicleId);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        Set<Instant> batchTimes = ordered.stream().map(NewPosition::recordedAt).collect(Collectors.toSet());
         int created = 0;
         for (NewPosition position : ordered) {
             GeoPoint point = new GeoPoint(position.lat(), position.lng());
@@ -107,6 +116,7 @@ class OutOfZoneAlerts {
                 return created;
             }
             if (check.covered()) {
+                created += examineStoredSuccessor(shift, position, batchTimes, now);
                 continue;
             }
             Optional<GeoPoint> previous = positions.findPointBefore(
@@ -114,18 +124,44 @@ class OutOfZoneAlerts {
             if (!isExit(false, previous.map(before -> zones.checkServiceArea(before).covered()))) {
                 continue;
             }
-            UUID alertId = ids.newId();
-            boolean inserted = alerts.insertOutOfZone(new NewOutOfZoneAlert(
-                    alertId, vehicleId, shift.driverId(), shift.shiftId(), point, position.recordedAt(), now));
-            if (inserted) {
-                created++;
-                log.info("Alerte {} « sortie de zone » ouverte : véhicule {}, service {}, chauffeur {}.",
-                        alertId, vehicleId, shift.shiftId(), shift.driverId());
-                // ALERT_RAISED sur /topic/alerts, envoyé après la validation de la transaction qui enregistre le lot.
-                messages.raised(alertId);
-            }
+            created += raise(shift, point, position.recordedAt(), now);
         }
         return created;
+    }
+
+    /**
+     * Un point du lot est dans la zone : le point déjà enregistré qui le suit dans le même service, s'il n'est pas du
+     * lot (sinon il est examiné à son tour), était peut-être jugé contre un point plus ancien. S'il est hors zone, c'est
+     * désormais une sortie : alerte à sa position et à son heure de mesure.
+     *
+     * @return nombre d'alertes créées (0 ou 1)
+     */
+    private int examineStoredSuccessor(ShiftPeriod shift, NewPosition inside, Set<Instant> batchTimes, Instant now) {
+        Optional<PositionRepository.MeasuredPoint> next = positions.findPointAfter(
+                shift.vehicleId(), shift.shiftId(), shift.startedAt(), inside.recordedAt());
+        if (next.isEmpty() || batchTimes.contains(next.get().recordedAt())) {
+            return 0;
+        }
+        ZoneRepository.ServiceAreaCheck check = zones.checkServiceArea(next.get().point());
+        if (check.serviceZones() == 0 || check.covered()) {
+            return 0;
+        }
+        return raise(shift, next.get().point(), next.get().recordedAt(), now);
+    }
+
+    /** Crée l'alerte (sans doublon, sous le verrou du véhicule) et annonce {@code ALERT_RAISED} ; 1 si créée. */
+    private int raise(ShiftPeriod shift, GeoPoint point, Instant recordedAt, Instant now) {
+        UUID alertId = ids.newId();
+        boolean inserted = alerts.insertOutOfZone(new NewOutOfZoneAlert(
+                alertId, shift.vehicleId(), shift.driverId(), shift.shiftId(), point, recordedAt, now));
+        if (!inserted) {
+            return 0;
+        }
+        log.info("Alerte {} « sortie de zone » ouverte : véhicule {}, service {}, chauffeur {}.",
+                alertId, shift.vehicleId(), shift.shiftId(), shift.driverId());
+        // ALERT_RAISED sur /topic/alerts, envoyé après la validation de la transaction qui enregistre le lot.
+        messages.raised(alertId);
+        return 1;
     }
 
     /**
