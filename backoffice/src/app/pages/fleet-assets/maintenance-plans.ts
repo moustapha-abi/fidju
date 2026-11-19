@@ -25,6 +25,7 @@ import { Drawer } from '../../shared/drawer';
 import { ErrorAlert } from '../../shared/error-alert';
 import { CalendarDayPipe, IntegerPipe } from '../../shared/format.pipes';
 import { MaintenancePlanForm } from './maintenance-plan-form';
+import { BackHome } from '../../shared/back-home';
 
 /**
  * Rôles du contrat (`x-roles`) des quatre opérations des plans d'entretien : lecture comme
@@ -63,7 +64,15 @@ const INITIAL_PLANS: PlansState = {
  */
 @Component({
   selector: 'fj-maintenance-plans',
-  imports: [TranslatePipe, CalendarDayPipe, IntegerPipe, Drawer, ErrorAlert, MaintenancePlanForm],
+  imports: [
+    BackHome,
+    TranslatePipe,
+    CalendarDayPipe,
+    IntegerPipe,
+    Drawer,
+    ErrorAlert,
+    MaintenancePlanForm,
+  ],
   templateUrl: './maintenance-plans.html',
   styleUrls: ['./fleet-assets.css', './maintenance-plans.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

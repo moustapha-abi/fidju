@@ -111,6 +111,8 @@
         <button type="button" class="btn btn-secondary" (click)="load()">
           {{ 'common.retry' | translate }}
         </button>
+      } @else {
+        <fj-back-home />
       }
     </div>
   } @else if (handovers().items.length === 0) {

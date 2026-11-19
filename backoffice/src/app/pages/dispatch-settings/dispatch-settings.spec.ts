@@ -22,6 +22,7 @@ import { NAVIGATION } from '../../layout/navigation';
 import { routes } from '../../app.routes';
 import { DispatchSettingsPage } from './dispatch-settings';
 import { dispatchSettingValidator, parseDispatchSetting } from './dispatch-settings-format';
+import { expectBackHome } from '../../../testing/back-home';
 
 const URL = '/api/v1/admin/dispatch/settings';
 
@@ -197,6 +198,7 @@ describe('Réglages d’attribution', () => {
 
       expect(text(root.querySelector('.state-error'))).toContain("n'a pas le droit");
       expect(root.querySelector('.state-error button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('401 : propose de se reconnecter', async () => {

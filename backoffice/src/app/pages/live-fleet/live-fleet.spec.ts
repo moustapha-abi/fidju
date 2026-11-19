@@ -48,6 +48,7 @@ import {
   LiveFleet,
 } from './live-fleet';
 import { driverName, formatPositionTime, markerState, positionAge } from './live-fleet-format';
+import { expectBackHome } from '../../../testing/back-home';
 
 const POSITIONS_URL = '/api/v1/tracking/vehicles/positions/latest';
 const ZONES_URL = '/api/v1/zones';
@@ -885,6 +886,7 @@ describe('Flotte en direct', () => {
 
       expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
       expect(hasButton('Réessayer')).toBe(false);
+      expectBackHome(root);
     });
   });
 

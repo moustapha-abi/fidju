@@ -30,6 +30,7 @@ import { RideDetail } from '../ride-detail/ride-detail';
 import { exactXof, rideDriverName, ridePaymentMethodKey } from '../ride-format';
 import { RidesTabs, UNPAID_RIDE_ROLES } from '../rides-tabs';
 import { RIDE_READ_ROLES, RIDES_REFRESH_SECONDS } from '../rides';
+import { BackHome } from '../../../shared/back-home';
 
 /** Taille d'une page de courses non payées (`limit`, de 1 à 100 dans le contrat). */
 export const UNPAID_PAGE_SIZE = 20;
@@ -100,6 +101,7 @@ export function paymentStatusKey(status: string): string {
 @Component({
   selector: 'fj-unpaid-rides',
   imports: [
+    BackHome,
     NgTemplateOutlet,
     TranslatePipe,
     ReactiveFormsModule,

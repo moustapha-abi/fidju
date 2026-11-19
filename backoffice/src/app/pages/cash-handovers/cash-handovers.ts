@@ -30,6 +30,7 @@ import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../share
 import { LiveMessage } from '../../shared/live-message';
 import { CashHandoverDetail } from './cash-handover-detail/cash-handover-detail';
 import { cashAmount, cashStatusClass, cashStatusKey, driverName, vehicleOf } from './cash-format';
+import { BackHome } from '../../shared/back-home';
 
 /** Taille d'une page de remises (`limit`, de 1 à 100 dans le contrat). */
 export const CASH_HANDOVER_PAGE_SIZE = 20;
@@ -88,6 +89,7 @@ interface Notice {
 @Component({
   selector: 'fj-cash-handovers',
   imports: [
+    BackHome,
     TranslatePipe,
     ReactiveFormsModule,
     DakarDateTimePipe,

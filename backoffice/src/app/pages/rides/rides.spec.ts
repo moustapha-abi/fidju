@@ -34,6 +34,7 @@ import {
   RIDES_PUSH_ANNOUNCE_MS,
   RIDES_REFRESH_SECONDS,
 } from './rides';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const RIDES_URL = '/api/v1/rides';
 
@@ -2187,6 +2188,7 @@ describe('Courses : liste', () => {
       expect(hasButton('Réessayer')).toBe(false);
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalledOnce();
+      expectNoBackHome(root);
     });
   });
 
@@ -2270,6 +2272,7 @@ describe('Courses : liste', () => {
 
       expect(text(root.querySelector('.state-error p'))).toContain("n'a pas le droit");
       expect(root.querySelector('.state-error button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {

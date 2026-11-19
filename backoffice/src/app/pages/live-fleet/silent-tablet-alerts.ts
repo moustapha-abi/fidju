@@ -28,6 +28,7 @@ import {
 import { AlertAcknowledgementForm } from '../alert-acknowledgement/alert-acknowledgement-form';
 import { driverName, formatPositionTime, positionAge } from './live-fleet-format';
 import { FleetAlertsStore } from './fleet-alerts-store';
+import { BackHome } from '../../shared/back-home';
 
 /**
  * Panneau « Tablettes silencieuses » de la « Flotte en direct » (L1-TRK-02) : une ligne
@@ -53,7 +54,7 @@ import { FleetAlertsStore } from './fleet-alerts-store';
  */
 @Component({
   selector: 'fj-silent-tablet-alerts',
-  imports: [TranslatePipe, Drawer, AlertAcknowledgementForm],
+  imports: [BackHome, TranslatePipe, Drawer, AlertAcknowledgementForm],
   templateUrl: './silent-tablet-alerts.html',
   styleUrl: './silent-tablet-alerts.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

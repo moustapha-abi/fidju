@@ -15,6 +15,7 @@ import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
 import { ZONE_MAP_FACTORY } from './zone-map-adapter';
 import { ZonesSection } from './zones-section';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 
 const ZONES_URL = '/api/v1/zones';
 
@@ -240,6 +241,7 @@ describe('Zones (Tarifs et zones)', () => {
       await settle();
       expect(root.textContent).toContain("Votre compte n'a pas le droit");
       expect(hasButton('Réessayer')).toBe(false);
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {
@@ -252,6 +254,7 @@ describe('Zones (Tarifs et zones)', () => {
 
       await click('Se reconnecter');
       expect(auth.login).toHaveBeenCalled();
+      expectNoBackHome(root);
     });
 
     it('garde la liste si la carte ne peut pas s’afficher (sans WebGL)', async () => {

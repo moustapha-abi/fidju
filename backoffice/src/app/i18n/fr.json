@@ -56,7 +56,6 @@
   "accessDenied": {
     "title": "Accès refusé",
     "pageMessage": "Votre compte n'a pas accès à cet écran.",
-    "backHome": "Retour à la flotte en direct",
     "noRoleMessage": "Votre compte est bien connecté, mais il n'a aucun rôle du back-office (opérateur d'exploitation, gestionnaire de flotte, support client ou administrateur).",
     "noRoleHelp": "Demandez à un administrateur de FIDJU de vous attribuer le rôle prévu, puis reconnectez-vous."
   },
@@ -66,6 +65,7 @@
     "save": "Enregistrer",
     "saving": "Enregistrement en cours…",
     "retry": "Réessayer",
+    "backHome": "Retour à l'accueil",
     "edit": "Modifier",
     "actions": "Actions",
     "newTab": " (nouvel onglet)"

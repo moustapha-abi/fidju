@@ -21,6 +21,7 @@ import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { DriversShifts, SHIFT_PAGE_SIZE, SHIFT_READ_ROLES } from './drivers-shifts';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const SHIFTS_URL = '/api/v1/shifts';
 const VEHICLES_URL = '/api/v1/vehicles';
@@ -324,6 +325,7 @@ describe('Chauffeurs et services : services', () => {
       http.expectNone((r) => r.url === SHIFTS_URL);
       await settle();
       expect(rows()).toHaveLength(2);
+      expectNoBackHome(root);
     });
 
     it('propose de réessayer, sans reconnexion, sur une autre erreur de la page suivante', async () => {
@@ -476,6 +478,7 @@ describe('Chauffeurs et services : services', () => {
 
       expect(text(root.querySelector('.state-error p'))).toContain("n'a pas le droit");
       expect(root.querySelector('.state-error button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {

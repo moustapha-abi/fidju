@@ -110,6 +110,8 @@
           <button type="button" class="btn btn-secondary" (click)="load()">
             {{ 'common.retry' | translate }}
           </button>
+        } @else {
+          <fj-back-home />
         }
       </div>
     } @else if (state().items.length === 0) {
@@ -241,6 +243,8 @@
             <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
               {{ 'common.retry' | translate }}
             </button>
+          } @else {
+            <fj-back-home [small]="true" />
           }
         </div>
       }
