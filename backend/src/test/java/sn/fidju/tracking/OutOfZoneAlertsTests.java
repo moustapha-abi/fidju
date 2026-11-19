@@ -3,6 +3,7 @@ package sn.fidju.tracking;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -197,7 +198,8 @@ class OutOfZoneAlertsTests {
 
     @Test
     void withoutAnyServiceZoneNothingIsRaised() {
-        when(zones.checkServiceArea(any())).thenReturn(new ServiceAreaCheck(0, false));
+        // doReturn : « when(...) » rappellerait la réponse de wire() avec un point nul.
+        doReturn(new ServiceAreaCheck(0, false)).when(zones).checkServiceArea(any());
 
         assertThat(detect(point(0, OUTSIDE), point(60, OUTSIDE))).isZero();
         verify(alerts, never()).insertOutOfZone(any());
