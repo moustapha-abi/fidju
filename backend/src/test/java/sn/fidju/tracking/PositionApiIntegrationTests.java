@@ -140,6 +140,11 @@ class PositionApiIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        // Les alertes référencent véhicules et services (alerts_shift_fk) : supprimées avant les services.
+        jdbc.update("DELETE FROM fidju.alerts");
+        // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
+        // ce test n'en suppose aucune.
+        jdbc.update("DELETE FROM fidju.zones");
         // Les positions référencent véhicules et services : supprimées d'abord, pour les tests des autres modules.
         jdbc.update("DELETE FROM fidju.vehicle_positions");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");

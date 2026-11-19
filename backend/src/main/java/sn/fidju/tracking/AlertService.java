@@ -81,6 +81,17 @@ class AlertService {
         StoredAlert alert = alerts.find(alertId).orElseThrow(AlertException::notFound);
         Role role = AlertVisibility.acknowledgerRole(alert.type(), reader.roles())
                 .orElseThrow(AlertException::notFound);
+        if (alert.type() == AlertType.OUT_OF_ZONE && alert.vehicleId() != null) {
+            // Même sérialisation que la création des alertes de sortie de zone (OutOfZoneAlerts) : verrou consultatif
+            // du véhicule avant la mise à jour, tenu jusqu'à la validation. Une création en cours se termine d'abord ;
+            // une création qui suit attend la validation de l'accusé et réévalue alors ses conditions sur l'alerte
+            // accusée. Ordre global des verrous : service, verrous consultatifs du véhicule, lignes d'alertes ; l'accusé
+            // ne prend que les deux derniers niveaux, dans cet ordre, donc aucun cycle avec l'envoi de positions
+            // (service, tablette silencieuse, sortie de zone, alerte), la fermeture du service ou la détection.
+            alerts.lockOutOfZone(alert.vehicleId());
+            // Statut relu sous le verrou (lecture validée) : un accusé concurrent a pu se terminer entre-temps.
+            alert = alerts.find(alertId).orElseThrow(AlertException::notFound);
+        }
         if (alert.status() != AlertStatus.OPEN) {
             throw AlertException.alreadyAcknowledged(alert.status());
         }

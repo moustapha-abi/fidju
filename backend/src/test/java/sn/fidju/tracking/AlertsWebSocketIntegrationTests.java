@@ -230,6 +230,9 @@ class AlertsWebSocketIntegrationTests {
     private void emptyTables() {
         TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
         jdbc.update("DELETE FROM fidju.alerts WHERE vehicle_id = ? OR driver_id = ?", V1, DRIVER);
+        // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
+        // ce test n'en suppose aucune.
+        jdbc.update("DELETE FROM fidju.zones");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
         jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", V1);
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL"

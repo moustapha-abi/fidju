@@ -29,4 +29,14 @@ public interface ShiftQueries {
      * @return le service ouvert, ou vide si le chauffeur n'en a pas
      */
     Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId);
+
+    /**
+     * Service désigné, ouvert ou fermé, relu sous son verrou de ligne jusqu'à la fin de la transaction en cours
+     * ({@code SELECT ... FOR UPDATE}, le verrou que prend la fermeture du service, après celui du véhicule) : une
+     * fermeture concurrente attend la fin de l'appelant, et l'état rendu (ouvert ou fermé) est celui d'après toute
+     * fermeture déjà validée. Ne verrouille pas le véhicule. Exige une transaction en cours.
+     *
+     * @return le service, ou vide s'il est inconnu
+     */
+    Optional<ShiftPeriod> lockShift(UUID shiftId);
 }

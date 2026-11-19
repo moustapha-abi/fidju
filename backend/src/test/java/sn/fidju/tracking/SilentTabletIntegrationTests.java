@@ -156,6 +156,9 @@ class SilentTabletIntegrationTests {
     void emptyTables() {
         DEBUG_LOGGERS.forEach(logger -> loggingSystem.setLogLevel(logger, null));
         jdbc.update("DELETE FROM fidju.alerts");
+        // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
+        // ce test n'en suppose aucune.
+        jdbc.update("DELETE FROM fidju.zones");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
         jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id IN (?, ?)", V1, V2);
@@ -666,6 +669,11 @@ class SilentTabletIntegrationTests {
             @Override
             public Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId) {
                 return shiftQueries.lockOpenShiftOfDriver(driverId);
+            }
+
+            @Override
+            public Optional<ShiftPeriod> lockShift(UUID shiftId) {
+                return shiftQueries.lockShift(shiftId);
             }
         };
         return new SilentTabletAlerts(
