@@ -411,6 +411,70 @@ describe('Réglages d’attribution', () => {
       expect(input(RADIUS).value).toBe('2000');
     });
 
+    async function replayOnLoadedPage(): Promise<void> {
+      await loadedAdmin();
+      await type(RADIUS, '9999');
+      submit().click();
+      await settle();
+      expectPut().flush(
+        { ...SAMPLE, searchRadiusMeters: 4321 },
+        { headers: { 'Idempotent-Replayed': 'true' } },
+      );
+      await settle();
+    }
+
+    it('rejeu sur une page déjà chargée : pendant la relecture, bouton inactif et aucun envoi', async () => {
+      await replayOnLoadedPage();
+
+      // Relecture en attente : le formulaire reste affiché, mais l'enregistrement est bloqué.
+      expect(root.querySelector('form')).not.toBeNull();
+      expect(submit().disabled).toBe(true);
+      expect(submit().getAttribute('aria-disabled')).toBe('true');
+      submit().click();
+      root.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await settle();
+      http.expectNone((r) => r.method === 'PUT');
+
+      expectGet().flush({ ...SAMPLE, searchRadiusMeters: 2000 });
+      await settle();
+
+      // Relecture finie : valeurs relues, rien ne diffère, bouton toujours inactif et sans état occupé.
+      expect(input(RADIUS).value).toBe('2000');
+      expect(submit().disabled).toBe(true);
+      expect(submit().getAttribute('aria-disabled')).toBeNull();
+
+      // La saisie d'une nouvelle valeur réactive l'enregistrement.
+      await type(RADIUS, '3000');
+      expect(submit().disabled).toBe(false);
+      submit().click();
+      await settle();
+      expectPut().flush({ ...SAMPLE, searchRadiusMeters: 3000 });
+    });
+
+    it('rejeu sur une page déjà chargée, relecture en échec : enregistrement débloqué par l’erreur affichée', async () => {
+      await replayOnLoadedPage();
+      expect(submit().disabled).toBe(true);
+
+      expectGet().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+
+      // Le formulaire laisse la place à l'erreur de chargement : plus de bouton d'enregistrement.
+      expect(text(root.querySelector('.state-error'))).toContain(
+        'Le serveur a rencontré une erreur',
+      );
+      expect(root.querySelector('button[type="submit"]')).toBeNull();
+
+      root.querySelector<HTMLButtonElement>('.state-error button')?.click();
+      await settle();
+      expectGet().flush({ ...SAMPLE, searchRadiusMeters: 2000 });
+      await settle();
+      expect(input(RADIUS).value).toBe('2000');
+      expect(submit().getAttribute('aria-disabled')).toBeNull();
+    });
+
     it('400 : message en clair, champs refusés signalés, messages du serveur non recopiés', async () => {
       await loadedAdmin();
       await type(ATTEMPTS, '9');

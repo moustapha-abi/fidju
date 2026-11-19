@@ -124,13 +124,13 @@
           <button
             type="submit"
             class="btn btn-primary"
-            [disabled]="!changed()"
-            [fjBusy]="saving()"
+            [disabled]="!changed() || refreshing()"
+            [fjBusy]="busy()"
             [attr.aria-describedby]="
               incomplete() ? 'dispatch-empty' : unchanged() ? 'dispatch-unchanged' : null
             "
           >
-            {{ (saving() ? 'common.saving' : 'dispatchSettings.form.submit') | translate }}
+            {{ (busy() ? 'common.saving' : 'dispatchSettings.form.submit') | translate }}
           </button>
         </div>
       </form>

@@ -107,6 +107,10 @@ export class DispatchSettingsPage implements OnInit {
 
   protected readonly state = signal<SettingsState>({ kind: 'loading' });
   protected readonly saving = signal(false);
+  /** Relecture des réglages alors que la page en affiche déjà (après un rejeu) : pas d'envoi tant qu'elle dure. */
+  protected readonly refreshing = signal(false);
+  /** Enregistrement impossible : envoi en cours, ou relecture en cours après un rejeu. */
+  protected readonly busy = computed(() => this.saving() || this.refreshing());
   protected readonly saveError = signal<ApiError | null>(null);
   protected readonly notice = signal<Notice | null>(null);
   /** Champs sur lesquels le serveur a refusé la valeur (`400`, `errors[].field`). */
@@ -175,14 +179,20 @@ export class DispatchSettingsPage implements OnInit {
   protected load(): void {
     if (this.state().kind !== 'loaded') {
       this.state.set({ kind: 'loading' });
+      this.refreshing.set(false);
+    } else {
+      // Le formulaire reste affiché pendant la relecture : l'envoi est bloqué jusqu'à sa fin.
+      this.refreshing.set(true);
     }
     this.request?.unsubscribe();
     this.request = this.api.getDispatchSettings().subscribe({
       next: (settings) => {
+        this.refreshing.set(false);
         this.state.set({ kind: 'loaded', settings });
         this.fill(settings);
       },
       error: (failure: unknown) => {
+        this.refreshing.set(false);
         const error = toApiError(failure);
         if (error.status === 404 && error.code === 'DISPATCH_SETTINGS_NOT_SET') {
           this.state.set({ kind: 'notSet' });
@@ -204,7 +214,7 @@ export class DispatchSettingsPage implements OnInit {
 
   /** Envoi des trois valeurs ensemble ; un renvoi après un échec reprend la même clé. */
   protected save(): void {
-    if (this.saving() || !this.isAdmin()) {
+    if (this.busy() || !this.isAdmin()) {
       return;
     }
     const body = this.entered();
