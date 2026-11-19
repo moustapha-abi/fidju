@@ -156,6 +156,9 @@ export class DispatchSettingsPage implements OnInit {
     () => this.current() !== null && this.entered() !== null && !this.changed(),
   );
 
+  /** Formulaire incomplet ou invalide : on dit près du bouton pourquoi il est grisé. */
+  protected readonly incomplete = computed(() => this.entered() === null);
+
   protected readonly errorKey = errorMessageKey;
 
   constructor() {

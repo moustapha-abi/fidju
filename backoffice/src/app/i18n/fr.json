@@ -600,10 +600,11 @@
       "offerTimeout": "Délai de réponse, en secondes",
       "offerTimeoutHelp": "Temps laissé à un chauffeur pour répondre à une proposition.",
       "maxAttempts": "Nombre de tentatives",
-      "maxAttemptsHelp": "Nombre maximal de propositions avant la bascule en dispatch opérateur.",
+      "maxAttemptsHelp": "Nombre maximal de propositions avant que la course soit confiée à l'opérateur.",
       "format": "Nombre entier, sans décimale ni espace, de 1 à 2 147 483 647. Les trois valeurs sont enregistrées ensemble.",
       "effect": "Les nouvelles valeurs s'appliquent aux nouvelles propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été faite.",
       "submit": "Enregistrer les réglages",
+      "emptyHint": "Renseignez les trois valeurs pour pouvoir enregistrer.",
       "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
       "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
     },

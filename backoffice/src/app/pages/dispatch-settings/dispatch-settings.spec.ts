@@ -250,6 +250,24 @@ describe('Réglages d’attribution', () => {
       expect(submit().disabled).toBe(false);
     });
 
+    it('explique le bouton grisé tant que le formulaire est incomplet ou invalide', async () => {
+      await notSetAdmin();
+
+      const hint = () => root.querySelector('#dispatch-empty');
+      expect(text(hint())).toBe('Renseignez les trois valeurs pour pouvoir enregistrer.');
+      expect(submit().getAttribute('aria-describedby')).toBe('dispatch-empty');
+
+      await type(RADIUS, '10');
+      await type(TIMEOUT, '0');
+      await type(ATTEMPTS, '3');
+      expect(hint()).not.toBeNull();
+
+      await type(TIMEOUT, '20');
+      expect(hint()).toBeNull();
+      expect(submit().getAttribute('aria-describedby')).toBeNull();
+      expect(submit().disabled).toBe(false);
+    });
+
     it('désactive l’enregistrement quand rien n’a changé, et le dit', async () => {
       await loadedAdmin();
 

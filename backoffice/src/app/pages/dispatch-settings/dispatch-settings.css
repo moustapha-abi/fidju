@@ -20,6 +20,7 @@
 }
 
 .notice-zone:not(:empty) {
+  max-width: 880px;
   margin-bottom: 16px;
 }
 
