@@ -25,8 +25,16 @@
  * {@code /api/v1/zones}, {@code /api/v1/tracking/positions} et {@code /api/v1/tracking/vehicles/...}, idempotence,
  * règles de saisie et corps de requête et de réponse restent en visibilité package.
  *
+ * <p>L1-DSP-01, partie 4a : deux API publiques lues par le module {@code dispatch} pour chercher les chauffeurs d'une
+ * course. {@link sn.fidju.tracking.PositionQueries} (véhicules dont la dernière position <strong>en service</strong>
+ * est dans un rayon autour d'un point, PostGIS {@code ST_DWithin} ; aucune position hors service n'en sort) et
+ * {@link sn.fidju.tracking.RoutingService} (temps d'arrivée et distance d'itinéraire entre deux points, avec ses types
+ * {@link sn.fidju.tracking.RoutingService.RouteEstimate} et {@link sn.fidju.tracking.RoutingUnavailableException}) : adaptateur
+ * OSRM auto-hébergé ({@code fidju.routing.provider=osrm}, adresse {@code FIDJU_ROUTING_OSRM_BASE_URL}) et faux
+ * fournisseur actif par défaut ({@code fake}), sans aucune journalisation de coordonnée.
+ *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
- * la tablette non tranchée), API publique {@code PositionQueries}, SPI {@code VehiclePositionObserver}
+ * la tablette non tranchée), SPI {@code VehiclePositionObserver}
  * ({@code DRIVER_POSITION} du module Courses), purge par catégorie (partie 2), alertes de sortie de zone et de
  * circulation hors service (parties suivantes de L1-TRK-03), destinations réservées des alertes
  * {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} ({@code websocket.md}, sections 3.7 et

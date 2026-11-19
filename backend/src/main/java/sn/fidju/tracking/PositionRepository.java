@@ -70,6 +70,21 @@ class PositionRepository {
             + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ?"
             + " ORDER BY recorded_at DESC LIMIT 1";
 
+    /**
+     * Dernière position en service de chacun des véhicules donnés, gardée si elle est à au plus un rayon d'un point
+     * (recherche des candidats à une course, {@link PositionQueries#findOnDutyWithin}). Même lecture que
+     * {@link #LATEST_ON_DUTY} (la dernière position en service d'abord, puis le filtre : un véhicule dont la dernière
+     * position est hors du rayon n'est pas retenu sur une position plus ancienne qui serait dans le rayon). Paramètres :
+     * tableau d'identifiants, longitude, latitude du centre, rayon en mètres.
+     */
+    static final String LATEST_ON_DUTY_WITHIN = "SELECT v.vehicle_id, p.recorded_at,"
+            + " ST_Y(p.point::geometry) AS lat, ST_X(p.point::geometry) AS lng"
+            + " FROM unnest(?) AS v(vehicle_id)"
+            + " CROSS JOIN LATERAL (SELECT recorded_at, point FROM vehicle_positions"
+            + " WHERE vehicle_positions.vehicle_id = v.vehicle_id AND on_duty"
+            + " ORDER BY recorded_at DESC LIMIT 1) p"
+            + " WHERE ST_DWithin(p.point, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)";
+
     private final JdbcTemplate jdbc;
 
     PositionRepository(JdbcTemplate jdbc) {
@@ -120,6 +135,31 @@ class PositionRepository {
                     latest.put(position.vehicleId(), position);
                 });
         return Map.copyOf(latest);
+    }
+
+    /**
+     * Dernière position en service des véhicules donnés qui est à au plus {@code radiusMeters} mètres de
+     * {@code center} (voir {@link #LATEST_ON_DUTY_WITHIN}). Aucune coordonnée n'est journalisée.
+     */
+    List<PositionQueries.VehiclePosition> findLatestOnDutyWithin(
+            Collection<UUID> vehicleIds, GeoPoint center, int radiusMeters) {
+        if (vehicleIds.isEmpty()) {
+            return List.of();
+        }
+        UUID[] ids = Set.copyOf(vehicleIds).toArray(UUID[]::new);
+        return jdbc.query(
+                connection -> {
+                    PreparedStatement ps = connection.prepareStatement(LATEST_ON_DUTY_WITHIN);
+                    ps.setArray(1, connection.createArrayOf("uuid", ids));
+                    ps.setDouble(2, center.lng());
+                    ps.setDouble(3, center.lat());
+                    ps.setDouble(4, radiusMeters);
+                    return ps;
+                },
+                (rs, rowNum) -> new PositionQueries.VehiclePosition(
+                        rs.getObject("vehicle_id", UUID.class),
+                        new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
+                        rs.getObject("recorded_at", OffsetDateTime.class).toInstant()));
     }
 
     /**

@@ -23,6 +23,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.transaction.PlatformTransactionManager;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 
 /**
@@ -65,6 +66,8 @@ class OperatorHandoverResubmissionIntegrationTests {
     void anEmptyRegistry() {
         rides = new RegistryTestRides(jdbc, publisher, transactionManager);
         rides.emptyRegistry();
+        // Paramètres d'attribution jamais saisis : la course bascule aussitôt chez l'opérateur (ADR 0063, décision 5).
+        TestDatabase.owner().update("DELETE FROM fidju.dispatch_settings");
         assignment.reset();
     }
 
