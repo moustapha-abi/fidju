@@ -105,11 +105,18 @@ Dans `mobile/shared`, `mobile/passager` et `mobile/chauffeur` :
 ```sh
 flutter pub get --enforce-lockfile   # échoue si pubspec.lock n'est plus à jour
 flutter gen-l10n                     # apps seulement
+dart run build_runner build --delete-conflicting-outputs   # si le paquet déclare build_runner
 flutter analyze
 flutter test
 ```
 
 Puis, pour une app : `flutter build apk --debug` ; pour le passager, sur Mac : `flutter build ios --debug --no-codesign`.
+
+### Fichiers générés
+
+Les fichiers produits par `build_runner` (Riverpod, drift : `*.g.dart`) sont **committés** et jamais modifiés à la main. C'est la règle des missions Codex (`docs/codex/missions.md`, vague 2, préalable 4 et consigne 2) ; l'ADR 0014 ne tranche pas ce point, il demande seulement que `dart run build_runner build` fasse partie de la CI. Les traductions de `flutter gen-l10n` (`lib/l10n/generated/`) restent ignorées par git.
+
+La CI (`.github/workflows/mobile.yml`, étape « Génération de code (build_runner) et fichiers générés à jour ») lance `dart run build_runner build --delete-conflicting-outputs` dans `shared`, `passager` et `chauffeur`, après `flutter gen-l10n` et avant l'analyse et les tests. Elle échoue si la génération modifie ou crée un fichier suivi par git : relancer la commande en local et committer le résultat. Tant qu'un paquet ne déclare pas `build_runner` dans son `pubspec.yaml`, l'étape le dit dans le journal et passe sans rien faire ; elle s'active d'elle-même dès la déclaration.
 
 Une modification de `pubspec.yaml` s'accompagne du `pubspec.lock` mis à jour par `flutter pub get`, committé dans la même pull request.
 
