@@ -47,7 +47,7 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *       est close ({@link SilentTabletAlerts#resolveOnPositions}), dans la même transaction et sous le verrou
  *       « tablette silencieuse » du véhicule, tenu jusqu'à la validation des positions ;
  *   <li>si au moins un point nouveau est enregistré, l'alerte « sortie de zone » est créée pour chaque sortie de la zone
- *       de service du lot ({@link OutOfZoneAlerts}), dans la même transaction ;
+ *       de service parmi les points réellement insérés (jamais un doublon écarté) ({@link OutOfZoneAlerts}), dans la même transaction ;
  *   <li>si le point en service le plus récent du lot est enregistré et plus récent que la dernière position en service
  *       connue du véhicule avant le lot, le message {@code VEHICLE_POSITION} est préparé pour
  *       {@code /topic/fleet/positions} ({@link FleetPositionMessages}), puis envoyé après la validation de la
@@ -147,14 +147,15 @@ class PositionService {
         Instant newestOnDuty = newestOnDuty(accepted);
         // Dernière position en service connue avant le lot : seul un point plus récent est diffusé en direct.
         LatestPosition before = newestOnDuty == null ? null : latestOnDuty(vehicleId);
-        int stored = positions.insertIgnoringDuplicates(accepted);
+        List<NewPosition> inserted = positions.insertNew(accepted);
+        int stored = inserted.size();
         int duplicates = accepted.size() - stored;
         if (stored > 0) {
             // Retour des positions : l'alerte « tablette silencieuse » du véhicule se ferme (L1-TRK-02).
             silentTablets.resolveOnPositions(vehicleId, now);
             // Sortie de la zone de service pendant le service (L1-TRK-03), sur les points du lot dans l'ordre de leur
             // heure de mesure ; ALERT_RAISED envoyé après la validation de cette transaction.
-            outOfZone.detectOnPositions(shift, accepted);
+            outOfZone.detectOnPositions(shift, inserted);
             LatestPosition live = FleetPositionMessages.livePosition(before, latestOnDuty(vehicleId), newestOnDuty);
             if (live != null) {
                 fleetPositions.vehiclePosition(vehicleId, live);

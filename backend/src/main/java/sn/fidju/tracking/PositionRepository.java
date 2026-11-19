@@ -243,8 +243,17 @@ class PositionRepository {
      * @return nombre de positions réellement enregistrées ; les autres sont des doublons
      */
     int insertIgnoringDuplicates(List<NewPosition> positions) {
+        return insertNew(positions).size();
+    }
+
+    /**
+     * Enregistre les positions dans l'ordre, en ignorant celles déjà connues, et rend celles qui ont réellement été
+     * insérées : un doublon (même véhicule, même source, même heure de mesure) n'en fait pas partie, ses coordonnées
+     * n'étant pas enregistrées.
+     */
+    List<NewPosition> insertNew(List<NewPosition> positions) {
         if (positions.isEmpty()) {
-            return 0;
+            return List.of();
         }
         int[] counts = jdbc.batchUpdate(INSERT, new BatchPreparedStatementSetter() {
             @Override
@@ -272,15 +281,17 @@ class PositionRepository {
                 return positions.size();
             }
         });
-        int inserted = 0;
-        for (int count : counts) {
-            if (count < 0) {
+        List<NewPosition> inserted = new java.util.ArrayList<>();
+        for (int i = 0; i < counts.length; i++) {
+            if (counts[i] < 0) {
                 // Nombre de lignes inconnu (lots réécrits par le pilote) : le dédoublonnage ne serait plus compté.
                 throw new IllegalStateException("Nombre de positions enregistrées inconnu.");
             }
-            inserted += count;
+            if (counts[i] > 0) {
+                inserted.add(positions.get(i));
+            }
         }
-        return inserted;
+        return List.copyOf(inserted);
     }
 
     private static void setNullableDouble(PreparedStatement ps, int index, Double value) throws SQLException {

@@ -16,6 +16,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -239,6 +244,78 @@ class OutOfZoneIntegrationTests {
         assertThat(published()).isEmpty();
     }
 
+    /** Un doublon (même heure de mesure) de coordonnées différentes ne crée rien et ne déplace rien. */
+    @Test
+    void aDuplicateWithOtherCoordinatesRaisesNothingAndMovesNothing() throws Exception {
+        submit(point(60, INSIDE));
+
+        submit(point(60, OUTSIDE));
+
+        assertThat(count()).isZero();
+        assertThat(published()).isEmpty();
+        Map<String, Object> stored = jdbc.queryForMap("SELECT ST_Y(point::geometry) AS lat,"
+                + " ST_X(point::geometry) AS lng FROM fidju.vehicle_positions WHERE vehicle_id = ?", V1);
+        assertThat((Double) stored.get("lat")).isEqualTo(INSIDE[0], org.assertj.core.api.Assertions.offset(1e-9));
+        assertThat((Double) stored.get("lng")).isEqualTo(INSIDE[1], org.assertj.core.api.Assertions.offset(1e-9));
+    }
+
+    /** Isolement par service : aucun point du service précédent n'est pris comme point précédent. */
+    @Test
+    void aNewShiftIsIndependentOfThePreviousOne() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        assertThat(count()).isEqualTo(1);
+        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = ?::timestamptz, end_odometer_km = 10"
+                + " WHERE id = ?", t0.plusSeconds(150).toString(), shift);
+        UUID second = UUID.randomUUID();
+        jdbc.update("INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km)"
+                        + " VALUES (?, ?, ?, 'OPEN', ?::timestamptz, 0)",
+                second, AWA, V1, t0.plusSeconds(200).toString());
+
+        // Le service 1 a fini hors zone, le service 2 commence dans la zone : aucune alerte.
+        submit(second, point(260, INSIDE));
+        assertThat(count()).isEqualTo(1);
+
+        submit(second, point(320, OUTSIDE));
+
+        assertThat(count()).isEqualTo(2);
+        Map<String, Object> alert = jdbc.queryForMap("SELECT position_recorded_at, ST_Y(position::geometry) AS lat"
+                + " FROM fidju.alerts WHERE shift_id = ?", second);
+        assertThat(instant(alert.get("position_recorded_at"))).isEqualTo(t0.plusSeconds(320));
+        assertThat((Double) alert.get("lat")).isEqualTo(OUTSIDE[0], org.assertj.core.api.Assertions.offset(1e-9));
+    }
+
+    @Test
+    void theAlertAddsNothingToTheModulithPublicationRegistry() throws Exception {
+        int before = jdbc.queryForObject("SELECT count(*) FROM fidju.event_publication", Integer.class);
+
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+
+        assertThat(count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.event_publication", Integer.class))
+                .isEqualTo(before);
+    }
+
+    /** Deux lots identiques du même véhicule envoyés en même temps : une seule alerte. */
+    @Test
+    void twoConcurrentIdenticalBatchesRaiseASingleAlert() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Void> send = () -> {
+                submit(point(60, INSIDE), point(120, OUTSIDE));
+                return null;
+            };
+            Future<Void> first = pool.submit(send);
+            Future<Void> second = pool.submit(send);
+            first.get(30, TimeUnit.SECONDS);
+            second.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(count()).isEqualTo(1);
+        assertThat(published()).hasSize(1);
+    }
+
     private List<RealtimeMessage> published() {
         ArgumentCaptor<RealtimeMessage> captor = ArgumentCaptor.forClass(RealtimeMessage.class);
         verify(broker, atLeast(0)).convertAndSend(eq(ALERTS_TOPIC), captor.capture());
@@ -253,7 +330,11 @@ class OutOfZoneIntegrationTests {
 
     /** Lot envoyé par le chauffeur depuis la tablette du véhicule, avec une nouvelle clé d'idempotence. */
     private void submit(String... points) throws Exception {
-        String body = "{\"shiftId\":\"" + shift + "\",\"points\":[" + String.join(",", points) + "]}";
+        submit(shift, points);
+    }
+
+    private void submit(UUID shiftId, String... points) throws Exception {
+        String body = "{\"shiftId\":\"" + shiftId + "\",\"points\":[" + String.join(",", points) + "]}";
         mvc.perform(post("/api/v1/tracking/positions")
                         .header(HttpHeaders.AUTHORIZATION, TestTokens.driverOn(T1).subject(AWA.toString()).bearer())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
