@@ -26,6 +26,8 @@ Décisions du product owner titulaire du 13 novembre 2026 intégrées : ADR 0061
 
 Décisions du product owner titulaire du 13 novembre 2026, 22 h 23, intégrées : ADR 0062. L'expéditeur des SMS est exactement « Fidju » (et non « FIDJU », ADR 0061 point 2), actif chez les opérateurs ; textes des SMS sans accents (7 bits) ; pas de liste d'adresses IP chez LAfricaMobile ; crédit de test de 80 SMS, envois réels limités en recette. Critères ajoutés à L1-ACC-01 et L1-NOT-01.
 
+Décisions du product owner titulaire du 19 novembre 2026, 16 h 12, intégrées : ADR 0063. Alerte de sortie de zone : le premier point d'un service hors zone vaut sortie, une seule alerte `OUT_OF_ZONE` ouverte par service jusqu'à son accusé (L1-TRK-03). Attribution automatique : paramètres jamais saisis, bascule immédiate chez l'opérateur (L1-DSP-01). Refus 403 du back-office : bouton « Retour à l'accueil » (L1-ACC-02). Estimation et repères sans compte : `searchPlaces` réservée aux comptes, code promotionnel refusé sans compte, estimation anonyme non reprise à la commande (L1-RID-01, L1-ACC-01, L1-PRC-02). Anonymisation des courses à 12 mois après leur création : départ, arrivée et motif d'annulation supprimés, `anonymizedAt` ajouté (L1-PAY-02, L1-ACC-03 ; aucune story d'anonymisation n'existe encore : à proposer au titulaire). Lecture du motif d'écart hors de la vue de caisse tracée (L1-PAY-01, L1-DRV-02).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -57,6 +59,7 @@ Précisions du 8 novembre 2026 (D5) et du 11 novembre 2026
 - Étant donné un passager qui n'est pas connecté, quand il ouvre l'app, choisit sa destination et voit le prix, alors aucune connexion n'est demandée ; la connexion s'ouvre quand il touche « Commander » (décision du 13 novembre 2026, ADR 0061, point 3).
 - Étant donné une connexion ouverte depuis « Commander », quand le code est validé, alors la commande reprend avec la destination, le départ et le mode de paiement déjà choisis, sans ressaisie ; le parcours de commande garde 3 écrans au plus, l'écran de connexion s'intercalant sans compter comme l'un d'eux.
 - Étant donné un passager qui abandonne la connexion, alors aucune course n'est créée et il revient à l'écran du prix avec ses choix gardés.
+- Étant donné un prix vu sans compte, quand la connexion aboutit et que la commande reprend, alors le prix est recalculé pour le compte connecté ; l'estimation anonyme n'est pas reprise et rien n'est gardé du visiteur (ADR 0063, décision 10).
 
 Questions ouvertes
 - Durée de validité du code et nombre de tentatives : à fixer avec la conformité (fixés par l'ADR 0031 : 6 chiffres, 5 minutes, 5 essais, blocage de 15 minutes, 3 demandes par heure).
@@ -73,6 +76,7 @@ En tant qu'administrateur, je veux créer les comptes des chauffeurs et des util
 Critères d'acceptation
 - Les rôles opérateur, gestionnaire, support et administrateur existent dans Keycloak et sont vérifiés par l'API.
 - Le back-office exige mot de passe et double facteur.
+- Étant donné un utilisateur du back-office connecté dont le rôle n'ouvre pas la page demandée (refus 403), alors l'écran de refus affiche un message en français et un bouton « Retour à l'accueil » (ADR 0063, décision 6, issue #337) ; test du bouton pour chaque rôle.
 - Étant donné un chauffeur créé par l'administrateur dans Keycloak, avec son matricule comme identifiant et un mot de passe, quand il saisit identifiant et mot de passe sur la tablette, alors il est connecté. Aucun code SMS n'est demandé au chauffeur ; les passagers gardent la connexion par code SMS (L1-ACC-01) (ADR 0010).
 - Étant donné un identifiant ou un mot de passe erroné, quand le chauffeur valide, alors un message en français indique l'échec sans préciser lequel des deux est faux ; au-delà du nombre de tentatives paramétré, la connexion est bloquée pendant la durée paramétrée.
 - Étant donné un chauffeur désactivé par l'administrateur, quand il tente de se connecter, alors la connexion est refusée.
@@ -303,7 +307,13 @@ En tant que gestionnaire, je veux être alerté quand un tricycle sort de la zon
 
 Critères d'acceptation
 - La zone de service est un polygone éditable au back-office.
-- Une sortie de zone pendant un service crée une alerte.
+- Une sortie de zone pendant un service crée une alerte `OUT_OF_ZONE`.
+- Étant donné le premier point d'un service, quand il est hors de la zone de service, alors il vaut sortie et l'alerte `OUT_OF_ZONE` est créée (ADR 0063, décision 1). La note d'information des chauffeurs le mentionne.
+- Étant donné une alerte `OUT_OF_ZONE` ouverte pour un service, quand de nouveaux points de ce service sont hors zone, y compris un lot de positions renvoyé après une coupure réseau, alors aucune nouvelle alerte n'est créée pour ce service tant que l'alerte n'est pas accusée (ADR 0063, décision 2) ; test automatique avec points successifs le long de la limite et lot renvoyé.
+- Étant donné une alerte `OUT_OF_ZONE` accusée, quand un point suivant du même service est hors zone, alors une nouvelle alerte peut être créée.
+- Étant donné aucune zone de service tracée, alors aucune alerte `OUT_OF_ZONE` n'est créée (ADR 0063, décision 3).
+- Une alerte `OUT_OF_ZONE` ne se ferme que par l'accusé de réception (`acknowledgeAlert`) ; aucune fermeture automatique au retour dans la zone (ADR 0063, décision 4).
+- L'alerte `OUT_OF_ZONE` vise un service ouvert : elle peut partir en dehors des heures d'ouverture (ADR 0061, point 5) ; la phrase « aucune position n'est reçue » ci-dessous ne vise que le hors service.
 - Étant donné un tricycle hors service pendant les heures d'ouverture, quand ses positions hors service (L1-TRK-01) montrent un déplacement supérieur au seuil paramétré, alors une alerte « circulation hors service » apparaît au gestionnaire avec le véhicule, la dernière position et le dernier service connu.
 - Le seuil de déplacement est un paramètre d'administration ; aucune valeur n'est fixée dans le code.
 - En dehors des heures d'ouverture, aucune position n'est reçue et aucune alerte de circulation hors service n'est créée.
@@ -311,7 +321,7 @@ Critères d'acceptation
 
 Questions ouvertes
 - Nature et valeur du seuil de déplacement (distance seule, ou distance sur une durée) : à fixer par le product owner.
-- Déplacements successifs d'un même véhicule : une alerte par déplacement, ou une seule alerte ouverte complétée jusqu'à son traitement.
+- Déplacements successifs d'un même véhicule hors service (`OFF_DUTY_MOVEMENT`) : une alerte par déplacement, ou une seule alerte ouverte complétée jusqu'à son traitement. Non tranché ; l'ADR 0063 (décision 2) ne tranche que `OUT_OF_ZONE`.
 
 ### L1-TRK-04 — Zone de service à l'échelle du département et import d'un contour
 
@@ -370,6 +380,7 @@ En tant que passager, je veux saisir un code promotionnel à la commande afin de
 
 Critères d'acceptation
 - Étant donné un administrateur, quand il crée un code promotionnel, alors il en fixe le code, le type de réduction (montant en FCFA entiers ou pourcentage), la valeur, la période de validité, le nombre d'usages total et le nombre d'usages par passager ; la création et chaque modification sont journalisées (qui, quand, avant, après).
+- Étant donné un visiteur sans compte, quand il saisit un code promotionnel, alors le code est refusé avec un message en français invitant à se connecter ; le moment où l'app propose le champ est à voir avec `design` (ADR 0063, décision 9).
 - Étant donné un code valide, quand le passager le saisit sur l'écran prix et paiement, alors la réduction et le montant dû s'affichent avant qu'il commande.
 - Le prix annoncé reste le tarif en vigueur ; la réduction est portée à part sur la course (`discountXof`) ; le montant dû est le prix annoncé moins la réduction, en FCFA entiers, et n'est jamais négatif.
 - La réduction est figée sur la course à sa création, même si le code est modifié ou expire ensuite.
@@ -406,6 +417,7 @@ Critères d'acceptation
 - La commande crée une course au statut `DEMANDEE`, puis `RECHERCHE`.
 - Étant donné une épingle posée hors de la zone de service, quand le passager la valide, alors l'app refuse avant tout envoi, avec un message en clair, et propose de déplacer l'épingle ou de choisir un repère ; le cœur refuse aussi la création d'une course dont la destination est hors zone, avec une erreur en clair ; aucune course n'est créée avec un tarif hors zone (ADR 0061, point 4).
 - Étant donné une app sans réseau, quand le passager pose une épingle, alors le contrôle de zone se fait sur la zone gardée en cache ; sans zone en cache, la commande attend le réseau.
+- Estimation et repères sans compte (ADR 0063, décisions 7 à 10 ; contrat à faire évoluer par l'architecte) : étant donné un visiteur sans compte, alors il voit les repères et le prix d'une estimation ; la recherche de lieu (`searchPlaces`) lui est refusée et l'app lui propose un repère ou l'épingle ; l'estimation anonyme ne conserve rien du visiteur et n'est pas reprise à la commande ; la limite de débit des routes ouvertes est un paramètre (valeurs proposées par l'équipe, soumises au titulaire, question 51) ; un visiteur qui dépasse la limite reçoit un message en français et peut réessayer plus tard.
 - Étant donné un passager non connecté, quand il touche « Commander » après avoir vu le prix, alors la connexion s'ouvre (L1-ACC-01, ADR 0061, point 3), puis la commande part avec la même `Idempotency-Key`, une seule fois.
 
 Questions ouvertes
@@ -453,6 +465,7 @@ Critères d'acceptation
 - Les chauffeurs disponibles dans le rayon paramétré sont classés par temps d'arrivée OSRM.
 - La course est proposée au premier ; sans réponse dans le délai paramétré, au suivant.
 - Rayon, délai et nombre de tentatives sont des paramètres d'administration.
+- Étant donné des paramètres d'attribution jamais saisis, quand une course entre en `RECHERCHE`, alors elle passe aussitôt en `DISPATCH_OPERATEUR` et apparaît dans « Demandes sans chauffeur », jusqu'à la première saisie des paramètres ; aucune course n'est invisible de l'opérateur (ADR 0063, décision 5, qui étend l'ADR 0039, point 2). La transition est journalisée avec l'auteur `SYSTEM`. Test automatique du cas ; après la première saisie, l'attribution automatique s'applique.
 
 ### L1-DSP-02 — Bascule en dispatch opérateur
 
@@ -509,6 +522,7 @@ Critères d'acceptation
 - Étant donné un encaissement confirmé, alors la course passe au statut `PAYEE`, mode espèces, et compte dans le montant attendu de la remise de caisse du service (L1-DRV-02).
 - Étant donné une course dont le paiement Wave a échoué, a été abandonné ou n'a pas abouti dans le délai paramétré, quand le chauffeur appuie sur « Encaisser en espèces », alors l'encaissement suit les mêmes règles (L1-PAY-02, ADR 0009).
 - Étant donné une tablette sans réseau, quand le chauffeur confirme l'encaissement, alors il est mis en file et rejoué au retour du réseau, sans doublon grâce à son identifiant client unique.
+- Lecture du motif d'écart hors de la vue de caisse (réserve R1 de la conformité, ADR 0063, décision 18) : étant donné un gestionnaire de flotte ou un administrateur qui lit un motif d'écart ailleurs que dans les encaissements d'une remise (détail d'une course, routes qui rendent `Payment.discrepancyReason`), alors une trace d'accès est enregistrée comme pour la vue de caisse : identifiants seuls (qui, quelle course ou remise, quand), jamais le motif ; une ligne par lecture réussie ; lecture refusée en 5xx si la trace ne peut pas s'écrire ; conservation 3 mois, puis purge (ADR 0046 et 0048). Test automatique de chaque route qui rend le motif.
 
 Questions ouvertes
 - Trop-perçu en espèces (montant encaissé supérieur au montant dû) : accepté ou refusé, et affichage sur la tablette et sur le reçu (ADR 0023). À trancher par le product owner.
@@ -530,7 +544,7 @@ Critères d'acceptation
 - Étant donné un paiement refusé, abandonné par le passager ou sans confirmation dans le délai paramétré, alors l'app invite le passager à payer en espèces au chauffeur et la tablette propose l'encaissement en espèces (L1-PAY-01).
 - Étant donné une course terminée et non payée, alors elle reste au statut `TERMINEE` et apparaît au back-office dans la liste « Courses non payées » (date, véhicule, chauffeur, montant dû, mode choisi, état du dernier paiement) ; elle en sort quand elle passe à `PAYEE`.
 - Le départ et l'arrivée de la course restent dans la liste (décision du 13 novembre 2026, ADR 0061, point 7 : option A, état actuel de `listUnpaidRides` ; l'option B de la conformité, retirer les positions précises, n'est pas retenue). Contenu : date, véhicule, chauffeur, nom et numéro du client d'une course opérateur, départ et arrivée précis, montant dû, mode, dernier paiement. Les rôles qui voient la liste restent l'opérateur, le gestionnaire de flotte, le support et l'administrateur (réponse du 12 novembre 2026 sur la PR #269, consignée par l'ADR 0061) ; risque d'exposition accepté par le titulaire.
-- Étant donné une course toujours impayée 90 jours après sa fin, alors elle sort de la liste « Courses non payées » et n'est plus relancée ; elle reste dans l'historique des courses jusqu'à l'anonymisation à 12 mois (#322). La durée est un paramètre d'administration, valeur 90 jours (décision du 13 novembre 2026, ADR 0061, point 9).
+- Étant donné une course toujours impayée 90 jours après sa fin, alors elle sort de la liste « Courses non payées » et n'est plus relancée ; elle reste dans l'historique des courses jusqu'à l'anonymisation à 12 mois après la création de la course (#322, ADR 0063, décisions 11 à 17 : départ, arrivée et motif d'annulation supprimés, `anonymizedAt` renseigné). La durée est un paramètre d'administration, valeur 90 jours (décision du 13 novembre 2026, ADR 0061, point 9).
 - Étant donné un service dont une course a un paiement Wave en attente (de la fin de la course jusqu'à l'échéance du délai, non réglé), alors ce service ne peut pas être fermé (L1-DRV-01) ; une fois le paiement refusé, abandonné ou le délai écoulé, la course entre dans « Courses non payées » et le service peut être fermé.
 - Étant donné une course déjà payée en espèces, quand une notification Wave de paiement réussi arrive ensuite, alors le paiement Wave est enregistré et la course est signalée au back-office pour remboursement (L1-PAY-03) ; elle n'est jamais ignorée.
 - Étant donné une tablette sans réseau pendant l'attente, alors elle garde l'affichage « Paiement Wave en attente » et l'encaissement en espèces reste possible, mis en file (L1-PAY-01).
@@ -620,6 +634,7 @@ Critères d'acceptation
 - La trace d'accès est conservée 3 mois, puis purgée (ADR 0046).
 - Échec d'écriture de la trace (ADR 0048, Q42 = A) : la lecture est refusée par une erreur 5xx ; aucun encaissement ni motif n'est servi sans trace.
 - Granularité de la trace (ADR 0048, Q43 = A) : une ligne de trace par page lue (réponse 200).
+- Extension (ADR 0063, décision 18) : ces règles s'appliquent aussi aux lectures du motif d'écart hors de `listCashHandoverPayments` (voir L1-PAY-01).
 
 Questions ouvertes
 - ~~Durée de conservation des corps de réponse mémorisés (`payment_idempotent_requests.response_body`)~~ : levée par l'ADR 0047, point 6 (30 jours, puis suppression).
