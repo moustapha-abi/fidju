@@ -190,7 +190,7 @@ class DispatchSettingsApiIntegrationTests {
         assertThat(journalRows()).isZero();
     }
 
-    @ParameterizedTest(name = "{0}")
+    @ParameterizedTest(name = "[{index}] corps {0}")
     @ValueSource(strings = {"", "not json", "[]", "\"text\"", "{\"searchRadiusMeters\":"})
     void anUnreadableBodyIsRefused(String body) throws Exception {
         mvc.perform(put(body, "ADMIN"))
