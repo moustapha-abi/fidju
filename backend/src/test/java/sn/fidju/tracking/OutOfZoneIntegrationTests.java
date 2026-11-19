@@ -89,6 +89,12 @@ class OutOfZoneIntegrationTests {
     private AlertService alertService;
 
     @Autowired
+    private sn.fidju.fleet.FleetService fleet;
+
+    @Autowired
+    private sn.fidju.driver.ShiftQueries shiftQueries;
+
+    @Autowired
     private AlertRepository alertRepository;
 
     @Autowired
@@ -567,17 +573,17 @@ class OutOfZoneIntegrationTests {
         assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
     }
 
-    /** Service clos dont l'alerte a été accusée avant la fermeture : aucune nouvelle alerte. */
+    /** Service clos, alerte accusée avant la fermeture : une vraie nouvelle sortie mesurée après l'accusé alerte. */
     @Test
-    void aClosedShiftWithAnAcknowledgedAlertRaisesNothing() throws Exception {
+    void aNewExitMeasuredAfterTheAcknowledgementRaisesAnAlertEvenWhenTheShiftIsClosed() throws Exception {
         submit(point(60, INSIDE), point(120, OUTSIDE));
         acknowledgeTheOpenAlert(150);
         closeShift(200);
 
         submit(point(160, INSIDE), point(190, OUTSIDE));
 
-        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
-        assertThat(raised()).hasSize(1);
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120), t0.plusSeconds(190));
+        assertThat(raised()).hasSize(2);
     }
 
     /** Service clos dont l'alerte est restée ouverte : aucune nouvelle alerte. */
@@ -616,8 +622,7 @@ class OutOfZoneIntegrationTests {
                 Future<Void> closing = pool.submit(() -> {
                     go.await();
                     tx.executeWithoutResult(status -> {
-                        jdbc.queryForObject("SELECT id FROM fidju.vehicles WHERE id = ? FOR UPDATE", UUID.class, V1);
-                        jdbc.queryForObject("SELECT id FROM fidju.shifts WHERE id = ? FOR UPDATE", UUID.class, shift);
+                        closingLocks();
                         jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(),"
                                 + " end_odometer_km = 10 WHERE id = ?", shift);
                     });
@@ -800,8 +805,7 @@ class OutOfZoneIntegrationTests {
                 Future<Void> closing = pool.submit(() -> {
                     go.await();
                     tx.executeWithoutResult(status -> {
-                        jdbc.queryForObject("SELECT id FROM fidju.vehicles WHERE id = ? FOR UPDATE", UUID.class, V1);
-                        jdbc.queryForObject("SELECT id FROM fidju.shifts WHERE id = ? FOR UPDATE", UUID.class, shift);
+                        closingLocks();
                         jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(),"
                                 + " end_odometer_km = 10 WHERE id = ?", shift);
                     });
@@ -817,6 +821,66 @@ class OutOfZoneIntegrationTests {
             assertThat(count()).as("tour %d", round).isEqualTo(1);
             assertThat(count("status = 'ACKNOWLEDGED'")).as("tour %d", round).isEqualTo(1);
         }
+    }
+
+    /**
+     * Verrous de la fermeture réelle ({@code ShiftService#close}) : véhicule par {@code FleetService#lockVehicle}
+     * ({@code FOR NO KEY UPDATE}, mode d'Hibernate pour {@code PESSIMISTIC_WRITE}), puis service par
+     * {@code ShiftQueries#lockShift} ; pas de {@code FOR UPDATE} brut sur le véhicule, qui entrerait en conflit avec le
+     * {@code FOR KEY SHARE} des insertions de positions et d'alertes (clé étrangère) et créerait un cycle.
+     */
+    private void closingLocks() {
+        fleet.lockVehicle(V1);
+        shiftQueries.lockShift(shift);
+    }
+
+    /**
+     * Ordre « lot d'abord » : le lot tient la ligne du service puis le {@code FOR KEY SHARE} du véhicule que prennent
+     * ses insertions, avant que la fermeture ne démarre ; la fermeture prend le véhicule sans attendre (modes
+     * compatibles), attend le service, puis passe à la validation du lot : pas d'interblocage.
+     */
+    @Test
+    void aBatchHoldingTheShiftFirstDoesNotDeadlockWithTheClosing() throws Exception {
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(transactions);
+        java.util.concurrent.CountDownLatch holding = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Void> batch = pool.submit(() -> {
+                tx.executeWithoutResult(status -> {
+                    shiftQueries.lockShift(shift);
+                    jdbc.queryForObject("SELECT id FROM fidju.vehicles WHERE id = ? FOR KEY SHARE", UUID.class, V1);
+                    holding.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                return null;
+            });
+            assertThat(holding.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<Void> closing = pool.submit(() -> {
+                tx.executeWithoutResult(status -> {
+                    closingLocks();
+                    jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(),"
+                            + " end_odometer_km = 10 WHERE id = ?", shift);
+                });
+                return null;
+            });
+            Thread.sleep(1500);
+            assertThat(closing.isDone()).isFalse();
+            release.countDown();
+            batch.get(30, TimeUnit.SECONDS);
+            closing.get(30, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT status FROM fidju.shifts WHERE id = ?", String.class, shift))
+                .isEqualTo("CLOSED");
     }
 
     private void emptyAlertsAndPositions() {

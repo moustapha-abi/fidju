@@ -57,13 +57,13 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  * l'accusé. Limite acceptée : une excursion distincte, découverte tardivement et mesurée avant l'accusé, n'ouvre pas
  * d'alerte.
  *
- * <p><strong>Service clos</strong> (choix B du titulaire, 19 novembre 2026) : des points mesurés pendant le service et
- * reçus après sa fermeture peuvent encore révéler une sortie ; au plus une alerte {@code OUT_OF_ZONE} au total pour un
- * service clos, tous statuts confondus (ouverte ou accusée) : si le service en porte déjà une, rien n'est créé. Pour un
- * service ouvert, la règle reste une seule alerte ouverte à la fois (index V33). Les deux décisions sont prises sous le
- * verrou de ligne du service, pris par l'appelant avant les verrous d'alerte (voir {@code PositionService}) ; aucune
- * contrainte en base n'exprime le cas clos (l'état du service vit dans une autre table), la sérialisation par ce
- * verrou la tient.
+ * <p><strong>Service clos</strong> (choix B du titulaire, 19 novembre 2026) : un service clos suit la même règle qu'un
+ * service ouvert, sans règle propre : des points mesurés pendant le service et reçus après sa fermeture peuvent encore
+ * révéler une sortie. L'index V33 (une seule alerte ouverte par service) limite à une alerte tant qu'aucune n'est
+ * accusée, et l'exclusion d'une sortie mesurée avant le dernier accusé écarte les points plus anciens que lui ; une vraie
+ * nouvelle sortie mesurée après un accusé alerte donc même si elle arrive après la fermeture (ADR 0063, section A). Le
+ * service est toujours relu sous son verrou de ligne par l'appelant (voir {@code PositionService}), qui sérialise les
+ * lots d'un même service et la fermeture.
  *
  * <p><strong>Point tardif dans la zone</strong> : pour chaque point du lot dans la zone, le point en service déjà
  * enregistré qui le suit immédiatement dans le même service (hors lot : un point du lot est examiné à son tour) est
@@ -134,7 +134,6 @@ class OutOfZoneAlerts {
         alerts.lockOutOfZone(vehicleId);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         Set<Instant> batchTimes = ordered.stream().map(NewPosition::recordedAt).collect(Collectors.toSet());
-        boolean closed = !shift.isOpen();
         int created = 0;
         for (NewPosition position : ordered) {
             GeoPoint point = new GeoPoint(position.lat(), position.lng());
@@ -145,7 +144,7 @@ class OutOfZoneAlerts {
                 return created;
             }
             if (check.covered()) {
-                created += examineStoredSuccessor(shift, position, batchTimes, now, closed);
+                created += examineStoredSuccessor(shift, position, batchTimes, now);
                 continue;
             }
             Optional<GeoPoint> previous = positions.findPointBefore(
@@ -153,7 +152,7 @@ class OutOfZoneAlerts {
             if (!isExit(false, previous.map(before -> zones.checkServiceArea(before).covered()))) {
                 continue;
             }
-            created += raise(shift, point, position.recordedAt(), now, closed);
+            created += raise(shift, point, position.recordedAt(), now);
         }
         return created;
     }
@@ -165,8 +164,7 @@ class OutOfZoneAlerts {
      *
      * @return nombre d'alertes créées (0 ou 1)
      */
-    private int examineStoredSuccessor(
-            ShiftPeriod shift, NewPosition inside, Set<Instant> batchTimes, Instant now, boolean closed) {
+    private int examineStoredSuccessor(ShiftPeriod shift, NewPosition inside, Set<Instant> batchTimes, Instant now) {
         Optional<PositionRepository.MeasuredPoint> next = positions.findPointAfter(
                 shift.vehicleId(), shift.shiftId(), shift.startedAt(), inside.recordedAt());
         if (next.isEmpty() || batchTimes.contains(next.get().recordedAt())) {
@@ -176,18 +174,18 @@ class OutOfZoneAlerts {
         if (check.serviceZones() == 0 || check.covered()) {
             return 0;
         }
-        return raise(shift, next.get().point(), next.get().recordedAt(), now, closed);
+        return raise(shift, next.get().point(), next.get().recordedAt(), now);
     }
 
     /** Crée l'alerte (sans doublon : une seule ouverte par service, sous le verrou du véhicule) et annonce {@code ALERT_RAISED} ; 1 si créée. */
-    private int raise(ShiftPeriod shift, GeoPoint point, Instant recordedAt, Instant now, boolean closed) {
+    private int raise(ShiftPeriod shift, GeoPoint point, Instant recordedAt, Instant now) {
         UUID alertId = ids.newId();
         boolean inserted = alerts.insertOutOfZone(new NewOutOfZoneAlert(
-                alertId, shift.vehicleId(), shift.driverId(), shift.shiftId(), point, recordedAt, now), closed);
+                alertId, shift.vehicleId(), shift.driverId(), shift.shiftId(), point, recordedAt, now));
         if (!inserted) {
-            // Alerte du service ouverte, sortie déjà alertée, mesurée avant le dernier accusé, ou service clos déjà alerté.
-            log.debug("Sortie de zone sans nouvelle alerte (alerte ouverte, sortie déjà alertée, mesurée avant le dernier"
-                            + " accusé, ou alerte déjà créée pour un service clos) pour le service {} (véhicule {}).",
+            // Alerte du service ouverte, sortie déjà alertée ou mesurée avant le dernier accusé.
+            log.debug("Sortie de zone sans nouvelle alerte (alerte ouverte, sortie déjà alertée, ou mesurée avant le dernier"
+                            + " accusé) pour le service {} (véhicule {}).",
                     shift.shiftId(), shift.vehicleId());
             return 0;
         }
