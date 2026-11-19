@@ -86,6 +86,12 @@ class OutOfZoneIntegrationTests {
     private org.springframework.transaction.PlatformTransactionManager transactions;
 
     @Autowired
+    private AlertService alertService;
+
+    @Autowired
+    private AlertRepository alertRepository;
+
+    @Autowired
     private LoggingSystem loggingSystem;
 
     @MockitoSpyBean
@@ -624,6 +630,192 @@ class OutOfZoneIntegrationTests {
                 pool.shutdownNow();
             }
             assertThat(count()).as("tour %d", round).isEqualTo(1);
+        }
+    }
+
+    /**
+     * Croisement accusé non validé / insertion : l'accusé de l'alerte (transaction A) n'est pas encore validé quand un
+     * lot tardif (transaction B) arrive avec une sortie mesurée avant l'accusé. L'accusé prend le verrou du véhicule de
+     * la création : B attend la validation de A, puis réévalue ses conditions sur l'alerte accusée et n'ouvre rien.
+     */
+    @Test
+    void anAcknowledgementNotYetCommittedHoldsBackAnExitMeasuredBeforeIt() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        UUID alertId = jdbc.queryForObject(
+                "SELECT id FROM fidju.alerts WHERE type = 'OUT_OF_ZONE'", UUID.class);
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(transactions);
+        java.util.concurrent.CountDownLatch acknowledged = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Void> acknowledging = pool.submit(() -> {
+                tx.executeWithoutResult(status -> {
+                    alertService.acknowledge(
+                            new AlertReader(UUID.randomUUID(), java.util.Set.of(sn.fidju.account.Role.OPERATOR)),
+                            alertId, AlertAcknowledgement.NONE);
+                    acknowledged.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                return null;
+            });
+            assertThat(acknowledged.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<Void> late = pool.submit(() -> {
+                submit(point(150, INSIDE), point(180, OUTSIDE));
+                return null;
+            });
+            Thread.sleep(1500);
+            // L'insertion attend la validation de l'accusé.
+            assertThat(late.isDone()).isFalse();
+            release.countDown();
+            acknowledging.get(30, TimeUnit.SECONDS);
+            late.get(30, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(alertTimes()).containsExactly(t0.plusSeconds(120));
+        assertThat(count("status = 'ACKNOWLEDGED'")).isEqualTo(1);
+        assertThat(count("status = 'OPEN'")).isZero();
+        assertThat(raised()).hasSize(1);
+    }
+
+    /** Même croisement sur un service clos : l'alerte existe déjà, rien n'est créé quel que soit l'ordre. */
+    @Test
+    void anAcknowledgementNotYetCommittedOnAClosedShiftHoldsBackTheCreation() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        closeShift(300);
+        UUID alertId = jdbc.queryForObject(
+                "SELECT id FROM fidju.alerts WHERE type = 'OUT_OF_ZONE'", UUID.class);
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(transactions);
+        java.util.concurrent.CountDownLatch acknowledged = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Void> acknowledging = pool.submit(() -> {
+                tx.executeWithoutResult(status -> {
+                    alertService.acknowledge(
+                            new AlertReader(UUID.randomUUID(), java.util.Set.of(sn.fidju.account.Role.OPERATOR)),
+                            alertId, AlertAcknowledgement.NONE);
+                    acknowledged.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                return null;
+            });
+            assertThat(acknowledged.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<Void> late = pool.submit(() -> {
+                submit(point(150, INSIDE), point(180, OUTSIDE));
+                return null;
+            });
+            Thread.sleep(1500);
+            assertThat(late.isDone()).isFalse();
+            release.countDown();
+            acknowledging.get(30, TimeUnit.SECONDS);
+            late.get(30, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(count()).isEqualTo(1);
+        assertThat(count("status = 'ACKNOWLEDGED'")).isEqualTo(1);
+    }
+
+    /** L'accusé attend la création en cours (verrou du véhicule tenu), puis passe : l'ordre inverse du croisement. */
+    @Test
+    void anAcknowledgementWaitsForAnInFlightCreation() throws Exception {
+        submit(point(60, INSIDE), point(120, OUTSIDE));
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(transactions);
+        java.util.concurrent.CountDownLatch locked = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Void> creating = pool.submit(() -> {
+                tx.executeWithoutResult(status -> {
+                    alertRepository.lockOutOfZone(V1);
+                    locked.countDown();
+                    try {
+                        release.await();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+                return null;
+            });
+            assertThat(locked.await(30, TimeUnit.SECONDS)).isTrue();
+            Future<Void> acknowledging = pool.submit(() -> {
+                acknowledgeTheOpenAlert();
+                return null;
+            });
+            Thread.sleep(1500);
+            assertThat(acknowledging.isDone()).isFalse();
+            release.countDown();
+            creating.get(30, TimeUnit.SECONDS);
+            acknowledging.get(30, TimeUnit.SECONDS);
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+
+        assertThat(count("status = 'ACKNOWLEDGED'")).isEqualTo(1);
+    }
+
+    /**
+     * Accusé, lot tardif et fermeture du service en même temps, répété : jamais d'interblocage ni d'erreur, et une seule
+     * alerte, accusée (la sortie du lot tardif est mesurée avant l'accusé), quel que soit l'ordre.
+     */
+    @Test
+    void acknowledgementPositionsAndClosingTogetherNeitherDeadlockNorDuplicate() throws Exception {
+        org.springframework.transaction.support.TransactionTemplate tx =
+                new org.springframework.transaction.support.TransactionTemplate(transactions);
+        for (int round = 0; round < 8; round++) {
+            emptyAlertsAndPositions();
+            jdbc.update("UPDATE fidju.shifts SET status = 'OPEN', ended_at = NULL, end_odometer_km = NULL WHERE id = ?",
+                    shift);
+            submit(point(60, INSIDE), point(120, OUTSIDE));
+            ExecutorService pool = Executors.newFixedThreadPool(3);
+            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            try {
+                Future<Void> acknowledging = pool.submit(() -> {
+                    go.await();
+                    acknowledgeTheOpenAlert();
+                    return null;
+                });
+                Future<Void> positions = pool.submit(() -> {
+                    go.await();
+                    submit(point(150, INSIDE), point(180, OUTSIDE));
+                    return null;
+                });
+                Future<Void> closing = pool.submit(() -> {
+                    go.await();
+                    tx.executeWithoutResult(status -> {
+                        jdbc.queryForObject("SELECT id FROM fidju.vehicles WHERE id = ? FOR UPDATE", UUID.class, V1);
+                        jdbc.queryForObject("SELECT id FROM fidju.shifts WHERE id = ? FOR UPDATE", UUID.class, shift);
+                        jdbc.update("UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(),"
+                                + " end_odometer_km = 10 WHERE id = ?", shift);
+                    });
+                    return null;
+                });
+                go.countDown();
+                acknowledging.get(30, TimeUnit.SECONDS);
+                positions.get(30, TimeUnit.SECONDS);
+                closing.get(30, TimeUnit.SECONDS);
+            } finally {
+                pool.shutdownNow();
+            }
+            assertThat(count()).as("tour %d", round).isEqualTo(1);
+            assertThat(count("status = 'ACKNOWLEDGED'")).as("tour %d", round).isEqualTo(1);
         }
     }
 
