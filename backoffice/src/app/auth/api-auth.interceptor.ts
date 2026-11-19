@@ -1,6 +1,8 @@
 import { HttpInterceptorFn } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { switchMap } from 'rxjs';
+import { catchError, switchMap, throwError } from 'rxjs';
+
+import { toApiError } from '../api/problem';
 
 import { APP_LOCATION } from './app-location';
 import { AuthService } from './auth.service';
@@ -20,17 +22,28 @@ export function isSameOriginApiRequest(url: string, origin: string): boolean {
   return target.origin === origin && target.pathname.startsWith('/api/');
 }
 
-/** Ajoute `Authorization: Bearer <jeton d'accès>` aux seules requêtes /api/ de même origine. */
+/**
+ * Ajoute `Authorization: Bearer <jeton d'accès>` aux seules requêtes /api/ de même origine.
+ * Un refus `403` de code `ACCOUNT_DISABLED` sur ces requêtes ferme la session comme la fermeture
+ * temps réel du même code (`AuthService.markAccountDisabled`) ; l'erreur reste transmise à
+ * l'appelant. Rien n'est écrit dans la console.
+ */
 export const apiAuthInterceptor: HttpInterceptorFn = (request, next) => {
   const { origin } = inject(APP_LOCATION);
   if (!isSameOriginApiRequest(request.url, origin)) {
     return next(request);
   }
-  return inject(AuthService)
-    .accessToken()
-    .pipe(
-      switchMap((token) =>
-        next(token ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : request),
-      ),
-    );
+  const auth = inject(AuthService);
+  return auth.accessToken().pipe(
+    switchMap((token) =>
+      next(token ? request.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : request),
+    ),
+    catchError((error: unknown) => {
+      const { status, code } = toApiError(error);
+      if (status === 403 && code === 'ACCOUNT_DISABLED') {
+        auth.markAccountDisabled();
+      }
+      return throwError(() => error);
+    }),
+  );
 };

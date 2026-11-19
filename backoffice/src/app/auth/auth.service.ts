@@ -183,6 +183,10 @@ export class AuthService {
    * ne repart qu'au clic (`login`).
    */
   markAccountDisabled(): void {
+    if (this.statusState() === 'disabled') {
+      // Plusieurs refus simultanés (appels REST, temps réel) : un seul passage à l'état final.
+      return;
+    }
     this.endLocally();
     this.sessionState.set(null);
     this.statusState.set('disabled');
