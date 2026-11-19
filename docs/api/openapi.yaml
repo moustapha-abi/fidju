@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.10.0
+  version: 3.11.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -4114,6 +4114,21 @@ paths:
       tags: [dispatch]
       operationId: getDispatchSettings
       summary: Consulter les paramètres d'attribution
+      description: |
+        Rend les paramètres d'attribution en vigueur : ceux du dernier `updateDispatchSettings`
+        réussi.
+
+        **Paramètres jamais saisis** (depuis 3.11.0) : tant qu'aucun `updateDispatchSettings` n'a
+        réussi, la réponse est `404 DISPATCH_SETTINGS_NOT_SET`. Le contrat ne fixe aucune valeur
+        par défaut (dossier, section 6 : paramètres calibrés pendant le pilote) ; une réponse `200`
+        porterait des valeurs que personne n'a décidées, et rendre les champs nullables romprait
+        le schéma `DispatchSettings`.
+
+        **Comportement du cœur sans paramètres** : tant que L1-DSP-01 n'est pas livrée, l'ADR 0039
+        (point 2) s'applique : toute course qui entre en `RECHERCHE` passe aussitôt en
+        `DISPATCH_OPERATEUR`. Ce que fait le cœur après cette livraison si les paramètres n'ont
+        toujours jamais été saisis n'est pas décidé (question ouverte 11 du README du contrat) ;
+        le contrat ne le fixe pas.
       x-roles: [OPERATOR, ADMIN]
       responses:
         '200':
@@ -4126,11 +4141,18 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     put:
       tags: [dispatch]
       operationId: updateDispatchSettings
       summary: Modifier les paramètres d'attribution
-      description: Rayon de recherche, délai de réponse et nombre de tentatives, calibrés pendant le pilote. S'appliquent aux nouvelles propositions. Action journalisée.
+      description: |
+        Rayon de recherche, délai de réponse et nombre de tentatives, calibrés pendant le pilote.
+        Les trois valeurs sont toujours envoyées ensemble et remplacent l'ensemble des paramètres
+        en vigueur ; aucune mise à jour partielle. Les nouvelles valeurs s'appliquent aux nouvelles
+        propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été
+        faite. Action journalisée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -5179,7 +5201,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     NotFound:
-      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`).
+      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`), ou paramètres d'attribution jamais saisis (`DISPATCH_SETTINGS_NOT_SET`).
       content:
         application/problem+json:
           schema:
@@ -5284,6 +5306,7 @@ components:
         | `TABLET_REVOKED` | 403 | Jeton émis par le client d'une tablette révoquée (`revokeTablet`), même émis avant la révocation et pas encore expiré (toutes les opérations, ADR 0040, point 9) |
         | `RESOURCE_NOT_FOUND` | 404 | Ressource inconnue ou hors périmètre |
         | `SHARE_LINK_NOT_FOUND` | 404 | Lien de partage inconnu ou expiré |
+        | `DISPATCH_SETTINGS_NOT_SET` | 404 | Paramètres d'attribution jamais saisis : aucun `updateDispatchSettings` n'a réussi (`getDispatchSettings`) |
         | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | 409 | Requête de même clé en cours de traitement |
         | `IDEMPOTENCY_KEY_REUSED` | 422 | Même clé, corps différent |
         | `INVALID_PHONE_NUMBER` | 422 | Numéro non sénégalais ou invalide |
@@ -5363,6 +5386,7 @@ components:
         - TABLET_REVOKED
         - RESOURCE_NOT_FOUND
         - SHARE_LINK_NOT_FOUND
+        - DISPATCH_SETTINGS_NOT_SET
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - IDEMPOTENCY_KEY_REUSED
         - INVALID_PHONE_NUMBER
@@ -8211,7 +8235,10 @@ components:
           format: uuid
     DispatchSettings:
       type: object
-      description: Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
+      description: |
+        Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
+        Tant qu'ils n'ont jamais été saisis, `getDispatchSettings` répond
+        `404 DISPATCH_SETTINGS_NOT_SET`.
       required: [searchRadiusMeters, offerTimeoutSeconds, maxAttempts]
       properties:
         searchRadiusMeters:
