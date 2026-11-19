@@ -89,6 +89,10 @@
           {{ 'liveFleet.legend.silent' | translate }}
         </span>
         <span class="legend-item">
+          <span class="fj-zone-legend" aria-hidden="true"></span>
+          {{ 'liveFleet.legend.zoneExit' | translate }}
+        </span>
+        <span class="legend-item">
           <span class="fj-safety-legend" aria-hidden="true"></span>
           {{ 'liveFleet.legend.safety' | translate }}
         </span>
@@ -111,6 +115,12 @@
 
   <div class="side">
     <fj-silent-tablet-alerts
+      [now]="now()"
+      [selectedId]="selectedAlertId()"
+      (located)="locateAlert($event)"
+    />
+
+    <fj-out-of-zone-alerts
       [now]="now()"
       [selectedId]="selectedAlertId()"
       (located)="locateAlert($event)"

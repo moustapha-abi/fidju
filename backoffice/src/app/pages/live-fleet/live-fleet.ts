@@ -42,6 +42,7 @@ import {
   markerState,
   positionAge,
 } from './live-fleet-format';
+import { OutOfZoneAlerts } from './out-of-zone-alerts';
 import { SafetyAlerts } from './safety-alerts';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
 import { FleetAlertsStore } from './fleet-alerts-store';
@@ -151,7 +152,7 @@ function isAccessRefusal(error: ApiError | null): boolean {
  */
 @Component({
   selector: 'fj-live-fleet',
-  imports: [BackHome, TranslatePipe, FleetMap, SafetyAlerts, SilentTabletAlerts],
+  imports: [BackHome, TranslatePipe, FleetMap, OutOfZoneAlerts, SafetyAlerts, SilentTabletAlerts],
   providers: [FleetAlertsStore],
   templateUrl: './live-fleet.html',
   styleUrl: './live-fleet.css',
@@ -745,6 +746,17 @@ export class LiveFleet implements OnInit {
         title: at
           ? t('liveFleet.safety.map.title', { plate, at })
           : t('liveFleet.safety.map.titleNoTime', { plate }),
+      };
+    }
+    if (alert.type === 'OUT_OF_ZONE') {
+      return {
+        id: alert.id,
+        kind: 'zone',
+        position: [point.lng, point.lat],
+        label: t('liveFleet.zone.map.label'),
+        title: at
+          ? t('liveFleet.zone.map.title', { plate, at })
+          : t('liveFleet.zone.map.titleNoTime', { plate }),
       };
     }
     return {

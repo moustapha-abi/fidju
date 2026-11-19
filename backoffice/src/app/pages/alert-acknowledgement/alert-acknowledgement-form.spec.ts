@@ -150,7 +150,7 @@ describe('Prise en charge d’une alerte : saisie', () => {
   });
 
   it('n’écrit aucune fermeture automatique pour un type sans texte propre', async () => {
-    host.alert.set(silentAlert({ id: 'a-1', type: 'OUT_OF_ZONE' }));
+    host.alert.set(silentAlert({ id: 'a-1', type: 'OFF_DUTY_MOVEMENT' }));
     await settle();
 
     expect(text(root.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
@@ -158,6 +158,16 @@ describe('Prise en charge d’une alerte : saisie', () => {
         `Elle est enregistrée avec votre compte et l'heure${NBSP}; les autres comptes voient ` +
         "votre rôle et l'heure.",
     );
+  });
+
+  it('sortie de zone : dit qu’aucune fermeture n’a lieu au retour dans la zone (ADR 0063)', async () => {
+    host.alert.set(silentAlert({ id: 'a-1', type: 'OUT_OF_ZONE' }));
+    await settle();
+
+    const intro = text(root.querySelector('[data-testid="alert-ack-intro"]'));
+    expect(intro).toContain("L'alerte ne se ferme pas d'elle-même au retour du véhicule");
+    expect(intro).not.toContain('fermeture automatique');
+    expect(intro).not.toContain('tablette');
   });
 
   describe('alerte de sécurité', () => {

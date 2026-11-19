@@ -1483,12 +1483,12 @@
     "intro": "Position et état de chaque tricycle. Choisissez un véhicule pour centrer la carte sur lui.",
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
-      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses et les alertes de sécurité sont relus toutes les {{seconds}}\u00a0secondes.",
-      "announceLive": "Direct rétabli\u00a0: les positions, les tablettes silencieuses et les alertes de sécurité s'affichent dès leur réception.",
-      "announceFallback": "Direct interrompu\u00a0: la flotte, les tablettes silencieuses et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes."
+      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus toutes les {{seconds}}\u00a0secondes.",
+      "announceLive": "Direct rétabli\u00a0: les positions, les tablettes silencieuses, les sorties de zone et les alertes de sécurité s'affichent dès leur réception.",
+      "announceFallback": "Direct interrompu\u00a0: la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes."
     },
     "title": "Véhicules",
     "loading": "Chargement de la flotte…",
@@ -1524,6 +1524,7 @@
       "zone": "Zone de service",
       "zoneNamed": "Zone de service\u00a0: {{names}}",
       "silent": "Cercle en pointillé\u00a0: dernière position connue d'une tablette silencieuse",
+      "zoneExit": "Cercle plein jaune foncé\u00a0: premier point hors zone d'une sortie de zone",
       "safety": "Cercle rouge\u00a0: position d'une alerte de sécurité"
     },
     "map": {
@@ -1601,6 +1602,31 @@
       "ackNoTime": "Prise en charge, heure non indiquée",
       "ackComment": "Commentaire de la prise en charge"
     },
+    "zone": {
+      "title": "Sorties de zone",
+      "loading": "Chargement des sorties de zone…",
+      "loadFailed": "Les sorties de zone n'ont pas pu être lues.",
+      "empty": "Aucune sortie de zone en cours",
+      "centerHint": "Centre la carte sur le premier point hors zone.",
+      "exitAt": "Sortie de la zone de service à {{at}}",
+      "noPosition": "Point de sortie inconnu",
+      "map": {
+        "label": "Sortie de zone",
+        "title": "{{plate}} · sortie de zone · premier point hors zone relevé à {{at}}",
+        "titleNoTime": "{{plate}} · sortie de zone · premier point hors zone relevé"
+      },
+      "announce": {
+        "none": "Aucune sortie de zone.",
+        "one": "1\u00a0sortie de zone.",
+        "many": "{{count}}\u00a0sorties de zone.",
+        "changed": "Sorties de zone mises à jour\u00a0: {{changes}}.",
+        "raised": "{{plate}}\u00a0: sortie de zone",
+        "closed": "{{plate}}\u00a0: alerte close",
+        "acknowledged": "Sortie de zone de {{plate}} prise en charge."
+      },
+      "acknowledgeLabel": "Prendre en charge la sortie de zone de {{plate}}",
+      "acknowledgeSubtitle": "{{plate}} · sortie de zone à {{at}}"
+    },
     "safety": {
       "title": "Alertes de sécurité",
       "cardLabel": "Alerte de sécurité de {{plate}}",
@@ -1655,6 +1681,7 @@
     "intro": {
       "TABLET_SILENT": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
       "MAINTENANCE_DUE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
+      "OUT_OF_ZONE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte ne se ferme pas d'elle-même au retour du véhicule dans la zone\u00a0: une nouvelle alerte n'est ouverte qu'à une nouvelle sortie après cette prise en charge.",
       "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
       "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
     },

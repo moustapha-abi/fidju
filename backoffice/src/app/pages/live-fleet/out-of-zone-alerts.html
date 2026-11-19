@@ -1,0 +1,158 @@
+<section class="alerts-block" aria-labelledby="zone-alerts-title" data-testid="zone-alerts">
+  <div class="alerts-head">
+    <!-- Titre ciblable : le focus y revient si l'alerte d'un volet fermé a disparu. -->
+    <h2 id="zone-alerts-title" class="block-title" tabindex="-1">
+      {{ 'liveFleet.zone.title' | translate }}
+    </h2>
+    <div class="read-at" data-testid="zone-alerts-summary">
+      @if (store.state().kind === 'loaded' && store.readAt()) {
+        <p>
+          {{
+            readAtKey(store.outOfZone().length)
+              | translate: { count: store.outOfZone().length, at: readAtText() }
+          }}
+        </p>
+        @if (store.autoFailed()) {
+          <p class="read-at-warning" data-testid="zone-alerts-auto-failed">
+            {{ 'liveFleet.alerts.autoFailed' | translate }}
+          </p>
+        }
+      }
+    </div>
+  </div>
+
+  <!-- Zone annoncée du panneau : résultat d'une lecture, sorties apparues ou closes, prise en
+       charge. Immatriculation seule, jamais de nom de chauffeur ni de coordonnée. -->
+  <p class="visually-hidden" role="status" aria-live="polite" data-testid="zone-alerts-announce">
+    @if (store.zoneAnnouncement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+
+  @let state = store.state();
+  @if (state.kind === 'loading') {
+    <div class="state state-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'liveFleet.zone.loading' | translate }}</p>
+    </div>
+  } @else if (state.kind === 'error') {
+    <!-- Le refus ou l'échec est annoncé, avec son action (reconnexion, « Réessayer », retour à
+         l'accueil), par le panneau « Tablettes silencieuses », qui lit la même liste. -->
+    <div class="state state-error" data-testid="zone-alerts-error">
+      <p>{{ 'liveFleet.zone.loadFailed' | translate }}</p>
+    </div>
+  } @else if (store.outOfZone().length === 0) {
+    <div class="state state-empty" data-testid="zone-alerts-empty">
+      <p>{{ 'liveFleet.zone.empty' | translate }}</p>
+    </div>
+  } @else {
+    <p id="zone-alerts-center-hint" class="visually-hidden">
+      {{ 'liveFleet.zone.centerHint' | translate }}
+    </p>
+    <ul class="alert-list" data-testid="zone-alerts-list">
+      @for (alert of store.outOfZone(); track alert.id) {
+        @let located = !!alert.position;
+        @let toAcknowledge = alert.status === 'OPEN' && canAcknowledge();
+        <li class="alert-item" [class.alert-item-selected]="selectedId() === alert.id">
+          <!-- Ligne entière cliquable (zone de plus de 48 px), toujours un bouton : le focus ne se
+               perd pas quand une position arrive ou disparaît à la relecture. -->
+          <button
+            type="button"
+            class="alert"
+            [class.alert-selected]="selectedId() === alert.id"
+            [attr.aria-current]="selectedId() === alert.id ? 'true' : null"
+            [attr.aria-disabled]="located ? null : 'true'"
+            [attr.aria-describedby]="located ? 'zone-alerts-center-hint' : null"
+            [attr.data-alert]="alert.id"
+            (click)="choose(alert)"
+          >
+            <span class="alert-head">
+              <span class="alert-vehicle" data-testid="alert-vehicle">
+                @if (alert.vehicle; as vehicle) {
+                  <span class="plate">{{ vehicle.plateNumber }}</span>
+                  @if (vehicle.fleetNumber) {
+                    <span class="fleet-number">{{
+                      'liveFleet.fleetNumber' | translate: { fleet: vehicle.fleetNumber }
+                    }}</span>
+                  }
+                } @else {
+                  <span class="plate">{{ 'liveFleet.alerts.unknownVehicle' | translate }}</span>
+                }
+              </span>
+              <span
+                class="badge"
+                [class.badge-open]="alert.status === 'OPEN'"
+                [class.badge-neutral]="alert.status !== 'OPEN'"
+                data-testid="alert-status"
+                >{{ statusKey(alert) | translate }}</span
+              >
+            </span>
+            <span class="alert-line alert-time" data-testid="alert-exit">
+              {{ 'liveFleet.zone.exitAt' | translate: { at: time(exitTime(alert)) } }}
+              @if (age(exitTime(alert)); as since) {
+                <span class="age">· {{ since.key | translate: since.params }}</span>
+              }
+            </span>
+            @if (!located) {
+              <span class="alert-line" data-testid="alert-position">
+                <span class="muted">{{ 'liveFleet.zone.noPosition' | translate }}</span>
+              </span>
+            }
+          </button>
+          @if (alert.status === 'ACKNOWLEDGED' || toAcknowledge) {
+            <div class="alert-extra">
+              @if (alert.status === 'ACKNOWLEDGED') {
+                @let ack = ackLine(alert);
+                <p class="alert-line alert-time ack-line" data-testid="alert-ack">
+                  {{ ack.key | translate: ack.params }}
+                </p>
+                @if (acknowledgementComment(alert); as comment) {
+                  <div class="ack-comment-block">
+                    <p class="ack-comment-label">{{ 'liveFleet.alerts.ackComment' | translate }}</p>
+                    <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+                    <p class="ack-comment" data-testid="alert-ack-comment">{{ comment }}</p>
+                  </div>
+                }
+              }
+              @if (toAcknowledge) {
+                <button
+                  type="button"
+                  class="btn btn-dark btn-small ack-button"
+                  data-testid="alert-ack-open"
+                  [attr.data-ack-alert]="alert.id"
+                  [attr.aria-label]="
+                    'liveFleet.zone.acknowledgeLabel' | translate: { plate: plateOf(alert) }
+                  "
+                  (click)="openAcknowledgement(alert)"
+                >
+                  {{ 'liveFleet.alerts.acknowledge' | translate }}
+                </button>
+              }
+            </div>
+          }
+        </li>
+      }
+    </ul>
+  }
+
+  @if (acknowledging(); as target) {
+    <fj-drawer
+      [title]="'alertAck.title' | translate"
+      [subtitle]="
+        'liveFleet.zone.acknowledgeSubtitle'
+          | translate: { plate: plateOf(target), at: time(exitTime(target)) }
+      "
+      [busy]="acknowledgeBusy()"
+      (closed)="closeAcknowledgement()"
+    >
+      <fj-alert-acknowledgement-form
+        [alert]="target"
+        (acknowledged)="acknowledged($event)"
+        (cancelled)="closeAcknowledgement()"
+        (busy)="acknowledgeBusy.set($event)"
+        (stale)="staleAcknowledgement()"
+        (uncertain)="uncertainAcknowledgement()"
+      />
+    </fj-drawer>
+  }
+</section>

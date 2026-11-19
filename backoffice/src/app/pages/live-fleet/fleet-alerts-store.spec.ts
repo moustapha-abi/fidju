@@ -9,7 +9,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
-import { safetyAlert, silentAlert } from '../../../testing/tracking-fixtures';
+import { outOfZoneAlert, safetyAlert, silentAlert } from '../../../testing/tracking-fixtures';
 import { Alert } from '../../api/alert.models';
 import { provideI18n } from '../../i18n/i18n';
 import { ALERTS_TOPIC } from '../../realtime/realtime.service';
@@ -132,7 +132,6 @@ describe('FleetAlertsStore : /topic/alerts', () => {
   });
 
   it.each([
-    'OUT_OF_ZONE',
     'MAINTENANCE_DUE',
     'DRIVER_LICENSE_EXPIRING',
     'OFF_DUTY_MOVEMENT',
@@ -282,13 +281,72 @@ describe('FleetAlertsStore : /topic/alerts', () => {
     expect(realtime.listeners).toBe(0);
   });
 
+  describe('sorties de zone (OUT_OF_ZONE)', () => {
+    const ZONE = outOfZoneAlert({ id: 'z-1', createdAt: '2026-11-05T10:37:32Z' });
+
+    it('sépare les sorties de zone des tablettes silencieuses et des alertes de sécurité', () => {
+      loadLive([OPEN, ZONE, safetyAlert({ id: 's-1' })]);
+
+      expect(store.outOfZone().map((alert) => alert.id)).toEqual(['z-1']);
+      expect(store.silent().map((alert) => alert.id)).toEqual(['a-1']);
+      expect(store.safety().map((alert) => alert.id)).toEqual(['s-1']);
+    });
+
+    it('ALERT_RAISED, ALERT_UPDATED puis RESOLVED : apparaît, prend son statut, disparaît, sans relecture', () => {
+      loadLive([]);
+
+      realtime.pushAlert(ZONE);
+      expect(store.outOfZone().map((alert) => alert.id)).toEqual(['z-1']);
+
+      realtime.pushAlert(
+        { ...ZONE, status: 'ACKNOWLEDGED', acknowledgedAt: '2026-11-05T10:41:00Z' },
+        'ALERT_UPDATED',
+      );
+      expect(store.outOfZone()[0].status).toBe('ACKNOWLEDGED');
+
+      realtime.pushAlert({ ...ZONE, status: 'RESOLVED' }, 'ALERT_UPDATED');
+      expect(store.outOfZone()).toEqual([]);
+      http.expectNone((r) => r.url === ALERTS_URL);
+    });
+
+    it('n’invente aucune fermeture : une sortie de zone reste affichée tant que le serveur ne la ferme pas', () => {
+      loadLive([ZONE]);
+      store.refresh(true);
+      expectList().flush({ items: [ZONE], nextCursor: null });
+
+      expect(store.outOfZone().map((alert) => alert.id)).toEqual(['z-1']);
+    });
+
+    it('annonce par immatriculation, sans nom de chauffeur ni coordonnée', () => {
+      vi.useFakeTimers();
+      try {
+        loadLive([]);
+        realtime.pushAlert(ZONE);
+        vi.advanceTimersByTime(ANNOUNCE_DELAY_MS);
+
+        const said = JSON.stringify(store.zoneAnnouncement.current());
+        expect(said).toContain('liveFleet.zone.announce.changed');
+        expect(said).toContain('DEMO-ZG-02');
+        for (const hidden of ['Fatou', 'DÉMO', '12.57', '-16.20']) {
+          expect(said).not.toContain(hidden);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('alertes de sécurité (SAFETY)', () => {
     const SAFE = safetyAlert({ id: 's-1', createdAt: '2026-11-05T10:42:00Z' });
 
-    it('lit les deux types en une seule requête', () => {
+    it('lit les trois types en une seule requête', () => {
       store.load();
       const request = expectList();
-      expect(request.request.params.getAll('type')).toEqual(['TABLET_SILENT', 'SAFETY']);
+      expect(request.request.params.getAll('type')).toEqual([
+        'TABLET_SILENT',
+        'SAFETY',
+        'OUT_OF_ZONE',
+      ]);
       request.flush({ items: [], nextCursor: null });
     });
 

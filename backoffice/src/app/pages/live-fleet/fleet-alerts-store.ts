@@ -15,10 +15,14 @@ export const SILENT_TABLET_ALERT_TYPE: AlertType = 'TABLET_SILENT';
 /** Type d'alerte du bandeau « Alertes de sécurité » (L1-SAF-01, partie 3a). */
 export const SAFETY_ALERT_TYPE: AlertType = 'SAFETY';
 
-/** Types suivis par l'écran : une seule lecture et un seul abonnement pour les deux. */
+/** Type d'alerte du panneau « Sorties de zone » (L1-TRK-03, partie 3b, ADR 0063). */
+export const OUT_OF_ZONE_ALERT_TYPE: AlertType = 'OUT_OF_ZONE';
+
+/** Types suivis par l'écran : une seule lecture et un seul abonnement pour les trois. */
 export const FLEET_ALERT_TYPES: readonly AlertType[] = [
   SILENT_TABLET_ALERT_TYPE,
   SAFETY_ALERT_TYPE,
+  OUT_OF_ZONE_ALERT_TYPE,
 ];
 
 type AlertsKind = 'loading' | 'loaded' | 'error';
@@ -48,10 +52,11 @@ function isAccessRefusal(error: ApiError | null): boolean {
 }
 
 /**
- * Alertes « tablette silencieuse » (L1-TRK-02) et alertes de sécurité `SAFETY` (L1-SAF-01),
- * ouvertes (`OPEN`) ou prises en charge (`ACKNOWLEDGED`), de la « Flotte en direct ». Fournie par
- * l'écran, détruite avec lui. Un seul abonnement et une seule lecture (`type=TABLET_SILENT` et
- * `type=SAFETY`) servent les deux panneaux : `silent` et `safety` les séparent, dans l'ordre
+ * Alertes « tablette silencieuse » (L1-TRK-02), alertes de sécurité `SAFETY` (L1-SAF-01) et
+ * sorties de zone `OUT_OF_ZONE` (L1-TRK-03, ADR 0063), ouvertes (`OPEN`) ou prises en charge
+ * (`ACKNOWLEDGED`), de la « Flotte en direct ». Fournie par l'écran, détruite avec lui. Un seul
+ * abonnement et une seule lecture (`type=TABLET_SILENT`, `type=SAFETY` et `type=OUT_OF_ZONE`)
+ * servent les trois panneaux : `silent`, `safety` et `outOfZone` les séparent, dans l'ordre
  * d'arrivée de la liste (de la plus récente à la plus ancienne).
  *
  * Mises à jour poussées : abonnement à `/topic/alerts` (`docs/api/websocket.md`, section 3.3) à
@@ -60,8 +65,10 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * d'une alerte suivie est ensuite appliqué aussitôt, sans relecture (`AlertFeed`) : une
  * nouvelle alerte apparaît, une alerte prise en charge prend son statut, son heure, le rôle de son
  * auteur et son commentaire, une alerte close (`RESOLVED`) disparaît. Un état plus ancien que
- * celui déjà appliqué est ignoré ; les autres types d'alerte (`OUT_OF_ZONE`, `MAINTENANCE_DUE`) le
- * sont aussi, sans erreur.
+ * celui déjà appliqué est ignoré ; les autres types d'alerte (`MAINTENANCE_DUE`, `OFF_DUTY_MOVEMENT`…)
+ * le sont aussi, sans erreur. Une sortie de zone n'est jamais close par le panneau : aucune
+ * fermeture automatique au retour dans la zone (ADR 0063, décision 4), seul un `RESOLVED` reçu la
+ * retire.
  *
  * Resynchronisation (section 5) : à chaque abonnement (première connexion, reconnexion), la liste
  * est relue sans être effacée et fusionnée avec les messages reçus pendant la lecture. En échec,
@@ -74,8 +81,8 @@ function isAccessRefusal(error: ApiError | null): boolean {
  *
  * Annonces (zone polie du panneau) : le résultat d'une lecture de l'opérateur, les alertes
  * apparues ou closes, qu'elles viennent d'un message ou d'une relecture (par immatriculation,
- * jamais de nom de chauffeur ni de coordonnée ; les alertes de sécurité ont leur propre annonce,
- * assertive, `urgent`), le premier échec d'une relecture et le retour à
+ * jamais de nom de chauffeur ni de coordonnée ; les sorties de zone ont leur propre zone polie,
+ * `zoneAnnouncement` ; les alertes de sécurité leur annonce assertive, `urgent`), le premier échec d'une relecture et le retour à
  * la normale.
  *
  * Minimisation : seuls les champs affichés sont gardés (`projectAlert`), en mémoire de l'écran,
@@ -117,10 +124,16 @@ export class FleetAlertsStore {
    * silencieuse.
    */
   readonly urgent = new LiveMessage<AlertNotice>();
+  /** Annonce polie du panneau « Sorties de zone » (par immatriculation, sans coordonnée). */
+  readonly zoneAnnouncement = new LiveMessage<AlertNotice>();
   /** Changements rapprochés (moins de `ANNOUNCE_DELAY_MS`) réunis en une annonce (#263). */
   private readonly changeAnnouncer = new ListChangeAnnouncer<Alert, AlertNotice>(
     this.announcement,
     (changes) => this.changesNotice(changes),
+  );
+  private readonly zoneAnnouncer = new ListChangeAnnouncer<Alert, AlertNotice>(
+    this.zoneAnnouncement,
+    (changes) => this.zoneNotice(changes),
   );
   private readonly safetyAnnouncer = new ListChangeAnnouncer<Alert, AlertNotice>(
     this.urgent,
@@ -134,6 +147,10 @@ export class FleetAlertsStore {
   /** Alertes de sécurité ouvertes ou prises en charge, dans l'ordre d'arrivée de la liste. */
   readonly safety = computed(() =>
     this.current().items.filter((alert) => alert.type === SAFETY_ALERT_TYPE),
+  );
+  /** Sorties de zone ouvertes ou prises en charge, dans l'ordre d'arrivée de la liste. */
+  readonly outOfZone = computed(() =>
+    this.current().items.filter((alert) => alert.type === OUT_OF_ZONE_ALERT_TYPE),
   );
   /** Mode de `/topic/alerts`. */
   readonly mode = this.realtime.modeOf(ALERTS_TOPIC);
@@ -154,6 +171,7 @@ export class FleetAlertsStore {
       pushed.unsubscribe();
       this.announcement.cancel();
       this.urgent.cancel();
+      this.zoneAnnouncement.cancel();
       this.request?.unsubscribe();
       // Mémoire de l'écran vidée : aucune alerte reçue ne lui survit.
       this.feed.clear();
@@ -171,12 +189,14 @@ export class FleetAlertsStore {
     this.failed.set(false);
     this.current.set(INITIAL);
     this.announcement.set(null);
+    this.zoneAnnouncement.set(null);
     this.request?.unsubscribe();
     this.request = this.read().subscribe({
       next: (items) => {
         this.verified();
         this.loaded(items);
         this.announcement.set(this.summary());
+        this.zoneAnnouncement.set(this.zoneSummary());
         this.announcePendingSafety();
         this.readDone();
       },
@@ -230,6 +250,7 @@ export class FleetAlertsStore {
         if (before.kind !== 'loaded') {
           // Relecture réussie après un échec du chargement : la liste apparaît, résultat annoncé.
           this.announcement.set(this.summary());
+          this.zoneAnnouncement.set(this.zoneSummary());
           this.announcePendingSafety();
           return;
         }
@@ -276,6 +297,11 @@ export class FleetAlertsStore {
   /** Annonce d'une action faite depuis le panneau (prise en charge enregistrée). */
   announce(notice: AlertNotice): void {
     this.announcement.set(notice);
+  }
+
+  /** Annonce d'une action faite depuis le panneau « Sorties de zone ». */
+  announceZone(notice: AlertNotice): void {
+    this.zoneAnnouncement.set(notice);
   }
 
   /**
@@ -346,6 +372,7 @@ export class FleetAlertsStore {
     this.failed.set(false);
     this.current.set({ kind: 'error', items: [], error });
     this.announcement.set(null);
+    this.zoneAnnouncement.set(null);
   }
 
   /** Résultat d'une lecture réussie, annoncé après `loaded()`. */
@@ -356,6 +383,18 @@ export class FleetAlertsStore {
     }
     return {
       key: shown === 1 ? 'liveFleet.alerts.announce.one' : 'liveFleet.alerts.announce.many',
+      params: { count: String(shown) },
+    };
+  }
+
+  /** Résultat d'une lecture réussie pour le panneau « Sorties de zone ». */
+  private zoneSummary(): AlertNotice {
+    const shown = this.outOfZone().length;
+    if (shown === 0) {
+      return { key: 'liveFleet.zone.announce.none' };
+    }
+    return {
+      key: shown === 1 ? 'liveFleet.zone.announce.one' : 'liveFleet.zone.announce.many',
       params: { count: String(shown) },
     };
   }
@@ -392,8 +431,29 @@ export class FleetAlertsStore {
       list.filter((alert) => alert.type === type);
     const silent = only(SILENT_TABLET_ALERT_TYPE);
     const safety = only(SAFETY_ALERT_TYPE);
+    const zone = only(OUT_OF_ZONE_ALERT_TYPE);
+    this.zoneAnnouncer.announce(zone(before), zone(after));
     this.safetyAnnouncer.announce(safety(before), safety(after));
     return this.changeAnnouncer.announce(silent(before), silent(after));
+  }
+
+  /**
+   * Sorties de zone closes puis apparues, par immatriculation du véhicule : « Sorties de zone :
+   * DEMO-ZG-02 : sortie de zone. » Jamais de nom de chauffeur ni de coordonnée.
+   */
+  private zoneNotice({ raised, closed }: ListChanges<Alert>): AlertNotice {
+    const t = (key: string, params?: Record<string, string>) =>
+      this.translate.instant(key, params) as string;
+    const plate = (alert: Alert) =>
+      alert.vehicle?.plateNumber || t('liveFleet.alerts.unknownVehicle');
+    const changes = [
+      ...closed.map((alert) => t('liveFleet.zone.announce.closed', { plate: plate(alert) })),
+      ...raised.map((alert) => t('liveFleet.zone.announce.raised', { plate: plate(alert) })),
+    ];
+    return {
+      key: 'liveFleet.zone.announce.changed',
+      params: { changes: changes.join(' ; ') },
+    };
   }
 
   /**

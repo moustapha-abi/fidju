@@ -161,6 +161,8 @@ function acknowledgerOf(value: unknown): Alert['acknowledgedBy'] {
  * - pour tous les types : identifiant, type, statut, véhicule, heure d'ouverture, heure, rôle de
  *   l'auteur et commentaire de la prise en charge ;
  * - `TABLET_SILENT` : en plus, chauffeur (prénom et nom) et dernière position connue avec son heure ;
+ * - `OUT_OF_ZONE` : en plus, premier point hors zone (position et son heure) ; ni chauffeur, ni
+ *   course, ni service : la ligne se lit par immatriculation ;
  * - `MAINTENANCE_DUE` : en plus, plan, nature de l'entretien et échéance ;
  * - `SAFETY` : en plus, chauffeur (prénom et nom), course, position avec son heure, auteur du
  *   déclenchement (rôle et nom d'affichage), passager (identifiant et nom d'affichage) et heure du
@@ -199,6 +201,13 @@ export function projectAlert(value: unknown, types: readonly AlertType[]): Alert
     return {
       ...base,
       driver: driverOf(value['driver']),
+      position: pointOf(value['position']),
+      positionRecordedAt: optionalDate(value['positionRecordedAt']),
+    };
+  }
+  if (type === 'OUT_OF_ZONE') {
+    return {
+      ...base,
       position: pointOf(value['position']),
       positionRecordedAt: optionalDate(value['positionRecordedAt']),
     };
