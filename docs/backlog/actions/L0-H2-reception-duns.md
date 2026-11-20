@@ -308,3 +308,41 @@ L'option A (réserve « compte Apple » activée le 20 novembre, Android démont
 - [ ] Message de réservation envoyé à M. THIAM (20 novembre, repli 30 novembre au 4 décembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 13. Point du 20 novembre 2026 : jour de la décision sur la réserve « compte Apple »
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #11 depuis le 2 novembre (ni numéro, ni relance de D&B, ni créneau avec M. THIAM). La demande du 30 octobre a 21 jours. Aujourd'hui est la date fixée par le planning pour la séance des comptes et pour trancher la réserve.
+
+### Fait relevé : la validation d'Apple peut elle-même durer plusieurs semaines
+
+Source : forum Apple Developer, [« Organization enrollment pending since September 28, 2026 »](https://developer.apple.com/forums/thread/852815), consulté le 20 novembre 2026. Une inscription d'organisation, D-U-N-S en main, déposée le 28 septembre, était encore « Pending » plus de trois semaines après, sans demande de pièce ni appel. Aucune réponse d'Apple dans le fil ; source non officielle, un cas isolé. Le seul conseil donné (par un autre développeur) : écrire au support Apple Developer avec l'identifiant d'inscription, après avoir vérifié que le nom et l'adresse sont ceux du profil D&B.
+
+Effet pour FIDJU : même avec un numéro reçu le 29 novembre (délai annoncé par Google, section 10), la chaîne « reconnaissance par Apple (2 jours ouvrés) → séance → validation d'Apple (durée non annoncée) → TestFlight » n'a aucune marge garantie avant le 22 décembre. L'option A (réserve activée aujourd'hui) ne retarde rien et se lève dès le compte validé.
+
+### Si le titulaire répond A (recommandé)
+
+1. Noter dans #11 : « Réserve "compte Apple" activée le 20 novembre ; Android démontré par APK direct au jalon G2 ».
+2. Gestes inchangés de la section 11 (boîte `dnb.com`, outil d'Apple, relance par [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV)) : la réserve ne dispense pas du numéro.
+3. Envoyer à M. THIAM le message ci-dessous, pour le créneau de repli.
+4. Au dépôt de l'inscription Apple : noter l'identifiant d'inscription (Enrollment ID) dans #11 ; sans nouvelle après 10 jours ouvrés, écrire au support Apple Developer avec cet identifiant.
+
+### Message à M. THIAM, prêt à envoyer (tutoiement)
+
+> Bonjour Christian,
+>
+> Le numéro D-U-N-S de Kanuuren SUARL n'est pas encore arrivé ; Google annonce jusqu'à 30 jours, donc vers le 29 novembre. La séance prévue aujourd'hui pour ouvrir les comptes Google Play et Apple est reportée.
+>
+> Peux-tu bloquer une heure entre le lundi 30 novembre et le vendredi 4 décembre ? Je te confirme le jour dès que le numéro est reconnu par Apple.
+>
+> Ce qu'il faudra ce jour-là : ta pièce d'identité, ton téléphone, et le nouveau mandat que nous signerons tous les deux.
+>
+> Moustapha
+
+### Cases de l'issue #11 concernées
+
+- [x] Délai de validation d'Apple après dépôt relevé (cas du forum, non officiel), message de report prêt (20 novembre)
+- [ ] Décision sur la réserve « compte Apple » notée dans #11
+- [ ] Numéro trouvé ou relance envoyée à D&B
+- [ ] Créneau de repli réservé avec M. THIAM (30 novembre au 4 décembre)
+
+— Équipe FIDJU (agent product-owner)
