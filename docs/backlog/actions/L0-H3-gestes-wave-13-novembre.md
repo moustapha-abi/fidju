@@ -178,3 +178,44 @@ Effets à faire trancher plus tard (aucun n'est codé sans décision) :
 - [x] Fermeture d'une session, remboursement et statuts Wave relevés sur la documentation officielle (17 novembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 12. Point du 21 novembre 2026 : encaisser « de bout en bout » sans environnement de test Wave
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #12 depuis le 1er novembre ; dépôt du dossier Wave non confirmé ; décisions sur la ligne de Kanuuren (question 9 du point) et sur Orange Money (question 6) sans réponse.
+
+### Fait relevé
+
+[docs.wave.com/checkout](https://docs.wave.com/checkout) et [docs.wave.com/business](https://docs.wave.com/business), relues le 21 novembre 2026 : toujours aucun mode ni clé de test. Les annonces d'un « sandbox » Wave restent celles d'un prestataire ([Kolonell](https://kolonell.com/fr/blog/sandbox-paiement-wave-orange-money-dev-2026), non officielle), déjà écartées aux sections 8 et 9.
+
+### Conflit à faire trancher
+
+- Critère de sortie du lot 1 (dossier de conception, section 11) : une course commandée depuis l'app est « encaissée » de bout en bout.
+- `CLAUDE.md` : clés de production de Wave interdites ; « uniquement leurs environnements de test ».
+- Sans environnement de test, le critère ne peut être prouvé qu'avec le bouchon local, ou par un paiement réel. Les deux sources se contredisent : aucun agent ne tranche (règle de `CLAUDE.md`) ; décision du titulaire, puis ADR.
+
+### Options
+
+| Option | Ce qui est prouvé au lot 1 | Geste du titulaire | Recommandation |
+| --- | --- | --- | --- |
+| **A** | Bouchon local pour la CI et la recette ; avant le pilote, un essai réel unique en recette : 3 courses de 100 F payées par le titulaire avec son propre compte Wave, puis remboursées (`/refund`, section 11). Clé de production saisie par le titulaire seul dans l'environnement `recette`, révoquée ou réservée à la production après l'essai. | saisir la clé, payer 3 × 100 F, contrôler le remboursement (30 minutes) | **oui** |
+| B | Bouchon seul ; le premier paiement réel a lieu le premier jour du pilote | aucun avant le pilote | non : premier échec possible devant un vrai passager |
+| C | Attendre une réponse de Wave sur un environnement de test | relancer Wave (sections 3 à 9) | non : aucune réponse depuis le 1er novembre, aucune échéance |
+
+Conditions de l'option A, à reprendre dans l'ADR par l'agent `architecte` :
+
+1. Aucune clé de production ne passe par un agent ni par le dépôt ; elle vit dans les secrets de l'environnement `recette`, saisis par le titulaire (fiche de #75).
+2. Liste blanche d'adresses IP (section 2, irréversible) : y déclarer d'emblée le serveur de recette et le serveur de production.
+3. Seuls les comptes Wave du titulaire et de M. THIAM paient ; aucun passager réel.
+4. Solde du compte marchand suffisant pour les 3 remboursements (section 11 : sans solde, le remboursement échoue).
+5. Preuve jointe à la recette du lot 1 : identifiants des 3 sessions, statuts `succeeded` puis remboursés, webhooks signés reçus.
+
+### Question au titulaire (réponse d'un mot)
+
+Essai réel Wave avant le pilote, à 3 × 100 F remboursés, clé saisie par toi seul en recette : A (oui) / B (bouchon seul) / C (attendre Wave). Recommandation : A. Prérequis inchangé : compte marchand Wave ouvert.
+
+### Cases pour #12
+
+- [x] Conflit entre le critère « encaissée » du lot 1 et l'absence d'environnement de test Wave relevé, options et protocole d'essai réel préparés (21 novembre)
+- [ ] Décision du titulaire sur l'essai réel, puis ADR par l'agent `architecte`
+
+— Équipe FIDJU (agent product-owner)
