@@ -17,14 +17,13 @@ import {
   ReactiveFormsModule,
   Validators,
 } from '@angular/forms';
-import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
 import { IdempotencyKey } from '../../../api/idempotency';
 import { PricingApi } from '../../../api/pricing-api.service';
 import { PriceEstimate, PriceEstimateRequest } from '../../../api/pricing.models';
-import { ApiError, toApiError } from '../../../api/problem';
+import { ApiError, isAccessDenied, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import {
   Landmark,
@@ -35,7 +34,6 @@ import {
   Ride,
 } from '../../../api/ride.models';
 import { Position } from '../../../api/zone.models';
-import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { focusErrorAlertIn } from '../../../shared/error-focus';
@@ -116,11 +114,14 @@ export class NewRideForm {
   readonly busy = output<boolean>();
   /** Échec dont l'issue est inconnue : la course a pu être créée ; le parent relit la liste. */
   readonly uncertain = output<void>();
+  /**
+   * Refus d'accès (401 ou 403) d'une requête du volet : le parent ferme le volet et efface les
+   * données de l'écran ; la saisie n'est jamais renvoyée.
+   */
+  readonly denied = output<ApiError>();
 
   private readonly pricingApi = inject(PricingApi);
   private readonly rideApi = inject(RideApi);
-  private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly estimateKey = new IdempotencyKey();
   private readonly rideKey = new IdempotencyKey();
@@ -277,10 +278,6 @@ export class NewRideForm {
     }
   }
 
-  protected reconnect(): void {
-    this.auth.login(this.router.url);
-  }
-
   private requestEstimate(): void {
     const { pickupPoint, dropoffPoint } = this.form.getRawValue();
     if (!pickupPoint || !dropoffPoint) {
@@ -315,6 +312,10 @@ export class NewRideForm {
           this.estimateKey.afterFailure(error);
           this.estimating.set(false);
           this.announcement.set(null);
+          if (isAccessDenied(error)) {
+            this.denied.emit(error);
+            return;
+          }
           this.showError(error);
           // Le volet n'est pas « occupé » pendant l'estimation : le focus va ici au message.
           this.focusErrorAlert();
@@ -343,6 +344,10 @@ export class NewRideForm {
         this.rideKey.afterFailure(error);
         this.saving.set(false);
         this.busy.emit(false);
+        if (isAccessDenied(error)) {
+          this.denied.emit(error);
+          return;
+        }
         if (isOutcomeUnknown(error)) {
           this.uncertain.emit();
         }

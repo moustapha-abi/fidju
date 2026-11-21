@@ -336,6 +336,7 @@
       (cancelled)="closeCreate()"
       (busy)="savingRide.set($event)"
       (uncertain)="outcomeUnknown = true"
+      (denied)="accessRefused($event)"
     />
   </fj-drawer>
 }
@@ -355,6 +356,7 @@
       (uncertain)="cancelOutcomeUnknown = true"
       (stale)="loadRides()"
       (refreshed)="cancelRefreshed.set($event)"
+      (denied)="accessRefused($event)"
     />
   </fj-drawer>
 }

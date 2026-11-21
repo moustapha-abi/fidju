@@ -708,13 +708,263 @@ describe('Demandes sans chauffeur : liste', () => {
       expect(summary()).toContain('Relecture automatique suspendue');
     });
 
-    it('suspend la relecture automatique pendant qu’un volet est ouvert', async () => {
+    it('suspend la relecture automatique pendant qu’un volet est ouvert, et contrôle seulement l’accès', async () => {
       await load([OLDEST]);
       button('Annuler').click();
       await settle();
 
       await tick();
+      // Un seul contrôle d'accès (une ligne), jamais la liste complète ; sa réponse est écartée.
+      const probe = expectQueue();
+      expect(probe.request.params.get('limit')).toBe('1');
+      probe.flush({ items: [], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(1);
+      expect(root.querySelector('dialog')).not.toBeNull();
+    });
+  });
+
+  describe('volets « Attribuer » et « Annuler » après un refus 401 ou 403', () => {
+    const DRIVERS_URL = '/api/v1/drivers';
+    const REFUSALS = [
+      { status: 401, code: 'UNAUTHENTICATED', statusText: 'Unauthorized' },
+      { status: 403, code: 'FORBIDDEN', statusText: 'Forbidden' },
+    ] as const;
+
+    async function openAssign() {
+      (root.querySelector('[data-assign-ride="r-2"]') as HTMLButtonElement).click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === DRIVERS_URL)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+    }
+
+    async function openCancel() {
+      (root.querySelector('[data-cancel-ride="r-2"]') as HTMLButtonElement).click();
+      await settle();
+    }
+
+    const OPENERS = [
+      { name: '« Attribuer »', open: openAssign },
+      { name: '« Annuler la course »', open: openCancel },
+    ] as const;
+
+    function refuse(request: TestRequest, status: number) {
+      const refusal = REFUSALS.find((item) => item.status === status)!;
+      request.flush(problem(status, refusal.code), { status, statusText: refusal.statusText });
+    }
+
+    function closeDrawer(label: string) {
+      (
+        Array.from(root.querySelectorAll('dialog button')).find(
+          (item) => text(item) === label,
+        ) as HTMLButtonElement
+      ).click();
+    }
+
+    /** Ni le nom ni le numéro du client, ni le trajet, ne restent à l'écran. */
+    function expectNoCustomerData() {
+      const content = text(root);
+      for (const secret of [
+        'Client DÉMO',
+        'Awa (démo)',
+        '77 000 00 02',
+        '77 000 00 01',
+        'Marché Saint-Maur (démo)',
+      ]) {
+        expect(content).not.toContain(secret);
+      }
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(root.querySelector('tbody')).toBeNull();
+      expect(rows()).toHaveLength(0);
+    }
+
+    function expectRefusalState(status: number) {
+      expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect(text(root.querySelector('.state-error p'))).toBe(
+        status === 401
+          ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+          : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+      );
+      expect(buttons()).not.toContain('Réessayer');
+      if (status === 403) {
+        expectBackHome(root);
+        expect(buttons()).not.toContain('Se reconnecter');
+      } else {
+        expectNoBackHome(root);
+        expect(buttons()).toContain('Se reconnecter');
+      }
+    }
+
+    describe.each(OPENERS)('volet $name', ({ open }) => {
+      it.each([401, 403])(
+        'un refus %i du contrôle d’accès ferme le volet, efface la liste et les données du client',
+        async (status) => {
+          await load([OLDEST, MIDDLE]);
+          await open();
+          expect(text(root.querySelector('dialog'))).toContain('Marché Saint-Maur (démo)');
+
+          await tick();
+          http.expectNone((r) => r.url === DRIVERS_URL);
+          refuse(expectQueue(), status);
+          await settle();
+
+          expectNoCustomerData();
+          expectRefusalState(status);
+
+          // Plus aucune lecture ni contrôle sans geste de l'utilisateur.
+          await tick();
+          await tick();
+          http.expectNone((r) => r.url === QUEUE_URL || r.url === DRIVERS_URL);
+        },
+      );
+
+      it('une erreur 500 du contrôle laisse le volet ouvert et réessaie au tour suivant', async () => {
+        await load([OLDEST, MIDDLE]);
+        await open();
+
+        await tick();
+        expectQueue().flush(problem(500, 'INTERNAL_ERROR'), {
+          status: 500,
+          statusText: 'Internal Server Error',
+        });
+        await settle();
+        expect(root.querySelector('dialog')).not.toBeNull();
+        expect(rows()).toHaveLength(2);
+        expect(root.querySelector('[role="alert"]')).toBeNull();
+
+        await tick();
+        expectQueue().flush({ items: [], nextCursor: null });
+        await settle();
+        expect(root.querySelector('dialog')).not.toBeNull();
+      });
+
+      it('ne lance pas un second contrôle tant que le premier n’a pas de réponse', async () => {
+        await load([OLDEST, MIDDLE]);
+        await open();
+
+        await tick();
+        const first = expectQueue();
+        await tick();
+        await tick();
+        http.expectNone((r) => r.url === QUEUE_URL);
+        first.flush({ items: [], nextCursor: null });
+        await settle();
+      });
+
+      it('volet fermé avant la réponse du contrôle : le contrôle est abandonné, la liste reste', async () => {
+        await load([OLDEST, MIDDLE]);
+        await open();
+
+        await tick();
+        const pending = expectQueue();
+        closeDrawer('Fermer');
+        await settle();
+        expect(pending.cancelled).toBe(true);
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(rows()).toHaveLength(2);
+      });
+    });
+
+    it.each([401, 403])(
+      '« Attribuer » : un refus %i de l’envoi produit le même état, sans renvoyer l’attribution',
+      async (status) => {
+        await load([OLDEST, MIDDLE]);
+        (root.querySelector('[data-assign-ride="r-2"]') as HTMLButtonElement).click();
+        await settle();
+        http
+          .expectOne((r) => r.method === 'GET' && r.url === DRIVERS_URL)
+          .flush({
+            items: [
+              {
+                id: 'd-1',
+                firstName: 'Aliou',
+                lastName: 'Démo',
+                employeeNumber: 'CH-DEMO-01',
+                availability: 'AVAILABLE',
+                currentVehicle: { id: 'v-1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01' },
+              },
+            ],
+            nextCursor: null,
+          });
+        await settle();
+        (root.querySelector('[data-driver="d-1"] input') as HTMLInputElement).click();
+        await settle();
+        root.querySelector('dialog form')?.dispatchEvent(new Event('submit'));
+        await settle();
+
+        refuse(
+          http.expectOne((r) => r.method === 'PUT' && r.url.endsWith('/rides/r-2/assignment')),
+          status,
+        );
+        await settle();
+
+        expectNoCustomerData();
+        expectRefusalState(status);
+        await tick();
+        await tick();
+        http.expectNone((r) => r.url === QUEUE_URL || r.url.endsWith('/assignment'));
+      },
+    );
+
+    it.each([401, 403])(
+      '« Attribuer » : un refus %i de la liste des chauffeurs produit le même état',
+      async (status) => {
+        await load([OLDEST, MIDDLE]);
+        (root.querySelector('[data-assign-ride="r-2"]') as HTMLButtonElement).click();
+        await settle();
+        refuse(
+          http.expectOne((r) => r.method === 'GET' && r.url === DRIVERS_URL),
+          status,
+        );
+        await settle();
+
+        expectNoCustomerData();
+        expectRefusalState(status);
+      },
+    );
+
+    it.each([401, 403])(
+      '« Annuler la course » : un refus %i de l’envoi produit le même état, motif non renvoyé',
+      async (status) => {
+        await load([OLDEST, MIDDLE]);
+        await openCancel();
+        const reason = root.querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+        reason.value = 'Client injoignable (démo)';
+        reason.dispatchEvent(new Event('input'));
+        root.querySelector('dialog form')?.dispatchEvent(new Event('submit'));
+        await settle();
+
+        refuse(
+          http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/rides/r-2/cancel')),
+          status,
+        );
+        await settle();
+
+        expectNoCustomerData();
+        expectRefusalState(status);
+        await tick();
+        await tick();
+        http.expectNone((r) => r.url === QUEUE_URL || r.url.endsWith('/cancel'));
+      },
+    );
+
+    it('pas de contrôle d’accès pendant un envoi : sa réponse suffit', async () => {
+      await load([OLDEST, MIDDLE]);
+      await openCancel();
+      const reason = root.querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+      reason.value = 'Client injoignable (démo)';
+      reason.dispatchEvent(new Event('input'));
+      root.querySelector('dialog form')?.dispatchEvent(new Event('submit'));
+      await settle();
+      const pending = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel'));
+
+      await tick();
       http.expectNone((r) => r.url === QUEUE_URL);
+      pending.flush({ ...MIDDLE, status: 'ANNULEE' as RideStatus });
+      await settle();
+      expect(root.querySelector('dialog')).toBeNull();
     });
   });
 });

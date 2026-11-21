@@ -89,23 +89,11 @@
           <fj-error-alert
             [error]="failure"
             [focusTarget]="false"
-            [messageOverride]="
-              failure.status === 401 || failure.status === 403
-                ? null
-                : 'rides.new.landmarks.loadFailed'
-            "
+            messageOverride="rides.new.landmarks.loadFailed"
           />
-          @if (failure.status === 401) {
-            <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
-              {{ 'auth.expired.reconnect' | translate }}
-            </button>
-          } @else if (failure.status !== 403) {
-            <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
-              {{ 'common.retry' | translate }}
-            </button>
-          } @else {
-            <fj-back-home [small]="true" />
-          }
+          <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
+            {{ 'common.retry' | translate }}
+          </button>
         }
       }
       @default {
