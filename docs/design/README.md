@@ -1,12 +1,12 @@
 # Design FIDJU
 
-Dossier de l'équipe design : prototype cliquable des parcours (story L0-05, issue #41), charte des applications et textes wolof à relire.
+Dossier de l'équipe design : prototype cliquable des parcours (story L0-05, issue #41), charte des applications. Les textes wolof sont abandonnés (ADR 0057).
 
 | Fichier | Contenu |
 | --- | --- |
 | `prototype/index.html` | Prototype cliquable des sept parcours clés, cas d'erreur compris |
 | `charte.md` | Charte des applications : couleurs et contrastes, typographie, espacements, composants, icônes, carte, états |
-| `textes-wolof.md` | Tous les textes des apps passager et chauffeur, en français et en wolof proposé, à relire par un locuteur natif |
+| `textes-wolof.md` | Archive : textes des apps en français et en wolof proposé, jamais relus. Abandonné (ADR 0057), non tenu |
 | `logo/` | Logo officiel fourni par le client (original JPEG) et ses déclinaisons : logo complet avec le slogan, logo sans slogan, icône ; script qui les produit (charte, section 0) |
 | `logo/vectoriel/` | Version vectorielle du logo (SVG, fond transparent), réalisée par l'équipe à partir du logo validé par le client, et son script `generer_vectoriel.py` (charte, section 0) |
 | `apercus/` | Scripts qui rendent, depuis le prototype, les aperçus de l'app passager affichés sur le site public (`capturer.js` avec Playwright, puis `convertir.py` en WebP) |
@@ -23,7 +23,7 @@ Le site public `fidju.sn` (story L0-08, issue #81, ADR 0026 et 0029) vit hors de
    - **événement système** à déclencher quand la suite ne dépend pas de l'utilisateur affiché (un chauffeur accepte, Wave confirme…) ;
    - **cas à tester ici** : les cas d'erreur et les variantes accessibles depuis l'étape ;
    - **réseau mobile** : coupe ou rétablit le réseau pour voir l'état hors ligne de n'importe quel écran ;
-   - **langue de l'app** : FR · WO (aussi présente dans les apps elles-mêmes) ;
+   - **langue de l'app** : FR · WO, encore présente sur les écrans du passager, à retirer (ADR 0057 : français seul, aucune bascule dans les apps) ;
    - **chemin principal** : liste des étapes, chacune accessible d'un clic.
 4. En haut : « Étape précédente », « Recommencer », « Taille réelle » (affiche le cadre à 100 % au lieu de l'ajuster à la fenêtre), « Accueil du prototype ».
 
@@ -82,7 +82,7 @@ Le prototype a été joué par script (Playwright, Chromium) en local (`file://`
 
 **Charte** : couleurs d'appui et échelle typographique (voir `charte.md`, section 10). Le logo, sa version vectorielle, la plaque blanche et l'icône sont validés (charte, section 0) ; le prototype affiche encore le nom en texte, sauf sur l'écran de connexion du chauffeur qui utilise le logo vectoriel.
 
-**Wolof** : relecture de tous les textes par un locuteur natif (`textes-wolof.md`), et besoin éventuel en diola ou en mandinka.
+**Langues** : français seul (ADR 0057). Le wolof est abandonné ; les textes proposés sont archivés dans `textes-wolof.md`. Un besoin en diola ou en mandinka ne se traite que sur nouvelle décision.
 
 ## Écarts avec les sources
 
