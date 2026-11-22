@@ -41,6 +41,35 @@ remplacer "$dir/android/app/build.gradle.kts" \
   "minSdk = ${min_sdk}" \
   "minSdk = ${min_sdk}\\n"
 
+# Android : permission INTERNET (absente du manifeste principal du modèle, elle n'est
+# déclarée que pour debug et profile) et trafic en clair interdit côté Android
+# (défense complémentaire : la garde https du client Dart est dans ApiConfig).
+manifeste="$dir/android/app/src/main/AndroidManifest.xml"
+if ! grep -q 'android.permission.INTERNET' "$manifeste"; then
+  # ${1} est le groupe capturé par perl, pas une variable du shell.
+  # shellcheck disable=SC2016
+  remplacer "$manifeste" \
+    '(<manifest xmlns:android="http://schemas\.android\.com/apk/res/android">\n)' \
+    '${1}    <uses-permission android:name="android.permission.INTERNET"/>\n' \
+    '<uses-permission android:name="android.permission.INTERNET"/>'
+fi
+if ! grep -q 'android:networkSecurityConfig' "$manifeste"; then
+  # shellcheck disable=SC2016
+  remplacer "$manifeste" \
+    '(android:icon="\@mipmap/ic_launcher")>' \
+    '${1}\n        android:networkSecurityConfig="\@xml/network_security_config">' \
+    'android:networkSecurityConfig="\@xml/network_security_config">'
+fi
+mkdir -p "$dir/android/app/src/main/res/xml"
+cat > "$dir/android/app/src/main/res/xml/network_security_config.xml" <<'XML'
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trafic en clair interdit pour le code Android. Le client Dart (dart:io) n'est
+     pas couvert : sa garde https est dans ApiConfig et ApiClient. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
+XML
+
 # iOS (passager) : le modèle de Flutter 3.47.7 fixe déjà iOS 15.0 minimum
 # (IPHONEOS_DEPLOYMENT_TARGET) ; on le vérifie : la clé doit être présente et
 # valoir 15.0 partout. Langues déclarées : fr, wo.

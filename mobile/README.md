@@ -25,6 +25,7 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | --- | --- | --- |
 | passager | `minSdk` (`android/app/build.gradle.kts`) | 26 (Android 8) |
 | chauffeur | `minSdk` (`android/app/build.gradle.kts`) | 29 (Android 10) |
+| les deux | `android/app/src/main/AndroidManifest.xml` | permission `INTERNET`, `networkSecurityConfig` ; fichier `res/xml/network_security_config.xml` (trafic en clair interdit) |
 | passager | iOS minimum (`IPHONEOS_DEPLOYMENT_TARGET`) | 15.0, valeur du modèle de Flutter 3.47.7 (vérifiée par le script) |
 | passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr`, `wo` ; `CFBundleDevelopmentRegion` = `fr` |
 
