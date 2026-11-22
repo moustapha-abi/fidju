@@ -156,8 +156,12 @@ class PlaceholderWebView {
 }
 
 class AuthHarness {
-  AuthHarness({SessionState? session, bool online = true, Completer<void>? sessionGate})
-    : session = FakeSessionController(session ?? const SessionSignedOut(), gate: sessionGate) {
+  AuthHarness({SessionState? session, bool online = true, Completer<void>? sessionGate, bool signInFails = false})
+    : session = FakeSessionController(
+        session ?? const SessionSignedOut(),
+        gate: sessionGate,
+        signInFails: signInFails,
+      ) {
     probe = FakeProbe(log, online: online);
     cleaner = FakeCleaner(log);
     exchanger = FakeExchanger(log);

@@ -210,12 +210,8 @@ void main() {
   });
 
   test('ouverture de la session refusée par le contrôleur de session : serveur en erreur', () async {
-    final AuthHarness failing = AuthHarness();
-    final FakeSessionController refusing = FakeSessionController(const SessionSignedOut(), signInFails: true);
-    final ProviderContainer c = ProviderContainer(overrides: <Override>[
-      ...failing.overrides,
-      sessionControllerProvider.overrideWith(() => refusing),
-    ]);
+    final AuthHarness failing = AuthHarness(signInFails: true);
+    final ProviderContainer c = ProviderContainer(overrides: failing.overrides);
     addTearDown(c.dispose);
     await c.read(driverLoginControllerProvider.notifier).begin();
     final Uri url = c.read(driverLoginControllerProvider).requireValue.authorizationUrl!;
