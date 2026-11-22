@@ -1,0 +1,29 @@
+name: tmp captures
+on:
+  push:
+    branches: [tmp/captures-398]
+permissions:
+  contents: read
+jobs:
+  c:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: "3.47.7"
+          cache: true
+          pub-cache: true
+      - name: golden
+        run: |
+          cd mobile/passager
+          flutter pub get
+          flutter test --update-goldens --dart-define=FIDJU_CAPTURE=true test/auth/login_screen_test.dart
+          cd ../..
+          for f in docs/design/captures/2026-11-22-mobile-connexion-passager/*.png; do
+            echo "::group::CAP $(basename $f)"; base64 -w0 "$f"; echo; echo "::endgroup::"
+          done
