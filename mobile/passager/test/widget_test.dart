@@ -1,17 +1,30 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:passager/app.dart';
 import 'package:passager/app_router.dart';
+import 'package:passager/features/auth/return_location.dart';
 import 'package:passager/l10n/generated/app_localizations.dart';
+
+import 'support/auth_fakes.dart';
 
 void main() {
   final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
 
-  Future<ProviderContainer> pumpApp(WidgetTester tester) async {
-    final ProviderContainer container = ProviderContainer();
+  ProviderContainer newContainer(MemoryTokenStore store) {
+    final ProviderContainer container = ProviderContainer(
+      overrides: [tokenStoreProvider.overrideWithValue(store)],
+    );
     addTearDown(container.dispose);
+    return container;
+  }
+
+  Future<ProviderContainer> pumpApp(WidgetTester tester) async {
+    final ProviderContainer container = newContainer(MemoryTokenStore());
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
       child: const PassagerApp(),
@@ -58,14 +71,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test("le routeur déclare « / » et « /destination » et ignore les liens du système", () {
+  test("le routeur déclare « / », « /destination » et la connexion, et ignore les liens du système", () {
     final ProviderContainer container = ProviderContainer();
     addTearDown(container.dispose);
     final GoRouter router = container.read(appRouterProvider);
 
     expect(router.routeInformationProvider.value.uri.toString(), '/');
-    expect(router.configuration.routes, hasLength(2));
+    expect(router.configuration.routes, hasLength(3));
   });
+
+  testWidgets("la route de connexion s'ouvre sans session, l'accueil reste accessible", (
+    WidgetTester tester,
+  ) async {
+    final ProviderContainer container = await pumpApp(tester);
+
+    container.read(appRouterProvider).go('$loginLocation?$loginReturnParameter=%2F');
+    await tester.pumpAndSettle();
+    expect(find.text(fr.loginPhoneTitle), findsOneWidget);
+
+    container.read(appRouterProvider).go('/');
+    await tester.pumpAndSettle();
+    expect(find.text(fr.homeTagline), findsOneWidget);
+  });
+
+  testWidgets(
+    "pendant la lecture de la session au démarrage : écran d'attente neutre, aucun contenu local",
+    (WidgetTester tester) async {
+      final MemoryTokenStore store = MemoryTokenStore()..readGate = Completer<void>();
+      final ProviderContainer container = newContainer(store);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: const PassagerApp(),
+      ));
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text(fr.startupLoading), findsOneWidget);
+      expect(find.text(fr.homeTagline), findsNothing);
+      expect(find.text(fr.homeStatus), findsNothing);
+
+      store.readGate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text(fr.startupLoading), findsNothing);
+      expect(find.text(fr.homeTagline), findsOneWidget);
+    },
+  );
 
   test('français seul : aucune autre langue déclarée (ADR 0057)', () {
     expect(AppLocalizations.supportedLocales, const <Locale>[Locale('fr')]);

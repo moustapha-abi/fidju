@@ -20,6 +20,17 @@ class PassagerApp extends ConsumerWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: ref.watch(appRouterProvider),
+      // Pendant la lecture de la session (trousseau) au démarrage : écran
+      // d'attente neutre, sans aucun contenu local (avis conformité, R2).
+      builder: (BuildContext context, Widget? child) {
+        final bool reading = ref.watch(sessionControllerProvider).isLoading;
+        if (reading || child == null) {
+          return Scaffold(
+            body: LoadingState(message: AppLocalizations.of(context).startupLoading),
+          );
+        }
+        return child;
+      },
     );
   }
 }
