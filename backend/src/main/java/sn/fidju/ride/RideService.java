@@ -271,8 +271,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         }
 
         Instant now = now();
-        StoredRide cancelled = ride.cancelled(reader.userId(), role, order.reason(), now);
-        rides.updateStatus(ride, cancelled);
+        StoredRide cancelled = rides.updateStatus(ride, ride.cancelled(reader.userId(), role, order.reason(), now));
         recordTransition(ride, cancelled, new RideStatusChanged.Actor(reader.userId(), role), order.occurredAt(), now);
         log.info(
                 "Course {} annulée par {} ({}) depuis le statut {} : version {}, révision {}.",
@@ -359,8 +358,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         }
 
         Instant now = now();
-        StoredRide completed = ride.completed(order.dropoff(), now);
-        rides.updateStatus(ride, completed);
+        StoredRide completed = rides.updateStatus(ride, ride.completed(order.dropoff(), now));
         RideStatusChanged.Actor driver = new RideStatusChanged.Actor(reader.userId(), Role.DRIVER);
         recordTransition(ride, completed, driver, order.occurredAt(), now);
         log.info(
@@ -424,8 +422,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                     RideErrorCode.OUTSIDE_SERVICE_AREA, "L'arrivée est hors de la zone de service.");
         }
 
-        StoredRide updated = ride.withDropoff(order.dropoff());
-        rides.updateStatus(ride, updated);
+        StoredRide updated = rides.updateStatus(ride, ride.withDropoff(order.dropoff()));
         realtime.updated(updated, List.of("dropoff"));
         log.info(
                 "Destination de la course {} renseignée par le chauffeur {} (véhicule {}) : révision {}.",
