@@ -256,6 +256,7 @@
       (busy)="savingAssign.set($event)"
       (uncertain)="assignOutcomeUnknown = true"
       (stale)="loadRides()"
+      (denied)="accessRefused($event)"
     />
   </fj-drawer>
 }
@@ -275,6 +276,7 @@
       (uncertain)="cancelOutcomeUnknown = true"
       (stale)="loadRides()"
       (refreshed)="cancelRefreshed.set($event)"
+      (denied)="accessRefused($event)"
     />
   </fj-drawer>
 }

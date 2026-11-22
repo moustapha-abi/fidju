@@ -1,4 +1,9 @@
-import { maintenanceDueAlert, safetyAlert, silentAlert } from '../../testing/tracking-fixtures';
+import {
+  maintenanceDueAlert,
+  outOfZoneAlert,
+  safetyAlert,
+  silentAlert,
+} from '../../testing/tracking-fixtures';
 import { Alert } from '../api/alert.models';
 import {
   AlertFeed,
@@ -278,6 +283,36 @@ describe('AlertFeed', () => {
     small.clear();
     expect(small.size).toBe(0);
     expect(KNOWN_ALERTS_LIMIT).toBeGreaterThanOrEqual(100);
+  });
+});
+
+describe('projectAlert : sortie de zone (OUT_OF_ZONE)', () => {
+  it('garde le premier point hors zone et son heure, ni chauffeur, ni course, ni service', () => {
+    const alert = projectAlert(
+      outOfZoneAlert({ rideId: 'r-1', acknowledgementComment: 'Vu (démo)' }),
+      ['OUT_OF_ZONE'],
+    );
+
+    expect(alert).toMatchObject({
+      type: 'OUT_OF_ZONE',
+      status: 'OPEN',
+      vehicle: { plateNumber: 'DEMO-ZG-02' },
+      position: { lat: 12.5712, lng: -16.2005 },
+      positionRecordedAt: '2026-11-05T10:37:30Z',
+      acknowledgementComment: 'Vu (démo)',
+    });
+    const kept = JSON.stringify(alert);
+    expect(kept).not.toContain('Fatou');
+    expect(kept).not.toContain('r-1');
+    expect(kept).not.toContain('shiftId');
+  });
+
+  it('accepte une sortie sans position', () => {
+    const alert = projectAlert(outOfZoneAlert({ position: null, positionRecordedAt: null }), [
+      'OUT_OF_ZONE',
+    ]);
+
+    expect(alert).toMatchObject({ position: null, positionRecordedAt: null });
   });
 });
 

@@ -733,13 +733,21 @@ describe('Courses : liste', () => {
       await settle();
     });
 
+    /** Contrôle d'accès du volet d'annulation : la course du volet, relue par son identifiant. */
+    function cancelProbe(item: Ride): TestRequest {
+      return http.expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${item.id}`);
+    }
+
     it('est suspendue pendant que le volet d’annulation est ouvert, puis reprend à sa fermeture', async () => {
       await load([HAILED, OPERATOR]);
       await openCancel();
 
       await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+      cancelProbe(OPERATOR).flush(OPERATOR);
       await tick();
       http.expectNone((r) => r.url === RIDES_URL);
+      cancelProbe(OPERATOR).flush(OPERATOR);
 
       drawerButton('Garder la course').click();
       await settle();
@@ -973,14 +981,19 @@ describe('Courses : liste', () => {
       expect(rows()).toHaveLength(2);
     });
 
-    it('est suspendue pendant que le volet « Nouvelle course » est ouvert', async () => {
+    it('est suspendue pendant que le volet « Nouvelle course » est ouvert, et contrôle seulement l’accès', async () => {
       await load([HAILED]);
       button('Créer une course pour un client').click();
       await settle();
       expect(root.querySelector('dialog')).not.toBeNull();
 
       await tick();
-      http.expectNone((r) => r.url === RIDES_URL);
+      // Une seule ligne demandée, réponse écartée : ni la liste ni le volet ne changent.
+      const probe = expectRides();
+      expect(probe.request.params.get('limit')).toBe('1');
+      probe.flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(1);
 
       drawerButton('Fermer').click();
       await settle();
@@ -988,6 +1001,163 @@ describe('Courses : liste', () => {
       await tick();
       expectRides().flush({ items: [HAILED], nextCursor: null });
       await settle();
+    });
+
+    describe('volets « Nouvelle course » et « Annuler » après un refus 401 ou 403', () => {
+      async function openCreate() {
+        button('Créer une course pour un client').click();
+        await settle();
+      }
+
+      const VOLETS = [
+        {
+          name: '« Nouvelle course »',
+          open: openCreate,
+          probe: () => expectRides(),
+        },
+        {
+          name: '« Annuler la course »',
+          open: () => openCancel(),
+          probe: () => cancelProbe(OPERATOR),
+        },
+      ] as const;
+
+      function expectNoRideData() {
+        const content = text(root);
+        expect(content).not.toContain('Hôpital régional (démo)');
+        expect(content).not.toContain('Client DÉMO');
+        expect(content).not.toContain(formatPhoneNumber('+221770000001'));
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(rows()).toHaveLength(0);
+      }
+
+      function expectState(status: number) {
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          PAUSED_LABEL,
+        );
+        expect(hasButton('Réessayer')).toBe(false);
+        if (status === 403) {
+          expectBackHome(root);
+          expect(hasButton('Se reconnecter')).toBe(false);
+        } else {
+          expectNoBackHome(root);
+          expect(hasButton('Se reconnecter')).toBe(true);
+        }
+      }
+
+      describe.each(VOLETS)('volet $name', ({ open, probe }) => {
+        it.each([401, 403])(
+          'un refus %i du contrôle d’accès ferme le volet, efface la liste et affiche l’état de refus',
+          async (status) => {
+            await load([HAILED, OPERATOR]);
+            await open();
+            expect(root.querySelector('dialog')).not.toBeNull();
+
+            await tick();
+            const { body, init } = refusal(status);
+            probe().flush(body, init);
+            await settle();
+
+            expectNoRideData();
+            expectState(status);
+
+            // Plus aucune lecture ni contrôle sans geste de l'utilisateur.
+            await tick();
+            await tick();
+            http.expectNone((r) => r.url.startsWith(RIDES_URL));
+          },
+        );
+
+        it('une erreur 500 du contrôle laisse le volet ouvert et réessaie au tour suivant', async () => {
+          await load([HAILED, OPERATOR]);
+          await open();
+
+          await tick();
+          probe().flush(problem(500, 'INTERNAL_ERROR'), {
+            status: 500,
+            statusText: 'Internal Server Error',
+          });
+          await settle();
+          expect(root.querySelector('dialog')).not.toBeNull();
+          expect(rows()).toHaveLength(2);
+          expect(root.querySelector('[role="alert"]')).toBeNull();
+
+          await tick();
+          probe().flush({ items: [], nextCursor: null });
+          await settle();
+          expect(root.querySelector('dialog')).not.toBeNull();
+        });
+
+        it('volet fermé avant la réponse du contrôle : le contrôle est abandonné, la liste reste', async () => {
+          await load([HAILED, OPERATOR]);
+          await open();
+
+          await tick();
+          const pending = probe();
+          drawerButton('Fermer').click();
+          await settle();
+          expect(pending.cancelled).toBe(true);
+          expect(rows()).toHaveLength(2);
+        });
+      });
+
+      it('un refus de la liste relue à la fermeture du volet garde le comportement de #338', async () => {
+        await load([HAILED, OPERATOR]);
+        await openCancel();
+        drawerButton('Garder la course').click();
+        await settle();
+
+        await tick();
+        const { body, init } = refusal(403);
+        expectRides().flush(body, init);
+        await settle();
+        expectNoRideData();
+        expectState(403);
+      });
+
+      it.each([401, 403])(
+        'un refus %i de l’envoi de l’annulation (denied) ferme le volet et efface liste et client',
+        async (status) => {
+          await load([HAILED, OPERATOR]);
+          await openCancel();
+          const reason = drawer().querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+          reason.value = 'Client injoignable (démo)';
+          reason.dispatchEvent(new Event('input'));
+          drawer().querySelector('form')?.dispatchEvent(new Event('submit'));
+          await settle();
+          const { body, init } = refusal(status);
+          http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel')).flush(body, init);
+          await settle();
+
+          expectNoRideData();
+          expectState(status);
+          expect(text(root)).not.toContain('Client injoignable (démo)');
+        },
+      );
+
+      it('pas de contrôle d’accès pendant l’envoi de l’annulation : sa réponse suffit', async () => {
+        await load([HAILED, OPERATOR]);
+        await openCancel();
+        const reason = drawer().querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+        reason.value = 'Client injoignable (démo)';
+        reason.dispatchEvent(new Event('input'));
+        drawer().querySelector('form')?.dispatchEvent(new Event('submit'));
+        await settle();
+        const pending = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel'));
+
+        await tick();
+        http.expectNone((r) => r.method === 'GET' && r.url.startsWith(RIDES_URL));
+        pending.flush({ ...OPERATOR, status: 'ANNULEE', revision: 9 });
+        await settle();
+        expect(root.querySelector('dialog')).toBeNull();
+      });
     });
 
     it('abandonne une relecture automatique en cours quand un volet s’ouvre', async () => {
@@ -1366,6 +1536,32 @@ describe('Courses : liste', () => {
       await push({ ...OPERATOR, status: 'RECHERCHE', version: OPERATOR.version + 5 });
 
       expect(cell(1, 'ride-status')).toBe('Acceptée');
+    });
+
+    it('refus d’accès : l’annonce regroupée en attente est annulée avec les volets', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      await push(ride({ id: 'r-4', revision: 1, createdAt: '2026-10-31T10:25:00Z' }));
+      expect(rows()).toHaveLength(3);
+
+      // Volet d'annulation ouvert puis envoi refusé, avant la fin du délai de regroupement.
+      (root.querySelector(`[data-cancel-ride="${OPERATOR.id}"]`) as HTMLButtonElement).click();
+      await settle();
+      const dialog = root.querySelector('dialog') as HTMLDialogElement;
+      const reason = dialog.querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+      reason.value = 'Client injoignable (démo)';
+      reason.dispatchEvent(new Event('input'));
+      dialog.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await settle();
+      http
+        .expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel'))
+        .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+      expect(root.querySelector('.state-error')).not.toBeNull();
+
+      // Le délai passé, aucune annonce « Liste mise à jour » ne vient décrire une liste effacée.
+      await new Promise((resolve) => setTimeout(resolve, RIDES_PUSH_ANNOUNCE_MS));
+      expect(await announced()).toBe('');
     });
 
     it('ajoute une nouvelle course en tête et l’annonce une seule fois, regroupée', async () => {

@@ -80,6 +80,8 @@ Le serveur ne garantit pas l'ordre entre deux destinations différentes, ni entr
 
 Comme chaque message de course porte l'objet `Ride` complet, et chaque message de paiement l'objet `Payment` complet hors motif d'écart (exception de la règle 4), une révision manquée (message perdu, vue filtrée) n'empêche pas de converger : l'état suivant reçu la remplace entièrement.
 
+**Course anonymisée** (contrat 3.12.0, ADR 0063) : l'anonymisation d'une course, 12 mois après sa création, fait avancer sa `revision` sans publier de message ; une relecture REST rend la course anonymisée avec sa nouvelle révision. Si un message porte ensuite cette course (par exemple `RIDE_STATUS_CHANGED` vers `PAYEE` après une confirmation tardive d'un paiement), son objet `Ride` a la forme décrite dans le schéma `Ride` du contrat (« Course anonymisée ») : `anonymizedAt` renseigné, `pickup` absent, `dropoff` à `null`, motif d'annulation absent, nom, numéro et langue du client à `null`. La règle de fusion ne change pas : l'objet reçu remplace entièrement l'objet conservé, lieux compris.
+
 ## 3. Destinations
 
 Récapitulatif :

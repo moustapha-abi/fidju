@@ -16,7 +16,7 @@ import { DOCUMENT } from '@angular/common';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
-import { Subscription } from 'rxjs';
+import { Observable, Subscription } from 'rxjs';
 
 import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
 import { RideApi, RideListQuery } from '../../api/ride-api.service';
@@ -182,8 +182,8 @@ export class Rides implements OnInit {
   private readonly document = inject(DOCUMENT);
   private readonly realtime = inject(RealtimeService);
   private ridesRequest?: Subscription;
-  /** Contrôle d'accès du volet de détail ouvert (`probeDetailAccess`), sans effet sur la liste. */
-  private detailProbe?: Subscription;
+  /** Contrôle d'accès du volet ouvert (`probeAccess`), sans effet sur la liste. */
+  private accessProbe?: Subscription;
   /** Lecture en cours lancée par le minuteur, pas par l'opérateur. */
   private silentRequest = false;
   /** Courses reçues pendant une lecture, appliquées à sa réponse (la plus récente par course). */
@@ -340,7 +340,7 @@ export class Rides implements OnInit {
       this.announcement.cancel();
       this.modeAnnouncement.cancel();
       this.ridesRequest?.unsubscribe();
-      this.detailProbe?.unsubscribe();
+      this.accessProbe?.unsubscribe();
       // Mémoire de la page vidée : ni dernier état connu, ni message en attente ne lui survivent.
       this.known.clear();
       this.received.clear();
@@ -468,6 +468,7 @@ export class Rides implements OnInit {
     if (this.savingRide()) {
       return;
     }
+    this.stopProbe();
     this.creating.set(false);
     if (this.outcomeUnknown) {
       this.outcomeUnknown = false;
@@ -481,6 +482,7 @@ export class Rides implements OnInit {
    * liste relue, la nouvelle course en tête. Le numéro du client n'est pas repris dans l'annonce.
    */
   protected rideCreated(): void {
+    this.stopProbe();
     this.savingRide.set(false);
     this.outcomeUnknown = false;
     this.creating.set(false);
@@ -511,6 +513,7 @@ export class Rides implements OnInit {
     if (this.savingCancel() || !target) {
       return;
     }
+    this.stopProbe();
     this.cancelling.set(null);
     this.cancelRefreshed.set(null);
     if (this.cancelOutcomeUnknown) {
@@ -527,6 +530,7 @@ export class Rides implements OnInit {
    */
   protected rideCancelled(updated: Ride): void {
     const target = this.cancelling();
+    this.stopProbe();
     this.savingCancel.set(false);
     this.cancelOutcomeUnknown = false;
     this.cancelling.set(null);
@@ -559,8 +563,7 @@ export class Rides implements OnInit {
     if (!target) {
       return;
     }
-    this.detailProbe?.unsubscribe();
-    this.detailProbe = undefined;
+    this.stopProbe();
     this.detailing.set(null);
     this.drawerClosed();
     this.restoreFocus(target.id, 'rideDetail');
@@ -623,10 +626,10 @@ export class Rides implements OnInit {
    * ramène à la première page).
    */
   private tick(): void {
-    // Volet de détail ouvert : la liste n'est pas relue derrière lui, mais l'accès est contrôlé à
-    // la même cadence, pour qu'un refus ne reste pas invisible.
-    if (this.detailing() !== null) {
-      this.probeDetailAccess();
+    // Volet ouvert : la liste n'est pas relue derrière lui, mais l'accès est contrôlé à la même
+    // cadence, pour qu'un refus ne reste pas invisible.
+    if (this.drawerOpen()) {
+      this.probeAccess();
       return;
     }
     if (this.live()) {
@@ -647,9 +650,6 @@ export class Rides implements OnInit {
       this.silentRequest ||
       current.loadingMore ||
       current.extraPages ||
-      this.creating() ||
-      this.cancelling() !== null ||
-      this.detailing() !== null ||
       this.document.visibilityState === 'hidden';
     if (busy) {
       return;
@@ -658,42 +658,88 @@ export class Rides implements OnInit {
   }
 
   /**
-   * Contrôle d'accès pendant qu'un volet de détail est ouvert : la course affichée est relue par
-   * son identifiant (`getRide`), même rôle que la liste, et la réponse est écartée : le volet et
-   * la liste ne changent pas. Sur un refus 401 ou 403 (rôle retiré, session close), le volet est
-   * fermé, ses données effacées de l'écran, et la liste passe à l'état d'erreur de #335. Toute
-   * autre erreur est ignorée : le volet garde ses données, le tour suivant réessaie.
+   * Contrôle d'accès pendant qu'un volet est ouvert (détail, « Nouvelle course » ou « Annuler la
+   * course ») : la course du volet est relue par son identifiant (`getRide`), ou, pour la création,
+   * la première ligne de la liste (`listRides`) ; la réponse est écartée :
+   * le volet et la liste ne changent pas. Sur un refus 401 ou 403 (rôle retiré, session close),
+   * tous les volets sont fermés, leurs données effacées de l'écran, et la liste passe à l'état
+   * d'erreur de #335 (`accessRefused`). Toute autre erreur est ignorée : le volet garde ses
+   * données, le tour suivant réessaie.
+   *
+   * Limite : `getRide` et `listRides` admettent plus de rôles (OPERATOR, FLEET_MANAGER, SUPPORT)
+   * que `createOperatorRide` et `cancelRide` (OPERATOR seul). Un compte passé d'OPERATOR à
+   * SUPPORT ou FLEET_MANAGER garde donc le volet ouvert jusqu'à l'envoi, qui reçoit le 403, ferme
+   * le volet et efface tout (`denied`). Pas de contrôle pendant un envoi : sa réponse dit déjà si
+   * l'accès est refusé (`saved`, `denied`), et le volet ne peut pas être fermé sous lui.
    */
-  private probeDetailAccess(): void {
-    const target = this.detailing();
-    if (!target || this.detailProbe || this.document.visibilityState === 'hidden') {
+  private probeAccess(): void {
+    if (
+      this.accessProbe ||
+      this.savingRide() ||
+      this.savingCancel() ||
+      this.document.visibilityState === 'hidden'
+    ) {
       return;
     }
+    const watched = this.detailing() ?? this.cancelling();
     const probe = new Subscription();
-    this.detailProbe = probe;
-    const request = this.rideApi.getRide(target.id).subscribe({
+    this.accessProbe = probe;
+    const check: Observable<unknown> = watched
+      ? this.rideApi.getRide(watched.id)
+      : this.rideApi.listRides({ limit: 1 });
+    const request = check.subscribe({
       next: () => this.endProbe(probe),
       error: (failure: unknown) => {
         this.endProbe(probe);
         const error = toApiError(failure);
-        if (!isAccessRefusal(error) || this.detailing()?.id !== target.id) {
-          return;
+        // Volet fermé ou changé pendant le contrôle : sa réponse ne dit plus rien de l'écran.
+        const stillWatched = (this.detailing() ?? this.cancelling()) === watched;
+        if (isAccessRefusal(error) && stillWatched && this.drawerOpen()) {
+          this.accessRefused(error);
         }
-        this.detailing.set(null);
-        this.dropSilentRefresh();
-        this.resyncAfterDrawer = false;
-        this.received.clear();
-        this.rides.set({ ...INITIAL_RIDES, kind: 'error', error });
-        this.announce(null);
-        this.readDone();
       },
     });
     probe.add(request);
   }
 
+  /**
+   * Refus d'accès (401 ou 403) venu d'un contrôle, d'un envoi ou d'une requête d'un volet : tous
+   * les volets sont fermés (saisie abandonnée, jamais renvoyée), la liste et les données du client
+   * effacées, et l'erreur affichée avec « Se reconnecter » (401) ou « Retour à l'accueil » (403).
+   */
+  protected accessRefused(error: ApiError): void {
+    this.stopProbe();
+    this.creating.set(false);
+    this.cancelling.set(null);
+    this.cancelRefreshed.set(null);
+    this.detailing.set(null);
+    this.savingRide.set(false);
+    this.savingCancel.set(false);
+    this.outcomeUnknown = false;
+    this.cancelOutcomeUnknown = false;
+    this.notice.set(null);
+    this.dropSilentRefresh();
+    clearTimeout(this.pushAnnounceTimer);
+    this.pushAnnounceTimer = undefined;
+    this.resyncAfterDrawer = false;
+    this.received.clear();
+    this.known.clear();
+    this.ridesRequest?.unsubscribe();
+    this.ridesRequest = undefined;
+    this.rides.set({ ...INITIAL_RIDES, kind: 'error', error });
+    this.announce(null);
+    this.readDone();
+  }
+
+  /** Volet fermé : le contrôle d'accès en cours n'a plus d'objet, il est abandonné. */
+  private stopProbe(): void {
+    this.accessProbe?.unsubscribe();
+    this.accessProbe = undefined;
+  }
+
   private endProbe(probe: Subscription): void {
-    if (this.detailProbe === probe) {
-      this.detailProbe = undefined;
+    if (this.accessProbe === probe) {
+      this.accessProbe = undefined;
     }
   }
 

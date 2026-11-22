@@ -1,6 +1,6 @@
 # Anonymisation des courses à 12 mois — modèle
 
-- Statut : proposé (issue #322, partie architecte). Les choix marqués « question ouverte » attendent la réponse écrite du product owner titulaire ; une ADR les consignera.
+- Statut : questions tranchées par l'ADR 0063 (décisions 11 à 17 et 19, 19 novembre 2026), qui prime sur ce document en cas d'écart (issue #322, partie architecte). Les options retenues sont indiquées au §8.
 - Date : 17 novembre 2026
 - Sources : politique de confidentialité publiée (`docs/conformite/politique-confidentialite-site.md`, §7, ligne « Courses »), ADR 0022 (positions liées à une course), ADR 0030 (point 3, courses : 12 mois), ADR 0035 (point 3, purge des estimations), ADR 0047 (point 6, réponses mémorisées : 30 jours), ADR 0061 (décisions 8 et 9), registre des traitements (T2), migrations V8 à V31 du cœur, contrat 3.8.0 (`docs/api/openapi.yaml`).
 - Avis de la conformité dans l'issue #322 : une seule échéance, 12 mois, qui couvre (a) le nom et le numéro du client d'une course saisie par l'opérateur et (b) le départ et l'arrivée précis de toute course. La sortie de la liste des courses non payées à 90 jours (ADR 0061, décision 9) n'est pas une anonymisation et reste hors de ce document.
@@ -217,6 +217,8 @@ L'ADR 0022 dit aussi « positions liées à une course conservées avec la cours
 
 ## 6. Effets sur le contrat d'API (propositions, à faire dans une pull request dédiée de l'architecte)
 
+**Porté par le contrat 3.12.0** (ADR 0063, décisions 11 à 17) : options A des questions 2 et 4, option B de la question 5. Forme retenue : un champ effacé qui n'était pas nullable devient absent (`Ride.pickup`, `RideCancellationInfo.reason`, tous deux retirés de `required`), un champ déjà nullable vaut `null` ; `Ride.anonymizedAt` ajouté. Détail dans la description du schéma `Ride` (« Course anonymisée ») et dans l'historique des versions de `docs/api/README.md`. Le tableau ci-dessous garde les constats faits sur le contrat 3.8.0.
+
 Le contrat 3.8.0 n'est pas modifié par ce document. Constats :
 
 | Schéma, champ | Aujourd'hui | Après anonymisation | Changement proposé |
@@ -257,7 +259,7 @@ Toutes les parties portent le label `validation-humaine` (données personnelles 
 
 ## 8. Questions ouvertes
 
-Elles sont à trancher par le product owner titulaire. Aucune n'est tranchée par ce document.
+**Tranchées par l'ADR 0063** (19 novembre 2026, « tout recommandé ») : question 1, B ; question 2, A ; question 3, A ; question 4, A ; question 5, B ; question 6, A ; question 7, A, durée légale à faire préciser par un juriste. Le motif d'écart et le commentaire de remise sont gardés avec les pièces comptables (décision 19). Le texte ci-dessous garde l'énoncé d'origine des questions.
 
 **Avis de l'agent `conformite`** (revue du commit `c5b3c52`, 17 novembre 2026) : question 1, d'accord avec B ; question 2, favorable à A ; question 4, d'accord avec A ; question 5, favorable à B, ou C à défaut ; question 6, d'accord avec A ; question 7, d'accord avec A. Le mécanisme B1 de la question 2 est écarté.
 

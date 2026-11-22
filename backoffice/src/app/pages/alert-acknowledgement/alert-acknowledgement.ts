@@ -20,7 +20,7 @@ export const ALERT_ACKNOWLEDGE_ROLES: readonly BackofficeRole[] = [
  * n'ont pas encore de volet de prise en charge ; ils reçoivent le texte sans fermeture. Pour une
  * alerte de sécurité, le texte dit ce que le contrat dit : l'accusé arrête l'escalade par SMS.
  */
-const INTRO_TYPES: readonly AlertType[] = ['TABLET_SILENT', 'MAINTENANCE_DUE', 'SAFETY'];
+const INTRO_TYPES: readonly AlertType[] = ['TABLET_SILENT', 'MAINTENANCE_DUE', 'SAFETY', 'OUT_OF_ZONE'];
 
 /**
  * Alerte de sécurité : l'accusé de réception arrête l'escalade par SMS (`acknowledgeAlert`), la

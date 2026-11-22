@@ -150,13 +150,25 @@ describe('Prise en charge d’une alerte : saisie', () => {
   });
 
   it('n’écrit aucune fermeture automatique pour un type sans texte propre', async () => {
-    host.alert.set(silentAlert({ id: 'a-1', type: 'OUT_OF_ZONE' }));
+    host.alert.set(silentAlert({ id: 'a-1', type: 'OFF_DUTY_MOVEMENT' }));
     await settle();
 
     expect(text(root.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
       "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. " +
         `Elle est enregistrée avec votre compte et l'heure${NBSP}; les autres comptes voient ` +
         "votre rôle et l'heure.",
+    );
+  });
+
+  it('sortie de zone : dit que la prise en charge ferme l’alerte et la retire de la flotte en direct (ADR 0063)', async () => {
+    host.alert.set(silentAlert({ id: 'a-1', type: 'OUT_OF_ZONE' }));
+    await settle();
+
+    const intro = text(root.querySelector('[data-testid="alert-ack-intro"]'));
+    expect(intro).toBe(
+      "La prise en charge est enregistrée avec votre compte et l'heure. Elle ferme cette alerte " +
+        "et la retire de la flotte en direct. Une nouvelle alerte n'est ouverte qu'à une " +
+        'nouvelle sortie de zone.',
     );
   });
 

@@ -69,17 +69,9 @@
       } @else if (list.kind === 'error' && list.error; as failure) {
         <div class="drivers-state drivers-error" role="alert" data-drivers-state tabindex="-1">
           <p>{{ errorKey(failure) | translate }}</p>
-          @if (failure.status === 401) {
-            <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
-              {{ 'auth.expired.reconnect' | translate }}
-            </button>
-          } @else if (failure.status !== 403) {
-            <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
-              {{ 'common.retry' | translate }}
-            </button>
-          } @else {
-            <fj-back-home [small]="true" />
-          }
+          <button type="button" class="btn btn-secondary btn-small" (click)="loadDrivers()">
+            {{ 'common.retry' | translate }}
+          </button>
         </div>
       } @else if (list.items.length === 0) {
         <div class="drivers-state drivers-empty" data-drivers-state tabindex="-1">
@@ -155,11 +147,6 @@
 
   @if (error(); as failure) {
     <fj-error-alert [error]="failure" [messageOverride]="errorMessage()" />
-    @if (failure.status === 401) {
-      <button type="button" class="btn btn-secondary" (click)="reconnect()">
-        {{ 'auth.expired.reconnect' | translate }}
-      </button>
-    }
   }
 
   <div class="form-actions">

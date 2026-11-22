@@ -59,6 +59,33 @@ export function silentAlert(overrides: Partial<Alert> = {}): Alert {
 }
 
 /**
+ * Sortie de zone (`OUT_OF_ZONE`) fictive conforme au schéma `Alert` : premier point hors zone d'un
+ * service, position de test à l'est de Ziguinchor, aucun passager ni course.
+ */
+export function outOfZoneAlert(overrides: Partial<Alert> = {}): Alert {
+  return {
+    id: '0193f0c2-0000-7000-8000-0000000000a9',
+    type: 'OUT_OF_ZONE',
+    status: 'OPEN',
+    vehicle: {
+      id: '0193f0c2-0000-7000-8000-000000000002',
+      plateNumber: 'DEMO-ZG-02',
+      fleetNumber: '02',
+    },
+    driver: { id: '0193f0c2-0000-7000-8000-0000000000c2', firstName: 'Fatou', lastName: 'DÉMO' },
+    rideId: null,
+    shiftId: '0193f0c2-0000-7000-8000-0000000000b2',
+    position: { lat: 12.5712, lng: -16.2005 },
+    positionRecordedAt: '2026-11-05T10:37:30Z',
+    createdAt: '2026-11-05T10:37:32Z',
+    acknowledgedAt: null,
+    resolvedAt: null,
+    escalatedBySmsAt: null,
+    ...overrides,
+  };
+}
+
+/**
  * Alerte de sécurité (`SAFETY`) fictive conforme au schéma `Alert` : déclenchée par un passager
  * « Démo » pendant une course, position de test dans Ziguinchor. Le passager ne porte aucun
  * numéro de téléphone, comme le cœur le rend (#292).

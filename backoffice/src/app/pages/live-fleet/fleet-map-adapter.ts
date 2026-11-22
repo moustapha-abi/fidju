@@ -46,7 +46,7 @@ export interface AlertMapMarker {
    * `safety` : position d'une alerte de sécurité (`SAFETY`), repère rouge au-dessus des tricycles ;
    * absent : dernière position connue d'une tablette silencieuse.
    */
-  readonly kind?: 'safety';
+  readonly kind?: 'safety' | 'zone';
   readonly position: Position;
   /** Étiquette écrite sous le cercle. */
   readonly label: string;
