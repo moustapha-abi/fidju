@@ -1,6 +1,8 @@
 package sn.fidju.notification;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.UUID;
 
 /**
@@ -63,17 +65,35 @@ final class PushDeviceRules {
     }
 
     /**
-     * Forme canonique de l'enregistrement pour l'idempotence : installation, plateforme, app, version et jeton. Seule son
-     * empreinte SHA-256 est conservée : le jeton n'est pas lisible dans la table.
+     * Empreinte de l'enregistrement pour l'idempotence : SHA-256 (hexadécimal) d'un encodage non ambigu de l'opération,
+     * de l'installation, de la plateforme, de l'app, de la version et du jeton. Chaque champ présent est précédé de sa
+     * longueur en octets UTF-8 ({@code 5:valeur}) ; un champ absent s'écrit {@code -}, qui ne peut pas être confondu avec
+     * un champ présent (toujours précédé d'un chiffre). Le jeton n'apparaît en clair dans aucune valeur conservée.
      */
     static String fingerprint(PushDeviceOrder order) {
-        return "installationId=" + order.installationId() + "|platform=" + order.platform() + "|app=" + order.app()
-                + "|appVersion=" + (order.appVersion() == null ? "-" : order.appVersion()) + "|pushToken="
-                + order.pushToken();
+        return digest(
+                "registerPushDevice",
+                order.installationId().toString(),
+                order.platform().name(),
+                order.app().name(),
+                order.appVersion(),
+                order.pushToken());
     }
 
-    /** Forme canonique du retrait pour l'idempotence. */
+    /** Empreinte du retrait pour l'idempotence, même encodage que pour l'enregistrement. */
     static String fingerprint(UUID installationId) {
-        return "installationId=" + installationId;
+        return digest("unregisterPushDevice", installationId.toString());
+    }
+
+    private static String digest(String... fields) {
+        StringBuilder encoded = new StringBuilder();
+        for (String field : fields) {
+            if (field == null) {
+                encoded.append('-');
+            } else {
+                encoded.append(field.getBytes(StandardCharsets.UTF_8).length).append(':').append(field);
+            }
+        }
+        return HexFormat.of().formatHex(PushDeviceIdempotency.sha256(encoded.toString()));
     }
 }

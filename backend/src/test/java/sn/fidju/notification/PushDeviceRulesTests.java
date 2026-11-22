@@ -127,6 +127,30 @@ class PushDeviceRulesTests {
     }
 
     @Test
+    void theFingerprintIsNotAmbiguous() {
+        assertThat(fp("ANDROID", "PASSENGER", "x", null)).isNotEqualTo(fp("ANDROID", "PASSENGER", "x", "-"));
+        assertThat(fp("ANDROID", "PASSENGER", "x|pushToken=y", "1"))
+                .isNotEqualTo(fp("ANDROID", "PASSENGER", "y", "1|pushToken=x"));
+        assertThat(fp("ANDROID", "PASSENGER", "x", "1")).isNotEqualTo(fp("ANDROID", "PASSENGER", "y", "1"));
+        assertThat(fp("ANDROID", "PASSENGER", "x", "1")).isEqualTo(fp("ANDROID", "PASSENGER", "x", "1"));
+        assertThat(fp("ANDROID", "PASSENGER", "x", "")).isEqualTo(fp("ANDROID", "PASSENGER", "x", null));
+        assertThat(fp("ANDROID", "PASSENGER", TOKEN, "1")).doesNotContain(TOKEN).matches("[0-9a-f]{64}");
+    }
+
+    @Test
+    void registrationAndRemovalHaveDifferentFingerprints() {
+        assertThat(PushDeviceRules.fingerprint(INSTALLATION))
+                .isNotEqualTo(fp("ANDROID", "PASSENGER", TOKEN, "1"))
+                .isEqualTo(PushDeviceRules.fingerprint(INSTALLATION))
+                .isNotEqualTo(PushDeviceRules.fingerprint(UUID.randomUUID()));
+    }
+
+    private static String fp(String platform, String app, String token, String version) {
+        return PushDeviceRules.fingerprint(
+                PushDeviceRules.order(INSTALLATION, body(platform, app, token, version), PASSENGER));
+    }
+
+    @Test
     void noToStringShowsTheToken() {
         PushDeviceRegistrationBody body = body("ANDROID", "PASSENGER", TOKEN, "1.0");
         PushDeviceOrder order = PushDeviceRules.order(INSTALLATION, body, PASSENGER);
