@@ -1,0 +1,265 @@
+import 'dart:async';
+
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../l10n/generated/app_localizations.dart';
+import 'durations.dart';
+import 'login_controller.dart';
+import 'phone_number.dart';
+import 'return_location.dart';
+
+/// Connexion du passager : « Votre numéro », puis « Votre code ».
+///
+/// Un seul chemin d'adresse (`/connexion`), sans donnée personnelle ; les deux
+/// écrans se suivent dans la même route. Le retour (système) depuis le code ramène
+/// à la saisie du numéro. [returnTo] est la route d'origine, validée par
+/// [safeReturnLocation].
+class LoginScreen extends ConsumerStatefulWidget {
+  const LoginScreen({super.key, this.returnTo});
+
+  final String? returnTo;
+
+  @override
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends ConsumerState<LoginScreen> {
+  final TextEditingController _phone = TextEditingController();
+  final TextEditingController _code = TextEditingController();
+  Timer? _timer;
+  int _seenCodeResets = 0;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _phone.dispose();
+    _code.dispose();
+    super.dispose();
+  }
+
+  DateTime _now() => ref.read(sessionClockProvider)();
+
+  /// Un tic par seconde tant qu'un compte à rebours est affiché.
+  void _syncTimer(LoginState login) {
+    final DateTime now = _now();
+    final bool needed =
+        (login.blockedUntil?.isAfter(now) ?? false) ||
+        (login.step == LoginStep.code && (login.resendAvailableAt?.isAfter(now) ?? false));
+    if (needed && _timer == null) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (Timer _) {
+        if (mounted) setState(() {});
+      });
+    } else if (!needed) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final LoginState login = ref.watch(loginControllerProvider);
+    final LoginController controller = ref.read(loginControllerProvider.notifier);
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    ref.listen<LoginState>(loginControllerProvider, (LoginState? previous, LoginState next) {
+      if (next.signedIn && !(previous?.signedIn ?? false)) {
+        context.go(safeReturnLocation(widget.returnTo));
+      }
+    });
+    if (login.codeResets != _seenCodeResets) {
+      _seenCodeResets = login.codeResets;
+      _code.clear();
+    }
+    _syncTimer(login);
+    final DateTime now = _now();
+    final TextTheme text = FidjuTypography.of(context);
+    final bool codeStep = login.step == LoginStep.code;
+
+    return PopScope(
+      canPop: !codeStep,
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop) controller.changeNumber();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(FidjuSpacing.xxl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: FidjuLogo(semanticLabel: l10n.appTitle, width: 140),
+                ),
+                const SizedBox(height: FidjuSpacing.xxxl),
+                if (login.error == LoginError.offline) ...<Widget>[
+                  OfflineBanner(message: l10n.loginOfflineBanner),
+                  const SizedBox(height: FidjuSpacing.lg),
+                ],
+                Semantics(
+                  header: true,
+                  child: Text(
+                    codeStep ? l10n.loginCodeTitle : l10n.loginPhoneTitle,
+                    style: text.headlineLarge,
+                  ),
+                ),
+                const SizedBox(height: FidjuSpacing.sm),
+                if (codeStep)
+                  Semantics(
+                    label: l10n.loginCodeSentToSemantics(
+                      PhoneNumber.lastTwoDigits(login.phoneNumber!),
+                    ),
+                    excludeSemantics: true,
+                    child: Text(
+                      l10n.loginCodeSentTo(PhoneNumber.masked(login.phoneNumber!)),
+                      style: text.bodyLarge,
+                    ),
+                  )
+                else
+                  Text(l10n.loginPhoneIntro, style: text.bodyLarge),
+                const SizedBox(height: FidjuSpacing.xxl),
+                if (codeStep)
+                  _codeStep(context, l10n, login, controller, now)
+                else
+                  _phoneStep(context, l10n, login, controller, now),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool _blocked(LoginState login, DateTime now) => login.blockedUntil?.isAfter(now) ?? false;
+
+  String _blockedReason(AppLocalizations l10n, LoginState login, DateTime now) =>
+      login.blockedUntil == null
+      ? l10n.loginBlockedReasonUnknown
+      : l10n.loginBlockedReason(formatRemaining(l10n, login.blockedUntil!.difference(now)));
+
+  Widget _phoneStep(
+    BuildContext context,
+    AppLocalizations l10n,
+    LoginState login,
+    LoginController controller,
+    DateTime now,
+  ) {
+    final bool blocked = _blocked(login, now);
+    final String? error = _errorText(l10n, login, now);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        FidjuTextField(
+          label: l10n.loginPhoneLabel,
+          icon: Icons.phone_outlined,
+          prefixText: '+221 ',
+          hintText: l10n.loginPhoneHint,
+          controller: _phone,
+          keyboardType: TextInputType.phone,
+          textInputAction: TextInputAction.done,
+          errorText: error,
+          onSubmitted: (String value) => controller.submitPhone(value),
+        ),
+        const SizedBox(height: FidjuSpacing.xxl),
+        FidjuButton(
+          label: l10n.loginSendCode,
+          icon: Icons.sms_outlined,
+          onPressed: login.busy || blocked ? null : () => controller.submitPhone(_phone.text),
+          disabledReason: login.busy ? l10n.loginSending : _blockedReason(l10n, login, now),
+        ),
+      ],
+    );
+  }
+
+  Widget _codeStep(
+    BuildContext context,
+    AppLocalizations l10n,
+    LoginState login,
+    LoginController controller,
+    DateTime now,
+  ) {
+    final bool blocked = _blocked(login, now);
+    final DateTime? resendAt = login.resendAvailableAt;
+    final bool resendWaiting = resendAt != null && resendAt.isAfter(now);
+    final String? error = _errorText(l10n, login, now);
+    final bool expired = login.error == LoginError.otpExpired;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        FidjuTextField(
+          label: l10n.loginCodeLabel,
+          icon: Icons.password_outlined,
+          hintText: l10n.loginCodeHint,
+          controller: _code,
+          keyboardType: TextInputType.number,
+          textInputAction: TextInputAction.done,
+          errorText: error,
+          onSubmitted: blocked ? null : (String value) => controller.verify(value),
+        ),
+        const SizedBox(height: FidjuSpacing.xxl),
+        if (expired)
+          FidjuButton(
+            label: l10n.loginAskNewCode,
+            icon: Icons.refresh,
+            onPressed: login.busy ? null : controller.resend,
+            disabledReason: l10n.loginSending,
+          )
+        else
+          FidjuButton(
+            label: l10n.loginSubmit,
+            icon: Icons.login,
+            onPressed: login.busy || blocked ? null : () => controller.verify(_code.text),
+            disabledReason: login.busy ? l10n.loginVerifying : _blockedReason(l10n, login, now),
+          ),
+        const SizedBox(height: FidjuSpacing.lg),
+        if (!expired)
+          FidjuButton(
+            label: l10n.loginResend,
+            variant: FidjuButtonVariant.link,
+            onPressed: login.busy || resendWaiting ? null : controller.resend,
+            disabledReason: login.busy
+                ? l10n.loginSending
+                : l10n.loginResendIn(formatRemaining(l10n, (resendAt ?? now).difference(now))),
+          ),
+        FidjuButton(
+          label: l10n.loginChangeNumber,
+          variant: FidjuButtonVariant.link,
+          onPressed: login.busy ? null : controller.changeNumber,
+          disabledReason: l10n.loginSending,
+        ),
+      ],
+    );
+  }
+
+  /// Texte de l'erreur courante, en clair. Les erreurs de saisie vont sous le
+  /// champ ; les autres (réseau, service) sont aussi affichées à cet endroit,
+  /// zone de message unique de l'écran.
+  String? _errorText(AppLocalizations l10n, LoginState login, DateTime now) {
+    final LoginError? error = login.error;
+    if (error == null) return null;
+    final Duration? remaining = login.blockedUntil != null && login.blockedUntil!.isAfter(now)
+        ? login.blockedUntil!.difference(now)
+        : login.retryAfter;
+    String time() => formatRemaining(l10n, remaining!);
+    return switch (error) {
+      LoginError.invalidPhone => l10n.loginErrorInvalidPhone,
+      LoginError.otpInvalid => l10n.loginErrorOtpInvalid,
+      LoginError.otpExpired => l10n.loginErrorOtpExpired,
+      LoginError.otpLocked =>
+        remaining == null ? l10n.loginErrorOtpLockedUnknown : l10n.loginErrorOtpLocked(time()),
+      LoginError.rateLimited =>
+        remaining == null ? l10n.loginErrorRateLimitedUnknown : l10n.loginErrorRateLimited(time()),
+      LoginError.resendTooSoon =>
+        remaining == null
+            ? l10n.loginErrorResendTooSoonUnknown
+            : l10n.loginErrorResendTooSoon(time()),
+      LoginError.accountDisabled => l10n.loginErrorAccountDisabled,
+      LoginError.serviceUnavailable => l10n.loginErrorServiceUnavailable,
+      LoginError.offline => l10n.loginErrorOffline,
+      LoginError.sessionFailed => l10n.loginErrorSessionFailed,
+      LoginError.generic => l10n.loginErrorGeneric,
+    };
+  }
+}

@@ -15,5 +15,221 @@
   "currentLanguage": "Langue : français",
   "@currentLanguage": {
     "description": "Rappel de la langue affichée."
+  },
+  "loginPhoneTitle": "Votre numéro",
+  "@loginPhoneTitle": {
+    "description": "Titre de l’écran de saisie du numéro de téléphone (connexion du passager)."
+  },
+  "loginPhoneIntro": "Nous vous envoyons un code par SMS pour vous connecter.",
+  "@loginPhoneIntro": {
+    "description": "Phrase sous le titre de l’écran du numéro."
+  },
+  "loginPhoneLabel": "Numéro de téléphone",
+  "@loginPhoneLabel": {
+    "description": "Libellé du champ du numéro, au-dessus du champ."
+  },
+  "loginPhoneHint": "77 123 45 67",
+  "@loginPhoneHint": {
+    "description": "Exemple de numéro dans le champ vide (9 chiffres, sans le préfixe +221 déjà affiché)."
+  },
+  "loginSendCode": "Recevoir le code",
+  "@loginSendCode": {
+    "description": "Bouton principal de l’écran du numéro."
+  },
+  "loginSending": "Envoi en cours…",
+  "@loginSending": {
+    "description": "Raison affichée sous le bouton désactivé pendant l’envoi de la demande de code."
+  },
+  "loginCodeTitle": "Votre code",
+  "@loginCodeTitle": {
+    "description": "Titre de l’écran de saisie du code reçu par SMS."
+  },
+  "loginCodeSentTo": "Code envoyé au {phone}",
+  "@loginCodeSentTo": {
+    "description": "Rappel du numéro (masqué sauf les deux derniers chiffres) sous le titre de l’écran du code.",
+    "placeholders": {
+      "phone": {
+        "type": "String",
+        "example": "+221 •• ••• •• 67"
+      }
+    }
+  },
+  "loginCodeSentToSemantics": "Code envoyé au numéro se terminant par {digits}",
+  "@loginCodeSentToSemantics": {
+    "description": "Version lue par les lecteurs d’écran du rappel du numéro masqué.",
+    "placeholders": {
+      "digits": {
+        "type": "String",
+        "example": "67"
+      }
+    }
+  },
+  "loginCodeLabel": "Code reçu par SMS",
+  "@loginCodeLabel": {
+    "description": "Libellé du champ du code."
+  },
+  "loginCodeHint": "Saisissez le code",
+  "@loginCodeHint": {
+    "description": "Texte du champ du code quand il est vide."
+  },
+  "loginSubmit": "Se connecter",
+  "@loginSubmit": {
+    "description": "Bouton principal de l’écran du code."
+  },
+  "loginVerifying": "Vérification en cours…",
+  "@loginVerifying": {
+    "description": "Raison affichée sous le bouton désactivé pendant la vérification du code."
+  },
+  "loginResend": "Renvoyer le code",
+  "@loginResend": {
+    "description": "Lien pour demander un nouveau code, actif à l’heure de renvoi."
+  },
+  "loginResendIn": "Vous pourrez demander un nouveau code dans {time}.",
+  "@loginResendIn": {
+    "description": "Raison affichée sous le lien « Renvoyer le code » tant que le délai n’est pas écoulé.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "0 min 42 s"
+      }
+    }
+  },
+  "loginChangeNumber": "Changer de numéro",
+  "@loginChangeNumber": {
+    "description": "Lien pour revenir à la saisie du numéro."
+  },
+  "loginAskNewCode": "Demander un nouveau code",
+  "@loginAskNewCode": {
+    "description": "Bouton affiché quand le code a expiré."
+  },
+  "loginBlockedReason": "Saisie bloquée. Réessayez dans {time}.",
+  "@loginBlockedReason": {
+    "description": "Raison affichée sous le bouton désactivé pendant un blocage, avec le temps restant.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "4 min"
+      }
+    }
+  },
+  "loginBlockedReasonUnknown": "Saisie bloquée. Réessayez plus tard.",
+  "@loginBlockedReasonUnknown": {
+    "description": "Raison du bouton désactivé pendant un blocage dont la durée est inconnue."
+  },
+  "loginErrorInvalidPhone": "Ce numéro n’est pas valide. Saisissez 9 chiffres, par exemple 77 123 45 67.",
+  "@loginErrorInvalidPhone": {
+    "description": "Erreur sous le champ du numéro."
+  },
+  "loginErrorOtpInvalid": "Ce code est incorrect. Saisissez-le de nouveau.",
+  "@loginErrorOtpInvalid": {
+    "description": "Erreur sous le champ du code (code incorrect)."
+  },
+  "loginErrorOtpExpired": "Ce code a expiré. Demandez un nouveau code.",
+  "@loginErrorOtpExpired": {
+    "description": "Erreur quand le code n’est plus valable."
+  },
+  "loginErrorOtpLocked": "Trop d’essais. La saisie est bloquée, réessayez dans {time}.",
+  "@loginErrorOtpLocked": {
+    "description": "Erreur quand le numéro est bloqué, avec le temps restant.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "4 min"
+      }
+    }
+  },
+  "loginErrorOtpLockedUnknown": "Trop d’essais. La saisie est bloquée, réessayez plus tard.",
+  "@loginErrorOtpLockedUnknown": {
+    "description": "Erreur quand le numéro est bloqué, durée inconnue."
+  },
+  "loginErrorRateLimited": "Trop de demandes. Réessayez dans {time}.",
+  "@loginErrorRateLimited": {
+    "description": "Erreur quand une limite de demandes est atteinte, avec le temps restant.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "1 min"
+      }
+    }
+  },
+  "loginErrorRateLimitedUnknown": "Trop de demandes. Réessayez dans quelques instants.",
+  "@loginErrorRateLimitedUnknown": {
+    "description": "Erreur quand une limite de demandes est atteinte, durée inconnue."
+  },
+  "loginErrorResendTooSoon": "Un code vient d’être envoyé. Attendez {time} avant d’en demander un nouveau.",
+  "@loginErrorResendTooSoon": {
+    "description": "Erreur d’un renvoi trop tôt, avec le temps restant.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "30 s"
+      }
+    }
+  },
+  "loginErrorResendTooSoonUnknown": "Un code vient d’être envoyé. Attendez un peu avant d’en demander un nouveau.",
+  "@loginErrorResendTooSoonUnknown": {
+    "description": "Erreur d’un renvoi trop tôt, durée inconnue."
+  },
+  "loginErrorAccountDisabled": "Ce compte est désactivé. Contactez le support FIDJU.",
+  "@loginErrorAccountDisabled": {
+    "description": "Erreur d’un compte désactivé."
+  },
+  "loginErrorServiceUnavailable": "Le service est momentanément indisponible. Réessayez dans un instant.",
+  "@loginErrorServiceUnavailable": {
+    "description": "Erreur d’un fournisseur SMS ou d’un serveur en panne ; ne dit rien sur le numéro."
+  },
+  "loginErrorOffline": "La connexion demande le réseau. Vérifiez votre réseau, puis réessayez.",
+  "@loginErrorOffline": {
+    "description": "Erreur quand aucun réseau n’est disponible ; rien n’est mis en file."
+  },
+  "loginOfflineBanner": "Hors connexion. La connexion demande le réseau : rien n’est enregistré.",
+  "@loginOfflineBanner": {
+    "description": "Bandeau affiché quand aucun réseau n’est disponible pendant la connexion."
+  },
+  "loginErrorSessionFailed": "La session n’a pas pu être ouverte sur ce téléphone. Réessayez.",
+  "@loginErrorSessionFailed": {
+    "description": "Erreur quand les jetons reçus ne peuvent pas être gardés sur l’appareil."
+  },
+  "loginErrorGeneric": "Une erreur est survenue. Réessayez.",
+  "@loginErrorGeneric": {
+    "description": "Erreur sans cause connue."
+  },
+  "durationSeconds": "{seconds} s",
+  "@durationSeconds": {
+    "description": "Durée en secondes, espace insécable avant l’unité.",
+    "placeholders": {
+      "seconds": {
+        "type": "int",
+        "example": "42"
+      }
+    }
+  },
+  "durationMinutes": "{minutes} min",
+  "@durationMinutes": {
+    "description": "Durée en minutes pleines, espace insécable avant l’unité.",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "durationMinutesSeconds": "{minutes} min {seconds} s",
+  "@durationMinutesSeconds": {
+    "description": "Durée en minutes et secondes, espaces insécables avant les unités.",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "1"
+      },
+      "seconds": {
+        "type": "int",
+        "example": "30"
+      }
+    }
+  },
+  "startupLoading": "Chargement…",
+  "@startupLoading": {
+    "description": "Texte de l’écran d’attente neutre affiché pendant la lecture de la session au démarrage, avant tout contenu."
   }
 }

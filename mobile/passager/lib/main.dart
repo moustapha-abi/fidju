@@ -1,8 +1,25 @@
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'core/api_providers.dart';
 
 void main() {
-  runApp(const ProviderScope(child: PassagerApp()));
+  // Configuration lue avant runApp : https obligatoire hors debug, l'app refuse
+  // de démarrer sans adresse valide (FIDJU_API_BASE_URL, FIDJU_KEYCLOAK_ISSUER).
+  final ApiConfig api = ApiConfig.fromEnvironment();
+  final KeycloakConfig keycloak = KeycloakConfig.fromEnvironment(
+    clientId: passengerKeycloakClientId,
+  );
+  runApp(
+    ProviderScope(
+      overrides: [
+        apiConfigProvider.overrideWithValue(api),
+        keycloakConfigProvider.overrideWithValue(keycloak),
+        ...passengerSessionOverrides,
+      ],
+      child: const PassagerApp(),
+    ),
+  );
 }
