@@ -19,6 +19,7 @@ class FidjuTextField extends StatelessWidget {
     this.controller,
     this.focusNode,
     this.hintText,
+    this.prefixText,
     this.errorText,
     this.onChanged,
     this.onSubmitted,
@@ -32,6 +33,9 @@ class FidjuTextField extends StatelessWidget {
   final TextEditingController? controller;
   final FocusNode? focusNode;
   final String? hintText;
+
+  /// Préfixe fixe affiché dans le champ, avant la saisie (par exemple « +221 »).
+  final String? prefixText;
   final String? errorText;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
@@ -75,6 +79,8 @@ class FidjuTextField extends StatelessWidget {
               hintText: hintText,
               hintMaxLines: 2,
               hintStyle: FidjuTypography.of(context).bodyLarge!.copyWith(color: FidjuColors.gray600),
+              prefixText: prefixText,
+              prefixStyle: FidjuTypography.of(context).bodyLarge,
               prefixIcon: ExcludeSemantics(child: Icon(icon, color: FidjuColors.gray600)),
               filled: true,
               fillColor: FidjuColors.gray50,
