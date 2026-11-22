@@ -1,15 +1,17 @@
 import 'package:chauffeur/app.dart';
 import 'package:chauffeur/app_router.dart';
+import 'package:chauffeur/home/home_screen.dart';
 import 'package:chauffeur/l10n/generated/app_localizations.dart';
+import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-/// Tablette en paysage, aux dimensions de la maquette (1180 × 820).
-void useLandscapeTablet(WidgetTester tester) {
+/// Téléphone en portrait, au gabarit de référence de la charte (360 × 800 dp).
+void usePhonePortrait(WidgetTester tester) {
   tester.view.devicePixelRatio = 1.0;
-  tester.view.physicalSize = const Size(1180, 820);
+  tester.view.physicalSize = const Size(360, 800);
   addTearDown(tester.view.reset);
 }
 
@@ -27,10 +29,10 @@ void main() {
     return container;
   }
 
-  testWidgets("sur une tablette en paysage, l'accueil s'affiche en français", (
+  testWidgets("sur un téléphone en portrait, l'accueil s'affiche en français", (
     WidgetTester tester,
   ) async {
-    useLandscapeTablet(tester);
+    usePhonePortrait(tester);
     tester.platformDispatcher.localesTestValue = const <Locale>[Locale('en', 'US')];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
 
@@ -39,15 +41,63 @@ void main() {
     expect(find.text(fr.appTitle), findsOneWidget);
     expect(find.text(fr.homeTagline), findsOneWidget);
     expect(find.text(fr.homeStatus), findsOneWidget);
-    expect(fr.currentLanguage, 'Langue\u00a0: français');
-    expect(find.text('Langue\u00a0: français'), findsOneWidget);
+    expect(find.textContaining('Langue'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("l'accueil s'affiche sans débordement à 130 % de taille de texte", (
+    WidgetTester tester,
+  ) async {
+    usePhonePortrait(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: FidjuTheme.light(tablet: true),
+      locale: const Locale('fr'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      builder: (BuildContext context, Widget? child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.3)),
+        child: child!,
+      ),
+      home: const HomeScreen(),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text(fr.homeStatus), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("l'app impose le profil « grandes tailles » de la charte (ADR 0058)", (
+    WidgetTester tester,
+  ) async {
+    usePhonePortrait(tester);
+    await pumpApp(tester);
+
+    final BuildContext context = tester.element(find.text(fr.homeStatus));
+    expect(Theme.of(context).extension<FidjuLayoutProfile>()?.large, isTrue);
+    expect(FidjuMetrics.touchTarget(context), 64);
+    expect(FidjuMetrics.buttonHeight(context), 72);
+  });
+
+  testWidgets('les coins arrondis du panneau noir se détachent sur le jaune', (
+    WidgetTester tester,
+  ) async {
+    usePhonePortrait(tester);
+    await pumpApp(tester);
+
+    expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor, FidjuColors.yellow);
+    final Rect panel = tester.getRect(find.byKey(blackPanelKey));
+    expect(panel.bottom, 800, reason: "le panneau noir va jusqu'en bas de l'écran");
+  });
+
+  test('les textes affichés disent « téléphone », jamais « tablette » (ADR 0058)', () {
+    expect(fr.homeTagline.toLowerCase(), contains('téléphone'));
+    expect(fr.homeTagline.toLowerCase(), isNot(contains('tablette')));
   });
 
   testWidgets("sur un appareil en wolof, l'accueil reste en français (ADR 0057)", (
     WidgetTester tester,
   ) async {
-    useLandscapeTablet(tester);
+    usePhonePortrait(tester);
     tester.platformDispatcher.localesTestValue = const <Locale>[Locale('wo')];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
 
@@ -58,7 +108,7 @@ void main() {
   });
 
   testWidgets("une adresse non déclarée ramène à l'accueil", (WidgetTester tester) async {
-    useLandscapeTablet(tester);
+    usePhonePortrait(tester);
     final ProviderContainer container = await pumpApp(tester);
 
     container.read(appRouterProvider).go('/adresse-inconnue');

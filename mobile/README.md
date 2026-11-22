@@ -3,7 +3,7 @@
 | Dossier | Contenu | Plateformes |
 | --- | --- | --- |
 | `passager/` | App passager : commande, prix, paiement, suivi, notation | Android 8+, iOS 15+ |
-| `chauffeur/` | App chauffeur : service, courses, course hélée, encaissement, envoi des positions | Tablette Android 10+, paysage, mode kiosque |
+| `chauffeur/` | App chauffeur : service, courses, course hélée, encaissement, envoi des positions | Téléphone Android 10+ (tablette dans le code), portrait, mode kiosque |
 | `shared/` | Paquet `fidju_shared` : charte graphique (couleurs, thème, police), client d'API et navigation | Commun aux deux apps |
 
 Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de référence : `docs/conception/maquettes.md`.
@@ -31,7 +31,7 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
 | passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr` ; `CFBundleDevelopmentRegion` = `fr` |
 
-Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Orientation paysage dans le manifeste et mode kiosque du chauffeur : lot 1.
+Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Mode kiosque du chauffeur : lot 1 (l'orientation portrait est demandée au démarrage par `main.dart`).
 
 Les fichiers exclus par les `.gitignore` générés ne sont pas suivis : wrapper Gradle (`gradlew`, `gradle-wrapper.jar`), `local.properties`, `ios/Flutter/Generated.xcconfig`, `flutter_export_environment.sh`, fichiers `.iml`, `.idea/`. Flutter les recrée au premier `flutter run` ou `flutter build`.
 
@@ -90,7 +90,7 @@ flutter emulators --launch <identifiant>  # démarre l'un d'eux
 flutter run                               # compile et installe sur l'émulateur
 ```
 
-Pour l'app chauffeur, prendre un profil de tablette (par exemple « Pixel Tablet ») et la tourner en paysage ; l'app demande l'orientation paysage au démarrage.
+Pour l'app chauffeur, prendre un profil de téléphone (par exemple « Pixel 6 ») ; l'app demande l'orientation portrait au démarrage (gabarit de référence 360 × 800 dp).
 
 **Simulateur iOS** (app passager, sur Mac)
 
@@ -183,7 +183,7 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 | Fichier | App | Appareil |
 | --- | --- | --- |
 | `passager-android.png` | passager | émulateur Android 14, téléphone (`pixel_6`), portrait |
-| `chauffeur-android.png` | chauffeur | émulateur Android 14, tablette (`pixel_c`), paysage |
+| `chauffeur-android.png` | chauffeur | émulateur Android 14, téléphone (`pixel_6`), portrait |
 | `passager-ios.png` | passager | simulateur iPhone du runtime iOS le plus récent de la machine macOS |
 
 - **Lancer** : onglet *Actions* du dépôt, workflow « Mobile — captures d'écran », bouton *Run workflow*, puis choisir la branche. Avec `gh` : `gh workflow run mobile-captures.yml --ref <branche>`. Il se lance aussi seul sur une pull request qui modifie ce workflow ou `mobile/scripts/captures*`, et pas sur les autres pull requests mobiles (la tâche macOS compte 10 fois sur le quota de minutes).
