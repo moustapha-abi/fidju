@@ -64,7 +64,13 @@ import sn.fidju.account.security.TestTokens;
 @SpringBootTest(properties = {
     "fidju.security.oidc.issuer-uri=" + TestTokens.ISSUER,
     // Valeur d'essai des tests (aucune valeur décidée, issue #117), comme EstimateApiIntegrationTests.
-    "fidju.pricing.estimate-validity=10m"
+    "fidju.pricing.estimate-validity=10m",
+    // Estimation sans compte (anAnonymousEstimateIsRefused) : sans seuils, la route répond 401 (ADR 0063, question 51
+    // du contrat). Limites d'essai propres aux tests, comme EstimateAnonymousApiIntegrationTests, pas des valeurs décidées.
+    "fidju.anonymous-access.price-estimate.per-ip-limit=100000",
+    "fidju.anonymous-access.price-estimate.per-ip-window=1h",
+    "fidju.anonymous-access.price-estimate.global-limit=100000",
+    "fidju.anonymous-access.price-estimate.global-window=1h"
 })
 @AutoConfigureMockMvc
 @Import({TestJwtDecoderConfiguration.class, TestDatabaseConfiguration.class})
