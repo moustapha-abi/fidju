@@ -44,14 +44,16 @@ class ApiClient {
     required this.config,
     http.Client? httpClient,
     this.tokens,
-    DateTime Function()? now,
-  }) : _http = httpClient ?? http.Client(),
-       _now = now;
+    this.now,
+  }) : _http = httpClient ?? http.Client();
 
   final ApiConfig config;
   final AccessTokenSource? tokens;
   final http.Client _http;
-  final DateTime Function()? _now;
+
+  /// Horloge utilisée pour lire un `Retry-After` en date ; l'heure du système
+  /// par défaut.
+  final DateTime Function()? now;
 
   Future<ApiResponse> get(
     String path, {
@@ -179,7 +181,7 @@ class ApiClient {
       status: response.statusCode,
       headers: responseHeaders,
       body: decoded,
-      now: _now,
+      now: now,
     );
   }
 
