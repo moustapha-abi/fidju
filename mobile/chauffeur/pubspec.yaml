@@ -1,5 +1,5 @@
 name: chauffeur
-description: Application chauffeur FIDJU (tablette Android 10 et plus, paysage, mode kiosque).
+description: Application chauffeur FIDJU (téléphone Android 10 et plus fixé au tricycle, portrait, mode kiosque).
 publish_to: none
 version: 0.1.0+1
 
