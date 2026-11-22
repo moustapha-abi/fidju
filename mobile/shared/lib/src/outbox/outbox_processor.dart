@@ -25,15 +25,12 @@ import 'outbox_types.dart';
 /// N'écrit aucun journal ; aucune exception ne reprend un corps de requête.
 class OutboxProcessor {
   OutboxProcessor({
-    required OutboxStore store,
-    required ApiClient client,
-    required CurrentUserSource users,
+    required this._store,
+    required this._client,
+    required this._users,
     required this.config,
     DateTime Function()? now,
-  }) : _store = store,
-       _client = client,
-       _users = users,
-       _now = now ?? DateTime.now;
+  }) : _now = now ?? DateTime.now;
 
   final OutboxStore _store;
   final ApiClient _client;

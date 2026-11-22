@@ -14,14 +14,11 @@ import 'outbox_types.dart';
 /// les actions et l'utilisateur (ADR 0014, points 4 et 7).
 class OutboxRepository {
   OutboxRepository({
-    required OutboxStore store,
-    required OutboxProcessor processor,
-    required CurrentUserSource users,
+    required this._store,
+    required this._processor,
+    required this._users,
     DateTime Function()? now,
-  }) : _store = store,
-       _processor = processor,
-       _users = users,
-       _now = now ?? DateTime.now;
+  }) : _now = now ?? DateTime.now;
 
   final OutboxStore _store;
   final OutboxProcessor _processor;

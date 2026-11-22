@@ -7,12 +7,10 @@ import 'outbox_types.dart';
 /// attentes croissantes) et à intervalle régulier.
 class OutboxRunner {
   OutboxRunner({
-    required OutboxRepository repository,
-    required NetworkStatus network,
-    required OutboxConfig config,
-  }) : _repository = repository,
-       _network = network,
-       _config = config;
+    required this._repository,
+    required this._network,
+    required this._config,
+  });
 
   final OutboxRepository _repository;
   final NetworkStatus _network;
