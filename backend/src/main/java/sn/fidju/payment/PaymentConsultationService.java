@@ -31,19 +31,26 @@ class PaymentConsultationService {
 
     private final RideQueries rides;
     private final PaymentRepository payments;
+    private final PaymentDiscrepancyReadTrace trace;
 
-    PaymentConsultationService(RideQueries rides, PaymentRepository payments) {
+    PaymentConsultationService(RideQueries rides, PaymentRepository payments, PaymentDiscrepancyReadTrace trace) {
         this.rides = rides;
         this.payments = payments;
+        this.trace = trace;
     }
 
     /**
      * Paiement d'identifiant donné.
      *
+     * <p>Trace (ADR 0063, décision 18) : si la réponse rend un motif non nul à un gestionnaire de flotte ou à un
+     * administrateur, une ligne est écrite dans la même transaction, après la lecture ; si l'écriture échoue, la lecture
+     * échoue en erreur serveur sans rien rendre. Aucune ligne pour un refus ({@code 404}). Pour cela la transaction est
+     * en écriture.
+     *
      * @param callingVehicleId véhicule de la tablette appelante pour un chauffeur, sinon {@code null}
      * @throws PaymentException {@code 404 RESOURCE_NOT_FOUND} : paiement inconnu ou hors du périmètre de l'appelant
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public PaymentView get(PaymentReader reader, UUID paymentId, UUID callingVehicleId) {
         StoredPayment payment = payments.findById(paymentId).orElseThrow(PaymentException::paymentNotFound);
         RideParties ride = rides.findParties(payment.rideId()).orElseThrow(PaymentException::paymentNotFound);
@@ -53,18 +60,23 @@ class PaymentConsultationService {
         if (reader.isSupport()) {
             log.info("Accès du support {} au paiement {} de la course {}.", reader.userId(), payment.id(), ride.rideId());
         }
-        return PaymentView.of(payment, reader);
+        PaymentView view = PaymentView.of(payment, reader);
+        trace.recordIfRendered(reader, PaymentDiscrepancyReadTrace.Operation.GET_PAYMENT, List.of(payment));
+        return view;
     }
 
     /**
      * Page des tentatives de paiement d'une course, par heure de réception croissante puis identifiant. Paramètres
      * contrôlés d'abord ({@code limit}, puis curseur).
      *
+     * <p>Trace (ADR 0063, décision 18) : une page qui rend au moins un motif non nul à un gestionnaire de flotte ou à un
+     * administrateur écrit une ligne, page suivante comprise, dans la même transaction (voir {@link #get}).
+     *
      * @param callingVehicleId véhicule de la tablette appelante pour un chauffeur, sinon {@code null}
      * @throws PaymentException {@code 400 VALIDATION_ERROR} sur {@code cursor} ou {@code limit} ; {@code 404
      *     RESOURCE_NOT_FOUND} : course inconnue ou hors du périmètre de l'appelant
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public PaymentPage listOfRide(
             PaymentReader reader, UUID rideId, String cursor, Integer limit, UUID callingVehicleId) {
         int size = PaymentRules.pageLimit(limit);
@@ -93,6 +105,7 @@ class PaymentConsultationService {
                     items.size(),
                     served.stream().map(StoredPayment::id).toList());
         }
+        trace.recordIfRendered(reader, PaymentDiscrepancyReadTrace.Operation.LIST_RIDE_PAYMENTS, served);
         return new PaymentPage(items, next);
     }
 

@@ -2,6 +2,7 @@ package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -154,7 +155,8 @@ class UnpaidRideListingBoundTests {
                         return this;
                     }
                 },
-                new UnpaidRideListingProperties(90));
+                new UnpaidRideListingProperties(90),
+                mock(PaymentDiscrepancyReadTrace.class));
 
         UnpaidRidePage page = service.list(OPERATOR, filter(null, null, null, null), null, 1);
         assertThat(ids(page)).containsExactly(first.rideId());
@@ -216,7 +218,8 @@ class UnpaidRideListingBoundTests {
                 new FakeShifts(),
                 noPayment(),
                 Clock.fixed(NOW, ZoneOffset.UTC),
-                new UnpaidRideListingProperties(days));
+                new UnpaidRideListingProperties(days),
+                mock(PaymentDiscrepancyReadTrace.class));
     }
 
     private static PaymentRepository noPayment() {

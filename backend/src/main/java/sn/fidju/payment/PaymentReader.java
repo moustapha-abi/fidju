@@ -81,4 +81,16 @@ record PaymentReader(UUID userId, Set<String> authorities) {
                 && StoredPayment.DRIVER_ROLE.equals(payment.recordedByRole())
                 && userId.equals(payment.recordedByUserId());
     }
+
+    /**
+     * Vrai si la lecture de ce paiement par cet appelant laisse une ligne dans la trace des lectures du motif (ADR 0063,
+     * décision 18) : le motif est non nul, rendu à l'appelant, et l'appelant est gestionnaire de flotte ou
+     * administrateur. Le chauffeur auteur n'est pas tracé (sa propre donnée) ; les autres rôles ne reçoivent pas le
+     * motif.
+     */
+    boolean discrepancyReasonIsTraced(StoredPayment payment) {
+        return payment.discrepancyReason() != null
+                && (authorities.contains(FLEET_MANAGER_AUTHORITY) || authorities.contains(ADMIN_AUTHORITY))
+                && seesDiscrepancyReason(payment);
+    }
 }

@@ -49,6 +49,13 @@
  * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), paiement Wave, webhooks,
  * remboursements, reçus, messages WebSocket.
  *
+ * <p>L1-PAY-01, ADR 0063 (décision 18) : les lectures du motif d'écart hors de la vue de caisse ({@code getPayment},
+ * {@code listRidePayments}, {@code lastPayment} de {@code listUnpaidRides}) par le gestionnaire de flotte ou
+ * l'administrateur laissent une ligne dans {@code payment_discrepancy_read_traces} (migration V36,
+ * {@code PaymentDiscrepancyReadTrace}) : une ligne par réponse {@code 200} qui rend au moins un motif non nul, dans la
+ * transaction de la lecture, avec identifiants seuls (lecteur, heure, opération, paiements), jamais le motif ; échec
+ * d'écriture : lecture en erreur serveur ; purge à 3 mois ({@code PaymentDiscrepancyReadTracePurge}).
+ *
  * <p>Dépend du module Courses par son API publique ({@link sn.fidju.ride.RidePaymentUpdates},
  * {@link sn.fidju.ride.RideQueries}, {@link sn.fidju.ride.RideStatus}), du module Chauffeurs par la SPI qu'il implémente
  * ({@link sn.fidju.driver.ShiftCollections}) et par son API publique ({@link sn.fidju.driver.CashHandovers},

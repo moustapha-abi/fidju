@@ -50,18 +50,21 @@ class UnpaidRideService {
     private final PaymentRepository payments;
     private final Clock clock;
     private final UnpaidRideListingProperties listing;
+    private final PaymentDiscrepancyReadTrace trace;
 
     UnpaidRideService(
             RideQueries rides,
             ShiftQueries shifts,
             PaymentRepository payments,
             Clock clock,
-            UnpaidRideListingProperties listing) {
+            UnpaidRideListingProperties listing,
+            PaymentDiscrepancyReadTrace trace) {
         this.rides = rides;
         this.shifts = shifts;
         this.payments = payments;
         this.clock = clock;
         this.listing = listing;
+        this.trace = trace;
         String warning = UnpaidRideListingProperties.warningFor(listing.unpaidRideListingDays());
         if (warning != null) {
             log.warn(warning);
@@ -80,9 +83,13 @@ class UnpaidRideService {
      * seule, en isolation {@code REPEATABLE READ} : une course payée pendant la lecture n'est pas servie avec un
      * paiement réussi.
      *
+     * <p>Trace (ADR 0063, décision 18) : une page dont un {@code lastPayment} rend un motif non nul à un gestionnaire de
+     * flotte ou à un administrateur écrit une ligne dans la même transaction, après la lecture ; si l'écriture échoue, la
+     * lecture échoue en erreur serveur sans rien rendre. La transaction est donc en écriture (isolation inchangée).
+     *
      * @throws PaymentException {@code 400 VALIDATION_ERROR} sur {@code cursor} ou {@code limit}
      */
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
     public UnpaidRidePage list(PaymentReader reader, UnpaidRideFilter filter, String cursor, Integer limit) {
         int size = PaymentRules.pageLimit(limit);
         UnpaidRidePosition after = UnpaidRideCursor.read(cursor);
@@ -130,6 +137,8 @@ class UnpaidRideService {
                     last == null ? null : PaymentView.of(last, reader),
                     candidate.overdue()));
         }
+        trace.recordIfRendered(
+                reader, PaymentDiscrepancyReadTrace.Operation.LIST_UNPAID_RIDES, lastPayments.values());
         String next = more ? UnpaidRideCursor.of(served.get(served.size() - 1).ride().position()) : null;
         if (reader.isSupport()) {
             log.info(

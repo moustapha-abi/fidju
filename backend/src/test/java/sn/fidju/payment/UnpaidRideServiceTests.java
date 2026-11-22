@@ -2,6 +2,7 @@ package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.time.Clock;
@@ -65,7 +66,13 @@ class UnpaidRideServiceTests {
                 return Map.of();
             }
         };
-        service = new UnpaidRideService(rides, shifts, noPayment, CLOCK, new UnpaidRideListingProperties(90));
+        service = new UnpaidRideService(
+                rides,
+                shifts,
+                noPayment,
+                CLOCK,
+                new UnpaidRideListingProperties(90),
+                mock(PaymentDiscrepancyReadTrace.class));
     }
 
     @Test
