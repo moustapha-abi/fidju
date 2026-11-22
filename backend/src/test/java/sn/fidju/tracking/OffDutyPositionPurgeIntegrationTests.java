@@ -234,12 +234,29 @@ class OffDutyPositionPurgeIntegrationTests {
     void theScheduledTaskKeepsRecentOffDutyPositionsAndOnDutyOnes() {
         Instant recent = Instant.now().minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.MICROS);
         Instant onDuty = Instant.now().minus(Duration.ofDays(60)).truncatedTo(ChronoUnit.MICROS);
+        // Mesurée il y a 8 jours : la tâche déployée (bean, horloge et propriétés réels) la supprime.
+        Instant eightDaysOld = Instant.now().minus(Duration.ofDays(8)).truncatedTo(ChronoUnit.MICROS);
         insertOffDuty(VEHICLE, recent);
         insertOnDuty(VEHICLE, onDuty);
+        insertOffDuty(VEHICLE, eightDaysOld);
 
         runningPurge.purgeOnSchedule();
 
-        assertThat(remaining()).containsExactlyInAnyOrder(recent, onDuty);
+        // Le nettoyage de fin de test (@AfterEach) vide la table même si une assertion échoue.
+        assertThat(remaining()).containsExactlyInAnyOrder(recent, onDuty).doesNotContain(eightDaysOld);
+    }
+
+    @Test
+    void anOldOffDutyPositionMeasuredAfterAnOpenOffDutyMovementAlertWasCreatedIsKept() {
+        Instant alertCreatedAt = NOW.minus(Duration.ofDays(40));
+        Instant measuredAfterCreation = NOW.minus(Duration.ofDays(30));
+        insertAlert(VEHICLE, "OFF_DUTY_MOVEMENT", "OPEN", alertCreatedAt, null);
+        insertOffDuty(VEHICLE, measuredAfterCreation);
+
+        // Alerte non fermée : aucune borne haute (COALESCE), la position de plus de 7 jours est gardée.
+        assertThat(purgeAt(NOW)).isZero();
+
+        assertThat(remaining(VEHICLE)).containsExactly(measuredAfterCreation);
     }
 
     @Test
