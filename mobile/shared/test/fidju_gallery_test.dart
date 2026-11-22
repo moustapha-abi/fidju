@@ -19,6 +19,18 @@ void main() {
             RepaintBoundary(key: const ValueKey('capture'), child: ComponentGallery(section: section)),
             tablet: tablet, scale: scale,
           ));
+          // Le décodage d'image est asynchrone : sans préchargement hors horloge
+          // simulée, la capture montrerait des plaques de logo vides.
+          await tester.runAsync(() async {
+            final BuildContext context = tester.element(find.byKey(const ValueKey('capture')));
+            for (final String file in ['complet', 'icone', 'sans-slogan']) {
+              await precacheImage(
+                AssetImage('assets/logo/logo-fidju-$file.png', package: 'fidju_shared'),
+                context,
+              );
+            }
+          });
+          await tester.pump();
           // L'anneau est animé : ne pas attendre la fin de toutes les animations.
           await tester.pump(const Duration(milliseconds: 300));
           expect(tester.takeException(), isNull);
