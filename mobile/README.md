@@ -306,6 +306,25 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Taille du cache : écart à trancher.** L'ADR 0068 (décision 4) demande un cache « borné », mais aucune taille maximale n'est fixée et aucune mesure n'a pu être faite (ADR 0068, option 4 A : « fixée par l'agent `mobile` après mesure de l'essai »). Le paquet l'expose : `(await OfflineManager.createInstance()).setMaximumAmbientCacheSize(bytes: …)` (`maplibre_platform_interface`, présent dans `maplibre` 0.4.0). Il n'est pas appelé : `departure_map.dart` laisse la limite par défaut du moteur, sans valeur choisie ici. Question au product owner : quelle taille maximale, ou valide-t-il une valeur proposée après mesure de l'essai sur appareil ?
 - **Tests** : la logique se teste avec un faux `LocationReader` et un faux widget de carte (`departureMapBuilderProvider`), sans carte native ni GPS.
 
+### Connexion du passager (L1-ACC-01, partie 4)
+
+- Écran `/connexion` (`mobile/passager/lib/features/auth/`) : numéro (+221 fixe, 9
+  chiffres), puis code SMS, sur une seule route à deux étapes. Il s'ouvre par
+  `requireSession(context, ref, returnTo: …)`, que « Commander » appellera : sans
+  session, l'écran s'ouvre et ramène à la route d'origine après la connexion.
+  Aucun écran actuel n'y mène (ADR 0061 : destination et prix sans compte).
+- Le numéro et le code ne sont jamais journalisés ni gardés : la clé d'idempotence de
+  `requestOtp` reste en mémoire le temps d'une tentative ; `verifyOtp` n'en porte pas.
+  Aucune de ces deux routes n'entre dans la file locale (ADR 0014).
+- Au démarrage, l'app affiche un écran d'attente neutre, sans contenu local, tant que
+  `sessionControllerProvider` lit le stockage sécurisé.
+- La configuration Keycloak est lue dans `main()` (`KeycloakConfig.fromEnvironment`,
+  client `fidju-passenger-app`) ; `tokenRefresherProvider` et `sessionEnderProvider`
+  sont branchés dans `passengerSessionOverrides`.
+- Règle pour les prochaines missions : tout appel authentifié passe par
+  `SessionRequestRunner.run`, avec `apiClientProvider` (qui lit le jeton par
+  `SessionAccessTokenSource`). Aucun appel authentifié n'existe encore côté passager.
+
 ## Traductions
 
 - Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.
