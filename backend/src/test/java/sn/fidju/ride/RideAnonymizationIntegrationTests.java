@@ -73,7 +73,7 @@ class RideAnonymizationIntegrationTests {
     private RideRepository rideRepository;
 
     @Autowired
-    private RideAnonymization schedulerFreeBean;
+    private RideAnonymization scheduledBean;
 
     private UUID fare;
 
@@ -114,7 +114,7 @@ class RideAnonymizationIntegrationTests {
 
     @Test
     void theTaskIsScheduledOncePerHourWithAFirstPassOneHourAfterStartup() throws NoSuchMethodException {
-        assertThat(schedulerFreeBean).isNotNull();
+        assertThat(scheduledBean).isNotNull();
         java.lang.reflect.Method method = RideAnonymization.class.getMethod("anonymizeOnSchedule");
         Scheduled scheduled = method.getAnnotation(Scheduled.class);
         assertThat(scheduled).isNotNull();
@@ -443,7 +443,8 @@ class RideAnonymizationIntegrationTests {
 
     @Test
     void theLogCarriesOnlyTheCountAndTheLimit(CapturedOutput output) {
-        UUID id = insert(LIMIT.minus(Duration.ofDays(2)), "TERMINEE");
+        // Course annulée : le motif existe avant l'effacement ; départ et arrivée ont des libellés.
+        UUID id = insert(LIMIT.minus(Duration.ofDays(2)), "ANNULEE");
 
         task(10).anonymize();
 
@@ -455,6 +456,9 @@ class RideAnonymizationIntegrationTests {
                     .doesNotContain(PHONE)
                     .doesNotContain(NAME)
                     .doesNotContain(NOTE)
+                    .doesNotContain(REASON)
+                    .doesNotContain("Départ fictif de test")
+                    .doesNotContain("Arrivée fictive de test")
                     .doesNotContain(id.toString())
                     .doesNotContain("-16.27311")
                     .doesNotContain("-16.26654")
