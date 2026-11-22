@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import sn.fidju.account.LoginCode;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 

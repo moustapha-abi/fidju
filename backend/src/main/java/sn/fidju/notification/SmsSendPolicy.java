@@ -10,7 +10,7 @@ import sn.fidju.shared.PhoneNumber;
  * <p>Le faux fournisseur ({@code provider=fake}, valeur par défaut de tous les profils) n'est pas soumis à la politique
  * : {@link #authorize} n'y refuse rien.
  */
-public interface SmsSendPolicy {
+interface SmsSendPolicy {
 
     /**
      * Autorise un envoi réel au numéro et le décompte du plafond quotidien. Le décompte se fait dès l'autorisation,

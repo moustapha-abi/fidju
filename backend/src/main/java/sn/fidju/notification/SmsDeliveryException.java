@@ -5,7 +5,7 @@ package sn.fidju.notification;
  * d'envoi ({@link SmsSendPolicy}) refuse la demande : l'app ne doit pas apprendre si un numéro est dans la liste
  * fermée (ADR 0062, décision 4). Le message ne contient ni le numéro ni le code.
  */
-public class SmsDeliveryException extends RuntimeException {
+class SmsDeliveryException extends RuntimeException {
 
     private static final long serialVersionUID = 1L;
 

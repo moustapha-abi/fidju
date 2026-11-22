@@ -1,4 +1,4 @@
-package sn.fidju.notification;
+package sn.fidju.account;
 
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * {@code OtpVerification.code} du contrat.
  *
  * <p>Secret : {@link #toString()} ne le montre jamais. Le code ne s'obtient que par {@link #digits()}, que seule une
- * implémentation réelle de {@link SmsGateway} appelle pour composer le SMS.
+ * implémentation de {@link OtpSender} appelle pour composer le message.
  */
 public final class LoginCode {
 
