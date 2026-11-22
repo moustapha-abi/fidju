@@ -51,6 +51,8 @@ Voir [fonts/README.md](fonts/README.md) pour la conversion reproductible, la
 licence et la couverture des lettres : **ë, ñ, à, é, ó présents ; ŋ et Ŋ absents**
 (sans objet en français seul, ADR 0057), avec le repli existant conservé.
 
+Le dossier `lib/src/session/` porte la session et les jetons (stockage sécurisé, renouvellement, garde de session) : voir `../README.md`, section « Session et jetons ».
+
 La galerie est exclusivement dans `test/`. Pour régénérer les captures de revue
 (passager 390 × 844 et chauffeur 360 × 800 avec le profil `large`, à 100 % et 130 %, sans dépendance de production) :
 
