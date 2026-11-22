@@ -268,7 +268,7 @@ Pendant le pilote, seule la position en service est envoyée : la position hors 
 Critères d'acceptation
 - Étant donné un service ouvert, quand la tablette a une position, alors elle l'envoie à la cadence en service, plus souvent en course qu'au repos.
 - **Suspendu pendant le pilote (ADR 0065)** : étant donné un tricycle hors service pendant les heures d'ouverture de FIDJU, quand la tablette a une position, alors elle l'envoie à la cadence hors service paramétrée, plus espacée qu'en service.
-- Étant donné un tricycle sans service ouvert, quelle que soit l'heure, alors la tablette n'envoie aucune position, tant que l'alerte de circulation hors service n'est pas reprise (ADR 0065, décision 1). Un test automatique couvre ce cas.
+- Étant donné un tricycle sans service ouvert, quelle que soit l'heure, alors la tablette n'envoie aucune position, tant que l'alerte de circulation hors service n'est pas reprise (ADR 0065, décision 1). Tests automatiques des deux côtés : l'app chauffeur n'envoie rien sans service ouvert, et le cœur refuse toute position qui n'est pas rattachée à un service ouvert (rôle `TABLET` refusé).
 - Étant donné un tricycle hors service en dehors des heures d'ouverture, alors la tablette n'envoie aucune position.
 - Étant donné un service ouvert en dehors des heures d'ouverture, quand la tablette a une position, alors elle l'envoie à la cadence en service ; les heures d'ouverture ne limitent que l'envoi hors service (ADR 0061, point 5, qui précise l'ADR 0011). Un test automatique couvre ce cas. Condition avant toute donnée réelle : fermeture automatique ou forcée d'un service oublié (issue #24), car la seule borne de la collecte est alors la fermeture du service.
 - Les heures d'ouverture, les cadences en service (au repos, en course) et la cadence hors service (suspendue, ADR 0065) sont des paramètres d'administration ; une modification s'applique aux tablettes sans réinstallation.
@@ -279,7 +279,7 @@ Critères d'acceptation
 - Les positions sont purgées automatiquement par catégorie, selon l'ADR 0022 :
   - en service : points bruts gardés 3 mois, puis remplacés par des agrégats sans identifiant de chauffeur ni de véhicule ;
   - liées à une course : gardées avec la course ;
-  - hors service : gardées 7 jours, ou 30 jours après la fermeture de l'alerte `OFF_DUTY_MOVEMENT` qu'elles fondent (aucune collecte pendant le pilote, ADR 0065 ; la purge à 7 jours reste un garde-fou si elle existe).
+  - hors service : gardées 7 jours, ou 30 jours après la fermeture de l'alerte `OFF_DUTY_MOVEMENT` qu'elles fondent (aucune collecte pendant le pilote, ADR 0065 ; la purge à 7 jours est livrée quand même, avec son test, comme garde-fou).
 - Un test automatique couvre cette purge pour chaque catégorie.
 - Étant donné un tricycle sans service ouvert, quand la « Flotte en direct » s'affiche, alors son repère est grisé à la dernière position de son dernier service ; aucune position hors service n'est affichée (ADR 0043, ADR 0011).
 - Le suivi en direct (`listLatestVehiclePositions`, `getLatestVehiclePosition`) est ouvert à `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN` (ADR 0043, constat C5).
@@ -323,9 +323,9 @@ Critères d'acceptation
 - Une alerte `OUT_OF_ZONE` ne se ferme que par l'accusé de réception (`acknowledgeAlert`) ; aucune fermeture automatique au retour dans la zone (ADR 0063, décision 4).
 - L'alerte `OUT_OF_ZONE` vise un service ouvert : elle peut partir en dehors des heures d'ouverture (ADR 0061, point 5) ; la phrase « aucune position n'est reçue » ci-dessous ne vise que le hors service.
 - Reportée après le 22 décembre (ADR 0064), avec pour préalable la reprise de la collecte hors service (ADR 0065) : étant donné un tricycle hors service pendant les heures d'ouverture, quand ses positions hors service (L1-TRK-01) montrent un déplacement supérieur au seuil paramétré, alors une alerte « circulation hors service » apparaît au gestionnaire avec le véhicule, la dernière position et le dernier service connu.
-- Le seuil de déplacement est un paramètre d'administration ; aucune valeur n'est fixée dans le code.
-- En dehors des heures d'ouverture, aucune position n'est reçue et aucune alerte de circulation hors service n'est créée.
-- Étant donné des positions hors service renvoyées en lot après une coupure réseau, quand elles sont traitées, alors l'alerte est créée avec l'heure réelle du déplacement, sans doublon.
+- Reporté avec l'alerte (ADR 0064) : le seuil de déplacement est un paramètre d'administration ; aucune valeur n'est fixée dans le code.
+- Reporté avec l'alerte (ADR 0064) : en dehors des heures d'ouverture, aucune position n'est reçue et aucune alerte de circulation hors service n'est créée.
+- Reporté avec l'alerte (ADR 0064) : étant donné des positions hors service renvoyées en lot après une coupure réseau, quand elles sont traitées, alors l'alerte est créée avec l'heure réelle du déplacement, sans doublon.
 
 Questions ouvertes
 - Nature et valeur du seuil de déplacement (distance seule, ou distance sur une durée) : à fixer par le product owner.

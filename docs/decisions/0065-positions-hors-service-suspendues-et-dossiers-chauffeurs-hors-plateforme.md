@@ -18,11 +18,11 @@ L'ADR 0064 reporte après le 22 décembre l'alerte de circulation hors service (
 ## Décision
 
 1. **Pendant le pilote, le téléphone n'envoie sa position que pendant un service ouvert.** Aucune position hors service n'est collectée, quelle que soit l'heure, tant que l'alerte de circulation hors service n'est pas reprise. La collecte hors service de l'ADR 0011 ne revient qu'avec cette alerte, par une nouvelle décision, et après une nouvelle remise de la note d'information aux chauffeurs.
-2. **Le rappel « Hors service » de l'écran de connexion devient** : « Hors service, le téléphone n'envoie pas sa position. » (proposition de l'agent `conformite`). L'agent `design` peut en ajuster la forme, pas le sens.
+2. **Le rappel « Hors service » de l'écran de connexion devient** : « Hors service, le téléphone n'envoie pas sa position à FIDJU. » (proposition de l'agent `conformite`, précisée dans son avis sur la PR #380 : l'opérateur de la carte SIM localise toujours l'appareil, et la précision de la localisation Google peut rester active, ADR 0053). L'agent `design` peut en ajuster la forme, pas le sens.
 3. **Les pièces des chauffeurs tenues hors plateforme suivent une consigne écrite stricte**, rédigée par l'agent `conformite` et remise au gestionnaire avant le pilote :
    - un seul support, sécurisé et identifié ;
    - jamais sur un téléphone personnel, jamais dans une messagerie (WhatsApp, courriel, SMS) ;
-   - accès limité au gestionnaire de flotte et à l'administrateur ;
+   - accès limité aux personnes de Kanuuren SUARL désignées par écrit par l'exploitant (gestionnaire de flotte compris) ; jamais ABI ni ses agents ;
    - durée de conservation : celle du registre (T4, issue #25) ; tant qu'elle n'est pas fixée, les pièces remplacées sont détruites dans les 30 jours, et le dossier d'un chauffeur parti est gardé jusqu'à l'avis du juriste.
 
 Options écartées : garder la collecte hors service avec une conservation de 7 jours au plus (aucune finalité au pilote) ; coder l'envoi hors service maintenant en le laissant désactivé (travail spéculatif, contraire au but de l'ADR 0064) ; laisser le gestionnaire libre de tenir les pièces comme il l'entend.
@@ -30,7 +30,7 @@ Options écartées : garder la collecte hors service avec une conservation de 7 
 ## Conséquences
 
 - **Backlog** : L1-TRK-01 est mise à jour (critères de l'envoi hors service et de sa purge suspendus, critère « aucune position sans service ouvert » ajouté). L1-TRK-03 : la collecte hors service devient un préalable de l'alerte reportée.
-- **Travail évité au lot 1** (estimation de la conformité, à confirmer par le planning) : côté cœur, le rôle `TABLET` sur `submitPositions`, le rejet hors des heures d'ouverture et la purge liée à l'alerte ; côté app chauffeur, le compte de service, le service d'arrière-plan après la déconnexion, la cadence et la file hors service. Le compte de service des téléphones dans Keycloak n'est pas activé : un téléphone volé ne peut pas obtenir de jeton. La purge des positions hors service à 7 jours est gardée comme garde-fou si elle existe.
+- **Travail évité au lot 1** (estimation de la conformité, à confirmer par le planning) : côté cœur, le rôle `TABLET` sur `submitPositions`, le rejet hors des heures d'ouverture et la purge liée à l'alerte ; côté app chauffeur, le compte de service, le service d'arrière-plan après la déconnexion, la cadence et la file hors service. Le compte de service des téléphones dans Keycloak n'est pas activé : un téléphone volé ne peut pas obtenir de jeton. La purge des positions hors service à 7 jours est livrée avec son test, comme garde-fou. La désactivation du compte de service des téléphones est appliquée par l'agent `devops` et l'agent `architecte` dans la procédure d'enrôlement des téléphones et la création des clients Keycloak de recette et de production ; les comptes du realm de développement (`fidju-tablette-dev-1` à `-3`) peuvent rester pour les tests.
 - **Agent `conformite`** : consigne du point 3 ; mise à jour de la note d'information des chauffeurs, du registre (T3, T4, et pour les reçus reportés T2, T5, T6), du dossier CDP et de la politique publiée sur le site, selon le détail de son avis sur la PR #379.
 - **Agent `design` et agent `mobile`** : nouveau texte du rappel (point 2) dans `app_fr.arb`.
 - **Agent `architecte`** : dossier de conception (§2, §8, §12) à aligner.
