@@ -139,7 +139,7 @@ class RideAnonymizationIntegrationTests {
         assertThat(scheduledTasks.stream()
                         .flatMap(holder -> holder.getScheduledTasks().stream())
                         .map(task -> task.getTask().getRunnable().toString())
-                        .anyMatch(RideAnonymization.class.getName() + ".anonymizeOnSchedule"::equals))
+                        .anyMatch(name -> name.equals(RideAnonymization.class.getName() + ".anonymizeOnSchedule")))
                 .isTrue();
     }
 
