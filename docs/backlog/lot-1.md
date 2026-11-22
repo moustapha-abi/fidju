@@ -34,6 +34,8 @@ Décisions du product owner titulaire du 22 novembre 2026 : ADR 0065. **Pendant 
 
 Décision du product owner titulaire du 22 novembre 2026 : ADR 0066. **Story L1-ACC-04 ajoutée au lot 1 (P0)** : la session de l'app passager est effacée au premier lancement après une installation sur iOS, avant toute diffusion iOS à de vrais passagers.
 
+Décision du product owner titulaire du 22 novembre 2026 : ADR 0067. Information du passager et lien vers la politique de confidentialité sur l'écran du numéro (critère ajouté à L1-ACC-01).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -66,6 +68,7 @@ Précisions du 8 novembre 2026 (D5) et du 11 novembre 2026
 - Étant donné une connexion ouverte depuis « Commander », quand le code est validé, alors la commande reprend avec la destination, le départ et le mode de paiement déjà choisis, sans ressaisie ; le parcours de commande garde 3 écrans au plus, l'écran de connexion s'intercalant sans compter comme l'un d'eux.
 - Étant donné un passager qui abandonne la connexion, alors aucune course n'est créée et il revient à l'écran du prix avec ses choix gardés.
 - Étant donné un prix vu sans compte, quand la connexion aboutit et que la commande reprend, alors le prix est recalculé pour le compte connecté ; l'estimation anonyme n'est pas reprise ; le cœur ne l'enregistre pas, ni ses points, ni l'adresse IP (celle-ci ne figure que dans le compteur en mémoire de la limite de débit et dans le journal d'accès du frontal, T9) (ADR 0063, décision 10).
+- Étant donné l'écran où le passager saisit son numéro, alors il affiche sous le champ le texte « Votre numéro sert à vous connecter et à suivre vos courses. Kanuuren SUARL, exploitant de FIDJU, en est responsable. », suivi d'un lien « Politique de confidentialité » qui ouvre https://fidju.sn/confidentialite dans le navigateur du téléphone (ADR 0067).
 
 Questions ouvertes
 - Durée de validité du code et nombre de tentatives : à fixer avec la conformité (fixés par l'ADR 0031 : 6 chiffres, 5 minutes, 5 essais, blocage de 15 minutes, 3 demandes par heure).
