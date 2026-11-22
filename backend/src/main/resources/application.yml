@@ -221,6 +221,12 @@ fidju:
     # reste à fixer par le product owner (issue #117). Vide, le cœur démarre (avertissement) mais toute estimation
     # échoue en erreur serveur. Format Spring des durées (ex. : 10m, 600s). Seul le profil dev fixe une valeur d'essai.
     estimate-validity: ${FIDJU_PRICING_ESTIMATE_VALIDITY:}
+    # Conservation des estimations échues (table price_estimates ; sn.fidju.pricing.PriceEstimatePurge) : 24 heures après
+    # l'échéance (expires_at), fixé par l'ADR 0035 (point 3), décision du product owner titulaire du 31 octobre 2026.
+    # Valeur par défaut dans PriceEstimateRetentionProperties. Purge une fois par heure. Une estimation encore valable
+    # n'est jamais supprimée. Une valeur nulle ou négative empêche le cœur de démarrer.
+    estimates:
+      retention: 24h
   anonymous-access:
     # Limite de débit des appels SANS compte à createPriceEstimate (price-estimate) et listLandmarks (landmarks) (ADR 0061,
     # décision 3 ; ADR 0063, décision 7 ; question 51 du contrat). Pour chaque opération : un compteur par adresse IP
