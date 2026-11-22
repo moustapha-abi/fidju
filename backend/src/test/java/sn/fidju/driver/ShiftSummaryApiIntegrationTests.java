@@ -563,10 +563,10 @@ class ShiftSummaryApiIntegrationTests {
                         + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
                         + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
                         + " created_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role,"
-                        + " cancellation_reason, cancelled_from_status) VALUES (?, ?, ?, 1, 1, ?, ?, ?,"
+                        + " cancellation_reason, cancelled_from_status, passenger_id) VALUES (?, ?, ?, 1, 1, ?, ?, ?,"
                         + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
                         + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, ?, ?, 'CASH', ?, ?, ?, ?,"
-                        + " now(), now(), ?, ?, ?, ?, ?)",
+                        + " now(), now(), ?, ?, ?, ?, ?, ?)",
                 id,
                 origin,
                 status,
@@ -584,7 +584,8 @@ class ShiftSummaryApiIntegrationTests {
                 cancelled ? UUID.randomUUID() : null,
                 cancelled ? "OPERATOR" : null,
                 cancelled ? "Motif fictif d'annulation" : null,
-                cancelled ? "DISPATCH_OPERATEUR" : null);
+                cancelled ? "DISPATCH_OPERATEUR" : null,
+                origin.equals("APP") ? UUID.randomUUID() : null);
         return id;
     }
 }

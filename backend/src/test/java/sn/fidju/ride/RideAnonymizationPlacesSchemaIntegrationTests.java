@@ -233,14 +233,16 @@ class RideAnonymizationPlacesSchemaIntegrationTests {
                 "INSERT INTO fidju.rides (id, origin, status, version, revision, pickup_point, pickup_label,"
                         + " dropoff_point, dropoff_label, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
                         + " payment_method, customer_phone, price_estimate_id, cancelled_at, cancelled_by_user_id,"
-                        + " cancelled_by_role, cancelled_from_status, cancellation_reason, created_at, anonymized_at)"
+                        + " cancelled_by_role, cancelled_from_status, cancellation_reason, created_at, anonymized_at,"
+                        + " passenger_id)"
                         + " VALUES (?, ?, ?, 2, 2,"
                         + " CASE WHEN ? THEN ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography END, ?,"
                         + " CASE WHEN ? THEN ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography END, ?,"
                         + " ?, 500, 0, 500, 'CASH', ?, ?,"
                         + " CASE WHEN ? THEN now() END, CASE WHEN ? THEN gen_random_uuid() END,"
                         + " CASE WHEN ? THEN 'OPERATOR' END, CASE WHEN ? THEN 'RECHERCHE' END, ?,"
-                        + " now() - interval '1 day', CASE WHEN ? THEN now() END)",
+                        + " now() - interval '1 day', CASE WHEN ? THEN now() END,"
+                        + " CASE WHEN ? THEN gen_random_uuid() END)",
                 id,
                 ride.origin,
                 ride.status,
@@ -256,7 +258,8 @@ class RideAnonymizationPlacesSchemaIntegrationTests {
                 cancelled,
                 cancelled,
                 ride.reason,
-                ride.anonymized);
+                ride.anonymized,
+                ride.origin.equals("APP"));
         return id;
     }
 

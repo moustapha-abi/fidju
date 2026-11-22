@@ -617,11 +617,11 @@ class RideDropoffApiIntegrationTests {
                         + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
                         + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id,"
                         + " created_at, accepted_at, started_at, cancelled_at, cancelled_by_user_id, cancelled_by_role,"
-                        + " cancellation_reason, cancelled_from_status) VALUES (?, ?, ?, 1, 1, ?, ?, ?,"
+                        + " cancellation_reason, cancelled_from_status, passenger_id) VALUES (?, ?, ?, 1, 1, ?, ?, ?,"
                         + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
                         + " CASE WHEN ? THEN ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography END, ?, ?, 0, ?, 'CASH',"
                         + " ?, ?, ?, ?, now(), CASE WHEN ? THEN now() END, CASE WHEN ? THEN now() END,"
-                        + " CASE WHEN ? THEN now() END, ?, ?, ?, ?)",
+                        + " CASE WHEN ? THEN now() END, ?, ?, ?, ?, ?)",
                 id,
                 origin,
                 status,
@@ -642,7 +642,8 @@ class RideDropoffApiIntegrationTests {
                 cancelled ? driver : null,
                 cancelled ? "DRIVER" : null,
                 cancelled ? "Motif fictif" : null,
-                cancelled ? "ACCEPTEE" : null);
+                cancelled ? "ACCEPTEE" : null,
+                origin.equals("APP") ? UUID.randomUUID() : null);
         return id;
     }
 
