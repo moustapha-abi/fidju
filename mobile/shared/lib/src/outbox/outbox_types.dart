@@ -39,6 +39,21 @@ class OutboxOutcome {
 abstract interface class CurrentUserSource {
   /// Identifiant opaque de l'utilisateur courant, ou `null` sans session.
   Future<String?> currentUserId();
+
+  /// Exécute [send] sous la session de [userId] seulement : si le compte a
+  /// changé (avant l'appel ou pendant l'acquisition du jeton), lève
+  /// [OutboxUserChanged] sans que rien ne parte. Le jeton d'un autre compte
+  /// n'est jamais joint à une action de [userId] (ADR 0014, point 7).
+  Future<T> runAs<T>(String userId, Future<T> Function() send);
+}
+
+/// Le compte a changé pendant l'envoi d'une action : elle reste en file, sans
+/// tentative comptée. Ne porte aucune donnée.
+class OutboxUserChanged implements Exception {
+  const OutboxUserChanged();
+
+  @override
+  String toString() => 'OutboxUserChanged';
 }
 
 /// État du réseau, pour relancer l'envoi au retour de la connexion.

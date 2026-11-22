@@ -40,8 +40,20 @@ class FakeUsers implements CurrentUserSource, AccessTokenSource {
   FakeUsers(this.userId);
   String? userId;
 
+  /// Si renseigné, le compte devient celui-ci juste avant l'envoi : changement
+  /// de compte pendant l'acquisition du jeton.
+  String? switchOnSend;
+
   @override
   Future<String?> currentUserId() async => userId;
+
+  /// Comme la session : refuse si le compte n'est plus celui de l'auteur.
+  @override
+  Future<T> runAs<T>(String expected, Future<T> Function() send) async {
+    if (switchOnSend != null) userId = switchOnSend;
+    if (userId != expected) throw const OutboxUserChanged();
+    return send();
+  }
 
   /// Jeton propre à l'utilisateur courant : permet de vérifier sous quel
   /// compte une requête part.

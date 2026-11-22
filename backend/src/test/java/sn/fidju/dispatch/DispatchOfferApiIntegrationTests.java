@@ -35,6 +35,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -460,7 +461,105 @@ class DispatchOfferApiIntegrationTests {
         assertThat(eventCount(ride)).isZero();
     }
 
+    @Test
+    void acceptingWithTheServiceClosedIsNotAvailableAndTheOfferStaysPending() throws Exception {
+        UUID ride = insertRide(null, null, null, "RECHERCHE");
+        UUID offer = insertOffer(ride, driverA, V1, shiftA, 1, "PENDING", -5, 3600);
+        closeShift(shiftA);
+
+        expectProblem(accept(driverA, offer, UUID.randomUUID(), null), 409, "DRIVER_NOT_AVAILABLE");
+
+        assertNothingAssigned(ride, offer);
+    }
+
+    /**
+     * Le service ouvert du chauffeur n'est pas celui de la proposition : {@code lockIfAvailable} relit son service ouvert
+     * et l'attribution exige que son service et son véhicule soient ceux de la proposition.
+     */
+    @Test
+    void acceptingWhileOnAnotherShiftOfTheSameVehicleIsNotAvailableAndTheOfferStaysPending() throws Exception {
+        UUID ride = insertRide(null, null, null, "RECHERCHE");
+        UUID offer = insertOffer(ride, driverA, V1, shiftA, 1, "PENDING", -5, 3600);
+        closeShift(shiftA);
+        insertOpenShift(driverA, V1);
+
+        expectProblem(accept(driverA, offer, UUID.randomUUID(), null), 409, "DRIVER_NOT_AVAILABLE");
+
+        assertNothingAssigned(ride, offer);
+    }
+
+    @Test
+    void acceptingWhileOnAShiftOfAnotherVehicleIsNotAvailableAndTheOfferStaysPending() throws Exception {
+        UUID ride = insertRide(null, null, null, "RECHERCHE");
+        UUID offer = insertOffer(ride, driverA, V1, shiftA, 1, "PENDING", -5, 3600);
+        UUID otherVehicle = UUID.fromString("0190d0a0-0000-7000-8000-0000000006e3");
+        insertVehicle(otherVehicle, "ZG-803");
+        closeShift(shiftA);
+        insertOpenShift(driverA, otherVehicle);
+
+        // La tablette appelante reste celle du véhicule de la proposition : la proposition est bien trouvée.
+        expectProblem(accept(driverA, offer, UUID.randomUUID(), null), 409, "DRIVER_NOT_AVAILABLE");
+
+        assertNothingAssigned(ride, offer);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"MAINTENANCE", "RETIRED"})
+    void acceptingOnAVehicleThatIsNotActiveIsNotAvailableAndTheOfferStaysPending(String vehicleStatus)
+            throws Exception {
+        UUID ride = insertRide(null, null, null, "RECHERCHE");
+        UUID offer = insertOffer(ride, driverA, V1, shiftA, 1, "PENDING", -5, 3600);
+        jdbc.update("UPDATE fidju.vehicles SET status = ? WHERE id = ?", vehicleStatus, V1);
+
+        expectProblem(accept(driverA, offer, UUID.randomUUID(), null), 409, "DRIVER_NOT_AVAILABLE");
+
+        assertNothingAssigned(ride, offer);
+    }
+
+    /** Un refus métier est mémorisé avec la clé et rejoué à l'identique, sans nouvelle écriture. */
+    @Test
+    void aNotAvailableRefusalIsStoredWithTheKeyAndReplayedIdentically() throws Exception {
+        UUID ride = insertRide(null, null, null, "RECHERCHE");
+        UUID offer = insertOffer(ride, driverA, V1, shiftA, 1, "PENDING", -5, 3600);
+        closeShift(shiftA);
+        UUID key = UUID.randomUUID();
+        expectProblem(accept(driverA, offer, key, null), 409, "DRIVER_NOT_AVAILABLE");
+
+        expectProblem(accept(driverA, offer, key, null), 409, "DRIVER_NOT_AVAILABLE")
+                .andExpect(header().string(DispatchIdempotency.REPLAYED_HEADER, "true"));
+
+        assertThat(storedResponseCount()).isEqualTo(1);
+        assertNothingAssigned(ride, offer);
+    }
+
     // ---------------------------------------------------------------- declineDispatchOffer
+
+    /** Refus depuis la tablette d'un autre véhicule que celui de la proposition (ADR 0040) : même 404 que l'acceptation. */
+    @Test
+    void decliningFromTheTabletOfAnotherVehicleIsNotFoundAndNothingIsWritten() throws Exception {
+        saveSettings(1500, 3600, 3);
+        UUID ride = insertRide(null, null, null, "RECHERCHE");
+        UUID offer = insertOffer(ride, driverA, V1, shiftA, 1, "PENDING", -5, 3600);
+        // Un candidat suivant existe : s'il y avait traitement, une deuxième proposition apparaîtrait.
+        insertPosition(V2, shiftB, 0.1005);
+        String fromOtherTablet = TestTokens.driverOn(T2).subject(driverA.toString()).bearer();
+
+        expectProblem(mvc.perform(post(BASE + "/" + offer + "/decline")
+                        .header(HttpHeaders.AUTHORIZATION, fromOtherTablet)
+                        .header(KEY, UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"" + REASON + "\"}")), 404, "RESOURCE_NOT_FOUND");
+
+        assertThat(offerStatus(offer)).isEqualTo("PENDING");
+        assertThat(offersOf(ride)).hasSize(1);
+        assertThat(rideStatus(ride)).isEqualTo("RECHERCHE");
+        assertThat(eventCount(ride)).isZero();
+        assertThat(events.stream(RideStatusChanged.class)).isEmpty();
+        // Seul le refus lui-même est mémorisé avec la clé (DispatchIdempotency) ; la proposition reste celle du chauffeur.
+        assertThat(storedResponseCount()).isEqualTo(1);
+        as(driverA, get(CURRENT)).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(offer.toString()));
+        as(driverB, get(CURRENT)).andExpect(status().isNoContent());
+    }
 
     @Test
     void decliningProposesTheRideToTheNextCandidateAndLeavesTheRideStatusUnchanged(CapturedOutput output)
@@ -801,6 +900,28 @@ class DispatchOfferApiIntegrationTests {
     }
 
     // ---------------------------------------------------------------- outils
+
+    /** Proposition encore en attente, course encore en recherche, rien d'attribué ni de journalisé. */
+    private void assertNothingAssigned(UUID ride, UUID offer) {
+        assertThat(offerStatus(offer)).isEqualTo("PENDING");
+        assertThat(rideStatus(ride)).isEqualTo("RECHERCHE");
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.rides WHERE id = ? AND driver_id IS NULL AND vehicle_id IS NULL"
+                                + " AND shift_id IS NULL AND accepted_at IS NULL",
+                        Integer.class,
+                        ride))
+                .isEqualTo(1);
+        assertThat(eventCount(ride)).isZero();
+        assertThat(events.stream(RideStatusChanged.class)).isEmpty();
+        assertThat(offersOf(ride)).hasSize(1);
+    }
+
+    private void closeShift(UUID shift) {
+        jdbc.update(
+                "UPDATE fidju.shifts SET status = 'CLOSED', ended_at = now(), end_odometer_km = start_odometer_km"
+                        + " WHERE id = ?",
+                shift);
+    }
 
     private static String position() {
         return "{\"lat\":" + POSITION_LAT + ",\"lng\":" + POSITION_LNG + "}";

@@ -105,7 +105,8 @@ class OutboxProcessor {
       return OutboxOutcome(entry.idempotencyKey, const Rejected(corrupted));
     }
     try {
-      final ApiResponse response = await _send(entry, body);
+      // Sous la session de l'auteur seulement : jamais sous le jeton d'un autre.
+      final ApiResponse response = await _users.runAs(entry.userId, () => _send(entry, body));
       await _finish(entry, Sent(response));
       return OutboxOutcome(entry.idempotencyKey, Sent(response));
     } on ApiProblem catch (problem) {
@@ -128,6 +129,9 @@ class OutboxProcessor {
       }
     } on NetworkUnavailable {
       await _keep(entry, 'NETWORK', _backoff(entry.attempts + 1));
+      return null;
+    } on OutboxUserChanged {
+      // Rien n'est parti : l'action reste en file, intacte, et le cycle s'arrête.
       return null;
     }
   }

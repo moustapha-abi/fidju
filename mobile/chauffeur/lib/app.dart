@@ -15,7 +15,9 @@ class ChauffeurApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp.router(
       onGenerateTitle: (BuildContext context) => AppLocalizations.of(context).appTitle,
-      theme: FidjuTheme.light(),
+      // Profil « grandes tailles » : le téléphone du tricycle se lit à bras tendu
+      // (zones tactiles de 64 dp, boutons de 72 dp ; charte, ADR 0056 et 0058).
+      theme: FidjuTheme.light(tablet: true),
       locale: const Locale('fr'),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,

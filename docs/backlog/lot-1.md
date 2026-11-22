@@ -32,6 +32,8 @@ Décision du product owner titulaire du 22 novembre 2026, 12 h 22 : ADR 0064. **
 
 Décisions du product owner titulaire du 22 novembre 2026 : ADR 0065. **Pendant le pilote, le téléphone n'envoie sa position que pendant un service ouvert** (critères hors service de L1-TRK-01 suspendus) ; nouveau texte du rappel « Hors service » de l'écran de connexion ; consigne écrite stricte pour les pièces des chauffeurs tenues hors plateforme tant que L1-DRV-03 est reportée.
 
+Décision du product owner titulaire du 22 novembre 2026 : ADR 0066. **Story L1-ACC-04 ajoutée au lot 1 (P0)** : la session de l'app passager est effacée au premier lancement après une installation sur iOS, avant toute diffusion iOS à de vrais passagers.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -176,6 +178,22 @@ Questions ouvertes
 12. Langue de la page web : tranchée par l'ADR 0057 : français seul, comme le reste du site (L0-08).
 13. Suppression d'une partie des données sans supprimer le compte : permise mais non exigée par Google Play ; hors périmètre du lot 1, sauf avis contraire.
 14. Libellés, pictogrammes et emplacement dans l'onglet « Compte » : à faire figurer dans les maquettes et le prototype (agent `design`) ; l'écran « Compte » n'est pas encore décrit dans `docs/conception/maquettes.md`.
+
+### L1-ACC-04 — Session effacée à la réinstallation de l'app passager sur iOS
+
+- Module : account
+- Agents : mobile, architecte, conformite
+- Priorité : P0
+- Validation humaine : oui (authentification)
+
+En tant que passager, je veux qu'une réinstallation de l'app sur mon iPhone me demande de me reconnecter, afin qu'une personne qui récupère mon téléphone ou mon compte iCloud ne retrouve pas ma session (ADR 0066).
+
+Critères d'acceptation
+- Étant donné l'app passager installée pour la première fois ou réinstallée, quand elle démarre, alors elle efface les jetons de session (`fidju.session.tokens`) et le dernier utilisateur connu (`fidju.session.last_user`) avant toute lecture de session, puis pose un marqueur de premier lancement.
+- Étant donné le marqueur présent, quand l'app redémarre, alors la session enregistrée est conservée.
+- Le marqueur est rangé hors du trousseau iOS (emplacement choisi par l'architecte avec l'agent mobile) et ne contient aucune donnée personnelle.
+- Tests automatiques des trois cas (premier lancement, redémarrage, réinstallation simulée).
+- Fusionnée avant toute diffusion de l'app passager iOS à de vrais passagers (TestFlight externe ou App Store).
 
 ## Flotte et services
 

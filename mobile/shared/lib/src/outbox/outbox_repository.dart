@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -61,6 +62,28 @@ class OutboxRepository {
     await _store.purgeNotIsolatedExcept(userId);
 
     final String key = IdempotencyKey.generate();
+    // Le résultat est suivi par clé, quel que soit le cycle qui traite l'action
+    // (celui-ci, un autre appel concurrent ou le lanceur).
+    final Completer<EnqueueResult> settled = Completer<EnqueueResult>();
+    final StreamSubscription<OutboxOutcome> watch = _processor.outcomes.listen((OutboxOutcome outcome) {
+      if (outcome.idempotencyKey == key && !settled.isCompleted) settled.complete(outcome.result);
+    });
+    try {
+      return await _insertAndSend(key, userId, operation, target, body, occurredAt, settled);
+    } finally {
+      await watch.cancel();
+    }
+  }
+
+  Future<EnqueueResult> _insertAndSend(
+    String key,
+    String userId,
+    ApiOperation operation,
+    String target,
+    Object? body,
+    DateTime? occurredAt,
+    Completer<EnqueueResult> settled,
+  ) async {
     await _store.insert(
       OutboxActionsCompanion.insert(
         idempotencyKey: key,
@@ -72,11 +95,10 @@ class OutboxRepository {
         occurredAt: Value<DateTime?>(occurredAt?.toUtc()),
       ),
     );
-    final List<OutboxOutcome> outcomes = await _processor.process();
-    for (final OutboxOutcome outcome in outcomes) {
-      if (outcome.idempotencyKey == key) return outcome.result;
-    }
-    return const Queued();
+    await _processor.process();
+    // Laisse arriver l'événement d'un cycle voisin qui aurait traité l'action.
+    await Future<void>.delayed(Duration.zero);
+    return settled.isCompleted ? settled.future : const Queued();
   }
 
   /// Lance un cycle d'envoi ([force] : sans attendre les attentes croissantes).

@@ -158,6 +158,44 @@ void main() {
     });
   });
 
+  group('compte et résultat', () {
+    test('le compte change pendant l’envoi : rien ne part, l’action reste intacte, aucune tentative comptée', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      final OutboxEntry before = (await rows()).single;
+      h.requests.clear();
+      h.online();
+      h.now = h.now.add(const Duration(minutes: 5));
+      h.users.switchOnSend = 'chauffeur-b';
+      final List<OutboxOutcome> outcomes = await h.repository.process(force: true);
+
+      expect(outcomes, isEmpty);
+      expect(h.requests, isEmpty, reason: 'aucune requête sous le jeton du nouveau compte');
+      final OutboxEntry after = (await rows()).single;
+      expect(after.idempotencyKey, before.idempotencyKey);
+      expect(after.userId, 'chauffeur-a');
+      expect(after.attempts, before.attempts);
+    });
+
+    test('deux enregistrements concurrents : chacun reçoit le résultat de sa propre action', () async {
+      h.online();
+      final List<EnqueueResult> results = await Future.wait(<Future<EnqueueResult>>[
+        h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1}),
+        h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2}),
+      ]);
+      expect(results, everyElement(isA<Sent>()));
+      expect(await rows(), isEmpty);
+    });
+
+    test('un refus définitif est rendu à l’appelant même traité par le cycle d’un autre', () async {
+      h.reply = (SeenRequest _) => problem(422, 'VALIDATION_FAILED');
+      final List<EnqueueResult> results = await Future.wait(<Future<EnqueueResult>>[
+        h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1}),
+        h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2}),
+      ]);
+      expect(results, everyElement(isA<Rejected>()));
+    });
+  });
+
   group('âge maximal', () {
     test('une action de plus de 72 heures est purgée sans être envoyée', () async {
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});

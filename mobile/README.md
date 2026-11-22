@@ -3,7 +3,7 @@
 | Dossier | Contenu | Plateformes |
 | --- | --- | --- |
 | `passager/` | App passager : commande, prix, paiement, suivi, notation | Android 8+, iOS 15+ |
-| `chauffeur/` | App chauffeur : service, courses, course hélée, encaissement, envoi des positions | Tablette Android 10+, paysage, mode kiosque |
+| `chauffeur/` | App chauffeur : service, courses, course hélée, encaissement, envoi des positions | Téléphone Android 10+ (tablette dans le code), portrait, mode kiosque |
 | `shared/` | Paquet `fidju_shared` : charte graphique (couleurs, thème, police), client d'API et navigation | Commun aux deux apps |
 
 Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de référence : `docs/conception/maquettes.md`.
@@ -31,7 +31,7 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
 | passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr` ; `CFBundleDevelopmentRegion` = `fr` |
 
-Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Orientation paysage dans le manifeste et mode kiosque du chauffeur : lot 1.
+Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Mode kiosque du chauffeur : lot 1 (l'orientation portrait est demandée au démarrage par `main.dart`).
 
 Les fichiers exclus par les `.gitignore` générés ne sont pas suivis : wrapper Gradle (`gradlew`, `gradle-wrapper.jar`), `local.properties`, `ios/Flutter/Generated.xcconfig`, `flutter_export_environment.sh`, fichiers `.iml`, `.idea/`. Flutter les recrée au premier `flutter run` ou `flutter build`.
 
@@ -90,7 +90,7 @@ flutter emulators --launch <identifiant>  # démarre l'un d'eux
 flutter run                               # compile et installe sur l'émulateur
 ```
 
-Pour l'app chauffeur, prendre un profil de tablette (par exemple « Pixel Tablet ») et la tourner en paysage ; l'app demande l'orientation paysage au démarrage.
+Pour l'app chauffeur, prendre un profil de téléphone (par exemple « Pixel 6 ») ; l'app demande l'orientation portrait au démarrage (gabarit de référence 360 × 800 dp).
 
 **Simulateur iOS** (app passager, sur Mac)
 
@@ -183,13 +183,41 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 | Fichier | App | Appareil |
 | --- | --- | --- |
 | `passager-android.png` | passager | émulateur Android 14, téléphone (`pixel_6`), portrait |
-| `chauffeur-android.png` | chauffeur | émulateur Android 14, tablette (`pixel_c`), paysage |
+| `chauffeur-android.png` | chauffeur | émulateur Android 14, téléphone (`pixel_6`), portrait |
 | `passager-ios.png` | passager | simulateur iPhone du runtime iOS le plus récent de la machine macOS |
 
 - **Lancer** : onglet *Actions* du dépôt, workflow « Mobile — captures d'écran », bouton *Run workflow*, puis choisir la branche. Avec `gh` : `gh workflow run mobile-captures.yml --ref <branche>`. Il se lance aussi seul sur une pull request qui modifie ce workflow ou `mobile/scripts/captures*`, et pas sur les autres pull requests mobiles (la tâche macOS compte 10 fois sur le quota de minutes).
 - **Récupérer** : sur la page de l'exécution, section *Artifacts*, archive `captures-accueil` (les trois PNG), conservée 14 jours. Avec `gh` : `gh run download <identifiant de l'exécution> -n captures-accueil`. Les artefacts `capture-partielle-*` sont intermédiaires (1 jour). Si la tâche iOS échoue, `captures-accueil` contient quand même les captures Android.
 - **Langue** : français (langue de l'app sous Android, langue du simulateur sous iOS). Barre d'état figée à 12:00 quand l'appareil le permet.
 - La logique est dans `scripts/captures-android.sh` et `scripts/captures-ios.sh`, utilisables en local avec un émulateur ou un simulateur ouvert (usage en tête de chaque script). Les PNG sont contrôlés : non vides, signature PNG, orientation attendue.
+
+## Outillage (sans Flutter en local)
+
+Le workflow `.github/workflows/mobile-outillage.yml` fait à la place d'un poste équipé de Flutter ce qui ne peut pas se faire dans un conteneur sans Flutter, sans accès à pub.dev ni aux artefacts GitHub Actions. Il se lance à la main sur une branche de travail et committe le résultat sur cette branche.
+
+| Action | Ce que fait le workflow | Résultat sur la branche |
+| --- | --- | --- |
+| `dependances` | `flutter pub get` dans `shared`, `passager` et `chauffeur`, puis `dart run build_runner build --delete-conflicting-outputs` dans chaque paquet qui déclare `build_runner` | commit `chore(mobile): régénérer lock et code généré` : les `pubspec.lock` et les fichiers `*.g.dart` (`*.freezed.dart`, `*.drift.dart`) qui ont changé |
+| `captures` | mêmes captures que `mobile-captures.yml` (Android sur Linux, iOS sur macOS) | commit `docs(design): captures d'accueil …` : `docs/design/captures/<date>-<branche>/` (`/` de la branche remplacé par `-`) |
+
+Lancer, depuis n'importe quel poste avec `gh` (la branche cible est une entrée, le workflow lui-même vient toujours de `main`) :
+
+```sh
+gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=dependances
+gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=captures
+gh run list --workflow mobile-outillage.yml --limit 3     # suivre l'exécution
+git pull                                                  # récupérer le commit
+```
+
+Règles :
+
+- **Branches acceptées** : `lot*/…` et `tmp/…` seulement. `main`, toute branche protégée ou couverte par une règle de branche, et toute autre forme de nom sont refusées. Pas de poussée forcée : si la branche a avancé pendant l'exécution, la poussée est refusée, relancer.
+- **Un passage à la fois par branche** (file d'attente) ; ne pousse que si quelque chose a changé (sinon le résumé de l'exécution le dit).
+- **`dependances`** ne committe que `pubspec.lock` et les fichiers générés ; toute autre modification (par exemple de `pubspec.yaml`) fait échouer l'étape sans rien committer. Le `pubspec.yaml` modifié doit donc être poussé **avant** de lancer l'action.
+- **`captures`** : la tâche macOS (iOS) est la seule qui coûte cher (minutes macOS décomptées 10 fois sur le budget Actions) ; ne lancer qu'une fois les écrans prêts. Si la capture iOS échoue, les captures Android sont quand même committées.
+- Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux deux tâches qui poussent.
+- **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>`, puis demander `@codex review` sur le nouveau commit de tête.
+- Le workflow n'est déclenchable qu'une fois présent sur `main` : GitHub n'ouvre `workflow_dispatch` que pour les fichiers de la branche par défaut. Les modifications de ce fichier se testent donc après fusion.
 
 ## Client d'API (`mobile/shared/lib/src/api/`)
 
@@ -210,11 +238,54 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 - **Android.** `INTERNET` est déclarée dans le manifeste principal des deux apps,
   avec une `network_security_config` qui interdit le trafic en clair (défense
   complémentaire : elle ne couvre pas `dart:io`).
-- **À faire dans la story « session et jetons »** (hors de ce socle) : un seul
-  renouvellement sur 401, puis effacement des jetons et retour à la connexion ;
-  effacement immédiat sur 403 `ACCOUNT_DISABLED`, `TABLET_REVOKED` ou
-  `TABLET_IDENTITY_REQUIRED` ; stockage dans le Keystore Android ou le Keychain
-  iOS, jamais dans `shared_preferences`, un fichier ou la file locale.
+## Session et jetons (`mobile/shared/lib/src/session/`)
+
+Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
+`SessionController` et du stockage sécurisé.
+
+- **Stockage** : `SecureTokenStore` sur `flutter_secure_storage` (Android
+  Keystore, trousseau iOS, accessible après le premier déverrouillage et sans
+  sauvegarde). Deux entrées seulement : les jetons (avec leurs heures d'expiration
+  et l'identifiant `sub` de l'utilisateur) et le dernier utilisateur connu ; les écritures passent par une file (un effacement demandé pendant une écriture passe après elle). Jamais
+  dans drift, `shared_preferences` ni un fichier (un test lit les sources pour le
+  vérifier).
+- **Contrôleur** : `sessionControllerProvider` (`AsyncNotifier<SessionState>`,
+  écrit à la main : `shared` ne déclare pas `riverpod_generator`). États
+  `SessionSignedOut`, `SessionSignedIn` (utilisateur, expiration, aucun jeton),
+  `SessionExpired(reason)` ; la session est relue au démarrage. `signIn(SessionGrant)`
+  est appelée par les connexions (passager : code SMS ; chauffeur : Keycloak) ;
+  `signOut()` efface les jetons de l'appareil d'abord, appelle ensuite la fin de
+  session de Keycloak (au mieux, jamais mise en file), puis prévient les écouteurs.
+  Les transitions (connexion, déconnexion, fin de session) passent l'une après
+  l'autre : une connexion lancée pendant une déconnexion attend la fin de son
+  nettoyage (un Keycloak qui ne répond pas la retarde de 5 s au plus).
+- **Écouteurs** : `UserScopeListener` (`onUserChanged`, `onSessionExpired`),
+  fournis par `userScopeListenersProvider` ; la file locale (mission 4) s'y inscrit.
+  Au changement de compte, `onUserChanged` est appelé **avant** l'ouverture de la
+  session ; s'il échoue, la connexion échoue. À l'expiration, seul `onSessionExpired`
+  est appelé : rien n'est purgé.
+- **Renouvellement** : interface `TokenRefresher`, que chaque app branche par
+  `tokenRefresherProvider`. `PublicClientTokenRefresher` (app passager) poste
+  `grant_type=refresh_token` sur le point de jeton de l'émetteur
+  `--dart-define=FIDJU_KEYCLOAK_ISSUER=<adresse du royaume>` (https obligatoire hors
+  debug, comme `FIDJU_API_BASE_URL`). L'app chauffeur n'en reçoit pas ici (client
+  confidentiel de la tablette, ADR 0040). Un seul renouvellement à la fois ; le
+  jeton d'accès est renouvelé quand il expire dans moins de `SessionConfig.refreshMargin`
+  (60 s par défaut) ; le nouveau jeton de renouvellement remplace l'ancien. Refus
+  (`invalid_grant`) : session expirée ; panne passagère : session gardée.
+- **Requêtes** : `SessionAccessTokenSource` (à passer à `ApiClient(tokens: …)`) et
+  `SessionRequestRunner.run(() => api…)` : sur `401`, un renouvellement puis un seul
+  nouvel essai (même clé d'idempotence) ; un second `401` efface les jetons et
+  demande la reconnexion ; `403 ACCOUNT_DISABLED`, `TABLET_REVOKED` ou
+  `TABLET_IDENTITY_REQUIRED` effacent les jetons sans attendre. Une requête n'est jamais
+  rejouée, ni continuée, sous la session d'un autre utilisateur : l'enveloppe relève
+  l'époque de la session (`sessionEpoch`) et `SessionAccessTokenSource` refuse de
+  joindre un jeton d'une autre époque (`SessionChanged`). Les routes
+  d'authentification (`requestOtp`, `verifyOtp`) ne passent pas par cette enveloppe.
+- **Garde** : `SessionGuard(signInLocation: '/connexion', isProtected: …).call`
+  dans `guards`, `refreshOn: sessionRefresh`, puis `guard.followSession(ref, router)` (go_router ne relance pas les gardes sur un écran ouvert par `push` : cet appel ramène à la connexion, par `go`, quand la session est perdue). Elle n'agit que sur les routes que
+  l'app désigne par `isProtected` (ADR 0061, point 3 : l'app passager n'en désigne
+  aucune avant « Commander » ; l'app chauffeur protège tout sauf « /connexion »).
 
 ## Traductions
 
