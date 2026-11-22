@@ -1,0 +1,373 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:fidju_shared/fidju_shared.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'outbox_harness.dart';
+
+void main() {
+  late OutboxHarness h;
+
+  setUp(() => h = OutboxHarness());
+  tearDown(() => h.dispose());
+
+  Future<List<OutboxEntry>> rows() => h.store.all();
+
+  group('enregistrement et renvoi', () {
+    test('action enregistrée avec sa clé avant l’envoi, renvoyée avec la même clé après une coupure', () async {
+      final EnqueueResult first = await h.repository.enqueue(
+        operation: collectPayment,
+        body: <String, Object?>{'amountXof': 500},
+      );
+      expect(first, isA<Queued>());
+      final List<OutboxEntry> stored = await rows();
+      expect(stored, hasLength(1));
+      expect(IdempotencyKey.isValid(stored.single.idempotencyKey), isTrue);
+      expect(stored.single.userId, 'chauffeur-a');
+      expect(h.requests.single.key, stored.single.idempotencyKey);
+
+      h.online();
+      h.now = h.now.add(const Duration(minutes: 5));
+      final List<OutboxOutcome> outcomes = await h.repository.process();
+
+      expect(h.requests, hasLength(2));
+      expect(h.requests.last.key, stored.single.idempotencyKey);
+      expect(h.requests.last.body, <String, Object?>{'amountXof': 500});
+      expect(outcomes.single.idempotencyKey, stored.single.idempotencyKey);
+      expect(outcomes.single.result, isA<Sent>());
+      expect(await rows(), isEmpty);
+    });
+
+    test('envoi réussi du premier coup : Sent, rien ne reste en base', () async {
+      h.online();
+      final EnqueueResult result = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      expect(result, isA<Sent>());
+      expect(await rows(), isEmpty);
+    });
+
+    test('réponse Idempotent-Replayed : succès, action supprimée', () async {
+      h.online(() => ok(200, <String, String>{'idempotent-replayed': 'true'}));
+      final EnqueueResult result = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      expect(result, isA<Sent>());
+      expect((result as Sent).response.replayed, isTrue);
+      expect(await rows(), isEmpty);
+    });
+
+    test('409 IDEMPOTENCY_REQUEST_IN_PROGRESS : gardée, renvoyée après Retry-After avec la même clé', () async {
+      h.reply = (SeenRequest _) => problem(409, 'IDEMPOTENCY_REQUEST_IN_PROGRESS', headers: <String, String>{'retry-after': '20'});
+      expect(await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{}), isA<Queued>());
+      final String key = (await rows()).single.idempotencyKey;
+      expect((await rows()).single.lastErrorCode, 'IDEMPOTENCY_REQUEST_IN_PROGRESS');
+
+      h.online();
+      h.now = h.now.add(const Duration(seconds: 10));
+      expect(await h.repository.process(), isEmpty, reason: 'Retry-After pas encore écoulé');
+      expect(h.requests, hasLength(1));
+
+      h.now = h.now.add(const Duration(seconds: 11));
+      final List<OutboxOutcome> outcomes = await h.repository.process();
+      expect(outcomes.single.result, isA<Sent>());
+      expect(h.requests.last.key, key);
+    });
+
+    test('422 IDEMPOTENCY_KEY_REUSED : refus définitif, action supprimée', () async {
+      h.reply = (SeenRequest _) => problem(422, 'IDEMPOTENCY_KEY_REUSED');
+      final EnqueueResult result = await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      expect(result, isA<Rejected>());
+      expect((result as Rejected).problem.code, 'IDEMPOTENCY_KEY_REUSED');
+      expect(await rows(), isEmpty);
+      expect(h.requests, hasLength(1), reason: 'jamais renvoyée');
+    });
+
+    test('4xx définitive (404) : supprimée aussitôt, résultat publié sur le flux', () async {
+      final List<OutboxOutcome> published = <OutboxOutcome>[];
+      final sub = h.repository.outcomes.listen(published.add);
+      addTearDown(sub.cancel);
+      h.reply = (SeenRequest _) => problem(404, 'RESOURCE_NOT_FOUND');
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      await Future<void>.delayed(Duration.zero);
+      expect(await rows(), isEmpty);
+      expect(published.single.result, isA<Rejected>());
+    });
+
+    test('5xx : gardée, attente croissante, retour du réseau sans attendre (force)', () async {
+      h.reply = (SeenRequest _) => problem(503, 'SERVICE_UNAVAILABLE');
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      expect((await rows()).single.attempts, 1);
+
+      h.now = h.now.add(const Duration(seconds: 5));
+      await h.repository.process();
+      expect(h.requests, hasLength(1), reason: 'attente de 10 s non écoulée');
+
+      h.now = h.now.add(const Duration(seconds: 6));
+      await h.repository.process();
+      expect(h.requests, hasLength(2));
+      expect((await rows()).single.attempts, 2);
+
+      // Deuxième échec : attente doublée (20 s). À +15 s, rien ; avec force, envoi.
+      h.now = h.now.add(const Duration(seconds: 15));
+      await h.repository.process();
+      expect(h.requests, hasLength(2));
+      h.online();
+      final List<OutboxOutcome> outcomes = await h.repository.process(force: true);
+      expect(outcomes.single.result, isA<Sent>());
+    });
+
+    test('401 : pause, action gardée, envoi repris après resume', () async {
+      h.reply = (SeenRequest _) => problem(401, 'UNAUTHENTICATED');
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      expect(h.processor.isPaused, isTrue);
+      expect(await rows(), hasLength(1));
+
+      h.online();
+      expect(await h.repository.process(force: true), isEmpty);
+      expect(h.requests, hasLength(1), reason: 'en pause : rien n’est envoyé');
+
+      h.processor.resume();
+      expect((await h.repository.process(force: true)).single.result, isA<Sent>());
+    });
+
+    test('ordre conservé : une fermeture de service reste derrière les encaissements', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2});
+      await h.repository.enqueue(operation: closeShift, body: <String, Object?>{});
+      expect(h.requests, hasLength(1), reason: 'la première action en attente retient les suivantes');
+
+      h.requests.clear();
+      h.online();
+      h.now = h.now.add(const Duration(minutes: 5));
+      await h.repository.process();
+
+      expect(h.requests.map((SeenRequest r) => r.path), <String>[
+        '/api/v1/test/encaissements',
+        '/api/v1/test/encaissements',
+        '/api/v1/test/service/fermeture',
+      ]);
+      expect((h.requests[0].body! as Map<String, Object?>)['n'], 1);
+      expect((h.requests[1].body! as Map<String, Object?>)['n'], 2);
+      expect(await rows(), isEmpty);
+    });
+
+    test('une action refusée ne retient pas les suivantes', () async {
+      h.reply = (SeenRequest r) => (r.body is Map && (r.body! as Map<String, Object?>)['n'] == 1)
+          ? problem(422, 'VALIDATION_FAILED')
+          : ok();
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2});
+      expect(await rows(), isEmpty);
+      expect(h.requests, hasLength(2));
+    });
+  });
+
+  group('âge maximal', () {
+    test('une action de plus de 72 heures est purgée sans être envoyée', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      h.requests.clear();
+      h.online();
+
+      h.now = h.now.add(const Duration(hours: 72, seconds: 1));
+      final List<OutboxOutcome> outcomes = await h.repository.process();
+
+      expect(outcomes, isEmpty);
+      expect(h.requests, isEmpty);
+      expect(await rows(), isEmpty);
+    });
+
+    test('une action de moins de 72 heures est encore envoyée', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      h.online();
+      h.now = h.now.add(const Duration(hours: 71));
+      expect((await h.repository.process(force: true)).single.result, isA<Sent>());
+    });
+
+    test('le délai de 72 heures est un paramètre', () {
+      expect(const OutboxConfig(
+        baseBackoff: Duration.zero, maxBackoff: Duration.zero,
+        defaultRetryAfter: Duration.zero, cycleInterval: Duration.zero,
+      ).maxAge, const Duration(hours: 72));
+    });
+  });
+
+  group('lien à l’utilisateur', () {
+    test('changement d’utilisateur : la file du compte précédent est purgée', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      await h.repository.onUserChanged('chauffeur-b');
+      h.users.userId = 'chauffeur-b';
+      h.requests.clear();
+      h.online();
+
+      expect(await rows(), isEmpty);
+      expect(await h.repository.process(force: true), isEmpty);
+      expect(h.requests, isEmpty);
+    });
+
+    test('déconnexion volontaire : la file est purgée', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      await h.repository.onUserChanged(null);
+      expect(await rows(), isEmpty);
+    });
+
+    test('aucune action n’est renvoyée sous le jeton d’un autre compte', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      h.requests.clear();
+      h.users.userId = 'chauffeur-b'; // changement de compte sans notification
+      h.online();
+
+      expect(await h.repository.process(force: true), isEmpty);
+      expect(h.requests, isEmpty);
+    });
+
+    test('une nouvelle action purge d’abord la file d’un autre compte', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 'a'});
+      h.users.userId = 'chauffeur-b';
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 'b'});
+      expect((await rows()).map((OutboxEntry e) => e.userId), <String>['chauffeur-b']);
+    });
+
+    test('toute action envoyée porte le jeton de son auteur', () async {
+      h.online();
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      expect(h.requests.single.authorization, 'Bearer jeton-de-chauffeur-a');
+    });
+  });
+
+  group('session expirée (ADR 0014, arbitrage 3)', () {
+    Future<void> twoPaymentsQueuedThenExpired() async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2});
+      await h.repository.onSessionExpired('chauffeur-a');
+      h.users.userId = null;
+      h.requests.clear();
+      h.online();
+    }
+
+    test('actions conservées sans envoi, puis envoyées à la reconnexion du même chauffeur', () async {
+      await twoPaymentsQueuedThenExpired();
+      expect(await rows(), hasLength(2), reason: 'aucune purge');
+      expect(await h.repository.process(force: true), isEmpty);
+      expect(h.requests, isEmpty);
+      expect(await h.repository.pendingCount(), 0, reason: 'isolées : non affichées');
+
+      h.users.userId = 'chauffeur-a';
+      await h.repository.onUserChanged('chauffeur-a');
+      h.now = h.now.add(const Duration(minutes: 5));
+      final List<OutboxOutcome> outcomes = await h.repository.process(force: true);
+
+      expect(outcomes, hasLength(2));
+      expect(h.requests.map((SeenRequest r) => (r.body! as Map<String, Object?>)['n']), <Object?>[1, 2]);
+      expect(h.requests.every((SeenRequest r) => r.authorization == 'Bearer jeton-de-chauffeur-a'), isTrue);
+      expect(await rows(), isEmpty);
+    });
+
+    test('un autre chauffeur se connecte : actions isolées, jamais envoyées sous son jeton ni affichées', () async {
+      await twoPaymentsQueuedThenExpired();
+      h.users.userId = 'chauffeur-b';
+      await h.repository.onUserChanged('chauffeur-b');
+
+      expect(await rows(), hasLength(2), reason: 'onUserChanged ne purge jamais des actions isolées');
+      expect(await h.repository.process(force: true), isEmpty);
+      expect(h.requests, isEmpty);
+      expect(await h.repository.pendingCount(), 0);
+
+      // Le chauffeur B travaille, puis se déconnecte : seule sa file est purgée.
+      h.online();
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 'b'});
+      expect(h.requests.single.authorization, 'Bearer jeton-de-chauffeur-b');
+      await h.repository.onUserChanged(null);
+      h.users.userId = null;
+      expect(await rows(), hasLength(2));
+
+      // Retour de leur auteur : envoyées sous son jeton.
+      h.requests.clear();
+      h.users.userId = 'chauffeur-a';
+      await h.repository.onUserChanged('chauffeur-a');
+      final List<OutboxOutcome> outcomes = await h.repository.process(force: true);
+      expect(outcomes, hasLength(2));
+      expect(h.requests.every((SeenRequest r) => r.authorization == 'Bearer jeton-de-chauffeur-a'), isTrue);
+    });
+
+    test('les actions isolées sont purgées à l’échéance des 72 heures', () async {
+      await twoPaymentsQueuedThenExpired();
+      h.now = h.now.add(const Duration(hours: 72, seconds: 1));
+      h.users.userId = 'chauffeur-a';
+      await h.repository.onUserChanged('chauffeur-a');
+      await h.repository.process(force: true);
+
+      expect(h.requests, isEmpty);
+      expect(await rows(), isEmpty);
+    });
+  });
+
+  group('authentification : jamais en file', () {
+    test('requestOtp et verifyOtp sont refusés, même en cas de coupure ; rien n’est écrit', () async {
+      for (final ApiOperation operation in <ApiOperation>[requestOtpOperation, verifyOtpOperation]) {
+        await expectLater(
+          h.repository.enqueue(operation: operation, body: <String, Object?>{'phoneNumber': '+221000000000'}),
+          throwsA(isA<OutboxRefusedException>()),
+        );
+      }
+      expect(await rows(), isEmpty);
+      expect(h.requests, isEmpty);
+    });
+
+    test('toute route sous /api/v1/auth/ est refusée, y compris par un chemin détourné', () async {
+      const ApiOperation other = ApiOperation(operationId: 'x', method: 'POST', path: '/api/v1/auth/token/refresh');
+      await expectLater(h.repository.enqueue(operation: other), throwsA(isA<OutboxRefusedException>()));
+      await expectLater(
+        h.repository.enqueue(operation: collectPayment, path: '/api/v1/rides/../auth/otp/requests'),
+        throwsA(isA<OutboxRefusedException>()),
+      );
+      await expectLater(
+        h.repository.enqueue(operation: collectPayment, path: '/API/V1/AUTH/otp'),
+        throwsA(isA<OutboxRefusedException>()),
+      );
+      expect(await rows(), isEmpty);
+    });
+
+    test('une lecture n’est jamais mise en file', () async {
+      await expectLater(
+        h.repository.enqueue(operation: ApiOperation.getMyProfile),
+        throwsA(isA<OutboxRefusedException>()),
+      );
+      expect(await rows(), isEmpty);
+    });
+
+    test('sans session, rien n’est enregistré', () async {
+      h.users.userId = null;
+      await expectLater(h.repository.enqueue(operation: collectPayment), throwsA(isA<OutboxRefusedException>()));
+      expect(await rows(), isEmpty);
+    });
+  });
+
+  group('données conservées', () {
+    test('la table ne contient aucune colonne de secret', () {
+      final Set<String> columns = h.database.outboxActions.$columns.map((c) => c.name).toSet();
+      expect(columns, <String>{
+        'id', 'idempotency_key', 'user_id', 'method', 'path', 'body', 'created_at',
+        'occurred_at', 'attempts', 'last_error_code', 'isolated',
+      });
+    });
+
+    test('aucun jeton ni en-tête Authorization dans les valeurs enregistrées', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'amountXof': 500});
+      final OutboxEntry entry = (await rows()).single;
+      final String all = <Object?>[
+        entry.idempotencyKey, entry.userId, entry.method, entry.path, entry.body, entry.lastErrorCode,
+      ].join('|');
+      expect(all, isNot(contains('jeton')));
+      expect(all.toLowerCase(), isNot(contains('authorization')));
+      expect(all.toLowerCase(), isNot(contains('bearer')));
+    });
+
+    test('un corps illisible est refusé sans retenir les actions suivantes', () async {
+      await h.store.insert(OutboxActionsCompanion.insert(
+        idempotencyKey: IdempotencyKey.generate(), userId: 'chauffeur-a', method: 'POST',
+        path: '/api/v1/test/encaissements', body: const Value<String?>('{pas du json'),
+        createdAt: h.now,
+      ));
+      h.online();
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      expect(await rows(), isEmpty);
+      expect(h.requests, hasLength(1));
+    });
+  });
+}
