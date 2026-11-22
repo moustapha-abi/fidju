@@ -1,0 +1,27 @@
+name: tmp verif
+on:
+  push:
+    branches: [tmp/verif-410]
+permissions:
+  contents: read
+jobs:
+  c:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: "3.47.7"
+          cache: true
+          pub-cache: true
+      - name: analyse et tests
+        run: |
+          cd mobile/passager
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+          flutter analyze
+          flutter test
