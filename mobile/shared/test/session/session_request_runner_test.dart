@@ -220,4 +220,80 @@ void main() {
     expect(h.refresher.received, hasLength(1));
     expect(bearerOf(seen.single), 'Bearer ${grantFor(_userA, marker: 'b').accessToken}');
   });
+
+  group('changement de compte pendant une requête', () {
+    const String userB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+    Future<void> switchAccount() async {
+      await h.controller.signOut();
+      await h.controller.signIn(grantFor(userB, marker: 'c'));
+    }
+
+    test('401 reçu après la connexion d’un autre compte : pas de renvoi, la session du nouveau compte est intacte', () async {
+      await setUpSession();
+      final Completer<void> release = Completer<void>();
+      seen = <http.Request>[];
+      client = ApiClient(
+        config: ApiConfig(baseUrl: Uri.parse('https://api.exemple.test')),
+        httpClient: MockClient((http.Request request) async {
+          seen.add(request);
+          await release.future;
+          return _problem(401, 'UNAUTHENTICATED');
+        }),
+        tokens: SessionAccessTokenSource(h.controller),
+      );
+
+      final Future<ApiResponse> pending = runner.run(() => client.get('/api/v1/me'));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(seen, hasLength(1), reason: 'la requête de A est partie avec le jeton de A');
+      await switchAccount();
+      release.complete();
+
+      await expectLater(pending, throwsA(isA<ApiProblem>()));
+      expect(seen, hasLength(1), reason: 'jamais rejouée sous le jeton de B');
+      expect(h.refresher.received, isEmpty);
+      expect((h.current as SessionSignedIn).userId, userB, reason: 'le 401 de A ne ferme pas la session de B');
+    });
+
+    test('une requête de A qui n’a pas encore pris son jeton ne prend pas celui de B', () async {
+      await setUpSession();
+      respond = (http.Request r) => http.Response('{}', 200);
+      final Completer<void> release = Completer<void>();
+
+      final Future<ApiResponse> pending = runner.run(() async {
+        await release.future;
+        return client.get('/api/v1/me');
+      });
+      await switchAccount();
+      release.complete();
+
+      await expectLater(pending, throwsA(isA<SessionChanged>()));
+      expect(seen, isEmpty, reason: 'rien n’est envoyé, avec aucun jeton');
+    });
+
+    test('un 403 pour A après la connexion de B ne ferme pas la session de B', () async {
+      await setUpSession();
+      final Completer<void> release = Completer<void>();
+      seen = <http.Request>[];
+      client = ApiClient(
+        config: ApiConfig(baseUrl: Uri.parse('https://api.exemple.test')),
+        httpClient: MockClient((http.Request request) async {
+          seen.add(request);
+          await release.future;
+          return _problem(403, 'ACCOUNT_DISABLED');
+        }),
+        tokens: SessionAccessTokenSource(h.controller),
+      );
+
+      final Future<ApiResponse> pending = runner.run(() => client.get('/api/v1/me'));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      await switchAccount();
+      release.complete();
+
+      await expectLater(pending, throwsA(isA<ApiProblem>()));
+      expect(h.current, isA<SessionSignedIn>());
+    });
+  });
 }

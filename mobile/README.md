@@ -218,7 +218,7 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
 - **Stockage** : `SecureTokenStore` sur `flutter_secure_storage` (Android
   Keystore, trousseau iOS, accessible après le premier déverrouillage et sans
   sauvegarde). Deux entrées seulement : les jetons (avec leurs heures d'expiration
-  et l'identifiant `sub` de l'utilisateur) et le dernier utilisateur connu. Jamais
+  et l'identifiant `sub` de l'utilisateur) et le dernier utilisateur connu ; les écritures passent par une file (un effacement demandé pendant une écriture passe après elle). Jamais
   dans drift, `shared_preferences` ni un fichier (un test lit les sources pour le
   vérifier).
 - **Contrôleur** : `sessionControllerProvider` (`AsyncNotifier<SessionState>`,
@@ -246,7 +246,10 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   `SessionRequestRunner.run(() => api…)` : sur `401`, un renouvellement puis un seul
   nouvel essai (même clé d'idempotence) ; un second `401` efface les jetons et
   demande la reconnexion ; `403 ACCOUNT_DISABLED`, `TABLET_REVOKED` ou
-  `TABLET_IDENTITY_REQUIRED` effacent les jetons sans attendre. Les routes
+  `TABLET_IDENTITY_REQUIRED` effacent les jetons sans attendre. Une requête n'est jamais
+  rejouée, ni continuée, sous la session d'un autre utilisateur : l'enveloppe relève
+  l'époque de la session (`sessionEpoch`) et `SessionAccessTokenSource` refuse de
+  joindre un jeton d'une autre époque (`SessionChanged`). Les routes
   d'authentification (`requestOtp`, `verifyOtp`) ne passent pas par cette enveloppe.
 - **Garde** : `SessionGuard(signInLocation: '/connexion', isProtected: …).call`
   dans `guards`, `refreshOn: sessionRefresh`, puis `guard.followSession(ref, router)` (go_router ne relance pas les gardes sur un écran ouvert par `push` : cet appel ramène à la connexion, par `go`, quand la session est perdue). Elle n'agit que sur les routes que

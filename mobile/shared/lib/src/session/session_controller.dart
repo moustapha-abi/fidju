@@ -1,3 +1,5 @@
+import 'dart:async' show Zone;
+
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -49,6 +51,21 @@ class _NoSessionEnder implements SessionEnder {
   Future<void> end(String refreshToken) async {}
 }
 
+/// La session a changé (déconnexion, expiration, autre compte) depuis le début
+/// d'une requête : elle n'est ni poursuivie ni rejouée sous le jeton d'un autre
+/// utilisateur. Ne porte aucune donnée.
+class SessionChanged implements Exception {
+  const SessionChanged();
+
+  @override
+  String toString() => 'SessionChanged';
+}
+
+/// Clé de zone sous laquelle [SessionRequestRunner] (voir `session_request_runner.dart`)
+/// indique l'époque de session d'une requête ; [SessionAccessTokenSource] la lit
+/// pour ne jamais joindre le jeton d'une autre session.
+const Object sessionEpochZoneKey = #fidjuSessionEpoch;
+
 /// Session de l'utilisateur : lit le stockage au démarrage, ouvre la session
 /// ([signIn], appelée par les missions de connexion), la ferme ([signOut]) et
 /// renouvelle les jetons.
@@ -67,6 +84,10 @@ class SessionController extends AsyncNotifier<SessionState> {
 
   Future<SessionTokens?>? _renewing;
 
+  /// File des écritures du stockage : une à la fois, dans l'ordre. Un effacement
+  /// demandé pendant une écriture de jetons passe après elle et la défait.
+  Future<void> _storeTail = Future<void>.value();
+
   TokenStore get _store => ref.read(tokenStoreProvider);
   DateTime _now() => ref.read(sessionClockProvider)();
 
@@ -74,6 +95,21 @@ class SessionController extends AsyncNotifier<SessionState> {
   /// elle a changé quand le cœur répond `401`, un autre appel a déjà renouvelé
   /// les jetons et il suffit de réessayer.
   int get tokenVersion => _tokenVersion;
+
+  /// Époque de la session : change à chaque ouverture, fermeture ou fin de
+  /// session, jamais à un simple renouvellement. Une requête la relève avant de
+  /// partir pour ne pas être rejouée sous la session d'un autre utilisateur.
+  int get sessionEpoch => _epoch;
+
+  Future<void> _storeOp(Future<void> Function() operation) {
+    final Future<void> next = _storeTail.then((_) => operation());
+    _storeTail = next.then((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  void _requireEpoch(int? expected) {
+    if (expected != null && expected != _epoch) throw const SessionChanged();
+  }
 
   @override
   Future<SessionState> build() async {
@@ -116,7 +152,7 @@ class SessionController extends AsyncNotifier<SessionState> {
       throw const SessionException('Nettoyage des données du compte précédent impossible.');
     }
     try {
-      await _store.write(tokens);
+      await _storeOp(() => _store.write(tokens));
     } on Object {
       await _clearQuietly();
       throw const SessionException('Stockage sécurisé indisponible.');
@@ -141,7 +177,7 @@ class SessionController extends AsyncNotifier<SessionState> {
     _tokenVersion++;
     bool cleared = true;
     try {
-      await _store.clear();
+      await _storeOp(_store.clear);
     } on Object {
       cleared = false;
     }
@@ -155,7 +191,7 @@ class SessionController extends AsyncNotifier<SessionState> {
     }
     if (await _notifyUserChanged()) {
       try {
-        await _store.clearLastUserId();
+        await _storeOp(_store.clearLastUserId);
       } on Object {
         // Sans effet : le prochain changement de compte purgera de nouveau.
       }
@@ -174,16 +210,26 @@ class SessionController extends AsyncNotifier<SessionState> {
   /// Si le renouvellement échoue passagèrement (réseau, serveur), le jeton
   /// actuel est renvoyé tant qu'il n'est pas expiré ; sinon l'erreur remonte
   /// (par exemple [NetworkUnavailable]), sans terminer la session.
-  Future<String?> accessToken() async {
+  ///
+  /// Avec [expectedEpoch] (époque de la requête, voir [sessionEpoch]), lève
+  /// [SessionChanged] si la session n'est plus la même : le jeton d'un autre
+  /// utilisateur n'est jamais renvoyé.
+  Future<String?> accessToken({int? expectedEpoch}) async {
     await future;
+    _requireEpoch(expectedEpoch);
     final SessionTokens? tokens = _tokens;
     if (tokens == null) return null;
     if (!tokens.accessExpiresWithin(ref.read(sessionConfigProvider).refreshMargin, _now())) {
       return tokens.accessToken;
     }
     try {
-      return (await _renew())?.accessToken;
+      final SessionTokens? renewed = await _renew();
+      _requireEpoch(expectedEpoch);
+      return renewed?.accessToken;
+    } on SessionChanged {
+      rethrow;
     } on Object {
+      _requireEpoch(expectedEpoch);
       final SessionTokens? current = _tokens;
       if (current != null && !current.isAccessExpired(_now())) return current.accessToken;
       rethrow;
@@ -193,12 +239,15 @@ class SessionController extends AsyncNotifier<SessionState> {
   /// Après un `401` : renouvelle les jetons, une fois et un seul à la fois.
   /// Renvoie vrai si la requête vaut d'être renvoyée (jetons renouvelés, par cet
   /// appel ou un autre depuis [version]) ; faux si la session est finie ou
-  /// absente. Une panne passagère remonte.
-  Future<bool> renewAfterUnauthorized(int version) async {
+  /// absente, **ou si elle n'est plus la session [epoch] de la requête**
+  /// (déconnexion, autre compte) : une action n'est jamais rejouée sous le jeton
+  /// d'un autre utilisateur. Une panne passagère remonte.
+  Future<bool> renewAfterUnauthorized({required int epoch, required int version}) async {
     await future;
-    if (_tokens == null) return false;
+    if (_tokens == null || _epoch != epoch) return false;
     if (_tokenVersion != version) return true;
-    return (await _renew()) != null;
+    final SessionTokens? renewed = await _renew();
+    return renewed != null && _epoch == epoch;
   }
 
   Future<SessionTokens?> _renew() {
@@ -221,7 +270,7 @@ class SessionController extends AsyncNotifier<SessionState> {
       return null;
     }
     // Déconnexion, expiration ou reconnexion pendant l'appel : résultat écarté.
-    if (epoch != _epoch) return _tokens;
+    if (epoch != _epoch) return null;
     final SessionTokens renewed = SessionTokens.fromGrant(
       grant,
       now: _now(),
@@ -231,14 +280,19 @@ class SessionController extends AsyncNotifier<SessionState> {
       await _end(SessionEndReason.refreshRejected, epoch);
       return null;
     }
-    // Le nouveau jeton de renouvellement remplace l'ancien (rotation).
-    _tokens = renewed;
-    _tokenVersion++;
+    // Le nouveau jeton de renouvellement remplace l'ancien (rotation). Écriture
+    // d'abord, dans la file du stockage ; la session n'est publiée qu'ensuite, et
+    // seulement si elle n'a pas changé pendant l'attente (déconnexion,
+    // expiration, autre compte). Un effacement demandé entre-temps passe après
+    // cette écriture et la défait.
     try {
-      await _store.write(renewed);
+      await _storeOp(() => _store.write(renewed));
     } on Object {
       // La copie en mémoire reste valable pour cette exécution.
     }
+    if (epoch != _epoch) return null;
+    _tokens = renewed;
+    _tokenVersion++;
     state = AsyncData<SessionState>(_signedIn(renewed));
     return renewed;
   }
@@ -255,7 +309,7 @@ class SessionController extends AsyncNotifier<SessionState> {
 
   Future<void> _clearQuietly() async {
     try {
-      await _store.clear();
+      await _storeOp(_store.clear);
     } on Object {
       // Effacement au mieux ; la mémoire est déjà vidée.
     }
@@ -291,7 +345,10 @@ class SessionAccessTokenSource implements AccessTokenSource {
   final SessionController _session;
 
   @override
-  Future<String?> accessToken() => _session.accessToken();
+  Future<String?> accessToken() {
+    final Object? epoch = Zone.current[sessionEpochZoneKey];
+    return _session.accessToken(expectedEpoch: epoch is int ? epoch : null);
+  }
 }
 
 /// Source du jeton d'accès pour `ApiClient`.

@@ -352,6 +352,78 @@ void main() {
     });
   });
 
+  group('changement de session pendant un renouvellement', () {
+    Future<(Future<String?>, Completer<void>)> pendingRenewal() async {
+      h = SessionHarness(store: storeWithSession(_userA, start: start), start: start);
+      await h.loaded();
+      h.clock.now = start.add(const Duration(seconds: 250));
+      h.refresher.grantFor = (int call) => grantFor(_userA, marker: 'b');
+      final Completer<void> gate = Completer<void>();
+      h.store.writeGate = gate;
+      final Future<String?> token = h.controller.accessToken();
+      await Future<void>.delayed(Duration.zero);
+      expect(h.refresher.received, hasLength(1), reason: 'le renouvellement attend l’écriture');
+      return (token, gate);
+    }
+
+    test('déconnexion pendant l’écriture : ni jeton rendu, ni session republiée, rien ne reste stocké', () async {
+      final (Future<String?> token, Completer<void> gate) = await pendingRenewal();
+
+      final Future<void> signingOut = h.controller.signOut();
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+      await signingOut;
+
+      expect(await token, isNull);
+      expect(h.current, isA<SessionSignedOut>());
+      expect(await h.controller.accessToken(), isNull);
+      expect(h.store.values.containsKey(SecureTokenStore.tokensKey), isFalse,
+          reason: 'l’effacement passe après l’écriture des jetons renouvelés');
+    });
+
+    test('fin de session pendant l’écriture : même résultat', () async {
+      final (Future<String?> token, Completer<void> gate) = await pendingRenewal();
+
+      final Future<void> ending = h.controller.endBecause(SessionEndReason.accountDisabled);
+      await Future<void>.delayed(Duration.zero);
+      gate.complete();
+      await ending;
+
+      expect(await token, isNull);
+      expect(h.current, const SessionExpired(SessionEndReason.accountDisabled));
+      expect(h.store.values.containsKey(SecureTokenStore.tokensKey), isFalse);
+    });
+
+    test('accessToken d’une requête de l’ancienne session : SessionChanged, jamais le jeton du nouveau compte', () async {
+      h = SessionHarness(store: storeWithSession(_userA, start: start), start: start);
+      await h.loaded();
+      final int epoch = h.controller.sessionEpoch;
+
+      await h.controller.signOut();
+      await h.controller.signIn(grantFor(_userB, marker: 'b'));
+
+      expect(h.controller.sessionEpoch, isNot(epoch));
+      await expectLater(
+        h.controller.accessToken(expectedEpoch: epoch),
+        throwsA(isA<SessionChanged>()),
+      );
+      expect(await h.controller.accessToken(expectedEpoch: h.controller.sessionEpoch), isNotNull);
+    });
+
+    test('un renouvellement ne change pas l’époque', () async {
+      h = SessionHarness(store: storeWithSession(_userA, start: start), start: start);
+      await h.loaded();
+      final int epoch = h.controller.sessionEpoch;
+      h.clock.now = start.add(const Duration(seconds: 250));
+      h.refresher.grantFor = (int call) => grantFor(_userA, marker: 'b');
+
+      await h.controller.accessToken(expectedEpoch: epoch);
+
+      expect(h.controller.sessionEpoch, epoch);
+      expect(h.refresher.received, hasLength(1));
+    });
+  });
+
   group('aucune fuite de jeton', () {
     test('ni dans les journaux, ni dans les messages d’erreur', () async {
       final List<String> output = <String>[];

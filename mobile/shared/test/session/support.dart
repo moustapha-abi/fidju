@@ -26,6 +26,9 @@ class FakeSecureStore implements SecureKeyValueStore {
   /// Retient les lectures tant qu'il n'est pas terminé (session en cours de lecture).
   Completer<void>? readGate;
 
+  /// Retient les écritures tant qu'il n'est pas terminé.
+  Completer<void>? writeGate;
+
   /// Appelé à chaque suppression (pour vérifier l'ordre des étapes).
   void Function(String key)? onDelete;
 
@@ -38,6 +41,7 @@ class FakeSecureStore implements SecureKeyValueStore {
 
   @override
   Future<void> write(String key, String value) async {
+    await writeGate?.future;
     if (failWrites) throw StateError('écriture impossible');
     writes.add(key);
     values[key] = value;
