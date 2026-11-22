@@ -6,12 +6,12 @@ fidju:
       # Le fournisseur n'a pas de valeur par défaut (backend/README.md, « Annuaire des comptes ») : les tests prennent
       # le faux fournisseur en mémoire. KeycloakAdminProviderStartupTests vérifie le refus de démarrer sans valeur.
       provider: fake
-      # Propriété réservée aux tests : sans elle, le faux fournisseur n'existe que dans le profil dev (L1-NOT-01).
-      fake-allowed-outside-dev-tests-only: true
   notification:
     push:
       # Faux fournisseur push pour tous les tests : il garde en mémoire ce qui aurait été envoyé, sans réseau.
       provider: fake
+      # Propriété réservée aux tests : sans elle, le faux fournisseur n'existe que dans le profil dev (L1-NOT-01).
+      fake-allowed-outside-dev-tests-only: true
   tracking:
     # Détection de la tablette silencieuse : la tâche planifiée ne passe pas pendant les tests (une passe par an). Les
     # contextes de test restent en cache pendant toute l'exécution ; une détection lancée par l'un d'eux créerait des
