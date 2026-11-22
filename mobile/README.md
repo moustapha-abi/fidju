@@ -8,7 +8,7 @@
 
 Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
-État actuel (story L0-04) : squelettes sans fonction métier, un écran d'accueil à la charte, textes `fr` et `wo`, un test de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`.
+État actuel (story L0-04 et socle L1-MOB-00) : squelettes sans fonction métier, un écran d'accueil à la charte, routeur et Riverpod en place, textes `fr` (les fichiers `wo` seront retirés avec #308), des tests de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`.
 
 ## Prérequis
 
@@ -97,7 +97,54 @@ open -a Simulator
 flutter run -d ios
 ```
 
-Pour forcer une langue en essai, passer `locale: Locale('wo')` à `PassagerApp` ou `ChauffeurApp` dans `lib/main.dart`, sans committer ce changement.
+Les apps s'affichent toujours en français (ADR 0057) : la langue de l'appareil n'est pas suivie et aucune bascule n'est proposée.
+
+## État et navigation (ADR 0014 et ADR 0055)
+
+Une seule convention pour les deux apps. Les widgets lisent l'état et appellent les méthodes des notifiers ; ils ne font **aucun appel réseau**.
+
+**Couches**, dans chaque app (`lib/`) et dans `mobile/shared/` pour ce qui est commun :
+
+| Couche | Contenu | Exemple |
+| --- | --- | --- |
+| `data` | Client d'API écrit à la main (`ApiClient`, appels typés d'après `docs/api/openapi.yaml`), client STOMP, base locale | `ApiClient` de `mobile/shared/lib/src/api/` |
+| `domain` | Notifiers (un par état métier) et règles de fusion | `@riverpod class …` |
+| `ui` | Écrans : `ConsumerWidget`, lecture par `ref.watch`, actions par `ref.read(….notifier)` | `lib/home/home_screen.dart` |
+
+Les providers sont la seule colle entre couches.
+
+**Règles**
+
+1. Un `Notifier` ou `AsyncNotifier` **généré** (`@riverpod`) par état métier : course suivie, service ouvert, proposition en cours, file locale. Les fichiers `*.g.dart` sont committés et jamais modifiés à la main (voir « Fichiers générés »).
+2. Les dépendances techniques (client d'API, client STOMP, base locale, horloge, source de jeton) sont des providers simples, remplaçables en test par `overrides`.
+3. Aucun autre gestionnaire d'état (Bloc, GetX, MobX…) ni aucun autre paquet de navigation (`auto_route`, `beamer`…) : refusés en revue.
+4. Tests : la logique se teste avec un `ProviderContainer` et des `overrides`, sans widget ; les widgets avec `ProviderScope(overrides: …)` ou `UncontrolledProviderScope`.
+5. Les règles `riverpod_lint` sont déclarées dans chaque `analysis_options.yaml` (plugin `custom_lint`) ; elles se lancent par `dart run custom_lint` dans le dossier du paquet.
+
+**Navigation.** `go_router`, par la fabrique `createFidjuRouter` de `mobile/shared/` (`lib/src/navigation/`) :
+
+- chaque app déclare ses routes dans un provider généré `appRouter` (`lib/app_router.dart`) ; seules ces adresses existent, toute autre ramène à l'accueil ;
+- les redirections (session absente, service ouvert, appareil révoqué) sont des gardes `RouteGuard` : `String? Function(Ref ref, GoRouterState state)`, qui lisent l'état Riverpod et renvoient l'adresse de redirection ou `null`. `refreshOn` liste les providers dont un changement relance les gardes. Les gardes ne servent qu'à l'affichage : l'autorisation reste au cœur ;
+- les liens profonds du système sont ignorés (`acceptPlatformLinks: false`). L'app chauffeur le garde ; l'app passager ne l'active que lorsqu'elle déclare des liens, qui passent alors par les mêmes gardes.
+
+**Exemple complet : l'écran d'accueil.** `main.dart` pose le `ProviderScope` ; `app.dart` (`ConsumerWidget`) lit `appRouterProvider` et le passe à `MaterialApp.router` ; `app_router.dart` déclare la route `/` vers `HomeScreen`, qui lit ses textes dans `AppLocalizations`. L'accueil n'a pas encore d'état métier. Modèle d'un état métier, à copier pour la première histoire qui en a un :
+
+```dart
+part 'ride_tracking.g.dart';
+
+@riverpod
+class RideTracking extends _$RideTracking {
+  @override
+  Future<Ride> build(String rideId) => ref.watch(rideRepositoryProvider).load(rideId);
+
+  Future<void> cancel() async {
+    await ref.read(rideRepositoryProvider).cancel(state.requireValue.id);
+    ref.invalidateSelf();
+  }
+}
+```
+
+L'écran correspondant lit `ref.watch(rideTrackingProvider(id))` (un `AsyncValue` : chargement, erreur, donnée) et appelle `ref.read(rideTrackingProvider(id).notifier).cancel()`.
 
 ## Vérifier avant une pull request
 
