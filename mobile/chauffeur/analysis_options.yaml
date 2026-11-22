@@ -1,8 +1,13 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  plugins:
+    # Règles riverpod_lint (ADR 0014, décision 1), lancées par `dart run custom_lint`.
+    - custom_lint
   exclude:
     - build/**
     - android/**
     # Code produit par `flutter gen-l10n` à partir des fichiers ARB.
     - lib/l10n/generated/**
+    # Code produit par build_runner (Riverpod), committé et jamais modifié à la main.
+    - '**/*.g.dart'

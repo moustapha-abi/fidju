@@ -1,5 +1,8 @@
 include: package:flutter_lints/flutter.yaml
 
 analyzer:
+  plugins:
+    # Règles riverpod_lint (ADR 0014, décision 1), lancées par `dart run custom_lint`.
+    - custom_lint
   exclude:
     - build/**
