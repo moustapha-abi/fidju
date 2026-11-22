@@ -22,8 +22,10 @@ ApiClient _client(MockClientHandler handler, {String? token = 'jeton-de-test'}) 
   now: () => DateTime.utc(2026, 11, 22, 10),
 );
 
+/// Réponse Problem Details encodée en UTF-8, comme le serveur (le type de contenu
+/// `application/problem+json` ne porte pas de charset).
 http.Response _problem(int status, Map<String, Object?> body, {Map<String, String>? headers}) =>
-    http.Response(jsonEncode(body), status, headers: <String, String>{
+    http.Response.bytes(utf8.encode(jsonEncode(body)), status, headers: <String, String>{
       'content-type': 'application/problem+json',
       ...?headers,
     });
