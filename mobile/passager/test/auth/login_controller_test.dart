@@ -121,6 +121,30 @@ void main() {
       expect(h.state.phoneNumber, isNull);
       expect(h.state.otpRequestId, isNull);
     });
+
+    test('la réponse d’une demande abandonnée est écartée', () async {
+      await h.controller.submitPhone('771234567');
+      h.api.requestGate = Completer<void>();
+      final Future<void> slow = h.controller.resend();
+      h.controller.changeNumber();
+      h.api.requestGate!.complete();
+      await slow;
+      expect(h.state.step, LoginStep.phone);
+      expect(h.state.otpRequestId, isNull);
+      expect(h.state.busy, isFalse);
+    });
+
+    test('l’erreur d’une demande abandonnée ne touche pas la nouvelle tentative', () async {
+      await h.controller.submitPhone('771234567');
+      h.api.requestGate = Completer<void>();
+      h.api.requestFailure = problem(429, 'RATE_LIMITED', retryAfter: const Duration(minutes: 5));
+      final Future<void> slow = h.controller.resend();
+      h.controller.changeNumber();
+      h.api.requestGate!.complete();
+      await slow;
+      expect(h.state.error, isNull);
+      expect(h.state.blockedUntil, isNull);
+    });
   });
 
   group('vérification du code', () {

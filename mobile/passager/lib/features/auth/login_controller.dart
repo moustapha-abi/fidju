@@ -132,6 +132,10 @@ class LoginController extends Notifier<LoginState> {
   String? _requestKey;
   String? _requestPhone;
 
+  /// Numéro de la tentative en cours : « Changer de numéro » le fait avancer, et la
+  /// réponse d'une tentative abandonnée est alors écartée.
+  int _attempt = 0;
+
   DateTime _now() => ref.read(sessionClockProvider)();
 
   @override
@@ -157,6 +161,7 @@ class LoginController extends Notifier<LoginState> {
 
   /// Revient à la saisie du numéro : la demande en cours est abandonnée.
   void changeNumber() {
+    _attempt++;
     _requestKey = null;
     _requestPhone = null;
     state = const LoginState();
@@ -177,6 +182,7 @@ class LoginController extends Notifier<LoginState> {
       );
       return;
     }
+    final int attempt = ++_attempt;
     state = state.copyWith(busy: true, error: () => null, retryAfter: () => null);
     // Capturés avant les attentes : l'écran peut se fermer pendant l'appel, la
     // session, elle, doit recevoir les jetons obtenus.
@@ -186,7 +192,7 @@ class LoginController extends Notifier<LoginState> {
     try {
       grant = await api.verifyOtp(otpRequestId: requestId, phoneNumber: phone, code: code);
     } on Object catch (error) {
-      if (ref.mounted) _fail(error);
+      if (ref.mounted && attempt == _attempt) _fail(error);
       return;
     }
     bool opened = true;
@@ -197,6 +203,7 @@ class LoginController extends Notifier<LoginState> {
     }
     if (!ref.mounted) return;
     if (!opened) {
+      if (attempt != _attempt) return;
       state = state.copyWith(busy: false, error: () => LoginError.sessionFailed);
       return;
     }
@@ -216,6 +223,7 @@ class LoginController extends Notifier<LoginState> {
       _requestKey = IdempotencyKey.generate();
       _requestPhone = phone;
     }
+    final int attempt = ++_attempt;
     state = state.copyWith(busy: true, error: () => null, retryAfter: () => null);
     final OtpRequestCreated created;
     try {
@@ -224,10 +232,10 @@ class LoginController extends Notifier<LoginState> {
         idempotencyKey: _requestKey!,
       );
     } on Object catch (error) {
-      if (ref.mounted) _fail(error, phone: phone);
+      if (ref.mounted && attempt == _attempt) _fail(error, phone: phone);
       return;
     }
-    if (!ref.mounted) return;
+    if (!ref.mounted || attempt != _attempt) return;
     _requestKey = null;
     state = LoginState(
       step: LoginStep.code,
