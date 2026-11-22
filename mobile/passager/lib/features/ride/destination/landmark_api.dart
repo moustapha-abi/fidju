@@ -29,7 +29,7 @@ class LandmarkApi {
     for (int page = 0; page < maxPages; page++) {
       final ApiResponse response = await _client.get(
         ApiOperation.listLandmarks.path,
-        query: <String, String>{'limit': '$pageSize', if (cursor != null) 'cursor': cursor},
+        query: <String, String>{'limit': '$pageSize', 'cursor': ?cursor},
         authenticated: false,
       );
       final Object? json = response.json;
