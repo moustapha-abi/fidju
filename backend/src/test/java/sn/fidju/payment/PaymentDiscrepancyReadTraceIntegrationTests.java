@@ -460,7 +460,9 @@ class PaymentDiscrepancyReadTraceIntegrationTests {
             assertThat(response.getStatusCode().is5xxServerError())
                     .as("statut %s", response.getStatusCode())
                     .isTrue();
-            String body = String.valueOf(response.getBody());
+            // Le champ « path » de l'erreur par défaut reprend l'URL demandée (identifiant du paiement de getPayment) :
+            // il est retiré avant de vérifier qu'aucune donnée de paiement n'est rendue.
+            String body = String.valueOf(response.getBody()).replaceAll("\"path\":\"[^\"]*\"", "");
             assertThat(body)
                     .doesNotContain(REASON_1)
                     .doesNotContain(REASON_2)
