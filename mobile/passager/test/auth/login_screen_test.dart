@@ -11,7 +11,7 @@ import '../support/auth_fakes.dart';
 import '../support/capture_fonts.dart';
 
 const bool _capture = bool.fromEnvironment('FIDJU_CAPTURE');
-const String _captureDir = '../../../docs/design/captures/2026-11-22-mobile-connexion-passager';
+const String _captureDir = '../../../../docs/design/captures/2026-11-22-mobile-connexion-passager';
 
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('fr'));
 
