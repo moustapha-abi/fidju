@@ -79,9 +79,24 @@ class FidjuTextField extends StatelessWidget {
               hintText: hintText,
               hintMaxLines: 2,
               hintStyle: FidjuTypography.of(context).bodyLarge!.copyWith(color: FidjuColors.gray600),
-              prefixText: prefixText,
-              prefixStyle: FidjuTypography.of(context).bodyLarge,
-              prefixIcon: ExcludeSemantics(child: Icon(icon, color: FidjuColors.gray600)),
+              // Le préfixe fixe est rangé dans l'icône de tête : le préfixe natif
+              // du champ reste masqué tant que le champ est vide et sans focus.
+              prefixIcon: ExcludeSemantics(
+                child: prefixText == null
+                    ? Icon(icon, color: FidjuColors.gray600)
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          const SizedBox(width: FidjuSpacing.md),
+                          Icon(icon, color: FidjuColors.gray600),
+                          const SizedBox(width: FidjuSpacing.sm),
+                          Text(prefixText!, style: FidjuTypography.of(context).bodyLarge),
+                        ],
+                      ),
+              ),
+              prefixIconConstraints: prefixText == null
+                  ? null
+                  : const BoxConstraints(minWidth: 48, minHeight: 48),
               filled: true,
               fillColor: FidjuColors.gray50,
               enabledBorder: border(hasError ? FidjuColors.red : FidjuColors.gray600),
