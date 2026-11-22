@@ -1,6 +1,6 @@
 # Charte des applications FIDJU
 
-Version du 12 novembre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08, version vectorielle du logo (issue #81), téléphone du chauffeur en portrait (ADR 0056, issue #301) · à valider par le product owner
+Version du 22 novembre 2026 · équipe design ABI · story L0-05, logo ajouté pour la story L0-08, version vectorielle du logo (issue #81), téléphone du chauffeur en portrait (ADR 0056, issue #301), wolof retiré (ADR 0057) · à valider par le product owner
 
 Cette charte prolonge la direction visuelle validée le 21 octobre 2026 (`docs/conception/maquettes.md`). Elle s'applique à l'app passager (téléphone), à l'app chauffeur (téléphone fixé au tricycle, en portrait depuis l'ADR 0056 ; le mot « tablette » reste le nom technique de l'appareil), au back-office et au site public `fidju.sn`. Le prototype `docs/design/prototype/` l'applique écran par écran ; ses jetons sont définis en tête de `prototype/style.css`.
 
@@ -69,7 +69,7 @@ L'icône est la lettre F du logo, recadrée telle quelle sur un carré blanc (ma
 
 ### Le slogan
 
-« Petit prix, grand confort ! » est un élément de la marque. Il s'écrit tel quel, avec une espace insécable avant le point d'exclamation, et ne se reformule pas. Il figure dans le logo complet ; il peut aussi être écrit en texte (titre, store, message), en noir sur fond clair. Une version wolof reste à proposer au client et à faire relire par un locuteur natif.
+« Petit prix, grand confort ! » est un élément de la marque. Il s'écrit tel quel, avec une espace insécable avant le point d'exclamation, et ne se reformule pas. Il figure dans le logo complet ; il peut aussi être écrit en texte (titre, store, message), en noir sur fond clair. Il n'existe pas de version wolof : les apps sont en français seul (ADR 0057).
 
 ## 1. Principes
 
@@ -136,7 +136,7 @@ Rapports calculés avec la formule de luminance relative de WCAG 2.1. Seuils AA 
 | `#D9DBD3` | Noir `#141414` | 13,18 | AA et AAA | Texte courant tablette |
 | Blanc | `#262626` | 15,13 | AA et AAA | Cartes du panneau tablette |
 | `#FF8A7A` | `#262626` | 6,61 | AA | Écart négatif, erreur sur fond noir |
-| `#6E5200` | Jaune clair `#FEF3CD` | 6,59 | AA | Badge « À valider », note wolof |
+| `#6E5200` | Jaune clair `#FEF3CD` | 6,59 | AA | Badge « À valider » |
 | Noir `#141414` | Jaune clair `#FEF3CD` | 16,59 | AA et AAA | Encart prix |
 
 **Associations interdites pour du texte**
@@ -248,7 +248,7 @@ Hauteur 56 px (téléphone), 64 px (tablette), 48 px (back-office). Icône à ga
 ### Navigation
 
 - **Téléphone** : barre basse de 84 px, quatre onglets Accueil, Mes courses, Paiement, Compte ; icône et libellé, onglet actif sur pastille jaune.
-- **Tablette** : pas de navigation par onglets (mode kiosque) ; en-tête du panneau avec avatar, nom, tricycle, bascule FR · WO ; pastille de statut ; bouton « Fermer mon service ».
+- **Tablette** : pas de navigation par onglets (mode kiosque) ; en-tête du panneau avec avatar, nom, tricycle ; pastille de statut ; bouton « Fermer mon service ».
 - **Back-office** : menu latéral noir de 232 px (Flotte en direct, Courses, Chauffeurs et services, Caisse, Véhicules et tablettes, Tarifs et zones, Support), élément actif jaune, compteur en pastille (rouge si urgent). Les détails s'ouvrent dans un volet latéral de 460 px.
 
 ### Pastilles de statut (tablette)
@@ -266,7 +266,7 @@ Côté passager, les étapes Acceptée, Sur place et En course forment un indica
 
 ### Autres composants
 
-- **Bascule de langue FR · WO** : deux boutons de 48 × 48 px chacun (zone tactile entière, rectangulaire), dans une pastille de 48 px de haut ; la langue active est marquée par une pastille intérieure de 40 px, noire sur fond clair (jaune sur fond noir). Présente sur l'app passager et l'app chauffeur.
+- **Bascule de langue FR · WO** : abandonnée (ADR 0057, français seul). Aucune bascule n'est affichée dans les apps ; le composant n'est pas à développer. Le prototype passager la montre encore, jusqu'au retrait de ses écrans.
 - **Dialogue de confirmation** : voile noir à 55 %, carte blanche, icône dans un cercle, titre, conséquence en une phrase, action confirmée en couleur, « Annuler » en secondaire. Obligatoire avant une alerte.
 - **Message éphémère** : pastille noire, texte blanc, 2,5 s, au-dessus de la barre de navigation.
 - **Pavé numérique** (tablette) : touches de 52 px minimum sur fond `#262626`, chiffres de 28 px, touche d'effacement.
@@ -305,7 +305,7 @@ Jeu utilisé dans le prototype (`prototype/js/icones.js`) : recherche, repère, 
 - Phrases courtes, au présent, qui disent quoi faire : « Payez 500 FCFA en espèces au chauffeur. »
 - Vouvoiement dans l'app passager ; formulation directe sur la tablette (« Je suis arrivé », « Je suis disponible »).
 - Typographie française (ADR 0051) : espace insécable U+00A0 devant « : ; ! ? », à l'intérieur des guillemets « » et entre un nombre et son unité de mesure, y compris en toutes lettres (« 10 minutes », « 5 jours », « 500 FCFA »). Pas d'espace insécable exigée entre un nombre et un nom compté (« 15 chiffres », « 3 courses »). Ne pas utiliser U+202F ni U+2011, non vérifiés dans la police Outfit embarquée.
-- Les textes d'interface vivent dans les fichiers de traduction `fr` et `wo` ; les textes wolof du prototype sont des propositions à relire par un locuteur natif (`docs/design/textes-wolof.md`).
+- Les textes d'interface vivent dans le seul fichier de traduction `fr` (ADR 0057). Aucune bascule de langue. Une autre langue ne pourrait venir que par un nouveau fichier, sur nouvelle décision. Les textes wolof proposés pour le prototype sont archivés dans `docs/design/textes-wolof.md`, qui n'est plus tenu.
 
 ## 10. Points de la charte à valider
 
