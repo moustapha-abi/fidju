@@ -132,12 +132,56 @@ class AnonymousRateLimiterTests {
     }
 
     @Test
-    void addressKeyKeepsIpv4AndUnreadableValuesAsTheyAre() {
+    void addressKeyKeepsIpv4AndSharesAFixedKeyForUnreadableValues() {
         assertThat(AnonymousRateLimiter.addressKey(ADDRESS)).isEqualTo(ADDRESS);
-        assertThat(AnonymousRateLimiter.addressKey(null)).isEmpty();
-        assertThat(AnonymousRateLimiter.addressKey(" ")).isEmpty();
         assertThat(AnonymousRateLimiter.addressKey("2001:db8:1:2::1"))
-                .isEqualTo(AnonymousRateLimiter.addressKey("2001:db8:1:2::ffff"));
+                .isEqualTo(AnonymousRateLimiter.addressKey("2001:db8:1:2::ffff"))
+                .isEqualTo(AnonymousRateLimiter.addressKey("2001:DB8:1:2:0:0:0:0"));
+        for (String unreadable : new String[] {
+            null, "", " ", "pas-une-adresse", "a:b.example.com", "gateway:80", "1.2.3", "1.2.3.256", "1.2.3.4.5",
+            "2001:db8::1::2", "2001:db8:1:2:3:4:5:6:7", "12345::1", ":::", "1:2:3:4:5:6:7:8:9", "fe80::1.2.3"
+        }) {
+            assertThat(AnonymousRateLimiter.addressKey(unreadable))
+                    .as("valeur %s", unreadable)
+                    .isEqualTo(AnonymousRateLimiter.UNREADABLE_ADDRESS_KEY);
+        }
+    }
+
+    @Test
+    void anIpv4AddressWrittenAsIpv6IsCountedAsTheIpv4Address() {
+        assertThat(AnonymousRateLimiter.addressKey("::ffff:203.0.113.7")).isEqualTo(ADDRESS);
+        assertThat(AnonymousRateLimiter.addressKey("::ffff:cb00:7107")).isEqualTo(ADDRESS);
+        AnonymousRateLimiter limiter = limiter(1, Duration.ofMinutes(1), 1000, Duration.ofMinutes(1));
+        assertThat(limiter.tryAcquire(ADDRESS).allowed()).isTrue();
+        assertThat(limiter.tryAcquire("::ffff:203.0.113.7").allowed()).isFalse();
+    }
+
+    @Test
+    void theForcedPurgeOfAFullTableRunsAtMostOncePerSecond() {
+        AnonymousRateLimiter limiter =
+                limiter(100, Duration.ofMinutes(10), Integer.MAX_VALUE, Duration.ofMinutes(10));
+        for (int i = 0; i < AnonymousRateLimiter.MAX_TRACKED_ADDRESSES; i++) {
+            limiter.tryAcquire(syntheticAddress(i));
+        }
+        long before = limiter.purgeCount();
+        for (int i = 0; i < 1000; i++) {
+            assertThat(limiter.tryAcquire("2001:db8:1:" + i + "::1").allowed()).isFalse();
+        }
+        assertThat(limiter.purgeCount() - before).isEqualTo(1);
+        clock.advance(Duration.ofMillis(AnonymousRateLimiter.FORCED_PURGE_INTERVAL_MILLIS));
+        assertThat(limiter.tryAcquire("2001:db8:2::1").allowed()).isFalse();
+        assertThat(limiter.purgeCount() - before).isEqualTo(2);
+    }
+
+    @Test
+    void noAddressEntryIsCreatedWhileTheGlobalCounterIsExhausted() {
+        AnonymousRateLimiter limiter = limiter(10, Duration.ofMinutes(1), 1, Duration.ofMinutes(5));
+        assertThat(limiter.tryAcquire(ADDRESS).allowed()).isTrue();
+        assertThat(limiter.trackedAddresses()).isEqualTo(1);
+        for (int i = 0; i < 100; i++) {
+            assertThat(limiter.tryAcquire("198.51.100." + i).allowed()).isFalse();
+        }
+        assertThat(limiter.trackedAddresses()).isEqualTo(1);
     }
 
     @Test

@@ -234,6 +234,21 @@ class EstimateAnonymousApiIntegrationTests {
                 .isInstanceOf(EstimateCheck.Valid.class);
     }
 
+    /**
+     * Ordre des {@code 400} avec un jeton, documenté dans le README (#370) : le corps est lu avant la clé, donc un corps
+     * illisible reçoit {@code VALIDATION_ERROR} même sans {@code Idempotency-Key}.
+     */
+    @Test
+    void withATokenAnUnreadableBodyIsReportedBeforeAMissingIdempotencyKey() throws Exception {
+        String bearer = TestTokens.tokenFor("PASSENGER").subject(UUID.randomUUID().toString()).bearer();
+        expectProblem(mvc.perform(post(ESTIMATES).header(HttpHeaders.AUTHORIZATION, bearer)
+                .contentType(MediaType.APPLICATION_JSON).content("{")), 400, "VALIDATION_ERROR");
+        expectProblem(mvc.perform(post(ESTIMATES).header(HttpHeaders.AUTHORIZATION, bearer)
+                .contentType(MediaType.APPLICATION_JSON).content(body(INSIDE, INSIDE_TOO))), 400,
+                "IDEMPOTENCY_KEY_MISSING");
+        assertThat(estimateCount()).isZero();
+    }
+
     @Test
     void withATokenThePromoCodeIsStillCheckedNotRefusedAsUnauthenticated() throws Exception {
         expectProblem(mvc.perform(post(ESTIMATES)
