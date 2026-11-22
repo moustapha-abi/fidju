@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 
 import '../l10n/generated/app_localizations.dart';
 
+/// Clé du panneau noir, pour les tests de mise en page.
+@visibleForTesting
+const Key blackPanelKey = Key('panneau-noir');
+
 /// Écran d'accueil provisoire de l'app chauffeur, sans fonction métier.
 ///
 /// Mise en page portrait (360 × 800 dp, ADR 0056) : zone jaune avec le logo en
@@ -19,7 +23,9 @@ class HomeScreen extends StatelessWidget {
     final TextTheme textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      backgroundColor: FidjuColors.black,
+      // Fond jaune : derrière les coins arrondis du panneau noir, on voit le jaune
+      // de la zone du dessus ; le bas de l'écran reste noir (le panneau va jusqu'en bas).
+      backgroundColor: FidjuColors.yellow,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -61,6 +67,7 @@ class HomeScreen extends StatelessWidget {
           Expanded(
             flex: 2,
             child: DecoratedBox(
+              key: blackPanelKey,
               decoration: const BoxDecoration(
                 color: FidjuColors.black,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(FidjuRadii.dialog)),

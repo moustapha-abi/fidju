@@ -79,6 +79,17 @@ void main() {
     expect(FidjuMetrics.buttonHeight(context), 72);
   });
 
+  testWidgets('les coins arrondis du panneau noir se détachent sur le jaune', (
+    WidgetTester tester,
+  ) async {
+    usePhonePortrait(tester);
+    await pumpApp(tester);
+
+    expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor, FidjuColors.yellow);
+    final Rect panel = tester.getRect(find.byKey(blackPanelKey));
+    expect(panel.bottom, 800, reason: "le panneau noir va jusqu'en bas de l'écran");
+  });
+
   test('les textes affichés disent « téléphone », jamais « tablette » (ADR 0058)', () {
     expect(fr.homeTagline.toLowerCase(), contains('téléphone'));
     expect(fr.homeTagline.toLowerCase(), isNot(contains('tablette')));
