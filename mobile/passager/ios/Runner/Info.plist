@@ -9,7 +9,6 @@
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>fr</string>
-		<string>wo</string>
 	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Passager</string>

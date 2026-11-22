@@ -72,7 +72,7 @@ XML
 
 # iOS (passager) : le modèle de Flutter 3.47.7 fixe déjà iOS 15.0 minimum
 # (IPHONEOS_DEPLOYMENT_TARGET) ; on le vérifie : la clé doit être présente et
-# valoir 15.0 partout. Langues déclarées : fr, wo.
+# valoir 15.0 partout. Langue déclarée : fr seul (ADR 0057).
 if [ "$app" = passager ]; then
   pbxproj="$dir/ios/Runner.xcodeproj/project.pbxproj"
   if ! grep -q 'IPHONEOS_DEPLOYMENT_TARGET' "$pbxproj"; then
@@ -88,8 +88,8 @@ if [ "$app" = passager ]; then
   # shellcheck disable=SC2016
   remplacer "$dir/ios/Runner/Info.plist" \
     '(<key>CFBundleDevelopmentRegion</key>\n\t<string>)\$\(DEVELOPMENT_LANGUAGE\)(</string>\n)' \
-    '${1}fr${2}\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t\t<string>wo</string>\n\t</array>\n' \
-    '<key>CFBundleDevelopmentRegion</key>\n\t<string>fr</string>\n\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t\t<string>wo</string>\n\t</array>\n'
+    '${1}fr${2}\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t</array>\n' \
+    '<key>CFBundleDevelopmentRegion</key>\n\t<string>fr</string>\n\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t</array>\n'
 
   # iOS : même fermeture des liens profonds (FlutterDeepLinkingEnabled = NO).
   if ! grep -q 'FlutterDeepLinkingEnabled' "$dir/ios/Runner/Info.plist"; then

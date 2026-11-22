@@ -3,7 +3,6 @@
 Paquet Dart commun aux apps passager et chauffeur, utilisé par dépendance de chemin (`path: ../shared`) :
 
 - `FidjuColors` et `FidjuTheme` : charte graphique (jaune `#F6C21C`, noir `#141414`, vert `#1B7A2E`, police Outfit avec repli) ;
-- `WolofFallbackLocalizations` : textes du framework Flutter repris en français quand l'app est en wolof.
 
 Le socle de l'issue #281 expose aussi `FidjuSpacing`, `FidjuRadii`,
 `FidjuTypography`, `FidjuLogo`, `FidjuButton`, `FidjuTextField`, `OfflineBanner`,

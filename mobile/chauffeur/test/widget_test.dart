@@ -15,7 +15,6 @@ void useLandscapeTablet(WidgetTester tester) {
 
 void main() {
   final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
-  final AppLocalizations wo = lookupAppLocalizations(const Locale('wo'));
 
   Future<ProviderContainer> pumpApp(WidgetTester tester) async {
     final ProviderContainer container = ProviderContainer();
@@ -55,7 +54,6 @@ void main() {
     await pumpApp(tester);
 
     expect(find.text(fr.homeTagline), findsOneWidget);
-    expect(find.text(wo.homeTagline), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -79,10 +77,7 @@ void main() {
     expect(router.configuration.routes, hasLength(1));
   });
 
-  test('les textes wolof sont tous renseignés', () {
-    expect(wo.appTitle, isNot(fr.appTitle));
-    expect(wo.homeTagline, isNot(fr.homeTagline));
-    expect(wo.homeStatus, isNot(fr.homeStatus));
-    expect(wo.currentLanguage, isNot(fr.currentLanguage));
+  test('français seul : aucune autre langue déclarée (ADR 0057)', () {
+    expect(AppLocalizations.supportedLocales, const <Locale>[Locale('fr')]);
   });
 }
