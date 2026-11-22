@@ -38,6 +38,8 @@ Réponses écrites du product owner titulaire du 8 novembre 2026, au choix parmi
 
 Le lot 1 livré au 22 décembre comprend toutes les stories P0, la notation (L1-SAF-02) et les quatre P1 maintenus par D2. **L1-PRC-02 (codes promotionnels) et L1-PAY-03 (remboursement) passent après le 22 décembre, avant l'ouverture au public.** Ils changent le périmètre du lot 1 de l'ADR 0013 : la mention est ajoutée en tête de `lot-1.md`. Pendant le pilote, un remboursement se fait hors plateforme, noté par le support ; il n'y a pas de code promotionnel.
 
+**Mise à jour du 22 novembre 2026 (ADR 0064)** : le premier levier de la section 0.6 est appliqué. L1-DRV-03, la fin de L1-DRV-04, L1-PAY-04 et la fin de L1-TRK-03 (circulation hors service) passent aussi après le 22 décembre, faute de démarrage des flux mobiles au 16 novembre (socle mobile #281 à #283 bloqué depuis le 12 novembre, repris par l'agent `mobile` le 22 novembre). Le lot 1 livré au 22 décembre comprend donc les stories P0 et la notation (L1-SAF-02). Les coupes de l'option C ne sont pas décidées : elles seront reposées au point du 27 novembre, après la première mesure du débit mobile.
+
 ### 0.3 État réel au 12 novembre 2026 **[M]** (dépôt, issues et pull requests lues le 12 novembre)
 
 | Mesure | Valeur | Base |
@@ -354,7 +356,7 @@ D2, « au cas par cas », a retenu deux reports. Les P1 ont été ajoutées au l
 | L1-PRC-02 Codes promotionnels | 6 (C 3, BO 2, P 1) | **Reportée après le 22 décembre**, avant l'ouverture au public |
 | L1-PAY-03 Remboursement | 5 (C 3, BO 2) | **Reportée après le 22 décembre**, avant l'ouverture au public ; pendant le pilote, remboursement hors plateforme noté par le support |
 
-Restent dans le 22 décembre, par décision de D2 : L1-DRV-03 (5 parties : C 3, BO 2, et une revue de conformité lourde, #25 et #33), la fin de L1-TRK-03 (3 : C 2, BO 1), la fin de L1-DRV-04 (2 : C 1, Ch 1) et L1-PAY-04 (3 : C 2, P 1). Ces 13 parties sont le **premier levier** de la section 0.6, à reposer « au cas par cas » au titulaire si la marge passe sous 2 jours. L1-SAF-02 reste dans le périmètre : le critère 2 de G2 exige une course « notée ». L1-FLT-02 (P1) et L1-TRK-04 (P2) sont déjà faites.
+**Mise à jour du 22 novembre 2026 (ADR 0064)** : les 13 parties ci-dessous sont reportées après le 22 décembre (premier levier appliqué). Texte d'origine : restaient dans le 22 décembre, par décision de D2 : L1-DRV-03 (5 parties : C 3, BO 2, et une revue de conformité lourde, #25 et #33), la fin de L1-TRK-03 (3 : C 2, BO 1), la fin de L1-DRV-04 (2 : C 1, Ch 1) et L1-PAY-04 (3 : C 2, P 1). Ces 13 parties sont le **premier levier** de la section 0.6, à reposer « au cas par cas » au titulaire si la marge passe sous 2 jours. L1-SAF-02 reste dans le périmètre : le critère 2 de G2 exige une course « notée ». L1-FLT-02 (P1) et L1-TRK-04 (P2) sont déjà faites.
 
 ### 6.2 Coupes prédéfinies de l'option C (repli, après le levier 1 de 6.1)
 
