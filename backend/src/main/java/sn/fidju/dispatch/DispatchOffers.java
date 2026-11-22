@@ -30,6 +30,12 @@ interface DispatchOffers {
     /** Chauffeurs qui ont une proposition en attente, pour n'importe quelle course. */
     Set<UUID> driversWithPendingOffer();
 
+    /** Proposition par son identifiant, quel que soit son statut. Sans verrou de ligne : voir {@link #lockProposals}. */
+    Optional<StoredOffer> findById(UUID offerId);
+
+    /** Proposition en attente du chauffeur (il n'en a qu'une au plus, index unique de la migration V34). */
+    Optional<StoredOffer> findPendingOfDriver(UUID driverId);
+
     /** Écrit une nouvelle proposition en attente. */
     void insert(NewOffer offer);
 
@@ -69,6 +75,32 @@ interface DispatchOffers {
             int pickupDistanceMeters,
             Instant offeredAt,
             Instant expiresAt) {}
+
+    /** Proposition relue, avec son statut courant. */
+    record StoredOffer(
+            UUID id,
+            UUID rideId,
+            UUID driverId,
+            UUID vehicleId,
+            UUID shiftId,
+            int attempt,
+            OfferStatus status,
+            int pickupEtaSeconds,
+            int pickupDistanceMeters,
+            Instant offeredAt,
+            Instant expiresAt) {
+
+        /** Vrai si l'échéance est atteinte à cet instant, comme la tâche d'expiration ({@code expires_at <= now}). */
+        boolean isDueAt(Instant now) {
+            return !now.isBefore(expiresAt);
+        }
+
+        /** La même proposition avec un autre statut. */
+        StoredOffer withStatus(OfferStatus newStatus) {
+            return new StoredOffer(id, rideId, driverId, vehicleId, shiftId, attempt, newStatus, pickupEtaSeconds,
+                    pickupDistanceMeters, offeredAt, expiresAt);
+        }
+    }
 
     /** Proposition échue. */
     record DueOffer(UUID id, UUID rideId, int attempt) {}

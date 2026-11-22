@@ -35,6 +35,14 @@ class JdbcDispatchOffers implements DispatchOffers {
 
     private static final String DRIVERS_PENDING = "SELECT driver_id FROM fidju.dispatch_offers WHERE status = 'PENDING'";
 
+    private static final String COLUMNS = "id, ride_id, driver_id, vehicle_id, shift_id, attempt, status,"
+            + " pickup_eta_seconds, pickup_distance_meters, offered_at, expires_at";
+
+    private static final String BY_ID = "SELECT " + COLUMNS + " FROM fidju.dispatch_offers WHERE id = :id";
+
+    private static final String PENDING_OF_DRIVER =
+            "SELECT " + COLUMNS + " FROM fidju.dispatch_offers WHERE driver_id = :driverId AND status = 'PENDING'";
+
     private static final String INSERT = "INSERT INTO fidju.dispatch_offers (id, ride_id, driver_id, vehicle_id,"
             + " shift_id, attempt, status, pickup_eta_seconds, pickup_distance_meters, offered_at, expires_at)"
             + " VALUES (:id, :rideId, :driverId, :vehicleId, :shiftId, :attempt, 'PENDING', :eta, :distance,"
@@ -82,6 +90,32 @@ class JdbcDispatchOffers implements DispatchOffers {
     public Set<UUID> driversWithPendingOffer() {
         List<UUID> drivers = jdbc.queryForList(DRIVERS_PENDING, Map.<String, Object>of(), UUID.class);
         return new HashSet<>(drivers);
+    }
+
+    @Override
+    public Optional<StoredOffer> findById(UUID offerId) {
+        return jdbc.query(BY_ID, Map.of("id", offerId), JdbcDispatchOffers::stored).stream().findFirst();
+    }
+
+    @Override
+    public Optional<StoredOffer> findPendingOfDriver(UUID driverId) {
+        return jdbc.query(PENDING_OF_DRIVER, Map.of("driverId", driverId), JdbcDispatchOffers::stored).stream()
+                .findFirst();
+    }
+
+    private static StoredOffer stored(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        return new StoredOffer(
+                rs.getObject("id", UUID.class),
+                rs.getObject("ride_id", UUID.class),
+                rs.getObject("driver_id", UUID.class),
+                rs.getObject("vehicle_id", UUID.class),
+                rs.getObject("shift_id", UUID.class),
+                rs.getInt("attempt"),
+                OfferStatus.valueOf(rs.getString("status")),
+                rs.getInt("pickup_eta_seconds"),
+                rs.getInt("pickup_distance_meters"),
+                rs.getObject("offered_at", java.time.OffsetDateTime.class).toInstant(),
+                rs.getObject("expires_at", java.time.OffsetDateTime.class).toInstant());
     }
 
     @Override

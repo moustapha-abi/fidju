@@ -87,6 +87,9 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code OPERATOR} ; {@code POST /api/v1/rides/{rideId}/arrive}, {@code POST /api/v1/rides/{rideId}/start} et
  *       {@code POST /api/v1/rides/{rideId}/complete} et {@code PUT /api/v1/rides/{rideId}/dropoff} : en plus, le rôle
  *       {@code DRIVER} ; vérifiés par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/dispatch/offers/current}, {@code POST /api/v1/dispatch/offers/{offerId}/accept} et
+ *       {@code POST /api/v1/dispatch/offers/{offerId}/decline} : en plus, le rôle {@code DRIVER}, vérifié par le filtre
+ *       de la même façon ;
  *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/admin/dispatch/settings} : en plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ;
@@ -277,6 +280,14 @@ class SecurityConfiguration {
      */
     static final String[] RIDE_DRIVER_TRANSITION_PATHS = {
         "/api/v1/rides/*/arrive", "/api/v1/rides/*/start", "/api/v1/rides/*/complete"
+    };
+
+    /**
+     * Propositions de course au chauffeur ({@code getCurrentDispatchOffer}, {@code acceptDispatchOffer} et
+     * {@code declineDispatchOffer}, tag {@code dispatch}, L1-DSP-01, partie 4b) : {@code x-roles: [DRIVER]}.
+     */
+    static final String[] DISPATCH_OFFER_PATHS = {
+        "/api/v1/dispatch/offers/current", "/api/v1/dispatch/offers/*/accept", "/api/v1/dispatch/offers/*/decline"
     };
 
     /** Destination d'une course hélée ({@code setRideDropoff}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
@@ -479,6 +490,9 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_DRIVER_TRANSITION_PATHS).hasRole(Role.DRIVER.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_DROPOFF_PATH).hasRole(Role.DRIVER.name())
+                        // Propositions de course au chauffeur (x-roles [DRIVER]) : refus au filtre des autres rôles, avant
+                        // toute lecture de l'en-tête Idempotency-Key ou du corps (même principe que C57).
+                        .requestMatchers(DISPATCH_OFFER_PATHS).hasRole(Role.DRIVER.name())
                         // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
                         .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())

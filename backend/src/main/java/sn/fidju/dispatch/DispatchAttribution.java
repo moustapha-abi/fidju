@@ -179,6 +179,17 @@ class DispatchAttribution {
         }
     }
 
+    /**
+     * Le chauffeur vient de refuser sa proposition : la course est proposée au candidat suivant, ou basculée chez
+     * l'opérateur. Le chauffeur qui a refusé n'est pas reproposé ({@link #rankedCandidates} écarte tout chauffeur à qui la
+     * course a déjà été proposée, quelle qu'ait été l'issue). L'appelant a déjà pris le verrou du module
+     * ({@link DispatchOffers#lockProposals}) et clos la proposition refusée.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void proposeNextAfterDecline(UUID rideId) {
+        proposeNext(rideId);
+    }
+
     private void proposeNext(UUID rideId) {
         Optional<DispatchSettings> current = settings.current();
         if (current.isEmpty()) {

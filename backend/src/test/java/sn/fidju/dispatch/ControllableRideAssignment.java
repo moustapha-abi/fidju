@@ -1,5 +1,6 @@
 package sn.fidju.dispatch;
 
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -48,6 +49,11 @@ final class ControllableRideAssignment implements RideAssignment {
             throw new IllegalStateException(e);
         }
         return real.handOverToOperator(rideId);
+    }
+
+    @Override
+    public DriverAssignment assign(UUID rideId, UUID driverId, UUID vehicleId, UUID shiftId, Instant occurredAt) {
+        return real.assign(rideId, driverId, vehicleId, shiftId, occurredAt);
     }
 
     @TestConfiguration(proxyBeanMethods = false)

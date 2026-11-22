@@ -21,7 +21,9 @@
  *
  * <p>API publique : l'événement {@link sn.fidju.ride.RideStatusChanged} et ses types ({@link sn.fidju.ride.RideStatus},
  * {@link sn.fidju.ride.RideOrigin}), selon {@code docs/conception/evenements-modules.md}, section 3.6 ; la bascule en
- * dispatch opérateur ({@link sn.fidju.ride.RideAssignment#handOverToOperator}), appelée par le module {@code dispatch} ;
+ * dispatch opérateur ({@link sn.fidju.ride.RideAssignment#handOverToOperator}) et l'attribution au chauffeur qui accepte une
+ * proposition ({@link sn.fidju.ride.RideAssignment#assign}, {@code RECHERCHE} → {@code ACCEPTEE}, auteur le chauffeur,
+ * L1-DSP-01, partie 4b), appelées par le module {@code dispatch} ;
  * la course à payer, verrouillée, et le passage à {@code PAYEE} sur un paiement réussi
  * ({@link sn.fidju.ride.RidePaymentUpdates}), appelés par le module {@code payment} dans sa transaction (L1-PAY-01,
  * partie 1 : prix final, heure du paiement et dernier paiement, colonnes de la migration V21) ; les courses
@@ -29,7 +31,9 @@
  * {@code payment} pour la liste « Courses non payées » ({@code listUnpaidRides}, L1-PAY-02, partie 1), dans la vue
  * {@code Ride} de {@code getRide} ; le statut et le départ d'une course
  * ({@link sn.fidju.ride.RideQueries#findSearch}, lus par le module {@code dispatch} pour chercher un chauffeur, L1-DSP-01,
- * partie 4a) ; le statut et les personnes d'une course
+ * partie 4a) ; ce qu'une proposition montre au chauffeur ({@link sn.fidju.ride.RideQueries#findOffered}) et la course
+ * vue par son chauffeur ({@link sn.fidju.ride.RideQueries#findForDriver}, pour le rejeu d'une acceptation, partie 4b) ;
+ * le statut et les personnes d'une course
  * ({@link sn.fidju.ride.RideQueries#findParties}, identifiants seulement), lus par le module {@code safety}
  * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1 ; le compte passager y vaut {@code null} tant que L1-RID-01 ne lie pas
  * les courses à un compte).
@@ -40,8 +44,7 @@
  *
  * <p>Pas encore : commande depuis l'app passager ({@code createPassengerRide}, L1-RID-01) et lien d'une course à un
  * compte passager, échéance du paiement mobile à la
- * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), attribution automatique
- * (L1-DSP-01 : en attendant, toute course qui entre en {@code RECHERCHE} bascule aussitôt chez l'opérateur), SMS au
+ * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
  * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres

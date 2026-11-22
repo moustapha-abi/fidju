@@ -8,6 +8,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.time.Clock;
 import java.time.Duration;
@@ -270,6 +271,16 @@ class UnpaidRideListingBoundTests {
 
         @Override
         public Optional<RideParties> findParties(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<OfferedRide> findOffered(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<JsonNode> findForDriver(UUID rideId, UUID driverId, UUID vehicleId) {
             throw new UnsupportedOperationException();
         }
     }

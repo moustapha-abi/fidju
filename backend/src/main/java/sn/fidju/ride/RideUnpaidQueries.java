@@ -1,5 +1,6 @@
 package sn.fidju.ride;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -7,9 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.account.Role;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.ride.RideViews.RideView;
 import sn.fidju.ride.RideViews.VehicleSummary;
@@ -39,6 +42,38 @@ class RideUnpaidQueries implements RideQueries {
     public Optional<RideSearch> findSearch(UUID rideId) {
         Objects.requireNonNull(rideId, "rideId");
         return rides.findById(rideId).map(ride -> new RideSearch(ride.id(), ride.status(), ride.pickup().point()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<OfferedRide> findOffered(UUID rideId) {
+        Objects.requireNonNull(rideId, "rideId");
+        return rides.findById(rideId)
+                .map(ride -> new OfferedRide(
+                        ride.id(),
+                        ride.status(),
+                        offeredPlace(ride.pickup()),
+                        offeredPlace(ride.dropoff()),
+                        ride.announcedPriceXof(),
+                        ride.amountDueXof(),
+                        ride.paymentMethod().name()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<JsonNode> findForDriver(UUID rideId, UUID driverId, UUID vehicleId) {
+        Objects.requireNonNull(rideId, "rideId");
+        Objects.requireNonNull(driverId, "driverId");
+        Objects.requireNonNull(vehicleId, "vehicleId");
+        RideReader reader = new RideReader(driverId, Set.of(Role.DRIVER), vehicleId);
+        return rides.findById(rideId)
+                .filter(ride -> RideRules.isAssignedDriverOnCallingVehicle(reader, ride))
+                .map(ride -> mapper.valueToTree(
+                        RideView.of(ride, VehicleSummary.of(fleet.getVehicle(ride.vehicleId())), reader)));
+    }
+
+    private static OfferedPlace offeredPlace(Place place) {
+        return place == null ? null : new OfferedPlace(place.point(), place.label(), place.landmarkId());
     }
 
     @Override
