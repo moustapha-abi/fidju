@@ -65,7 +65,8 @@ class RideAnonymization {
 
     private static final Pattern IDEMPOTENT_RETENTION =
             Pattern.compile("^fidju\\.([a-z0-9-]+)\\.idempotent-responses\\.retention$");
-    private static final Pattern CONSTRAINT = Pattern.compile("(?:constraint|contrainte) \"([A-Za-z0-9_]+)\"");
+    private static final Pattern CONSTRAINT = Pattern.compile(
+            "(?:constraint|contrainte)[^\"\u00ab\u00bb\\n]{0,40}[\"\u00ab\u00bb]\\s*([A-Za-z0-9_]+)\\s*[\"\u00ab\u00bb]");
 
     /** Plus long séjour d'une course impayée dans la liste : 364 jours (contrat 3.8.0, ADR 0061, décision 9). */
     private static final Duration UNPAID_LISTING_MAX = Duration.ofDays(364);
@@ -213,7 +214,8 @@ class RideAnonymization {
         return result;
     }
 
-    private static String constraintOf(Throwable error) {
+    /** Nom de la contrainte violée, lu dans le message de la base (anglais ou français), ou {@code inconnue}. */
+    static String constraintOf(Throwable error) {
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             String message = cause.getMessage();
             if (message == null) {

@@ -36,7 +36,7 @@ import sn.fidju.TestDatabaseConfiguration;
  * verrou d'une autre transaction, invariants et journal.
  *
  * <p>Aucune planification : la tâche est appelée directement. <strong>Données de test fictives</strong> : numéros
- * {@code +22170000000x}, noms et indications inventés, points arbitraires autour de 0, 0.
+ * {@code +22170000000x}, noms et indications inventés, points de Ziguinchor fictifs ({@code -16.27311}, {@code -16.26654}).
  */
 @SpringBootTest
 @Import(TestDatabaseConfiguration.class)
@@ -83,6 +83,10 @@ class RideAnonymizationIntegrationTests {
         jdbc.update("DELETE FROM fidju.payments");
         jdbc.update("DELETE FROM fidju.ride_events");
         jdbc.update("DELETE FROM fidju.rides");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations WHERE shift_id = ?", SHIFT);
+        jdbc.update("DELETE FROM fidju.cash_handovers WHERE shift_id = ?", SHIFT);
+        jdbc.update("DELETE FROM fidju.shifts WHERE id = ?", SHIFT);
+        jdbc.update("DELETE FROM fidju.vehicles WHERE id = ?", VEHICLE);
     }
 
     private RideAnonymization task(int batchSize) {
@@ -222,6 +226,7 @@ class RideAnonymizationIntegrationTests {
     @Test
     void versionEventsAmountsPaymentsAndHandoversAreUntouched() {
         UUID id = insert(LIMIT.minusDays(1), "TERMINEE");
+        insertCashHandover();
         jdbc.update(
                 "INSERT INTO fidju.ride_events (id, ride_id, sequence, from_status, to_status, actor_role, recorded_at)"
                         + " VALUES (?, ?, 1, NULL, 'TERMINEE', 'SYSTEM', now())",
@@ -244,15 +249,22 @@ class RideAnonymizationIntegrationTests {
     }
 
     /**
-     * Empreinte de tout ce que l'anonymisation ne doit pas toucher : colonnes de la course hors client, journal des
-     * transitions, paiements, remises de caisse (vide dans ce jeu d'essai : aucune ligne ne les référence).
+     * Empreinte de tout ce que l'anonymisation ne doit pas toucher : toutes les colonnes de la course sauf les six
+     * effacées, {@code anonymized_at} et {@code revision} (liste lue dans {@code information_schema}, donc complète
+     * aussi pour les colonnes ajoutées plus tard), journal des transitions, paiements, remises de caisse.
      */
     private String untouchedSnapshot() {
+        List<String> columns = jdbc.queryForList(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = 'fidju'"
+                        + " AND table_name = 'rides' AND column_name NOT IN ('customer_phone', 'customer_name',"
+                        + " 'customer_language', 'driver_note', 'pickup_landmark_id', 'dropoff_landmark_id',"
+                        + " 'anonymized_at', 'revision') ORDER BY column_name",
+                String.class);
+        assertThat(columns).contains("version", "final_price_xof", "payment_status", "pickup_point", "status");
+        String rideRow = String.join(
+                " || '|' || ", columns.stream().map(c -> "coalesce(r." + c + "::text, '~')").toList());
         return jdbc.queryForObject(
-                "SELECT (SELECT coalesce(string_agg(concat_ws('|', id, origin, status, version, driver_id, vehicle_id,"
-                        + " shift_id, fare_id, announced_price_xof, discount_xof, amount_due_xof, payment_method,"
-                        + " created_at, pickup_point::text, dropoff_point::text), ';' ORDER BY id), '')"
-                        + " FROM fidju.rides)"
+                "SELECT (SELECT coalesce(string_agg(" + rideRow + ", ';' ORDER BY r.id), '') FROM fidju.rides r)"
                         + " || '#' || (SELECT coalesce(string_agg(t::text, ';' ORDER BY id), '') FROM fidju.ride_events t)"
                         + " || '#' || (SELECT coalesce(string_agg(t::text, ';' ORDER BY id), '') FROM fidju.payments t)"
                         + " || '#' || (SELECT coalesce(string_agg(t::text, ';' ORDER BY id), '')"
@@ -268,15 +280,19 @@ class RideAnonymizationIntegrationTests {
 
         task(10).anonymize();
 
-        String log = output.getAll();
-        assertThat(log).contains("1 course(s) anonymisée(s)").contains(LIMIT.toString());
-        assertThat(log)
-                .doesNotContain(PHONE)
-                .doesNotContain(NAME)
-                .doesNotContain(NOTE)
-                .doesNotContain(id.toString())
-                .doesNotContain("0.2")
-                .doesNotContain("POINT");
+        String all = output.getAll();
+        String line = all.lines().filter(l -> l.contains("anonymisée(s)")).findFirst().orElseThrow();
+        assertThat(line).contains("1 course(s) anonymisée(s)").contains(LIMIT.toString());
+        for (String text : List.of(line, all)) {
+            assertThat(text)
+                    .doesNotContain(PHONE)
+                    .doesNotContain(NAME)
+                    .doesNotContain(NOTE)
+                    .doesNotContain(id.toString())
+                    .doesNotContain("-16.27311")
+                    .doesNotContain("-16.26654")
+                    .doesNotContain("POINT");
+        }
     }
 
     @Test
@@ -289,7 +305,68 @@ class RideAnonymizationIntegrationTests {
         assertThat(output.getAll().substring(before)).doesNotContain("anonymisée");
     }
 
+    // ---------------------------------------------------------------- échec
+
+    @Test
+    void aRefusedUpdateIsLoggedAndThrownWithTheConstraintNameOnly(CapturedOutput output) {
+        UUID id = insert(LIMIT.minusDays(1), "TERMINEE");
+        JdbcTemplate owner = TestDatabase.owner();
+        // Contrainte temporaire, non validée sur l'existant : elle refuse toute ligne écrite avec un marqueur.
+        owner.execute("ALTER TABLE fidju.rides ADD CONSTRAINT rides_test_refuse_ck CHECK (anonymized_at IS NULL)"
+                + " NOT VALID");
+        try {
+            org.assertj.core.api.ThrowableAssert.ThrowingCallable call = () -> task(10).anonymize();
+            Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(call);
+
+            assertThat(thrown).isInstanceOf(IllegalStateException.class).hasNoCause();
+            assertThat(thrown.getMessage()).contains("rides_test_refuse_ck");
+            String all = output.getAll();
+            assertThat(all).contains("contrainte rides_test_refuse_ck");
+            for (String text : List.of(thrown.getMessage(), all)) {
+                assertThat(text)
+                        .doesNotContain(PHONE)
+                        .doesNotContain(NAME)
+                        .doesNotContain(NOTE)
+                        .doesNotContain(id.toString())
+                        .doesNotContain("-16.27311")
+                        .doesNotContain("Failing row")
+                        .doesNotContain("Detail");
+            }
+        } finally {
+            owner.execute("ALTER TABLE fidju.rides DROP CONSTRAINT rides_test_refuse_ck");
+        }
+        // Le lot refusé est annulé en entier : la course garde ses données et sa révision.
+        assertThat(isAnonymized(id)).isFalse();
+        assertThat(phone(id)).isEqualTo(PHONE);
+        assertThat(revision(id)).isEqualTo(2L);
+    }
+
     // ---------------------------------------------------------------- aides
+
+    private static final UUID VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-0000000009a1");
+    private static final UUID SHIFT = UUID.fromString("0190d0a0-0000-7000-8000-0000000009a2");
+    private static final UUID DRIVER = UUID.fromString("5d1f0a8e-0000-4000-8000-0000000009a3");
+
+    /** Véhicule, service fermé et remise de caisse à valider : ils ne doivent pas bouger. */
+    private void insertCashHandover() {
+        jdbc.update(
+                "INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status, created_at)"
+                        + " VALUES (?, 'ZG-AN1', 'Modèle fictif', 3, 0, 'ACTIVE', now())",
+                VEHICLE);
+        jdbc.update(
+                "INSERT INTO fidju.shifts (id, driver_id, vehicle_id, status, started_at, start_odometer_km, ended_at,"
+                        + " end_odometer_km) VALUES (?, ?, ?, 'CLOSED', now() - interval '10 hours', 100, now(), 110)",
+                SHIFT,
+                DRIVER,
+                VEHICLE);
+        jdbc.update(
+                "INSERT INTO fidju.cash_handovers (id, shift_id, driver_id, status, cash_ride_count,"
+                        + " expected_amount_xof, declared_amount_xof, created_at)"
+                        + " VALUES (?, ?, ?, 'PENDING_VALIDATION', 1, 500, 500, now())",
+                UUID.randomUUID(),
+                SHIFT,
+                DRIVER);
+    }
 
     private boolean isAnonymized(UUID id) {
         return Boolean.TRUE.equals(
@@ -312,8 +389,8 @@ class RideAnonymizationIntegrationTests {
                         + " announced_price_xof, discount_xof, amount_due_xof, payment_method, customer_phone,"
                         + " customer_name, customer_language, price_estimate_id, driver_note, pickup_landmark_id,"
                         + " dropoff_landmark_id, created_at)"
-                        + " VALUES (?, 'OPERATEUR', ?, 2, 2, ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
-                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH', ?, ?, 'fr', ?,"
+                        + " VALUES (?, 'OPERATEUR', ?, 2, 2, ST_SetSRID(ST_MakePoint(-16.27311, 12.58337), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(-16.26654, 12.59021), 4326)::geography, ?, 500, 0, 500, 'CASH', ?, ?, 'fr', ?,"
                         + " ?, ?, ?, ?)",
                 id,
                 status,
