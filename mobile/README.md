@@ -127,6 +127,12 @@ Les providers sont la seule colle entre couches.
 - les redirections (session absente, service ouvert, appareil révoqué) sont des gardes `RouteGuard` : `String? Function(Ref ref, GoRouterState state)`, qui lisent l'état Riverpod et renvoient l'adresse de redirection ou `null`. `refreshOn` liste les providers dont un changement relance les gardes. Les gardes ne servent qu'à l'affichage : l'autorisation reste au cœur ;
 - les liens profonds du système sont ignorés (`acceptPlatformLinks: false`). L'app chauffeur le garde ; l'app passager ne l'active que lorsqu'elle déclare des liens, qui passent alors par les mêmes gardes.
 
+- aucun lien profond du système n'est ouvert tant qu'aucun n'est déclaré : `flutter_deeplinking_enabled` vaut `false` dans les deux manifestes Android et `FlutterDeepLinkingEnabled` vaut `NO` dans l'`Info.plist` de l'app passager (à passer à `true` avec la première story de liens) ;
+- un écran protégé n'existe que sous forme de `GoRoute` : jamais de `Navigator.push(MaterialPageRoute(…))` direct, qui contourne les gardes ;
+- une garde compare `state.matchedLocation` (pas l'adresse complète avec ses paramètres) et renvoie `null` sur sa propre destination, sans quoi elle boucle jusqu'à la limite de `go_router` ;
+- aucune donnée personnelle dans les chemins ni les paramètres de route (ni numéro, ni nom, ni position) : un identifiant opaque (`/course/:id`) suffit ;
+- avec la première garde métier, ajouter les tests « déconnexion pendant un écran protégé » (bascule seule vers la connexion, sans appel à `go`, grâce à `refreshOn`) et le même contrôle avec `push`.
+
 **Exemple complet : l'écran d'accueil.** `main.dart` pose le `ProviderScope` ; `app.dart` (`ConsumerWidget`) lit `appRouterProvider` et le passe à `MaterialApp.router` ; `app_router.dart` déclare la route `/` vers `HomeScreen`, qui lit ses textes dans `AppLocalizations`. L'accueil n'a pas encore d'état métier. Modèle d'un état métier, à copier pour la première histoire qui en a un :
 
 ```dart
