@@ -90,6 +90,7 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen> {
           FidjuTextField(
             key: const ValueKey<String>('destination-field'),
             label: l10n.destinationFieldLabel,
+            hintText: l10n.destinationFieldHint,
             icon: Icons.search,
             controller: _controller,
             textInputAction: TextInputAction.search,
@@ -101,10 +102,20 @@ class _DestinationScreenState extends ConsumerState<DestinationScreen> {
               padding: const EdgeInsets.symmetric(vertical: FidjuSpacing.xl),
               child: Semantics(
                 liveRegion: true,
-                child: Text(
-                  l10n.destinationNoMatch,
-                  textAlign: TextAlign.center,
-                  style: text.bodyLarge,
+                child: Column(
+                  children: <Widget>[
+                    Text(
+                      l10n.destinationNoMatch,
+                      textAlign: TextAlign.center,
+                      style: text.bodyLarge,
+                    ),
+                    const SizedBox(height: FidjuSpacing.sm),
+                    Text(
+                      l10n.destinationNoMatchHint,
+                      textAlign: TextAlign.center,
+                      style: text.bodyMedium,
+                    ),
+                  ],
                 ),
               ),
             )

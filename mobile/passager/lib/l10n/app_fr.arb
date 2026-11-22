@@ -24,6 +24,10 @@
   "@destinationFieldLabel": {
     "description": "Libellé du champ de recherche d'un repère."
   },
+  "destinationFieldHint": "Marché, gare, hôpital…",
+  "@destinationFieldHint": {
+    "description": "Texte indicatif du champ de recherche de la destination."
+  },
   "destinationOfflineBanner": "Hors connexion. Seuls les repères enregistrés sont proposés.",
   "@destinationOfflineBanner": {
     "description": "Bandeau affiché quand la liste vient de la copie locale faute de réseau."
@@ -31,6 +35,10 @@
   "destinationNoMatch": "Aucun repère ne correspond.",
   "@destinationNoMatch": {
     "description": "Message quand la recherche ne trouve aucun repère."
+  },
+  "destinationNoMatchHint": "Essayez un autre quartier ou effacez votre recherche.",
+  "@destinationNoMatchHint": {
+    "description": "Issue proposée sous le message « aucun repère ne correspond »."
   },
   "destinationLoading": "Chargement des repères…",
   "@destinationLoading": {

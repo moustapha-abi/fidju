@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:passager/features/ride/destination/landmark_store.dart';
+import 'package:passager/l10n/generated/app_localizations.dart';
 
 import 'support.dart';
 
@@ -34,8 +37,9 @@ Future<void> _shoot(
   String name, {
   required List<Override> overrides,
   String? query,
+  bool settle = true,
 }) async {
-  await pumpDestination(tester, overrides: overrides);
+  await pumpDestination(tester, overrides: overrides, settle: settle);
   if (query != null) {
     await tester.enterText(find.byType(TextField), query);
     await tester.pumpAndSettle();
@@ -98,5 +102,16 @@ void main() {
 
   testWidgets('capture : première récupération impossible', (WidgetTester tester) async {
     await _shoot(tester, '05-premiere-recuperation-impossible', overrides: overridesFor(offlineClient()));
+  });
+
+  testWidgets('capture : chargement des repères', (WidgetTester tester) async {
+    final Completer<ApiResponse> pending = Completer<ApiResponse>();
+    await _shoot(
+      tester,
+      '06-chargement',
+      overrides: overridesFor(FakeApiClient((RecordedCall call) => pending.future)),
+      settle: false,
+    );
+    expect(find.text(lookupAppLocalizations(const Locale('fr')).destinationLoading), findsOneWidget);
   });
 }
