@@ -39,6 +39,7 @@ Future<GoRouter> _pump(WidgetTester tester, AuthHarness h, {String start = '/con
       child: RepaintBoundary(
         key: const ValueKey<String>('capture'),
         child: MaterialApp.router(
+          debugShowCheckedModeBanner: false,
           theme: FidjuTheme.light(),
           locale: const Locale('fr'),
           supportedLocales: AppLocalizations.supportedLocales,
