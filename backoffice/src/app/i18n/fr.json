@@ -1494,6 +1494,8 @@
       "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La flotte n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
       "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus toutes les {{seconds}}\u00a0secondes.",
       "announceLive": "Direct rétabli\u00a0: les positions, les tablettes silencieuses, les sorties de zone et les alertes de sécurité s'affichent dès leur réception.",
       "announceFallback": "Direct interrompu\u00a0: la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes."

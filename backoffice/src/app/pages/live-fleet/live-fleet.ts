@@ -204,6 +204,8 @@ export class LiveFleet implements OnInit {
   protected readonly mode = this.realtime.modeOf(FLEET_POSITIONS_TOPIC);
   /** Positions poussées actives : la relecture toutes les 5 secondes est arrêtée. */
   protected readonly live = computed(() => this.mode() === 'live');
+  /** Accès refusé (401 ou 403) : la relecture est arrêtée, la ligne du mode ne l'annonce plus. */
+  protected readonly refreshPaused = computed(() => isAccessRefusal(this.fleet().error));
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
   protected readonly modeAnnouncement = new LiveMessage<Notice>();
 
@@ -317,6 +319,10 @@ export class LiveFleet implements OnInit {
         }
         if (live !== this.settledLive) {
           this.settledLive = live;
+          if (this.refreshPaused()) {
+            // Accès refusé : aucune relecture n'a lieu, le changement de mode n'est pas annoncé.
+            return;
+          }
           this.modeAnnouncement.set(
             live
               ? { key: 'liveFleet.mode.announceLive' }
