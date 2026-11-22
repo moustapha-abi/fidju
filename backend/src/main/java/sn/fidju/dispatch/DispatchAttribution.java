@@ -42,7 +42,9 @@ import sn.fidju.tracking.RoutingUnavailableException;
  *   <li>Les chauffeurs disponibles ({@link DriverAvailability#availableDrivers} : en service, véhicule {@code ACTIVE},
  *       sans course active) dont la dernière position en service <em>de leur service ouvert</em> (jamais celle d'un service
  *       précédent du véhicule, ADR 0047, décision 2) est dans le rayon paramétré autour du départ
- *       ({@link PositionQueries#findOnDutyWithin}) sont retenus ; un chauffeur qui a déjà une proposition en attente, ou
+ *       ({@link PositionQueries#findOnDutyWithin}) sont retenus, et écartés quand le délai « tablette silencieuse » est
+ *       fixé et que cette position a été reçue par le serveur il y a plus que ce délai (décision du 21 novembre 2026 ;
+ *       filtre appliqué par le module Suivi, aucun délai par défaut) ; un chauffeur qui a déjà une proposition en attente, ou
  *       à qui cette course a déjà été proposée, ne l'est pas.
  *   <li>Ils sont classés par temps d'arrivée au départ calculé par le service d'itinéraires
  *       ({@link RoutingService}, OSRM), pas à vol d'oiseau ({@link Candidate#ORDER}). La note du chauffeur n'entre pas

@@ -79,16 +79,24 @@ class PositionRepository {
      * (borne qui limite aussi la lecture aux morceaux récents de l'hypertable). Le filtre du rayon vient après : un
      * service dont la dernière position est hors du rayon n'est pas retenu sur une position plus ancienne qui serait
      * dans le rayon. Paramètres : tableaux de véhicules, de services et d'heures d'ouverture, puis longitude et latitude
-     * du centre, et rayon en mètres.
+     * du centre, et rayon en mètres. Le filtre d'ancienneté ({@link #LATEST_ON_DUTY_WITHIN_RECEIVED_SINCE}) porte, comme
+     * celui du rayon, sur cette dernière position seulement.
      */
     static final String LATEST_ON_DUTY_WITHIN = "SELECT v.vehicle_id, p.recorded_at,"
             + " ST_Y(p.point::geometry) AS lat, ST_X(p.point::geometry) AS lng"
             + " FROM unnest(?, ?, ?) AS v(vehicle_id, shift_id, started_at)"
-            + " CROSS JOIN LATERAL (SELECT recorded_at, point FROM vehicle_positions"
+            + " CROSS JOIN LATERAL (SELECT recorded_at, received_at, point FROM vehicle_positions"
             + " WHERE vehicle_positions.vehicle_id = v.vehicle_id AND vehicle_positions.shift_id = v.shift_id"
             + " AND on_duty AND recorded_at >= v.started_at"
             + " ORDER BY recorded_at DESC LIMIT 1) p"
             + " WHERE ST_DWithin(p.point, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)";
+
+    /**
+     * {@link #LATEST_ON_DUTY_WITHIN} avec, en plus, le filtre d'ancienneté « tablette silencieuse » : la dernière position
+     * du service ouvert n'est gardée que si le serveur l'a reçue ({@code received_at}, comme {@code SilentTabletAlerts},
+     * ADR 0015, point 6) à l'instant donné ou après. Dernier paramètre : cet instant.
+     */
+    static final String LATEST_ON_DUTY_WITHIN_RECEIVED_SINCE = LATEST_ON_DUTY_WITHIN + " AND p.received_at >= ?";
 
     /**
      * Position en service du service donné immédiatement <strong>antérieure</strong> à une heure de mesure (alerte
@@ -167,9 +175,15 @@ class PositionRepository {
     /**
      * Dernière position en service des services ouverts donnés qui est à au plus {@code radiusMeters} mètres de
      * {@code center} (voir {@link #LATEST_ON_DUTY_WITHIN}). Aucune coordonnée n'est journalisée.
+     *
+     * @param receivedNotBefore si non nul, la dernière position n'est gardée que si le serveur l'a reçue à cet instant
+     *     ou après ; nul, aucun filtre d'ancienneté
      */
     List<PositionQueries.VehiclePosition> findLatestOnDutyWithin(
-            Collection<PositionQueries.ShiftOnVehicle> shifts, GeoPoint center, int radiusMeters) {
+            Collection<PositionQueries.ShiftOnVehicle> shifts,
+            GeoPoint center,
+            int radiusMeters,
+            Instant receivedNotBefore) {
         if (shifts.isEmpty()) {
             return List.of();
         }
@@ -180,13 +194,17 @@ class PositionRepository {
                 distinct.stream().map(shift -> Timestamp.from(shift.startedAt())).toArray(Timestamp[]::new);
         return jdbc.query(
                 connection -> {
-                    PreparedStatement ps = connection.prepareStatement(LATEST_ON_DUTY_WITHIN);
+                    PreparedStatement ps = connection.prepareStatement(
+                            receivedNotBefore == null ? LATEST_ON_DUTY_WITHIN : LATEST_ON_DUTY_WITHIN_RECEIVED_SINCE);
                     ps.setArray(1, connection.createArrayOf("uuid", vehicleIds));
                     ps.setArray(2, connection.createArrayOf("uuid", shiftIds));
                     ps.setArray(3, connection.createArrayOf("timestamptz", startedAt));
                     ps.setDouble(4, center.lng());
                     ps.setDouble(5, center.lat());
                     ps.setDouble(6, radiusMeters);
+                    if (receivedNotBefore != null) {
+                        ps.setTimestamp(7, Timestamp.from(receivedNotBefore));
+                    }
                     return ps;
                 },
                 (rs, rowNum) -> new PositionQueries.VehiclePosition(

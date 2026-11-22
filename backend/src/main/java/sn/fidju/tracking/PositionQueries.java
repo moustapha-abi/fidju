@@ -27,8 +27,11 @@ public interface PositionQueries {
      * est plus loin, est absent du résultat ; une position en service d'un service précédent du même véhicule n'est
      * jamais retenue. L'ordre n'est pas défini. Lu dans la transaction de l'appelant s'il y en a une.
      *
-     * <p>L'âge de la position n'est pas filtré : c'est la dernière connue, quelle que soit son ancienneté
-     * ({@link VehiclePosition#recordedAt()} permet à l'appelant d'en juger).
+     * <p><strong>Ancienneté</strong> (décision du product owner titulaire du 21 novembre 2026, option B) : quand le
+     * délai « tablette silencieuse » est fixé ({@code fidju.tracking.silent-tablet-threshold-seconds}), un service dont
+     * la dernière position en service a été <strong>reçue</strong> par le serveur il y a plus que ce délai est absent du
+     * résultat, comme l'alerte le juge silencieux (même horloge, même heure de réception, ADR 0015, point 6). Sans délai
+     * fixé, aucun filtre d'ancienneté : c'est la dernière connue, quelle que soit son ancienneté.
      *
      * @param radiusMeters rayon en mètres, au moins 1
      */

@@ -16,7 +16,8 @@
  * <p>L1-DSP-01, partie 4a : attribution automatique ({@code DispatchAttribution}, lancée par l'écouteur
  * {@code OperatorHandover} quand une course entre en {@code RECHERCHE}). Les chauffeurs disponibles
  * ({@link sn.fidju.driver.DriverAvailability}) dont la dernière position en service est dans le rayon paramétré
- * ({@link sn.fidju.tracking.PositionQueries}) sont classés par temps d'arrivée OSRM
+ * ({@link sn.fidju.tracking.PositionQueries}) et, quand le délai « tablette silencieuse » est fixé, reçue dans ce délai
+ * (décision du 21 novembre 2026) sont classés par temps d'arrivée OSRM
  * ({@link sn.fidju.tracking.RoutingService}) ; la course est proposée au premier (table {@code dispatch_offers},
  * migration V34, une ligne par proposition ; événement {@link sn.fidju.dispatch.DispatchOfferMade}). Sans réponse dans
  * le délai paramétré, la proposition expire ({@code OfferExpiry}, tâche planifiée) et la course est proposée au
