@@ -203,6 +203,13 @@ fidju:
   # pricing:
   #   idempotent-responses:
   #     retention: 24h
+  # Conservation des propositions de course closes (table dispatch_offers ; sn.fidju.dispatch.DispatchOfferPurge) :
+  # 3 mois après la clôture, décision du product owner titulaire du 21 novembre 2026 (Q3 = A, PR #364), valeur par
+  # défaut dans DispatchOfferRetentionProperties. Une proposition en attente n'est jamais supprimée. Purge une fois par
+  # heure. Une valeur nulle, négative ou zéro empêche le cœur de démarrer.
+  # dispatch:
+  #   offers:
+  #     retention: P3M
   # ride:
   #   idempotent-responses:
   #     retention: 30d
