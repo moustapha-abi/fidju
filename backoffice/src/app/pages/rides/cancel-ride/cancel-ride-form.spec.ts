@@ -7,9 +7,10 @@ import {
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
 import { problem } from '../../../../testing/fleet-fixtures';
-import { ride } from '../../../../testing/ride-fixtures';
+import { anonymizedRide, ride } from '../../../../testing/ride-fixtures';
 import { DriverSummary, Ride, RIDE_STATUSES, RideStatus } from '../../../api/ride.models';
 import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
@@ -254,6 +255,24 @@ describe('Courses : annulation par l’opérateur', () => {
       const submit = drawer().querySelector('button[type="submit"]');
       expect(submit?.classList).toContain('btn-dark');
       expect(submit?.classList).not.toContain('btn-primary');
+    });
+
+    it('présente une course anonymisée sans départ ni destination, avec la mention', async () => {
+      const anonymized = anonymizedRide({
+        id: 'r-anon',
+        origin: 'OPERATEUR',
+        status: 'DEMANDEE',
+        createdAt: '2026-10-01T09:15:00Z',
+      });
+      await render([anonymized]);
+      await open(anonymized.id);
+
+      const recap = text(drawer().querySelector('[data-testid="cancel-ride-recap"]'));
+      expect(recap).toContain('Anonymisation 02/11/2027 · 03:00');
+      expect(recap).not.toContain('Course anonymisée le');
+      expect(recap).toContain('Effacé (course anonymisée)');
+      expect(recap).not.toContain('undefined');
+      expect(recap).not.toContain('Lieu sans libellé');
     });
 
     it('« Garder la course » ferme le volet sans requête et rend le focus à l’action', async () => {
@@ -630,30 +649,61 @@ describe('Courses : annulation par l’opérateur', () => {
       await settle();
     });
 
-    it('refus 403 : message clair, sans confirmation ni reconnexion', async () => {
-      await render();
-      await openAndConfirm();
-      expectCancel().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
-      await settle();
+    it.each([401, 403])(
+      'refus %i : le volet est fermé, la liste et les données du client effacées, motif non renvoyé',
+      async (status) => {
+        await render();
+        await openAndConfirm();
+        expectCancel().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
 
-      expect(drawer().textContent).toContain("Votre compte n'a pas le droit");
-      expect(drawer().querySelector('button[type="submit"]')).toBeNull();
-      expect(hasButton('Se reconnecter')).toBe(false);
-    });
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('fj-cancel-ride-form')).toBeNull();
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(text(root)).not.toContain(REASON);
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        if (status === 401) {
+          expectNoBackHome(root);
+          button('Se reconnecter').click();
+          expect(auth.login).toHaveBeenCalled();
+        } else {
+          expectBackHome(root);
+          expect(hasButton('Se reconnecter')).toBe(false);
+        }
+        expect(hasButton('Réessayer')).toBe(false);
+        http.expectNone((r) => r.method === 'POST' || r.url === RIDES_URL);
+      },
+    );
 
-    it('session expirée (401) : propose de se reconnecter, le motif reste saisi', async () => {
-      await render();
-      await openAndConfirm();
-      expectCancel().flush(problem(401, 'UNAUTHENTICATED'), {
-        status: 401,
-        statusText: 'Unauthorized',
-      });
-      await settle();
+    it.each([401, 403])(
+      'refus 409 puis refus %i de la relecture de la course : même état que pour l’envoi',
+      async (status) => {
+        await render();
+        await openAndConfirm();
+        expectCancel().flush(problem(409, 'RIDE_NOT_CANCELLABLE'), {
+          status: 409,
+          statusText: 'Conflict',
+        });
+        await settle();
+        expectRides().flush({ items: [ONGOING, TO_ASSIGN, ACCEPTED], nextCursor: null });
+        expectGetRide().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
 
-      expect(drawer().textContent).toContain("Votre session n'est plus valide");
-      expect(reason().value).toBe(REASON);
-      button('Se reconnecter', drawer()).click();
-      expect(auth.login).toHaveBeenCalled();
-    });
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      },
+    );
   });
 });

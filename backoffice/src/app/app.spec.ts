@@ -65,6 +65,7 @@ describe('App', () => {
       'Caisse',
       'Véhicules et tablettes',
       'Tarifs et zones',
+      "Réglages d'attribution",
       'Support',
       'Comptes',
     ]);
@@ -81,6 +82,7 @@ describe('App', () => {
         'Chauffeurs et services',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        "Réglages d'attribution",
       ],
     ],
     [
@@ -106,6 +108,7 @@ describe('App', () => {
         'Caisse',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        "Réglages d'attribution",
         'Support',
         'Comptes',
       ],
@@ -247,6 +250,25 @@ describe('App', () => {
 
     expect(root.querySelector('nav')).toBeNull();
     expect(root.querySelector('h1')?.textContent?.trim()).toBe('Votre session a expiré');
+    (root.querySelector('.status-card button') as HTMLButtonElement).click();
+    expect(auth.login).toHaveBeenCalledWith('/flotte');
+  });
+
+  it('affiche « Compte désactivé » sans redirection, et ne se reconnecte qu’au clic', async () => {
+    const fixture = TestBed.createComponent(App);
+    await TestBed.inject(Router).navigateByUrl('/flotte');
+    await fixture.whenStable();
+
+    auth.status.set('disabled');
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('nav')).toBeNull();
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Compte désactivé');
+    expect(root.querySelector('.status-text')?.textContent?.trim()).toBe(
+      'Votre compte est désactivé. Prévenez un administrateur de FIDJU.',
+    );
+    expect(auth.login).not.toHaveBeenCalled();
     (root.querySelector('.status-card button') as HTMLButtonElement).click();
     expect(auth.login).toHaveBeenCalledWith('/flotte');
   });

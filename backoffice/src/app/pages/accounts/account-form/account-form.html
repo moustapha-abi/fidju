@@ -1,5 +1,7 @@
 <form class="form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
-  <p class="form-text">{{ 'accounts.create.intro' | translate }}</p>
+  <p class="form-text">
+    {{ (editing() ? 'accounts.edit.intro' : 'accounts.create.intro') | translate }}
+  </p>
 
   <fieldset class="form-fieldset">
     <legend class="form-legend">{{ 'accounts.create.identity' | translate }}</legend>
@@ -98,7 +100,7 @@
         aria-describedby="account-email-help account-email-error"
       />
       <p class="field-help" id="account-email-help">
-        {{ 'accounts.create.emailHelp' | translate }}
+        {{ (editing() ? 'accounts.edit.emailHelp' : 'accounts.create.emailHelp') | translate }}
       </p>
       <fj-field-message
         messageId="account-email-error"
@@ -106,42 +108,23 @@
         [serverKey]="refusalKey('email')"
       />
     </div>
-
-    <div class="field">
-      <label class="field-label" for="account-language">
-        {{ 'accounts.create.language' | translate }}
-        <span class="field-optional">{{ 'form.optionalFeminine' | translate }}</span>
-      </label>
-      <select
-        id="account-language"
-        class="field-input"
-        formControlName="language"
-        [attr.aria-invalid]="invalid('language')"
-        aria-describedby="account-language-help account-language-error"
-      >
-        <option value="">{{ 'accounts.create.languageNone' | translate }}</option>
-        @for (language of languages; track language) {
-          <option [value]="language">{{ 'accounts.language.' + language | translate }}</option>
-        }
-      </select>
-      <p class="field-help" id="account-language-help">
-        {{ 'accounts.create.languageHelp' | translate }}
-      </p>
-      @if (refusalKey('language'); as key) {
-        <p class="field-error" id="account-language-error">{{ key | translate }}</p>
-      }
-    </div>
   </fieldset>
 
   <fieldset
     class="form-fieldset"
     formGroupName="roles"
-    aria-describedby="account-roles-help account-roles-error"
+    [attr.aria-describedby]="
+      rolesChanged()
+        ? 'account-roles-help account-roles-sessions account-roles-error'
+        : 'account-roles-help account-roles-error'
+    "
     data-testid="account-roles"
   >
     <legend class="form-legend">{{ 'accounts.create.roles' | translate }}</legend>
-    <p class="field-help" id="account-roles-help">
-      {{ 'accounts.create.rolesHelp' | translate }}
+    <p class="field-help" id="account-roles-help" data-testid="account-roles-help">
+      {{
+        (keepsAdmin() ? 'accounts.edit.rolesHelpAdmin' : 'accounts.create.rolesHelp') | translate
+      }}
     </p>
     <div class="role-choices">
       @for (role of roles; track role) {
@@ -160,6 +143,25 @@
       <p class="field-error" id="account-roles-error">
         {{ refusalKey('roles') ?? 'accounts.create.rolesRequired' | translate }}
       </p>
+    }
+    @if (rolesChanged()) {
+      <!-- Comportement du cœur (`updateUser`) : rappelé seulement si les rôles changent. -->
+      <div
+        class="alert alert-info"
+        id="account-roles-sessions"
+        role="status"
+        data-testid="account-roles-sessions"
+      >
+        <p class="session-note-line">{{ 'accounts.edit.sessionNote' | translate }}</p>
+        @if (driverInvolved()) {
+          <p class="session-note-line" data-testid="account-roles-sessions-driver">
+            {{ 'accounts.edit.sessionNoteDriver' | translate }}
+          </p>
+        }
+        <p class="session-note-line" data-testid="account-roles-sessions-self">
+          {{ 'accounts.edit.sessionNoteSelf' | translate }}
+        </p>
+      </div>
     }
   </fieldset>
 
@@ -183,7 +185,10 @@
           aria-describedby="account-employee-number-help account-employee-number-error"
         />
         <p class="field-help" id="account-employee-number-help">
-          {{ 'accounts.create.employeeNumberHelp' | translate }}
+          {{
+            (editing() ? 'accounts.edit.employeeNumberHelp' : 'accounts.create.employeeNumberHelp')
+              | translate
+          }}
         </p>
         <fj-field-message
           messageId="account-employee-number-error"
@@ -217,9 +222,17 @@
   }
 
   <!-- Aucun champ de mot de passe : il est défini dans Keycloak, hors du cœur. -->
-  <p class="alert alert-info" data-testid="account-password-help">
-    {{ 'accounts.create.passwordHelp' | translate }}
-  </p>
+  @if (!editing()) {
+    <p class="alert alert-info" data-testid="account-password-help">
+      {{ 'accounts.create.passwordHelp' | translate }}
+    </p>
+  }
+
+  @if (unchanged()) {
+    <div class="alert alert-info" role="status" data-testid="account-unchanged">
+      {{ 'form.unchanged' | translate }}
+    </div>
+  }
 
   @if (error(); as failure) {
     @if (showAlert(failure)) {
@@ -233,16 +246,34 @@
   }
 
   <div class="form-actions">
-    <button
-      type="button"
-      class="btn btn-secondary"
-      [disabled]="saving()"
-      (click)="cancelled.emit()"
-    >
-      {{ 'common.cancel' | translate }}
-    </button>
-    <button type="submit" class="btn btn-primary" [fjBusy]="saving()">
-      {{ (saving() ? 'common.saving' : 'accounts.create.submit') | translate }}
-    </button>
+    @if (closedOut()) {
+      <button type="button" class="btn btn-secondary" (click)="cancelled.emit()">
+        {{ 'accounts.edit.back' | translate }}
+      </button>
+    } @else {
+      <button
+        type="button"
+        class="btn btn-secondary"
+        [disabled]="saving()"
+        (click)="cancelled.emit()"
+      >
+        {{ 'common.cancel' | translate }}
+      </button>
+      <button
+        type="submit"
+        class="btn btn-primary"
+        [fjBusy]="saving()"
+        data-testid="account-form-submit"
+      >
+        {{
+          (saving()
+            ? 'common.saving'
+            : editing()
+              ? 'accounts.edit.submit'
+              : 'accounts.create.submit'
+          ) | translate
+        }}
+      </button>
+    }
   </div>
 </form>

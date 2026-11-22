@@ -140,6 +140,11 @@ class PositionApiIntegrationTests {
 
     @AfterEach
     void emptyTables() {
+        // Les alertes référencent véhicules et services (alerts_shift_fk) : supprimées avant les services.
+        jdbc.update("DELETE FROM fidju.alerts");
+        // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
+        // ce test n'en suppose aucune.
+        jdbc.update("DELETE FROM fidju.zones");
         // Les positions référencent véhicules et services : supprimées d'abord, pour les tests des autres modules.
         jdbc.update("DELETE FROM fidju.vehicle_positions");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
@@ -147,12 +152,12 @@ class PositionApiIntegrationTests {
         // Les créneaux planifiés (V12) référencent les véhicules et les services : supprimés d'abord.
         jdbc.update("DELETE FROM fidju.planned_shift_changes");
         jdbc.update("DELETE FROM fidju.planned_shifts");
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
-        jdbc.update("DELETE FROM fidju.odometer_readings");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
     }
 

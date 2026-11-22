@@ -28,7 +28,12 @@ import { AuthService } from '../../auth/auth.service';
 import { BusyButton } from '../../shared/busy-button';
 import { ErrorAlert } from '../../shared/error-alert';
 import { formatInteger } from '../../shared/format.pipes';
-import { acknowledgementIntroKey, commentLength, commentProblem } from './alert-acknowledgement';
+import {
+  acknowledgementIntroKey,
+  commentLength,
+  commentProblem,
+  isSafetyAlert,
+} from './alert-acknowledgement';
 
 /** Échec après lequel le serveur a pu enregistrer la prise en charge (ou le fait encore). */
 function isOutcomeUnknown(error: ApiError): boolean {
@@ -73,6 +78,10 @@ function thousands(value: number): string {
  * message en clair, plus de bouton d'envoi, et la liste est relue (`stale`) ; `400` : message sur
  * le commentaire, saisie gardée, focus sur le champ. Aucun texte reçu du serveur n'est affiché.
  *
+ * Alerte de sécurité (`SAFETY`) : l'accusé de réception arrête l'escalade par SMS ; sous le champ,
+ * « Ne notez aucun détail médical » (issue #59) ; pas de compte rendu structuré (question ouverte
+ * de l'issue #59).
+ *
  * Le commentaire est un texte libre : ni journalisé ni gardé dans le stockage du navigateur.
  */
 @Component({
@@ -106,6 +115,9 @@ export class AlertAcknowledgementForm {
 
   /** Effet de la prise en charge, avec la fermeture automatique propre au type de l'alerte. */
   protected readonly introKey = computed(() => acknowledgementIntroKey(this.alert()));
+
+  /** Alerte de sécurité : consigne médicale sous le champ, « Accuser réception » pour envoyer. */
+  protected readonly safety = computed(() => isSafetyAlert(this.alert()));
 
   protected readonly form = inject(NonNullableFormBuilder).group({ comment: [''] });
 
@@ -143,9 +155,12 @@ export class AlertAcknowledgementForm {
     return null;
   });
 
-  protected readonly submitKey = computed(() =>
-    this.saving() ? 'common.saving' : 'alertAck.submit',
-  );
+  protected readonly submitKey = computed(() => {
+    if (this.saving()) {
+      return 'common.saving';
+    }
+    return this.safety() ? 'alertAck.submitSafety' : 'alertAck.submit';
+  });
 
   private readonly commentInput = viewChild<ElementRef<HTMLTextAreaElement>>('commentInput');
 

@@ -148,4 +148,48 @@ describe('AccountApi', () => {
       expect(error.error.code).toBe('RIDE_IN_PROGRESS');
     });
   });
+
+  describe('modification (updateUser)', () => {
+    it('envoie un PATCH avec les seuls champs donnés et l’Idempotency-Key fournie', async () => {
+      const body = { firstName: 'Alioune', email: null };
+      const result = firstValueFrom(api.updateUser('compte/1', body, 'cle-5'));
+
+      const request = http.expectOne(`${URL}/compte%2F1`);
+      expect(request.request.method).toBe('PATCH');
+      expect(request.request.body).toEqual({ firstName: 'Alioune', email: null });
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-5');
+      request.flush(user({ firstName: 'Alioune' }));
+
+      expect((await result).firstName).toBe('Alioune');
+    });
+
+    it('n’envoie pas d’Idempotency-Key sans clé fournie', () => {
+      api.updateUser('u1', { lastName: 'Démo' }).subscribe();
+
+      const request = http.expectOne(`${URL}/u1`);
+      expect(request.request.method).toBe('PATCH');
+      expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+      request.flush(user());
+    });
+
+    it('transmet le refus 409 EMPLOYEE_NUMBER_ALREADY_EXISTS à l’appelant', async () => {
+      const result = firstValueFrom(
+        api.updateUser('u1', { driverProfile: { employeeNumber: 'X', licenseNumber: 'Y' } }, 'k'),
+      ).catch((error) => error);
+
+      http.expectOne(`${URL}/u1`).flush(
+        {
+          type: 'about:blank',
+          title: 'Conflict',
+          status: 409,
+          code: 'EMPLOYEE_NUMBER_ALREADY_EXISTS',
+        },
+        { status: 409, statusText: 'Conflict' },
+      );
+
+      const error = await result;
+      expect(error.status).toBe(409);
+      expect(error.error.code).toBe('EMPLOYEE_NUMBER_ALREADY_EXISTS');
+    });
+  });
 });

@@ -4,15 +4,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import sn.fidju.shared.GeoPoint;
 
 /**
  * Lecture des courses par les autres modules ({@code docs/conception/evenements-modules.md}, section 3.6 :
  * {@code RideQueries}). Pour l'instant, les courses {@code TERMINEE} sans paiement réussi, dont le module
  * {@code payment} a besoin pour la liste « Courses non payées » ({@code listUnpaidRides}, L1-PAY-02, ADR 0009), rendues
- * dans la vue {@code Ride} du back-office pour tous les rôles de la route. Les
- * autres lectures prévues (état d'une course, course active, données du reçu, contact du client) viendront avec les
+ * dans la vue {@code Ride} du back-office pour tous les rôles de la route, et le statut et les personnes d'une course
+ * ({@link #findParties}), que le module {@code safety} lit pour déclencher une alerte (L1-SAF-01). Les
+ * autres lectures prévues (données du reçu, contact du client) viendront avec les
  * stories qui les utilisent.
  */
 public interface RideQueries {
@@ -30,6 +33,63 @@ public interface RideQueries {
      * @param limit nombre maximal de courses lues, au moins 1
      */
     List<UnpaidRide> findUnpaidRides(UnpaidRideCriteria criteria, UnpaidRidePosition after, int limit);
+
+    /**
+     * Ce qu'il faut pour chercher un chauffeur à une course : son statut et son point de départ, pour le module
+     * {@code dispatch} (attribution automatique, L1-DSP-01). Course inconnue : vide. Lu dans la transaction de
+     * l'appelant s'il y en a une, sans verrou.
+     */
+    Optional<RideSearch> findSearch(UUID rideId);
+
+    /**
+     * Statut et personnes d'une course, pour le module {@code safety} ({@code triggerSafetyAlert}, L1-SAF-01 : course
+     * active, passager et chauffeur attribué, véhicule). Course inconnue : vide. Lu dans la transaction de l'appelant
+     * s'il y en a une, sans verrou.
+     *
+     * <p>Aucune course n'a encore de compte passager (la commande depuis l'app, L1-RID-01, n'est pas réalisée) :
+     * {@link RideParties#passengerId()} vaut toujours {@code null} aujourd'hui, et l'appartenance d'un passager à une
+     * course ne peut donc pas être établie.
+     */
+    Optional<RideParties> findParties(UUID rideId);
+
+    /**
+     * Statut et départ d'une course, pour la recherche d'un chauffeur. Le départ est une position : le
+     * {@code toString} ne le montre pas, et aucun appelant ne le journalise.
+     *
+     * @param pickup point de départ de la course
+     */
+    record RideSearch(UUID rideId, RideStatus status, GeoPoint pickup) {
+
+        public RideSearch {
+            Objects.requireNonNull(rideId, "rideId");
+            Objects.requireNonNull(status, "status");
+            Objects.requireNonNull(pickup, "pickup");
+        }
+
+        @Override
+        public String toString() {
+            return "RideSearch[rideId=" + rideId + ", status=" + status + ", départ masqué]";
+        }
+    }
+
+    /**
+     * Statut et personnes d'une course. Identifiants seulement : ni nom, ni numéro, ni position.
+     *
+     * @param status statut courant
+     * @param passengerId compte du passager, {@code null} pour une course sans compte passager (course hélée, course
+     *     saisie par l'opérateur, et toute course tant que L1-RID-01 n'est pas réalisée)
+     * @param driverId chauffeur attribué, {@code null} avant l'attribution
+     * @param vehicleId véhicule de la course, {@code null} avant l'attribution
+     * @param shiftId service de la course, {@code null} avant l'attribution
+     */
+    record RideParties(
+            UUID rideId, RideStatus status, UUID passengerId, UUID driverId, UUID vehicleId, UUID shiftId) {
+
+        public RideParties {
+            Objects.requireNonNull(rideId, "rideId");
+            Objects.requireNonNull(status, "status");
+        }
+    }
 
     /**
      * Critères, chacun facultatif. {@code from} inclus et {@code to} exclu portent sur l'heure de fin de course (UTC),

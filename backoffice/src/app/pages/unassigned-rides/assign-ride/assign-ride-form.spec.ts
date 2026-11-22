@@ -10,7 +10,7 @@ import { provideRouter } from '@angular/router';
 import { driver } from '../../../../testing/driver-fixtures';
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
 import { problem } from '../../../../testing/fleet-fixtures';
-import { ride } from '../../../../testing/ride-fixtures';
+import { anonymizedRide, ride } from '../../../../testing/ride-fixtures';
 import { Driver } from '../../../api/driver.models';
 import { Ride, RideStatus } from '../../../api/ride.models';
 import { provideI18n } from '../../../i18n/i18n';
@@ -201,6 +201,26 @@ describe('Demandes sans chauffeur : attribution manuelle', () => {
       expect(recap).toContain('Hôpital régional (démo)');
       expect(recap).toContain('Client DÉMO');
       expect(recap).toContain('+221 77 000 00 01');
+    });
+
+    it('rappelle une course anonymisée : mention et valeurs effacées, sans erreur', async () => {
+      const anonymized = anonymizedRide({
+        id: 'r-anon',
+        origin: 'OPERATEUR',
+        status: 'DISPATCH_OPERATEUR',
+        driver: null,
+        vehicle: null,
+        createdAt: '2026-10-01T09:15:00Z',
+      });
+      await load([anonymized]);
+      await open([ALIOU], anonymized.id);
+
+      const recap = text(drawer().querySelector('[data-testid="assign-ride-recap"]'));
+      expect(recap).toContain('Anonymisation 02/11/2027 · 03:00');
+      expect(recap).not.toContain('Course anonymisée le');
+      expect(recap).toContain('Effacé (course anonymisée)');
+      expect(recap).not.toContain('undefined');
+      expect(recap).not.toContain('Lieu sans libellé');
     });
 
     it('montre nom, matricule et tricycle de chaque chauffeur, dans l’ordre du serveur', async () => {

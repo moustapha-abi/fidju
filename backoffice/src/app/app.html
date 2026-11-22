@@ -95,6 +95,13 @@
             {{ 'auth.expired.reconnect' | translate }}
           </button>
         }
+        @case ('disabled') {
+          <h1 class="status-title">{{ 'auth.disabled.title' | translate }}</h1>
+          <p class="status-text">{{ 'errors.accountDisabled' | translate }}</p>
+          <button type="button" class="btn btn-primary" (click)="login()">
+            {{ 'auth.disabled.reconnect' | translate }}
+          </button>
+        }
         @case ('unauthenticated') {
           <h1 class="status-title">{{ 'auth.signedOut.title' | translate }}</h1>
           <p class="status-text">{{ 'auth.signedOut.message' | translate }}</p>

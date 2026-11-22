@@ -21,6 +21,7 @@ import { DakarDateTimePipe, IntegerPipe } from '../../shared/format.pipes';
 import { FareAmountPipe } from './fare-amount';
 import { FareForm } from './fare-form';
 import { ZonesSection } from './zones/zones-section';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `updateFare` et de `listFareHistory`. */
 export const FARE_ADMIN_ROLES: readonly BackofficeRole[] = ['ADMIN'];
@@ -68,6 +69,7 @@ const EMPTY_HISTORY: HistoryState = {
 @Component({
   selector: 'fj-pricing-zones',
   imports: [
+    BackHome,
     TranslatePipe,
     DakarDateTimePipe,
     FareAmountPipe,

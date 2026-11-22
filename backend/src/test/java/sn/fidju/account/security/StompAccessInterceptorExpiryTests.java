@@ -52,8 +52,7 @@ class StompAccessInterceptorExpiryTests {
             new TabletEntryControls(null, null),
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            scheduler,
-            outbound);
+            new StompSessions(scheduler, outbound));
 
     /**
      * Jeton expiré entre le contrôle du {@code CONNECT} et la programmation : le planificateur exécute la tâche dans

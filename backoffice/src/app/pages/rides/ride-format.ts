@@ -1,5 +1,6 @@
 import { Actor } from '../../api/fleet.models';
 import { ACTOR_ROLES, isExactAmount } from '../../api/pricing.models';
+import { PAYMENT_STATUSES } from '../../api/payment.models';
 import { PAYMENT_METHODS, Place, Ride, RIDE_ORIGINS, RIDE_STATUSES } from '../../api/ride.models';
 import { BackofficeRole } from '../../auth/roles';
 
@@ -7,7 +8,42 @@ import { BackofficeRole } from '../../auth/roles';
  * Rôles du back-office qui lisent l'historique d'une course (`x-roles` de `listRideEvents` réduits
  * au back-office ; accès identique à `getRide`, ADMIN refusé).
  */
-export const RIDE_HISTORY_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'];
+export const RIDE_HISTORY_ROLES: readonly BackofficeRole[] = [
+  'OPERATOR',
+  'FLEET_MANAGER',
+  'SUPPORT',
+];
+
+/**
+ * Rôles du back-office qui lisent les paiements d'une course (`x-roles` de `listRidePayments`
+ * réduits au back-office). Le détail d'une course n'est ouvert qu'à OPERATOR, FLEET_MANAGER et
+ * SUPPORT ; ADMIN figure au contrat de la route et reste ici pour l'aligner sur lui.
+ */
+export const RIDE_PAYMENT_ROLES: readonly BackofficeRole[] = [
+  'OPERATOR',
+  'FLEET_MANAGER',
+  'SUPPORT',
+  'ADMIN',
+];
+
+/**
+ * Rôles auxquels le contrat sert le motif d'écart (`Payment.discrepancyReason`) : gestionnaire de
+ * flotte et administrateur. L'opérateur et le support ne le voient jamais, même si une réponse le
+ * portait par erreur.
+ */
+export const RIDE_PAYMENT_REASON_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
+
+/** Clé de traduction du statut d'un paiement ; un statut inconnu du client a un libellé fixe. */
+export function ridePaymentStatusKey(status: string): string {
+  return (PAYMENT_STATUSES as readonly string[]).includes(status)
+    ? `rides.detail.payments.status.${status}`
+    : 'rides.detail.payments.status.unknown';
+}
+
+/** Classe de la pastille du statut d'un paiement ; `pay-unknown` pour toute valeur hors contrat. */
+export function ridePaymentStatusClass(status: string): string {
+  return (PAYMENT_STATUSES as readonly string[]).includes(status) ? `pay-${status}` : 'pay-unknown';
+}
 
 /** Numéro sénégalais E.164 du contrat (`PhoneNumber`). */
 const SENEGAL_PHONE = /^\+221(\d{2})(\d{3})(\d{2})(\d{2})$/;
@@ -53,6 +89,15 @@ export function rideDriverName(item: Ride): string {
     return '';
   }
   return [driver.firstName, driver.lastName].filter((part) => !!part).join(' ');
+}
+
+/**
+ * Course anonymisée (ADR 0063) : `anonymizedAt` est renseigné. Seul ce champ la distingue d'une
+ * course hélée dont la destination n'a jamais été saisie ; départ, destination, client et motif
+ * d'annulation n'ont alors jamais à être lus. La course reste pseudonymisée.
+ */
+export function isRideAnonymized(item: Pick<Ride, 'anonymizedAt'> | null | undefined): boolean {
+  return !!item?.anonymizedAt;
 }
 
 /** Libellé d'un lieu ; jamais ses coordonnées. */

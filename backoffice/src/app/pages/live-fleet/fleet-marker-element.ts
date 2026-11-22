@@ -68,6 +68,8 @@ export function fillAlertMarker(
     .filter((name) => name.startsWith('fj-alert-marker-'))
     .forEach((name) => element.classList.remove(name));
   element.classList.add('fj-alert-marker');
+  element.classList.toggle('fj-alert-marker-safety', marker.kind === 'safety');
+  element.classList.toggle('fj-alert-marker-zone', marker.kind === 'zone');
   element.classList.toggle('fj-alert-marker-selected', selected);
   element.title = marker.title;
 

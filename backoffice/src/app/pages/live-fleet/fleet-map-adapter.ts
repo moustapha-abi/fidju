@@ -35,13 +35,18 @@ export interface FleetMapMarker {
 }
 
 /**
- * Dernière position connue d'une tablette silencieuse (alerte `TABLET_SILENT`, L1-TRK-02) : cercle
+ * Position d'une alerte sur la carte. Dernière position connue d'une tablette silencieuse (alerte `TABLET_SILENT`, L1-TRK-02) : cercle
  * en pointillé, distinct du repère du tricycle, avec une étiquette écrite en clair. Décor pour les
  * lecteurs d'écran : le panneau des tablettes silencieuses donne les mêmes informations en texte.
  */
 export interface AlertMapMarker {
   /** Identifiant de l'alerte. */
   readonly id: string;
+  /**
+   * `safety` : position d'une alerte de sécurité (`SAFETY`), repère rouge au-dessus des tricycles ;
+   * absent : dernière position connue d'une tablette silencieuse.
+   */
+  readonly kind?: 'safety' | 'zone';
   readonly position: Position;
   /** Étiquette écrite sous le cercle. */
   readonly label: string;

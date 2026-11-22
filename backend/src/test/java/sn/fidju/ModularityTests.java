@@ -32,4 +32,18 @@ class ModularityTests {
                         "safety",
                         "notification");
     }
+
+    /** La SPI {@code OtpSender} inverse la dépendance : {@code notification → account}, jamais l'inverse. */
+    @Test
+    void accountDoesNotDependOnNotificationButNotificationDependsOnAccount() {
+        ApplicationModule account = MODULES.getModuleByName("account").orElseThrow();
+        ApplicationModule notification = MODULES.getModuleByName("notification").orElseThrow();
+
+        assertThat(account.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .doesNotContain("notification");
+        assertThat(notification.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .contains("account");
+    }
 }

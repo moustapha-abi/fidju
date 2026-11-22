@@ -50,6 +50,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestMaintenanceDueAlerts;
 import sn.fidju.TestTablets;
@@ -107,9 +108,9 @@ class MaintenanceRecordApiIntegrationTests {
         // Un plan référence son dernier entretien (maintenance_plans_last_record_fk), un entretien son plan et son
         // véhicule, un service (module driver) son véhicule.
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");
-        jdbc.update("DELETE FROM fidju.odometer_readings");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.maintenance_records");
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");

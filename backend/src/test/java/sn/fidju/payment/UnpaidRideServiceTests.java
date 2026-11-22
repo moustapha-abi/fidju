@@ -2,6 +2,7 @@ package sn.fidju.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.time.Clock;
@@ -65,7 +66,13 @@ class UnpaidRideServiceTests {
                 return Map.of();
             }
         };
-        service = new UnpaidRideService(rides, shifts, noPayment, CLOCK);
+        service = new UnpaidRideService(
+                rides,
+                shifts,
+                noPayment,
+                CLOCK,
+                new UnpaidRideListingProperties(90),
+                mock(PaymentDiscrepancyReadTrace.class));
     }
 
     @Test
@@ -163,6 +170,16 @@ class UnpaidRideServiceTests {
                     .limit(limit)
                     .toList();
         }
+
+        @Override
+        public Optional<RideSearch> findSearch(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<RideParties> findParties(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     /** Un service ouvert et un service fermé. */
@@ -185,6 +202,11 @@ class UnpaidRideServiceTests {
 
         @Override
         public Optional<OpenShift> lockOpenShiftOfDriver(UUID driverId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<ShiftPeriod> lockShift(UUID shiftId) {
             throw new UnsupportedOperationException();
         }
     }

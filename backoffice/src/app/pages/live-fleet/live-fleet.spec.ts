@@ -19,7 +19,13 @@ import {
   VehiclePositionData,
 } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
-import { FakeFleetMap, liveStatus, silentAlert } from '../../../testing/tracking-fixtures';
+import {
+  FakeFleetMap,
+  liveStatus,
+  outOfZoneAlert,
+  safetyAlert,
+  silentAlert,
+} from '../../../testing/tracking-fixtures';
 import { zone } from '../../../testing/zone-fixtures';
 import { Alert } from '../../api/alert.models';
 import { DriverSummary } from '../../api/ride.models';
@@ -43,6 +49,7 @@ import {
   LiveFleet,
 } from './live-fleet';
 import { driverName, formatPositionTime, markerState, positionAge } from './live-fleet-format';
+import { expectBackHome } from '../../../testing/back-home';
 
 const POSITIONS_URL = '/api/v1/tracking/vehicles/positions/latest';
 const ZONES_URL = '/api/v1/zones';
@@ -880,6 +887,7 @@ describe('Flotte en direct', () => {
 
       expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
       expect(hasButton('Réessayer')).toBe(false);
+      expectBackHome(root);
     });
   });
 
@@ -944,7 +952,7 @@ describe('Flotte en direct', () => {
       return text(zoneElement);
     }
 
-    it('lit les alertes TABLET_SILENT ouvertes et prises en charge, toutes les pages, par pages de 100', async () => {
+    it('lit les alertes TABLET_SILENT, SAFETY et OUT_OF_ZONE ouvertes et prises en charge, toutes les pages, par pages de 100', async () => {
       await render();
       expectZones().flush({ items: [], nextCursor: null });
       expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
@@ -954,7 +962,11 @@ describe('Flotte en direct', () => {
 
       const first = expectAlerts();
       expect(first.request.params.getAll('status')).toEqual(['OPEN', 'ACKNOWLEDGED']);
-      expect(first.request.params.getAll('type')).toEqual(['TABLET_SILENT']);
+      expect(first.request.params.getAll('type')).toEqual([
+        'TABLET_SILENT',
+        'SAFETY',
+        'OUT_OF_ZONE',
+      ]);
       expect(first.request.params.get('limit')).toBe('100');
       expect(first.request.params.has('cursor')).toBe(false);
       first.flush({ items: [WITH_POSITION], nextCursor: 'page-2' });
@@ -1041,6 +1053,41 @@ describe('Flotte en direct', () => {
       await settle();
       expect(map.selectedAlertId).toBeNull();
       expect(alertRow('a-1').getAttribute('aria-current')).toBeNull();
+    });
+
+    it('alerte de sécurité : bandeau en tête, repère rouge distinct sur la carte, séparée des tablettes silencieuses', async () => {
+      await load(
+        [ON_RIDE, AVAILABLE],
+        ['OPERATOR'],
+        [safetyAlert({ id: 's-1', createdAt: '2026-11-05T10:42:00Z' }), WITH_POSITION],
+      );
+
+      const banner = root.querySelector('[data-testid="safety-alerts"]');
+      expect(banner).not.toBeNull();
+      // Le bandeau précède la carte et la liste des tablettes silencieuses.
+      expect(banner?.compareDocumentPosition(root.querySelector('.live-layout') as Node) ?? 0).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(root.querySelectorAll('[data-safety-alert]')).toHaveLength(1);
+      expect(alertRows().map((row) => row.dataset['alert'])).toEqual(['a-1']);
+      expect(map.alerts.find((marker) => marker.id === 's-1')).toEqual({
+        id: 's-1',
+        kind: 'safety',
+        position: [-16.2801, 12.5598],
+        label: 'Alerte de sécurité',
+        title: 'DEMO-ZG-02 · alerte de sécurité · position relevée à 10:41:50',
+      });
+      expect(map.alerts.find((marker) => marker.id === 'a-1')?.kind).toBeUndefined();
+    });
+
+    it('« Voir sur la carte » centre la carte sur l’alerte de sécurité', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [safetyAlert({ id: 's-1' })]);
+
+      root.querySelector<HTMLButtonElement>('[data-testid="safety-locate"]')?.click();
+      await settle();
+
+      expect(map.centered.at(-1)).toEqual([-16.2801, 12.5598]);
+      expect(map.selectedAlertId).toBe('s-1');
     });
 
     it('écrit « Dernière position inconnue » pour une alerte sans position, sans repère ni centrage', async () => {
@@ -1415,12 +1462,17 @@ describe('Flotte en direct', () => {
         await load([ON_RIDE, AVAILABLE], ['OPERATOR'], []);
         await goLiveWith([]);
 
-        for (const type of ['OUT_OF_ZONE', 'SAFETY', 'MAINTENANCE_DUE'] as const) {
+        for (const type of [
+          'MAINTENANCE_DUE',
+          'OFF_DUTY_MOVEMENT',
+          'OFF_SCHEDULE_SHIFT',
+        ] as const) {
           realtime.pushAlert(silentAlert({ id: `autre-${type}`, type }));
         }
         await settle();
 
         expect(alertRows()).toHaveLength(0);
+        expect(root.querySelector('[data-testid="zone-alerts-list"]')).toBeNull();
         expect(text(panel().querySelector('[data-testid="silent-alerts-empty"]'))).toBe(
           'Aucune tablette silencieuse',
         );
@@ -1510,7 +1562,7 @@ describe('Flotte en direct', () => {
 
     it('s’abonne à /topic/fleet/positions et /topic/alerts à l’ouverture et se désabonne à la sortie de la page', async () => {
       await load();
-      // Le panneau des tablettes silencieuses suit /topic/alerts (`SilentTabletAlertsStore`).
+      // Le panneau des tablettes silencieuses suit /topic/alerts (`FleetAlertsStore`).
       expect([...realtime.watched].sort()).toEqual([FLEET_POSITIONS_TOPIC, ALERTS_TOPIC].sort());
       expect(realtime.listeners).toBe(2);
 
@@ -1533,7 +1585,7 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.getAttribute('data-mode')).toBe('pending');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-pending');
       expect(text(modeLine())).toBe(
-        `Connexion au direct… Le direct est indisponible${NBSP}: les positions, l'état des véhicules et les tablettes silencieuses sont relus toutes les 5${NBSP}secondes.`.replace(
+        `Connexion au direct… Le direct est indisponible${NBSP}: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus toutes les 5${NBSP}secondes.`.replace(
           /\s+/g,
           ' ',
         ),
@@ -1544,7 +1596,7 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.getAttribute('data-mode')).toBe('live');
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-live');
       expect(text(modeLine())).toBe(
-        `En direct Chaque nouvelle position et chaque tablette devenue silencieuse ou de nouveau active s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes. Si la connexion est coupée, la flotte et les tablettes silencieuses sont relues toutes les 5${NBSP}secondes.`.replace(
+        `En direct Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les 30${NBSP}secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les 5${NBSP}secondes.`.replace(
           /\s+/g,
           ' ',
         ),
@@ -1557,18 +1609,58 @@ describe('Flotte en direct', () => {
       expect(modeLine()?.querySelector('.mode-badge')?.classList).toContain('mode-fallback');
       expect(text(modeLine())).toMatch(/^Relecture toutes les 5 s Le direct est indisponible/);
       expect(await modeAnnounced()).toBe(
-        'Direct interrompu : la flotte et les tablettes silencieuses sont relues toutes les 5 secondes.',
+        'Direct interrompu : la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les 5 secondes.',
       );
 
       await goLive();
       expect(await modeAnnounced()).toBe(
-        "Direct rétabli : les positions et les tablettes silencieuses s'affichent dès leur réception.",
+        "Direct rétabli : les positions, les tablettes silencieuses, les sorties de zone et les alertes de sécurité s'affichent dès leur réception.",
       );
 
       // Les positions reçues ne touchent pas à cette zone.
       await push(positionOf(ON_RIDE, '2026-11-05T10:42:03Z'));
       expect(await modeAnnounced()).toContain('Direct rétabli');
     });
+
+    it.each([401, 403])(
+      'après un refus %i, remplace la pastille et la phrase de relecture par « Relecture automatique suspendue » et n’annonce plus de relecture (#337)',
+      async (status) => {
+        await load();
+        await goLive();
+        realtime.drop();
+        await settle();
+        expect(text(modeLine()?.querySelector('.mode-badge'))).toBe(
+          `Relecture toutes les 5${NBSP}s`.replace(/\s+/g, ' '),
+        );
+        await modeAnnounced();
+
+        await tick();
+        expectPositions().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+
+        expect(modeLine()?.getAttribute('data-mode')).toBe('paused');
+        expect(text(modeLine()?.querySelector('.mode-badge'))).toBe(
+          'Relecture automatique suspendue',
+        );
+        expect(text(modeLine()?.querySelector('.mode-badge + span'))).toBe(
+          "La flotte n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+        );
+        expect(text(modeLine())).not.toContain('toutes les');
+        expect(text(modeLine())).not.toContain('Le direct est indisponible');
+        expect(text(modeLine())).not.toContain('En direct');
+
+        // Un retour du direct pendant le refus n'annonce pas de relecture qui n'a pas lieu.
+        realtime.open();
+        await settle();
+        expect(await modeAnnounced()).not.toContain('Direct rétabli');
+        expect(text(modeLine()?.querySelector('.mode-badge'))).toBe(
+          'Relecture automatique suspendue',
+        );
+      },
+    );
 
     it('déplace le repère et met à jour la ligne du véhicule, sans relecture ni annonce', async () => {
       await load();
@@ -2002,6 +2094,184 @@ describe('Flotte en direct', () => {
 
       await tick();
       http.expectNone((r) => r.url === POSITIONS_URL);
+    });
+  });
+
+  describe('sorties de zone', () => {
+    const EXIT = outOfZoneAlert({ id: 'z-1' });
+    const EXIT_WITHOUT_POSITION = outOfZoneAlert({
+      id: 'z-2',
+      vehicle: { id: 'v-3', plateNumber: 'DEMO-ZG-03', fleetNumber: null },
+      position: null,
+      positionRecordedAt: null,
+    });
+
+    function zonePanel(): Element {
+      const found = root.querySelector('[data-testid="zone-alerts"]');
+      if (!found) {
+        throw new Error('Panneau des sorties de zone introuvable');
+      }
+      return found;
+    }
+
+    function zoneRows(): HTMLButtonElement[] {
+      return Array.from(zonePanel().querySelectorAll<HTMLButtonElement>('button[data-alert]'));
+    }
+
+    it('affiche le panneau « Sorties de zone » avec les sorties ouvertes, une seule lecture des alertes', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [EXIT]);
+
+      expect(text(zonePanel().querySelector('h2'))).toBe('Sorties de zone');
+      expect(zoneRows().map((item) => item.dataset['alert'])).toEqual(['z-1']);
+      expect(visible(zonePanel().querySelector('[data-testid="alert-exit"]'))).toContain(
+        'Sortie de la zone de service à 10:37:30',
+      );
+      // Le panneau des tablettes silencieuses ne montre pas la sortie de zone.
+      expect(
+        root.querySelector('[data-testid="silent-alerts-list"] [data-alert="z-1"]'),
+      ).toBeNull();
+      expect(text(root.querySelector('[data-testid="silent-alerts-empty"]'))).toBe(
+        'Aucune tablette silencieuse',
+      );
+    });
+
+    it('affiche un état vide sobre sans sortie de zone', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], []);
+
+      expect(text(zonePanel().querySelector('[data-testid="zone-alerts-empty"]'))).toBe(
+        'Aucune sortie de zone en cours',
+      );
+    });
+
+    it('dessine le premier point hors zone sur la carte, distinct des autres alertes, sans coordonnée en texte', async () => {
+      await load(
+        [ON_RIDE, AVAILABLE],
+        ['OPERATOR'],
+        [EXIT, EXIT_WITHOUT_POSITION, silentAlert({ id: 'a-1' })],
+      );
+
+      expect(map.alerts.map((marker) => [marker.id, marker.kind])).toEqual([
+        ['z-1', 'zone'],
+        ['a-1', undefined],
+      ]);
+      expect(map.alerts[0]).toEqual({
+        id: 'z-1',
+        kind: 'zone',
+        position: [-16.2005, 12.5712],
+        label: 'Sortie de zone',
+        title: 'DEMO-ZG-02 · sortie de zone · premier point hors zone relevé à 10:37:30',
+      });
+      expect(text(zonePanel())).not.toMatch(/12[.,]57|-?16[.,]20/);
+      expect(visible(root.querySelector('[data-testid="live-fleet-legend"]'))).toContain(
+        'Cercle plein jaune foncé : premier point hors zone d’une sortie de zone'.replace('’', "'"),
+      );
+    });
+
+    it('une sortie prise en charge lue au chargement n’est ni dans le panneau ni sur la carte', async () => {
+      await load(
+        [ON_RIDE, AVAILABLE],
+        ['OPERATOR'],
+        [EXIT, outOfZoneAlert({ id: 'z-3', status: 'ACKNOWLEDGED' })],
+      );
+
+      expect(zoneRows().map((item) => item.dataset['alert'])).toEqual(['z-1']);
+      expect(map.alerts.map((marker) => marker.id)).toEqual(['z-1']);
+    });
+
+    it('ALERT_UPDATED vers ACKNOWLEDGED retire la ligne et le marqueur, et l’annonce', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [EXIT]);
+      realtime.open();
+      await settle();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush({ items: [EXIT], nextCursor: null });
+      await settle();
+      for (const request of http.match((r) => r.url === POSITIONS_URL)) {
+        request.flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      }
+      expect(map.alerts.map((marker) => marker.id)).toEqual(['z-1']);
+
+      realtime.pushAlert({ ...EXIT, status: 'ACKNOWLEDGED' }, 'ALERT_UPDATED');
+      await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+      await settle();
+
+      expect(zoneRows()).toHaveLength(0);
+      expect(map.alerts).toEqual([]);
+      const said = text(zonePanel().querySelector('[data-testid="zone-alerts-announce"]'));
+      expect(said).toBe(
+        'Sorties de zone mises à jour : DEMO-ZG-02 : sortie de zone prise en charge.',
+      );
+    });
+
+    it('« localiser » centre la carte sur le premier point hors zone et met la ligne en avant', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [EXIT]);
+
+      zoneRows()[0].click();
+      await settle();
+
+      expect(map.centered.at(-1)).toEqual([-16.2005, 12.5712]);
+      expect(map.selectedAlertId).toBe('z-1');
+      expect(zoneRows()[0].getAttribute('aria-current')).toBe('true');
+    });
+
+    it('propose la prise en charge aux opérateurs', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [EXIT]);
+      expect(zonePanel().querySelectorAll('[data-testid="alert-ack-open"]')).toHaveLength(1);
+    });
+
+    it('ne propose pas la prise en charge au support, qui voit pourtant la sortie de zone', async () => {
+      await load([ON_RIDE, AVAILABLE], ['SUPPORT'], [EXIT]);
+
+      expect(zoneRows()).toHaveLength(1);
+      expect(zonePanel().querySelectorAll('[data-testid="alert-ack-open"]')).toHaveLength(0);
+    });
+
+    it('refus 403 de la lecture : le panneau le dit sans coordonnée ni liste', async () => {
+      await render(['OPERATOR']);
+      expectZones().flush({ items: [], nextCursor: null });
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush(problem(403, 'ACCESS_DENIED'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(text(zonePanel().querySelector('[data-testid="zone-alerts-error"]'))).toBe(
+        "Les sorties de zone n'ont pas pu être lues.",
+      );
+      expect(zoneRows()).toHaveLength(0);
+      expect(map.alerts).toEqual([]);
+    });
+
+    it('refus 401 de la lecture : le panneau est vidé, sans nouvelle lecture', async () => {
+      await render(['OPERATOR']);
+      expectZones().flush({ items: [], nextCursor: null });
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      expectAlerts().flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(zonePanel().querySelector('[data-testid="zone-alerts-error"]')).not.toBeNull();
+      expect(zoneRows()).toHaveLength(0);
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      http.expectNone((r) => r.url === ALERTS_URL);
+    });
+
+    it('relit les alertes en repli, une seule requête pour les trois types, et retire une sortie close', async () => {
+      await load([ON_RIDE, AVAILABLE], ['OPERATOR'], [EXIT]);
+
+      await tick();
+      expectPositions().flush({ items: [ON_RIDE, AVAILABLE], nextCursor: null });
+      const reread = expectAlerts();
+      expect(reread.request.params.getAll('type')).toEqual([
+        'TABLET_SILENT',
+        'SAFETY',
+        'OUT_OF_ZONE',
+      ]);
+      reread.flush({ items: [], nextCursor: null });
+      await settle();
+
+      expect(zoneRows()).toHaveLength(0);
+      expect(map.alerts).toEqual([]);
     });
   });
 

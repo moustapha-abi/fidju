@@ -23,7 +23,11 @@ export const STAFF_ROLES: readonly StaffRole[] = [
 /** `components.schemas.Language` : langue de l'interface, des notifications et des SMS. */
 export type Language = 'fr' | 'wo';
 
-export const LANGUAGES: readonly Language[] = ['fr', 'wo'];
+/**
+ * Seule langue proposée et envoyée (ADR 0057, français seul). `wo` reste dans le contrat, réservée :
+ * aucun écran ne la propose, mais un compte reçu en `wo` doit s'afficher sans erreur.
+ */
+export const DEFAULT_LANGUAGE: Language = 'fr';
 
 /** `components.schemas.DriverProfile`. */
 export interface DriverProfile {
@@ -64,6 +68,23 @@ export interface UserCreate {
   /** Au moins un rôle, sans doublon. */
   roles: StaffRole[];
   /** Obligatoire avec le rôle `DRIVER`, refusé sans lui (`StaffUserRules` du cœur). */
+  driverProfile?: DriverProfile;
+}
+
+/**
+ * `components.schemas.UserUpdate` : corps de `updateUser`, au moins un champ (`minProperties: 1`).
+ * Seuls les champs présents sont modifiés ; `email: null` efface le courriel ; `roles` remplace
+ * les rôles du personnel ; `driverProfile` se donne entier, exigé avec le rôle `DRIVER` quand le
+ * compte n'en a pas (`422 DRIVER_PROFILE_REQUIRED`). La langue ne se modifie pas par cette route.
+ */
+export interface UserUpdate {
+  /** Numéro E.164 (`PhoneNumber`). */
+  phoneNumber?: string;
+  email?: string | null;
+  firstName?: string;
+  lastName?: string;
+  /** Au moins un rôle, sans doublon. */
+  roles?: StaffRole[];
   driverProfile?: DriverProfile;
 }
 

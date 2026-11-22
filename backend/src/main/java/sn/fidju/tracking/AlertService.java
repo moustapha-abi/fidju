@@ -65,8 +65,11 @@ class AlertService {
      *       ({@link AlertRepository#acknowledge}) ; un seul réussit, l'autre reçoit {@code 409}.
      * </ul>
      *
-     * <p>Escalade par SMS des alertes de sécurité (arrêtée par l'accusé de réception, selon le contrat) : aucune alerte
-     * {@code SAFETY} n'est produite aujourd'hui ; l'arrêt de l'escalade viendra avec la story qui les produit.
+     * <p>Alertes de sécurité ({@code SAFETY}) : elles sont produites par {@code triggerSafetyAlert} (module {@code safety},
+     * L1-SAF-01, partie 1) et s'accusent comme les autres alertes visibles du back-office. L'escalade par SMS, que
+     * l'accusé de réception arrête selon le contrat, n'existe pas encore : elle viendra avec la partie 2 de L1-SAF-01
+     * (délai d'accusé, destinataires), et c'est elle qui lira alors le statut de l'alerte ; aucun SMS ne part aujourd'hui,
+     * accusée ou non.
      *
      * <p>Ne fait rien en cas de refus : aucune écriture n'a lieu avant le dernier contrôle, d'où {@code noRollbackFor},
      * pour que le refus, mémorisé avec une clé d'idempotence dans la même transaction, ne l'annule pas.
@@ -78,6 +81,17 @@ class AlertService {
         StoredAlert alert = alerts.find(alertId).orElseThrow(AlertException::notFound);
         Role role = AlertVisibility.acknowledgerRole(alert.type(), reader.roles())
                 .orElseThrow(AlertException::notFound);
+        if (alert.type() == AlertType.OUT_OF_ZONE && alert.vehicleId() != null) {
+            // Même sérialisation que la création des alertes de sortie de zone (OutOfZoneAlerts) : verrou consultatif
+            // du véhicule avant la mise à jour, tenu jusqu'à la validation. Une création en cours se termine d'abord ;
+            // une création qui suit attend la validation de l'accusé et réévalue alors ses conditions sur l'alerte
+            // accusée. Ordre global des verrous : service, verrous consultatifs du véhicule, lignes d'alertes ; l'accusé
+            // ne prend que les deux derniers niveaux, dans cet ordre, donc aucun cycle avec l'envoi de positions
+            // (service, tablette silencieuse, sortie de zone, alerte), la fermeture du service ou la détection.
+            alerts.lockOutOfZone(alert.vehicleId());
+            // Statut relu sous le verrou (lecture validée) : un accusé concurrent a pu se terminer entre-temps.
+            alert = alerts.find(alertId).orElseThrow(AlertException::notFound);
+        }
         if (alert.status() != AlertStatus.OPEN) {
             throw AlertException.alreadyAcknowledged(alert.status());
         }

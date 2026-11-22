@@ -5,6 +5,7 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -19,11 +20,15 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -41,6 +46,7 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenResolv
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.fleet.TabletDirectory;
@@ -59,7 +65,10 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/admin/pricing/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
  *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
- *       {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code POST /api/v1/pricing/estimates}
+ *       ({@code createPriceEstimate}) et {@code GET /api/v1/places/landmarks} ({@code listLandmarks}) sont en plus
+ *       ouverts <strong>sans jeton</strong> (ADR 0061, décision 3), à ces seuls chemins exacts, sous la limite de débit
+ *       de {@link AnonymousAccessFilter} ; une autre route reste refusée sans jeton (ADR 0063, décision 8) ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
@@ -76,12 +85,21 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
  *       {@code OPERATOR} ; {@code POST /api/v1/rides/{rideId}/arrive}, {@code POST /api/v1/rides/{rideId}/start} et
- *       {@code POST /api/v1/rides/{rideId}/complete} : en plus, le rôle {@code DRIVER} ; vérifiés par le filtre de la
- *       même façon ;
+ *       {@code POST /api/v1/rides/{rideId}/complete} et {@code PUT /api/v1/rides/{rideId}/dropoff} : en plus, le rôle
+ *       {@code DRIVER} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/dispatch/unassigned-rides} et {@code PUT /api/v1/dispatch/rides/{rideId}/assignment} : en
  *       plus, le rôle {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/dispatch/settings} : en plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ;
+ *       toute autre méthode sur ce chemin ({@code updateDispatchSettings}) : le rôle {@code ADMIN} ; vérifiés par le
+ *       filtre de la même façon ;
  *   <li>{@code /api/v1/places/landmarks} : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER},
  *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/safety/alerts} ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : en plus, quelle que
+ *       soit la méthode, l'un des rôles {@code PASSENGER} ou {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/notifications/devices/**} ({@code registerPushDevice} et {@code unregisterPushDevice}, tag
+ *       {@code notification}, L1-NOT-01) : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER} ou
+ *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code /api/v1/notifications/preferences} n'en relève
+ *       pas ;
  *   <li>{@code /api/v1/drivers} ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : en plus, quelle que soit la
  *       méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par
  *       le filtre de la même façon ; les sous-chemins ({@code /api/v1/drivers/{driverId}/...}) n'en relèvent pas ;
@@ -90,6 +108,10 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/payments/unpaid-rides} ({@code listUnpaidRides}, tag {@code payment}, L1-PAY-02) : en plus,
  *       quelle que soit la méthode, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou
  *       {@code ADMIN}, vérifié par le filtre de la même façon ;
+ *   <li>{@code GET /api/v1/payments/{paymentId}} ({@code getPayment}) et {@code GET /api/v1/rides/{rideId}/payments}
+ *       ({@code listRidePayments}, tag {@code payment}, L1-PAY-01) : en plus, l'un des rôles {@code PASSENGER},
+ *       {@code DRIVER}, {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de
+ *       la même façon ({@code TABLET} refusé) ;
  *   <li>{@code /api/v1/cash-handovers/**} ({@code listCashHandovers}, {@code getCashHandover},
  *       {@code listCashHandoverPayments} et {@code validateCashHandover}, tag {@code driver}, L1-DRV-02) : en plus, quelle
  *       que soit la méthode, l'un des rôles {@code DRIVER}, {@code FLEET_MANAGER} ou {@code ADMIN}, vérifié par le filtre
@@ -126,7 +148,7 @@ import sn.fidju.fleet.TabletDirectory;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties(FidjuSecurityProperties.class)
+@EnableConfigurationProperties({FidjuSecurityProperties.class, AnonymousAccessProperties.class})
 class SecurityConfiguration {
 
     static final String DEV_PROFILE = "dev";
@@ -257,6 +279,9 @@ class SecurityConfiguration {
         "/api/v1/rides/*/arrive", "/api/v1/rides/*/start", "/api/v1/rides/*/complete"
     };
 
+    /** Destination d'une course hélée ({@code setRideDropoff}, L1-RID-03) : {@code x-roles: [DRIVER]}. */
+    static final String RIDE_DROPOFF_PATH = "/api/v1/rides/*/dropoff";
+
     /** {@code x-roles} de {@code cancelRide}. */
     static final String[] RIDE_CANCEL_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name()};
 
@@ -265,6 +290,12 @@ class SecurityConfiguration {
 
     /** Attribution manuelle d'une course ({@code assignRideManually}, tag {@code dispatch}, L1-DSP-02). */
     static final String RIDE_ASSIGNMENT_PATH = "/api/v1/dispatch/rides/*/assignment";
+
+    /** Paramètres d'attribution ({@code getDispatchSettings} et {@code updateDispatchSettings}, L1-DSP-01). */
+    static final String DISPATCH_SETTINGS_PATH = "/api/v1/admin/dispatch/settings";
+
+    /** {@code x-roles} de {@code getDispatchSettings} ; {@code updateDispatchSettings} est réservée à {@code ADMIN}. */
+    static final String[] DISPATCH_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
 
     /** Repères locaux ({@code listLandmarks}, tag {@code ride}, L1-RID-02) : seule route sous ce chemin. */
     static final String[] LANDMARK_PATHS = {"/api/v1/places/landmarks", "/api/v1/places/landmarks/**"};
@@ -280,6 +311,26 @@ class SecurityConfiguration {
         Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
         Role.SUPPORT.name()
     };
+
+    /**
+     * Jetons push ({@code registerPushDevice} et {@code unregisterPushDevice}, tag {@code notification}, L1-NOT-01) :
+     * {@code /api/v1/notifications/devices/{installationId}}. Les autres routes du tag
+     * ({@code /api/v1/notifications/preferences}) ont leurs propres rôles et ne sont pas couvertes ici.
+     */
+    static final String[] PUSH_DEVICE_PATHS = {"/api/v1/notifications/devices", "/api/v1/notifications/devices/**"};
+
+    /** {@code x-roles} de {@code registerPushDevice} et {@code unregisterPushDevice} : ni le back-office, ni {@code TABLET}. */
+    static final String[] PUSH_DEVICE_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
+
+    /**
+     * Bouton d'alerte ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : seule route sous ce chemin. Les
+     * autres routes du tag ({@code /api/v1/safety/ratings}, {@code /api/v1/safety/settings}…) ont leurs propres rôles et
+     * ne sont pas couvertes ici.
+     */
+    static final String[] SAFETY_ALERT_PATHS = {"/api/v1/safety/alerts", "/api/v1/safety/alerts/**"};
+
+    /** {@code x-roles} de {@code triggerSafetyAlert} : ni le back-office, ni {@code TABLET}. */
+    static final String[] SAFETY_ALERT_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
 
     /**
      * Liste des chauffeurs ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : chemin exact, seule opération sur ce
@@ -312,6 +363,22 @@ class SecurityConfiguration {
      */
     static final String[] UNPAID_RIDES_ROLES = {
         Role.OPERATOR.name(), Role.FLEET_MANAGER.name(), Role.SUPPORT.name(), Role.ADMIN.name()
+    };
+
+    /**
+     * Consultation d'un paiement ({@code getPayment}, tag {@code payment}, L1-PAY-01) : un seul segment après
+     * {@code /api/v1/payments/}, en {@code GET}. Les chemins littéraux ({@code cash}, {@code unpaid-rides}) sont
+     * déclarés avant ; les autres routes du tag sont en {@code POST} ou sur plus d'un segment.
+     */
+    static final String PAYMENT_PATH = "/api/v1/payments/*";
+
+    /** Paiements d'une course ({@code listRidePayments}, tag {@code payment}, L1-PAY-01) : mêmes {@code x-roles}. */
+    static final String RIDE_PAYMENTS_PATH = "/api/v1/rides/*/payments";
+
+    /** {@code x-roles} de {@code getPayment} et de {@code listRidePayments} : tous les rôles du contrat sauf {@code TABLET}. */
+    static final String[] PAYMENT_READ_ROLES = {
+        Role.PASSENGER.name(), Role.DRIVER.name(), Role.OPERATOR.name(), Role.FLEET_MANAGER.name(),
+        Role.SUPPORT.name(), Role.ADMIN.name()
     };
 
     /**
@@ -356,7 +423,8 @@ class SecurityConfiguration {
             ProblemResponses problemResponses,
             ClientRolePolicy policy,
             TabletEntryControls tabletEntryControls,
-            UserDirectory userDirectory)
+            UserDirectory userDirectory,
+            AnonymousAccess anonymousAccess)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -381,6 +449,10 @@ class SecurityConfiguration {
                         .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
+                        // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
+                        // sous la limite de débit de AnonymousAccessFilter ; avec un jeton, mêmes rôles qu'avant.
+                        .requestMatchers(HttpMethod.POST, AnonymousOperation.PRICE_ESTIMATE.path())
+                        .access(anonymousOrRoles(PRICE_ESTIMATE_ROLES))
                         .requestMatchers(PRICE_ESTIMATE_PATHS).hasAnyRole(PRICE_ESTIMATE_ROLES)
                         // Zones : lecture ouverte à tous les rôles sauf TABLET ; toute autre méthode réservée aux rôles
                         // d'écriture, avant toute lecture du corps (même principe que C57).
@@ -406,13 +478,31 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, RIDE_EVENTS_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_CANCEL_PATH).hasAnyRole(RIDE_CANCEL_ROLES)
                         .requestMatchers(HttpMethod.POST, RIDE_DRIVER_TRANSITION_PATHS).hasRole(Role.DRIVER.name())
+                        .requestMatchers(HttpMethod.PUT, RIDE_DROPOFF_PATH).hasRole(Role.DRIVER.name())
                         // listUnassignedRides et assignRideManually : x-roles [OPERATOR].
                         .requestMatchers(HttpMethod.GET, UNASSIGNED_RIDES_PATH).hasRole(Role.OPERATOR.name())
                         .requestMatchers(HttpMethod.PUT, RIDE_ASSIGNMENT_PATH).hasRole(Role.OPERATOR.name())
+                        // Paramètres d'attribution (x-roles [OPERATOR, ADMIN] en lecture, [ADMIN] en écriture) : refus
+                        // au filtre des autres rôles, avant toute lecture de l'en-tête Idempotency-Key ou du corps
+                        // (même principe que C57).
+                        .requestMatchers(HttpMethod.GET, DISPATCH_SETTINGS_PATH).hasAnyRole(DISPATCH_SETTINGS_READ_ROLES)
+                        .requestMatchers(DISPATCH_SETTINGS_PATH).hasRole(Role.ADMIN.name())
                         // Repères locaux (listLandmarks, x-roles [PASSENGER, DRIVER, OPERATOR]) : refus au filtre des
                         // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
                         // méthode (même principe que C57).
+                        // listLandmarks (ADR 0061, décision 3) : aussi sans jeton, en GET au chemin exact seulement,
+                        // sous la limite de débit de AnonymousAccessFilter ; toute autre méthode ou sous-chemin
+                        // reste refusé sans jeton.
+                        .requestMatchers(HttpMethod.GET, AnonymousOperation.LANDMARKS.path())
+                        .access(anonymousOrRoles(LANDMARK_READ_ROLES))
                         .requestMatchers(LANDMARK_PATHS).hasAnyRole(LANDMARK_READ_ROLES)
+                        // Bouton d'alerte (triggerSafetyAlert, x-roles [PASSENGER, DRIVER]) : refus au filtre des rôles
+                        // du back-office et de TABLET, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(SAFETY_ALERT_PATHS).hasAnyRole(SAFETY_ALERT_ROLES)
+                        // Jetons push (registerPushDevice et unregisterPushDevice, x-roles [PASSENGER, DRIVER]) : refus
+                        // au filtre des rôles du back-office et de TABLET, avant toute lecture de l'en-tête
+                        // Idempotency-Key ou du corps, quelle que soit la méthode (même principe que C57).
+                        .requestMatchers(PUSH_DEVICE_PATHS).hasAnyRole(PUSH_DEVICE_ROLES)
                         // Liste des chauffeurs (listDrivers, x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus
                         // au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle que
                         // soit la méthode (même principe que C57).
@@ -425,6 +515,11 @@ class SecurityConfiguration {
                         // refus au filtre de DRIVER, TABLET et PASSENGER, avant toute lecture des paramètres et quelle
                         // que soit la méthode (même principe que C57).
                         .requestMatchers(UNPAID_RIDES_PATHS).hasAnyRole(UNPAID_RIDES_ROLES)
+                        // Consultation des paiements (getPayment et listRidePayments, x-roles [PASSENGER, DRIVER,
+                        // OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]) : refus au filtre de TABLET, avant toute lecture
+                        // des paramètres ; placé après les chemins littéraux du tag.
+                        .requestMatchers(HttpMethod.GET, PAYMENT_PATH).hasAnyRole(PAYMENT_READ_ROLES)
+                        .requestMatchers(HttpMethod.GET, RIDE_PAYMENTS_PATH).hasAnyRole(PAYMENT_READ_ROLES)
                         // Remises de caisse (x-roles [DRIVER, FLEET_MANAGER, ADMIN], [FLEET_MANAGER] pour la
                         // validation) : refus au filtre de PASSENGER, OPERATOR, SUPPORT et TABLET, avant toute lecture
                         // des paramètres et quelle que soit la méthode (même principe que C57) ; @PreAuthorize précise
@@ -456,6 +551,10 @@ class SecurityConfiguration {
                 .addFilterAfter(
                         new CallingTabletFilter(tabletEntryControls, problemResponses),
                         DisabledAccountFilter.class)
+                // Appels sans compte à createPriceEstimate et listLandmarks : après tous les contrôles d'un jeton, car
+                // il ne s'applique qu'à une requête restée sans authentification.
+                .addFilterAfter(
+                        new AnonymousAccessFilter(anonymousAccess, problemResponses), CallingTabletFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -474,6 +573,30 @@ class SecurityConfiguration {
     TabletEntryControls tabletEntryControls(TabletDirectory tabletDirectory, FidjuSecurityProperties properties) {
         return new TabletEntryControls(
                 tabletDirectory, new ServiceAccountTokens(properties.serviceAccountClientClaim()));
+    }
+
+    /** Limite de débit des appels sans compte ({@link AnonymousAccessProperties}) ; vide, l'accès reste fermé. */
+    @Bean
+    AnonymousAccess anonymousAccess(AnonymousAccessProperties properties, Clock clock) {
+        return new AnonymousAccess(properties, clock);
+    }
+
+    /**
+     * Règle d'une opération ouverte sans compte : un appel sans authentification n'est admis que si
+     * {@link AnonymousAccessFilter} l'a admis (limite de débit comprise) ; un appel authentifié doit porter l'un des
+     * {@code roles} ({@code 403} sinon). Un appel sans authentification refusé reçoit {@code 401}.
+     */
+    static AuthorizationManager<RequestAuthorizationContext> anonymousOrRoles(String... roles) {
+        List<String> authorities = Arrays.stream(roles).map(role -> "ROLE_" + role).toList();
+        return (authentication, context) -> {
+            Authentication current = authentication.get();
+            if (current == null || current instanceof AnonymousAuthenticationToken) {
+                return new AuthorizationDecision(
+                        Boolean.TRUE.equals(context.getRequest().getAttribute(AnonymousAccessFilter.ADMITTED)));
+            }
+            return new AuthorizationDecision(current.isAuthenticated()
+                    && current.getAuthorities().stream().anyMatch(a -> authorities.contains(a.getAuthority())));
+        };
     }
 
     @Bean

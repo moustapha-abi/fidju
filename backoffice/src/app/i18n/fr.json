@@ -16,6 +16,7 @@
     "cash": "Caisse",
     "vehiclesTablets": "Véhicules et tablettes",
     "pricingZones": "Tarifs et zones",
+    "dispatchSettings": "Réglages d'attribution",
     "support": "Support",
     "accounts": "Comptes"
   },
@@ -42,6 +43,10 @@
       "title": "Vous êtes déconnecté",
       "message": "La session du back-office est fermée sur ce navigateur."
     },
+    "disabled": {
+      "title": "Compte désactivé",
+      "reconnect": "Se reconnecter"
+    },
     "expired": {
       "title": "Votre session a expiré",
       "message": "Pour continuer, reconnectez-vous. Vous reviendrez sur la page où vous étiez.",
@@ -51,7 +56,6 @@
   "accessDenied": {
     "title": "Accès refusé",
     "pageMessage": "Votre compte n'a pas accès à cet écran.",
-    "backHome": "Retour à la flotte en direct",
     "noRoleMessage": "Votre compte est bien connecté, mais il n'a aucun rôle du back-office (opérateur d'exploitation, gestionnaire de flotte, support client ou administrateur).",
     "noRoleHelp": "Demandez à un administrateur de FIDJU de vous attribuer le rôle prévu, puis reconnectez-vous."
   },
@@ -61,6 +65,7 @@
     "save": "Enregistrer",
     "saving": "Enregistrement en cours…",
     "retry": "Réessayer",
+    "backHome": "Retour à l'accueil",
     "edit": "Modifier",
     "actions": "Actions",
     "newTab": " (nouvel onglet)"
@@ -356,9 +361,9 @@
       "one": "1 entretien dû.",
       "many": "{{count}} entretiens dus.",
       "acknowledged": "Entretien dû de {{plate}} pris en charge.",
-      "changed": "Entretiens dus mis à jour : {{changes}}.",
-      "raised": "{{plate}} : entretien dû",
-      "closed": "{{plate}} : entretien dû fermé"
+      "changed": "Entretiens dus mis à jour\u00a0: {{changes}}.",
+      "raised": "{{plate}}\u00a0: entretien dû",
+      "closed": "{{plate}}\u00a0: entretien dû fermé"
     }
   },
   "maintenanceRecords": {
@@ -567,6 +572,48 @@
     "notice": {
       "updated": "Nouveau tarif enregistré\u00a0: {{amount}}\u00a0FCFA par course, pour les courses créées à partir de maintenant.",
       "updatedUnavailable": "Nouveau tarif enregistré, pour les courses créées à partir de maintenant. Le montant renvoyé par le serveur ne peut pas être affiché exactement."
+    }
+  },
+  "dispatchSettings": {
+    "intro": "Les trois réglages de la recherche automatique d'un chauffeur pour une course demandée. Seul l'administrateur les saisit ; aucune valeur n'est fixée d'avance.",
+    "loading": "Chargement des réglages…",
+    "current": {
+      "title": "Réglages en vigueur",
+      "searchRadius": "Rayon de recherche",
+      "offerTimeout": "Délai de réponse du chauffeur",
+      "maxAttempts": "Nombre de tentatives",
+      "meters": "{{value}} m",
+      "seconds": "{{value}} s",
+      "attempts": "{{value}}"
+    },
+    "notSet": {
+      "title": "Réglages jamais saisis",
+      "text": "Aucun réglage d'attribution n'a encore été saisi. Tant qu'ils ne le sont pas, toute course demandée passe aussitôt en dispatch opérateur : l'opérateur l'attribue à la main depuis « Demandes sans chauffeur ».",
+      "readOnly": "Seul l'administrateur saisit ces réglages."
+    },
+    "readOnly": "Lecture seule : seul l'administrateur modifie ces réglages.",
+    "form": {
+      "titleFirst": "Saisir les réglages",
+      "title": "Modifier les réglages",
+      "searchRadius": "Rayon de recherche, en mètres",
+      "searchRadiusHelp": "Distance autour du point de départ dans laquelle les chauffeurs sont recherchés.",
+      "offerTimeout": "Délai de réponse, en secondes",
+      "offerTimeoutHelp": "Temps laissé à un chauffeur pour répondre à une proposition.",
+      "maxAttempts": "Nombre de tentatives",
+      "maxAttemptsHelp": "Nombre maximal de propositions avant que la course soit confiée à l'opérateur.",
+      "format": "Nombre entier, sans décimale ni espace, de 1 à 2 147 483 647. Les trois valeurs sont enregistrées ensemble.",
+      "effect": "Les nouvelles valeurs s'appliquent aux nouvelles propositions ; une proposition en cours garde le délai de réponse avec lequel elle a été faite.",
+      "submit": "Enregistrer les réglages",
+      "emptyHint": "Renseignez les trois valeurs pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
+    },
+    "notice": {
+      "saved": "Réglages enregistrés. Ils s'appliquent aux nouvelles propositions.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les réglages en vigueur ont été relus : vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
     }
   },
   "zones": {
@@ -880,6 +927,8 @@
       "live": "Chaque changement de course s'affiche dès qu'il a lieu. «\u00a0Actualiser\u00a0» relit la liste à tout moment. Si la connexion est coupée, la liste est relue toutes les {{seconds}}\u00a0secondes.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
       "fallback": "Le direct est indisponible\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0». Elle n'est pas relue pendant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées.",
       "announceLive": "Mises à jour en direct rétablies\u00a0: chaque changement de course s'affiche dès qu'il a lieu.",
       "announceFallback": "Mises à jour en direct interrompues\u00a0: la liste est relue toutes les {{seconds}}\u00a0secondes."
@@ -918,6 +967,12 @@
       "apply": "Filtrer",
       "reset": "Effacer le filtre"
     },
+    "anonymized": {
+      "label": "Anonymisation",
+      "since": "Course anonymisée le {{at}}",
+      "erased": "Effacé (course anonymisée)",
+      "note": "Le nom, le numéro et la langue du client, l'indication pour le chauffeur, le départ, la destination et le motif d'annulation ont été effacés. La course reste rattachée à des comptes et à des horaires\u00a0: c'est encore une donnée personnelle (pseudonymisée)."
+    },
     "table": {
       "createdAt": "Créée le",
       "status": "Statut",
@@ -954,6 +1009,11 @@
       "unknown": "Origine inconnue"
     },
     "create": "Créer une course pour un client",
+    "tabs": {
+      "label": "Vues des courses",
+      "all": "Toutes les courses",
+      "unpaid": "Non payées"
+    },
     "notice": {
       "created": "Course créée. Elle apparaît en tête de la liste, sans filtre.",
       "cancelled": "Course annulée. Elle reste dans la liste avec le statut «\u00a0Annulée\u00a0». Pensez à prévenir le client, et le chauffeur s'il y en avait un."
@@ -1008,6 +1068,32 @@
       "noDiscount": "Aucune",
       "amountDue": "Montant dû",
       "paymentMethod": "Mode de paiement prévu",
+      "payments": {
+        "title": "Paiements",
+        "listLabel": "Paiements de la course, du plus ancien au plus récent",
+        "loading": "Chargement des paiements…",
+        "loadingMore": "Chargement…",
+        "more": "Afficher plus de paiements",
+        "empty": "Aucun paiement enregistré pour cette course.",
+        "notFound": "Les paiements de cette course ne sont pas disponibles.",
+        "countOne": "1 paiement affiché.",
+        "countMany": "{{count}} paiements affichés.",
+        "amount": "Montant",
+        "due": "Montant dû",
+        "gap": "Écart",
+        "refunded": "Remboursé",
+        "createdAt": "Lancé le",
+        "completedAt": "Terminé le",
+        "reason": "Motif d'écart saisi par le chauffeur",
+        "status": {
+          "PENDING": "En attente",
+          "SUCCEEDED": "Réussi",
+          "FAILED": "Refusé",
+          "CANCELLED": "Abandonné",
+          "EXPIRED": "Expiré",
+          "unknown": "État inconnu"
+        }
+      },
       "stepsTitle": "Étapes",
       "steps": {
         "createdAt": "Créée le",
@@ -1135,6 +1221,11 @@
   },
   "unassigned": {
     "intro": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar. La liste est relue toutes les {{seconds}}\u00a0secondes, et à tout moment avec «\u00a0Actualiser\u00a0».",
+    "introPaused": "Courses qui attendent un chauffeur, de la plus ancienne à la plus récente\u00a0: attribuez chacune à un chauffeur disponible, ou annulez-la après avoir prévenu le client. Les heures sont celles de Dakar.",
+    "mode": {
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé."
+    },
     "title": "Demandes en attente",
     "caption": "Demandes sans chauffeur, de la plus ancienne à la plus récente",
     "loading": "Chargement des demandes…",
@@ -1159,7 +1250,9 @@
       "assign": "Attribuer",
       "assignLabel": "Attribuer la course demandée le {{at}} au départ de {{pickup}}",
       "cancel": "Annuler",
-      "cancelLabel": "Annuler la course demandée le {{at}} au départ de {{pickup}}"
+      "cancelLabel": "Annuler la course demandée le {{at}} au départ de {{pickup}}",
+      "assignLabelAnonymized": "Attribuer la course anonymisée demandée le {{at}}",
+      "cancelLabelAnonymized": "Annuler la course anonymisée demandée le {{at}}"
     },
     "announce": {
       "changedNone": "Liste relue\u00a0: plus aucune demande en attente.",
@@ -1189,6 +1282,50 @@
       "rideGone": "Cette course n'attend plus d'attribution\u00a0: elle a déjà été attribuée, annulée ou modifiée entre-temps. La liste des demandes a été relue.",
       "rideNotFound": "Cette course n'existe plus. La liste des demandes a été relue.",
       "driverGone": "Ce chauffeur n'est plus disponible\u00a0: il a pris une course ou fermé son service. La liste des chauffeurs disponibles a été relue\u00a0: choisissez-en un autre."
+    }
+  },
+  "unpaidRides": {
+    "intro": "Courses terminées sans paiement réussi, de la plus ancienne fin de course à la plus récente. Une course sort de la liste dès qu'elle est payée. Le délai est dépassé quand l'attente du paiement mobile a expiré, ou quand une course en espèces n'est pas encaissée à la fermeture du service. Les heures sont celles de Dakar.",
+    "title": "Courses terminées non payées",
+    "caption": "Courses terminées non payées, de la plus ancienne fin de course à la plus récente",
+    "loading": "Chargement des courses non payées…",
+    "readAtNone": "Aucune course affichée · liste lue le {{at}}",
+    "readAtOne": "1 course affichée · liste lue le {{at}}",
+    "readAtMany": "{{count}} courses affichées · liste lue le {{at}}",
+    "moreAvailable": "D'autres courses non payées restent à afficher.",
+    "empty": "Aucune course terminée non payée.",
+    "emptyFiltered": "Aucune course non payée ne correspond à ces filtres.",
+    "notServed": "Non renseigné",
+    "noPayment": "Aucune tentative",
+    "lastPaymentAt": "{{method}} · {{at}}",
+    "overdueYes": "Délai dépassé",
+    "overdueNo": "Dans le délai",
+    "detailLabel": "Voir le détail de la course terminée le {{at}}",
+    "filters": {
+      "label": "Filtrer les courses non payées",
+      "overdue": "Délai",
+      "overdueAll": "Tous les délais",
+      "overdueTrue": "Délai dépassé",
+      "overdueFalse": "Dans le délai",
+      "method": "Mode choisi",
+      "methodAll": "Tous les modes"
+    },
+    "table": {
+      "completedAt": "Terminée le",
+      "vehicle": "Véhicule",
+      "driver": "Chauffeur",
+      "amountDue": "Montant dû",
+      "method": "Mode choisi",
+      "lastPayment": "Dernier paiement",
+      "overdue": "Délai"
+    },
+    "paymentStatus": {
+      "PENDING": "En attente",
+      "SUCCEEDED": "Réussi",
+      "FAILED": "Refusé",
+      "CANCELLED": "Abandonné",
+      "EXPIRED": "Expiré",
+      "unknown": "État inconnu"
     }
   },
   "accounts": {
@@ -1237,7 +1374,6 @@
     },
     "language": {
       "fr": "Français",
-      "wo": "Wolof",
       "unknown": "Non renseignée"
     },
     "detail": {
@@ -1279,9 +1415,6 @@
       "phoneHelp": "Les 9 chiffres du numéro, sans l'indicatif {{prefix}} (exemple\u00a0: 77\u00a0000\u00a000\u00a000).",
       "email": "Courriel",
       "emailHelp": "Utile surtout pour un compte du back-office, pour lui remettre ses identifiants.",
-      "language": "Langue",
-      "languageNone": "Non précisée",
-      "languageHelp": "Langue de l'interface, des notifications et des SMS du compte.",
       "roles": "Rôles",
       "rolesHelp": "Cochez au moins un rôle. Le rôle Administrateur ne s'attribue pas depuis cet écran.",
       "rolesRequired": "Cochez au moins un rôle.",
@@ -1300,6 +1433,27 @@
         "invalidPhoneNumber": "Le serveur a refusé ce numéro\u00a0: ce n'est pas un numéro sénégalais valide. Vérifiez-le, puis réessayez.",
         "driverProfileRequired": "Le rôle Chauffeur exige un matricule et un numéro de permis. Complétez le profil chauffeur, puis réessayez.",
         "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+      }
+    },
+    "edit": {
+      "open": "Modifier le compte",
+      "title": "Modifier le compte",
+      "intro": "Corrigez l'identité, les coordonnées ou les rôles du compte. Seuls les champs modifiés sont enregistrés.",
+      "emailHelp": "Videz le champ pour effacer le courriel du compte.",
+      "rolesHelpAdmin": "Ce compte garde son rôle Administrateur, qui ne se modifie pas depuis cet écran.",
+      "sessionNote": "Ajouter ou retirer un rôle ferme les sessions de ce compte à l'enregistrement\u00a0: ses connexions en cours s'arrêtent au plus tard 5\u00a0minutes après, et un rôle retiré reste actif jusque-là.",
+      "sessionNoteDriver": "Un chauffeur est déconnecté de sa tablette dans ce délai\u00a0: changez ses rôles hors service.",
+      "sessionNoteSelf": "Si c'est votre compte, vous serez déconnecté de la même façon et vous vous reconnecterez avec le double facteur.",
+      "employeeNumberHelp": "Le matricule est l'identifiant de connexion du chauffeur à la tablette\u00a0: le modifier change cet identifiant. Il est enregistré tel que saisi.",
+      "submit": "Enregistrer les modifications",
+      "back": "Retour au détail",
+      "saved": "Compte modifié.",
+      "savedRoles": "Compte modifié. Les rôles ont changé\u00a0: les sessions de ce compte ont été fermées\u00a0; les connexions en cours s'arrêtent au plus tard dans 5\u00a0minutes.",
+      "errors": {
+        "forbidden": "Votre compte n'a pas le droit de modifier un compte\u00a0: seul l'administrateur le peut.",
+        "notFound": "Ce compte est introuvable. Fermez le volet\u00a0: la liste des comptes sera relue.",
+        "uncertain": "La modification n'est peut-être pas enregistrée. Réessayez\u00a0; un nouvel essai ne l'enregistre pas deux fois.",
+        "network": "La modification n'est peut-être pas enregistrée\u00a0: vérifiez la connexion, puis réessayez. Un nouvel essai ne l'enregistre pas deux fois."
       }
     },
     "status": {
@@ -1337,12 +1491,14 @@
     "intro": "Position et état de chaque tricycle. Choisissez un véhicule pour centrer la carte sur lui.",
     "mode": {
       "liveLabel": "En direct",
-      "live": "Chaque nouvelle position et chaque tablette devenue silencieuse ou de nouveau active s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte et les tablettes silencieuses sont relues toutes les {{seconds}}\u00a0secondes.",
+      "live": "Chaque nouvelle position, chaque tablette devenue silencieuse ou de nouveau active, chaque sortie de zone et chaque alerte de sécurité s'affichent dès leur réception. L'état des véhicules est aussi relu toutes les {{check}}\u00a0secondes. Si la connexion est coupée, la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes.",
       "fallbackLabel": "Relecture toutes les {{seconds}}\u00a0s",
       "pendingLabel": "Connexion au direct…",
-      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules et les tablettes silencieuses sont relus toutes les {{seconds}}\u00a0secondes.",
-      "announceLive": "Direct rétabli\u00a0: les positions et les tablettes silencieuses s'affichent dès leur réception.",
-      "announceFallback": "Direct interrompu\u00a0: la flotte et les tablettes silencieuses sont relues toutes les {{seconds}}\u00a0secondes."
+      "pausedLabel": "Relecture automatique suspendue",
+      "paused": "La flotte n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+      "fallback": "Le direct est indisponible\u00a0: les positions, l'état des véhicules, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relus toutes les {{seconds}}\u00a0secondes.",
+      "announceLive": "Direct rétabli\u00a0: les positions, les tablettes silencieuses, les sorties de zone et les alertes de sécurité s'affichent dès leur réception.",
+      "announceFallback": "Direct interrompu\u00a0: la flotte, les tablettes silencieuses, les sorties de zone et les alertes de sécurité sont relues toutes les {{seconds}}\u00a0secondes."
     },
     "title": "Véhicules",
     "loading": "Chargement de la flotte…",
@@ -1376,8 +1532,10 @@
     "legend": {
       "dimmed": "Grisé\u00a0: tablette silencieuse, ou hors service à sa dernière position de service (les positions hors service ne sont jamais affichées)",
       "zone": "Zone de service",
-      "zoneNamed": "Zone de service : {{names}}",
-      "silent": "Cercle en pointillé\u00a0: dernière position connue d'une tablette silencieuse"
+      "zoneNamed": "Zone de service\u00a0: {{names}}",
+      "silent": "Cercle en pointillé\u00a0: dernière position connue d'une tablette silencieuse",
+      "zoneExit": "Cercle plein jaune foncé\u00a0: premier point hors zone d'une sortie de zone",
+      "safety": "Cercle rouge\u00a0: position d'une alerte de sécurité"
     },
     "map": {
       "title": "Carte de la flotte",
@@ -1453,6 +1611,80 @@
       "ackBy": "Prise en charge · {{role}}",
       "ackNoTime": "Prise en charge, heure non indiquée",
       "ackComment": "Commentaire de la prise en charge"
+    },
+    "zone": {
+      "title": "Sorties de zone",
+      "loading": "Chargement des sorties de zone…",
+      "loadFailed": "Les sorties de zone n'ont pas pu être lues.",
+      "empty": "Aucune sortie de zone en cours",
+      "centerHint": "Centre la carte sur le premier point hors zone.",
+      "exitAt": "Sortie de la zone de service à {{at}}",
+      "noPosition": "Point de sortie inconnu",
+      "map": {
+        "label": "Sortie de zone",
+        "title": "{{plate}} · sortie de zone · premier point hors zone relevé à {{at}}",
+        "titleNoTime": "{{plate}} · sortie de zone · premier point hors zone relevé"
+      },
+      "announce": {
+        "none": "Aucune sortie de zone.",
+        "one": "1\u00a0sortie de zone.",
+        "many": "{{count}}\u00a0sorties de zone.",
+        "changed": "Sorties de zone mises à jour\u00a0: {{changes}}.",
+        "raised": "{{plate}}\u00a0: sortie de zone",
+        "closed": "{{plate}}\u00a0: alerte close",
+        "handled": "{{plate}}\u00a0: sortie de zone prise en charge",
+        "acknowledged": "Sortie de zone de {{plate}} prise en charge."
+      },
+      "acknowledgeLabel": "Prendre en charge la sortie de zone de {{plate}}",
+      "acknowledgeSubtitle": "{{plate}} · sortie de zone à {{at}}"
+    },
+    "safety": {
+      "title": "Alertes de sécurité",
+      "cardLabel": "Alerte de sécurité de {{plate}}",
+      "summaryNone": "Toutes les alertes de sécurité ont fait l'objet d'un accusé de réception.",
+      "summaryOne": "1 alerte à accuser",
+      "summaryMany": "{{count}} alertes à accuser",
+      "status": {
+        "OPEN": "À accuser",
+        "ACKNOWLEDGED": "Réception accusée"
+      },
+      "since": "Déclenchée à {{at}}",
+      "raisedBy": "Déclenchée par",
+      "passenger": "Passager",
+      "driver": "Chauffeur",
+      "unknown": "Non indiqué",
+      "positionAt": "Position relevée à {{at}}",
+      "positionTimeUnknown": "Position relevée, heure inconnue",
+      "noPosition": "Position inconnue",
+      "escalatedAt": "SMS d'escalade envoyé à {{at}}",
+      "ackAtBy": "Réception accusée à {{at}} · {{role}}",
+      "ackAt": "Réception accusée à {{at}}",
+      "ackBy": "Réception accusée · {{role}}",
+      "ackNoTime": "Réception accusée, heure non indiquée",
+      "ackComment": "Commentaire de l'accusé de réception",
+      "acknowledge": "Accuser réception",
+      "acknowledgeLabel": "Accuser réception de l'alerte de sécurité de {{plate}}",
+      "acknowledgeSubtitle": "{{plate}} · alerte de sécurité depuis {{at}}",
+      "locate": "Voir sur la carte",
+      "locateLabel": "Voir sur la carte la position de l'alerte de sécurité de {{plate}}",
+      "ride": "Voir la course",
+      "rideLabel": "Voir la course de l'alerte de sécurité de {{plate}}",
+      "rideSubtitle": "Alerte de sécurité déclenchée à {{at}}",
+      "map": {
+        "label": "Alerte de sécurité",
+        "title": "{{plate}} · alerte de sécurité · position relevée à {{at}}",
+        "titleNoTime": "{{plate}} · alerte de sécurité · position relevée"
+      },
+      "announce": {
+        "changed": "Alertes de sécurité\u00a0: {{changes}}.",
+        "pendingOne": "Alertes de sécurité\u00a0: 1\u00a0alerte à accuser.",
+        "pendingMany": "Alertes de sécurité\u00a0: {{count}}\u00a0alertes à accuser.",
+        "raised": "alerte de sécurité de {{plate}}",
+        "raisedByPassenger": "alerte de sécurité de {{plate}}, déclenchée par le passager",
+        "raisedByDriver": "alerte de sécurité de {{plate}}, déclenchée par le chauffeur",
+        "closed": "alerte de sécurité de {{plate}} close",
+        "acknowledged": "Alerte de sécurité de {{plate}}\u00a0: réception accusée."
+      }
     }
   },
   "alertAck": {
@@ -1460,7 +1692,9 @@
     "intro": {
       "TABLET_SILENT": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, au retour des positions de la tablette.",
       "MAINTENANCE_DUE": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure. L'alerte reste affichée jusqu'à sa fermeture automatique, à l'enregistrement de l'entretien ou à la désactivation du plan d'entretien.",
-      "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
+      "OUT_OF_ZONE": "La prise en charge est enregistrée avec votre compte et l'heure. Elle ferme cette alerte et la retire de la flotte en direct. Une nouvelle alerte n'est ouverte qu'à une nouvelle sortie de zone.",
+      "other": "La prise en charge indique aux autres comptes du back-office que l'alerte est suivie. Elle est enregistrée avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure.",
+      "SAFETY": "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte et l'heure\u00a0; les autres comptes voient votre rôle et l'heure."
     },
     "comment": "Commentaire",
     "commentHelp": "Notez seulement ce qui est utile au suivi de l'alerte. N'y écrivez ni numéro de téléphone ni autre donnée personnelle non nécessaire\u00a0: le commentaire est visible des autres comptes du back-office qui voient l'alerte. Laissé vide, aucun commentaire n'est enregistré.",
@@ -1482,7 +1716,10 @@
       "ADMIN": "Administrateur",
       "SYSTEM": "Système",
       "unknown": "Auteur inconnu"
-    }
+    },
+    "titleSafety": "Accuser réception de l'alerte de sécurité",
+    "medicalHelp": "Ne notez aucun détail médical.",
+    "submitSafety": "Accuser réception"
   },
   "cash": {
     "intro": "Remises de caisse créées par le système à la fermeture de chaque service. Le gestionnaire de flotte compare les espèces remises par le chauffeur au montant attendu.",
@@ -1607,7 +1844,8 @@
       "gapUnavailable": "Non calculable",
       "comment": "Commentaire",
       "commentRequired": "(obligatoire\u00a0: écart constaté)",
-      "commentHelp": "Décrivez les faits constatés sur l'écart\u00a0: monnaie manquante, erreur de rendu… N'y mettez ni nom ni numéro de passager, ni information sensible. Ce commentaire est enregistré à votre nom et visible du chauffeur concerné. {{max}} caractères au plus.",
+      "commentHelp": "Décrivez les faits constatés sur l'écart\u00a0: monnaie manquante, erreur de rendu… Pas d'information sensible. Ce commentaire est enregistré à votre nom et visible du chauffeur concerné. {{max}} caractères au plus.",
+      "commentNotice": "N'écrivez ni le nom ni le numéro du client.",
       "commentMissing": "Un écart est constaté\u00a0: ajoutez un commentaire qui l'explique.",
       "commentRefused": "Le serveur constate un écart avec le montant attendu\u00a0: un commentaire est obligatoire.",
       "review": "Valider la remise",

@@ -15,6 +15,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -27,7 +28,7 @@ import sn.fidju.shared.GeoPoint;
 
 /**
  * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createOperatorRide},
- * {@code cancelRide}, {@code markRideArrived}, {@code startRide}, {@code completeRide}, {@code getRide},
+ * {@code cancelRide}, {@code markRideArrived}, {@code startRide}, {@code setRideDropoff}, {@code completeRide}, {@code getRide},
  * {@code listRideEvents} et {@code listRides}. Les rôles reprennent l'extension {@code x-roles} de chaque opération ;
  * ils sont aussi vérifiés par le filtre de sécurité, avant toute lecture de la requête
  * ({@code SecurityConfiguration}). Les erreurs sont rendues par {@link RideProblemHandler} ; celles des créations, de
@@ -35,7 +36,7 @@ import sn.fidju.shared.GeoPoint;
  * fournie, par {@link RideIdempotency}.
  *
  * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide}, {@code markRideArrived},
- * {@code startRide} et {@code completeRide} (rôle {@code DRIVER}) et sur {@code cancelRide} (paramètre
+ * {@code startRide}, {@code setRideDropoff} et {@code completeRide} (rôle {@code DRIVER}) et sur {@code cancelRide} (paramètre
  * {@code IdempotencyKeyRequired} du contrat, quel que soit le rôle) : absent, {@code 400 IDEMPOTENCY_KEY_MISSING}. Il
  * est facultatif sur {@code createOperatorRide} (rôle {@code OPERATOR}) : absent, la requête est traitée sans rien
  * mémoriser, et un renvoi crée une autre course. Pas un UUID : {@code 400 VALIDATION_ERROR}. Le corps est contrôlé
@@ -51,7 +52,8 @@ class RideController {
     private static final String PHONE_NUMBER = "phoneNumber";
 
     /**
-     * {@code x-roles} de {@code createHailedRide}, {@code markRideArrived}, {@code startRide} et {@code completeRide}.
+     * {@code x-roles} de {@code createHailedRide}, {@code markRideArrived}, {@code startRide}, {@code setRideDropoff} et
+     * {@code completeRide}.
      */
     static final String DRIVER_ROLE = "hasRole('DRIVER')";
 
@@ -213,6 +215,30 @@ class RideController {
                 () -> rides.complete(rideId, reader, order));
     }
 
+    /**
+     * {@code setRideDropoff} : 200 et la course avec sa destination (schéma {@code Ride}). Course inconnue, d'un autre
+     * chauffeur ou d'un autre véhicule que celui de la tablette appelante : {@code 404 RESOURCE_NOT_FOUND} ; course non
+     * hélée ou hors du statut {@code EN_COURSE} : {@code 409 DROPOFF_NOT_EDITABLE} ; destination hors de la zone de
+     * service : {@code 422 OUTSIDE_SERVICE_AREA}. Ordre : en-tête {@code Idempotency-Key} obligatoire
+     * ({@code 400 IDEMPOTENCY_KEY_MISSING}), puis corps {@code RideDropoffUpdate} obligatoire et contrôlé
+     * ({@code 400 VALIDATION_ERROR}), l'un et l'autre avant toute mémorisation par {@link RideIdempotency} ; l'empreinte mémorisée avec la clé comprend la course visée, la tablette appelante et tout le
+     * corps.
+     */
+    @PutMapping("/api/v1/rides/{rideId}/dropoff")
+    @PreAuthorize(DRIVER_ROLE)
+    public ResponseEntity<JsonNode> setRideDropoff(
+            @PathVariable("rideId") UUID rideId,
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            @RequestBody RideDropoffRequest request,
+            HttpServletRequest http) {
+        RideReader reader = RideCaller.reader();
+        RideDropoffOrder order = RideRules.dropoffUpdate(request);
+        String fingerprint = RideRules.fingerprint(rideId, callingTabletId(), order);
+        return idempotency.execute(
+                driverTransitionCall(reader, idempotencyKey, "setRideDropoff", rideId, fingerprint, http),
+                () -> rides.setDropoff(rideId, reader, order));
+    }
+
     /** Empreinte d'un corps {@code RideTransition}, tablette appelante comprise. */
     private static String transitionFingerprint(UUID rideId, RideTransitionOrder order) {
         return RideRules.fingerprint(rideId, callingTabletId(), order);
@@ -228,7 +254,8 @@ class RideController {
      *
      * <ul>
      *   <li>l'empreinte comprend la tablette appelante ({@link RideRules#fingerprint(UUID, UUID, RideTransitionOrder)}
-     *       et {@link RideRules#fingerprint(UUID, UUID, RideCompletionOrder)}) : la même clé depuis une autre tablette
+     *       et {@link RideRules#fingerprint(UUID, UUID, RideCompletionOrder)} et
+     *       {@link RideRules#fingerprint(UUID, UUID, RideDropoffOrder)}) : la même clé depuis une autre tablette
      *       reçoit {@code 422 IDEMPOTENCY_KEY_REUSED}, jamais la réponse mémorisée (ADR 0040, point 5) ;
      *   <li>au rejeu d'une réponse de succès, le statut actuel de la course est relu : s'il n'est plus {@code ACCEPTEE}
      *       ou {@code SUR_PLACE} ({@link RideRules#driverSeesCustomerPhone}), {@code passenger.phoneNumber} est rendu

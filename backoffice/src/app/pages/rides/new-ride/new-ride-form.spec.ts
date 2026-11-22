@@ -12,6 +12,7 @@ import { problem } from '../../../../testing/fleet-fixtures';
 import { priceEstimate } from '../../../../testing/pricing-fixtures';
 import { FakePlaceMap, ride } from '../../../../testing/ride-fixtures';
 import { BackofficeRole } from '../../../auth/roles';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { provideI18n } from '../../../i18n/i18n';
 import { Rides } from '../rides';
 import { phoneDigits } from './new-ride-form';
@@ -695,31 +696,67 @@ describe('Courses : nouvelle course saisie par l’opérateur', () => {
       expectRides().flush({ items: [CREATED], nextCursor: null });
     });
 
-    it('propose de se reconnecter sur un 401, la saisie restant dans le volet', async () => {
-      await render();
-      await fillAndEstimate();
-      await submit();
-      expectCreate().flush(problem(401, 'UNAUTHENTICATED'), {
-        status: 401,
-        statusText: 'Unauthorized',
-      });
-      await settle();
+    it.each([401, 403])(
+      'un refus %i de l’envoi ferme le volet, efface la liste et n’envoie plus la saisie',
+      async (status) => {
+        await render();
+        await fillAndEstimate();
+        await submit();
+        expectCreate().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
 
-      expect(drawer().textContent).toContain("Votre session n'est plus valide");
-      button('Se reconnecter', drawer()).click();
-      expect(auth.login).toHaveBeenCalled();
-    });
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('fj-new-ride-form')).toBeNull();
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(text(root)).not.toContain('Client DÉMO');
+        expect(text(root)).not.toContain('77 000 00 00');
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        if (status === 401) {
+          expectNoBackHome(root);
+          button('Se reconnecter').click();
+          expect(auth.login).toHaveBeenCalled();
+        } else {
+          expectBackHome(root);
+          expect(hasButton('Se reconnecter')).toBe(false);
+        }
+        expect(hasButton('Réessayer')).toBe(false);
+        // Ni la création ni la liste ne sont renvoyées d'elles-mêmes.
+        http.expectNone((r) => r.url === OPERATOR_RIDES_URL || r.url === RIDES_URL);
+      },
+    );
 
-    it('signale un refus 403 sans bouton de reconnexion', async () => {
-      await render();
-      await fillAndEstimate();
-      await submit();
-      expectCreate().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
-      await settle();
+    it.each([401, 403])(
+      'un refus %i de l’estimation du tarif produit le même état',
+      async (status) => {
+        await render();
+        await fill();
+        await submit();
+        expectEstimate().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
 
-      expect(drawer().textContent).toContain("Votre compte n'a pas le droit");
-      expect(hasButton('Se reconnecter')).toBe(false);
-    });
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(text(root)).not.toContain('Client DÉMO');
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        if (status === 403) {
+          expectBackHome(root);
+        } else {
+          expectNoBackHome(root);
+        }
+        http.expectNone((r) => r.url === OPERATOR_RIDES_URL || r.url === RIDES_URL);
+      },
+    );
 
     it('signale une requête encore en cours (409) et garde la même clé', async () => {
       await render();

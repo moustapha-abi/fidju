@@ -16,6 +16,7 @@ import { Landmark } from '../../../api/ride.models';
 import { provideI18n } from '../../../i18n/i18n';
 import { Rides } from '../rides';
 import { PLACE_MAP_FACTORY } from './place-map-adapter';
+import { expectBackHome } from '../../../../testing/back-home';
 
 const RIDES_URL = '/api/v1/rides';
 const LANDMARKS_URL = '/api/v1/places/landmarks';
@@ -484,40 +485,36 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
       expect(options('pickup')).toHaveLength(LANDMARKS.length);
     });
 
-    it('propose « Se reconnecter » quand la session a expiré (401)', async () => {
-      await render();
-      await openDrawer();
-      await openList('pickup');
-      expectLandmarks().flush(problem(401, 'UNAUTHENTICATED'), {
-        status: 401,
-        statusText: 'Unauthorized',
-      });
-      await settle();
+    it.each([401, 403])(
+      'un refus %i de la liste des repères ferme le volet et efface la liste des courses',
+      async (status) => {
+        await render();
+        await openDrawer();
+        await openList('pickup');
+        expectLandmarks().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
 
-      expect(panel('pickup')?.textContent).toContain(
-        "Votre session n'est plus valide. Reconnectez-vous pour continuer.",
-      );
-      expect(() => button('Réessayer', panel('pickup') as HTMLElement)).toThrow();
-      button('Se reconnecter', panel('pickup') as HTMLElement).click();
-      expect(auth.login).toHaveBeenCalledTimes(1);
-    });
-
-    it('garde le message de droits sur un refus (403), sans « Réessayer »', async () => {
-      await render();
-      await openDrawer();
-      await openList('pickup');
-      expectLandmarks().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
-      await settle();
-
-      const alert = panel('pickup')?.querySelector('[data-fj-error-alert]');
-      expect(text(alert)).toContain(
-        "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
-      );
-      expect(text(alert)).not.toContain("La liste des repères n'a pas pu être chargée.");
-      expect(() => button('Réessayer', panel('pickup') as HTMLElement)).toThrow();
-      expect(() => button('Se reconnecter', panel('pickup') as HTMLElement)).toThrow();
-      expectAttribution('pickup');
-    });
+        const page = fixture.nativeElement as HTMLElement;
+        expect(page.querySelector('dialog')).toBeNull();
+        expect(page.querySelector('fj-landmark-picker')).toBeNull();
+        expect(page.querySelector('tbody')).toBeNull();
+        expect(page.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(page.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        if (status === 403) {
+          expectBackHome(page);
+        } else {
+          button('Se reconnecter', page).click();
+          expect(auth.login).toHaveBeenCalledTimes(1);
+        }
+      },
+    );
 
     it('dit que le serveur ne répond pas sans bloquer la saisie', async () => {
       await render();
@@ -660,13 +657,13 @@ describe('Courses : repères proposés dans « Nouvelle course »', () => {
       });
       await settle();
       await openList('dropoff');
-      // La liste est relue en échec ; un 401 fait apparaître « Se reconnecter ».
-      expectLandmarks().flush(problem(401, 'UNAUTHENTICATED'), {
-        status: 401,
-        statusText: 'Unauthorized',
+      // La liste est relue en échec : « Réessayer » apparaît.
+      expectLandmarks().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Server Error',
       });
       await settle();
-      expect(button('Se reconnecter', panel('dropoff') as HTMLElement)).toBeTruthy();
+      expect(button('Réessayer', panel('dropoff') as HTMLElement)).toBeTruthy();
       const pickers = Array.from(drawer().querySelectorAll('fj-landmark-picker'));
       expect(pickers).toHaveLength(2);
       for (const picker of pickers) {

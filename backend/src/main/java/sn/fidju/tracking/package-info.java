@@ -10,16 +10,32 @@
  * événement ni registre de publications), points en service seulement (ADR 0011) ; messages {@code ALERT_RAISED} et
  * {@code ALERT_UPDATED} sur {@code /topic/alerts} (L1-TRK-02), à la création et à chaque changement de statut d'une
  * alerte, avec la vue de {@code getAlert} ({@code AlertMessages}, même mécanisme), types réservés à certains rôles
- * jamais publiés sur cette destination. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres
- * alertes.
+ * jamais publiés sur cette destination ; alerte {@code SAFETY} ouverte à la demande du module {@code safety}
+ * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1) par {@link sn.fidju.tracking.AlertRegistry} : écrite au registre dans
+ * la transaction de l'appelant, avec l'auteur du déclenchement et le compte du passager (colonnes de la migration V31,
+ * identifiants seulement), publiée sur {@code /topic/alerts} après validation, lue, filtrée par rôle et accusée comme
+ * les autres. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes, escalade par SMS des
+ * alertes {@code SAFETY} (L1-SAF-01, partie 2 : statut lu par {@code safety}, escalade enregistrée).
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
- * l'estimation du prix ({@code pricing}) et la commande ({@code ride}). Service, dépôts, contrôleurs des routes
+ * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}
+ * (création de l'alerte {@code SAFETY}), pour le module {@code safety}, avec ses types
+ * {@link sn.fidju.tracking.AlertRegistry.SafetyAlertOpening} et {@link sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert}.
+ * Service, dépôts, contrôleurs des routes
  * {@code /api/v1/zones}, {@code /api/v1/tracking/positions} et {@code /api/v1/tracking/vehicles/...}, idempotence,
  * règles de saisie et corps de requête et de réponse restent en visibilité package.
  *
+ * <p>L1-DSP-01, partie 4a : deux API publiques lues par le module {@code dispatch} pour chercher les chauffeurs d'une
+ * course. {@link sn.fidju.tracking.PositionQueries} (véhicules dont la dernière position <strong>en service</strong>
+ * du service ouvert donné est dans un rayon autour d'un point, PostGIS {@code ST_DWithin} ; ni position hors service,
+ * ni position d'un service précédent du véhicule, ADR 0047 décision 2, n'en sort) et
+ * {@link sn.fidju.tracking.RoutingService} (temps d'arrivée et distance d'itinéraire entre deux points, avec ses types
+ * {@link sn.fidju.tracking.RoutingService.RouteEstimate} et {@link sn.fidju.tracking.RoutingUnavailableException}) : adaptateur
+ * OSRM auto-hébergé ({@code fidju.routing.provider=osrm}, adresse {@code FIDJU_ROUTING_OSRM_BASE_URL}) et faux
+ * fournisseur actif par défaut ({@code fake}), sans aucune journalisation de coordonnée.
+ *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
- * la tablette non tranchée), API publique {@code PositionQueries}, SPI {@code VehiclePositionObserver}
+ * la tablette non tranchée), SPI {@code VehiclePositionObserver}
  * ({@code DRIVER_POSITION} du module Courses), purge par catégorie (partie 2), alertes de sortie de zone et de
  * circulation hors service (parties suivantes de L1-TRK-03), destinations réservées des alertes
  * {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} ({@code websocket.md}, sections 3.7 et

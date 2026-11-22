@@ -3,6 +3,7 @@ package sn.fidju.tracking;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -70,6 +71,55 @@ class PositionRepository {
             + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ?"
             + " ORDER BY recorded_at DESC LIMIT 1";
 
+    /**
+     * Dernière position en service de chacun des services ouverts donnés, gardée si elle est à au plus un rayon d'un
+     * point (recherche des candidats à une course, {@link PositionQueries#findOnDutyWithin}). Même lecture que
+     * {@link #LATEST_ON_DUTY}, mais restreinte au service : {@code shift_id} égal à celui du service ouvert (jamais la
+     * position d'un service précédent du même véhicule, ADR 0047, décision 2) et heure de mesure pas avant son ouverture
+     * (borne qui limite aussi la lecture aux morceaux récents de l'hypertable). Le filtre du rayon vient après : un
+     * service dont la dernière position est hors du rayon n'est pas retenu sur une position plus ancienne qui serait
+     * dans le rayon. Paramètres : tableaux de véhicules, de services et d'heures d'ouverture, puis longitude et latitude
+     * du centre, et rayon en mètres. Le filtre d'ancienneté ({@link #LATEST_ON_DUTY_WITHIN_RECEIVED_SINCE}) porte, comme
+     * celui du rayon, sur cette dernière position seulement.
+     */
+    static final String LATEST_ON_DUTY_WITHIN = "SELECT v.vehicle_id, p.recorded_at,"
+            + " ST_Y(p.point::geometry) AS lat, ST_X(p.point::geometry) AS lng"
+            + " FROM unnest(?, ?, ?) AS v(vehicle_id, shift_id, started_at)"
+            + " CROSS JOIN LATERAL (SELECT recorded_at, received_at, point FROM vehicle_positions"
+            + " WHERE vehicle_positions.vehicle_id = v.vehicle_id AND vehicle_positions.shift_id = v.shift_id"
+            + " AND on_duty AND recorded_at >= v.started_at"
+            + " ORDER BY recorded_at DESC LIMIT 1) p"
+            + " WHERE ST_DWithin(p.point, ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography, ?)";
+
+    /**
+     * {@link #LATEST_ON_DUTY_WITHIN} avec, en plus, le filtre d'ancienneté « tablette silencieuse » : la dernière position
+     * du service ouvert n'est gardée que si le serveur l'a reçue ({@code received_at}, comme {@code SilentTabletAlerts},
+     * ADR 0015, point 6) à l'instant donné ou après. Dernier paramètre : cet instant.
+     */
+    static final String LATEST_ON_DUTY_WITHIN_RECEIVED_SINCE = LATEST_ON_DUTY_WITHIN + " AND p.received_at >= ?";
+
+    /**
+     * Position en service du service donné immédiatement <strong>antérieure</strong> à une heure de mesure (alerte
+     * {@code OUT_OF_ZONE}, L1-TRK-03 : le point précédent du même service dit si le véhicule était déjà hors zone). Même
+     * index partiel que {@link #LATEST_OF_SHIFT} ; la borne basse sur l'heure de mesure (pas avant l'ouverture du
+     * service) limite la lecture aux morceaux récents de l'hypertable.
+     */
+    static final String PREVIOUS_OF_SHIFT = "SELECT ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lng"
+            + " FROM vehicle_positions"
+            + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ? AND recorded_at < ?"
+            + " ORDER BY recorded_at DESC LIMIT 1";
+
+    /**
+     * Position en service du service donné immédiatement <strong>postérieure</strong> à une heure de mesure (alerte
+     * {@code OUT_OF_ZONE} : un point en retard dans la zone peut faire d'un point déjà enregistré une sortie). Même
+     * index partiel que {@link #PREVIOUS_OF_SHIFT}.
+     */
+    static final String NEXT_OF_SHIFT = "SELECT ST_Y(point::geometry) AS lat, ST_X(point::geometry) AS lng,"
+            + " recorded_at"
+            + " FROM vehicle_positions"
+            + " WHERE vehicle_id = ? AND shift_id = ? AND on_duty AND recorded_at >= ? AND recorded_at > ?"
+            + " ORDER BY recorded_at ASC LIMIT 1";
+
     private final JdbcTemplate jdbc;
 
     PositionRepository(JdbcTemplate jdbc) {
@@ -123,6 +173,47 @@ class PositionRepository {
     }
 
     /**
+     * Dernière position en service des services ouverts donnés qui est à au plus {@code radiusMeters} mètres de
+     * {@code center} (voir {@link #LATEST_ON_DUTY_WITHIN}). Aucune coordonnée n'est journalisée.
+     *
+     * @param receivedNotBefore si non nul, la dernière position n'est gardée que si le serveur l'a reçue à cet instant
+     *     ou après ; nul, aucun filtre d'ancienneté
+     */
+    List<PositionQueries.VehiclePosition> findLatestOnDutyWithin(
+            Collection<PositionQueries.ShiftOnVehicle> shifts,
+            GeoPoint center,
+            int radiusMeters,
+            Instant receivedNotBefore) {
+        if (shifts.isEmpty()) {
+            return List.of();
+        }
+        List<PositionQueries.ShiftOnVehicle> distinct = List.copyOf(Set.copyOf(shifts));
+        UUID[] vehicleIds = distinct.stream().map(PositionQueries.ShiftOnVehicle::vehicleId).toArray(UUID[]::new);
+        UUID[] shiftIds = distinct.stream().map(PositionQueries.ShiftOnVehicle::shiftId).toArray(UUID[]::new);
+        Timestamp[] startedAt =
+                distinct.stream().map(shift -> Timestamp.from(shift.startedAt())).toArray(Timestamp[]::new);
+        return jdbc.query(
+                connection -> {
+                    PreparedStatement ps = connection.prepareStatement(
+                            receivedNotBefore == null ? LATEST_ON_DUTY_WITHIN : LATEST_ON_DUTY_WITHIN_RECEIVED_SINCE);
+                    ps.setArray(1, connection.createArrayOf("uuid", vehicleIds));
+                    ps.setArray(2, connection.createArrayOf("uuid", shiftIds));
+                    ps.setArray(3, connection.createArrayOf("timestamptz", startedAt));
+                    ps.setDouble(4, center.lng());
+                    ps.setDouble(5, center.lat());
+                    ps.setDouble(6, radiusMeters);
+                    if (receivedNotBefore != null) {
+                        ps.setTimestamp(7, Timestamp.from(receivedNotBefore));
+                    }
+                    return ps;
+                },
+                (rs, rowNum) -> new PositionQueries.VehiclePosition(
+                        rs.getObject("vehicle_id", UUID.class),
+                        new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
+                        rs.getObject("recorded_at", OffsetDateTime.class).toInstant()));
+    }
+
+    /**
      * Dernière position du service donné, et d'aucun autre (voir {@link #LATEST_OF_SHIFT}).
      *
      * @return vide si aucune position de ce service n'a été enregistrée, même quand le véhicule a des positions d'un
@@ -136,6 +227,48 @@ class PositionRepository {
                 shiftId,
                 utc(shiftStartedAt));
         return found.stream().findFirst();
+    }
+
+    /**
+     * Point du service donné qui précède {@code before} (heure de mesure), tel qu'enregistré ; vide s'il n'y en a pas.
+     * Le point n'est jamais journalisé.
+     */
+    Optional<GeoPoint> findPointBefore(UUID vehicleId, UUID shiftId, Instant shiftStartedAt, Instant before) {
+        return jdbc.query(
+                        PREVIOUS_OF_SHIFT,
+                        (rs, rowNum) -> new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
+                        vehicleId,
+                        shiftId,
+                        utc(shiftStartedAt),
+                        utc(before))
+                .stream()
+                .findFirst();
+    }
+
+    /** Point enregistré avec son heure de mesure. Le point n'est jamais journalisé. */
+    record MeasuredPoint(GeoPoint point, Instant recordedAt) {
+
+        @Override
+        public String toString() {
+            return "MeasuredPoint[recordedAt=" + recordedAt + ", coordonnées masquées]";
+        }
+    }
+
+    /**
+     * Point du service donné qui suit {@code after} (heure de mesure), tel qu'enregistré ; vide s'il n'y en a pas.
+     */
+    Optional<MeasuredPoint> findPointAfter(UUID vehicleId, UUID shiftId, Instant shiftStartedAt, Instant after) {
+        return jdbc.query(
+                        NEXT_OF_SHIFT,
+                        (rs, rowNum) -> new MeasuredPoint(
+                                new GeoPoint(rs.getDouble("lat"), rs.getDouble("lng")),
+                                rs.getObject("recorded_at", OffsetDateTime.class).toInstant()),
+                        vehicleId,
+                        shiftId,
+                        utc(shiftStartedAt),
+                        utc(after))
+                .stream()
+                .findFirst();
     }
 
     private static LatestPosition latestPosition(ResultSet rs) throws SQLException {
@@ -216,8 +349,17 @@ class PositionRepository {
      * @return nombre de positions réellement enregistrées ; les autres sont des doublons
      */
     int insertIgnoringDuplicates(List<NewPosition> positions) {
+        return insertNew(positions).size();
+    }
+
+    /**
+     * Enregistre les positions dans l'ordre, en ignorant celles déjà connues, et rend celles qui ont réellement été
+     * insérées : un doublon (même véhicule, même source, même heure de mesure) n'en fait pas partie, ses coordonnées
+     * n'étant pas enregistrées.
+     */
+    List<NewPosition> insertNew(List<NewPosition> positions) {
         if (positions.isEmpty()) {
-            return 0;
+            return List.of();
         }
         int[] counts = jdbc.batchUpdate(INSERT, new BatchPreparedStatementSetter() {
             @Override
@@ -245,15 +387,17 @@ class PositionRepository {
                 return positions.size();
             }
         });
-        int inserted = 0;
-        for (int count : counts) {
-            if (count < 0) {
+        List<NewPosition> inserted = new java.util.ArrayList<>();
+        for (int i = 0; i < counts.length; i++) {
+            if (counts[i] < 0) {
                 // Nombre de lignes inconnu (lots réécrits par le pilote) : le dédoublonnage ne serait plus compté.
                 throw new IllegalStateException("Nombre de positions enregistrées inconnu.");
             }
-            inserted += count;
+            if (counts[i] > 0) {
+                inserted.add(positions.get(i));
+            }
         }
-        return inserted;
+        return List.copyOf(inserted);
     }
 
     private static void setNullableDouble(PreparedStatement ps, int index, Double value) throws SQLException {

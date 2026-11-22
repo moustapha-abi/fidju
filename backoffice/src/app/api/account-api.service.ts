@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { StaffRole, User, UserCreate, UserPage } from './account.models';
+import { StaffRole, User, UserCreate, UserPage, UserUpdate } from './account.models';
 import { Uuid } from './fleet.models';
 import { API_BASE, idempotencyHeaders, toParams } from './http-options';
 
@@ -21,8 +21,7 @@ export interface UserListQuery {
 /**
  * Client de l'annuaire des comptes chauffeurs et back-office (tag `account` de
  * `docs/api/openapi.yaml`, `/api/v1/admin/users`). Rôle (`x-roles`) : `ADMIN` seul, pour
- * `listUsers`, `getUser`, `createUser`, `deactivateUser` et `activateUser`. La modification des
- * autres champs d'un compte n'est pas encore servie par le back-office.
+ * `listUsers`, `getUser`, `createUser`, `updateUser`, `deactivateUser` et `activateUser`.
  */
 @Injectable({ providedIn: 'root' })
 export class AccountApi {
@@ -44,6 +43,16 @@ export class AccountApi {
    */
   createUser(body: UserCreate, idempotencyKey?: string): Observable<User> {
     return this.http.post<User>(`${API_BASE}/admin/users`, body, {
+      headers: idempotencyHeaders(idempotencyKey),
+    });
+  }
+
+  /**
+   * `updateUser` (`PATCH`) : seuls les champs présents sont modifiés ; `email: null` efface le
+   * courriel ; `roles` remplace les rôles du personnel. `Idempotency-Key` facultative au contrat.
+   */
+  updateUser(userId: Uuid, body: UserUpdate, idempotencyKey?: string): Observable<User> {
+    return this.http.patch<User>(userUrl(userId), body, {
       headers: idempotencyHeaders(idempotencyKey),
     });
   }

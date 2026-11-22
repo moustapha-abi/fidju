@@ -37,6 +37,13 @@ export const NAVIGATION: readonly NavigationItem[] = [
   { path: 'vehicules-tablettes', labelKey: 'nav.vehiclesTablets', roles: BACKOFFICE_ROLES },
   // getCurrentFare, listZones.
   { path: 'tarifs-zones', labelKey: 'nav.pricingZones', roles: BACKOFFICE_ROLES },
+  // getDispatchSettings : OPERATOR et ADMIN ; updateDispatchSettings : ADMIN seul (L1-DSP-01,
+  // partie 3). Hors de la maquette 5 : entrée propre.
+  {
+    path: 'reglages-attribution',
+    labelKey: 'nav.dispatchSettings',
+    roles: ['OPERATOR', 'ADMIN'],
+  },
   // listRefunds.
   { path: 'support', labelKey: 'nav.support', roles: ['SUPPORT', 'ADMIN'] },
   // listUsers, getUser : l'administrateur seul (L1-ACC-02, partie 2b). Hors de la maquette 5 :

@@ -22,8 +22,14 @@ const STATUS_RANK: Readonly<Record<AlertStatus, number>> = {
   RESOLVED: 2,
 };
 
-function rankOf(alert: Pick<Alert, 'status'>): number {
-  return STATUS_RANK[alert.status];
+/**
+ * Rang d'une alerte projetée : le statut d'abord, puis, à statut égal, l'envoi du SMS d'escalade
+ * d'une alerte `SAFETY` (`ALERT_UPDATED` à statut inchangé, `websocket.md` § 3.3), qui passe de
+ * `null` à une heure et ne revient jamais en arrière. Sans cela, ce message, de même statut que
+ * l'alerte affichée, serait pris pour un doublon plus ancien.
+ */
+function rankOf(alert: Pick<Alert, 'status' | 'escalatedBySmsAt'>): number {
+  return STATUS_RANK[alert.status] * 2 + (alert.escalatedBySmsAt ? 1 : 0);
 }
 
 /** Alerte encore à suivre (`OPEN` ou `ACKNOWLEDGED`). */
@@ -97,6 +103,31 @@ function driverOf(value: unknown): Alert['driver'] {
   };
 }
 
+/**
+ * Auteur du déclenchement d'une alerte `SAFETY` : rôle et nom d'affichage seuls (jamais
+ * l'identifiant du compte).
+ */
+function raiserOf(value: unknown): Alert['raisedBy'] {
+  if (!isRecord(value) || !(ACTOR_ROLES as readonly unknown[]).includes(value['role'])) {
+    return null;
+  }
+  return {
+    role: value['role'] as Actor['role'],
+    displayName: optionalString(value['displayName']),
+  };
+}
+
+/**
+ * Passager d'une alerte `SAFETY` : identifiant et nom d'affichage seuls. Le numéro de téléphone
+ * de `PassengerSummary` n'est jamais lu, même si le serveur en rendait un.
+ */
+function passengerOf(value: unknown): Alert['passenger'] {
+  if (!isRecord(value)) {
+    return null;
+  }
+  return { id: optionalString(value['id']), displayName: optionalString(value['displayName']) };
+}
+
 function pointOf(value: unknown): Alert['position'] {
   if (!isRecord(value)) {
     return null;
@@ -130,10 +161,15 @@ function acknowledgerOf(value: unknown): Alert['acknowledgedBy'] {
  * - pour tous les types : identifiant, type, statut, véhicule, heure d'ouverture, heure, rôle de
  *   l'auteur et commentaire de la prise en charge ;
  * - `TABLET_SILENT` : en plus, chauffeur (prénom et nom) et dernière position connue avec son heure ;
- * - `MAINTENANCE_DUE` : en plus, plan, nature de l'entretien et échéance.
+ * - `OUT_OF_ZONE` : en plus, premier point hors zone (position et son heure) ; ni chauffeur, ni
+ *   course, ni service : la ligne se lit par immatriculation ;
+ * - `MAINTENANCE_DUE` : en plus, plan, nature de l'entretien et échéance ;
+ * - `SAFETY` : en plus, chauffeur (prénom et nom), course, position avec son heure, auteur du
+ *   déclenchement (rôle et nom d'affichage), passager (identifiant et nom d'affichage) et heure du
+ *   SMS d'escalade.
  *
- * Jamais gardés : passager et numéro de téléphone (`SAFETY`), auteur du déclenchement, identifiant
- * et nom de l'auteur de la prise en charge, course, service, escalade, fermeture. `null` si
+ * Jamais gardés : numéro de téléphone du passager (`SAFETY`), identifiant du compte de l'auteur du
+ * déclenchement, identifiant et nom de l'auteur de la prise en charge, service, fermeture. `null` si
  * l'alerte n'est pas d'un des `types` suivis par l'écran, ou si elle sort du contrat
  * (identifiant, type, statut ou heure d'ouverture absents ou invalides).
  */
@@ -169,6 +205,13 @@ export function projectAlert(value: unknown, types: readonly AlertType[]): Alert
       positionRecordedAt: optionalDate(value['positionRecordedAt']),
     };
   }
+  if (type === 'OUT_OF_ZONE') {
+    return {
+      ...base,
+      position: pointOf(value['position']),
+      positionRecordedAt: optionalDate(value['positionRecordedAt']),
+    };
+  }
   if (type === 'MAINTENANCE_DUE') {
     return {
       ...base,
@@ -176,6 +219,18 @@ export function projectAlert(value: unknown, types: readonly AlertType[]): Alert
       maintenancePlanLabel: optionalString(value['maintenancePlanLabel']),
       dueOdometerKm: optionalNumber(value['dueOdometerKm']),
       dueDate: optionalString(value['dueDate']),
+    };
+  }
+  if (type === 'SAFETY') {
+    return {
+      ...base,
+      driver: driverOf(value['driver']),
+      rideId: optionalString(value['rideId']),
+      position: pointOf(value['position']),
+      positionRecordedAt: optionalDate(value['positionRecordedAt']),
+      raisedBy: raiserOf(value['raisedBy']),
+      passenger: passengerOf(value['passenger']),
+      escalatedBySmsAt: optionalDate(value['escalatedBySmsAt']),
     };
   }
   return base;

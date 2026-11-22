@@ -45,11 +45,11 @@ class OdometerReadingSchemaIntegrationTests {
 
     @AfterEach
     void emptyTables() {
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL");
-        jdbc.update("DELETE FROM fidju.odometer_readings");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.maintenance_records");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
@@ -59,13 +59,13 @@ class OdometerReadingSchemaIntegrationTests {
     @Test
     void theAppRoleCanOnlyAppendAndInvalidate() {
         assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("fidju_app");
-        for (String granted : new String[] {"SELECT", "INSERT", "DELETE"}) {
+        for (String granted : new String[] {"SELECT", "INSERT"}) {
             assertThat(jdbc.queryForObject(
                             "SELECT has_table_privilege('fidju.odometer_readings', ?)", Boolean.class, granted))
                     .as(granted)
                     .isTrue();
         }
-        for (String revoked : new String[] {"UPDATE", "TRUNCATE"}) {
+        for (String revoked : new String[] {"UPDATE", "DELETE", "TRUNCATE"}) {
             assertThat(jdbc.queryForObject(
                             "SELECT has_table_privilege('fidju.odometer_readings', ?)", Boolean.class, revoked))
                     .as(revoked)
@@ -80,6 +80,17 @@ class OdometerReadingSchemaIntegrationTests {
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining(PERMISSION_DENIED);
+        // Issue #216 : fidju_app ne supprime aucun relevé, ni par identifiant ni en bloc.
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM fidju.odometer_readings WHERE id = ?", READING))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining(PERMISSION_DENIED);
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM fidju.odometer_readings"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining(PERMISSION_DENIED);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.odometer_readings WHERE id = ?", Long.class, READING))
+                .isEqualTo(1L);
     }
 
     @Test

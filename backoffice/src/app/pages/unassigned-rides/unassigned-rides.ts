@@ -30,10 +30,12 @@ import {
   formatPhoneNumber,
   rideDriverName,
   rideOriginKey,
+  isRideAnonymized,
   ridePlaceLabel,
 } from '../rides/ride-format';
 import { AssignRideForm, RideAssigned } from './assign-ride/assign-ride-form';
 import { waitingTime } from './waiting-time';
+import { BackHome } from '../../shared/back-home';
 
 /**
  * Rôles du contrat (`x-roles`) de `listUnassignedRides` et `assignRideManually` : l'opérateur
@@ -75,6 +77,11 @@ const INITIAL_STATE: UnassignedState = {
   extraPages: false,
 };
 
+/** Refus d'accès : la relecture automatique les traite comme une lecture de l'opérateur (#175). */
+function isAccessRefusal(error: ApiError | null): boolean {
+  return error?.status === 401 || error?.status === 403;
+}
+
 /** Annonce de la page : clé de traduction et paramètres. */
 interface Notice {
   readonly key: string;
@@ -103,6 +110,7 @@ interface Notice {
 @Component({
   selector: 'fj-unassigned-rides',
   imports: [
+    BackHome,
     TranslatePipe,
     DakarDateTimePipe,
     IntegerPipe,
@@ -124,10 +132,17 @@ export class UnassignedRides implements OnInit {
   private readonly document = inject(DOCUMENT);
   private readonly translate = inject(TranslateService);
   private request?: Subscription;
+  /** Contrôle d'accès du volet ouvert (`probeAccess`), sans effet sur la liste. */
+  private accessProbe?: Subscription;
   /** Lecture en cours lancée par le minuteur, pas par l'opérateur. */
   private silentRequest = false;
 
   protected readonly refreshSeconds = UNASSIGNED_REFRESH_SECONDS;
+  /**
+   * Relecture automatique suspendue par un refus d'accès (401 ou 403) : l'indication de la
+   * relecture toutes les 30 secondes laisserait croire qu'elle continue.
+   */
+  protected readonly refreshPaused = computed(() => isAccessRefusal(this.state().error));
 
   protected readonly state = signal<UnassignedState>(INITIAL_STATE);
   /** Heure de la dernière lecture réussie de la première page. */
@@ -169,6 +184,7 @@ export class UnassignedRides implements OnInit {
   protected readonly phone = formatPhoneNumber;
   protected readonly xof = exactXof;
   protected readonly placeLabel = ridePlaceLabel;
+  protected readonly anonymized = isRideAnonymized;
 
   constructor() {
     const timer = setInterval(() => this.tick(), UNASSIGNED_REFRESH_SECONDS * 1000);
@@ -176,6 +192,7 @@ export class UnassignedRides implements OnInit {
       clearInterval(timer);
       this.announcement.cancel();
       this.request?.unsubscribe();
+      this.accessProbe?.unsubscribe();
     });
   }
 
@@ -280,6 +297,7 @@ export class UnassignedRides implements OnInit {
     if (this.savingAssign() || !target) {
       return;
     }
+    this.stopProbe();
     this.assigning.set(null);
     if (this.assignOutcomeUnknown) {
       this.assignOutcomeUnknown = false;
@@ -291,6 +309,7 @@ export class UnassignedRides implements OnInit {
   /** Course attribuée : elle quitte la liste, le volet se ferme et la page l'annonce. */
   protected rideAssigned({ ride, driver }: RideAssigned): void {
     const target = this.assigning();
+    this.stopProbe();
     this.savingAssign.set(false);
     this.assignOutcomeUnknown = false;
     this.assigning.set(null);
@@ -315,6 +334,7 @@ export class UnassignedRides implements OnInit {
     if (this.savingCancel() || !target) {
       return;
     }
+    this.stopProbe();
     this.cancelling.set(null);
     this.cancelRefreshed.set(null);
     if (this.cancelOutcomeUnknown) {
@@ -327,6 +347,7 @@ export class UnassignedRides implements OnInit {
   /** Course annulée : elle quitte la liste, le volet se ferme et la page l'annonce. */
   protected rideCancelled(updated: Ride): void {
     const target = this.cancelling();
+    this.stopProbe();
     this.savingCancel.set(false);
     this.cancelOutcomeUnknown = false;
     this.cancelling.set(null);
@@ -360,19 +381,93 @@ export class UnassignedRides implements OnInit {
    */
   private tick(): void {
     this.now.set(new Date());
+    // Volet ouvert : la liste n'est pas relue derrière lui, mais l'accès est contrôlé à la même
+    // cadence, pour qu'un refus ne reste pas invisible.
+    if (this.assigning() !== null || this.cancelling() !== null) {
+      this.probeAccess();
+      return;
+    }
     const current = this.state();
     const busy =
       current.kind === 'loading' ||
+      isAccessRefusal(current.error) ||
       this.silentRequest ||
       current.loadingMore ||
       current.extraPages ||
-      this.assigning() !== null ||
-      this.cancelling() !== null ||
       this.document.visibilityState === 'hidden';
     if (busy) {
       return;
     }
     this.silentRefresh();
+  }
+
+  /**
+   * Contrôle d'accès pendant qu'un volet est ouvert (« Attribuer » ou « Annuler la course ») : la
+   * première ligne de la file est relue (`listUnassignedRides`, même rôle que l'attribution), et la
+   * réponse est écartée : le volet et la liste ne changent pas. Sur un refus 401 ou 403 (rôle
+   * retiré, session close), le volet est fermé, la liste et les données du client effacées de
+   * l'écran (`accessRefused`). Toute autre erreur est ignorée : le tour suivant réessaie. Pas de
+   * contrôle pendant un envoi : sa réponse dit déjà si l'accès est refusé.
+   */
+  private probeAccess(): void {
+    if (
+      this.accessProbe ||
+      this.savingAssign() ||
+      this.savingCancel() ||
+      this.document.visibilityState === 'hidden'
+    ) {
+      return;
+    }
+    const watched = this.assigning() ?? this.cancelling();
+    const probe = new Subscription();
+    this.accessProbe = probe;
+    const request = this.dispatchApi.listUnassignedRides({ limit: 1 }).subscribe({
+      next: () => this.endProbe(probe),
+      error: (failure: unknown) => {
+        this.endProbe(probe);
+        const error = toApiError(failure);
+        const stillWatched = (this.assigning() ?? this.cancelling()) === watched;
+        if (isAccessRefusal(error) && stillWatched && watched !== null) {
+          this.accessRefused(error);
+        }
+      },
+    });
+    probe.add(request);
+  }
+
+  /** Volet fermé : le contrôle d'accès en cours n'a plus d'objet, il est abandonné. */
+  private stopProbe(): void {
+    this.accessProbe?.unsubscribe();
+    this.accessProbe = undefined;
+  }
+
+  private endProbe(probe: Subscription): void {
+    if (this.accessProbe === probe) {
+      this.accessProbe = undefined;
+    }
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) venu d'un contrôle, d'un envoi ou d'une requête d'un volet : les
+   * volets sont fermés (choix et motif abandonnés, jamais renvoyés), la liste et le nom et le
+   * numéro du client effacés, et l'erreur affichée avec « Se reconnecter » (401) ou « Retour à
+   * l'accueil » (403).
+   */
+  protected accessRefused(error: ApiError): void {
+    this.stopProbe();
+    this.assigning.set(null);
+    this.cancelling.set(null);
+    this.cancelRefreshed.set(null);
+    this.savingAssign.set(false);
+    this.savingCancel.set(false);
+    this.assignOutcomeUnknown = false;
+    this.cancelOutcomeUnknown = false;
+    this.notice.set(null);
+    this.silentRequest = false;
+    this.request?.unsubscribe();
+    this.request = undefined;
+    this.state.set({ ...INITIAL_STATE, kind: 'error', error });
+    this.announce(null);
   }
 
   /**
@@ -404,10 +499,18 @@ export class UnassignedRides implements OnInit {
           this.announce(this.changed(page.items.length));
         }
       },
-      error: () => {
+      error: (failure: unknown) => {
+        this.silentRequest = false;
+        const error = toApiError(failure);
+        if (isAccessRefusal(error)) {
+          // Rôle retiré ou session close pendant que la page est ouverte : comme une lecture de
+          // l'opérateur en échec, la liste est effacée et l'erreur affichée (#175).
+          this.state.set({ ...INITIAL_STATE, kind: 'error', error });
+          this.announce(null);
+          return;
+        }
         // La liste affichée reste. Le premier échec après une relecture réussie est annoncé une
         // fois, sans alerte ; un échec répété ne réannonce rien.
-        this.silentRequest = false;
         if (this.state().kind === 'loaded' && !this.autoFailed()) {
           this.autoFailed.set(true);
           this.announce({ key: 'unassigned.autoFailed' });

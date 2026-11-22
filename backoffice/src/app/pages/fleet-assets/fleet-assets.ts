@@ -31,6 +31,7 @@ import { TabletAssociation } from './tablet-association';
 import { TabletForm } from './tablet-form';
 import { TabletRevocation } from './tablet-revocation';
 import { VehicleForm } from './vehicle-form';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) pour la lecture des tablettes et pour toute écriture. */
 export const TABLET_READ_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'SUPPORT', 'ADMIN'];
@@ -66,6 +67,7 @@ type Panel =
 @Component({
   selector: 'fj-fleet-assets',
   imports: [
+    BackHome,
     TranslatePipe,
     DakarDateTimePipe,
     IntegerPipe,

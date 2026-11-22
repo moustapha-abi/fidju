@@ -13,6 +13,7 @@ import { MaintenancePlan } from '../../api/fleet.models';
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { MaintenancePlans } from './maintenance-plans';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const V1 = vehicle({ id: 'v1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01', odometerKm: 12450 });
 const V2 = vehicle({ id: 'v2', plateNumber: 'DEMO-ZG-02', fleetNumber: null, odometerKm: 9870 });
@@ -301,6 +302,7 @@ describe('Plans d’entretien', () => {
       const error = root.querySelector('.state-error') as HTMLElement;
       expect(error.textContent).toContain("n'a pas le droit");
       expect(error.querySelector('button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {
@@ -313,6 +315,7 @@ describe('Plans d’entretien', () => {
 
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalledOnce();
+      expectNoBackHome(root);
     });
   });
 

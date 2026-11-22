@@ -18,6 +18,7 @@ import { MaintenancePlan, MaintenanceRecord, Vehicle } from '../../api/fleet.mod
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { MaintenanceRecords } from './maintenance-records';
+import { expectBackHome } from '../../../testing/back-home';
 
 const V1 = vehicle({ id: 'v1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01', odometerKm: 12450 });
 const V2 = vehicle({
@@ -404,6 +405,7 @@ describe('Entretiens réalisés', () => {
       const error = root.querySelector('.state-error') as HTMLElement;
       expect(error.textContent).toContain("n'a pas le droit");
       expect(error.querySelector('button')).toBeNull();
+      expectBackHome(root);
     });
   });
 

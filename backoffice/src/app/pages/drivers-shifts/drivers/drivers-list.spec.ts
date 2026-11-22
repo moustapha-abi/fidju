@@ -19,6 +19,7 @@ import {
   DRIVER_READ_ROLES,
   DriversList,
 } from './drivers-list';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 
 const DRIVERS_URL = '/api/v1/drivers';
 const PHONE = '+221770000042';
@@ -431,6 +432,7 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
 
       expect(text(root.querySelector('.state-error p'))).toContain("n'a pas le droit");
       expect(root.querySelector('.state-error button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {
@@ -443,6 +445,7 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
 
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalledOnce();
+      expectNoBackHome(root);
     });
   });
 

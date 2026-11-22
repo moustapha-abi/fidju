@@ -15,7 +15,9 @@
  * création comprise, écrit une ligne du journal des événements de course (table {@code ride_events}, en ajout seul),
  * publie {@link sn.fidju.ride.RideStatusChanged} et, après validation de la transaction, le message
  * {@code RIDE_STATUS_CHANGED} sur {@code /topic/fleet/rides} (L1-RID-04, {@code docs/api/websocket.md}, section 3.2 ;
- * {@link sn.fidju.ride.RideRealtimeMessages}).
+ * {@link sn.fidju.ride.RideRealtimeMessages}). La destination d'une course hélée en cours ({@code setRideDropoff},
+ * L1-RID-03) n'est pas une transition : ni ligne de journal ni {@link sn.fidju.ride.RideStatusChanged}, mais
+ * {@code revision} avance et le message {@code RIDE_UPDATED} ({@code changes = ["dropoff"]}) part sur le même sujet.
  *
  * <p>API publique : l'événement {@link sn.fidju.ride.RideStatusChanged} et ses types ({@link sn.fidju.ride.RideStatus},
  * {@link sn.fidju.ride.RideOrigin}), selon {@code docs/conception/evenements-modules.md}, section 3.6 ; la bascule en
@@ -25,20 +27,25 @@
  * partie 1 : prix final, heure du paiement et dernier paiement, colonnes de la migration V21) ; les courses
  * {@code TERMINEE} sans paiement réussi ({@link sn.fidju.ride.RideQueries#findUnpaidRides}), lues par le module
  * {@code payment} pour la liste « Courses non payées » ({@code listUnpaidRides}, L1-PAY-02, partie 1), dans la vue
- * {@code Ride} de {@code getRide}.
+ * {@code Ride} de {@code getRide} ; le statut et le départ d'une course
+ * ({@link sn.fidju.ride.RideQueries#findSearch}, lus par le module {@code dispatch} pour chercher un chauffeur, L1-DSP-01,
+ * partie 4a) ; le statut et les personnes d'une course
+ * ({@link sn.fidju.ride.RideQueries#findParties}, identifiants seulement), lus par le module {@code safety}
+ * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1 ; le compte passager y vaut {@code null} tant que L1-RID-01 ne lie pas
+ * les courses à un compte).
  * Implémente les SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et
  * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service pour son récapitulatif : terminées ou payées par
  * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Pas encore : commande depuis l'app passager ({@code createPassengerRide}, L1-RID-01) et lien d'une course à un
- * compte passager, destination d'une course hélée en cours ({@code setRideDropoff}), échéance du paiement mobile à la
+ * compte passager, échéance du paiement mobile à la
  * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), attribution automatique
  * (L1-DSP-01 : en attendant, toute course qui entre en {@code RECHERCHE} bascule aussitôt chez l'opérateur), SMS au
- * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code RIDE_UPDATED},
- * {@code PAYMENT_TIMEOUT}, destination {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
+ * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
+ * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres
- * lectures de l'API publique {@code RideQueries} (état d'une course, données du reçu, contact du client), recherche
+ * lectures de l'API publique {@code RideQueries} (données du reçu, contact du client), recherche
  * de lieux ({@code searchPlaces}, qui attend le géocodeur auto-hébergé), contrôle du
  * {@code landmarkId} d'un lieu de course.
  *

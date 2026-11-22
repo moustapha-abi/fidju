@@ -3,20 +3,21 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   ElementRef,
   inject,
   Injector,
   input,
   output,
   signal,
+  untracked,
   viewChild,
   viewChildren,
 } from '@angular/core';
-import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 
+import { ApiError, isAccessDenied } from '../../../api/problem';
 import { Landmark } from '../../../api/ride.models';
-import { AuthService } from '../../../auth/auth.service';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { LandmarkCatalog } from './landmark-catalog';
 import { filterLandmarks } from './landmark-search';
@@ -55,16 +56,28 @@ export class LandmarkPicker {
   readonly expanded = input(false);
   readonly expandedChange = output<boolean>();
   readonly chosen = output<Landmark>();
+  /**
+   * Refus d'accès (401 ou 403) de la lecture des repères : le parent ferme le volet et efface les
+   * données de l'écran, la liste n'affiche pas elle-même le refus.
+   */
+  readonly denied = output<ApiError>();
 
   protected readonly catalog = inject(LandmarkCatalog);
-  private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly injector = inject(Injector);
 
   protected readonly copyrightUrl = LANDMARKS_COPYRIGHT_URL;
   protected readonly query = signal('');
   /** Repère qui porte l'arrêt de tabulation de la liste. */
   protected readonly active = signal(0);
+
+  constructor() {
+    effect(() => {
+      const failure = this.catalog.error();
+      if (failure && isAccessDenied(failure)) {
+        untracked(() => this.denied.emit(failure));
+      }
+    });
+  }
 
   protected readonly filtered = computed(() => filterLandmarks(this.catalog.items(), this.query()));
 
@@ -178,10 +191,6 @@ export class LandmarkPicker {
 
   protected retry(): void {
     this.catalog.load();
-  }
-
-  protected reconnect(): void {
-    this.auth.login(this.router.url);
   }
 
   private close(): void {

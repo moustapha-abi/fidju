@@ -1,6 +1,20 @@
 <header class="page-header">
   <h1 class="page-title">{{ 'nav.unassignedRides' | translate }}</h1>
-  <p class="page-intro">{{ 'unassigned.intro' | translate: { seconds: refreshSeconds } }}</p>
+  @if (refreshPaused()) {
+    <p class="page-intro" data-testid="unassigned-intro">
+      {{ 'unassigned.introPaused' | translate }}
+    </p>
+    <p class="page-mode" data-testid="unassigned-mode" data-mode="paused">
+      <span class="badge mode-badge mode-fallback">{{
+        'unassigned.mode.pausedLabel' | translate
+      }}</span>
+      &ngsp;<span>{{ 'unassigned.mode.paused' | translate }}</span>
+    </p>
+  } @else {
+    <p class="page-intro" data-testid="unassigned-intro">
+      {{ 'unassigned.intro' | translate: { seconds: refreshSeconds } }}
+    </p>
+  }
 </header>
 
 <div class="notice-zone" role="status" aria-live="polite">
@@ -72,6 +86,8 @@
         <button type="button" class="btn btn-secondary" (click)="loadRides()">
           {{ 'common.retry' | translate }}
         </button>
+      } @else {
+        <fj-back-home />
       }
     </div>
   } @else if (state().items.length === 0) {
@@ -121,29 +137,38 @@
                 </span>
               </td>
               <td class="place">
-                <span class="trip-line" data-testid="ride-pickup">
-                  <span class="visually-hidden">{{ 'rides.table.pickup' | translate }}</span>
-                  @if (placeLabel(item.pickup); as label) {
-                    {{ label }}
-                  } @else {
-                    <span class="muted">{{ 'rides.table.noPlaceLabel' | translate }}</span>
-                  }
-                </span>
-                <span class="trip-line sub" data-testid="ride-dropoff">
-                  <span class="visually-hidden">{{ 'rides.table.dropoff' | translate }}</span>
-                  <span class="trip-arrow" aria-hidden="true">→</span>
-                  @if (!item.dropoff) {
-                    <span class="no-dropoff">{{ 'rides.table.noDropoff' | translate }}</span>
-                  } @else if (placeLabel(item.dropoff); as label) {
-                    {{ label }}
-                  } @else {
-                    {{ 'rides.table.noPlaceLabel' | translate }}
-                  }
-                </span>
+                @if (anonymized(item)) {
+                  <!-- Course anonymisée : ni départ ni destination à lire, une seule mention. -->
+                  <span class="trip-line muted" data-testid="ride-erased-trip">{{
+                    'rides.anonymized.erased' | translate
+                  }}</span>
+                } @else {
+                  <span class="trip-line" data-testid="ride-pickup">
+                    <span class="visually-hidden">{{ 'rides.table.pickup' | translate }}</span>
+                    @if (placeLabel(item.pickup); as label) {
+                      {{ label }}
+                    } @else {
+                      <span class="muted">{{ 'rides.table.noPlaceLabel' | translate }}</span>
+                    }
+                  </span>
+                  <span class="trip-line sub" data-testid="ride-dropoff">
+                    <span class="visually-hidden">{{ 'rides.table.dropoff' | translate }}</span>
+                    <span class="trip-arrow" aria-hidden="true">→</span>
+                    @if (!item.dropoff) {
+                      <span class="no-dropoff">{{ 'rides.table.noDropoff' | translate }}</span>
+                    } @else if (placeLabel(item.dropoff); as label) {
+                      {{ label }}
+                    } @else {
+                      {{ 'rides.table.noPlaceLabel' | translate }}
+                    }
+                  </span>
+                }
               </td>
               <td class="customer" data-testid="ride-customer">
                 @let customer = item.passenger;
-                @if (customer && (customer.displayName || customer.phoneNumber)) {
+                @if (anonymized(item)) {
+                  <span class="muted">{{ 'rides.anonymized.erased' | translate }}</span>
+                } @else if (customer && (customer.displayName || customer.phoneNumber)) {
                   @if (customer.displayName) {
                     <span class="strong">{{ customer.displayName }}</span>
                   }
@@ -170,8 +195,14 @@
                   class="btn btn-primary"
                   [attr.data-assign-ride]="item.id"
                   [attr.aria-label]="
-                    'unassigned.actions.assignLabel'
-                      | translate: { at: (item.createdAt | fjDateTime), pickup: pickupName(item) }
+                    (anonymized(item)
+                      ? 'unassigned.actions.assignLabelAnonymized'
+                      : 'unassigned.actions.assignLabel'
+                    )
+                      | translate
+                        : (anonymized(item)
+                            ? { at: (item.createdAt | fjDateTime) }
+                            : { at: (item.createdAt | fjDateTime), pickup: pickupName(item) })
                   "
                   (click)="openAssign(item)"
                 >
@@ -182,8 +213,14 @@
                   class="btn btn-link"
                   [attr.data-cancel-ride]="item.id"
                   [attr.aria-label]="
-                    'unassigned.actions.cancelLabel'
-                      | translate: { at: (item.createdAt | fjDateTime), pickup: pickupName(item) }
+                    (anonymized(item)
+                      ? 'unassigned.actions.cancelLabelAnonymized'
+                      : 'unassigned.actions.cancelLabel'
+                    )
+                      | translate
+                        : (anonymized(item)
+                            ? { at: (item.createdAt | fjDateTime) }
+                            : { at: (item.createdAt | fjDateTime), pickup: pickupName(item) })
                   "
                   (click)="openCancel(item)"
                 >
@@ -240,6 +277,7 @@
       (busy)="savingAssign.set($event)"
       (uncertain)="assignOutcomeUnknown = true"
       (stale)="loadRides()"
+      (denied)="accessRefused($event)"
     />
   </fj-drawer>
 }
@@ -259,6 +297,7 @@
       (uncertain)="cancelOutcomeUnknown = true"
       (stale)="loadRides()"
       (refreshed)="cancelRefreshed.set($event)"
+      (denied)="accessRefused($event)"
     />
   </fj-drawer>
 }

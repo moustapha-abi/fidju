@@ -11,7 +11,6 @@ import {
   signal,
 } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { Router } from '@angular/router';
 import { TranslatePipe } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
@@ -19,13 +18,12 @@ import { DispatchApi, ManualAssignment } from '../../../api/dispatch-api.service
 import { DriverApi } from '../../../api/driver-api.service';
 import { Driver } from '../../../api/driver.models';
 import { IdempotencyKey } from '../../../api/idempotency';
-import { ApiError, errorMessageKey, toApiError } from '../../../api/problem';
+import { ApiError, errorMessageKey, isAccessDenied, toApiError } from '../../../api/problem';
 import { Ride } from '../../../api/ride.models';
-import { AuthService } from '../../../auth/auth.service';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe } from '../../../shared/format.pipes';
-import { formatPhoneNumber, ridePlaceLabel } from '../../rides/ride-format';
+import { formatPhoneNumber, isRideAnonymized, ridePlaceLabel } from '../../rides/ride-format';
 
 /** Taille d'une page de chauffeurs disponibles (`limit` maximal du contrat). */
 export const AVAILABLE_DRIVERS_PAGE_SIZE = 100;
@@ -64,12 +62,10 @@ function isOutcomeUnknown(error: ApiError): boolean {
 
 /**
  * Refus définitif : la course ne peut plus être attribuée depuis ce volet (elle n'attend plus
- * l'opérateur, elle a disparu, ou l'action est interdite au compte). Il ne reste qu'à fermer.
+ * l'opérateur, elle a disparu). Il ne reste qu'à fermer.
  */
 function isFinalRefusal(error: ApiError): boolean {
-  return (
-    error.code === 'RIDE_NOT_AWAITING_OPERATOR' || error.status === 403 || error.status === 404
-  );
+  return error.code === 'RIDE_NOT_AWAITING_OPERATOR' || error.status === 404;
 }
 
 /**
@@ -111,16 +107,20 @@ export class AssignRideForm implements OnInit {
   readonly uncertain = output<void>();
   /** La course n'attend plus l'opérateur (ou a disparu) : le parent relit la liste. */
   readonly stale = output<void>();
+  /**
+   * Refus d'accès (401 ou 403) d'une requête du volet : le parent ferme le volet et efface les
+   * données (client compris) de l'écran ; le choix n'est jamais renvoyé.
+   */
+  readonly denied = output<ApiError>();
 
   private readonly dispatchApi = inject(DispatchApi);
   private readonly driverApi = inject(DriverApi);
-  private readonly auth = inject(AuthService);
-  private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly key = new IdempotencyKey();
   private driversRequest?: Subscription;
 
   protected readonly placeLabel = ridePlaceLabel;
+  protected readonly anonymized = isRideAnonymized;
   protected readonly phone = formatPhoneNumber;
   protected readonly errorKey = errorMessageKey;
 
@@ -178,8 +178,14 @@ export class AssignRideForm implements OnInit {
           });
           this.keepChoiceIfListed(items);
         },
-        error: (failure: unknown) =>
-          this.drivers.set({ ...INITIAL_DRIVERS, kind: 'error', error: toApiError(failure) }),
+        error: (failure: unknown) => {
+          const error = toApiError(failure);
+          if (isAccessDenied(error)) {
+            this.denied.emit(error);
+            return;
+          }
+          this.drivers.set({ ...INITIAL_DRIVERS, kind: 'error', error });
+        },
       });
   }
 
@@ -207,8 +213,14 @@ export class AssignRideForm implements OnInit {
             loadingMore: false,
           });
         },
-        error: (failure: unknown) =>
-          this.drivers.set({ ...this.drivers(), error: toApiError(failure), loadingMore: false }),
+        error: (failure: unknown) => {
+          const error = toApiError(failure);
+          if (isAccessDenied(error)) {
+            this.denied.emit(error);
+            return;
+          }
+          this.drivers.set({ ...this.drivers(), error, loadingMore: false });
+        },
       });
   }
 
@@ -250,14 +262,15 @@ export class AssignRideForm implements OnInit {
     return { ...error, fieldErrors: [] };
   }
 
-  protected reconnect(): void {
-    this.auth.login(this.router.url);
-  }
-
   private failed(error: ApiError): void {
     // Clé gardée sans réponse, après une 5xx, une 429 ou une requête encore en cours.
     this.key.afterFailure(error);
     this.saving.set(false);
+    if (isAccessDenied(error)) {
+      this.busy.emit(false);
+      this.denied.emit(error);
+      return;
+    }
     if (isOutcomeUnknown(error)) {
       this.uncertain.emit();
     }

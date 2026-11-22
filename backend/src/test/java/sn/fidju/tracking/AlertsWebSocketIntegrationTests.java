@@ -43,6 +43,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
@@ -56,6 +57,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
+import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 import sn.fidju.TestMaintenanceDueAlerts;
 import sn.fidju.TestTablets;
@@ -63,6 +65,9 @@ import sn.fidju.account.Role;
 import sn.fidju.account.security.TestJwtDecoderConfiguration;
 import sn.fidju.account.security.TestTokens;
 import sn.fidju.shared.CallingTablet;
+import sn.fidju.shared.GeoPoint;
+import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
+import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
 
 /**
  * Alertes du back-office sur {@code /topic/alerts} ({@code docs/api/websocket.md}, sections 3.3 et 4 ; L1-TRK-02, issue
@@ -152,6 +157,9 @@ class AlertsWebSocketIntegrationTests {
     private AlertService alertService;
 
     @Autowired
+    private AlertRegistry alertRegistry;
+
+    @Autowired
     private PlatformTransactionManager transactionManager;
 
     @Autowired
@@ -222,11 +230,14 @@ class AlertsWebSocketIntegrationTests {
     private void emptyTables() {
         TestMaintenanceDueAlerts.awaitDeliveries(jdbc);
         jdbc.update("DELETE FROM fidju.alerts WHERE vehicle_id = ? OR driver_id = ?", V1, DRIVER);
+        // Une zone de service laissée par une autre classe ferait naître des alertes OUT_OF_ZONE (L1-TRK-03) :
+        // ce test n'en suppose aucune.
+        jdbc.update("DELETE FROM fidju.zones");
         jdbc.update("DELETE FROM fidju.tracking_idempotent_requests");
         jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id = ?", V1);
         jdbc.update("UPDATE fidju.maintenance_plans SET last_maintenance_record_id = NULL, completed_at = NULL"
                 + " WHERE vehicle_id = ?", V1);
-        jdbc.update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", V1);
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings WHERE vehicle_id = ?", V1);
         jdbc.update("DELETE FROM fidju.maintenance_records WHERE vehicle_id = ?", V1);
         jdbc.update("DELETE FROM fidju.maintenance_plans WHERE vehicle_id = ?", V1);
         jdbc.update("DELETE FROM fidju.cash_handovers WHERE shift_id IN"
@@ -346,6 +357,39 @@ class AlertsWebSocketIntegrationTests {
 
         // Aucune alerte n'entre au registre de publications des événements.
         assertThat(publicationCount()).isEqualTo(publications);
+    }
+
+    /**
+     * Alerte de sécurité ouverte par l'API publique {@link AlertRegistry} (appelée par le module Sécurité) :
+     * {@code ALERT_RAISED} après validation, égal à {@code getAlert}, sans nom de famille ni numéro ; puis
+     * {@code ALERT_UPDATED} à l'accusé de réception.
+     */
+    @Test
+    void aSafetyAlertIsRaisedThenUpdatedOnAcknowledgement() throws Exception {
+        Inbox inbox = subscribedInbox("OPERATOR");
+        UUID ride = UUID.randomUUID();
+
+        OpenedSafetyAlert opened = new TransactionTemplate(transactionManager).execute(status -> alertRegistry.openSafetyAlert(
+                new SafetyAlertOpening(ride, V1, DRIVER, shift, null, DRIVER, Role.DRIVER, new GeoPoint(LAT, LNG))));
+
+        Frame raised = inbox.next(ALERT_RAISED);
+        JsonNode alert = alertOf(raised);
+        String alertId = opened.id().toString();
+        assertThat(alert.get("id").asText()).isEqualTo(alertId);
+        assertThat(alert.get("type").asText()).isEqualTo("SAFETY");
+        assertThat(alert.get("status").asText()).isEqualTo("OPEN");
+        assertThat(alert.get("rideId").asText()).isEqualTo(ride.toString());
+        assertThat(alert.get("raisedBy").get("role").asText()).isEqualTo("DRIVER");
+        assertThat(raised.body()).doesNotContain(DRIVER_PHONE);
+        // Vue du back-office (DriverSummary.lastName lui est réservé) : celle de getAlert ; la réponse à l'auteur, elle, l'omet.
+        assertThat(alert).isEqualTo(getAlert("SUPPORT", alertId));
+        assertThat(opened.alert().get("driver").get("lastName").isNull()).isTrue();
+
+        JsonNode response = acknowledge("OPERATOR", alertId, null);
+        JsonNode updated = alertOf(inbox.next(ALERT_UPDATED));
+        assertThat(updated.get("status").asText()).isEqualTo("ACKNOWLEDGED");
+        assertThat(updated).isEqualTo(response).isEqualTo(getAlert("ADMIN", alertId));
+        assertNothingElse(inbox);
     }
 
     /** Détection, accusé de réception et fermeture annulés : ni écriture, ni message. */
@@ -683,8 +727,27 @@ class AlertsWebSocketIntegrationTests {
             return connected.get(WAIT.toSeconds(), TimeUnit.SECONDS);
         }
 
+        /** Cause de la perte de la session côté client (fermeture du transport), pour le diagnostic d'un échec. */
+        volatile String transportFailure = "aucune";
+
+        @Override
+        public void handleTransportError(StompSession session, Throwable exception) {
+            transportFailure = exception.getClass().getSimpleName() + ": " + exception.getMessage();
+        }
+
+        @Override
+        public void handleException(
+                StompSession session, StompCommand command, StompHeaders headers, byte[] payload, Throwable exception) {
+            transportFailure = "exception de traitement de " + command + ": " + exception;
+        }
+
+        /**
+         * Code de la prochaine trame {@code ERROR}. Sans trame dans le délai, renvoie un texte qui dit si le transport
+         * a été fermé entre-temps : l'assertion qui compare à {@code FORBIDDEN} échoue alors, avec la cause visible.
+         */
         String nextError() throws InterruptedException {
-            return errors.poll(WAIT.toSeconds(), TimeUnit.SECONDS);
+            String code = errors.poll(WAIT.toSeconds(), TimeUnit.SECONDS);
+            return code != null ? code : "AUCUNE_TRAME_ERROR (transport : " + transportFailure + ")";
         }
     }
 

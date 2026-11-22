@@ -1,7 +1,7 @@
 # Lot 1 — Planning de référence jusqu'au 22 décembre 2026
 
 - Établi le 8 novembre 2026, mis à jour le 12 novembre 2026, par l'agent `product-owner`, à la demande du product owner titulaire (message du 7 novembre 2026, 22 h 57, heure de Dakar : « Je veux une date engageante. Je me suis engagé à finir l'appli avant fin décembre et je suis en congés à partir du 23/12. »).
-- Statut : **planning de référence**, décisions D1 à D8 rendues par le product owner titulaire le 8 novembre 2026 (section 0, ADR 0052) ; D9 ouverte. Les reports décidés (L1-PRC-02, L1-PAY-03) sont inscrits en tête de `docs/backlog/lot-1.md`.
+- Statut : **planning de référence**, décisions D1 à D8 rendues par le product owner titulaire le 8 novembre 2026 (section 0, ADR 0052) ; D9 et D10 tranchées le 13 novembre 2026 (ADR 0061). Les reports décidés (L1-PRC-02, L1-PAY-03) sont inscrits en tête de `docs/backlog/lot-1.md`.
 - Tient lieu du chiffrage des durées prévu au début du lot 1 (ADR 0025, conséquences ; dossier de conception, section 11).
 - Sources : état du dépôt, des issues et des pull requests lu le 12 novembre 2026 (`main` au commit `5afb760`), ADR 0049 à 0053, messages du titulaire des 8 et 11 novembre 2026 ; `docs/backlog/lot-1.md`, `docs/conception/dossier-conception.md` (sections 7, 10, 11), ADR 0002, 0008, 0013, 0039, 0045 à 0048, `docs/backlog/actions/`, issues et pull requests du dépôt lues le 8 novembre 2026, historique de `main` depuis le 26 octobre 2026, contenu de `backend/`, `backoffice/` et `mobile/` au commit `5c73df2`.
 - Convention : **[M]** mesuré dans le dépôt ; **[E]** estimé par l'équipe, avec son hypothèse.
@@ -29,7 +29,8 @@ Réponses écrites du product owner titulaire du 8 novembre 2026, au choix parmi
 | D6 bis | Courriel à `contact@fidju.sn` pour la suppression du compte sans l'app | L1-ACC-03, question 1 : option B ; critères précisés |
 | D7 | Pilote après son retour de congé | Pas de pilote avant le 22 décembre ; aucun correctif sensible attendu pendant le congé (R9 levé) |
 | D8 | Profil marchand Wave ouvert par M. THIAM, plus l'appel au service entreprises | Gestes de la section 7.1 |
-| D9 | Nombre de tricycles : pas encore tranché | Avant le 27 novembre |
+| D9 | Nombre de tricycles du pilote | **8** (13 nov., ADR 0061) |
+| D10 | Texte et expéditeur des SMS | **Expéditeur « Fidju » (casse exacte), sans préfixe** (13 nov., ADR 0061 puis ADR 0062 pour la valeur) ; textes sans accents |
 
 **Contradiction D1 et D7, et sa résolution.** Le titulaire avait d'abord coché pour D1 l'option B (« pilote démarré » avant le 22 décembre). D7 demandait le démarrage du pilote après le retour du congé. Interrogé sur cette contradiction, il a choisi : « Lot 1 livré, pilote à mon retour ». D1 est donc l'option A (lot 1 livré, pilote après le congé), et non B.
 
@@ -65,24 +66,24 @@ Le lot 1 livré au 22 décembre comprend toutes les stories P0, la notation (L1-
 ### 0.4 Effets des ADR 0049 et 0050
 
 - **ADR 0049 (accord permanent).** L'accord écrit du titulaire n'est plus demandé PR par PR : seulement quand une PR porte un choix ouvert entre deux options. Les 220 accords prévus en 7.2 tombent à quelques dizaines de choix, posés avec une réponse d'un mot au point quotidien. La charge du titulaire se réduit ; le risque change : une PR bloquée par un choix (#267, #269, #270, #271 depuis le 8 novembre) arrête son flux tant que la réponse manque. Les choix doivent être posés **groupés, en tête du point, le jour où ils naissent**.
-- **ADR 0050 (Codex sur tâches bornées).** Codex peut prendre : traductions et typographie, fichiers `.env.example`, tests, client d'API généré du contrat, écrans répétitifs sans `validation-humaine` (L1-RID-01 est sans validation humaine). Il ne peut pas prendre les PR `validation-humaine` (connexion, paiement, positions GPS, comptes), qui forment l'essentiel du chemin critique mobile. **Allègement estimé 3 à 5 parties sur les 47 mobiles, soit 1 à 2 jours par flux [E]. Il n'est pas compté dans la marge** tant qu'aucune mission n'est écrite (`docs/codex/missions.md`). Aucune mission de socle mobile ni de client d'API n'est encore écrite : à proposer le 13 novembre. Le wolof reste relu par un locuteur natif (7.1).
+- **ADR 0050 (Codex sur tâches bornées).** Codex peut prendre : traductions et typographie, fichiers `.env.example`, tests, client d'API généré du contrat, écrans répétitifs sans `validation-humaine` (L1-RID-01 est sans validation humaine). Il ne peut pas prendre les PR `validation-humaine` (connexion, paiement, positions GPS, comptes), qui forment l'essentiel du chemin critique mobile. **Allègement estimé 3 à 5 parties sur les 47 mobiles, soit 1 à 2 jours par flux [E]. Il n'est pas compté dans la marge** tant qu'aucune mission n'est écrite (`docs/codex/missions.md`). Aucune mission de socle mobile ni de client d'API n'est encore écrite : à proposer le 13 novembre. Plus de relecture de textes en wolof : français seul (ADR 0057).
 
 ### 0.5 Fournisseur SMS (D5)
 
-D5 (attendre le fournisseur) mettait la connexion passager sur le chemin critique. Le titulaire a écrit le 11 novembre 2026, 23 h 10 : « j'ai un fournisseur sms c'est LAM et le sous compte kanuuren est deja crée » (LAM = LAfricaMobile). **Le choix du fournisseur n'est plus un risque** (L0-H9, #18). Le sous-compte Kanuuren existe. À 23 h 12 il précisait que le nom d'expéditeur déjà pris est « Kanuuren », et à 23 h 13 qu'il créera lui-même le nom « FIDJU » sur le sous-compte.
+D5 (attendre le fournisseur) mettait la connexion passager sur le chemin critique. Le titulaire a écrit le 11 novembre 2026, 23 h 10 : « j'ai un fournisseur sms c'est LAM et le sous compte kanuuren est deja crée » (LAM = LAfricaMobile). **Le choix du fournisseur n'est plus un risque** (L0-H9, #18). Le sous-compte Kanuuren existe. À 23 h 12 il précisait que le nom d'expéditeur déjà pris est « Kanuuren », et à 23 h 13 qu'il créera lui-même le nom « FIDJU » sur le sous-compte. **Correction du 13 novembre 2026 : pas de sous-compte Kanuuren, un nom d'expéditeur « FIDJU » sur le compte d'ABI (ADR 0061).**
 
 Reste sur le chemin critique, dans cet ordre :
 
 | # | Étape | Qui | Date limite |
 | --- | --- | --- | --- |
 | S1 | Adaptateur LAfricaMobile derrière l'interface de passerelle SMS existante (envoi du code de connexion, SMS de secours), testé sur un bouchon HTTP, délais maximaux, jamais le code dans les journaux. PR `validation-humaine` avec avis de la conformité | agent `backend` (C2) | PR ouverte **ven. 20 nov.** |
-| S2 | Identifiants d'API du sous-compte saisis dans les secrets de l'environnement `recette` (fiche de la PR #75). Aucun agent ne les lit ni ne les crée | titulaire | **ven. 20 nov.** |
-| S3 | Crédit d'essai sur le sous-compte (quelques centaines de SMS) | titulaire (paiement) | **ven. 20 nov.** |
-| S4 | Premier SMS réel envoyé de la recette à un téléphone de l'équipe, preuve jointe à #18 | agent `devops` avec `backend` | **mar. 24 nov.** |
+| S2 | Identifiants d'API du compte LAfricaMobile d'ABI saisis dans les secrets de l'environnement `recette` (fiche de la PR #75). Aucun agent ne les lit ni ne les crée | titulaire ou ABI | **ven. 20 nov.** |
+| S3 | Crédit d'essai sur le compte d'ABI : 80 SMS restants au 13 nov. (ADR 0062), à utiliser avec parcimonie ; recharge éventuelle : geste d'ABI | ABI (paiement) | **ven. 20 nov.** |
+| S4 | **Condition : écrit de Kanuuren SUARL reçu (ADR 0061, décision 2), y compris pour un téléphone de l'équipe.** Premier SMS réel (expéditeur « Fidju », actif chez les opérateurs, ADR 0062) envoyé de la recette à un numéro de la liste fermée de numéros de test, preuve jointe à #18 ; au plus 80 SMS pour tout le plan de test | agent `devops` avec `backend` | **mar. 24 nov.** |
 | S5 | Connexion passager de bout en bout en recette par SMS réel (critères 2 et 3 de G2, sans code fixe, D5) | agent `qa` | **ven. 27 nov.** |
-| S6 | Mise à jour du registre des traitements et de la politique de confidentialité (LAfricaMobile destinataire, sous-traitant ultérieur) | agent `conformite`, issue `validation-humaine` | **ven. 4 déc.**, et avant tout SMS vers un numéro de passager réel |
+| S6 | Mise à jour du registre des traitements et de la politique de confidentialité (LAfricaMobile destinataire, sous-traitant ultérieur d'ABI pour le compte de Kanuuren SUARL) | agent `conformite`, issue `validation-humaine` | **ven. 4 déc.**, et avant tout SMS vers un numéro de passager réel |
 
-**Nom d'expéditeur.** Le nom « Kanuuren » est disponible : l'envoi démarre avec lui, aucune étape de validation d'un nom n'est sur le chemin critique. Le titulaire crée lui-même « FIDJU » sur le sous-compte (geste humain **en cours** ; aucun message à préparer) ; bascule sur « FIDJU » une fois validé. **Recommandation de l'agent, non décidée :** commencer chaque SMS par « FIDJU : » dans le texte, pour que le passager reconnaisse le service quel que soit l'expéditeur. À confirmer par le titulaire si elle doit devenir une règle (texte des SMS, `fr` et `wo`). Le nom de l'expéditeur est un paramètre, jamais une valeur du code.
+**Nom d'expéditeur (corrigé le 13 novembre 2026, ADR 0061).** Il n'y a pas de sous-compte Kanuuren : le titulaire a écrit à 21 h 53 « pour lafricamobile, c'est pas un sous compte un sender id au nom de fidju puis ABI fera le suivi, ». Le nom d'expéditeur est déclaré sur le compte LAfricaMobile d'ABI, qui en assure le suivi. **Mise à jour du 13 novembre 2026, 22 h 23 (ADR 0062)** : la valeur est exactement « Fidju » (pas « FIDJU »), le nom est actif chez les opérateurs (réponse « 4-Oui » à la question « expéditeur déjà actif chez Orange, Free et Expresso ? »), la pièce fournie est le RCCM de Kanuuren SUARL ; les SMS partent sans préfixe dans le texte. La validation de l'opérateur ne bloque donc plus S4 ; **l'écrit de Kanuuren SUARL reste exigé avant tout SMS vers un numéro réel, S4 et téléphone d'un testeur compris** (ADR 0061, décision 2) ; S6 reste exigée avant tout SMS vers un numéro de passager réel. Les textes sont sans accents (7 bits). Pas de liste d'adresses IP chez LAfricaMobile. L'adresse de l'API (`https://lamsms.lafricamobile.com/api`) n'est pas confirmée. Le crédit de 80 SMS impose, en recette, une liste fermée de numéros de test, un plafond quotidien et un plan de test des envois réels (S1, S4, S5). Le nom de l'expéditeur est un paramètre, jamais une valeur du code.
 
 **Questions à poser à LAfricaMobile ou au titulaire** : le sous-compte dépend-il d'un compte parent d'ABI ? Qui est le contractant, qui paie, qui détient les identifiants, au regard des ADR 0017 et 0036 (comptes au nom de l'exploitant) ? Accusés de réception et plafond d'envoi du sous-compte ?
 
@@ -155,9 +156,9 @@ Le dossier de conception (section 11) définit G2 comme « pilote validé sur le
 | --- | --- | --- |
 | 1. App passager installable en test sur Google Play et TestFlight | Builds Android et iOS prêts, fiches et formulaires des stores remplis, APK installable directement en recette | Comptes Google Play et Apple (D-U-N-S, vérifications de Google et d'Apple), revue des pistes de test |
 | 2. Course de l'app attribuée, suivie, encaissée, notée, Android et iOS | Parcours complet en recette, paiement en espèces et paiement Wave sur bouchon de l'API Wave | iOS sur iPhone : compte Apple. Wave réel : compte marchand et clés (L0-H3). Code SMS réel : fournisseur (L0-H9) |
-| 3. Course saisie par l'opérateur, même cycle | Parcours complet en recette, SMS des étapes par le faux fournisseur | SMS réels : fournisseur (L0-H9) |
+| 3. Course saisie par l'opérateur, même cycle | Parcours complet en recette, SMS des étapes envoyés vers la liste fermée de numéros de test (80 SMS au plus), les autres refusés et journalisés | SMS réels : fournisseur (L0-H9) |
 | 4. Course hélée démarrée et encaissée depuis la tablette | Sur la tablette d'essai, en recette | Achat de la tablette d'essai (ADR 0045) |
-| 5. Les 3 tricycles remontent leur position | Tablette d'essai et 2 tablettes simulées en recette | 3 tablettes en série, SIM, MDM, pose sur les tricycles (L0-H4, L0-H5) |
+| 5. Les 8 tricycles remontent leur position (ADR 0061 : 8, au lieu de 3 au dossier) | Tablette d'essai et 7 tablettes simulées en recette | 8 tablettes en série plus rechanges, SIM, MDM, pose sur les tricycles (L0-H4, L0-H5) |
 | 6. Tablette éteinte ou déconnectée : alerte | En recette avec la tablette d'essai (le cœur et le back-office sont faits) | Tablette d'essai |
 | 7. Remise de caisse saisie, rapprochée, validée | En recette, de la tablette au back-office (cœur et back-office faits) | — |
 | 8. Sauvegarde et restauration testées en recette | Test de restauration documenté en recette | Conteneur OVHcloud Object Storage créé et payé (L0-H6) |
@@ -200,7 +201,7 @@ Médiane : 2,35 **[M]**. **Facteur retenu : × 2,5** (scénarios nominal et prud
 - **Unité** : la « partie », au sens des issues (une PR prévue). PR estimées = parties × 2,5. Jours de flux = PR estimées / débit.
 - **Flux** : un agent sur un dossier, avec les tâches planifiées toutes les heures, 7 jours sur 7. Un jour de flux = un jour calendaire.
 - **Débit du cœur, du back-office, de l'infra** : 3,1 PR par jour **[M]**.
-- **Débit mobile** : **non mesuré**. Hypothèse : 2,5 PR par jour (nominal) ou 2 (prudent et pessimiste), en dessous du cœur, pour les captures Android et iOS, la relecture `design` et les textes en wolof. **À mesurer le 13 novembre** (section 9).
+- **Débit mobile** : **non mesuré**. Hypothèse : 2,5 PR par jour (nominal) ou 2 (prudent et pessimiste), en dessous du cœur, pour les captures Android et iOS et la relecture `design` ; plus de textes en wolof (ADR 0057). **À mesurer le 13 novembre** (section 9).
 - **Début** : lundi 9 novembre 2026, jour 1.
 
 ---
@@ -214,7 +215,7 @@ Parties restantes par dossier : **C** cœur, **BO** back-office, **P** app passa
 | Story | Prio | G2 | État au 8 novembre **[M]** | Reste à faire **[E]** | Parties C / BO / P / Ch / I | PR est. | Dépendances |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | L1-ACC-01 Connexion par numéro | P0 | 2 | En cours : contrat (#91), service du code (#97). Aucune route publique, aucun jeton passager | Routes `requestOtp` et `verifyOtp` avec plafonds par adresse IP et global ; émission des jetons Keycloak du passager ; création du compte ; purge. App : numéro, code, erreurs, sans réseau. Client Keycloak passager en recette | 4 / 0 / 2 / 0 / 1 | 17,5 | ADR du mécanisme de jetons (architecte) ; D5 ; L0-H9 pour le pilote (adaptateur SMS réel : 1 partie de plus) |
-| L1-ACC-02 Comptes chauffeurs et back-office | P0 | 2 à 7 | En cours : rôles (#84), double facteur (#101), annuaire et création (#168, #181, #188) | Modification, désactivation, réactivation, paramètres de session et de blocage. Tablette : enrôlement par code QR et clé du Keystore (ADR 0040), connexion par matricule, messages fr et wo, blocage, expiration, sans réseau. Clients Keycloak des tablettes | 2 / 1 / 0 / 4 / 1 | 20 | Tablette d'essai ; MDM (ADR 0045) |
+| L1-ACC-02 Comptes chauffeurs et back-office | P0 | 2 à 7 | En cours : rôles (#84), double facteur (#101), annuaire et création (#168, #181, #188) | Modification, désactivation, réactivation, paramètres de session et de blocage. Tablette : enrôlement par code QR et clé du Keystore (ADR 0040), connexion par matricule, messages en français, blocage, expiration, sans réseau. Clients Keycloak des tablettes | 2 / 1 / 0 / 4 / 1 | 20 | Tablette d'essai ; MDM (ADR 0045) |
 | L1-ACC-03 Suppression du compte passager | P0 | 1 (stores) | Pas commencée (#93) | Route de suppression, désactivation et révocation, effacement planifié, demandes hors app au back-office ; écrans « Compte » ; page de `fidju.sn` | 4 / 2 / 2 / 0 / 1 | 22,5 | Questions ouvertes 1 à 5 et 7 (D6 bis, section 10) ; contrat (architecte) ; textes (conformité) |
 | L1-FLT-01 Véhicules et tablettes | P0 | 5 | **Fait** : parties 1 à 4 (#86, #88, #98, #99) | Vérification en recette, fermeture de #85 | 0 | 0 | — |
 | L1-FLT-02 Entretien | P1 | — | **Fait côté cœur et back-office** (12 PR) | Saisie du kilométrage sur la tablette, comptée dans L1-DRV-01 | 0 | 0 | — |
@@ -240,7 +241,7 @@ Parties restantes par dossier : **C** cœur, **BO** back-office, **P** app passa
 | L1-PAY-04 Reçu | P1 | — | Pas commencée, pas d'issue | Reçu, envoi par SMS, « Mes courses » | 2 / 0 / 1 / 0 / 0 | 7,5 | Mentions légales (#31) ; **report conditionnel** (section 6) |
 | L1-SAF-01 Bouton d'alerte | P0 | — | Pas commencée, pas d'issue | Alerte, accusé, SMS d'escalade, réglages ; réception au back-office ; bouton dans les deux apps | 2 / 2 / 1 / 1 / 0 | 15 | Destinataires de l'escalade (#59) |
 | L1-SAF-02 Notation mutuelle | P1 | **2** (« notée ») | Pas commencée, pas d'issue | Note, moyenne sur 12 mois, purge, signalement ; écran de note ; signalement par le chauffeur | 3 / 0 / 1 / 1 / 0 | 12,5 | — ; signalement par le chauffeur : **coupe 4 de l'option C** |
-| L1-NOT-01 Push et SMS de secours | P0 | 3 | Pas commencée, pas d'issue (faux fournisseur SMS seulement, aucun FCM) | FCM, appareils, gabarits fr et wo, SMS de secours, SMS des courses opérateur ; push dans les deux apps | 4 / 0 / 1 / 1 / 0 | 15 | Projet Firebase (geste humain) ; clé APNs (compte Apple) |
+| L1-NOT-01 Push et SMS de secours | P0 | 3 | Pas commencée, pas d'issue (faux fournisseur SMS seulement, aucun FCM) | FCM, appareils, gabarits en français, SMS de secours, SMS des courses opérateur ; push dans les deux apps | 4 / 0 / 1 / 1 / 0 | 15 | Projet Firebase (geste humain) ; clé APNs (compte Apple) |
 
 Bilan au 8 novembre **[M]** : 8 stories faites côté cœur et back-office (L1-FLT-01, L1-FLT-02, L1-DRV-02, L1-DSP-02, L1-TRK-02, L1-TRK-04, L1-PRC-01, L1-RID-02), 9 en cours, 11 pas commencées. Seules L1-FLT-01, L1-PRC-01, L1-TRK-04 et L1-DRV-02 peuvent être fermées sans les apps mobiles ; les autres attendent une partie mobile ou L1-NOT-01. Dix stories n'ont pas encore d'issue (L1-RID-01, L1-DSP-01, L1-PAY-02, L1-SAF-01, L1-SAF-02, L1-NOT-01 et les quatre P1 sans issue).
 
@@ -250,12 +251,15 @@ Ils couvrent des critères de G2 ou la section 10 du dossier. Ils ne changent pa
 
 | Travail proposé | Pourquoi | Parties | PR est. | Dépendances |
 | --- | --- | --- | --- | --- |
-| L1-MOB-00 Socle mobile partagé (`mobile/shared/`) : client d'API généré du contrat, jetons, file locale avec `Idempotency-Key`, client STOMP, carte MapLibre, bandeau réseau, structure Riverpod (ADR 0014) | Préalable à toutes les parties P et Ch | P 5 | 12,5 | — |
+| L1-MOB-00 Socle mobile partagé (`mobile/shared/`) : client d'API écrit à la main d'après le contrat (ADR 0055), jetons, file locale avec `Idempotency-Key`, client STOMP, carte MapLibre, bandeau réseau, structure Riverpod (ADR 0014) | Préalable à toutes les parties P et Ch | P 5 | 12,5 | — |
 | L1-OPS-01 Sauvegarde et restauration en recette (pgBackRest, Object Storage) | Critère 8 de G2 | I 3 | 7,5 | Conteneur Object Storage (geste humain) |
 | L1-OPS-02 Chaîne de publication mobile : signature, numéros de version, piste de test fermé, TestFlight, Crashlytics, éléments des fiches | Critère 1 de G2 | I 3, P 1 | 10 | Clé d'envoi Android et clés Apple (gestes humains) |
 | L1-QA-01 Scénarios de bout en bout des 8 critères (`tests/e2e/`) | Preuve de G2 en recette | 5 (agent `qa`) | 12,5 | Toutes les stories P0 |
+| L1-RID-05 Anonymisation des courses à 12 mois (story ajoutée le 19 novembre 2026, ADR 0063, décision 20 ; #322) | Préalable à toute donnée réelle (ADR 0061, décision 8) | C 4 (découpage du modèle `anonymisation-courses.md`, §7, purges préalables comptées dans la ligne suivante), BO et P à chiffrer | à chiffrer | Réponses de l'ADR 0063 ; contrat à faire évoluer par l'architecte |
 | Purges et suites de conformité (ADR 0047, #216, #238, #243) | Préalable à toute donnée réelle | C 2 | 5 | — |
 | L1-OPS-03 Environnement de production | Option B seulement | I 4 | 10 | Serveur commandé, secrets saisis (gestes humains) |
+
+Les totaux de la section 3.3 ne comprennent pas L1-RID-05, ajoutée le 19 novembre 2026 : son chiffrage reste à faire par le product owner délégué avec `architecte` et `backend`, avant toute modification des dates.
 
 ### 3.3 Totaux par flux, option A1
 
@@ -379,8 +383,8 @@ Les dates sont les **dates limites de lancement** : au-delà, le résultat ne pe
 | Action | Geste du titulaire (ou de la personne citée) | Date limite | Statut au 12 nov. |
 | --- | --- | --- | --- |
 | Décisions D1 à D8 | Réponse écrite | mar. 10 nov. | **Faites le 8 novembre** (ADR 0052) |
-| Choix du fournisseur SMS (L0-H9, #18) | Réponse | ven. 20 nov. | **Fait le 11 novembre : LAfricaMobile, sous-compte Kanuuren** |
-| Nom d'expéditeur « FIDJU » sur le sous-compte LAfricaMobile | Création par le titulaire | sans date limite critique (démarrage avec « Kanuuren ») | **En cours**, par le titulaire |
+| Choix du fournisseur SMS (L0-H9, #18) | Réponse | ven. 20 nov. | **Fait le 11 novembre : LAfricaMobile ; corrigé le 13 novembre : pas de sous-compte, un nom d'expéditeur sur le compte d'ABI, valeur « Fidju »** (ADR 0061, ADR 0062) |
+| Nom d'expéditeur « Fidju » sur le compte LAfricaMobile d'ABI (demande, validation, crédit) | Suivi par ABI ; confirmer l'adresse de l'API | **ven. 20 nov.** | **Déclaré et actif chez les opérateurs le 13 nov.** (ADR 0062) ; adresse de l'API non confirmée ; 80 SMS de crédit |
 | Identifiants d'API LAfricaMobile dans les secrets de recette ; crédit d'essai | Saisie hors dépôt, paiement | **ven. 20 nov.** | À venir |
 | Choix entre A, B et C pour la tablette d'essai (point du 10 novembre, décision 3) | Réponse, puis achat de la SM-X306B (A : environ 611 700 FCFA, livraison à confirmer à la commande) | **ven. 13 nov.** (livraison vers le 23 nov. si le délai affiché est de 10 jours) | Pas de réponse consignée ; achat non consigné dans #13. Pas de retard avant demain |
 | L0-H5 : ligne SIM d'essai (voix et data) au nom de Kanuuren SUARL | Souscription, activation à la livraison de la tablette | **ven. 20 nov.** | À venir (après la tablette) |
@@ -394,13 +398,13 @@ Les dates sont les **dates limites de lancement** : au-delà, le résultat ne pe
 | OVHcloud Object Storage pour les sauvegardes | Création et paiement ; identifiants hors dépôt | ven. 20 nov. | À venir |
 | Valeurs des paramètres d'exploitation (heures d'ouverture, cadences, délai d'attente Wave, rayon et délai du dispatch, tablette silencieuse, session de la tablette) | Réponses (liste unique préparée) | ven. 27 nov. | À venir |
 | Clé d'envoi Android et secrets de signature dans GitHub (fiche de `devops`) | Saisie par le titulaire | ven. 27 nov. | À venir |
-| Nombre de tricycles (D9) et commande en série des tablettes, SIM et supports, après un essai réussi et le transfert des comptes MDM à Kanuuren SUARL (ADR 0053) | Décision, achat | ven. 27 nov. pour D9 ; commande après l'essai | D9 ouverte |
+| Commande en série (D9 tranchée : 8 tricycles, ADR 0061) des tablettes, SIM et supports, après un essai réussi et le transfert des comptes MDM à Kanuuren SUARL (ADR 0053) | Décision, achat | commande après l'essai ; matériel pour 8 tricycles plus rechanges à rechiffrer | D9 tranchée |
 | Serveur de production (VPS-3, L0-H6) | Commande et paiement | **au plus tard le 11 déc.** (pilote après le congé, D7 ; au lieu du 27 nov.) | Assoupli par D7 |
 | CDP : relecture du juriste et dépôt du dossier par Kanuuren SUARL | Envoi au juriste, dépôt | **au plus tard le 11 déc.** (au lieu du 30 nov.), avant le pilote ; les délais des tiers sont inconnus : plus tôt est préférable | Assoupli par D7 |
 | L0-H7 : courrier à la commune | Envoi par M. THIAM | **au plus tard le 11 déc.** (au lieu du 20 nov.), avant le pilote ; délai de la commune inconnu : plus tôt est préférable | Assoupli par D7 |
 | Comptes stores ouverts ; clé APNs ; clé d'API App Store Connect saisie hors dépôt | Gestes du titulaire et de M. THIAM | lun. 7 déc. | À venir |
 | Wave réel : ADR d'exception si aucun environnement de test, clés et liste blanche des adresses IP | Décision, saisie des clés hors dépôt | lun. 7 déc., ou après le 22 déc. si le réel n'est pas démontré | À venir |
-| Relecture des textes en wolof des deux apps par un locuteur natif | Relecture, ou désignation du relecteur | ven. 11 déc. | À venir |
+| Relecture des textes en wolof des deux apps par un locuteur natif | Sans objet : français seul, wolof abandonné (ADR 0057) | sans objet | Sans objet (ADR 0057) |
 | Fiches des stores (textes, captures, sécurité des données) | Validation | ven. 11 déc. | À venir |
 | Note d'information signée par chaque chauffeur, comptes des chauffeurs, pose des tablettes | Gestes de Kanuuren SUARL et du technicien | **après le retour du congé** (D7) | Assoupli par D7 |
 | Décision « lot 1 livré » | Réponse écrite | **mar. 22 déc.** | À venir |
@@ -421,7 +425,7 @@ Sans commande de la tablette le 13 novembre, la livraison dépasse le 27 novembr
 | R2 | Accords et revues de conformité : environ 220 accords et autant de revues `conformite` | Flux bloqués, comme les 3 et 4 novembre | Une réponse par jour ; revues de conformité dans l'ordre du chemin critique ; PR sensibles petites |
 | R3 | Comptes des stores : D-U-N-S non reçu au 6 novembre, vérification Apple non chiffrée | Critère 1 de G2 non démontré au 22 décembre | APK installable en recette ; builds prêts ; versement dans les 2 jours après l'ouverture des comptes ; critère 1 présenté comme dépendance |
 | R4 | Wave : pas d'environnement de test dans la documentation officielle, pas de réponse au 7 novembre (point du 7 novembre) | Paiement Wave réel impossible à démontrer | Bouchon de l'API Checkout ; coupe 2 de l'option C ; pilote en espèces possible |
-| R5 | Fournisseur SMS (D5 : pas de code fixe) : fournisseur choisi le 11 novembre (LAfricaMobile, sous-compte Kanuuren) ; restent les identifiants en recette (20 novembre) et l'adaptateur (PR le 20 novembre) | Connexion passager non démontrée en recette si l'une des deux étapes glisse | Étapes S1 à S6 de la section 0.5 ; nom d'expéditeur « Kanuuren » disponible, « FIDJU » créé par le titulaire, hors chemin critique |
+| R5 | Fournisseur SMS (D5 : pas de code fixe) : fournisseur choisi le 11 novembre (LAfricaMobile, compte d'ABI, nom « Fidju ») ; restent les identifiants en recette (20 novembre) et l'adaptateur (PR le 20 novembre) | Connexion passager non démontrée en recette si l'une des deux étapes glisse | Étapes S1 à S6 de la section 0.5 ; nom « Fidju » actif chez les opérateurs (ADR 0062) ; crédit de 80 SMS à ménager (liste fermée, plafond, plan de test) |
 | R6 | Tablette : appel vocal par la SIM non confirmé (ADR 0019, ADR 0045), localisation en arrière-plan en mode kiosque non essayée | App chauffeur à reprendre tard | Achat au plus tard le 13 novembre ; essais de l'appel et du GPS dès la semaine S2 |
 | R7 | Questions ouvertes et versions du contrat (3.0.0 à 3.6.2 en 8 jours) | Boucles d'ADR et de contrat sur chaque story | Questions groupées par story et tranchées aux dates de la section 7.1 ; contrats écrits avant chaque flux |
 | R8 | Deux flux sur le même dépôt du cœur : collisions de migrations Flyway et de fichiers partagés | PR à reprendre | Modules séparés par flux ; numéro de migration réservé dans l'issue |
@@ -467,7 +471,7 @@ Seuils fixés :
 | D7 | Démarrage du pilote | **Après son retour de congé** | 8 nov. |
 | D8 | Wave | **Profil marchand ouvert par M. THIAM, plus l'appel au service entreprises** | 8 nov. |
 | D9 | Nombre de tricycles du pilote | **Non tranché.** 3 (ADR 0002) ou 8 (nouvelle ADR) ; décision du titulaire et du client, après l'essai de la tablette | avant le 27 nov. |
-| D10 (nouvelle) | Préfixe « FIDJU : » en tête de chaque SMS, et nom d'expéditeur « FIDJU » à la place de « Kanuuren » une fois validé | **Recommandation de l'agent, non décidée** | avant le premier SMS réel (20 nov.) |
+| D10 | Texte et expéditeur des SMS | **Expéditeur « Fidju », sans préfixe dans le texte, textes sans accents** ; pas de sous-compte Kanuuren, nom d'expéditeur sur le compte d'ABI | 13 nov. (ADR 0061 ; valeur et accents : ADR 0062) |
 
 ---
 
@@ -477,5 +481,5 @@ Seuils fixés :
 - Inscrire en tête de `docs/backlog/lot-1.md` les reports de L1-PRC-02 et de L1-PAY-03 et préciser L1-RID-01 (D6), L1-ACC-03 (D6 bis) et L1-ACC-01 (D5) (fait).
 - Créer les issues des stories sans issue (L1-RID-01, L1-DSP-01, L1-SAF-01, L1-SAF-02, L1-NOT-01 et les quatre P1 maintenues) et des travaux de la section 3.2, avec les labels `lot-1`, module et `validation-humaine` selon les règles de `CLAUDE.md`. L1-PAY-02 a l'issue #268.
 - Ajouter à `docs/backlog/lot-1.md` les stories de la section 3.2 (L1-MOB-00, L1-OPS-01 et suivantes).
-- Écrire les premières missions Codex (ADR 0050) : client d'API généré, fichiers de traduction, `.env.example`, tests.
+- Écrire les premières missions Codex (ADR 0050) : client HTTP commun (appels écrits à la main, ADR 0055), fichiers de traduction, `.env.example`, tests.
 - Ajouter la section « Tenue de la date du 22 décembre » au point quotidien dès le vendredi 13 novembre, et la mesure du 20 novembre.

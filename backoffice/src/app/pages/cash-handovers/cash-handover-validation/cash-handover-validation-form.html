@@ -94,9 +94,16 @@
             (form.controls.comment.touched &&
               (form.controls.comment.invalid || blocker() === 'comment'))
           "
-          aria-describedby="cash-validate-comment-help cash-validate-comment-error"
+          aria-describedby="cash-validate-comment-notice cash-validate-comment-help cash-validate-comment-error"
           [readOnly]="closedOut()"
         ></textarea>
+        <p
+          class="field-help field-help--notice"
+          id="cash-validate-comment-notice"
+          data-testid="cash-validate-comment-notice"
+        >
+          {{ 'cash.validate.commentNotice' | translate }}
+        </p>
         <p class="field-help" id="cash-validate-comment-help">
           {{ 'cash.validate.commentHelp' | translate: { max: commentMaxText } }}
         </p>

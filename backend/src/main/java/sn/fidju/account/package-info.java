@@ -9,11 +9,14 @@
  * ({@link sn.fidju.account.UserDirectory#findDriversByName}, {@link sn.fidju.account.DriverSelection}), lue par le
  * module Chauffeurs pour {@code listDrivers} (L1-DSP-02) ; SPI {@link sn.fidju.account.AccountDeactivationGuard}
  * (chauffeur en course, refus de sa désactivation par {@code 409 RIDE_IN_PROGRESS}), implémentée par le module
- * Chauffeurs. Entités, dépôts, paramètres, routes d'administration des comptes
+ * Chauffeurs ; SPI {@link sn.fidju.account.OtpSender} (envoi du code de connexion, avec {@link sn.fidju.account.LoginCode}
+ * et {@link sn.fidju.account.OtpSendException}), implémentée par le module Notifications. Entités, dépôts, paramètres, routes d'administration des comptes
  * et client d'administration Keycloak restent en visibilité package ; la vérification des jetons est dans le
  * sous-paquet interne {@code security}.
  *
- * <p>Envoie les SMS par l'API publique du module Notifications ({@link sn.fidju.notification.SmsGateway}).
+ * <p>N'importe aucune classe du module Notifications : le code part par la SPI {@link sn.fidju.account.OtpSender}, y
+ * compris le refus de la politique d'envoi des SMS réels (ADR 0062, décision 4), traduit en {@link
+ * sn.fidju.account.OtpSendException}.
  *
  * <p>La sécurité ({@code security}, contrôles d'entrée des jetons {@code DRIVER} et {@code TABLET}, ADR 0040) lit la
  * fiche de la tablette appelante par l'API publique du module Flotte ({@link sn.fidju.fleet.TabletDirectory},
@@ -22,7 +25,9 @@
  * sections 1 et 4) : jeton à la trame {@code CONNECT}, mêmes contrôles que l'API REST, autorisation de chaque
  * {@code SUBSCRIBE}, refus de toute trame {@code SEND}. Elle refuse enfin, sur l'API REST comme à la trame
  * {@code CONNECT}, le jeton d'un compte désactivé ({@code 403 ACCOUNT_DISABLED}), d'après l'annuaire du module relu à
- * chaque requête.
+ * chaque requête, et à chaque trame {@code SUBSCRIBE}. Elle tient le registre des sessions STOMP ouvertes par compte
+ * ({@code security.AccountSessions}, interne au module) : la désactivation d'un compte et la modification de ses rôles
+ * ferment ses sessions, après la validation (ou la fin) de la transaction.
  */
 @ApplicationModule(displayName = "Comptes")
 package sn.fidju.account;

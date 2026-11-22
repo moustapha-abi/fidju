@@ -15,7 +15,7 @@ import {
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
-import { ride } from '../../../testing/ride-fixtures';
+import { anonymizedRide, ride } from '../../../testing/ride-fixtures';
 import { DriverSummary, Ride, RIDE_STATUSES } from '../../api/ride.models';
 import { routes } from '../../app.routes';
 import { roleGuard } from '../../auth/auth.guards';
@@ -24,6 +24,7 @@ import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { ANNOUNCE_DELAY_MS } from '../../shared/live-message';
 import { KnownRides } from './ride-feed';
+import { RidesPage } from './rides-page';
 import { formatPhoneNumber } from './ride-format';
 import { FLEET_RIDES_TOPIC } from '../../realtime/realtime.service';
 import {
@@ -33,6 +34,7 @@ import {
   RIDES_PUSH_ANNOUNCE_MS,
   RIDES_REFRESH_SECONDS,
 } from './rides';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const RIDES_URL = '/api/v1/rides';
 
@@ -76,6 +78,24 @@ const PAID = ride({
   amountDueXof: 400,
   createdAt: '2026-10-30T18:05:00Z',
 });
+
+/** Texte rendu et tous les noms accessibles (`aria-label`) d'un élément. */
+function exposed(node: Element): string {
+  const labels = Array.from(node.querySelectorAll('[aria-label]')).map((item) =>
+    item.getAttribute('aria-label'),
+  );
+  return `${node.textContent} ${labels.join(' ')}`;
+}
+
+/** Valeurs qui doivent rester invisibles quand `anonymizedAt` est renseigné, même si servies. */
+const LEAKS = ['LEAK-', '77 000 99 99', '770009999'];
+
+function expectNoLeak(node: Element): void {
+  const shown = exposed(node);
+  for (const leak of LEAKS) {
+    expect(shown).not.toContain(leak);
+  }
+}
 
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -203,7 +223,11 @@ describe('Courses : liste', () => {
     return text(zone);
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    // Les paiements d'une course, lus à l'ouverture du volet, ont leur suite (`ride-payments.spec.ts`).
+    http.match((r) => r.url.endsWith('/payments'));
+    http.verify();
+  });
 
   describe('affichage', () => {
     it('annonce le chargement, puis demande la première page avec la taille prévue', async () => {
@@ -254,6 +278,62 @@ describe('Courses : liste', () => {
       expect(
         Array.from(row.querySelectorAll('.place .visually-hidden')).map((label) => text(label)),
       ).toEqual(['Départ :', 'Destination :']);
+    });
+
+    it('affiche une course anonymisée sans erreur, avec la mention, à côté d’une course normale', async () => {
+      const anonymized = anonymizedRide({
+        id: 'r-anon',
+        origin: 'OPERATEUR',
+        status: 'PAYEE',
+        createdAt: '2026-10-01T09:40:00Z',
+        anonymizedAt: '2027-10-02T03:00:00Z',
+      });
+      expect('pickup' in anonymized).toBe(false);
+      await load([HAILED, anonymized]);
+
+      expect(cell(1, 'ride-erased-trip')).toBe('Effacé (course anonymisée)');
+      expect(cell(1, 'ride-customer')).toBe('Effacé (course anonymisée)');
+      expect(cell(1, 'ride-anonymized')).toContain('Course anonymisée le 02/10/2027');
+      expect(cell(1, 'ride-pickup')).toBe('');
+      expect(rows()[1]).not.toContain('undefined');
+      expect(rows()[1]).not.toContain('Destination non saisie');
+      expect(rows()[1]).not.toContain('Lieu sans libellé');
+      // Le prix et le chauffeur sont gardés.
+      expect(cell(1, 'ride-price')).toBe('500 FCFA');
+      // La course normale garde son affichage, sans mention.
+      expect(cell(0, 'ride-pickup')).toBe('Lyndiane (démo)');
+      expect(root.querySelectorAll('[data-testid="ride-anonymized"]').length).toBe(1);
+    });
+
+    it('ne lit jamais les valeurs restantes d’une course marquée anonymisée : ni texte, ni aria-label', async () => {
+      const leaky = ride({
+        id: 'r-leak',
+        origin: 'OPERATEUR',
+        status: 'ANNULEE',
+        anonymizedAt: '2027-11-01T03:00:00Z',
+        passenger: { id: 'p-1', displayName: 'LEAK-NOM', phoneNumber: '+221770009999' },
+        pickup: { point: { lat: 12.5, lng: -16.2 }, label: 'LEAK-DEPART' },
+        dropoff: { point: { lat: 12.6, lng: -16.3 }, label: 'LEAK-ARRIVEE' },
+        cancellation: {
+          cancelledBy: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+          reason: 'LEAK-MOTIF',
+          fromStatus: 'DEMANDEE',
+          cancelledAt: '2026-10-31T09:52:00Z',
+        },
+      });
+      await load([leaky]);
+
+      expect(cell(0, 'ride-erased-trip')).toBe('Effacé (course anonymisée)');
+      expect(cell(0, 'ride-customer')).toBe('Effacé (course anonymisée)');
+      expectNoLeak(root);
+    });
+
+    it('garde l’affichage d’une course hélée sans destination quand elle n’est pas anonymisée', async () => {
+      await load([HAILED]);
+
+      expect(cell(0, 'ride-dropoff')).toBe('Destination non saisie');
+      expect(root.querySelector('[data-testid="ride-erased-trip"]')).toBeNull();
+      expect(root.querySelector('[data-testid="ride-anonymized"]')).toBeNull();
     });
 
     it('affiche une course opérateur à attribuer, avec le client et son numéro servis par l’API', async () => {
@@ -727,13 +807,21 @@ describe('Courses : liste', () => {
       await settle();
     });
 
+    /** Contrôle d'accès du volet d'annulation : la course du volet, relue par son identifiant. */
+    function cancelProbe(item: Ride): TestRequest {
+      return http.expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${item.id}`);
+    }
+
     it('est suspendue pendant que le volet d’annulation est ouvert, puis reprend à sa fermeture', async () => {
       await load([HAILED, OPERATOR]);
       await openCancel();
 
       await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+      cancelProbe(OPERATOR).flush(OPERATOR);
       await tick();
       http.expectNone((r) => r.url === RIDES_URL);
+      cancelProbe(OPERATOR).flush(OPERATOR);
 
       drawerButton('Garder la course').click();
       await settle();
@@ -763,8 +851,12 @@ describe('Courses : liste', () => {
       await settle();
 
       await tick();
+      http.expectNone((r) => r.url === RIDES_URL);
+      // Seul l'accès est contrôlé derrière le volet (`getRide`, réponse écartée).
+      detailProbe(OPERATOR).flush(OPERATOR);
       await tick();
       http.expectNone((r) => r.url === RIDES_URL);
+      detailProbe(OPERATOR).flush(OPERATOR);
 
       drawerButton('Fermer').click();
       await settle();
@@ -776,14 +868,206 @@ describe('Courses : liste', () => {
       await settle();
     });
 
-    it('est suspendue pendant que le volet « Nouvelle course » est ouvert', async () => {
+    /** Relecture de la course du volet de détail, faite par le minuteur pour contrôler l'accès. */
+    function detailProbe(item: Ride): TestRequest {
+      return http.expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${item.id}`);
+    }
+
+    async function openDetail(item: Ride) {
+      root.querySelector<HTMLElement>(`[data-ride-detail="${item.id}"]`)?.click();
+      await settle();
+      detailProbe(item).flush(item);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${item.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+    }
+
+    function refusal(status: number) {
+      return {
+        body: problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'),
+        init: {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        },
+      };
+    }
+
+    const PAUSED_LABEL = 'Relecture automatique suspendue';
+    const PAUSED_TEXT =
+      "La liste n'est plus relue automatiquement tant que l'accès à cette page est refusé.";
+
+    it.each([401, 403])(
+      'remplace l’indication du mode par « Relecture automatique suspendue » après un refus %i',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        realtime.drop();
+        await settle();
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          `Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s`,
+        );
+
+        await tick();
+        const { body, init } = refusal(status);
+        expectRides().flush(body, init);
+        await settle();
+
+        const mode = root.querySelector('[data-testid="rides-mode"]');
+        expect(typed(mode?.querySelector('.mode-badge'))).toBe(PAUSED_LABEL);
+        expect(typed(mode?.querySelector('.mode-badge + span'))).toBe(PAUSED_TEXT);
+        expect(typed(mode)).not.toContain('toutes les');
+        expect(typed(mode)).not.toContain('Le direct est indisponible');
+      },
+    );
+
+    it.each([401, 403])(
+      'affiche « Relecture automatique suspendue » aussi après un refus %i d’une lecture manuelle',
+      async (status) => {
+        await load([HAILED]);
+        button('Actualiser').click();
+        await settle();
+        const { body, init } = refusal(status);
+        expectRides().flush(body, init);
+        await settle();
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          PAUSED_LABEL,
+        );
+      },
+    );
+
+    it('garde l’indication du mode sur une erreur 500 de la relecture automatique', async () => {
+      await load([HAILED]);
+      realtime.drop();
+      await settle();
+      await tick();
+      expectRides().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+      expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+        `Relecture toutes les ${RIDES_REFRESH_SECONDS}${NBSP}s`,
+      );
+    });
+
+    it('volet de détail ouvert : l’accès est contrôlé à chaque tour, sans relire la liste ni toucher au volet', async () => {
+      await load([HAILED, OPERATOR]);
+      await openDetail(OPERATOR);
+      expect(root.querySelector('dialog')).not.toBeNull();
+      const before = text(root.querySelector('dialog'));
+
+      for (let turn = 0; turn < 3; turn++) {
+        await tick();
+        http.expectNone((r) => r.url === RIDES_URL);
+        detailProbe(OPERATOR).flush({ ...OPERATOR, status: 'ACCEPTEE', revision: 9 });
+        await settle();
+      }
+
+      // La réponse du contrôle est écartée : le volet et la liste gardent leurs données.
+      expect(root.querySelector('dialog')).not.toBeNull();
+      expect(text(root.querySelector('dialog'))).toBe(before);
+      expect(rows()).toHaveLength(2);
+      expect(cell(1, 'ride-status')).not.toBe('Acceptée');
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+    });
+
+    it('volet de détail ouvert : ne lance pas un second contrôle tant que le premier n’a pas de réponse', async () => {
+      await load([HAILED, OPERATOR]);
+      await openDetail(OPERATOR);
+
+      await tick();
+      const first = detailProbe(OPERATOR);
+      await tick();
+      await tick();
+      http.expectNone((r) => r.url === `${RIDES_URL}/${OPERATOR.id}`);
+      first.flush(OPERATOR);
+      await settle();
+
+      await tick();
+      detailProbe(OPERATOR).flush(OPERATOR);
+    });
+
+    it.each([401, 403])(
+      'volet de détail ouvert : un refus %i ferme le volet, efface ses données et affiche l’erreur',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        await openDetail(OPERATOR);
+        expect(root.querySelector('dialog')).not.toBeNull();
+        expect(text(root.querySelector('dialog'))).toContain('Hôpital régional (démo)');
+
+        await tick();
+        const { body, init } = refusal(status);
+        detailProbe(OPERATOR).flush(body, init);
+        await settle();
+
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('fj-ride-detail')).toBeNull();
+        expect(text(root)).not.toContain('Hôpital régional (démo)');
+        expect(text(root)).not.toContain(formatPhoneNumber('+221770000001'));
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          PAUSED_LABEL,
+        );
+
+        // Plus aucune lecture sans geste de l'utilisateur.
+        await tick();
+        await tick();
+        http.expectNone((r) => r.url === RIDES_URL || r.url === `${RIDES_URL}/${OPERATOR.id}`);
+      },
+    );
+
+    it('volet de détail ouvert : une erreur 500 du contrôle laisse le volet ouvert et réessaie au tour suivant', async () => {
+      await load([HAILED, OPERATOR]);
+      await openDetail(OPERATOR);
+
+      await tick();
+      detailProbe(OPERATOR).flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+      expect(root.querySelector('dialog')).not.toBeNull();
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+
+      await tick();
+      detailProbe(OPERATOR).flush(OPERATOR);
+      await settle();
+      expect(root.querySelector('dialog')).not.toBeNull();
+    });
+
+    it('volet de détail fermé avant la réponse du contrôle : le contrôle est abandonné, la liste reste', async () => {
+      await load([HAILED, OPERATOR]);
+      await openDetail(OPERATOR);
+
+      await tick();
+      const pending = detailProbe(OPERATOR);
+      drawerButton('Fermer').click();
+      await settle();
+      expect(pending.cancelled).toBe(true);
+      expect(rows()).toHaveLength(2);
+    });
+
+    it('est suspendue pendant que le volet « Nouvelle course » est ouvert, et contrôle seulement l’accès', async () => {
       await load([HAILED]);
       button('Créer une course pour un client').click();
       await settle();
       expect(root.querySelector('dialog')).not.toBeNull();
 
       await tick();
-      http.expectNone((r) => r.url === RIDES_URL);
+      // Une seule ligne demandée, réponse écartée : ni la liste ni le volet ne changent.
+      const probe = expectRides();
+      expect(probe.request.params.get('limit')).toBe('1');
+      probe.flush({ items: [HAILED, OPERATOR], nextCursor: null });
+      await settle();
+      expect(rows()).toHaveLength(1);
 
       drawerButton('Fermer').click();
       await settle();
@@ -791,6 +1075,163 @@ describe('Courses : liste', () => {
       await tick();
       expectRides().flush({ items: [HAILED], nextCursor: null });
       await settle();
+    });
+
+    describe('volets « Nouvelle course » et « Annuler » après un refus 401 ou 403', () => {
+      async function openCreate() {
+        button('Créer une course pour un client').click();
+        await settle();
+      }
+
+      const VOLETS = [
+        {
+          name: '« Nouvelle course »',
+          open: openCreate,
+          probe: () => expectRides(),
+        },
+        {
+          name: '« Annuler la course »',
+          open: () => openCancel(),
+          probe: () => cancelProbe(OPERATOR),
+        },
+      ] as const;
+
+      function expectNoRideData() {
+        const content = text(root);
+        expect(content).not.toContain('Hôpital régional (démo)');
+        expect(content).not.toContain('Client DÉMO');
+        expect(content).not.toContain(formatPhoneNumber('+221770000001'));
+        expect(root.querySelector('dialog')).toBeNull();
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(rows()).toHaveLength(0);
+      }
+
+      function expectState(status: number) {
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          PAUSED_LABEL,
+        );
+        expect(hasButton('Réessayer')).toBe(false);
+        if (status === 403) {
+          expectBackHome(root);
+          expect(hasButton('Se reconnecter')).toBe(false);
+        } else {
+          expectNoBackHome(root);
+          expect(hasButton('Se reconnecter')).toBe(true);
+        }
+      }
+
+      describe.each(VOLETS)('volet $name', ({ open, probe }) => {
+        it.each([401, 403])(
+          'un refus %i du contrôle d’accès ferme le volet, efface la liste et affiche l’état de refus',
+          async (status) => {
+            await load([HAILED, OPERATOR]);
+            await open();
+            expect(root.querySelector('dialog')).not.toBeNull();
+
+            await tick();
+            const { body, init } = refusal(status);
+            probe().flush(body, init);
+            await settle();
+
+            expectNoRideData();
+            expectState(status);
+
+            // Plus aucune lecture ni contrôle sans geste de l'utilisateur.
+            await tick();
+            await tick();
+            http.expectNone((r) => r.url.startsWith(RIDES_URL));
+          },
+        );
+
+        it('une erreur 500 du contrôle laisse le volet ouvert et réessaie au tour suivant', async () => {
+          await load([HAILED, OPERATOR]);
+          await open();
+
+          await tick();
+          probe().flush(problem(500, 'INTERNAL_ERROR'), {
+            status: 500,
+            statusText: 'Internal Server Error',
+          });
+          await settle();
+          expect(root.querySelector('dialog')).not.toBeNull();
+          expect(rows()).toHaveLength(2);
+          expect(root.querySelector('[role="alert"]')).toBeNull();
+
+          await tick();
+          probe().flush({ items: [], nextCursor: null });
+          await settle();
+          expect(root.querySelector('dialog')).not.toBeNull();
+        });
+
+        it('volet fermé avant la réponse du contrôle : le contrôle est abandonné, la liste reste', async () => {
+          await load([HAILED, OPERATOR]);
+          await open();
+
+          await tick();
+          const pending = probe();
+          drawerButton('Fermer').click();
+          await settle();
+          expect(pending.cancelled).toBe(true);
+          expect(rows()).toHaveLength(2);
+        });
+      });
+
+      it('un refus de la liste relue à la fermeture du volet garde le comportement de #338', async () => {
+        await load([HAILED, OPERATOR]);
+        await openCancel();
+        drawerButton('Garder la course').click();
+        await settle();
+
+        await tick();
+        const { body, init } = refusal(403);
+        expectRides().flush(body, init);
+        await settle();
+        expectNoRideData();
+        expectState(403);
+      });
+
+      it.each([401, 403])(
+        'un refus %i de l’envoi de l’annulation (denied) ferme le volet et efface liste et client',
+        async (status) => {
+          await load([HAILED, OPERATOR]);
+          await openCancel();
+          const reason = drawer().querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+          reason.value = 'Client injoignable (démo)';
+          reason.dispatchEvent(new Event('input'));
+          drawer().querySelector('form')?.dispatchEvent(new Event('submit'));
+          await settle();
+          const { body, init } = refusal(status);
+          http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel')).flush(body, init);
+          await settle();
+
+          expectNoRideData();
+          expectState(status);
+          expect(text(root)).not.toContain('Client injoignable (démo)');
+        },
+      );
+
+      it('pas de contrôle d’accès pendant l’envoi de l’annulation : sa réponse suffit', async () => {
+        await load([HAILED, OPERATOR]);
+        await openCancel();
+        const reason = drawer().querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+        reason.value = 'Client injoignable (démo)';
+        reason.dispatchEvent(new Event('input'));
+        drawer().querySelector('form')?.dispatchEvent(new Event('submit'));
+        await settle();
+        const pending = http.expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel'));
+
+        await tick();
+        http.expectNone((r) => r.method === 'GET' && r.url.startsWith(RIDES_URL));
+        pending.flush({ ...OPERATOR, status: 'ANNULEE', revision: 9 });
+        await settle();
+        expect(root.querySelector('dialog')).toBeNull();
+      });
     });
 
     it('abandonne une relecture automatique en cours quand un volet s’ouvre', async () => {
@@ -822,6 +1263,61 @@ describe('Courses : liste', () => {
       expectRides().flush({ items: [HAILED], nextCursor: null });
       await settle();
       expect(summaryText()).not.toContain('a échoué');
+    });
+
+    it.each([401, 403])(
+      'traite un refus %i de la relecture comme une lecture manuelle en échec : liste effacée (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+
+        await tick();
+        expectRides().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelector('[data-testid="rides-summary"] .read-at-warning')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(text(root.querySelector('.state-error p'))).toBe(
+          status === 401
+            ? "Votre session n'est plus valide. Reconnectez-vous pour continuer."
+            : "Votre compte n'a pas le droit d'effectuer cette action ou de voir ces données.",
+        );
+        expect(hasButton('Réessayer')).toBe(false);
+        if (status === 401) {
+          button('Se reconnecter').click();
+          expect(auth.login).toHaveBeenCalledOnce();
+        } else {
+          expect(hasButton('Se reconnecter')).toBe(false);
+        }
+
+        // Aucune relecture sans geste de l'utilisateur tant que l'accès est refusé.
+        await tick();
+        await tick();
+        http.expectNone((r) => r.url === RIDES_URL);
+      },
+    );
+
+    it('garde la liste sur une erreur 500 ou réseau de la relecture automatique (#175)', async () => {
+      await load([HAILED, OPERATOR]);
+
+      await tick();
+      expectRides().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Internal Server Error',
+      });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector('[role="alert"]')).toBeNull();
+
+      await tick();
+      expectRides().flush(null, { status: 0, statusText: 'Réseau' });
+      await settle();
+      expect(rows()).toHaveLength(2);
+      expect(root.querySelector('[role="alert"]')).toBeNull();
     });
 
     it('annonce une fois le premier échec de la relecture automatique, pas les suivants', async () => {
@@ -962,6 +1458,70 @@ describe('Courses : liste', () => {
       await settle();
     }
 
+    /** Refus 401 ou 403 servi à la prochaine lecture de la première page. */
+    function refuse(status: number) {
+      expectRides().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+        status,
+        statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+      });
+    }
+
+    it.each([401, 403])(
+      'ne réaffiche aucune ligne sur un message poussé après un refus %i de la relecture automatique (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+        await settle();
+        refuse(status);
+        await settle();
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+
+        // Le flux s'ouvre après le refus : la liste reste vide, l'erreur reste affichée.
+        realtime.open();
+        await settle();
+        http.expectNone((r) => r.url === RIDES_URL);
+        await push(newer(HAILED, { status: 'TERMINEE' }));
+        await push(ride({ id: 'r-9', status: 'DEMANDEE', createdAt: '2026-10-31T11:00:00Z' }));
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        http.expectNone((r) => r.url === RIDES_URL);
+      },
+    );
+
+    it.each([401, 403])(
+      'vide la liste et affiche l’erreur sur un refus %i de la resynchronisation en direct (#175)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        await goLive([HAILED, OPERATOR]);
+        expect(rows()).toHaveLength(2);
+
+        // Session rouverte : resynchronisation, refusée.
+        realtime.open();
+        await settle();
+        refuse(status);
+        await settle();
+
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelector('tbody')).toBeNull();
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+        expect(hasButton('Se reconnecter')).toBe(status === 401);
+
+        // Aucune relecture ni ligne sans geste de l'utilisateur, minuteur et flux compris.
+        await push(newer(OPERATOR, { status: 'ACCEPTEE' }));
+        vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 3);
+        await settle();
+        realtime.open();
+        await settle();
+        http.expectNone((r) => r.url === RIDES_URL);
+        expect(rows()).toHaveLength(0);
+        expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      },
+    );
+
     function modeText(): string {
       return typed(root.querySelector('[data-testid="rides-mode"]'));
     }
@@ -974,6 +1534,28 @@ describe('Courses : liste', () => {
       expect(zone?.getAttribute('aria-live')).toBe('polite');
       return text(zone);
     }
+
+    it.each([401, 403])(
+      'après un refus %i, un changement de mode n’annonce plus de relecture (#337)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        await goLive([HAILED, OPERATOR]);
+        button('Actualiser').click();
+        await settle();
+        expectRides().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          'Relecture automatique suspendue',
+        );
+
+        realtime.drop();
+        await settle();
+        expect(await modeAnnounced()).toBe('');
+      },
+    );
 
     it('s’abonne à /topic/fleet/rides et se désabonne à la destruction de la page', async () => {
       await load();
@@ -1050,6 +1632,32 @@ describe('Courses : liste', () => {
       await push({ ...OPERATOR, status: 'RECHERCHE', version: OPERATOR.version + 5 });
 
       expect(cell(1, 'ride-status')).toBe('Acceptée');
+    });
+
+    it('refus d’accès : l’annonce regroupée en attente est annulée avec les volets', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      await push(ride({ id: 'r-4', revision: 1, createdAt: '2026-10-31T10:25:00Z' }));
+      expect(rows()).toHaveLength(3);
+
+      // Volet d'annulation ouvert puis envoi refusé, avant la fin du délai de regroupement.
+      (root.querySelector(`[data-cancel-ride="${OPERATOR.id}"]`) as HTMLButtonElement).click();
+      await settle();
+      const dialog = root.querySelector('dialog') as HTMLDialogElement;
+      const reason = dialog.querySelector('#cancel-ride-reason') as HTMLTextAreaElement;
+      reason.value = 'Client injoignable (démo)';
+      reason.dispatchEvent(new Event('input'));
+      dialog.querySelector('form')?.dispatchEvent(new Event('submit'));
+      await settle();
+      http
+        .expectOne((r) => r.method === 'POST' && r.url.endsWith('/cancel'))
+        .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+      expect(root.querySelector('.state-error')).not.toBeNull();
+
+      // Le délai passé, aucune annonce « Liste mise à jour » ne vient décrire une liste effacée.
+      await new Promise((resolve) => setTimeout(resolve, RIDES_PUSH_ANNOUNCE_MS));
+      expect(await announced()).toBe('');
     });
 
     it('ajoute une nouvelle course en tête et l’annonce une seule fois, regroupée', async () => {
@@ -1216,6 +1824,11 @@ describe('Courses : liste', () => {
       vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 2);
       await settle();
       http.expectNone((r) => r.url === RIDES_URL);
+      // Seul l'accès est contrôlé derrière le volet (`getRide`, réponse écartée).
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${HAILED.id}`)
+        .flush(HAILED);
+      await settle();
 
       // Volet fermé : la tentative reprend au tour suivant du minuteur.
       Array.from(root.querySelectorAll<HTMLButtonElement>('dialog button'))
@@ -1297,6 +1910,95 @@ describe('Courses : liste', () => {
       });
       await settle();
       expect(rows()).toHaveLength(3);
+    });
+
+    it('volet de détail ouvert, en direct : un message retenu est abandonné après un refus 403 du contrôle d’accès', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      root.querySelector<HTMLElement>(`[data-ride-detail="${OPERATOR.id}"]`)?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(OPERATOR);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+
+      // Course avec un numéro de client, retenue derrière le volet.
+      const phone = formatPhoneNumber('+221770000009');
+      await push(
+        ride({
+          id: 'r-9',
+          revision: 1,
+          status: 'DEMANDEE',
+          createdAt: '2026-10-31T11:00:00Z',
+          passenger: { id: null, displayName: 'Client RETENU', phoneNumber: '+221770000009' },
+        }),
+      );
+      expect(rows()).toHaveLength(2);
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expect(text(root)).not.toContain(phone);
+      expect(text(root)).not.toContain('Client RETENU');
+
+      // Message reçu après le refus : rien n'est affiché, aucune lecture n'est lancée.
+      await push(
+        ride({
+          id: 'r-10',
+          revision: 1,
+          status: 'DEMANDEE',
+          createdAt: '2026-10-31T11:05:00Z',
+          passenger: { id: null, displayName: 'Client TARDIF', phoneNumber: '+221770000010' },
+        }),
+      );
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000 * 2);
+      await settle();
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expect(text(root)).not.toContain(formatPhoneNumber('+221770000010'));
+      expect(text(root)).not.toContain('Client TARDIF');
+      http.expectNone((r) => r.url === RIDES_URL);
+    });
+
+    it('volet de détail ouvert, en direct : un refus 403 ferme le volet, efface la liste et affiche l’erreur', async () => {
+      await load([HAILED, OPERATOR]);
+      await goLive([HAILED, OPERATOR]);
+      root.querySelector<HTMLElement>(`[data-ride-detail="${OPERATOR.id}"]`)?.click();
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(OPERATOR);
+      await settle();
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}/events`)
+        .flush({ items: [], nextCursor: null });
+      await settle();
+
+      vi.advanceTimersByTime(RIDES_REFRESH_SECONDS * 1000);
+      await settle();
+      http.expectNone((r) => r.url === RIDES_URL);
+      http
+        .expectOne((r) => r.method === 'GET' && r.url === `${RIDES_URL}/${OPERATOR.id}`)
+        .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+        'Relecture automatique suspendue',
+      );
     });
 
     it('volet ouvert : la relecture de fermeture en échec est réessayée au tour suivant, puis plus de relecture', async () => {
@@ -1778,6 +2480,7 @@ describe('Courses : liste', () => {
       expect(hasButton('Réessayer')).toBe(false);
       button('Se reconnecter').click();
       expect(auth.login).toHaveBeenCalledOnce();
+      expectNoBackHome(root);
     });
   });
 
@@ -1861,6 +2564,7 @@ describe('Courses : liste', () => {
 
       expect(text(root.querySelector('.state-error p'))).toContain("n'a pas le droit");
       expect(root.querySelector('.state-error button')).toBeNull();
+      expectBackHome(root);
     });
 
     it('propose de se reconnecter sur un 401', async () => {
@@ -1920,7 +2624,8 @@ describe('Courses : rôles', () => {
   it('sert l’écran des courses, plus la page « À venir »', async () => {
     const route = (routes[0].children ?? []).find((child) => child.path === 'courses');
     const component = await (route?.loadComponent as () => Promise<unknown>)();
-    expect(component).toBe(Rides);
+    // Page à deux vues : « Toutes les courses » (`Rides`) et « Non payées » (L1-PAY-02).
+    expect(component).toBe(RidesPage);
   });
 
   it.each<BackofficeRole>(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'])(

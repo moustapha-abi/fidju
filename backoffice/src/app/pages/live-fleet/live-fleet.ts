@@ -42,8 +42,11 @@ import {
   markerState,
   positionAge,
 } from './live-fleet-format';
+import { OutOfZoneAlerts } from './out-of-zone-alerts';
+import { SafetyAlerts } from './safety-alerts';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
-import { SilentTabletAlertsStore } from './silent-tablet-alerts-store';
+import { FleetAlertsStore } from './fleet-alerts-store';
+import { BackHome } from '../../shared/back-home';
 
 /** Rôles du contrat (`x-roles`) de `listLatestVehiclePositions` : tous ceux du back-office. */
 export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES;
@@ -63,7 +66,7 @@ export const LIVE_FLEET_READ_ROLES: readonly BackofficeRole[] = BACKOFFICE_ROLES
  *
  * Les alertes « tablette silencieuse » (L1-TRK-02) sont poussées par `/topic/alerts`
  * (`docs/api/websocket.md` § 3.3) ; elles ne sont relues à ce rythme qu'en repli de cette
- * destination (`SilentTabletAlertsStore.poll`). L'ancienneté des positions avance à chaque tour.
+ * destination (`FleetAlertsStore.poll`). L'ancienneté des positions avance à chaque tour.
  */
 export const LIVE_FLEET_REFRESH_SECONDS = 5;
 
@@ -134,19 +137,23 @@ function isAccessRefusal(error: ApiError | null): boolean {
  *
  * Tablettes silencieuses (L1-TRK-02) : panneau au-dessus de la liste des véhicules
  * (`SilentTabletAlerts`), mis à jour par `/topic/alerts` et relu au même rythme que les véhicules
- * en repli seulement (`SilentTabletAlertsStore`), et dernière position connue de chaque alerte
+ * en repli seulement (`FleetAlertsStore`), et dernière position connue de chaque alerte
  * dessinée sur la carte par un cercle en pointillé ; choisir une alerte centre la carte sur cette
  * position. Le panneau annonce lui-même les tablettes devenues silencieuses ou de nouveau actives :
  * la liste des véhicules ne les annonce plus, pour ne pas les dire deux fois. Chaque alerte à
  * traiter porte « Prendre en charge » (`acknowledgeAlert`), sauf pour le support.
+ *
+ * Alertes de sécurité (L1-SAF-01, partie 3a) : bandeau `SafetyAlerts` en tête de l'écran, alimenté
+ * par le même `FleetAlertsStore` (mêmes messages de `/topic/alerts`, même lecture), position de
+ * chaque alerte dessinée sur la carte par un repère rouge distinct, au-dessus des tricycles.
  *
  * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », demandes
  * sans chauffeur, remises de caisse, autres alertes et bouton « Appeler ».
  */
 @Component({
   selector: 'fj-live-fleet',
-  imports: [TranslatePipe, FleetMap, SilentTabletAlerts],
-  providers: [SilentTabletAlertsStore],
+  imports: [BackHome, TranslatePipe, FleetMap, OutOfZoneAlerts, SafetyAlerts, SilentTabletAlerts],
+  providers: [FleetAlertsStore],
   templateUrl: './live-fleet.html',
   styleUrl: './live-fleet.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -160,7 +167,7 @@ export class LiveFleet implements OnInit {
   private readonly document = inject(DOCUMENT);
   private readonly map = viewChild(FleetMap);
   /** Alertes « tablette silencieuse » ouvertes ou prises en charge. */
-  private readonly alerts = inject(SilentTabletAlertsStore);
+  private readonly alerts = inject(FleetAlertsStore);
   private readonly realtime = inject(RealtimeService);
   private request?: Subscription;
   private zonesRequest?: Subscription;
@@ -197,6 +204,8 @@ export class LiveFleet implements OnInit {
   protected readonly mode = this.realtime.modeOf(FLEET_POSITIONS_TOPIC);
   /** Positions poussées actives : la relecture toutes les 5 secondes est arrêtée. */
   protected readonly live = computed(() => this.mode() === 'live');
+  /** Accès refusé (401 ou 403) : la relecture est arrêtée, la ligne du mode ne l'annonce plus. */
+  protected readonly refreshPaused = computed(() => isAccessRefusal(this.fleet().error));
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
   protected readonly modeAnnouncement = new LiveMessage<Notice>();
 
@@ -214,7 +223,7 @@ export class LiveFleet implements OnInit {
   /** Alerte choisie, tant qu'elle est encore affichée avec une position. */
   protected readonly selectedAlertId = computed(() => {
     const chosen = this.chosenAlertId();
-    return this.alerts.state().items.some((alert) => alert.id === chosen && alert.position)
+    return this.alerts.shownItems().some((alert) => alert.id === chosen && alert.position)
       ? chosen
       : null;
   });
@@ -256,8 +265,8 @@ export class LiveFleet implements OnInit {
   protected readonly alertMarkers = computed<readonly AlertMapMarker[]>(() => {
     const now = this.now();
     return this.alerts
-      .state()
-      .items.filter((alert) => alert.position)
+      .shownItems()
+      .filter((alert) => alert.position)
       .map((alert) => this.alertMarker(alert, now));
   });
 
@@ -310,6 +319,10 @@ export class LiveFleet implements OnInit {
         }
         if (live !== this.settledLive) {
           this.settledLive = live;
+          if (this.refreshPaused()) {
+            // Accès refusé : aucune relecture n'a lieu, le changement de mode n'est pas annoncé.
+            return;
+          }
           this.modeAnnouncement.set(
             live
               ? { key: 'liveFleet.mode.announceLive' }
@@ -329,7 +342,8 @@ export class LiveFleet implements OnInit {
       if (state.kind !== 'loaded') {
         return;
       }
-      const vehicles = state.items
+      const vehicles = this.alerts
+        .silent()
         .map((alert) => alert.vehicle?.id ?? '')
         .sort()
         .join(' ');
@@ -729,6 +743,28 @@ export class LiveFleet implements OnInit {
     const point = alert.position ?? { lat: 0, lng: 0 };
     const plate = alert.vehicle?.plateNumber || t('liveFleet.alerts.unknownVehicle');
     const at = formatPositionTime(alert.positionRecordedAt, now);
+    if (alert.type === 'SAFETY') {
+      return {
+        id: alert.id,
+        kind: 'safety',
+        position: [point.lng, point.lat],
+        label: t('liveFleet.safety.map.label'),
+        title: at
+          ? t('liveFleet.safety.map.title', { plate, at })
+          : t('liveFleet.safety.map.titleNoTime', { plate }),
+      };
+    }
+    if (alert.type === 'OUT_OF_ZONE') {
+      return {
+        id: alert.id,
+        kind: 'zone',
+        position: [point.lng, point.lat],
+        label: t('liveFleet.zone.map.label'),
+        title: at
+          ? t('liveFleet.zone.map.title', { plate, at })
+          : t('liveFleet.zone.map.titleNoTime', { plate }),
+      };
+    }
     return {
       id: alert.id,
       position: [point.lng, point.lat],

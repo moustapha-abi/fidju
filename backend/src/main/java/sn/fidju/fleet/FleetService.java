@@ -15,6 +15,7 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -44,7 +45,8 @@ import sn.fidju.shared.IdGenerator;
  * <p>Révocation ({@code revokeTablet}, ADR 0040, point 9 ; ADR 0041, points 1 à 3) : seule l'heure de révocation est
  * posée, une fois pour toutes ; l'association et le service ouvert ne sont pas touchés. Les jetons de la tablette sont
  * refusés dès la requête suivante par la sécurité du cœur, qui relit la fiche à chaque requête
- * ({@link TabletDirectory}).
+ * ({@link TabletDirectory}). L'événement {@link TabletRevoked} est publié à la première révocation ; le module
+ * {@code account} ferme alors, après la validation, les sessions STOMP de la tablette.
  *
  * <p>Journaux : chaque modification est journalisée avec les identifiants concernés, le {@code sub} du compte qui l'a
  * faite ({@link FleetActor}) et, pour une mise à jour, les noms des champs modifiés ; jamais une valeur saisie.
@@ -67,18 +69,21 @@ public class FleetService {
     private final IdGenerator ids;
     private final Clock clock;
     private final ObjectProvider<VehicleShiftGuard> shiftGuards;
+    private final ApplicationEventPublisher events;
 
     FleetService(
             VehicleRepository vehicles,
             TabletRepository tablets,
             IdGenerator ids,
             Clock clock,
-            ObjectProvider<VehicleShiftGuard> shiftGuards) {
+            ObjectProvider<VehicleShiftGuard> shiftGuards,
+            ApplicationEventPublisher events) {
         this.vehicles = vehicles;
         this.tablets = tablets;
         this.ids = ids;
         this.clock = clock;
         this.shiftGuards = shiftGuards;
+        this.events = events;
     }
 
     // ---------------------------------------------------------------- véhicules
@@ -373,6 +378,7 @@ public class FleetService {
             return tablet.toView();
         }
         saveAndFlush(() -> tablets.saveAndFlush(tablet));
+        events.publishEvent(new TabletRevoked(tabletId, at));
         log.info("Tablette {} révoquée le {} par le compte {}.", tabletId, at, FleetActor.current());
         return tablet.toView();
     }

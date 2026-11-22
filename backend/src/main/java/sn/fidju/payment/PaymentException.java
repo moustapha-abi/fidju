@@ -30,6 +30,11 @@ class PaymentException extends RuntimeException {
         return new PaymentException(PaymentErrorCode.RESOURCE_NOT_FOUND, "Course inconnue.");
     }
 
+    /** Paiement inconnu ou d'une course hors du périmètre de l'appelant : même réponse, qui ne révèle pas son existence. */
+    static PaymentException paymentNotFound() {
+        return new PaymentException(PaymentErrorCode.RESOURCE_NOT_FOUND, "Paiement inconnu.");
+    }
+
     PaymentErrorCode code() {
         return code;
     }

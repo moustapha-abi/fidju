@@ -43,154 +43,196 @@
       @if (loaded.kind === 'loaded') {
         @let current = loaded.user;
 
-        <section class="section" aria-labelledby="account-detail-identity">
-          <h3 class="section-title" id="account-detail-identity">
-            {{ 'accounts.detail.identity' | translate }}
-          </h3>
-          <dl class="recap">
-            <div class="recap-item">
-              <dt>{{ 'accounts.detail.firstName' | translate }}</dt>
-              <!-- Textes reçus : interpolation seule, jamais innerHTML. -->
-              <dd data-testid="account-detail-first-name">{{ current.firstName }}</dd>
-            </div>
-            <div class="recap-item">
-              <dt>{{ 'accounts.detail.lastName' | translate }}</dt>
-              <dd data-testid="account-detail-last-name">{{ current.lastName }}</dd>
-            </div>
-            <div class="recap-item">
-              <dt>{{ 'accounts.detail.roles' | translate }}</dt>
-              <dd data-testid="account-detail-roles">
-                @for (role of current.roles; track role) {
-                  <span class="recap-line">{{ roleKey(role) | translate }}</span>
-                } @empty {
-                  {{ 'accounts.noRole' | translate }}
-                }
-              </dd>
-            </div>
-            <div class="recap-item">
-              <dt>{{ 'accounts.detail.state' | translate }}</dt>
-              <dd data-testid="account-detail-state">
-                {{
-                  (current.enabled ? 'accounts.state.enabled' : 'accounts.state.disabled')
-                    | translate
-                }}
-              </dd>
-            </div>
-            <div class="recap-item">
-              <dt>{{ 'accounts.detail.createdAt' | translate }}</dt>
-              <dd data-testid="account-detail-created-at">{{ current.createdAt | fjDateTime }}</dd>
-            </div>
-          </dl>
-        </section>
-
-        @if (current.driverProfile; as profile) {
-          <section
-            class="section"
-            aria-labelledby="account-detail-driver"
-            data-testid="account-detail-driver"
-          >
-            <h3 class="section-title" id="account-detail-driver">
-              {{ 'accounts.detail.driverProfile' | translate }}
+        @if (editing()) {
+          <section class="section" aria-labelledby="account-edit-title" data-testid="account-edit">
+            <h3 class="section-title" id="account-edit-title">
+              {{ 'accounts.edit.title' | translate }}
             </h3>
-            <dl class="recap">
-              <div class="recap-item">
-                <dt>{{ 'accounts.detail.employeeNumber' | translate }}</dt>
-                <dd class="mono" data-testid="account-detail-employee-number">
-                  {{ profile.employeeNumber }}
-                </dd>
-              </div>
-              <div class="recap-item">
-                <dt>{{ 'accounts.detail.licenseNumber' | translate }}</dt>
-                <dd class="mono" data-testid="account-detail-license-number">
-                  {{ profile.licenseNumber }}
-                </dd>
-              </div>
-            </dl>
-            <p class="note">{{ 'accounts.detail.employeeNumberHelp' | translate }}</p>
+            <fj-account-form
+              [user]="current"
+              (saved)="edited($event)"
+              (cancelled)="cancelEdit()"
+              (busy)="setBusy($event)"
+              (uncertain)="listOutdated.emit()"
+              (stale)="listOutdated.emit()"
+              (accessLost)="accessLost.emit($event)"
+            />
           </section>
-        }
-
-        <section class="section" aria-labelledby="account-detail-contact">
-          <h3 class="section-title" id="account-detail-contact">
-            {{ 'accounts.detail.contact' | translate }}
-          </h3>
-          <dl class="recap">
-            <div class="recap-item">
-              <dt>{{ 'accounts.detail.phoneNumber' | translate }}</dt>
-              <dd class="mono" data-testid="account-detail-phone">
-                {{ phone(current.phoneNumber) || ('accounts.detail.notProvided' | translate) }}
-              </dd>
-            </div>
-            <div class="recap-item">
-              <dt>{{ 'accounts.detail.email' | translate }}</dt>
-              <dd data-testid="account-detail-email">
-                {{ current.email || ('accounts.detail.notProvided' | translate) }}
-              </dd>
-            </div>
-            <div class="recap-item">
-              <dt>{{ 'accounts.detail.language' | translate }}</dt>
-              <dd data-testid="account-detail-language">
-                {{ languageKey(current.language) | translate }}
-              </dd>
-            </div>
-          </dl>
-        </section>
-
-        @if (canChangeStatus()) {
-          <section
-            class="section"
-            aria-labelledby="account-detail-access"
-            data-testid="account-detail-access"
-          >
-            <h3 class="section-title" id="account-detail-access">
-              {{ 'accounts.status.section' | translate }}
-            </h3>
-            @if (statusNotice(); as notice) {
-              <!-- Annoncé par la zone d'annonce du volet : ce message n'est pas une zone live. -->
-              <p class="alert alert-success" data-testid="account-status-notice">
-                {{ notice | translate }}
-              </p>
-            }
-            @if (confirming()) {
-              <fj-account-status-change
-                [user]="current"
-                (changed)="statusChanged($event)"
-                (dismissed)="dismissConfirm()"
-                (busy)="busy.emit($event)"
-                (uncertain)="listOutdated.emit()"
-                (stale)="listOutdated.emit()"
-                (accessLost)="accessLost.emit($event)"
-              />
-            } @else {
-              <!-- État en une ligne, sauf quand le message du changement le dit déjà. -->
-              @if (!statusNotice()) {
-                <p class="note" data-testid="account-status-current">
-                  {{
-                    (current.enabled
-                      ? 'accounts.status.currentEnabled'
-                      : 'accounts.status.currentDisabled'
-                    ) | translate
-                  }}
+        } @else {
+          @if (canEdit()) {
+            <div class="detail-actions" data-testid="account-edit-actions">
+              @if (editNotice(); as notice) {
+                <!-- Annoncé par la zone d'annonce du volet : ce message n'est pas une zone live. -->
+                <p class="alert alert-success" data-testid="account-edit-notice">
+                  {{ notice | translate }}
                 </p>
               }
               <div>
                 <button
-                  #statusAction
+                  #editAction
                   type="button"
                   class="btn btn-secondary"
-                  data-testid="account-status-open"
-                  (click)="openConfirm()"
+                  data-testid="account-edit-open"
+                  [disabled]="changing()"
+                  (click)="openEdit()"
                 >
-                  {{
-                    (current.enabled
-                      ? 'accounts.status.deactivate.open'
-                      : 'accounts.status.activate.open'
-                    ) | translate
-                  }}
+                  {{ 'accounts.edit.open' | translate }}
                 </button>
               </div>
-            }
+            </div>
+          }
+
+          <section class="section" aria-labelledby="account-detail-identity">
+            <h3 class="section-title" id="account-detail-identity">
+              {{ 'accounts.detail.identity' | translate }}
+            </h3>
+            <dl class="recap">
+              <div class="recap-item">
+                <dt>{{ 'accounts.detail.firstName' | translate }}</dt>
+                <!-- Textes reçus : interpolation seule, jamais innerHTML. -->
+                <dd data-testid="account-detail-first-name">{{ current.firstName }}</dd>
+              </div>
+              <div class="recap-item">
+                <dt>{{ 'accounts.detail.lastName' | translate }}</dt>
+                <dd data-testid="account-detail-last-name">{{ current.lastName }}</dd>
+              </div>
+              <div class="recap-item">
+                <dt>{{ 'accounts.detail.roles' | translate }}</dt>
+                <dd data-testid="account-detail-roles">
+                  @for (role of current.roles; track role) {
+                    <span class="recap-line">{{ roleKey(role) | translate }}</span>
+                  } @empty {
+                    {{ 'accounts.noRole' | translate }}
+                  }
+                </dd>
+              </div>
+              <div class="recap-item">
+                <dt>{{ 'accounts.detail.state' | translate }}</dt>
+                <dd data-testid="account-detail-state">
+                  {{
+                    (current.enabled ? 'accounts.state.enabled' : 'accounts.state.disabled')
+                      | translate
+                  }}
+                </dd>
+              </div>
+              <div class="recap-item">
+                <dt>{{ 'accounts.detail.createdAt' | translate }}</dt>
+                <dd data-testid="account-detail-created-at">
+                  {{ current.createdAt | fjDateTime }}
+                </dd>
+              </div>
+            </dl>
           </section>
+
+          @if (current.driverProfile; as profile) {
+            <section
+              class="section"
+              aria-labelledby="account-detail-driver"
+              data-testid="account-detail-driver"
+            >
+              <h3 class="section-title" id="account-detail-driver">
+                {{ 'accounts.detail.driverProfile' | translate }}
+              </h3>
+              <dl class="recap">
+                <div class="recap-item">
+                  <dt>{{ 'accounts.detail.employeeNumber' | translate }}</dt>
+                  <dd class="mono" data-testid="account-detail-employee-number">
+                    {{ profile.employeeNumber }}
+                  </dd>
+                </div>
+                <div class="recap-item">
+                  <dt>{{ 'accounts.detail.licenseNumber' | translate }}</dt>
+                  <dd class="mono" data-testid="account-detail-license-number">
+                    {{ profile.licenseNumber }}
+                  </dd>
+                </div>
+              </dl>
+              <p class="note">{{ 'accounts.detail.employeeNumberHelp' | translate }}</p>
+            </section>
+          }
+
+          <section class="section" aria-labelledby="account-detail-contact">
+            <h3 class="section-title" id="account-detail-contact">
+              {{ 'accounts.detail.contact' | translate }}
+            </h3>
+            <dl class="recap">
+              <div class="recap-item">
+                <dt>{{ 'accounts.detail.phoneNumber' | translate }}</dt>
+                <dd class="mono" data-testid="account-detail-phone">
+                  {{ phone(current.phoneNumber) || ('accounts.detail.notProvided' | translate) }}
+                </dd>
+              </div>
+              <div class="recap-item">
+                <dt>{{ 'accounts.detail.email' | translate }}</dt>
+                <dd data-testid="account-detail-email">
+                  {{ current.email || ('accounts.detail.notProvided' | translate) }}
+                </dd>
+              </div>
+              <div class="recap-item">
+                <dt>{{ 'accounts.detail.language' | translate }}</dt>
+                <dd data-testid="account-detail-language">
+                  {{ languageKey(current.language) | translate }}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          @if (canChangeStatus()) {
+            <section
+              class="section"
+              aria-labelledby="account-detail-access"
+              data-testid="account-detail-access"
+            >
+              <h3 class="section-title" id="account-detail-access">
+                {{ 'accounts.status.section' | translate }}
+              </h3>
+              @if (statusNotice(); as notice) {
+                <!-- Annoncé par la zone d'annonce du volet : ce message n'est pas une zone live. -->
+                <p class="alert alert-success" data-testid="account-status-notice">
+                  {{ notice | translate }}
+                </p>
+              }
+              @if (confirming()) {
+                <fj-account-status-change
+                  [user]="current"
+                  (changed)="statusChanged($event)"
+                  (dismissed)="dismissConfirm()"
+                  (busy)="setBusy($event)"
+                  (uncertain)="listOutdated.emit()"
+                  (stale)="listOutdated.emit()"
+                  (accessLost)="accessLost.emit($event)"
+                />
+              } @else {
+                <!-- État en une ligne, sauf quand le message du changement le dit déjà. -->
+                @if (!statusNotice()) {
+                  <p class="note" data-testid="account-status-current">
+                    {{
+                      (current.enabled
+                        ? 'accounts.status.currentEnabled'
+                        : 'accounts.status.currentDisabled'
+                      ) | translate
+                    }}
+                  </p>
+                }
+                <div>
+                  <button
+                    #statusAction
+                    type="button"
+                    class="btn btn-secondary"
+                    data-testid="account-status-open"
+                    (click)="openConfirm()"
+                  >
+                    {{
+                      (current.enabled
+                        ? 'accounts.status.deactivate.open'
+                        : 'accounts.status.activate.open'
+                      ) | translate
+                    }}
+                  </button>
+                </div>
+              }
+            </section>
+          }
         }
       }
     }

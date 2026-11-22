@@ -8,7 +8,7 @@ Africa Blue Interaction · version du 23 octobre 2026 · Moustapha, product owne
 
 FIDJU est une offre de transport de passagers en tricycle à petit prix. La plateforme doit permettre de commander une course, de l'attribuer à un chauffeur, de la suivre et de l'encaisser, tout en pilotant la flotte de véhicules.
 
-Le pilote démarre à Ziguinchor (ville) avec 3 tricycles conduits par des chauffeurs salariés de FIDJU. Chaque tricycle embarque une tablette Android fixe, avec sa propre carte SIM : elle fait tourner l'application chauffeur et sert de tracker GPS. Les serveurs sont hébergés sur un serveur cloud OVHcloud en Europe.
+Le pilote démarre à Ziguinchor (ville) avec 8 tricycles (ADR 0061, décision 1, qui remplace l'ADR 0002 sur ce point) conduits par des chauffeurs salariés de FIDJU. Chaque tricycle embarque une tablette Android fixe, avec sa propre carte SIM : elle fait tourner l'application chauffeur et sert de tracker GPS. Les serveurs sont hébergés sur un serveur cloud OVHcloud en Europe.
 
 Ce dossier reprend le socle de l'offre initiale de gestion de flotte (suivi temps réel des véhicules, stack Spring Boot, Angular et Flutter). Il y ajoute la couche transport de personnes : commande, attribution, tarification, paiement et sécurité du passager. Le volet financier de l'offre est hors du champ de ce document.
 
@@ -45,11 +45,11 @@ Six profils utilisent la plateforme ; le passager et le chauffeur passent par mo
 
 1. Commande par le passager : position de départ détectée, destination choisie sur la carte ou par repère, code promotionnel éventuel, prix et montant dû affichés, choix du mode de paiement (simple intention), confirmation, attribution, suivi du chauffeur, paiement après la course, reçu, notation.
 2. Commande par l'opérateur : un client appelle, l'opérateur saisit départ et destination et la course suit le même cycle. Ce canal est indispensable pour les passagers sans smartphone.
-3. Course hélée : un passager arrête le tricycle dans la rue, le chauffeur démarre la course en un geste sur la tablette pour que le prix, le trajet et l'encaissement soient tracés. Avec 3 tricycles, ce sera probablement le premier canal du pilote.
+3. Course hélée : un passager arrête le tricycle dans la rue, le chauffeur démarre la course en un geste sur la tablette pour que le prix, le trajet et l'encaissement soient tracés. Avec 8 tricycles (ADR 0061, décision 1), ce canal reste au lot 1 ; l'ADR 0002 le voyait comme probablement le premier canal d'un pilote plus petit, et sa part réelle sera mesurée pendant le pilote.
 4. Prise de service du chauffeur : connexion sur la tablette avec son identifiant (matricule) et son mot de passe, consultation de son planning, contrôle rapide du véhicule et relevé du kilométrage, passage en statut disponible ; le début de service est horodaté et rattaché au créneau planifié. Une prise de service hors planning reste possible, mais elle est signalée au gestionnaire.
 5. Fin de service du chauffeur : relevé du kilométrage, récapitulatif des courses et des espèces à remettre ; le système crée la remise de caisse, puis la tablette déconnecte le chauffeur. Le gestionnaire saisit le montant remis et valide la remise dans le back-office.
 6. Incident : bouton d'alerte passager ou chauffeur, l'opérateur reçoit l'alerte avec la position.
-7. Usage hors service : hors service mais pendant les heures d'ouverture, la tablette envoie une position espacée ; un tricycle qui se déplace au-delà du seuil paramétré, ou qui sort de la zone pendant un service, déclenche une alerte au gestionnaire, qui appelle le chauffeur. En dehors des heures d'ouverture, la tablette n'envoie aucune position.
+7. Usage hors service : hors service mais pendant les heures d'ouverture, la tablette envoie une position espacée ; un tricycle qui se déplace au-delà du seuil paramétré, ou qui sort de la zone pendant un service, déclenche une alerte au gestionnaire, qui appelle le chauffeur. Hors service et en dehors des heures d'ouverture, la tablette n'envoie aucune position. Un service ouvert envoie ses positions à toute heure, y compris en dehors des heures d'ouverture (ADR 0061, décision 5).
 
 ## 3. Exigences fonctionnelles par module
 
@@ -65,7 +65,7 @@ La plateforme se découpe en douze modules ; les neuf premiers forment le MVP du
 | Chauffeurs et caisse | Dossier chauffeur (pièce d'identité, permis avec date d'expiration, photo) et alerte avant expiration du permis, planning et pointage des services, courses réalisées, remise de caisse créée par le système à la fin du service (voir ADR 0012), suivi des écarts | 1 |
 | Flotte et suivi | Fiche véhicule, tablette associée (IMEI, numéro de SIM), kilométrage relevé à chaque prise et fin de service, entretiens planifiés par seuil ou par date et historique, véhicule en entretien exclu du dispatch, géofences, positions hors service espacées pendant les heures d'ouverture (voir ADR 0011), alertes (tablette silencieuse, sortie de zone, circulation hors service, entretien dû) | 1 |
 | Sécurité | Bouton d'alerte, partage de trajet, notation mutuelle, signalements (enregistrés au lot 1, traités par le support au lot 2) | 1 |
-| Notifications | Push, SMS de secours, gabarits de messages en français et en wolof | 1 |
+| Notifications | Push, SMS de secours, gabarits de messages en français seul (ADR 0057) | 1 |
 | Réservations | Courses planifiées, trajets récurrents | 2 |
 | Pilotage | Tableaux de bord : courses, temps d'attente, taux d'acceptation, taux d'utilisation de la flotte, encaissements | 2 |
 | Support | Tickets de réclamation, objets perdus, historique client | 2 |
@@ -110,7 +110,7 @@ Sans boîtier GPS dédié, il n'y a ni protocole constructeur à décoder ni fil
 | Cartographie | Tuiles OSM, Nominatim ou Photon, OSRM | Auto-hébergé, sans coût à l'appel |
 | Conteneurs | Docker | Environnements identiques du poste à la production |
 
-Redis et une file de messages ne sont pas nécessaires pour 3 tricycles. Ils s'ajouteront quand la flotte dépassera quelques dizaines de véhicules, sans changer les modules métier.
+Redis et une file de messages ne sont pas nécessaires pour les 8 tricycles du pilote (ADR 0061, décision 1 et conséquences). Ils s'ajouteront quand la flotte dépassera quelques dizaines de véhicules, sans changer les modules métier.
 
 ## 5. Modèle de données principal
 
@@ -133,7 +133,7 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Tarif | Prix unique d'une course, avec historique | montant en XOF, date d'effet, date de fin, auteur de la modification |
 | Code promotionnel | Réduction créée par l'administrateur | code, type de réduction (montant en XOF ou pourcentage), valeur, période de validité, nombre d'usages total et par passager, actif, auteur |
 | Usage de code promotionnel | Journal des réductions appliquées | code, course, passager, réduction en XOF, statut (appliqué, libéré par une annulation), horodatages |
-| Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, code promotionnel, réduction, montant dû, prix final, mode de paiement prévu (intention), échéance du paiement mobile, statut, horodatages de chaque étape |
+| Course | Trajet d'un passager | origine (app, opérateur, hélée), passager, chauffeur, véhicule, départ, arrivée, prix annoncé, code promotionnel, réduction, montant dû, prix final, mode de paiement prévu (intention), échéance du paiement mobile, statut, horodatages de chaque étape, date d'anonymisation (à 12 mois, voir ci-dessous) |
 | Événement de course | Journal des changements de statut | course, statut, acteur, horodatage, position |
 | Paiement | Encaissement d'une course | course, mode, montant, référence opérateur, statut, montant remboursé, révision (compteur propre au paiement, qui ordonne ses états) |
 | Remboursement | Remboursement d'un paiement par le support ou l'administrateur | paiement, montant, mode (API du fournisseur ou manuel), motif, description de l'opération manuelle, référence du fournisseur, statut, auteur |
@@ -144,6 +144,8 @@ Le modèle tient dans une base PostgreSQL unique : les données métier dans des
 | Alerte | Événement à traiter | type (sortie de zone, alerte de sécurité, tablette silencieuse, circulation hors service, entretien dû, permis bientôt expiré, prise de service hors planning), véhicule, chauffeur, course, service, statut |
 
 Les prix sont stockés en francs CFA entiers (XOF, sans décimale). Chaque course garde le prix annoncé au passager (le tarif en vigueur à sa création), la réduction promotionnelle et le montant dû (prix annoncé moins réduction), distincts du prix final, pour tracer tout écart. La catégorie des positions permet une durée de conservation propre aux positions hors service.
+
+Une course est gardée après 12 mois pour la caisse, les paiements et les statistiques, mais sans le nom ni le numéro du client d'une course saisie par l'opérateur, ni son départ et son arrivée précis (politique de confidentialité, §7 ; ADR 0061, décision 8). L'anonymisation est une mise à jour en place, faite une fois par une tâche planifiée du module `ride`, qui ne touche ni aux montants, ni aux statuts, ni au journal des transitions. Le résultat est une course **pseudonymisée**, pas anonyme : elle garde les identifiants du chauffeur, des auteurs des transitions et de l'annulation (et, plus tard, du compte passager) ainsi que ses horodatages ; elle reste une donnée personnelle. La purge des positions à 3 mois (ADR 0022) et celle des estimations de prix (ADR 0035) sont des conditions préalables avant toute donnée réelle : sans elles, le départ et l'arrivée resteraient retrouvables. Inventaire des colonnes, contraintes, tâche et questions ouvertes : [anonymisation-courses.md](anonymisation-courses.md) (issue #322).
 
 ## 6. Flux temps réel
 
@@ -184,7 +186,7 @@ Une course reste annulable (par le passager, le chauffeur ou l'opérateur) jusqu
 1. Le cœur cherche en base (PostGIS) les chauffeurs en service et disponibles dans un rayon autour du point de départ.
 2. Il classe les candidats par temps d'arrivée calculé par OSRM, pas à vol d'oiseau.
 3. La course est proposée au premier candidat avec un délai de réponse ; sans réponse, elle passe au suivant.
-4. Faute de candidat, la course passe en dispatch opérateur. Avec 3 tricycles, ce cas sera fréquent : l'opérateur doit pouvoir proposer une attente ou un rappel au client.
+4. Faute de candidat, la course passe en dispatch opérateur. Avec 8 tricycles (ADR 0061), ce cas sera moins fréquent qu'avec les 3 prévus par l'ADR 0002, sans disparaître : l'opérateur doit pouvoir proposer une attente ou un rappel au client.
 
 Rayon, délai de réponse et nombre de tentatives sont des paramètres d'administration, calibrés pendant le pilote.
 
@@ -192,7 +194,8 @@ Rayon, délai de réponse et nombre de tentatives sont des paramètres d'adminis
 
 - **Une seule source : la tablette du tricycle.** Elle reste allumée et connectée, alimentée en permanence par le véhicule.
 - Pendant un service : envoi plus fréquent en course qu'au repos, pour économiser data et batterie ; les positions sont gardées sur la tablette pendant une coupure réseau et renvoyées au retour.
-- Hors service, pendant les heures d'ouverture de FIDJU : position espacée, envoyée sous l'identité propre de la tablette puisqu'aucun chauffeur n'est connecté (ADR 0011). En dehors des heures d'ouverture : aucun envoi. Heures d'ouverture et cadence hors service sont des paramètres d'administration.
+- Le service ouvert prime sur les heures d'ouverture (ADR 0061, décision 5) : tant que le service est ouvert, la tablette envoie ses positions à toute heure, et le cœur les accepte. La seule borne de ces positions est la fermeture du service ; la fermeture automatique ou forcée d'un service oublié (issue #24) est une condition avant toute donnée réelle.
+- Hors service, pendant les heures d'ouverture de FIDJU : position espacée, envoyée sous l'identité propre de la tablette puisqu'aucun chauffeur n'est connecté (ADR 0011). Hors service et en dehors des heures d'ouverture : aucun envoi ; un point hors service mesuré en dehors des heures d'ouverture est rejeté (`submitPositions`, motif `OUTSIDE_OPERATING_HOURS`). Les heures d'ouverture ne limitent que l'envoi hors service. Heures d'ouverture et cadence hors service sont des paramètres d'administration.
 - Les positions hors service ne sont pas affichées en direct : elles servent seulement à l'alerte « circulation hors service », déclenchée quand le tricycle s'éloigne de sa position de fin de service au-delà d'un seuil paramétré. L'ouverture d'un service ferme l'alerte.
 - Une tablette qui n'émet plus pendant un service déclenche une alerte « tablette silencieuse » au gestionnaire.
 - Les positions sont stockées avec leur source : un boîtier GPS ajouté plus tard alimentera la même table sans changement de modèle.
@@ -207,7 +210,7 @@ Les contrats marchands Wave et Orange Money sont sur le chemin critique du pilot
 | Orange Money | Paiement des courses | API marchand + notifications serveur | Délai d'ouverture du compte marchand |
 | Passerelle SMS locale | Codes de connexion, alertes, partage de trajet, secours sans data | API HTTP | Choix du fournisseur, nom d'expéditeur |
 | Push Firebase (FCM) | Nouvelle course, statut, alertes | SDK Flutter + API serveur | Fallback SMS si l'app n'est pas joignable |
-| Cartes SIM data des tablettes | Connectivité permanente des 3 tricycles | Forfait data opérateur | Choisir l'opérateur le mieux couvert à Ziguinchor |
+| Cartes SIM data des tablettes | Connectivité permanente des 8 tricycles (ADR 0061, décision 1) | Forfait data opérateur | Choisir l'opérateur le mieux couvert à Ziguinchor |
 | Gestion des tablettes (MDM) | Mode kiosque, mises à jour, verrouillage et effacement à distance | Android Enterprise | Une seule application accessible au chauffeur |
 | Cartographie OpenStreetMap | Carte, géocodage, itinéraires, temps d'arrivée | MapLibre, Nominatim ou Photon, OSRM, auto-hébergés | Couverture OSM de Ziguinchor à vérifier et enrichir avec des repères locaux |
 
@@ -240,10 +243,11 @@ La plateforme géolocalise des personnes en continu : la protection des données
 **Données personnelles**
 
 - Déclaration du traitement auprès de la Commission de protection des données personnelles (CDP), au titre de la loi n° 2008-12. Elle couvre la géolocalisation des passagers et des chauffeurs, et le transfert des données vers un serveur OVHcloud situé en Europe.
-- Chauffeurs salariés (ADR 0011) : positions fréquentes pendant le service ; hors service, position espacée pendant les heures d'ouverture uniquement, utilisée seulement pour l'alerte de circulation hors service et jamais affichée en direct ; aucune position en dehors des heures d'ouverture. L'alerte de circulation hors service et l'alerte de prise de service hors planning ne sont visibles que du gestionnaire de flotte. Chaque chauffeur est informé par écrit de ces deux collectes avant le démarrage (note d'information, dossier CDP).
+- Chauffeurs salariés (ADR 0011) : positions fréquentes pendant le service, à toute heure tant que le service est ouvert, y compris en dehors des heures d'ouverture (ADR 0061, décision 5) ; la seule borne de ces positions est la fermeture du service, et la fermeture automatique ou forcée d'un service oublié (issue #24) est une condition avant toute donnée réelle. Hors service, position espacée pendant les heures d'ouverture uniquement, utilisée seulement pour l'alerte de circulation hors service et jamais affichée en direct ; aucune position hors service en dehors des heures d'ouverture. L'alerte de circulation hors service et l'alerte de prise de service hors planning ne sont visibles que du gestionnaire de flotte. Chaque chauffeur est informé par écrit de ces collectes, y compris de l'envoi d'un service resté ouvert après les heures d'ouverture, avant le démarrage (note d'information, dossier CDP).
 - Dossier chauffeur (pièce d'identité, permis, photo) : accès réservé au gestionnaire de flotte et à l'administrateur, fichiers chiffrés, consultations journalisées.
 - Minimisation : le chauffeur ne voit le numéro du passager que pendant la course ; l'historique de trajet n'est visible que du passager et du support habilité.
 - Durées de conservation à fixer avec la conformité (point ouvert en section 12) : positions en service, positions hors service (durée qui peut être plus courte), pièces du dossier chauffeur ; purge automatique des positions par la politique de rétention TimescaleDB.
+- Courses : anonymisation à 12 mois du nom et du numéro du client, du départ et de l'arrivée, la course restant, pseudonymisée, pour les comptes ([anonymisation-courses.md](anonymisation-courses.md), #322).
 - Droits d'accès et de suppression exercés depuis l'app ou auprès du support.
 
 ## 9. Exigences non fonctionnelles
@@ -259,10 +263,12 @@ Valeurs de départ proposées pour le pilote, recalibrées sur les mesures terra
 | Téléphones passagers | Android 8 et plus (2 Go de RAM) et iOS 15 et plus, application de moins de 30 Mo |
 | Consommation de données | mode économe par défaut : tuiles mises en cache, positions groupées hors course |
 | Réseau dégradé | actions mises en file sur l'appareil et rejouées au retour du réseau ; SMS de secours pour les statuts critiques |
-| Langues | français et wolof pour les apps passager et chauffeur ; français seul pour le back-office (ADR 0016) ; besoin en diola ou en mandinka à vérifier sur le terrain à Ziguinchor |
+| Langues | français seul partout : apps passager et chauffeur, back-office, SMS et notifications, aucune bascule de langue (ADR 0057, qui remplace en partie l'ADR 0002 et l'ADR 0016) ; la valeur `wo` du contrat est réservée, aucune interface ne la propose ; besoin en diola ou en mandinka à vérifier sur le terrain à Ziguinchor |
 | Accessibilité | zones tactiles d'au moins 48 dp, contrastes conformes WCAG AA, commande en 3 écrans maximum, course hélée démarrée en un geste |
-| Dimensionnement | pilote : 3 tricycles, moins d'une position par seconde au total ; architecture prévue pour monter à 500 véhicules sans refonte |
+| Dimensionnement | pilote : 8 tricycles (ADR 0061, décision 1), jusqu'à environ 1,6 position par seconde au total (calcul ci-dessous) ; architecture prévue pour monter à 500 véhicules sans refonte |
 | Rétention et compression | compression TimescaleDB des positions après 7 jours, purge selon la durée de conservation retenue |
+
+Pour le pilote, les cadences d'envoi sont des paramètres d'administration (`ReportingIntervals` du contrat : `idleSeconds`, `onRideSeconds`, `offDutySeconds`), sans valeur fixée à ce jour. Avec l'hypothèse d'une position toutes les 5 s en course (chiffrage des tablettes et des SIM du 6 novembre, `docs/backlog/actions/chiffrage-tablettes-sim-2026-11-06.md`, repris par l'ADR 0061), 8 tricycles tous en course donnent 8 ÷ 5 = 1,6 position par seconde au plus ; c'est le pire cas, puisque l'envoi au repos et hors service est moins fréquent. Ce calcul est à refaire quand les cadences seront fixées.
 
 À 500 véhicules et une position toutes les 10 s, la charge serait de 50 positions par seconde, environ 4,3 millions de lignes par jour : un seul serveur de base de données bien dimensionné suffit encore.
 
@@ -280,7 +286,7 @@ Trois environnements conteneurisés sous Docker, déployés par une chaîne d'in
 - **Base de données** : migrations versionnées (Flyway), sauvegarde quotidienne et restauration à un instant donné (pgBackRest), test de restauration mensuel.
 - **Observabilité** : métriques Prometheus et tableaux Grafana, journaux centralisés (Loki), alertes sur les tablettes silencieuses et les paiements en échec.
 - **Apps mobiles** : diffusion par Google Play (piste de test fermée) et par l'App Store (TestFlight pour le pilote), sous un compte Apple Developer au nom de FIDJU, remontée des plantages via Firebase Crashlytics.
-- **Hébergement** : serveur cloud OVHcloud en Europe, de préférence Marseille pour la latence vers le Sénégal. Pour 3 tricycles, une instance de production et une instance de recette suffisent. Le transfert des données hors du Sénégal est couvert par la déclaration CDP (section 8).
+- **Hébergement** : serveur cloud OVHcloud en Europe, de préférence Marseille pour la latence vers le Sénégal. Pour 8 tricycles (ADR 0061, décision 1), une instance de production et une instance de recette suffisent ; leur capacité est revue par l'architecte et `devops` pour 8 tablettes (ADR 0061, conséquences). Le transfert des données hors du Sénégal est couvert par la déclaration CDP (section 8).
 
 ## 11. Découpage en lots et plan de réalisation
 
@@ -305,7 +311,7 @@ Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus
 - [ ] Une course commandée depuis l'app passager est attribuée, suivie, encaissée et notée de bout en bout, sur Android comme sur iOS
 - [ ] Une course saisie par l'opérateur suit le même cycle
 - [ ] Une course hélée dans la rue est démarrée et encaissée depuis la tablette
-- [ ] Les 3 tricycles remontent leur position sur la carte du back-office pendant tout le service
+- [ ] Les 8 tricycles remontent leur position sur la carte du back-office pendant tout le service
 - [ ] Une tablette éteinte ou déconnectée déclenche l'alerte au gestionnaire
 - [ ] La remise de caisse d'un chauffeur est saisie, rapprochée de ses courses et validée
 - [ ] Sauvegarde et restauration de la base testées en recette
@@ -342,7 +348,7 @@ Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus
 | Sujet | Décision |
 | --- | --- |
 | Modèle chauffeur | Chauffeurs salariés de FIDJU |
-| Flotte du pilote | 3 tricycles |
+| Flotte du pilote | 8 tricycles (ADR 0061, décision 1, qui remplace l'ADR 0002 sur ce point) |
 | Zone du pilote | Ziguinchor, ville |
 | Suivi des véhicules | Tablette Android fixée au tricycle, avec sa carte SIM ; pas de boîtier GPS dédié |
 | Plateformes | App passager sur Android et iOS dès le pilote ; app chauffeur sur tablette Android |
@@ -350,7 +356,7 @@ Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus
 | Tarification | Tarif unique de 500 FCFA par course |
 | Paiement après la course | Mode de paiement choisi à la commande comme simple intention ; paiement mobile après la course, repli en espèces après échec ou délai, liste des courses non payées (ADR 0009) |
 | Connexion des chauffeurs | Identifiant (matricule) et mot de passe dans Keycloak, sans code SMS ; déconnexion en fin de service et expiration de session (ADR 0010) |
-| Positions hors service | Position espacée hors service pendant les heures d'ouverture, aucune en dehors ; alerte de circulation hors service ; information écrite des chauffeurs (ADR 0011) |
+| Positions hors service | Position espacée hors service pendant les heures d'ouverture, aucune position hors service en dehors ; alerte de circulation hors service ; information écrite des chauffeurs (ADR 0011). Un service ouvert envoie ses positions à toute heure (ADR 0061, décision 5) |
 | Remise de caisse | Créée automatiquement par le système à la fermeture du service, validée par le gestionnaire (ADR 0012) |
 | Fonctions ajoutées au lot 1 | Codes promotionnels, remboursement, reçu, dossier chauffeur, planning des services, entretien des véhicules, en priorité P1 ; traitement des signalements au lot 2 (ADR 0013) |
 
@@ -359,7 +365,7 @@ Les durées seront chiffrées à la fin du lot 0, une fois les arbitrages rendus
 - [ ] Comptes développeur Apple et Google Play au nom de FIDJU
 - [ ] Modèle de tablette et fixation
 - [ ] Opérateur des cartes SIM selon la couverture à Ziguinchor
-- [ ] Langues de l'interface au-delà du français et du wolof
+- [ ] Langues de l'interface au-delà du français (français seul, ADR 0057)
 - [ ] Durées de conservation des positions GPS en service et hors service, et des pièces du dossier chauffeur
 - [ ] Charte des applications à partir du logo FIDJU (jaune, noir, vert)
 - [ ] Valeurs des paramètres d'exploitation : délai d'attente du paiement mobile, heures d'ouverture, cadence des positions hors service, seuil de déplacement hors service, préavis d'expiration du permis, durée de session de la tablette

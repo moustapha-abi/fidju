@@ -10,7 +10,7 @@ import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem } from '../../../testing/fleet-fixtures';
-import { maintenanceDueAlert, silentAlert } from '../../../testing/tracking-fixtures';
+import { maintenanceDueAlert, safetyAlert, silentAlert } from '../../../testing/tracking-fixtures';
 import { Alert } from '../../api/alert.models';
 import { provideI18n } from '../../i18n/i18n';
 import { AlertAcknowledgementForm } from './alert-acknowledgement-form';
@@ -150,7 +150,7 @@ describe('Prise en charge d’une alerte : saisie', () => {
   });
 
   it('n’écrit aucune fermeture automatique pour un type sans texte propre', async () => {
-    host.alert.set(silentAlert({ id: 'a-1', type: 'OUT_OF_ZONE' }));
+    host.alert.set(silentAlert({ id: 'a-1', type: 'OFF_DUTY_MOVEMENT' }));
     await settle();
 
     expect(text(root.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
@@ -158,6 +158,59 @@ describe('Prise en charge d’une alerte : saisie', () => {
         `Elle est enregistrée avec votre compte et l'heure${NBSP}; les autres comptes voient ` +
         "votre rôle et l'heure.",
     );
+  });
+
+  it('sortie de zone : dit que la prise en charge ferme l’alerte et la retire de la flotte en direct (ADR 0063)', async () => {
+    host.alert.set(silentAlert({ id: 'a-1', type: 'OUT_OF_ZONE' }));
+    await settle();
+
+    const intro = text(root.querySelector('[data-testid="alert-ack-intro"]'));
+    expect(intro).toBe(
+      "La prise en charge est enregistrée avec votre compte et l'heure. Elle ferme cette alerte " +
+        "et la retire de la flotte en direct. Une nouvelle alerte n'est ouverte qu'à une " +
+        'nouvelle sortie de zone.',
+    );
+  });
+
+  describe('alerte de sécurité', () => {
+    beforeEach(async () => {
+      host.alert.set(safetyAlert({ id: 'a-1' }));
+      await settle();
+    });
+
+    it('dit que l’accusé arrête l’escalade par SMS, et propose « Accuser réception »', () => {
+      expect(text(root.querySelector('[data-testid="alert-ack-intro"]'))).toBe(
+        "L'accusé de réception arrête l'escalade par SMS. Il est enregistré avec votre compte " +
+          `et l'heure${NBSP}; les autres comptes voient votre rôle et l'heure.`,
+      );
+      expect(text(submitButton())).toBe('Accuser réception');
+    });
+
+    it('écrit « Ne notez aucun détail médical. » sous le champ, relié au champ', () => {
+      expect(text(root.querySelector('[data-testid="alert-ack-medical"]'))).toBe(
+        'Ne notez aucun détail médical.',
+      );
+      expect(comment().getAttribute('aria-describedby')).toContain('alert-ack-comment-medical');
+      expect(root.querySelector('#alert-ack-comment-medical')).not.toBeNull();
+    });
+
+    it('envoie l’accusé par le même appel, commentaire facultatif', async () => {
+      await type('Passager rappelé (démo)');
+      await submit();
+
+      const request = expectAcknowledge();
+      expect(request.request.body).toEqual({ comment: 'Passager rappelé (démo)' });
+      expect(request.request.headers.get('Idempotency-Key')).toMatch(UUID);
+      const acknowledged = safetyAlert({ id: 'a-1', status: 'ACKNOWLEDGED' });
+      request.flush(acknowledged);
+      await settle();
+      expect(host.done()).toEqual(acknowledged);
+    });
+  });
+
+  it('n’écrit pas la consigne médicale pour une autre alerte', () => {
+    expect(root.querySelector('[data-testid="alert-ack-medical"]')).toBeNull();
+    expect(comment().getAttribute('aria-describedby')).not.toContain('medical');
   });
 
   it('prend en charge une alerte d’entretien dû par le même appel', async () => {

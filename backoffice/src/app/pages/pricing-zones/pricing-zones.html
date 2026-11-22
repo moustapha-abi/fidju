@@ -36,6 +36,8 @@
         <button type="button" class="btn btn-secondary" (click)="loadFare()">
           {{ 'common.retry' | translate }}
         </button>
+      } @else {
+        <fj-back-home />
       }
     </div>
   } @else if (currentFare(); as current) {
@@ -82,6 +84,8 @@
           <button type="button" class="btn btn-secondary" (click)="loadHistory()">
             {{ 'common.retry' | translate }}
           </button>
+        } @else {
+          <fj-back-home />
         }
       </div>
     } @else if (history().items.length === 0) {

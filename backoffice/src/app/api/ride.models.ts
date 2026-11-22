@@ -120,7 +120,8 @@ export interface DriverSummary {
 export interface RideCancellationInfo {
   /** Auteur ; le back-office n'en affiche que le rôle. */
   cancelledBy: Actor;
-  reason: string;
+  /** Absent pour une course anonymisée (ADR 0063, décision 15) : le client le traite comme `null`. */
+  reason?: string | null;
   /** Statut de la course au moment de l'annulation (facultatif dans le contrat). */
   fromStatus?: RideStatus | null;
   cancelledAt: DateTimeUtc;
@@ -137,8 +138,12 @@ export interface Ride {
   driver?: DriverSummary | null;
   vehicle?: VehicleSummary | null;
   shiftId?: Uuid | null;
-  pickup: Place;
-  /** Absente pour une course hélée tant que la destination n'est pas saisie. */
+  /** Absent pour une course anonymisée (`anonymizedAt` renseigné, contrat 3.12.0) : traité comme `null`. */
+  pickup?: Place | null;
+  /**
+   * `null` ou absente pour une course hélée tant que la destination n'est pas saisie, et `null`
+   * pour une course anonymisée : seul `anonymizedAt` distingue les deux cas.
+   */
   dropoff?: Place | null;
   /** Prix annoncé en francs CFA entiers (`int64`). */
   announcedPriceXof: number;
@@ -148,6 +153,13 @@ export interface Ride {
   paymentMethod: PaymentMethod;
   /** Renseignée pour une course `ANNULEE`. */
   cancellation?: RideCancellationInfo | null;
+  /** Langue des SMS d'une course saisie par l'opérateur ; `null` pour une course anonymisée. */
+  customerLanguage?: Language | null;
+  /**
+   * Date de l'anonymisation (12 mois après `createdAt`, ADR 0063) ; `null` ou absente sinon. La
+   * course reste pseudonymisée : c'est encore une donnée personnelle.
+   */
+  anonymizedAt?: DateTimeUtc | null;
   createdAt: DateTimeUtc;
   /** Horodatages des étapes, `null` tant que l'étape n'est pas atteinte. */
   acceptedAt?: DateTimeUtc | null;

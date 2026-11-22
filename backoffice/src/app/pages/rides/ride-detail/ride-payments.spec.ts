@@ -1,0 +1,471 @@
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+  TestRequest,
+} from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+
+import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
+import { problem } from '../../../../testing/fleet-fixtures';
+import { payment } from '../../../../testing/payment-fixtures';
+import { Payment } from '../../../api/payment.models';
+import { BackofficeRole } from '../../../auth/roles';
+import { provideI18n } from '../../../i18n/i18n';
+import { ANNOUNCE_DELAY_MS } from '../../../shared/live-message';
+import { RIDE_PAYMENT_REASON_ROLES, RIDE_PAYMENT_ROLES } from '../ride-format';
+import { RIDE_PAYMENTS_PAGE_SIZE, RidePayments } from './ride-payments';
+
+const RIDE_ID = '0193f0c2-0000-7000-8000-0000000000d1';
+const PAYMENTS_URL = `/api/v1/rides/${RIDE_ID}/payments`;
+
+/** Motif fictif, texte libre du chauffeur, avec du HTML qui ne doit jamais être interprété. */
+const REASON = 'Monnaie rendue en moins <b>ne pas interpréter</b>';
+
+/** Wave d'abord abandonné, puis encaissement en espèces avec un manque (données fictives). */
+const WAVE_CANCELLED = payment({
+  id: 'p-1',
+  method: 'WAVE',
+  status: 'CANCELLED',
+  amountXof: 1500,
+  amountDueXof: 1500,
+  createdAt: '2026-11-08T09:05:00Z',
+  completedAt: '2026-11-08T09:20:00Z',
+});
+const CASH_SHORT = payment({
+  id: 'p-2',
+  method: 'CASH',
+  status: 'SUCCEEDED',
+  amountXof: 1400,
+  amountDueXof: 1500,
+  createdAt: '2026-11-08T09:25:00Z',
+  completedAt: '2026-11-08T09:25:00Z',
+  discrepancyReason: REASON,
+});
+const WAVE_PENDING = payment({
+  id: 'p-3',
+  method: 'WAVE',
+  status: 'PENDING',
+  amountXof: 1500,
+  amountDueXof: 1500,
+  createdAt: '2026-11-08T09:30:00Z',
+  completedAt: null,
+});
+
+/** Texte visible, un espace entre deux éléments. */
+function text(node: Element | null | undefined): string {
+  return (node?.textContent ?? '').replace(/[ \t\r\n]+/g, ' ').trim();
+}
+
+describe('Courses : paiements d’une course', () => {
+  let fixture: ComponentFixture<RidePayments>;
+  let http: HttpTestingController;
+  let root: HTMLElement;
+  let auth: FakeAuthService;
+
+  async function settle() {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  async function create(roles: readonly BackofficeRole[] = ['OPERATOR']) {
+    auth = new FakeAuthService(roles);
+    TestBed.configureTestingModule({
+      imports: [RidePayments],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideI18n(),
+        provideFakeAuth(auth),
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(RidePayments);
+    fixture.componentRef.setInput('rideId', RIDE_ID);
+    root = fixture.nativeElement as HTMLElement;
+    await settle();
+  }
+
+  function expectPayments(): TestRequest {
+    return http.expectOne((r) => r.method === 'GET' && r.url === PAYMENTS_URL);
+  }
+
+  async function render(
+    items: Payment[],
+    options: { nextCursor?: string | null; roles?: readonly BackofficeRole[] } = {},
+  ) {
+    await create(options.roles);
+    expectPayments().flush({ items, nextCursor: options.nextCursor ?? null });
+    await settle();
+  }
+
+  function cards(): HTMLElement[] {
+    return Array.from(root.querySelectorAll<HTMLElement>('[data-ride-payment]'));
+  }
+
+  function field(card: Element | undefined, testId: string): string {
+    return text(card?.querySelector(`[data-testid="${testId}"]`));
+  }
+
+  function button(label: string): HTMLButtonElement | undefined {
+    return Array.from(root.querySelectorAll<HTMLButtonElement>('button')).find(
+      (item) => text(item) === label,
+    );
+  }
+
+  async function announced(): Promise<string> {
+    await new Promise((resolve) => setTimeout(resolve, ANNOUNCE_DELAY_MS));
+    await settle();
+    const zone = root.querySelector('[data-testid="ride-payments-announce"]');
+    expect(zone?.getAttribute('role')).toBe('status');
+    expect(zone?.getAttribute('aria-live')).toBe('polite');
+    return text(zone);
+  }
+
+  afterEach(() => http?.verify());
+
+  describe('rôles', () => {
+    it('suit les rôles de listRidePayments au back-office', () => {
+      expect(RIDE_PAYMENT_ROLES).toEqual(['OPERATOR', 'FLEET_MANAGER', 'SUPPORT', 'ADMIN']);
+      expect(RIDE_PAYMENT_REASON_ROLES).toEqual(['FLEET_MANAGER', 'ADMIN']);
+    });
+
+    for (const role of RIDE_PAYMENT_ROLES) {
+      it(`lit les paiements pour le rôle ${role}`, async () => {
+        await render([WAVE_PENDING], { roles: [role] });
+
+        expect(cards()).toHaveLength(1);
+      });
+    }
+
+    it('ne lance aucune lecture et n’affiche rien pour un compte sans rôle de la route', async () => {
+      await create([]);
+
+      http.expectNone((r) => r.url.includes('/payments'));
+      expect(root.querySelector('[data-testid="ride-payments"]')).toBeNull();
+      expect(root.textContent?.trim()).toBe('');
+    });
+  });
+
+  describe('liste', () => {
+    it('lit la première page sans curseur, annonce le chargement, puis le nombre de paiements', async () => {
+      await create();
+
+      const request = expectPayments();
+      expect(request.request.params.get('limit')).toBe(String(RIDE_PAYMENTS_PAGE_SIZE));
+      expect(request.request.params.has('cursor')).toBe(false);
+      const section = root.querySelector('[data-testid="ride-payments"]');
+      expect(section?.getAttribute('aria-busy')).toBe('true');
+      expect(text(root.querySelector('[data-testid="ride-payments-loading"]'))).toBe(
+        'Chargement des paiements…',
+      );
+      expect(await announced()).toBe('Chargement des paiements…');
+
+      request.flush({ items: [WAVE_CANCELLED, CASH_SHORT, WAVE_PENDING], nextCursor: null });
+      await settle();
+      expect(section?.getAttribute('aria-busy')).toBe('false');
+      expect(await announced()).toBe('3 paiements affichés.');
+      expect(text(root.querySelector('h3'))).toBe('Paiements');
+    });
+
+    it('affiche une carte par paiement : mode, état, montant, dates à Dakar', async () => {
+      await render([WAVE_CANCELLED, CASH_SHORT, WAVE_PENDING]);
+
+      const [wave, cash, pending] = cards();
+      expect(field(wave, 'ride-payment-method')).toBe('Wave');
+      expect(field(wave, 'ride-payment-status')).toBe('Abandonné');
+      expect(field(wave, 'ride-payment-amount')).toBe('1 500 FCFA');
+      expect(field(wave, 'ride-payment-created-at')).toBe('08/11/2026 · 09:05');
+      expect(field(wave, 'ride-payment-completed-at')).toBe('08/11/2026 · 09:20');
+
+      expect(field(cash, 'ride-payment-method')).toBe('Espèces');
+      expect(field(cash, 'ride-payment-status')).toBe('Réussi');
+      expect(field(pending, 'ride-payment-status')).toBe('En attente');
+      // Pas de fin tant que le paiement est en attente.
+      expect(pending.querySelector('[data-testid="ride-payment-completed-at"]')).toBeNull();
+      expect(root.querySelector('ul')?.getAttribute('aria-label')).toBe(
+        'Paiements de la course, du plus ancien au plus récent',
+      );
+    });
+
+    it('formate les montants en FCFA entiers, avec séparateur de milliers insécable', async () => {
+      await render([payment({ method: 'WAVE', amountXof: 1234567, refundedAmountXof: 2500 })]);
+
+      const amount = field(cards()[0], 'ride-payment-amount');
+      expect(amount).toBe('1 234 567 FCFA');
+      expect(amount).not.toMatch(/[.,]\d/);
+      expect(field(cards()[0], 'ride-payment-refunded')).toBe('2 500 FCFA');
+    });
+
+    it('affiche l’heure à Dakar quel que soit le décalage reçu', async () => {
+      await render([payment({ createdAt: '2026-11-08T00:05:00+01:00', completedAt: null })]);
+
+      expect(field(cards()[0], 'ride-payment-created-at')).toBe('07/11/2026 · 23:05');
+    });
+
+    it('classe les cartes par date de création croissante, même servies dans le désordre', async () => {
+      await render([WAVE_PENDING, CASH_SHORT, WAVE_CANCELLED]);
+
+      expect(cards().map((card) => field(card, 'ride-payment-status'))).toEqual([
+        'Abandonné',
+        'Réussi',
+        'En attente',
+      ]);
+    });
+
+    it('dit l’écart d’un encaissement en espèces : manque, excédent ou aucun écart', async () => {
+      await render([
+        CASH_SHORT,
+        payment({
+          id: 'p-4',
+          method: 'CASH',
+          amountXof: 1700,
+          amountDueXof: 1500,
+          createdAt: '2026-11-08T09:40:00Z',
+        }),
+        payment({
+          id: 'p-5',
+          method: 'CASH',
+          amountXof: 1500,
+          amountDueXof: 1500,
+          createdAt: '2026-11-08T09:50:00Z',
+        }),
+      ]);
+
+      const [shortfall, surplus, none] = cards();
+      expect(field(shortfall, 'ride-payment-due')).toBe('1 500 FCFA');
+      expect(field(shortfall, 'ride-payment-gap')).toBe('Manque de 100 FCFA');
+      expect(field(surplus, 'ride-payment-gap')).toBe('Excédent de 200 FCFA');
+      expect(field(none, 'ride-payment-gap')).toBe('Aucun écart');
+    });
+
+    it('n’affiche ni montant dû ni écart pour un paiement mobile, ni sans montant dû connu', async () => {
+      await render([
+        WAVE_PENDING,
+        payment({ id: 'p-6', method: 'CASH', amountXof: 1500, amountDueXof: null }),
+      ]);
+
+      for (const card of cards()) {
+        expect(card.querySelector('[data-testid="ride-payment-due"]')).toBeNull();
+        expect(card.querySelector('[data-testid="ride-payment-gap"]')).toBeNull();
+      }
+    });
+
+    it('rend un mode ou un état inconnu par un libellé fixe, et un montant illisible comme tel', async () => {
+      await render([
+        payment({
+          method: 'CHEQUE' as Payment['method'],
+          status: 'LOST' as Payment['status'],
+          amountXof: 1.5,
+        }),
+      ]);
+
+      expect(field(cards()[0], 'ride-payment-method')).toBe('Mode inconnu');
+      expect(field(cards()[0], 'ride-payment-status')).toBe('État inconnu');
+      expect(field(cards()[0], 'ride-payment-amount')).toBe('Montant non affichable');
+    });
+
+    it('n’affiche ni identifiant, ni référence du fournisseur, ni adresse de paiement, ni auteur', async () => {
+      await render([
+        {
+          ...WAVE_PENDING,
+          providerReference: 'WAVE-REF-SECRET',
+          checkoutUrl: 'https://pay.wave.example/secret',
+          recordedBy: { userId: 'u-secret', role: 'DRIVER', displayName: 'Chauffeur Secret' },
+        } as Payment,
+      ]);
+
+      const shown = root.textContent ?? '';
+      expect(shown).not.toContain('WAVE-REF-SECRET');
+      expect(shown).not.toContain('pay.wave.example');
+      expect(shown).not.toContain('Chauffeur Secret');
+      expect(shown).not.toContain('u-secret');
+      expect(shown).not.toContain(WAVE_PENDING.id);
+    });
+  });
+
+  describe('motif d’écart', () => {
+    for (const role of ['FLEET_MANAGER', 'ADMIN'] as const) {
+      it(`est montré tel quel au rôle ${role}, sans interpréter le HTML`, async () => {
+        await render([CASH_SHORT], { roles: [role] });
+
+        expect(field(cards()[0], 'ride-payment-reason')).toBe(
+          `Motif d'écart saisi par le chauffeur ${REASON}`,
+        );
+        expect(root.querySelector('b')).toBeNull();
+      });
+    }
+
+    for (const role of ['OPERATOR', 'SUPPORT'] as const) {
+      it(`n’est jamais montré au rôle ${role}, même s’il figurait dans la réponse`, async () => {
+        await render([CASH_SHORT], { roles: [role] });
+
+        expect(root.querySelector('[data-testid="ride-payment-reason"]')).toBeNull();
+        expect(root.textContent).not.toContain('Monnaie rendue');
+      });
+    }
+
+    it('n’est pas montré quand il est absent, nul ou vide', async () => {
+      await render(
+        [
+          { ...CASH_SHORT, id: 'a', discrepancyReason: undefined },
+          { ...CASH_SHORT, id: 'b', discrepancyReason: null },
+          { ...CASH_SHORT, id: 'c', discrepancyReason: '   ' },
+        ],
+        { roles: ['FLEET_MANAGER'] },
+      );
+
+      expect(root.querySelector('[data-testid="ride-payment-reason"]')).toBeNull();
+    });
+  });
+
+  describe('liste vide', () => {
+    it('dit qu’aucun paiement n’est enregistré, et l’annonce', async () => {
+      await render([]);
+
+      expect(text(root.querySelector('[data-testid="ride-payments-empty"]'))).toBe(
+        'Aucun paiement enregistré pour cette course.',
+      );
+      expect(root.querySelector('ul')).toBeNull();
+      expect(await announced()).toBe('Aucun paiement enregistré pour cette course.');
+    });
+  });
+
+  describe('erreurs', () => {
+    it('affiche l’échec dans la section, sans prendre le focus, et réessaie', async () => {
+      await create();
+      const focused = document.activeElement;
+      expectPayments().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+
+      const failure = root.querySelector('[data-testid="ride-payments-error"]');
+      expect(failure?.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect(text(failure?.querySelector('.alert-text'))).toContain('Le serveur a rencontré');
+      expect(document.activeElement).toBe(focused);
+      expect(root.querySelector('[data-testid="ride-payments"]')?.getAttribute('aria-busy')).toBe(
+        'false',
+      );
+
+      button('Réessayer')?.click();
+      await settle();
+      expect(root.querySelector('[data-testid="ride-payments-error"]')).toBeNull();
+      expectPayments().flush({ items: [WAVE_PENDING], nextCursor: null });
+      await settle();
+      expect(cards()).toHaveLength(1);
+    });
+
+    it('propose de réessayer après une coupure réseau', async () => {
+      await create();
+      expectPayments().error(new ProgressEvent('error'));
+      await settle();
+
+      expect(button('Réessayer')).toBeDefined();
+    });
+
+    it('refus 403 : message d’accès refusé, sans « Réessayer »', async () => {
+      await create();
+      expectPayments().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="ride-payments-error"] .alert-text'))).toContain(
+        "Votre compte n'a pas le droit",
+      );
+      expect(button('Réessayer')).toBeUndefined();
+    });
+
+    it('session expirée (401) : propose de se reconnecter, sans « Réessayer »', async () => {
+      await create();
+      expectPayments().flush(problem(401, 'UNAUTHENTICATED'), {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+      await settle();
+
+      expect(button('Réessayer')).toBeUndefined();
+      button('Se reconnecter')?.click();
+      expect(auth.login).toHaveBeenCalled();
+    });
+
+    it('course introuvable (404) : message neutre, sans « Réessayer »', async () => {
+      await create();
+      expectPayments().flush(problem(404, 'RESOURCE_NOT_FOUND'), {
+        status: 404,
+        statusText: 'Not Found',
+      });
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="ride-payments-error"] .alert-text'))).toBe(
+        'Les paiements de cette course ne sont pas disponibles.',
+      );
+      expect(button('Réessayer')).toBeUndefined();
+    });
+
+    it('n’affiche jamais le message reçu du serveur', async () => {
+      await create();
+      expectPayments().flush(
+        { ...problem(500, 'INTERNAL_ERROR'), detail: 'Trace interne : secret-xyz' },
+        { status: 500, statusText: 'Server Error' },
+      );
+      await settle();
+
+      expect(root.textContent).not.toContain('secret-xyz');
+    });
+  });
+
+  describe('pages suivantes', () => {
+    it('ajoute la page suivante sous les paiements affichés, par curseur', async () => {
+      await render([WAVE_CANCELLED], { nextCursor: 'suite' });
+      expect(cards()).toHaveLength(1);
+
+      button('Afficher plus de paiements')?.click();
+      await settle();
+      const next = expectPayments();
+      expect(next.request.params.get('cursor')).toBe('suite');
+      next.flush({ items: [WAVE_CANCELLED, CASH_SHORT], nextCursor: null });
+      await settle();
+
+      expect(cards()).toHaveLength(2);
+      expect(button('Afficher plus de paiements')).toBeUndefined();
+    });
+
+    it('en cas d’échec de la page suivante, garde les paiements et réessaie cette page', async () => {
+      await render([WAVE_CANCELLED], { nextCursor: 'suite' });
+
+      button('Afficher plus de paiements')?.click();
+      await settle();
+      expectPayments().flush(problem(500, 'INTERNAL_ERROR'), {
+        status: 500,
+        statusText: 'Server Error',
+      });
+      await settle();
+
+      expect(cards()).toHaveLength(1);
+      expect(root.querySelector('[data-testid="ride-payments-more-error"]')).not.toBeNull();
+      button('Réessayer')?.click();
+      await settle();
+      expect(expectPayments().request.params.get('cursor')).toBe('suite');
+    });
+  });
+
+  describe('console', () => {
+    it('ne journalise rien, motif et montants compris', async () => {
+      const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
+        vi.spyOn(console, method).mockImplementation(() => undefined),
+      );
+      try {
+        await render([CASH_SHORT], { roles: ['FLEET_MANAGER'] });
+        for (const spy of spies) {
+          expect(spy).not.toHaveBeenCalled();
+        }
+      } finally {
+        spies.forEach((spy) => spy.mockRestore());
+      }
+    });
+  });
+});

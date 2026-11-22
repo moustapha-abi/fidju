@@ -53,7 +53,7 @@ class CashHandoverValidationSchemaIntegrationTests {
         jdbc.update("DELETE FROM fidju.shifts");
         jdbc.update("DELETE FROM fidju.maintenance_plans");
         jdbc.update("DELETE FROM fidju.tablets");
-        jdbc.update("DELETE FROM fidju.odometer_readings");
+        TestDatabase.owner().update("DELETE FROM fidju.odometer_readings");
         jdbc.update("DELETE FROM fidju.vehicles");
         jdbc.update(
                 "INSERT INTO fidju.vehicles (id, plate_number, model, seat_capacity, odometer_km, status, created_at)"
@@ -81,7 +81,7 @@ class CashHandoverValidationSchemaIntegrationTests {
 
     @AfterEach
     void emptyTables() {
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         jdbc.update("DELETE FROM fidju.cash_handovers");
     }
 
@@ -143,6 +143,15 @@ class CashHandoverValidationSchemaIntegrationTests {
                 .isInstanceOf(DataAccessException.class)
                 .rootCause()
                 .hasMessageContaining(PERMISSION_DENIED);
+        // Issue #216 : fidju_app ne supprime aucune ligne du journal, ni par identifiant ni en bloc.
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM fidju.cash_handover_validations WHERE id = ?", entry))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining(PERMISSION_DENIED);
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM fidju.cash_handover_validations"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause()
+                .hasMessageContaining(PERMISSION_DENIED);
         // La ligne écrite reste telle quelle.
         assertThat(jdbc.queryForObject(
                         "SELECT received_amount_xof FROM fidju.cash_handover_validations WHERE id = ?", Long.class, entry))
@@ -178,7 +187,7 @@ class CashHandoverValidationSchemaIntegrationTests {
         assertViolates(
                 () -> insertEntry(handover, shift, DRIVER, 450, -50, "Commentaire fictif"),
                 "cash_handover_validations_handover_uk");
-        jdbc.update("DELETE FROM fidju.cash_handover_validations");
+        TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
         assertViolates(
                 () -> insertEntry(UUID.randomUUID(), shift, DRIVER, 450, -50, "Commentaire fictif"),
                 "cash_handover_validations_handover_fk");
@@ -280,13 +289,13 @@ class CashHandoverValidationSchemaIntegrationTests {
     // ---------------------------------------------------------------- outils
 
     private void assertNarrowedPrivileges() {
-        for (String kept : new String[] {"SELECT", "INSERT", "DELETE"}) {
+        for (String kept : new String[] {"SELECT", "INSERT"}) {
             assertThat(jdbc.queryForObject(
                             "SELECT has_table_privilege('fidju.cash_handover_validations', ?)", Boolean.class, kept))
                     .as(kept)
                     .isTrue();
         }
-        for (String revoked : new String[] {"UPDATE", "TRUNCATE"}) {
+        for (String revoked : new String[] {"UPDATE", "DELETE", "TRUNCATE"}) {
             assertThat(jdbc.queryForObject(
                             "SELECT has_table_privilege('fidju.cash_handover_validations', ?)", Boolean.class, revoked))
                     .as(revoked)

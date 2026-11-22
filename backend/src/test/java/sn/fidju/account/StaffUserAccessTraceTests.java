@@ -25,6 +25,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import sn.fidju.account.StaffUserRepository.StoredUser;
 import sn.fidju.account.StaffUserViews.User;
+import sn.fidju.account.security.AccountSessions;
 import sn.fidju.shared.IdGenerator;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
@@ -56,6 +57,7 @@ class StaffUserAccessTraceTests {
                 mock(KeycloakAdminJournal.class),
                 trace,
                 new StaticListableBeanFactory().getBeanProvider(AccountDeactivationGuard.class),
+                mock(AccountSessions.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

@@ -33,6 +33,7 @@ import { ErrorAlert } from '../../shared/error-alert';
 import { DakarDateTimePipe, formatDakarDateTime, IntegerPipe } from '../../shared/format.pipes';
 import { OdometerCorrectionForm } from './odometer-correction-form';
 import { OdometerReadingForm } from './odometer-reading-form';
+import { BackHome } from '../../shared/back-home';
 
 /** `x-roles` de `listOdometerReadings` et de `recordOdometerReading`. */
 export const ODOMETER_ROLES: readonly BackofficeRole[] = ['FLEET_MANAGER', 'ADMIN'];
@@ -88,6 +89,7 @@ type Notice =
 @Component({
   selector: 'fj-odometer-readings',
   imports: [
+    BackHome,
     TranslatePipe,
     DakarDateTimePipe,
     IntegerPipe,
