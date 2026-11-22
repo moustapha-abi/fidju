@@ -198,7 +198,11 @@
                     (anonymized(item)
                       ? 'unassigned.actions.assignLabelAnonymized'
                       : 'unassigned.actions.assignLabel'
-                    ) | translate: { at: (item.createdAt | fjDateTime), pickup: pickupName(item) }
+                    )
+                      | translate
+                        : (anonymized(item)
+                            ? { at: (item.createdAt | fjDateTime) }
+                            : { at: (item.createdAt | fjDateTime), pickup: pickupName(item) })
                   "
                   (click)="openAssign(item)"
                 >
@@ -212,7 +216,11 @@
                     (anonymized(item)
                       ? 'unassigned.actions.cancelLabelAnonymized'
                       : 'unassigned.actions.cancelLabel'
-                    ) | translate: { at: (item.createdAt | fjDateTime), pickup: pickupName(item) }
+                    )
+                      | translate
+                        : (anonymized(item)
+                            ? { at: (item.createdAt | fjDateTime) }
+                            : { at: (item.createdAt | fjDateTime), pickup: pickupName(item) })
                   "
                   (click)="openCancel(item)"
                 >

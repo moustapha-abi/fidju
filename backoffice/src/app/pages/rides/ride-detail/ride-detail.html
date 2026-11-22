@@ -63,7 +63,7 @@
             </h3>
             @if (current.cancellation; as info) {
               <p class="reason-label">{{ 'rides.detail.reason' | translate }}</p>
-              @if (anonymized(current) && !info.reason) {
+              @if (anonymized(current)) {
                 <p class="reason muted" data-testid="ride-detail-reason">
                   {{ 'rides.anonymized.erased' | translate }}
                 </p>

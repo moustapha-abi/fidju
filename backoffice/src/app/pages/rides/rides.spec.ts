@@ -79,6 +79,24 @@ const PAID = ride({
   createdAt: '2026-10-30T18:05:00Z',
 });
 
+/** Texte rendu et tous les noms accessibles (`aria-label`) d'un élément. */
+function exposed(node: Element): string {
+  const labels = Array.from(node.querySelectorAll('[aria-label]')).map((item) =>
+    item.getAttribute('aria-label'),
+  );
+  return `${node.textContent} ${labels.join(' ')}`;
+}
+
+/** Valeurs qui doivent rester invisibles quand `anonymizedAt` est renseigné, même si servies. */
+const LEAKS = ['LEAK-', '77 000 99 99', '770009999'];
+
+function expectNoLeak(node: Element): void {
+  const shown = exposed(node);
+  for (const leak of LEAKS) {
+    expect(shown).not.toContain(leak);
+  }
+}
+
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
@@ -285,6 +303,29 @@ describe('Courses : liste', () => {
       // La course normale garde son affichage, sans mention.
       expect(cell(0, 'ride-pickup')).toBe('Lyndiane (démo)');
       expect(root.querySelectorAll('[data-testid="ride-anonymized"]').length).toBe(1);
+    });
+
+    it('ne lit jamais les valeurs restantes d’une course marquée anonymisée : ni texte, ni aria-label', async () => {
+      const leaky = ride({
+        id: 'r-leak',
+        origin: 'OPERATEUR',
+        status: 'ANNULEE',
+        anonymizedAt: '2027-11-01T03:00:00Z',
+        passenger: { id: 'p-1', displayName: 'LEAK-NOM', phoneNumber: '+221770009999' },
+        pickup: { point: { lat: 12.5, lng: -16.2 }, label: 'LEAK-DEPART' },
+        dropoff: { point: { lat: 12.6, lng: -16.3 }, label: 'LEAK-ARRIVEE' },
+        cancellation: {
+          cancelledBy: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+          reason: 'LEAK-MOTIF',
+          fromStatus: 'DEMANDEE',
+          cancelledAt: '2026-10-31T09:52:00Z',
+        },
+      });
+      await load([leaky]);
+
+      expect(cell(0, 'ride-erased-trip')).toBe('Effacé (course anonymisée)');
+      expect(cell(0, 'ride-customer')).toBe('Effacé (course anonymisée)');
+      expectNoLeak(root);
     });
 
     it('garde l’affichage d’une course hélée sans destination quand elle n’est pas anonymisée', async () => {

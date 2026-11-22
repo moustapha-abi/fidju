@@ -971,7 +971,7 @@
       "label": "Anonymisation",
       "since": "Course anonymisée le {{at}}",
       "erased": "Effacé (course anonymisée)",
-      "note": "Le nom et le numéro du client, le départ, la destination et le motif d'annulation ont été effacés. La course reste rattachée à des comptes et à des horaires\u00a0: c'est encore une donnée personnelle."
+      "note": "Le nom, le numéro et la langue du client, l'indication pour le chauffeur, le départ, la destination et le motif d'annulation ont été effacés. La course reste rattachée à des comptes et à des horaires\u00a0: c'est encore une donnée personnelle (pseudonymisée)."
     },
     "table": {
       "createdAt": "Créée le",

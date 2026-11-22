@@ -10,7 +10,7 @@
       <div class="recap-item">
         <dt>{{ 'rides.anonymized.label' | translate }}</dt>
         <dd data-testid="recap-anonymized">
-          {{ 'rides.anonymized.since' | translate: { at: (current.anonymizedAt | fjDateTime) } }}
+          {{ current.anonymizedAt | fjDateTime }}
         </dd>
       </div>
     }

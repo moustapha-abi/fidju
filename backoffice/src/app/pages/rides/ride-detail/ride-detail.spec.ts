@@ -76,6 +76,40 @@ const CANCELLED: Ride = {
   cancelledAt: '2026-10-31T09:52:00Z',
 };
 
+const LEAKY = ride({
+  id: 'r-leak',
+  origin: 'OPERATEUR',
+  status: 'ANNULEE',
+  anonymizedAt: '2027-11-01T03:00:00Z',
+  passenger: { id: 'p-1', displayName: 'LEAK-NOM', phoneNumber: '+221770009999' },
+  pickup: { point: { lat: 12.5, lng: -16.2 }, label: 'LEAK-DEPART' },
+  dropoff: { point: { lat: 12.6, lng: -16.3 }, label: 'LEAK-ARRIVEE' },
+  cancellation: {
+    cancelledBy: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+    reason: 'LEAK-MOTIF',
+    fromStatus: 'DEMANDEE',
+    cancelledAt: '2026-10-31T09:52:00Z',
+  },
+});
+
+/** Texte rendu et tous les noms accessibles (`aria-label`) d'un élément. */
+function exposed(node: Element): string {
+  const labels = Array.from(node.querySelectorAll('[aria-label]')).map((item) =>
+    item.getAttribute('aria-label'),
+  );
+  return `${node.textContent} ${labels.join(' ')}`;
+}
+
+/** Valeurs qui doivent rester invisibles quand `anonymizedAt` est renseigné, même si servies. */
+const LEAKS = ['LEAK-', '77 000 99 99', '770009999'];
+
+function expectNoLeak(node: Element): void {
+  const shown = exposed(node);
+  for (const leak of LEAKS) {
+    expect(shown).not.toContain(leak);
+  }
+}
+
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
@@ -526,6 +560,10 @@ describe('Courses : détail d’une course', () => {
       await openWith(ANONYMIZED.id, ANONYMIZED);
 
       expect(field('ride-detail-anonymized')).toContain('Course anonymisée le 02/11/2027');
+      expect(field('ride-detail-anonymized')).toContain(
+        "la langue du client, l'indication pour le chauffeur",
+      );
+      expect(field('ride-detail-anonymized')).toContain('(pseudonymisée).');
       expect(field('ride-detail-anonymized')).toContain('encore une donnée personnelle');
       expect(field('ride-detail-pickup')).toBe('Effacé (course anonymisée)');
       expect(field('ride-detail-dropoff')).toBe('Effacé (course anonymisée)');
@@ -584,6 +622,34 @@ describe('Courses : détail d’une course', () => {
       expect(text(drawer().querySelector('[data-testid="ride-history"]'))).not.toContain(
         'undefined',
       );
+    });
+
+    it('ne lit jamais les valeurs restantes d’une course marquée anonymisée : ni texte, ni aria-label', async () => {
+      await render([LEAKY]);
+      await openWith(LEAKY.id, LEAKY);
+      expectHistory(LEAKY.id).flush({
+        items: [
+          {
+            id: 'e-1',
+            rideId: LEAKY.id,
+            sequence: 1,
+            fromStatus: 'DEMANDEE',
+            toStatus: 'ANNULEE',
+            actor: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+            position: { lat: 12.5, lng: -16.2 },
+            reason: 'LEAK-MOTIF',
+            occurredAt: '2026-10-31T09:52:00Z',
+            recordedAt: '2026-10-31T09:52:01Z',
+          },
+        ],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(field('ride-detail-reason')).toBe('Effacé (course anonymisée)');
+      expect(field('ride-detail-pickup')).toBe('Effacé (course anonymisée)');
+      expect(field('ride-detail-dropoff')).toBe('Effacé (course anonymisée)');
+      expectNoLeak(root);
     });
 
     it('ne marque pas comme anonymisée une course hélée sans destination : affichage inchangé', async () => {

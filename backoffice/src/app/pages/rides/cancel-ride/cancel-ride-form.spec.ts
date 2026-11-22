@@ -268,7 +268,8 @@ describe('Courses : annulation par l’opérateur', () => {
       await open(anonymized.id);
 
       const recap = text(drawer().querySelector('[data-testid="cancel-ride-recap"]'));
-      expect(recap).toContain('Course anonymisée le 02/11/2027');
+      expect(recap).toContain('Anonymisation 02/11/2027 · 03:00');
+      expect(recap).not.toContain('Course anonymisée le');
       expect(recap).toContain('Effacé (course anonymisée)');
       expect(recap).not.toContain('undefined');
       expect(recap).not.toContain('Lieu sans libellé');
