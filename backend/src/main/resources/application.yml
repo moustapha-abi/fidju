@@ -280,6 +280,17 @@ fidju:
       # est close au plus tard un intervalle après son échéance.
       interval: ${FIDJU_DISPATCH_OFFER_EXPIRY_INTERVAL:5s}
   notification:
+    # Notifications push des étapes d'une course (L1-NOT-01, partie 2). Détail : backend/README.md, « Notifications push
+    # des étapes ». Fournisseur : « fake » (faux fournisseur, aucun envoi, fixé par le seul profil dev et par les tests),
+    # « fcm » (FCM HTTP v1 ; project-id et credentials-file obligatoires, sinon aucun envoi et un avertissement, jamais un
+    # échec du démarrage) ; vide ou autre valeur : aucun envoi, une ligne de journal au démarrage (valeur par défaut).
+    # Le fichier du compte de service reste hors du dépôt ; seul son chemin est un paramètre. https obligatoire hors dev.
+    push:
+      provider: ${FIDJU_NOTIFICATION_PUSH_PROVIDER:}
+      fcm:
+        project-id: ${FIDJU_NOTIFICATION_PUSH_FCM_PROJECT_ID:}
+        credentials-file: ${FIDJU_NOTIFICATION_PUSH_FCM_CREDENTIALS_FILE:}
+        api-base-url: ${FIDJU_NOTIFICATION_PUSH_FCM_API_BASE_URL:https://fcm.googleapis.com}
     sms:
       # Fournisseur SMS : « fake » (n'envoie rien, ne journalise jamais le code ; valeur par défaut) ou
       # « lafricamobile » (adaptateur réel, paramètres fidju.notification.sms.lafricamobile.*, variables
