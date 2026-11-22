@@ -2798,7 +2798,9 @@ paths:
         Fermetures automatiques (`RESOLVED`) : `TABLET_SILENT` au retour des positions ;
         `OFF_DUTY_MOVEMENT` à l'ouverture d'un service sur le véhicule ; `MAINTENANCE_DUE` à
         l'enregistrement de l'entretien ou à la désactivation du plan ; `DRIVER_LICENSE_EXPIRING` à
-        l'enregistrement d'un permis dont l'expiration sort du préavis.
+        l'enregistrement d'un permis dont l'expiration sort du préavis. `OUT_OF_ZONE` n'est jamais
+        fermée automatiquement : seul l'accusé de réception la ferme, et il permet une nouvelle
+        alerte à la prochaine sortie du service (ADR 0063, décisions 2 et 4 ; voir `AlertType`).
       x-roles: [OPERATOR, FLEET_MANAGER, ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -3037,8 +3039,9 @@ paths:
         24 heures après `expiresAt`, et sa réponse mémorisée avec la clé d'idempotence 24 heures
         après sa création.
 
-        **Appel sans compte** (ADR 0061, décision 3 ; règles communes dans la section « Sécurité et
-        rôles ») : sans en-tête `Authorization`, l'estimation est calculée pour l'affichage du prix
+        **Appel sans compte** (ADR 0061, décision 3, précisée par l'ADR 0063, décisions 9 et 10 ;
+        règles communes dans la section « Sécurité et rôles ») : sans en-tête `Authorization`,
+        l'estimation est calculée pour l'affichage du prix
         avant la connexion.
 
         - **Ce que l'appelant anonyme envoie** : `pickup` et `dropoff` seulement. `promoCode` ou
@@ -3364,7 +3367,12 @@ paths:
       tags: [ride]
       operationId: searchPlaces
       summary: Rechercher un lieu (quartier, repère, adresse)
-      description: Combine les repères locaux et le géocodeur auto-hébergé (Nominatim ou Photon). Résultats triés par pertinence.
+      description: |
+        Combine les repères locaux et le géocodeur auto-hébergé (Nominatim ou Photon). Résultats triés par pertinence.
+
+        Réservée aux comptes (ADR 0063, décision 8) : aucun appel sans jeton, contrairement à
+        `createPriceEstimate` et `listLandmarks`. Sans compte, le visiteur choisit un repère
+        (`listLandmarks`) ou pose l'épingle sur la carte.
       x-roles: [PASSENGER, DRIVER, OPERATOR]
       parameters:
         - name: q
@@ -3406,6 +3414,14 @@ paths:
         Tri par date de création décroissante. Le passager ne voit que ses courses (« Mes courses ») ;
         le chauffeur que celles qu'il a assurées ; le back-office toutes. L'accès du support aux
         trajets d'un passager est journalisé.
+
+        **Course anonymisée** (ADR 0063, depuis 3.12.0) : une course anonymisée 12 mois après sa
+        création reste dans la liste, pour tous les rôles qui la voyaient, sous la forme décrite
+        dans `Ride` (« Course anonymisée ») : `anonymizedAt` renseigné, `pickup` absent, `dropoff`
+        à `null`, motif d'annulation absent, nom, numéro et langue du client à `null`. Les filtres
+        `status`, `origin`, `driverId`, `vehicleId`, `shiftId`, `from` et `to` la trouvent comme
+        avant ; `customerPhone` ne la trouve plus. Supprimée à l'échéance légale (décision 17),
+        elle disparaît de la liste.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -3445,7 +3461,7 @@ paths:
         - name: customerPhone
           in: query
           required: false
-          description: Numéro du client (back-office uniquement).
+          description: Numéro du client (back-office uniquement). Ne trouve aucune course anonymisée, dont le numéro est effacé (ADR 0063).
           schema:
             $ref: '#/components/schemas/PhoneNumber'
         - $ref: '#/components/parameters/From'
@@ -3611,6 +3627,18 @@ paths:
         `TERMINEE` ; le numéro de contact du chauffeur n'est visible du passager que pendant la même
         période. La note moyenne du chauffeur (`driver.averageRating`, ADR 0033) n'est renseignée
         que pour le passager, de `ACCEPTEE` à `EN_COURSE`.
+
+        **Course anonymisée** (ADR 0063, depuis 3.12.0) : `200` avec la course sous la forme décrite
+        dans `Ride` (« Course anonymisée »), pour les mêmes rôles et avec les mêmes règles d'accès :
+        `anonymizedAt` renseigné, `pickup` absent, `dropoff` à `null`, `cancellation.reason`
+        absent, `passenger.displayName`, `passenger.phoneNumber` et `customerLanguage` à `null`.
+        Les autres opérations qui rendent un `Ride` (transitions de statut, `setRideDropoff`,
+        `changeRidePaymentMethod`, `assignRideManually`, `acceptDispatchOffer`,
+        `listUnassignedRides`) le rendent sous la même forme quand la course est anonymisée, si
+        l'opération réussit (règle à fixer, question 56 de `docs/api/README.md` ; en aucun cas une
+        écriture ne réintroduit une donnée effacée), de même que l'objet `Ride` des messages
+        WebSocket (`docs/api/websocket.md`). Course supprimée
+        à l'échéance légale (décision 17) : `404 RESOURCE_NOT_FOUND`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       responses:
         '200':
@@ -3861,7 +3889,12 @@ paths:
       tags: [ride]
       operationId: listRideEvents
       summary: Historique des événements de la course
-      description: Journal des transitions, par ordre chronologique croissant (`sequence`).
+      description: |
+        Journal des transitions, par ordre chronologique croissant (`sequence`).
+
+        **Course anonymisée** (ADR 0063, décisions 12 et 15 ; depuis 3.12.0) : les événements
+        restent tous rendus, avec leurs statuts, auteurs et heures ; `position` et `reason` valent
+        `null` dans chacun. L'anonymisation n'ajoute aucun événement.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -4286,6 +4319,14 @@ paths:
         (`FLEET_MANAGER`) et l'administrateur (`ADMIN`). Pour le passager (`PASSENGER`),
         l'opérateur (`OPERATOR`), le support (`SUPPORT`) et tout autre chauffeur, le champ est
         absent. Voir `Payment.discrepancyReason`.
+
+        **Trace des lectures du motif d'écart** (ADR 0063, décision 18 ; depuis 3.12.0) : une
+        réponse `200` rendue au gestionnaire de flotte (`FLEET_MANAGER`) ou à l'administrateur
+        (`ADMIN`) qui contient au moins un `discrepancyReason` non nul laisse une ligne de trace,
+        avec les identifiants des paiements dont le motif est rendu, jamais le motif. Si la trace
+        ne s'écrit pas, la lecture échoue en erreur serveur (5xx) et rien n'est rendu (ADR 0048,
+        Q42). La lecture par le chauffeur auteur de l'encaissement n'est pas tracée. Règles
+        complètes : `Payment.discrepancyReason`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
@@ -4315,6 +4356,14 @@ paths:
         gestionnaire de flotte (`FLEET_MANAGER`) et l'administrateur (`ADMIN`). Pour le passager
         (`PASSENGER`), l'opérateur (`OPERATOR`), le support (`SUPPORT`) et tout autre chauffeur, le
         champ est absent de chaque élément. Voir `Payment.discrepancyReason`.
+
+        **Trace des lectures du motif d'écart** (ADR 0063, décision 18 ; depuis 3.12.0) : une
+        réponse `200` (chaque page, y compris une page suivante demandée par `cursor`) rendue au gestionnaire de flotte (`FLEET_MANAGER`) ou à l'administrateur
+        (`ADMIN`) qui contient au moins un `discrepancyReason` non nul laisse une ligne de trace,
+        avec les identifiants des paiements dont le motif est rendu, jamais le motif. Si la trace
+        ne s'écrit pas, la lecture échoue en erreur serveur (5xx) et rien n'est rendu (ADR 0048,
+        Q42). La lecture par le chauffeur auteur de l'encaissement n'est pas tracée. Règles
+        complètes : `Payment.discrepancyReason`.
       x-roles: [PASSENGER, DRIVER, OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       parameters:
         - $ref: '#/components/parameters/Cursor'
@@ -4412,13 +4461,28 @@ paths:
         qu'elle passe `PAYEE`. Dans `lastPayment`, le motif d'écart (`discrepancyReason`) suit la
         règle de `Payment.discrepancyReason` : absent pour l'opérateur et le support.
 
+        **Trace des lectures du motif d'écart** (ADR 0063, décision 18 ; depuis 3.12.0) : une
+        réponse `200` (chaque page, y compris une page suivante demandée par `cursor`) rendue au gestionnaire de flotte (`FLEET_MANAGER`) ou à l'administrateur
+        (`ADMIN`) qui contient au moins un `lastPayment.discrepancyReason` non nul laisse une ligne de trace,
+        avec les identifiants des paiements dont le motif est rendu, jamais le motif. Si la trace
+        ne s'écrit pas, la lecture échoue en erreur serveur (5xx) et rien n'est rendu (ADR 0048,
+        Q42). La lecture par le chauffeur auteur de l'encaissement n'est pas tracée. Règles
+        complètes : `Payment.discrepancyReason`.
+
+        **Course anonymisée** (ADR 0063) : avec la durée de séjour décidée (90 jours), une course
+        sort de la liste bien avant son anonymisation, 12 mois après sa création. Si une course
+        anonymisée y figure encore (durée de séjour réglée près de son maximum et course terminée
+        longtemps après sa création), `ride` est rendu sous la forme décrite dans `Ride`
+        (« Course anonymisée ») ; `lastPayment`, et son motif d'écart, ne sont pas touchés par
+        l'anonymisation (décision 19).
+
         **Durée de séjour dans la liste** (ADR 0061, décision 9) : la liste ne rend que les courses
         terminées depuis au plus `unpaidRideListingDays` jours (`getPaymentSettings`), valeur
         décidée 90 jours : une course y figure tant que l'heure du serveur ne dépasse pas
         `ride.completedAt` plus `unpaidRideListingDays` fois 24 heures. Passé ce délai, une course
         toujours impayée sort de la liste et n'est plus relancée ; elle reste dans l'historique des
-        courses (`listRides`, `getRide`) jusqu'à l'anonymisation à 12 mois (issue #322, pas encore
-        dans ce contrat). La borne s'applique avant les autres filtres (`overdue`, `driverId`,
+        courses (`listRides`, `getRide`) et y est anonymisée 12 mois après sa création (ADR 0063,
+        décision 11 ; voir « Course anonymisée » dans `Ride`). La borne s'applique avant les autres filtres (`overdue`, `driverId`,
         `shiftId`, `paymentMethod`, `from`, `to`) : aucun filtre ne fait réapparaître une course
         sortie. Elle est évaluée à chaque requête avec la valeur en vigueur.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
@@ -7218,7 +7282,7 @@ components:
         | Type | Signification | Module |
         | --- | --- | --- |
         | `TABLET_SILENT` | Tablette sans position pendant un service | `tracking` |
-        | `OUT_OF_ZONE` | Sortie de la zone de service pendant un service | `tracking` |
+        | `OUT_OF_ZONE` | Sortie de la zone de service pendant un service (L1-TRK-03 ; ADR 0063, décisions 1 à 4, depuis 3.12.0). Le premier point d'un service, s'il est hors zone, vaut sortie et déclenche l'alerte. Une seule alerte `OUT_OF_ZONE` est ouverte par service tant qu'elle n'est pas accusée : aucune nouvelle alerte n'est créée pour ce service tant que la précédente est `OPEN` (bruit le long de la limite, lot de positions renvoyé après une coupure). Après l'accusé, une nouvelle alerte n'est créée qu'à une nouvelle sortie (un point dans la zone, puis un point hors zone), jamais pour les points suivants d'une même excursion. L'alerte garde le premier point de sortie et n'est pas complétée par les points suivants. Aucune zone tracée : aucune alerte. Fermeture par `acknowledgeAlert` seulement, jamais automatique (pas de `RESOLVED` au retour dans la zone) | `tracking` |
         | `OFF_DUTY_MOVEMENT` | Circulation hors service pendant les heures d'ouverture, détectée sur les positions hors service (règle dans la description du tag `tracking`, ADR 0011) ; visible de `FLEET_MANAGER` seulement | `tracking` |
         | `SAFETY` | Alerte de sécurité déclenchée par un passager ou un chauffeur | `safety` |
         | `MAINTENANCE_DUE` | Entretien dû : échéance d'un plan d'entretien atteinte ou dans son préavis | `fleet` |
@@ -7258,7 +7322,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
-          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement).
+          description: Position au déclenchement, dernière position connue pour une tablette silencieuse, ou dernière position hors service reçue pour une circulation hors service (alerte visible de `FLEET_MANAGER` seulement). Pour `OUT_OF_ZONE`, premier point de sortie du service, jamais complété ni remplacé par les points suivants (ADR 0063, décisions 1 et 2).
         positionRecordedAt:
           type: [string, 'null']
           format: date-time
@@ -7794,10 +7858,12 @@ components:
           description: Absent pour un client sans compte (course opérateur) ou une course hélée.
         displayName:
           type: [string, 'null']
+          description: '`null` pour toute course anonymisée, commandée depuis l''app comme saisie par l''opérateur (ADR 0063).'
         phoneNumber:
           oneOf:
             - $ref: '#/components/schemas/PhoneNumber'
             - type: 'null'
+          description: '`null` pour toute course anonymisée, commandée depuis l''app comme saisie par l''opérateur (ADR 0063).'
     DriverSummary:
       type: object
       description: |
@@ -7847,12 +7913,16 @@ components:
             `Ride.revision`. Ajouté en 2.2.0.
     RideCancellationInfo:
       type: object
-      required: [cancelledBy, reason, cancelledAt]
+      required: [cancelledBy, cancelledAt]
       properties:
         cancelledBy:
           $ref: '#/components/schemas/Actor'
         reason:
           type: string
+          description: |
+            Motif d'annulation saisi à l'annulation (`RideCancellation.reason`). Toujours présent,
+            sauf pour une course anonymisée : **absent** (ADR 0063, décision 15 ; depuis 3.12.0,
+            `reason` n'est plus dans `required`). Le client traite un champ absent comme `null`.
         fromStatus:
           $ref: '#/components/schemas/RideStatus'
         cancelledAt:
@@ -7860,7 +7930,51 @@ components:
           format: date-time
     Ride:
       type: object
-      required: [id, origin, status, version, revision, pickup, announcedPriceXof, discountXof, amountDueXof, paymentMethod, createdAt]
+      description: |
+        Course, telle que la rendent `getRide`, `listRides` et les autres opérations des modules
+        `ride` et `dispatch`, ainsi que `ride` dans `listUnpaidRides` et l'objet `Ride` des messages
+        WebSocket. Les champs renseignés dépendent de la vue (minimisation) : voir chaque opération.
+
+        **Course anonymisée** (ADR 0063, décisions 11 à 17 ; ADR 0061, décision 8 ; depuis 3.12.0).
+        Une course est anonymisée une seule fois, 12 mois après sa création (`createdAt`), quel que
+        soit son statut, y compris une course restée dans un statut non terminal. L'anonymisation
+        est une mise à jour en place, faite par le cœur, jamais une suppression de la course :
+        elle renseigne `anonymizedAt` et fait avancer `revision` une fois ; `version` ne change pas
+        (ce n'est pas une transition de statut, aucun événement de course n'est écrit) et aucun
+        message WebSocket n'est publié. Elle est irréversible.
+
+        Forme retenue pour les champs effacés : **un champ qui n'était pas nullable devient
+        absent** (clé non écrite), **un champ déjà nullable vaut `null`**. Aucun type ne change.
+        - `pickup` : **absent** (départ supprimé : point, libellé et repère).
+        - `dropoff` : `null` (arrivée supprimée : point, libellé et repère).
+        - `cancellation.reason` : **absent** (motif d'annulation effacé) ; `cancellation` garde
+          `cancelledBy`, `fromStatus` et `cancelledAt`.
+        - `passenger.displayName` et `passenger.phoneNumber` : `null` pour toute course
+          anonymisée, commandée depuis l'app comme saisie par l'opérateur ; `passenger.id` est
+          gardé.
+        - `customerLanguage` : `null`.
+        - Positions des événements de course (`RideEvent.position`, `listRideEvents`) et motif
+          repris dans l'événement d'annulation (`RideEvent.reason`) : `null`.
+        - Lien de partage (`SharedRideView`) : `pickup` et `dropoff` à `null`.
+        - L'indication pour le chauffeur (`OperatorRideCreate.note`), qui n'est rendue par aucun
+          champ de `Ride`, est effacée de la même façon.
+
+        Tout le reste est gardé tel quel : identifiants (chauffeur, véhicule, service, compte
+        passager, auteur de l'annulation), statuts, montants, mode et statut de paiement,
+        horodatages. La course anonymisée reste donc **pseudonymisée** : c'est une donnée
+        personnelle jusqu'à sa suppression. Aucune statistique de lieu n'est tirée des courses
+        anonymisées (décision 13). Le motif d'écart d'un encaissement (`Payment.discrepancyReason`)
+        n'est pas touché par l'anonymisation (décision 19).
+
+        **Suppression** (décision 17) : la course anonymisée est conservée pendant la durée légale
+        de conservation des pièces comptables, paramètre du cœur sans valeur fixée dans le contrat
+        (à faire préciser par un juriste), puis supprimée ; elle n'est alors plus rendue par
+        aucune opération (`404 RESOURCE_NOT_FOUND` sur `getRide`).
+
+        Le client affiche une course anonymisée sans erreur (`pickup` absent, `dropoff` et motif
+        d'annulation sans valeur) ; `anonymizedAt` lui permet de distinguer une course anonymisée
+        d'une course dont ces champs n'ont jamais été renseignés.
+      required: [id, origin, status, version, revision, announcedPriceXof, discountXof, amountDueXof, paymentMethod, createdAt]
       properties:
         id:
           type: string
@@ -7899,7 +8013,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Language'
             - type: 'null'
-          description: Langue des SMS d'une course saisie par l'opérateur.
+          description: Langue des SMS d'une course saisie par l'opérateur. `null` pour une course anonymisée.
         driver:
           oneOf:
             - $ref: '#/components/schemas/DriverSummary'
@@ -7913,11 +8027,17 @@ components:
           format: uuid
         pickup:
           $ref: '#/components/schemas/Place'
+          description: |
+            Départ. Toujours présent, sauf pour une course anonymisée : **absent** (clé non écrite)
+            dès que `anonymizedAt` est renseigné (ADR 0063, décision 12 ; depuis 3.12.0, `pickup`
+            n'est plus dans `required`). Le client traite un champ absent comme `null`.
         dropoff:
           oneOf:
             - $ref: '#/components/schemas/Place'
             - type: 'null'
-          description: Absente pour une course hélée tant que la destination n'est pas saisie.
+          description: |
+            Absente pour une course hélée tant que la destination n'est pas saisie. `null` pour une
+            course anonymisée (ADR 0063, décision 12).
         priceEstimateId:
           type: [string, 'null']
           format: uuid
@@ -7989,6 +8109,14 @@ components:
         cancelledAt:
           type: [string, 'null']
           format: date-time
+        anonymizedAt:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Heure de l'anonymisation de la course (UTC), 12 mois après `createdAt` (ADR 0063,
+            décisions 11 et 14). Absent ou `null` tant que la course n'est pas anonymisée ; une fois
+            renseigné, il ne change plus. Voir « Course anonymisée » dans la description de `Ride`
+            pour les champs effacés. Rendu à tous les rôles qui lisent la course. Ajouté en 3.12.0.
     RidePage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
@@ -8127,9 +8255,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Point'
             - type: 'null'
+          description: |
+            Position envoyée avec la transition (`RideTransition.position`, `RideCompletion.position`,
+            `RideCancellation.position`). `null` pour une course anonymisée (ADR 0063, décision 12).
         reason:
           type: [string, 'null']
-          description: Motif (annulation).
+          description: Motif (annulation). `null` pour une course anonymisée (ADR 0063, décision 15).
         occurredAt:
           type: string
           format: date-time
@@ -8184,10 +8315,12 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Place'
             - type: 'null'
+          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
         dropoff:
           oneOf:
             - $ref: '#/components/schemas/Place'
             - type: 'null'
+          description: '`null` pour une course anonymisée (ADR 0063, décision 12).'
         lastPosition:
           oneOf:
             - $ref: '#/components/schemas/Point'
@@ -8398,6 +8531,30 @@ components:
             motif dans un message n'efface pas celui qu'il a reçu par REST pour le même paiement.
             Dans la vue de caisse, le motif est rendu par `listCashHandoverPayments`
             (`CashHandoverPayment.discrepancyReason`).
+
+            **Trace des lectures hors de la vue de caisse** (ADR 0063, décision 18 ; depuis
+            3.12.0). Les lectures du motif par `getPayment`, `listRidePayments` et `lastPayment`
+            de `listUnpaidRides` sont tracées comme la vue de caisse (`listCashHandoverPayments`,
+            ADR 0046 et 0048) :
+            - **Qui est tracé** : le gestionnaire de flotte (`FLEET_MANAGER`) et l'administrateur
+              (`ADMIN`). La lecture par le chauffeur auteur de l'encaissement (`recordedBy`) n'est
+              pas tracée : c'est sa propre donnée. Les autres rôles ne reçoivent pas le motif.
+            - **Grain** : une ligne par réponse `200` qui rend au moins un motif non nul (chaque
+              page d'une liste, y compris une page suivante demandée par `cursor`, ADR 0048, Q43).
+              Une réponse `200` sans aucun motif non nul ne produit pas de ligne ; une requête
+              refusée (`400`, `401`, `403`, `404`) non plus.
+            - **Contenu, limité aux identifiants** : qui a lu (identifiant technique de
+              l'utilisateur, `sub` du jeton), quand (horodatage UTC du cœur) et les identifiants
+              des paiements dont un motif non nul est rendu. La trace ne recopie **jamais** le
+              motif.
+            - **Échec d'écriture de la trace** (ADR 0048, Q42) : la lecture échoue par une erreur
+              serveur (5xx) et ne rend rien, plutôt que de servir un motif sans trace.
+            - **Conservation** : 3 mois après la lecture, puis purge automatique (ADR 0046).
+              Aucune route du contrat ne rend la trace au lot 1.
+
+            Ce motif n'est pas touché par l'anonymisation des courses : il est conservé avec les
+            pièces comptables jusqu'à la fin de leur durée légale, puis supprimé avec elles
+            (ADR 0063, décision 19).
         providerReference:
           type: [string, 'null']
           description: Référence de transaction du fournisseur ; seule donnée de paiement conservée.
@@ -8640,10 +8797,10 @@ components:
           format: date-time
         pickupLabel:
           type: [string, 'null']
-          description: Départ.
+          description: Départ ; `null` pour une course anonymisée (ADR 0063, décision 12).
         dropoffLabel:
           type: [string, 'null']
-          description: Arrivée.
+          description: Arrivée ; `null` pour une course anonymisée (ADR 0063, décision 12).
         announcedPriceXof:
           type: integer
           format: int64

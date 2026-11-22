@@ -208,6 +208,26 @@ fidju:
     # reste à fixer par le product owner (issue #117). Vide, le cœur démarre (avertissement) mais toute estimation
     # échoue en erreur serveur. Format Spring des durées (ex. : 10m, 600s). Seul le profil dev fixe une valeur d'essai.
     estimate-validity: ${FIDJU_PRICING_ESTIMATE_VALIDITY:}
+  anonymous-access:
+    # Limite de débit des appels SANS compte à createPriceEstimate (price-estimate) et listLandmarks (landmarks) (ADR 0061,
+    # décision 3 ; ADR 0063, décision 7 ; question 51 du contrat). Pour chaque opération : un compteur par adresse IP
+    # (per-ip-*) et un compteur global (global-*), chacun avec un seuil (nombre d'appels, au moins 1) et une fenêtre
+    # (format Spring des durées, ex. : 1m, 3600s). Dépassement : 429 RATE_LIMITED avec Retry-After. Pas de valeur par
+    # défaut : les valeurs restent à fixer par le product owner. Une opération dont les quatre valeurs ne sont pas toutes
+    # renseignées reste FERMÉE : l'appel sans jeton y reçoit 401 UNAUTHENTICATED, jamais un accès sans limite ; le cœur
+    # démarre avec un avertissement. Les appels avec un jeton ne sont pas comptés. L'adresse IP est celle que voit le
+    # proxy inverse de confiance (server.forward-headers-strategy, voir application-recette.yml) ; elle reste en
+    # mémoire, le temps de la fenêtre. Seul le profil dev fixe des valeurs d'essai.
+    price-estimate:
+      per-ip-limit: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_PER_IP_LIMIT:}
+      per-ip-window: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_PER_IP_WINDOW:}
+      global-limit: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_GLOBAL_LIMIT:}
+      global-window: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_GLOBAL_WINDOW:}
+    landmarks:
+      per-ip-limit: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_LIMIT:}
+      per-ip-window: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_WINDOW:}
+      global-limit: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_LIMIT:}
+      global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:}
   tracking:
     # Nombre maximal de points par lot de positions (submitPositions, maxBatchSize du contrat, L1-TRK-01). Pas de valeur
     # par défaut : la valeur reste à fixer par le product owner. Vide, le cœur démarre (avertissement) mais tout envoi

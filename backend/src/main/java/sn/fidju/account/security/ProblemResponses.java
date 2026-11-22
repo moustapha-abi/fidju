@@ -58,6 +58,20 @@ final class ProblemResponses implements AuthenticationEntryPoint, AccessDeniedHa
                 refusal.detail());
     }
 
+    /**
+     * Refus {@code 429 RATE_LIMITED} d'un appel sans compte qui dépasse la limite de débit ({@link AnonymousAccessFilter}),
+     * avec l'en-tête {@code Retry-After} en secondes. Le détail est fixe : il ne dit ni l'adresse ni le compteur en cause.
+     */
+    void rateLimited(HttpServletRequest request, HttpServletResponse response, long retryAfterSeconds)
+            throws IOException {
+        if (response.isCommitted()) {
+            return;
+        }
+        response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds));
+        write(request, response, HttpStatus.TOO_MANY_REQUESTS, "rate-limited", "Trop de requêtes", "RATE_LIMITED",
+                "Trop de requêtes sans compte : réessayer après le délai indiqué par Retry-After.");
+    }
+
     /** Refus {@code 403 ACCOUNT_DISABLED} du jeton d'un compte désactivé ({@link DisabledAccountFilter}). */
     void accountDisabled(HttpServletRequest request, HttpServletResponse response) throws IOException {
         write(request, response, HttpStatus.FORBIDDEN, "account-disabled", "Compte désactivé", "ACCOUNT_DISABLED",
