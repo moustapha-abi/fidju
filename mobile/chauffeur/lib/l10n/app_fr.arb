@@ -4,16 +4,68 @@
   "@appTitle": {
     "description": "Nom de l'application chauffeur, affiché comme titre de l'écran d'accueil et de la fenêtre."
   },
-  "logoLabel": "FIDJU",
-  "@logoLabel": {
-    "description": "Texte accessible du logo FIDJU sur l'écran d'accueil."
-  },
-  "homeTagline": "Téléphone du tricycle",
+  "homeTagline": "Tablette du tricycle",
   "@homeTagline": {
     "description": "Accroche sous le titre de l'écran d'accueil."
   },
   "homeStatus": "Application en préparation",
   "@homeStatus": {
     "description": "Pastille d'état de l'écran d'accueil provisoire, avant les fonctions du lot 1."
+  },
+  "startupLoading": "Ouverture de l'application…",
+  "@startupLoading": {
+    "description": "Écran d'attente neutre pendant la lecture de la session au démarrage, sans aucun contenu du chauffeur (réserve R2 de l'avis de conformité de la PR #392)."
+  },
+  "loginTitle": "Connexion chauffeur",
+  "@loginTitle": {
+    "description": "Titre accessible de l'écran de connexion (la page de Keycloak porte son propre titre)."
+  },
+  "loginSignOutReminder": "Déconnectez-vous en fin de service.",
+  "@loginSignOutReminder": {
+    "description": "Rappel sur la partie noire de l'écran de connexion (clé d.cnx.sous du prototype)."
+  },
+  "loginOffDutyReminder": "Hors service, pendant les heures d'ouverture, le téléphone envoie sa position de temps en temps pour repérer un déplacement du tricycle. Seul le gestionnaire de flotte est averti, en cas de déplacement. En dehors des heures d'ouverture, rien n'est envoyé.",
+  "@loginOffDutyReminder": {
+    "description": "Rappel « Hors service » complet (ADR 0059, point 2 ; clé d.cnx.horsService du prototype). Doit rester entier à l'écran."
+  },
+  "loginWebViewLabel": "Page de connexion",
+  "@loginWebViewLabel": {
+    "description": "Texte accessible de la zone qui contient la page de connexion de Keycloak."
+  },
+  "loginLoading": "Connexion en cours…",
+  "@loginLoading": {
+    "description": "Message de l'état en cours, sous l'anneau jaune."
+  },
+  "loginNoNetworkTitle": "Pas de réseau",
+  "@loginNoNetworkTitle": {
+    "description": "Titre du message affiché sans réseau, à la place de la page de connexion."
+  },
+  "loginNoNetwork": "Pas de réseau : la connexion demande le réseau. Réessayez dans un instant.",
+  "@loginNoNetwork": {
+    "description": "Message sans réseau (clé d.cnx.hl du prototype). Aucune mise en file."
+  },
+  "loginStillNoNetwork": "Toujours pas de réseau.",
+  "@loginStillNoNetwork": {
+    "description": "Message après un deuxième essai sans réseau (clé d.cnx.toujours du prototype)."
+  },
+  "loginRetry": "Réessayer",
+  "@loginRetry": {
+    "description": "Bouton qui relance la demande de connexion (clé d.cnx.reessayer du prototype)."
+  },
+  "loginRefused": "Matricule ou mot de passe incorrect. Vérifiez et réessayez.",
+  "@loginRefused": {
+    "description": "Échec neutre : ne dit pas lequel des deux est faux (clé d.cnx.erreur du prototype)."
+  },
+  "loginCancelled": "Connexion annulée. Appuyez sur « Réessayer ».",
+  "@loginCancelled": {
+    "description": "Le chauffeur ou Keycloak a annulé la demande. Texte à relire par le design (absent du prototype)."
+  },
+  "loginServerError": "La connexion n'a pas abouti. Réessayez dans un instant, ou appelez le gestionnaire de flotte.",
+  "@loginServerError": {
+    "description": "Panne du serveur ou réponse inutilisable. Texte à relire par le design (absent du prototype)."
+  },
+  "loginInvalidToken": "Ce compte ne peut pas servir sur ce téléphone. Appelez le gestionnaire de flotte.",
+  "@loginInvalidToken": {
+    "description": "Jeton refusé par l'app : sans rôle chauffeur ou émis pour un autre appareil. Texte à relire par le design (absent du prototype)."
   }
 }

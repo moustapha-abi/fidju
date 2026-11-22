@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import 'features/auth/auth_fakes.dart';
+
 /// Téléphone en portrait, au gabarit de référence de la charte (360 × 800 dp).
 void usePhonePortrait(WidgetTester tester) {
   tester.view.devicePixelRatio = 1.0;
@@ -18,8 +20,10 @@ void usePhonePortrait(WidgetTester tester) {
 void main() {
   final AppLocalizations fr = lookupAppLocalizations(const Locale('fr'));
 
+  /// Application complète avec une session ouverte, sans stockage ni réseau réels.
   Future<ProviderContainer> pumpApp(WidgetTester tester) async {
-    final ProviderContainer container = ProviderContainer();
+    final AuthHarness harness = AuthHarness(session: signedInState());
+    final ProviderContainer container = ProviderContainer(overrides: harness.overrides);
     addTearDown(container.dispose);
     await tester.pumpWidget(UncontrolledProviderScope(
       container: container,
@@ -118,13 +122,15 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test("le routeur déclare la seule route « / » et ignore les liens du système", () {
-    final ProviderContainer container = ProviderContainer();
+  test("le routeur déclare « / » et « /connexion » et ignore les liens du système", () {
+    final ProviderContainer container = ProviderContainer(
+      overrides: AuthHarness(session: signedInState()).overrides,
+    );
     addTearDown(container.dispose);
     final GoRouter router = container.read(appRouterProvider);
 
     expect(router.routeInformationProvider.value.uri.toString(), '/');
-    expect(router.configuration.routes, hasLength(1));
+    expect(router.configuration.routes, hasLength(2));
   });
 
   test('français seul : aucune autre langue déclarée (ADR 0057)', () {

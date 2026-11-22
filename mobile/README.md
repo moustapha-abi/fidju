@@ -306,6 +306,17 @@ App passager : écran « Où allez-vous ? » (`lib/features/ride/departure/` pou
 - **Taille du cache : écart à trancher.** L'ADR 0068 (décision 4) demande un cache « borné », mais aucune taille maximale n'est fixée et aucune mesure n'a pu être faite (ADR 0068, option 4 A : « fixée par l'agent `mobile` après mesure de l'essai »). Le paquet l'expose : `(await OfflineManager.createInstance()).setMaximumAmbientCacheSize(bytes: …)` (`maplibre_platform_interface`, présent dans `maplibre` 0.4.0). Il n'est pas appelé : `departure_map.dart` laisse la limite par défaut du moteur, sans valeur choisie ici. Question au product owner : quelle taille maximale, ou valide-t-il une valeur proposée après mesure de l'essai sur appareil ?
 - **Tests** : la logique se teste avec un faux `LocationReader` et un faux widget de carte (`departureMapBuilderProvider`), sans carte native ni GPS.
 
+## Connexion chauffeur (`mobile/chauffeur/lib/features/auth/`, ADR 0055, 0058, 0059 et 0065)
+
+- **Parcours** : code d'autorisation OAuth avec PKCE (S256), `state` vérifié, `prompt=login`, aucun `ui_locales` (ADR 0057). Le matricule et le mot de passe sont saisis dans la page de Keycloak, affichée dans une vue web intégrée sans barre d'adresse. Le code Dart n'exécute aucun script dans la page et n'en lit rien.
+- **Vue web** (règles 4a à 4j de l'ADR 0055) : https seulement, erreur de certificat = chargement annulé, navigations du document principal limitées à l'origine exacte de Keycloak sous `/auth/realms/fidju/`, adresse de retour interceptée avant tout chargement, session web effacée avant chaque demande et à chaque déconnexion, remplissage automatique exclu (`MainActivity`), débogage coupé hors développement, `FLAG_SECURE` par écran (canal `sn.fidju.chauffeur/secure_screen`).
+- **Sous-ressources** : `webview_flutter` ne permet pas de filtrer les sous-ressources de la page. La parade est la politique CSP de Keycloak (issue #294) : la fusion de la pull request attend son déploiement et sa vérification.
+- **Jeton** : refusé, et jamais enregistré, si le rôle `DRIVER` manque dans `realm_access.roles` ou si `azp` n'est pas l'identifiant du client. La session Keycloak ouverte est alors fermée.
+- **Échange du code** : interface `TabletCodeExchanger`. Le client confidentiel de la tablette et l'adaptateur de renouvellement (assertion signée par le Keystore, ADR 0040) ne sont pas livrés ici : par défaut l'échange échoue sans ouvrir de session. Ils sont obligatoires avant toute distribution.
+- **Démarrage** : `SessionGate` affiche un écran d'attente neutre tant que la session n'est pas lue ; aucun contenu du chauffeur n'est rendu avant.
+- **Réglages** : `DriverAuthConfig.fromEnvironment()` lit `FIDJU_DRIVER_KEYCLOAK_ORIGIN`, `FIDJU_DRIVER_CLIENT_ID` et `FIDJU_DRIVER_REDIRECT_URI` une fois, dans `main()`.
+- **Non affiché** : la ligne tricycle et téléphone de la maquette (aucune route du contrat ni réglage ne la fournit avant la connexion).
+
 ## Traductions
 
 - Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.
