@@ -346,3 +346,39 @@ Effet pour FIDJU : même avec un numéro reçu le 29 novembre (délai annoncé p
 - [ ] Créneau de repli réservé avec M. THIAM (30 novembre au 4 décembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 14. Point du 22 novembre 2026 : réserve toujours sans décision, délais d'Apple relevés
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #11 depuis le 2 novembre. La demande de D-U-N-S du 30 octobre a 23 jours. La décision sur la réserve « compte Apple », attendue le 20 novembre, n'est pas prise.
+
+### Faits relevés (forum Apple Developer, consulté le 22 novembre 2026, sources non officielles)
+
+| Fil | Délai rapporté après dépôt de l'inscription d'organisation |
+| --- | --- |
+| [« Enrollment Pending 40+ Days, No Response from Support »](https://developer.apple.com/forums/thread/853765) | plus de 40 jours, sans réponse du support |
+| [« stuck for 7+ weeks, phone support unreachable (Poland/EU) »](https://developer.apple.com/forums/thread/844104) | plus de 7 semaines |
+| [« Stuck in Document Review for 2+ Months »](https://developer.apple.com/forums/thread/841476) | plus de 2 mois, en revue des pièces |
+| [« Pending for Over 3 Weeks (D-U-N-S Verified) »](https://developer.apple.com/forums/thread/815009) | plus de 3 semaines, D-U-N-S déjà reconnu |
+
+Page officielle relue : [developer.apple.com/support/d-u-n-s](https://developer.apple.com/support/d-u-n-s/) (aucun délai garanti pour la validation de l'inscription).
+
+### Conséquence
+
+Avec un numéro reçu vers le 29 novembre et une séance du 30 novembre au 4 décembre, la validation d'Apple peut dépasser le 22 décembre d'après ces cas. L'option A (réserve activée, Android démontré par APK direct au jalon G2) reste la seule qui ne dépend pas de ce délai. Recommandation inchangée : A, à décider avant le mercredi 25 novembre pour réserver le créneau de M. THIAM (message de la section 13).
+
+### Gestes du titulaire (15 minutes, inchangés)
+
+1. Boîte ABI : e-mail de `dnb.com` (dossiers « Promotions » et « Spam » compris).
+2. Recherche « KANUUREN SUARL », Sénégal, dans l'outil d'Apple.
+3. Sans résultat : relance de la section 5 par [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV).
+4. Répondre « A » ou « B » sur la réserve ; si A, envoyer le message de la section 13 à M. THIAM.
+5. Noter dans #11 la date et le résultat.
+
+### Cases de l'issue #11 concernées
+
+- [x] Délais de validation d'Apple relevés sur quatre cas (22 novembre)
+- [ ] Décision sur la réserve « compte Apple » notée dans #11
+- [ ] Numéro trouvé ou relance envoyée à D&B
+- [ ] Créneau de repli réservé avec M. THIAM (30 novembre au 4 décembre)
+
+— Équipe FIDJU (agent product-owner)
