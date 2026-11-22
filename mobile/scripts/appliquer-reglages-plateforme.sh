@@ -90,4 +90,25 @@ if [ "$app" = passager ]; then
     '(<key>CFBundleDevelopmentRegion</key>\n\t<string>)\$\(DEVELOPMENT_LANGUAGE\)(</string>\n)' \
     '${1}fr${2}\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t\t<string>wo</string>\n\t</array>\n' \
     '<key>CFBundleDevelopmentRegion</key>\n\t<string>fr</string>\n\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>fr</string>\n\t\t<string>wo</string>\n\t</array>\n'
+
+  # iOS : même fermeture des liens profonds (FlutterDeepLinkingEnabled = NO).
+  if ! grep -q 'FlutterDeepLinkingEnabled' "$dir/ios/Runner/Info.plist"; then
+    # ${1} est le groupe capturé par perl, pas une variable du shell.
+    # shellcheck disable=SC2016
+    remplacer "$dir/ios/Runner/Info.plist" \
+      '(\t<key>CFBundleName</key>)' \
+      '\t<key>FlutterDeepLinkingEnabled</key>\n\t<false/>\n${1}' \
+      '<key>FlutterDeepLinkingEnabled</key>\n\t<false/>\n\t<key>CFBundleName</key>'
+  fi
+fi
+
+# Android : liens profonds du système fermés tant qu'aucun lien n'est déclaré.
+manifeste_liens="$dir/android/app/src/main/AndroidManifest.xml"
+if ! grep -q 'flutter_deeplinking_enabled' "$manifeste_liens"; then
+  # ${1} et ${2} sont les groupes capturés par perl, pas des variables du shell.
+  # shellcheck disable=SC2316,SC2016
+  remplacer "$manifeste_liens" \
+    '(\n)(            <intent-filter>)' \
+    '${1}            <meta-data\n                android:name="flutter_deeplinking_enabled"\n                android:value="false" />\n${2}' \
+    'android:name="flutter_deeplinking_enabled"'
 fi
