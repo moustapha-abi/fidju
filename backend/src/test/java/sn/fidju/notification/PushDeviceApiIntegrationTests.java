@@ -236,26 +236,77 @@ class PushDeviceApiIntegrationTests {
     }
 
     @Test
-    void anInstallationOfAnotherUserIsReassignedToTheCaller() throws Exception {
+    void anInstallationOfAnotherUserWithTheSameTokenIsReassignedToTheCaller() throws Exception {
         UUID driver = UUID.randomUUID();
         register(driver, "DRIVER", installation, UUID.randomUUID(), body("ANDROID", "DRIVER", TOKEN, "1"))
                 .andExpect(status().isOk());
 
-        register(passenger, "PASSENGER", installation, UUID.randomUUID(),
-                        body("ANDROID", "PASSENGER", OTHER_TOKEN, "2"))
+        // Même appareil (même jeton), autre compte : réattribuée.
+        register(passenger, "PASSENGER", installation, UUID.randomUUID(), body("ANDROID", "PASSENGER", TOKEN, "2"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.app").value("PASSENGER"));
 
         // L'ancien rattachement a disparu : une seule ligne, au nom du nouvel utilisateur.
         assertThat(deviceCount()).isEqualTo(1);
         assertThat(device().get("user_id")).isEqualTo(passenger);
-        assertThat(device().get("push_token")).isEqualTo(OTHER_TOKEN);
+        assertThat(device().get("push_token")).isEqualTo(TOKEN);
         assertThat(jdbc.queryForObject(
                         "SELECT count(*) FROM fidju.push_devices WHERE user_id = ?", Integer.class, driver))
                 .isZero();
         // L'ancien utilisateur ne peut plus retirer l'installation, qui n'est plus la sienne.
         unregister(driver, "DRIVER", installation, UUID.randomUUID()).andExpect(status().isNoContent());
         assertThat(deviceCount()).isEqualTo(1);
+    }
+
+    @Test
+    void anInstallationOfAnotherUserWithAnotherTokenIsRefusedAndUnchanged(CapturedOutput output) throws Exception {
+        UUID driver = UUID.randomUUID();
+        register(driver, "DRIVER", installation, UUID.randomUUID(), body("ANDROID", "DRIVER", TOKEN, "1"))
+                .andExpect(status().isOk());
+        Object updatedAt = device().get("updated_at");
+
+        String response = expectProblem(
+                        register(passenger, "PASSENGER", installation, UUID.randomUUID(),
+                                body("IOS", "PASSENGER", OTHER_TOKEN, "2")),
+                        409,
+                        "PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT")
+                .andReturn().getResponse().getContentAsString();
+
+        // Ligne inchangée, propriétaire initial intact ; ni jeton ni compte dans la réponse ni dans les journaux.
+        assertThat(deviceCount()).isEqualTo(1);
+        Map<String, Object> row = device();
+        assertThat(row.get("user_id")).isEqualTo(driver);
+        assertThat(row.get("push_token")).isEqualTo(TOKEN);
+        assertThat(row.get("platform")).isEqualTo("ANDROID");
+        assertThat(row.get("app")).isEqualTo("DRIVER");
+        assertThat(row.get("app_version")).isEqualTo("1");
+        assertThat(row.get("updated_at")).isEqualTo(updatedAt);
+        assertThat(response).doesNotContain(TOKEN, OTHER_TOKEN, driver.toString());
+        assertThat(output.getAll()).doesNotContain(TOKEN, OTHER_TOKEN);
+        // Le propriétaire peut toujours renouveler son jeton.
+        register(driver, "DRIVER", installation, UUID.randomUUID(), body("ANDROID", "DRIVER", OTHER_TOKEN, "1"))
+                .andExpect(status().isOk());
+        assertThat(device().get("push_token")).isEqualTo(OTHER_TOKEN);
+    }
+
+    @Test
+    void theRefusalIsMemorisedWithTheKeyAndReplayed() throws Exception {
+        UUID driver = UUID.randomUUID();
+        register(driver, "DRIVER", installation, UUID.randomUUID(), body("ANDROID", "DRIVER", TOKEN, null))
+                .andExpect(status().isOk());
+        UUID key = UUID.randomUUID();
+        String payload = body("ANDROID", "PASSENGER", OTHER_TOKEN, null);
+
+        expectProblem(register(passenger, "PASSENGER", installation, key, payload), 409,
+                "PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT");
+        expectProblem(register(passenger, "PASSENGER", installation, key, payload), 409,
+                "PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT")
+                .andExpect(header().string("Idempotent-Replayed", "true"));
+
+        assertThat(device().get("user_id")).isEqualTo(driver);
+        assertThat(jdbc.queryForList(
+                        "SELECT response_body FROM fidju.notification_idempotent_requests", String.class))
+                .allSatisfy(stored -> assertThat(stored).doesNotContain(TOKEN, OTHER_TOKEN));
     }
 
     @Test

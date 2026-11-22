@@ -37,7 +37,9 @@ class PushDeviceController {
 
     /**
      * {@code registerPushDevice} : 200 et l'installation enregistrée (schéma {@code PushDevice}, sans le jeton). Le corps
-     * est contrôlé avant la clé d'idempotence (rien n'est mémorisé pour une requête invalide).
+     * est contrôlé avant la clé d'idempotence (rien n'est mémorisé pour une requête invalide). Installation rattachée à un
+     * autre compte et jeton différent de celui enregistré : {@code 409 PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT}, ligne
+     * inchangée ; avec le même jeton (même appareil), l'installation est réattribuée.
      */
     @PutMapping("/api/v1/notifications/devices/{installationId}")
     @PreAuthorize(DEVICE_ROLES)

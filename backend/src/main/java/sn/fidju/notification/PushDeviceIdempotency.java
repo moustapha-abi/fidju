@@ -37,8 +37,9 @@ import sn.fidju.shared.IdGenerator;
  *   <li>réponse déjà mémorisée pour (appelant, clé) : même empreinte (opération et requête), la réponse mémorisée est
  *       renvoyée telle quelle (même code, même corps) avec l'en-tête {@code Idempotent-Replayed: true}, sans retraiter
  *       la requête ; autre empreinte, {@code 422 IDEMPOTENCY_KEY_REUSED}, rien n'est traité ;
- *   <li>sinon l'opération est traitée ; sa réponse est mémorisée dans la même transaction que ses écritures. Une
- *       exception (5xx) annule tout : rien n'est mémorisé, et un renvoi avec la même clé est traité de nouveau.
+ *   <li>sinon l'opération est traitée ; sa réponse, de succès ou d'erreur métier 4xx ({@link PushDeviceException},
+ *       par exemple {@code 409 PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT}), est mémorisée dans la même transaction que ses
+ *       écritures. Une autre exception (5xx) annule tout : rien n'est mémorisé, et un renvoi avec la même clé est traité de nouveau.
  * </ol>
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée : le jeton push n'est lisible ni dans la table ni dans la
@@ -119,8 +120,16 @@ class PushDeviceIdempotency {
                 return replay(stored.get(), hash, call);
             }
 
-            JsonNode body = mapper.valueToTree(action.get());
-            int responseStatus = call.successStatus();
+            JsonNode body;
+            int responseStatus;
+            try {
+                body = mapper.valueToTree(action.get());
+                responseStatus = call.successStatus();
+            } catch (PushDeviceException e) {
+                // Refus métier 4xx : mémorisé avec la clé, comme dans les autres modules (SafetyIdempotency).
+                body = mapper.valueToTree(PushDeviceProblems.body(e, call.instance()));
+                responseStatus = e.code().httpStatus();
+            }
             jdbc.update(INSERT, new MapSqlParameterSource()
                     .addValue("id", ids.newId())
                     .addValue("callerId", call.callerId())
@@ -133,7 +142,11 @@ class PushDeviceIdempotency {
                             "createdAt",
                             clock.instant().truncatedTo(ChronoUnit.MILLIS).atOffset(ZoneOffset.UTC),
                             Types.TIMESTAMP_WITH_TIMEZONE));
-            return success(responseStatus, body);
+            return responseStatus >= 400
+                    ? ResponseEntity.status(responseStatus)
+                            .contentType(PushDeviceProblems.contentType(responseStatus))
+                            .body(body)
+                    : success(responseStatus, body);
         });
     }
 

@@ -13,7 +13,7 @@
  * /api/v1/notifications/devices/{installationId}} ({@code registerPushDevice}, {@code unregisterPushDevice}), rôles
  * {@code PASSENGER} et {@code DRIVER}, {@code Idempotency-Key} obligatoire (table {@code notification_idempotent_requests},
  * migration V35, conservation de 30 jours). Une installation est rattachée à un seul compte (table {@code push_devices}) ;
- * le jeton FCM n'est jamais renvoyé ni journalisé. Contrôleur, service, règles et idempotence restent en visibilité
+ * une installation d'un autre compte n'est reprise qu'avec le jeton déjà enregistré (sinon {@code 409}) ; le jeton FCM n'est jamais renvoyé ni journalisé. Contrôleur, service, règles et idempotence restent en visibilité
  * package. Pas encore : envoi des notifications FCM et SMS de secours (partie 2), durée de conservation des installations.
  *
  * <p>Ne dépend que du paquet technique partagé : le module Comptes dépend de celui-ci (envoi du code SMS), donc les rôles

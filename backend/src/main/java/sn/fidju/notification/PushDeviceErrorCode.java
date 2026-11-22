@@ -6,6 +6,8 @@ enum PushDeviceErrorCode {
     VALIDATION_ERROR(400, "Requête invalide"),
     /** 400 : en-tête {@code Idempotency-Key} absent alors qu'il est obligatoire. */
     IDEMPOTENCY_KEY_MISSING(400, "Clé d'idempotence absente"),
+    /** 409 : installation rattachée à un autre compte, avec un autre jeton que celui reçu (L1-NOT-01, constat C1). */
+    PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT(409, "Installation rattachée à un autre compte"),
     /** 409 : requête de même clé en cours de traitement. */
     IDEMPOTENCY_REQUEST_IN_PROGRESS(409, "Requête en cours de traitement"),
     /** 422 : même clé d'idempotence, requête différente. */

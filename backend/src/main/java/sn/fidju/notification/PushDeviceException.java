@@ -25,6 +25,14 @@ class PushDeviceException extends RuntimeException {
         return new PushDeviceException(PushDeviceErrorCode.VALIDATION_ERROR, field, detail);
     }
 
+    /** Installation rattachée à un autre compte et jeton différent : ni le compte ni le jeton ne sont nommés. */
+    static PushDeviceException ownedByAnotherAccount() {
+        return new PushDeviceException(
+                PushDeviceErrorCode.PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT,
+                "Cette installation est rattachée à un autre compte : elle ne peut être reprise qu'avec le jeton déjà"
+                        + " enregistré pour cet appareil.");
+    }
+
     PushDeviceErrorCode code() {
         return code;
     }
