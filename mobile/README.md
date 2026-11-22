@@ -25,6 +25,7 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | --- | --- | --- |
 | passager | `minSdk` (`android/app/build.gradle.kts`) | 26 (Android 8) |
 | chauffeur | `minSdk` (`android/app/build.gradle.kts`) | 29 (Android 10) |
+| les deux | `android/app/src/main/AndroidManifest.xml` | permission `INTERNET`, `networkSecurityConfig` ; fichier `res/xml/network_security_config.xml` (trafic en clair interdit) |
 | passager | iOS minimum (`IPHONEOS_DEPLOYMENT_TARGET`) | 15.0, valeur du modèle de Flutter 3.47.7 (vérifiée par le script) |
 | passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr`, `wo` ; `CFBundleDevelopmentRegion` = `fr` |
 
@@ -134,6 +135,31 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 - **Récupérer** : sur la page de l'exécution, section *Artifacts*, archive `captures-accueil` (les trois PNG), conservée 14 jours. Avec `gh` : `gh run download <identifiant de l'exécution> -n captures-accueil`. Les artefacts `capture-partielle-*` sont intermédiaires (1 jour). Si la tâche iOS échoue, `captures-accueil` contient quand même les captures Android.
 - **Langue** : français (langue de l'app sous Android, langue du simulateur sous iOS). Barre d'état figée à 12:00 quand l'appareil le permet.
 - La logique est dans `scripts/captures-android.sh` et `scripts/captures-ios.sh`, utilisables en local avec un émulateur ou un simulateur ouvert (usage en tête de chaque script). Les PNG sont contrôlés : non vides, signature PNG, orientation attendue.
+
+## Client d'API (`mobile/shared/lib/src/api/`)
+
+- **https obligatoire.** Hors mode debug, `ApiConfig.fromEnvironment()` refuse au
+  démarrage une `FIDJU_API_BASE_URL` absente ou qui n'est pas en `https`
+  (`ApiConfigException`, sans repli). En debug, `http` n'est admis que vers
+  `10.0.2.2`, `localhost` ou `127.0.0.1`. `ApiClient` ne joint `Authorization:
+  Bearer` que dans ces cas, et ne suit aucune redirection.
+- **Clés d'idempotence.** Une clé fournie par l'appelant doit venir de
+  `IdempotencyKey.generate()` (UUID v4) : jamais composée d'un numéro ou d'un
+  identifiant. `verifyOtp` n'en porte pas et ne passe jamais par la file locale ;
+  la file ne conserve ni code OTP ni jeton.
+- **Journaux.** Ne jamais journaliser ni envoyer à un outil de rapport de
+  plantage `detail`, `title` ni `errors[].message` (texte du serveur) : l'écran
+  affiche le texte traduit qui correspond au `code`.
+- **Adresses.** Aucune donnée personnelle (numéro, position) dans les paramètres
+  d'adresse : elle va dans le corps de la requête.
+- **Android.** `INTERNET` est déclarée dans le manifeste principal des deux apps,
+  avec une `network_security_config` qui interdit le trafic en clair (défense
+  complémentaire : elle ne couvre pas `dart:io`).
+- **À faire dans la story « session et jetons »** (hors de ce socle) : un seul
+  renouvellement sur 401, puis effacement des jetons et retour à la connexion ;
+  effacement immédiat sur 403 `ACCOUNT_DISABLED`, `TABLET_REVOKED` ou
+  `TABLET_IDENTITY_REQUIRED` ; stockage dans le Keystore Android ou le Keychain
+  iOS, jamais dans `shared_preferences`, un fichier ou la file locale.
 
 ## Traductions
 

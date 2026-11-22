@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trafic en clair interdit pour le code Android. Le client Dart (dart:io) n'est
+     pas couvert : sa garde https est dans ApiConfig et ApiClient. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
