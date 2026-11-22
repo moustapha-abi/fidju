@@ -15,6 +15,20 @@ fidju:
     # VALEUR D'ESSAI pour le poste du développeur, pas une valeur décidée : la durée de validité d'une estimation reste
     # à fixer par le product owner (issue #117). Aucune valeur hors du profil dev.
     estimate-validity: ${FIDJU_PRICING_ESTIMATE_VALIDITY:10m}
+  anonymous-access:
+    # VALEURS D'ESSAI pour le poste du développeur, pas des valeurs décidées : les seuils et les fenêtres de la limite de
+    # débit des appels sans compte restent à fixer par le product owner (question 51 du contrat). Aucune valeur hors du
+    # profil dev : sans elles, l'accès sans compte reste fermé.
+    price-estimate:
+      per-ip-limit: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_PER_IP_LIMIT:30}
+      per-ip-window: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_PER_IP_WINDOW:1m}
+      global-limit: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_GLOBAL_LIMIT:300}
+      global-window: ${FIDJU_ANONYMOUS_PRICE_ESTIMATE_GLOBAL_WINDOW:1m}
+    landmarks:
+      per-ip-limit: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_LIMIT:30}
+      per-ip-window: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_WINDOW:1m}
+      global-limit: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_LIMIT:300}
+      global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:1m}
   account:
     keycloak-admin:
       # Faux fournisseur en mémoire sur le poste du développeur : aucun compte n'est créé dans Keycloak.

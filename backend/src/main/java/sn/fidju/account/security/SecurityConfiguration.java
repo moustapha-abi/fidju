@@ -5,6 +5,7 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
@@ -19,11 +20,15 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -41,6 +46,7 @@ import org.springframework.security.oauth2.server.resource.web.BearerTokenResolv
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.fleet.TabletDirectory;
@@ -59,7 +65,10 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/admin/pricing/**} et {@code /api/v1/admin/users/**} : en plus, le rôle {@code ADMIN}, vérifié par
  *       le filtre de la même façon ;
  *   <li>{@code /api/v1/pricing/estimates/**} : en plus, l'un des rôles {@code PASSENGER}, {@code OPERATOR} ou
- *       {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code POST /api/v1/pricing/estimates}
+ *       ({@code createPriceEstimate}) et {@code GET /api/v1/places/landmarks} ({@code listLandmarks}) sont en plus
+ *       ouverts <strong>sans jeton</strong> (ADR 0061, décision 3), à ces seuls chemins exacts, sous la limite de débit
+ *       de {@link AnonymousAccessFilter} ; une autre route reste refusée sans jeton (ADR 0063, décision 8) ;
  *   <li>{@code /api/v1/zones/**} : en plus, en {@code GET}, l'un des rôles de lecture des zones (tous sauf
  *       {@code TABLET}) ; avec toute autre méthode, {@code FLEET_MANAGER} ou {@code ADMIN} ; vérifiés par le filtre de la
  *       même façon ;
@@ -135,7 +144,7 @@ import sn.fidju.fleet.TabletDirectory;
 @Configuration(proxyBeanMethods = false)
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties(FidjuSecurityProperties.class)
+@EnableConfigurationProperties({FidjuSecurityProperties.class, AnonymousAccessProperties.class})
 class SecurityConfiguration {
 
     static final String DEV_PROFILE = "dev";
@@ -400,7 +409,8 @@ class SecurityConfiguration {
             ProblemResponses problemResponses,
             ClientRolePolicy policy,
             TabletEntryControls tabletEntryControls,
-            UserDirectory userDirectory)
+            UserDirectory userDirectory,
+            AnonymousAccess anonymousAccess)
             throws Exception {
         // Refus par défaut de TABLET : la règle générale de /api/** ne l'admet pas (voir la classe).
         String[] contractRolesExceptTablet = Arrays.stream(Role.values())
@@ -425,6 +435,10 @@ class SecurityConfiguration {
                         .requestMatchers(USER_ADMIN_PATHS).hasRole(Role.ADMIN.name())
                         // Estimation du prix : refus au filtre des rôles hors x-roles, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps (même principe que C57).
+                        // createPriceEstimate (ADR 0061, décision 3) : aussi sans jeton, au chemin exact seulement,
+                        // sous la limite de débit de AnonymousAccessFilter ; avec un jeton, mêmes rôles qu'avant.
+                        .requestMatchers(HttpMethod.POST, AnonymousOperation.PRICE_ESTIMATE.path())
+                        .access(anonymousOrRoles(PRICE_ESTIMATE_ROLES))
                         .requestMatchers(PRICE_ESTIMATE_PATHS).hasAnyRole(PRICE_ESTIMATE_ROLES)
                         // Zones : lecture ouverte à tous les rôles sauf TABLET ; toute autre méthode réservée aux rôles
                         // d'écriture, avant toute lecture du corps (même principe que C57).
@@ -462,6 +476,11 @@ class SecurityConfiguration {
                         // Repères locaux (listLandmarks, x-roles [PASSENGER, DRIVER, OPERATOR]) : refus au filtre des
                         // autres rôles, TABLET compris, avant toute lecture des paramètres et quelle que soit la
                         // méthode (même principe que C57).
+                        // listLandmarks (ADR 0061, décision 3) : aussi sans jeton, en GET au chemin exact seulement,
+                        // sous la limite de débit de AnonymousAccessFilter ; toute autre méthode ou sous-chemin
+                        // reste refusé sans jeton.
+                        .requestMatchers(HttpMethod.GET, AnonymousOperation.LANDMARKS.path())
+                        .access(anonymousOrRoles(LANDMARK_READ_ROLES))
                         .requestMatchers(LANDMARK_PATHS).hasAnyRole(LANDMARK_READ_ROLES)
                         // Bouton d'alerte (triggerSafetyAlert, x-roles [PASSENGER, DRIVER]) : refus au filtre des rôles
                         // du back-office et de TABLET, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
@@ -514,6 +533,10 @@ class SecurityConfiguration {
                 .addFilterAfter(
                         new CallingTabletFilter(tabletEntryControls, problemResponses),
                         DisabledAccountFilter.class)
+                // Appels sans compte à createPriceEstimate et listLandmarks : après tous les contrôles d'un jeton, car
+                // il ne s'applique qu'à une requête restée sans authentification.
+                .addFilterAfter(
+                        new AnonymousAccessFilter(anonymousAccess, problemResponses), CallingTabletFilter.class)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -532,6 +555,30 @@ class SecurityConfiguration {
     TabletEntryControls tabletEntryControls(TabletDirectory tabletDirectory, FidjuSecurityProperties properties) {
         return new TabletEntryControls(
                 tabletDirectory, new ServiceAccountTokens(properties.serviceAccountClientClaim()));
+    }
+
+    /** Limite de débit des appels sans compte ({@link AnonymousAccessProperties}) ; vide, l'accès reste fermé. */
+    @Bean
+    AnonymousAccess anonymousAccess(AnonymousAccessProperties properties, Clock clock) {
+        return new AnonymousAccess(properties, clock);
+    }
+
+    /**
+     * Règle d'une opération ouverte sans compte : un appel sans authentification n'est admis que si
+     * {@link AnonymousAccessFilter} l'a admis (limite de débit comprise) ; un appel authentifié doit porter l'un des
+     * {@code roles} ({@code 403} sinon). Un appel sans authentification refusé reçoit {@code 401}.
+     */
+    static AuthorizationManager<RequestAuthorizationContext> anonymousOrRoles(String... roles) {
+        List<String> authorities = Arrays.stream(roles).map(role -> "ROLE_" + role).toList();
+        return (authentication, context) -> {
+            Authentication current = authentication.get();
+            if (current == null || current instanceof AnonymousAuthenticationToken) {
+                return new AuthorizationDecision(
+                        Boolean.TRUE.equals(context.getRequest().getAttribute(AnonymousAccessFilter.ADMITTED)));
+            }
+            return new AuthorizationDecision(current.isAuthenticated()
+                    && current.getAuthorities().stream().anyMatch(a -> authorities.contains(a.getAuthority())));
+        };
     }
 
     @Bean

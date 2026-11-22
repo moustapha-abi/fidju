@@ -14,10 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 class LandmarkController {
 
     /**
-     * {@code x-roles} de {@code listLandmarks} : ni {@code FLEET_MANAGER}, ni {@code SUPPORT}, ni {@code ADMIN}, ni
-     * {@code TABLET}.
+     * {@code x-roles} de {@code listLandmarks} avec un jeton : ni {@code FLEET_MANAGER}, ni {@code SUPPORT}, ni
+     * {@code ADMIN}, ni {@code TABLET}. L'appel sans authentification (ADR 0061, décision 3) est aussi permis ici : le
+     * filtre de sécurité l'admet ou le refuse avant d'arriver au contrôleur, selon la limite de débit des appels sans
+     * compte, et la liste ne dépend alors d'aucun appelant.
      */
-    static final String READ_ROLES = "hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR')";
+    static final String READ_ROLES = "isAnonymous() or hasAnyRole('PASSENGER', 'DRIVER', 'OPERATOR')";
 
     private final LandmarkService landmarks;
 

@@ -98,6 +98,36 @@ class EstimateService {
         return PriceEstimateView.of(estimate);
     }
 
+    /**
+     * Estimation sans compte ({@code createPriceEstimate} sans jeton, ADR 0061, décision 3) : même contrôle de zone et
+     * même tarif en vigueur que {@link #create}, sans réduction ({@code discountXof} 0, {@code amountDueXof} = prix,
+     * code promotionnel {@code null}). <strong>Rien n'est écrit</strong> : ni estimation, ni points, ni réponse mémorisée.
+     * L'identifiant est généré pour respecter le schéma mais ne désigne aucune estimation : {@link PriceEstimates#check}
+     * le traite comme inconnu. Ni point ni identifiant d'appelant n'est journalisé.
+     */
+    @Transactional(readOnly = true)
+    public PriceEstimateView quote(GeoPoint pickup, GeoPoint dropoff) {
+        var validity = properties.requiredEstimateValidity();
+        checkServiceArea(pickup, dropoff);
+        CurrentFare fare = fares.findCurrent().orElseThrow(FareService::noCurrentFare).toCurrentFare();
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+        // Jamais passée au dépôt : sans auteur, sans numéro de client.
+        StoredEstimate unsaved = new StoredEstimate(
+                ids.newId(),
+                fare.id(),
+                fare.priceXof(),
+                0L,
+                fare.priceXof(),
+                pickup,
+                dropoff,
+                null,
+                null,
+                null,
+                now,
+                EstimateRules.expiresAt(now, validity));
+        return PriceEstimateView.of(unsaved);
+    }
+
     private void checkServiceArea(GeoPoint pickup, GeoPoint dropoff) {
         boolean pickupIn = serviceZones.isInServiceArea(pickup);
         boolean dropoffIn = serviceZones.isInServiceArea(dropoff);

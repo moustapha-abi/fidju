@@ -5,6 +5,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -63,6 +64,15 @@ final class PricingActor {
             throw new AccessDeniedException("Appelant non identifié.");
         }
         return userId;
+    }
+
+    /**
+     * Vrai si la requête en cours n'est pas authentifiée par un jeton (appel sans compte, admis par la sécurité du
+     * cœur) : aucun identifiant d'appelant n'existe alors.
+     */
+    static boolean isAnonymous() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication == null || authentication instanceof AnonymousAuthenticationToken;
     }
 
     /** Autorités de la requête en cours ({@code ROLE_*}) ; vide sans authentification. */
