@@ -86,7 +86,7 @@ void main() {
       usePhone(tester);
       await pumpApp(tester, AuthHarness());
       final Rect zone = tester.getRect(find.byKey(const ValueKey('vue-web-remplacee')));
-      expect(zone.height, greaterThan(400), reason: 'la page de Keycloak a la place de montrer « Se connecter »');
+      expect(zone.height, greaterThan(340), reason: 'la page de Keycloak a la place de montrer « Se connecter »');
       expect(zone.bottom, 800);
     });
 

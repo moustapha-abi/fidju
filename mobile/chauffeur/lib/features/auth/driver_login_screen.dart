@@ -105,8 +105,8 @@ class _NativeHeader extends ConsumerWidget {
           Row(
             children: <Widget>[
               FidjuLogo(semanticLabel: l10n.logoLabel),
-              const Spacer(),
-              const _Clock(),
+              const SizedBox(width: FidjuSpacing.sm),
+              const Expanded(child: _Clock()),
             ],
           ),
           if (!collapsed) ...<Widget>[
@@ -165,7 +165,7 @@ class _ClockState extends ConsumerState<_Clock> {
           DakarTime.formatTime(now),
           style: text.displayLarge?.copyWith(color: FidjuColors.white, fontSize: 36),
         ),
-        Text(date, style: text.bodySmall?.copyWith(color: FidjuColors.gray200)),
+        Text(date, textAlign: TextAlign.end, style: text.bodySmall?.copyWith(color: FidjuColors.gray200)),
       ],
     );
   }
