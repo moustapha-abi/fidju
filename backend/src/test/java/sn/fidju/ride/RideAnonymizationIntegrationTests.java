@@ -6,6 +6,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
 import java.time.ZoneOffset;
@@ -164,7 +165,7 @@ class RideAnonymizationIntegrationTests {
 
     @Test
     void aSecondPassDoesNothingAndTheRevisionAdvancesOnce() {
-        UUID id = insert(LIMIT.minusDays(30), "TERMINEE");
+        UUID id = insert(LIMIT.minus(Duration.ofDays(30)), "TERMINEE");
         RideAnonymization task = task(10);
 
         assertThat(task.anonymize().rides()).isEqualTo(1);
@@ -225,7 +226,7 @@ class RideAnonymizationIntegrationTests {
 
     @Test
     void versionEventsAmountsPaymentsAndHandoversAreUntouched() {
-        UUID id = insert(LIMIT.minusDays(1), "TERMINEE");
+        UUID id = insert(LIMIT.minus(Duration.ofDays(1)), "TERMINEE");
         insertCashHandover();
         jdbc.update(
                 "INSERT INTO fidju.ride_events (id, ride_id, sequence, from_status, to_status, actor_role, recorded_at)"
@@ -276,7 +277,7 @@ class RideAnonymizationIntegrationTests {
 
     @Test
     void theLogCarriesOnlyTheCountAndTheLimit(CapturedOutput output) {
-        UUID id = insert(LIMIT.minusDays(2), "TERMINEE");
+        UUID id = insert(LIMIT.minus(Duration.ofDays(2)), "TERMINEE");
 
         task(10).anonymize();
 
@@ -297,7 +298,7 @@ class RideAnonymizationIntegrationTests {
 
     @Test
     void nothingIsLoggedWhenNoRideWasProcessed(CapturedOutput output) {
-        insert(LIMIT.plusDays(1), "TERMINEE");
+        insert(LIMIT.plus(Duration.ofDays(1)), "TERMINEE");
         int before = output.getAll().length();
 
         assertThat(task(10).anonymize().rides()).isZero();
@@ -309,7 +310,7 @@ class RideAnonymizationIntegrationTests {
 
     @Test
     void aRefusedUpdateIsLoggedAndThrownWithTheConstraintNameOnly(CapturedOutput output) {
-        UUID id = insert(LIMIT.minusDays(1), "TERMINEE");
+        UUID id = insert(LIMIT.minus(Duration.ofDays(1)), "TERMINEE");
         JdbcTemplate owner = TestDatabase.owner();
         // Contrainte temporaire, non validée sur l'existant : elle refuse toute ligne écrite avec un marqueur.
         owner.execute("ALTER TABLE fidju.rides ADD CONSTRAINT rides_test_refuse_ck CHECK (anonymized_at IS NULL)"
