@@ -91,6 +91,15 @@ export function rideDriverName(item: Ride): string {
   return [driver.firstName, driver.lastName].filter((part) => !!part).join(' ');
 }
 
+/**
+ * Course anonymisée (ADR 0063) : `anonymizedAt` est renseigné. Seul ce champ la distingue d'une
+ * course hélée dont la destination n'a jamais été saisie ; départ, destination, client et motif
+ * d'annulation n'ont alors jamais à être lus. La course reste pseudonymisée.
+ */
+export function isRideAnonymized(item: Pick<Ride, 'anonymizedAt'> | null | undefined): boolean {
+  return !!item?.anonymizedAt;
+}
+
 /** Libellé d'un lieu ; jamais ses coordonnées. */
 export function ridePlaceLabel(place: Place | null | undefined): string {
   return place?.label?.trim() ?? '';

@@ -23,7 +23,7 @@ import { Ride } from '../../../api/ride.models';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe } from '../../../shared/format.pipes';
-import { formatPhoneNumber, ridePlaceLabel } from '../../rides/ride-format';
+import { formatPhoneNumber, isRideAnonymized, ridePlaceLabel } from '../../rides/ride-format';
 
 /** Taille d'une page de chauffeurs disponibles (`limit` maximal du contrat). */
 export const AVAILABLE_DRIVERS_PAGE_SIZE = 100;
@@ -120,6 +120,7 @@ export class AssignRideForm implements OnInit {
   private driversRequest?: Subscription;
 
   protected readonly placeLabel = ridePlaceLabel;
+  protected readonly anonymized = isRideAnonymized;
   protected readonly phone = formatPhoneNumber;
   protected readonly errorKey = errorMessageKey;
 

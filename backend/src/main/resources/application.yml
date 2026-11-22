@@ -239,6 +239,27 @@ fidju:
     # reste à fixer par le product owner (issue #202, question 1). Vide, le cœur démarre (avertissement) mais aucune
     # alerte n'est créée. Entier d'au moins 1. Seul le profil dev fixe une valeur d'essai.
     silent-tablet-threshold-seconds: ${FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS:}
+  routing:
+    # Service d'itinéraires (temps d'arrivée et distance, RoutingService du module tracking) : « fake » (aucun appel,
+    # distance à vol d'oiseau et vitesse arbitraire de test ; valeur par défaut, tous profils) ou « osrm » (serveur OSRM
+    # auto-hébergé, paramètres fidju.routing.osrm.*). Toute autre valeur empêche le démarrage. Le faux fournisseur ne
+    # sert qu'à exercer le classement des candidats : avec lui, les temps d'arrivée ne sont pas ceux d'un tricycle.
+    provider: ${FIDJU_ROUTING_PROVIDER:fake}
+    osrm:
+      # Adresse du serveur OSRM auto-hébergé (service osrm de infra/docker-compose.yml : http://osrm:5000 dans le réseau
+      # de conteneurs). Obligatoire avec « osrm », sans valeur par défaut, sans effet avec « fake ». Les positions sont
+      # envoyées à ce serveur : il doit être celui de FIDJU, jamais un service public.
+      base-url: ${FIDJU_ROUTING_OSRM_BASE_URL:}
+      # Délais techniques (valeurs par défaut de OsrmProperties répétées ici) : une panne d'OSRM ne doit pas retenir
+      # l'attribution d'une course.
+      connect-timeout: ${FIDJU_ROUTING_OSRM_CONNECT_TIMEOUT:1s}
+      read-timeout: ${FIDJU_ROUTING_OSRM_READ_TIMEOUT:3s}
+  dispatch:
+    offer-expiry:
+      # Pause entre deux recherches des propositions de course échues (L1-DSP-01). Valeur technique, pas une règle
+      # métier : le délai de réponse du chauffeur est le paramètre d'administration offerTimeoutSeconds. Une proposition
+      # est close au plus tard un intervalle après son échéance.
+      interval: ${FIDJU_DISPATCH_OFFER_EXPIRY_INTERVAL:5s}
   notification:
     sms:
       # Fournisseur SMS : « fake » (n'envoie rien, ne journalise jamais le code ; valeur par défaut) ou

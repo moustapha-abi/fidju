@@ -47,6 +47,24 @@ export function ride(overrides: Partial<Ride> = {}): Ride {
 }
 
 /**
+ * Course anonymisée (ADR 0063, contrat 3.12.0) : `anonymizedAt` renseigné, `pickup` absent (clé non
+ * écrite), `dropoff`, nom, numéro et langue du client à `null`, motif d'annulation absent. Les
+ * identifiants du compte passager, du chauffeur et de l'auteur de l'annulation sont gardés.
+ */
+export function anonymizedRide(overrides: Partial<Ride> = {}): Ride {
+  const anonymized = ride({
+    passenger: { id: '0193f0c2-0000-7000-8000-0000000000a1', displayName: null, phoneNumber: null },
+    dropoff: null,
+    customerLanguage: null,
+    anonymizedAt: '2027-11-02T03:00:00Z',
+    ...overrides,
+  });
+  // Clé non écrite, comme la sert le cœur (et non `pickup: null`).
+  delete anonymized.pickup;
+  return anonymized;
+}
+
+/**
  * Repère conforme au schéma `Landmark` du contrat. Les noms, quartiers et points des repères de
  * test sont ceux, publics, de `docs/cartographie/reperes-initiaux.csv` (© les contributeurs
  * d'OpenStreetMap, ODbL) ; les identifiants sont fictifs.

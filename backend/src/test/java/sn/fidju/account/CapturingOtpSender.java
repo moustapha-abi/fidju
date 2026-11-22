@@ -2,18 +2,17 @@ package sn.fidju.account;
 
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import sn.fidju.notification.LoginCode;
-import sn.fidju.notification.SmsGateway;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
 /**
- * Faux fournisseur de test : garde en mémoire les codes « envoyés », pour que le test les saisisse. Simule aussi une
+ * Double de test de la SPI {@link OtpSender} : garde en mémoire les codes « envoyés », pour que le test les saisisse. Simule aussi une
  * panne du fournisseur ({@link #failNextSend}) : le code reçu est gardé à part ({@link #failedCodes}), puis l'envoi
  * lève l'exception donnée.
  */
-final class CapturingSmsGateway implements SmsGateway {
+final class CapturingOtpSender implements OtpSender {
 
     record SentCode(PhoneNumber recipient, String digits, Language language) {
 
@@ -26,13 +25,22 @@ final class CapturingSmsGateway implements SmsGateway {
     private final List<SentCode> sent = new CopyOnWriteArrayList<>();
     private final List<String> failedCodes = new CopyOnWriteArrayList<>();
     private final AtomicReference<Throwable> nextFailure = new AtomicReference<>();
+    private final AtomicBoolean refuseNext = new AtomicBoolean();
+
+    /** Tout numéro est autorisé, sauf si {@link #refuseNextAuthorization} a été appelée (la politique réelle est dans {@code notification}). */
+    @Override
+    public void authorize(PhoneNumber recipient) {
+        if (refuseNext.getAndSet(false)) {
+            throw new OtpSendException();
+        }
+    }
 
     @Override
     public void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language) {
         Throwable failure = nextFailure.getAndSet(null);
         if (failure != null) {
             failedCodes.add(code.digits());
-            CapturingSmsGateway.<RuntimeException>sneakyThrow(failure);
+            CapturingOtpSender.<RuntimeException>sneakyThrow(failure);
         }
         sent.add(new SentCode(recipient, code.digits(), language));
     }
@@ -43,6 +51,11 @@ final class CapturingSmsGateway implements SmsGateway {
      */
     void failNextSend(Throwable failure) {
         nextFailure.set(failure);
+    }
+
+    /** La prochaine autorisation est refusée par la politique d'envoi (comme un numéro hors liste). */
+    void refuseNextAuthorization() {
+        refuseNext.set(true);
     }
 
     /** Chiffres des codes dont l'envoi a échoué. */
@@ -66,6 +79,7 @@ final class CapturingSmsGateway implements SmsGateway {
         sent.clear();
         failedCodes.clear();
         nextFailure.set(null);
+        refuseNext.set(false);
     }
 
     @SuppressWarnings("unchecked")

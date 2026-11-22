@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -71,6 +72,16 @@ class DispatchSettingsApiIntegrationTests {
         owner.update("DELETE FROM fidju.dispatch_settings_changes");
         owner.update("DELETE FROM fidju.dispatch_idempotent_requests");
         TestTablets.ensureRoleTablet(jdbc);
+    }
+
+    /**
+     * Les paramètres saisis par un test ne doivent pas rester pour les suivants : avec des paramètres saisis, une course
+     * qui entre en recherche n'est plus basculée aussitôt chez l'opérateur (L1-DSP-01, partie 4a), ce sur quoi comptent
+     * les tests de bascule et de courses, qui partagent la même base.
+     */
+    @AfterEach
+    void leaveNoSettings() {
+        TestDatabase.owner().update("DELETE FROM fidju.dispatch_settings");
     }
 
     // ---------------------------------------------------------------- jamais saisis

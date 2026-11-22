@@ -30,6 +30,7 @@ import {
   formatPhoneNumber,
   rideDriverName,
   rideOriginKey,
+  isRideAnonymized,
   ridePlaceLabel,
 } from '../rides/ride-format';
 import { AssignRideForm, RideAssigned } from './assign-ride/assign-ride-form';
@@ -183,6 +184,7 @@ export class UnassignedRides implements OnInit {
   protected readonly phone = formatPhoneNumber;
   protected readonly xof = exactXof;
   protected readonly placeLabel = ridePlaceLabel;
+  protected readonly anonymized = isRideAnonymized;
 
   constructor() {
     const timer = setInterval(() => this.tick(), UNASSIGNED_REFRESH_SECONDS * 1000);

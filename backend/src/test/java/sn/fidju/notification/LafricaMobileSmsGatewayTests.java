@@ -28,6 +28,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import sn.fidju.account.LoginCode;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 

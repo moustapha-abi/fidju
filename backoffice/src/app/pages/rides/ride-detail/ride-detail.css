@@ -120,3 +120,14 @@
   align-items: flex-start;
   gap: 12px;
 }
+
+.anonymized-note {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.muted {
+  color: var(--fj-text-secondary);
+}
