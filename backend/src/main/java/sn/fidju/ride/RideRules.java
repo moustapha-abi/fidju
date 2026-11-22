@@ -515,6 +515,15 @@ final class RideRules {
     }
 
     /**
+     * Vrai si une course au statut donné peut être acceptée par le chauffeur à qui elle est proposée (attribution
+     * automatique, L1-DSP-01) : depuis {@code RECHERCHE} seulement (section 6 du dossier : « {@code RECHERCHE -->
+     * ACCEPTEE} »).
+     */
+    static boolean mayBeAcceptedByDriver(RideStatus status) {
+        return status == RideStatus.RECHERCHE;
+    }
+
+    /**
      * Vrai si une course au statut donné attend une attribution par l'opérateur ({@code assignRideManually}) :
      * {@code DISPATCH_OPERATEUR} seulement ; tout autre statut reçoit {@code 409 RIDE_NOT_AWAITING_OPERATOR}.
      */

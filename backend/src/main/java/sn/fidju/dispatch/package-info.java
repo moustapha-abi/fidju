@@ -27,10 +27,25 @@
  * conception, section 6, s'applique dès la première saisie. Une course qui quitte la recherche (annulée, attribuée à
  * la main) voit sa proposition en attente retirée.
  *
- * <p>Pas encore (partie 4b) : routes {@code getCurrentDispatchOffer}, {@code acceptDispatchOffer} et
- * {@code declineDispatchOffer}, attribution du chauffeur à l'acceptation ({@code RideAssignment#assign}), messages
- * {@code /user/queue/dispatch/offers} ({@code DISPATCH_OFFER}, {@code DISPATCH_OFFER_CLOSED}, {@code RIDE_ASSIGNED}).
- * Tant que ces routes n'existent pas, aucun chauffeur ne peut répondre : toute proposition expire.
+ * <p>L1-DSP-01, partie 4b : réponses du chauffeur à une proposition ({@code DispatchOfferController}, rôle
+ * {@code DRIVER}, depuis la tablette du véhicule de la proposition). {@code GET /api/v1/dispatch/offers/current} rend la
+ * proposition en attente et dans son délai (204 sinon). {@code POST /api/v1/dispatch/offers/{offerId}/accept} : dans le
+ * délai, la course passe de {@code RECHERCHE} à {@code ACCEPTEE}, attribuée au chauffeur, à son véhicule et à son
+ * service ouvert par le module Courses ({@link sn.fidju.ride.RideAssignment#assign}, transition journalisée, auteur le
+ * chauffeur) ; la proposition est close {@code ACCEPTED}. {@code POST .../decline} : la proposition est close
+ * {@code DECLINED} et la course est proposée au candidat suivant, ou bascule chez l'opérateur (candidats ou tentatives
+ * épuisés, ou paramètres jamais saisis) ; le chauffeur qui refuse n'est pas reproposé, le statut de la course ne change
+ * pas, le motif est contrôlé mais pas conservé. Refus : {@code 404 RESOURCE_NOT_FOUND} (proposition inconnue, d'un autre
+ * chauffeur ou d'un autre véhicule), {@code 409 OFFER_EXPIRED} (échéance atteinte, y compris pour un refus),
+ * {@code 409 OFFER_ALREADY_ANSWERED} (déjà acceptée, refusée ou retirée, ou course sortie de la recherche),
+ * {@code 409 DRIVER_NOT_AVAILABLE}. {@code Idempotency-Key} obligatoire : réponses et refus métier mémorisés avec la clé
+ * ({@code DispatchIdempotency}), l'acceptation rejouée relisant la course dans son état actuel (ADR 0019).
+ * Acceptation, refus, expiration et retrait passent l'un après l'autre sous le verrou consultatif du module : une seule
+ * issue.
+ *
+ * <p>Pas encore : messages {@code /user/queue/dispatch/offers} ({@code DISPATCH_OFFER}, {@code DISPATCH_OFFER_CLOSED},
+ * {@code RIDE_ASSIGNED}) et notification du chauffeur proposé (L1-NOT-01). Question ouverte, non tranchée : écarter un
+ * tricycle dont une alerte {@code OUT_OF_ZONE} est ouverte.
  *
  * <p>Dépend, par leur API publique, du module Courses ({@link sn.fidju.ride.RideStatusChanged},
  * {@link sn.fidju.ride.RideAssignment}, {@link sn.fidju.ride.RideQueries}), du module Chauffeurs

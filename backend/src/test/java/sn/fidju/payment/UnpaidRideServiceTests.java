@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.time.Clock;
 import java.time.Instant;
@@ -178,6 +179,16 @@ class UnpaidRideServiceTests {
 
         @Override
         public Optional<RideParties> findParties(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<OfferedRide> findOffered(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<JsonNode> findForDriver(UUID rideId, UUID driverId, UUID vehicleId) {
             throw new UnsupportedOperationException();
         }
     }

@@ -42,6 +42,23 @@ public interface RideQueries {
     Optional<RideSearch> findSearch(UUID rideId);
 
     /**
+     * Ce qu'une proposition de course montre au chauffeur ({@code DispatchOffer} du contrat) : statut, départ, arrivée,
+     * prix annoncé, montant dû et mode de paiement, pour le module {@code dispatch} (L1-DSP-01, partie 4b). Course
+     * inconnue : vide. Lu dans la transaction de l'appelant s'il y en a une, sans verrou. Ni le nom ni le numéro du
+     * client n'y figurent.
+     */
+    Optional<OfferedRide> findOffered(UUID rideId);
+
+    /**
+     * La course telle que {@code getRide} la sert au chauffeur qui l'a acceptée, sur le véhicule de sa tablette, pour le
+     * rejeu d'une acceptation ({@code acceptDispatchOffer}, L1-DSP-01, partie 4b) : numéro du client retiré dès que la
+     * course n'est plus {@code ACCEPTEE} ni {@code SUR_PLACE} (ADR 0019). Vide si la course est inconnue, attribuée à un
+     * autre chauffeur ou rattachée à un autre véhicule. Lu dans la transaction de l'appelant s'il y en a une, sans
+     * verrou. La vue porte des positions et un numéro : jamais dans un journal.
+     */
+    Optional<JsonNode> findForDriver(UUID rideId, UUID driverId, UUID vehicleId);
+
+    /**
      * Statut et personnes d'une course, pour le module {@code safety} ({@code triggerSafetyAlert}, L1-SAF-01 : course
      * active, passager et chauffeur attribué, véhicule). Course inconnue : vide. Lu dans la transaction de l'appelant
      * s'il y en a une, sans verrou.
@@ -159,6 +176,53 @@ public interface RideQueries {
         public String toString() {
             return "UnpaidRide[rideId=" + rideId + ", paymentMethod=" + paymentMethod + ", shiftId=" + shiftId
                     + ", endedAt=" + endedAt + ", vue masquée]";
+        }
+    }
+
+    /**
+     * Lieu de départ ou d'arrivée d'une course proposée (schéma {@code Place}). Donnée de position : le
+     * {@code toString} ne montre ni le point ni le libellé.
+     *
+     * @param label libellé lisible, ou {@code null}
+     * @param landmarkId repère choisi, ou {@code null}
+     */
+    record OfferedPlace(GeoPoint point, String label, UUID landmarkId) {
+
+        public OfferedPlace {
+            Objects.requireNonNull(point, "point");
+        }
+
+        @Override
+        public String toString() {
+            return "OfferedPlace[coordonnées et libellé masqués]";
+        }
+    }
+
+    /**
+     * Course telle que la proposition la montre au chauffeur.
+     *
+     * @param dropoff arrivée, ou {@code null} tant qu'elle n'est pas saisie
+     * @param paymentMethod mode de paiement prévu ({@code CASH}, {@code WAVE} ou {@code ORANGE_MONEY})
+     */
+    record OfferedRide(
+            UUID rideId,
+            RideStatus status,
+            OfferedPlace pickup,
+            OfferedPlace dropoff,
+            long announcedPriceXof,
+            long amountDueXof,
+            String paymentMethod) {
+
+        public OfferedRide {
+            Objects.requireNonNull(rideId, "rideId");
+            Objects.requireNonNull(status, "status");
+            Objects.requireNonNull(pickup, "pickup");
+            Objects.requireNonNull(paymentMethod, "paymentMethod");
+        }
+
+        @Override
+        public String toString() {
+            return "OfferedRide[rideId=" + rideId + ", status=" + status + ", lieux masqués]";
         }
     }
 }

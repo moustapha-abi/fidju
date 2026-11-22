@@ -100,7 +100,17 @@ class DispatchAttributionTests {
     private final Set<UUID> closedShifts = new HashSet<>();
     private final RideQueries rideQueries = mock(RideQueries.class);
     private final List<UUID> handedOver = new ArrayList<>();
-    private final RideAssignment rides = rideId -> handedOver.add(rideId);
+    private final RideAssignment rides = new RideAssignment() {
+        @Override
+        public boolean handOverToOperator(UUID rideId) {
+            return handedOver.add(rideId);
+        }
+
+        @Override
+        public DriverAssignment assign(UUID rideId, UUID driverId, UUID vehicleId, UUID shiftId, Instant occurredAt) {
+            throw new UnsupportedOperationException("Hors périmètre de ces tests.");
+        }
+    };
     private final List<Object> published = new ArrayList<>();
     private final ApplicationEventPublisher events = published::add;
 
@@ -446,6 +456,73 @@ class DispatchAttributionTests {
         attribution.expireNext();
 
         assertThat(offers.forRide(RIDE)).hasSize(1);
+        assertThat(offers.pending()).isEmpty();
+        assertThat(handedOver).containsExactly(RIDE);
+    }
+
+    // ---------------------------------------------------------------- refus du chauffeur (partie 4b)
+
+    /** Refus : proposition close, course proposée au suivant au rang suivant, sans reproposer le chauffeur qui a refusé. */
+    @Test
+    void afterADeclineTheRideIsOfferedToTheNextCandidateAndNeverToTheDriverWhoDeclined() {
+        driver(DRIVER_A, 12.561111, 100);
+        driver(DRIVER_B, 12.562222, 200);
+        attribution.start(RIDE);
+        InMemoryDispatchOffers.Stored first = onlyPending();
+        assertThat(first.offer.driverId()).isEqualTo(DRIVER_A);
+        offers.close(first.offer.id(), OfferStatus.DECLINED, clock.instant());
+
+        attribution.proposeNextAfterDecline(RIDE);
+
+        InMemoryDispatchOffers.Stored second = onlyPending();
+        assertThat(second.offer.driverId()).isEqualTo(DRIVER_B);
+        assertThat(second.offer.attempt()).isEqualTo(2);
+        assertThat(handedOver).isEmpty();
+        assertThat(published).hasSize(2);
+    }
+
+    /** Candidats épuisés : le chauffeur qui a refusé n'est pas reproposé, la course passe chez l'opérateur. */
+    @Test
+    void afterADeclineWithNoOtherCandidateTheRideGoesToTheOperatorAndTheDeclinerIsNotOfferedAgain() {
+        driver(DRIVER_A, 12.561111, 100);
+        attribution.start(RIDE);
+        offers.close(onlyPending().offer.id(), OfferStatus.DECLINED, clock.instant());
+
+        attribution.proposeNextAfterDecline(RIDE);
+
+        assertThat(offers.forRide(RIDE)).hasSize(1);
+        assertThat(offers.pending()).isEmpty();
+        assertThat(handedOver).containsExactly(RIDE);
+    }
+
+    /** Tentatives épuisées par des refus : bascule chez l'opérateur, pas de nouvelle proposition. */
+    @Test
+    void afterTheLastAllowedAttemptIsDeclinedTheRideGoesToTheOperator() {
+        driver(DRIVER_A, 12.561111, 100);
+        driver(DRIVER_B, 12.562222, 200);
+        driver(DRIVER_C, 12.563333, 300);
+        attribution.start(RIDE);
+        for (int attempt = 1; attempt <= SETTINGS.maxAttempts(); attempt++) {
+            assertThat(onlyPending().offer.attempt()).isEqualTo(attempt);
+            offers.close(onlyPending().offer.id(), OfferStatus.DECLINED, clock.instant());
+            attribution.proposeNextAfterDecline(RIDE);
+        }
+
+        assertThat(offers.forRide(RIDE)).hasSize(SETTINGS.maxAttempts());
+        assertThat(offers.pending()).isEmpty();
+        assertThat(handedOver).containsExactly(RIDE);
+    }
+
+    /** Les paramètres ont disparu entre-temps : règle de l'ADR 0063, décision 5, comme à l'expiration. */
+    @Test
+    void afterADeclineWithoutSettingsTheRideGoesToTheOperator() {
+        driver(DRIVER_A, 12.561111, 100);
+        attribution.start(RIDE);
+        offers.close(onlyPending().offer.id(), OfferStatus.DECLINED, clock.instant());
+        when(settings.current()).thenReturn(Optional.empty());
+
+        attribution.proposeNextAfterDecline(RIDE);
+
         assertThat(offers.pending()).isEmpty();
         assertThat(handedOver).containsExactly(RIDE);
     }

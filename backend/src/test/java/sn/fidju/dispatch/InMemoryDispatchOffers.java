@@ -71,6 +71,35 @@ final class InMemoryDispatchOffers implements DispatchOffers {
     }
 
     @Override
+    public Optional<StoredOffer> findById(UUID offerId) {
+        return rows.stream().filter(row -> row.offer.id().equals(offerId)).findFirst().map(InMemoryDispatchOffers::stored);
+    }
+
+    @Override
+    public Optional<StoredOffer> findPendingOfDriver(UUID driverId) {
+        return pending().stream()
+                .filter(row -> row.offer.driverId().equals(driverId))
+                .findFirst()
+                .map(InMemoryDispatchOffers::stored);
+    }
+
+    private static StoredOffer stored(Stored row) {
+        NewOffer offer = row.offer;
+        return new StoredOffer(
+                offer.id(),
+                offer.rideId(),
+                offer.driverId(),
+                offer.vehicleId(),
+                offer.shiftId(),
+                offer.attempt(),
+                row.status,
+                offer.pickupEtaSeconds(),
+                offer.pickupDistanceMeters(),
+                offer.offeredAt(),
+                offer.expiresAt());
+    }
+
+    @Override
     public void insert(NewOffer offer) {
         boolean rideBusy = hasPending(offer.rideId());
         boolean driverBusy = driversWithPendingOffer().contains(offer.driverId());

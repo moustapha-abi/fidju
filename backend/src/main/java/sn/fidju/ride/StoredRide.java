@@ -302,6 +302,26 @@ record StoredRide(
         if (!RideRules.isAwaitingOperator(this.status)) {
             throw new IllegalStateException("Course " + id + " non attribuable au statut " + this.status + ".");
         }
+        return assignedTo(driver, now);
+    }
+
+    /**
+     * La même course acceptée par le chauffeur à qui elle était proposée (attribution automatique, L1-DSP-01, partie
+     * 4b) : statut {@code ACCEPTEE}, chauffeur, véhicule et service de son service ouvert, heure d'attribution ;
+     * {@code version} et {@code revision} avancent de 1.
+     *
+     * @param driver chauffeur disponible, avec le véhicule et le service de son service ouvert
+     * @param now heure de réception par le serveur
+     * @throws IllegalStateException si la course n'est pas en {@code RECHERCHE} ({@link RideRules#mayBeAcceptedByDriver})
+     */
+    StoredRide acceptedBy(AvailableDriver driver, Instant now) {
+        if (!RideRules.mayBeAcceptedByDriver(this.status)) {
+            throw new IllegalStateException("Course " + id + " non acceptable au statut " + this.status + ".");
+        }
+        return assignedTo(driver, now);
+    }
+
+    private StoredRide assignedTo(AvailableDriver driver, Instant now) {
         return new StoredRide(
                 id,
                 origin,

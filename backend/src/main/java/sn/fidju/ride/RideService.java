@@ -1,5 +1,6 @@
 package sn.fidju.ride;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -111,6 +112,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     private final Clock clock;
     private final ApplicationEventPublisher events;
     private final RideRealtimeMessages realtime;
+    private final ObjectMapper mapper;
 
     RideService(
             RideRepository rides,
@@ -123,7 +125,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             IdGenerator ids,
             Clock clock,
             ApplicationEventPublisher events,
-            RideRealtimeMessages realtime) {
+            RideRealtimeMessages realtime,
+            ObjectMapper mapper) {
         this.rides = rides;
         this.shifts = shifts;
         this.availability = availability;
@@ -135,6 +138,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         this.clock = clock;
         this.events = events;
         this.realtime = realtime;
+        this.mapper = mapper;
     }
 
     /**
@@ -530,6 +534,69 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 awaiting.version(),
                 awaiting.revision());
         return true;
+    }
+
+    /**
+     * Attribution à l'acceptation d'une proposition (L1-DSP-01, partie 4b), demandée par le module {@code dispatch}
+     * dans sa transaction, dans cet ordre :
+     *
+     * <ol>
+     *   <li>course lue et verrouillée jusqu'à la fin de la transaction ({@link RideRepository#lockById}) ; inconnue ou
+     *       plus en {@code RECHERCHE} (annulée, attribuée à la main, basculée chez l'opérateur entre-temps) :
+     *       {@link AssignmentResult#RIDE_NOT_SEARCHING}, rien n'est écrit ;
+     *   <li>chauffeur relu par le module Chauffeurs ({@link DriverAvailability#lockIfAvailable}), qui verrouille son
+     *       service ouvert, comme {@link #assignByOperator} ; absent, ou sur un autre service ou véhicule que celui de la
+     *       proposition : {@link AssignmentResult#DRIVER_NOT_AVAILABLE}, rien n'est écrit ;
+     *   <li>course écrite au statut {@code ACCEPTEE} avec le chauffeur, le véhicule et le service de son service ouvert
+     *       et l'heure d'attribution, {@code version} et {@code revision} avancées de 1 ; transition
+     *       {@code RECHERCHE} → {@code ACCEPTEE} écrite dans le journal des événements de course avec le chauffeur pour
+     *       auteur et l'heure du geste ({@code occurredAt}) si elle est fournie ; événement {@link RideStatusChanged}
+     *       publié et message {@code RIDE_STATUS_CHANGED} préparé.
+     * </ol>
+     *
+     * <p>La réponse est la vue {@code Ride} que {@code getRide} sert à ce chauffeur (numéro du client compris tant que la
+     * course est {@code ACCEPTEE}, ADR 0019). Aucune exception métier : les refus sont des résultats, qui n'annulent pas
+     * la transaction de l'appelant.
+     */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public DriverAssignment assign(UUID rideId, UUID driverId, UUID vehicleId, UUID shiftId, Instant occurredAt) {
+        Optional<StoredRide> found = rides.lockById(rideId);
+        if (found.isEmpty() || !RideRules.mayBeAcceptedByDriver(found.get().status())) {
+            log.info(
+                    "Course {} non attribuée au chauffeur {} : statut {}.",
+                    rideId,
+                    driverId,
+                    found.map(StoredRide::status).map(Enum::name).orElse("inconnue"));
+            return DriverAssignment.refused(AssignmentResult.RIDE_NOT_SEARCHING);
+        }
+        Optional<AvailableDriver> driver = availability.lockIfAvailable(driverId)
+                .filter(fresh -> fresh.vehicleId().equals(vehicleId) && fresh.shiftId().equals(shiftId));
+        if (driver.isEmpty()) {
+            log.info("Course {} non attribuée : le chauffeur {} n'est plus disponible.", rideId, driverId);
+            return DriverAssignment.refused(AssignmentResult.DRIVER_NOT_AVAILABLE);
+        }
+
+        StoredRide searching = found.get();
+        Instant now = now();
+        StoredRide accepted = searching.acceptedBy(driver.get(), now);
+        rides.updateStatus(searching, accepted);
+        recordTransition(
+                searching,
+                accepted,
+                new RideStatusChanged.Actor(driverId, Role.DRIVER),
+                RideRules.truncated(occurredAt),
+                now);
+        log.info(
+                "Course {} acceptée par le chauffeur {} (service {}, véhicule {}) : version {}, révision {}.",
+                accepted.id(),
+                driverId,
+                accepted.shiftId(),
+                accepted.vehicleId(),
+                accepted.version(),
+                accepted.revision());
+        RideReader reader = new RideReader(driverId, Set.of(Role.DRIVER), accepted.vehicleId());
+        return DriverAssignment.assigned(mapper.valueToTree(view(accepted, reader, new HashMap<>())));
     }
 
     /** Course à payer, verrouillée ({@link RideRepository#lockById}) : voir {@link RidePaymentUpdates#lockForPayment}. */

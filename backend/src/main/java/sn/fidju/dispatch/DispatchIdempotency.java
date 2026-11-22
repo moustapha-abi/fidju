@@ -14,6 +14,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -47,12 +48,19 @@ import sn.fidju.shared.IdGenerator;
  *       {@code 422 IDEMPOTENCY_KEY_REUSED}, rien n'est traité ni mémorisé ;
  *   <li>sinon l'opération est traitée ; sa réponse est mémorisée dans la même transaction que ses écritures (paramètres
  *       et journal). Une exception (5xx) annule tout : rien n'est mémorisé, et un renvoi avec la même clé est traité
- *       de nouveau. Aucun refus métier 4xx ne peut survenir pendant le traitement (le corps est déjà validé, le
- *       {@code sub} est déjà contrôlé) ; les 429 n'existent pas sur cette route.
+ *       de nouveau. Sur les paramètres, aucun refus métier 4xx ne peut survenir pendant le traitement (le corps est
+ *       déjà validé, le {@code sub} est déjà contrôlé). Sur les réponses à une proposition
+ *       ({@code acceptDispatchOffer}, {@code declineDispatchOffer}), un refus métier ({@link DispatchException} :
+ *       {@code OFFER_EXPIRED}, {@code OFFER_ALREADY_ANSWERED}, {@code DRIVER_NOT_AVAILABLE}, {@code RESOURCE_NOT_FOUND})
+ *       est mémorisé comme toute réponse et rejoué à l'identique ; les écritures faites avant le refus (proposition
+ *       retirée) sont validées avec lui ; les 429 n'existent pas sur ces routes.
  * </ol>
  *
- * <p>Seule l'empreinte SHA-256 de la requête est conservée avec la réponse mémorisée (les trois paramètres, qui ne sont
- * pas des données personnelles). Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
+ * <p>Avec la réponse mémorisée, seule l'empreinte SHA-256 de la requête est conservée. Contenu des réponses mémorisées :
+ * paramètres d'attribution, sans donnée personnelle ; refus métier, un Problem Details sans donnée personnelle ;
+ * {@code declineDispatchOffer}, la {@code DispatchOffer} refusée, qui porte le départ et l'arrivée de la course (positions
+ * et libellés de lieux, sans nom ni numéro de client) ; {@code acceptDispatchOffer}, un corps réduit à l'identifiant de la
+ * course ({@code {"id": ...}}), jamais la course complète (nom et numéro du client, lieux), que le rejeu relit. Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
  * {@link DispatchIdempotentResponsePurge}.
  */
 @Component
@@ -95,8 +103,36 @@ class DispatchIdempotency {
      * @param fingerprint forme canonique de la requête ; deux requêtes de même forme sont la même
      * @param successStatus code HTTP de la réponse de succès
      * @param instance chemin de la requête, pour le champ {@code instance} d'une erreur
+     * @param onReplay appliqué au corps d'une réponse de succès mémorisée avant de la rejouer, dans la transaction du
+     *     rejeu ({@code acceptDispatchOffer} : la course est relue dans son état actuel, vue par le chauffeur, ce qui
+     *     retire le numéro du client une fois la prise en charge faite, ADR 0019) ; une {@link DispatchException} levée
+     *     ici est rendue comme refus, sans être mémorisée ; identité pour les autres opérations
+     * @param onStore appliqué au corps d'une réponse de succès avant de la mémoriser : la réponse envoyée reste complète,
+     *     la ligne mémorisée est réduite ({@code acceptDispatchOffer} : l'identifiant de la course seulement, le rejeu
+     *     relisant la course) ; identité pour les autres opérations
      */
-    record Call(UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {}
+    record Call(
+            UUID callerId,
+            UUID key,
+            String operation,
+            String fingerprint,
+            int successStatus,
+            String instance,
+            UnaryOperator<JsonNode> onReplay,
+            UnaryOperator<JsonNode> onStore) {
+
+        /** Requête dont la réponse mémorisée est rejouée telle quelle. */
+        Call(UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {
+            this(callerId, key, operation, fingerprint, successStatus, instance, UnaryOperator.identity(),
+                    UnaryOperator.identity());
+        }
+
+        @Override
+        public String toString() {
+            // L'empreinte canonique peut contenir une position ou un motif libre : jamais dans un journal.
+            return "Call[callerId=" + callerId + ", key=" + key + ", operation=" + operation + "]";
+        }
+    }
 
     /** Réponse mémorisée. */
     private record Stored(byte[] requestHash, int responseStatus, String responseBody) {}
@@ -115,8 +151,19 @@ class DispatchIdempotency {
                 return replay(stored.get(), hash, call);
             }
 
-            JsonNode body = mapper.valueToTree(action.get());
-            int responseStatus = call.successStatus();
+            int responseStatus;
+            JsonNode body;
+            JsonNode storedBody;
+            try {
+                body = mapper.valueToTree(action.get());
+                storedBody = call.onStore().apply(body);
+                responseStatus = call.successStatus();
+            } catch (DispatchException e) {
+                // Refus métier (4xx) : mémorisé comme une réponse, rejoué à l'identique (section « Idempotence »).
+                body = mapper.valueToTree(DispatchProblems.body(e.code(), e.getMessage(), e.field(), call.instance()));
+                storedBody = body;
+                responseStatus = e.code().httpStatus();
+            }
             jdbc.update(INSERT, new MapSqlParameterSource()
                     .addValue("id", ids.newId())
                     .addValue("callerId", call.callerId())
@@ -124,7 +171,7 @@ class DispatchIdempotency {
                     .addValue("operation", call.operation())
                     .addValue("requestHash", hash, Types.BINARY)
                     .addValue("responseStatus", responseStatus)
-                    .addValue("responseBody", body.toString())
+                    .addValue("responseBody", storedBody.toString())
                     .addValue(
                             "createdAt",
                             clock.instant().truncatedTo(ChronoUnit.MILLIS).atOffset(ZoneOffset.UTC),
@@ -163,6 +210,14 @@ class DispatchIdempotency {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Réponse mémorisée illisible.", e);
         }
+        if (stored.responseStatus() < 400) {
+            try {
+                body = call.onReplay().apply(body);
+            } catch (DispatchException e) {
+                // Le chauffeur n'a plus accès à la course : refus actuel, rendu sans être mémorisé.
+                return problem(e.code(), e.getMessage(), e.field(), call.instance());
+            }
+        }
         return ResponseEntity.status(stored.responseStatus())
                 .contentType(DispatchProblems.contentType(stored.responseStatus()))
                 .header(REPLAYED_HEADER, "true")
@@ -170,7 +225,11 @@ class DispatchIdempotency {
     }
 
     private ResponseEntity<JsonNode> problem(DispatchErrorCode code, String detail, String instance) {
-        JsonNode body = mapper.valueToTree(DispatchProblems.body(code, detail, null, instance));
+        return problem(code, detail, null, instance);
+    }
+
+    private ResponseEntity<JsonNode> problem(DispatchErrorCode code, String detail, String field, String instance) {
+        JsonNode body = mapper.valueToTree(DispatchProblems.body(code, detail, field, instance));
         return ResponseEntity.status(code.httpStatus())
                 .contentType(DispatchProblems.contentType(code.httpStatus()))
                 .body(body);
