@@ -4,7 +4,11 @@
   "@appTitle": {
     "description": "Nom de l'application chauffeur, affiché comme titre de l'écran d'accueil et de la fenêtre."
   },
-  "homeTagline": "Tablette du tricycle",
+  "logoLabel": "FIDJU",
+  "@logoLabel": {
+    "description": "Texte accessible du logo FIDJU sur l'écran d'accueil."
+  },
+  "homeTagline": "Téléphone du tricycle",
   "@homeTagline": {
     "description": "Accroche sous le titre de l'écran d'accueil."
   },

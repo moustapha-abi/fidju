@@ -11,6 +11,7 @@ import 'package:chauffeur/features/auth/web_session_cleaner.dart';
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 
 /// Valeurs fictives : aucune configuration de production.
 final DriverAuthConfig testConfig = DriverAuthConfig.parse(
