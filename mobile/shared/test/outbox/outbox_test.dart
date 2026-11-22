@@ -126,6 +126,20 @@ void main() {
       expect((await h.repository.process(force: true)).single.result, isA<Sent>());
     });
 
+    test('401 tardif d’un compte remplacé : la file du nouveau compte n’est pas mise en pause', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{});
+      h.requests.clear();
+      h.reply = (SeenRequest _) {
+        h.users.userId = 'chauffeur-b';
+        return problem(401, 'UNAUTHENTICATED');
+      };
+      await h.repository.process(force: true);
+      expect(h.processor.isPaused, isFalse);
+
+      h.online();
+      expect((await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{})), isA<Sent>());
+    });
+
     test('ordre conservé : une fermeture de service reste derrière les encaissements', () async {
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
       await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2});
@@ -207,6 +221,23 @@ void main() {
 
       expect(outcomes, isEmpty);
       expect(h.requests, isEmpty);
+      expect(await rows(), isEmpty);
+    });
+
+    test('une action devenue trop ancienne pendant le cycle est supprimée, jamais envoyée', () async {
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 1});
+      await h.repository.enqueue(operation: collectPayment, body: <String, Object?>{'n': 2});
+      h.requests.clear();
+      // Juste avant l'échéance ; l'envoi de la première fait dépasser celle de la seconde.
+      h.now = h.now.add(const Duration(hours: 71, minutes: 59));
+      h.reply = (SeenRequest _) {
+        h.now = h.now.add(const Duration(minutes: 2));
+        return ok();
+      };
+      final List<OutboxOutcome> outcomes = await h.repository.process(force: true);
+
+      expect(outcomes, hasLength(1));
+      expect(h.requests, hasLength(1));
       expect(await rows(), isEmpty);
     });
 

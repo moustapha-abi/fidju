@@ -84,6 +84,14 @@ class OutboxProcessor {
       if (!force && notBefore != null && _now().isBefore(notBefore)) break;
       // Le compte a pu changer pendant le cycle : jamais sous le jeton d'un autre.
       if (await _users.currentUserId() != userId) break;
+      // Les envois précédents ont pu faire passer l'action au-delà de l'âge
+      // maximal : elle est supprimée, jamais envoyée (la clé a pu expirer côté
+      // serveur, ADR 0014, point 7).
+      if (entry.createdAt.toUtc().isBefore(_now().toUtc().subtract(config.maxAge))) {
+        _notBefore.remove(entry.idempotencyKey);
+        await _store.delete(entry.idempotencyKey);
+        continue;
+      }
 
       final OutboxOutcome? outcome = await _attempt(entry);
       if (outcome == null) break;
@@ -118,7 +126,9 @@ class OutboxProcessor {
           await _keep(entry, problem.code ?? '${problem.status}', problem.retryAfter ?? config.defaultRetryAfter);
           return null;
         case ApiErrorKind.authRequired:
-          _paused = true;
+          // Le refus ne concerne que la session de l'auteur : si le compte a
+          // changé depuis, la file du nouveau compte n'est pas mise en pause.
+          if (await _users.currentUserId() == entry.userId) _paused = true;
           await _keep(entry, problem.code ?? '${problem.status}', Duration.zero);
           return null;
         case ApiErrorKind.userFixable:
