@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,12 +24,31 @@ class DestinationScreen extends ConsumerStatefulWidget {
   ConsumerState<DestinationScreen> createState() => _DestinationScreenState();
 }
 
-class _DestinationScreenState extends ConsumerState<DestinationScreen> {
+class _DestinationScreenState extends ConsumerState<DestinationScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _controller = TextEditingController();
   String _query = '';
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Le catalogue survit à l'écran : sa fraîcheur est réévaluée à chaque ouverture.
+    Future<void>.microtask(_revalidate);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _revalidate();
+  }
+
+  void _revalidate() {
+    if (mounted) unawaited(ref.read(landmarkCatalogProvider.notifier).revalidate());
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }

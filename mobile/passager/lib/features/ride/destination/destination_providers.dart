@@ -72,7 +72,32 @@ class LandmarkCatalogNotifier extends AsyncNotifier<LandmarkCatalog> {
   /// Relance la première récupération après une erreur.
   void retry() => ref.invalidateSelf();
 
+  /// Réévalue la copie à chaque ouverture de l'écran et au retour de l'app au
+  /// premier plan : la liste est redemandée si la copie a plus d'un jour (ou
+  /// est datée du futur), y compris après un échec faute de réseau, puisque
+  /// l'échec ne réécrit pas la copie. Une copie récente ne déclenche aucune
+  /// requête : au plus une récupération réussie par jour.
+  Future<void> revalidate() async {
+    if (!state.hasValue || state.isLoading || _refreshing) return;
+    final StoredLandmarks? stored = await ref.read(landmarkStoreProvider).read();
+    if (stored == null || !ref.mounted) return;
+    final Duration age = ref.read(landmarkClockProvider)().difference(stored.fetchedAt);
+    if (age.isNegative || age >= landmarkRefreshInterval) await _refresh(stored);
+  }
+
+  bool _refreshing = false;
+
   Future<void> _refresh(StoredLandmarks stored) async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      await _fetchOverCopy(stored);
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  Future<void> _fetchOverCopy(StoredLandmarks stored) async {
     // Laisse `build` rendre la copie avant de publier un nouvel état.
     await Future<void>.delayed(Duration.zero);
     try {

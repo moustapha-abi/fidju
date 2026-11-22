@@ -176,6 +176,62 @@ void main() {
     });
   });
 
+  group('réévaluation à la réouverture (catalogue gardé en mémoire)', () {
+    test('copie récente : aucune requête ; plus d\'un jour après : liste redemandée', () async {
+      DateTime now = fixedNow;
+      final FakeApiClient client = clientReturning(sampleLandmarks.sublist(0, 2));
+      final MemoryStore store = MemoryStore(
+        StoredLandmarks(fetchedAt: fixedNow.subtract(const Duration(hours: 1)), items: sampleLandmarks),
+      );
+      final ProviderContainer container = ProviderContainer(
+        overrides: overridesFor(client, store: store, clock: () => now),
+      );
+      addTearDown(container.dispose);
+      container.listen(landmarkCatalogProvider, (_, _) {});
+
+      await load(container);
+      await container.read(landmarkCatalogProvider.notifier).revalidate();
+      await settle();
+      expect(client.calls, isEmpty, reason: 'copie de moins d\'un jour');
+
+      now = fixedNow.add(const Duration(days: 1));
+      await container.read(landmarkCatalogProvider.notifier).revalidate();
+      await settle();
+
+      expect(client.calls, hasLength(1));
+      expect(container.read(landmarkCatalogProvider).requireValue.items, hasLength(2));
+      expect(store.stored!.fetchedAt, now);
+
+      await container.read(landmarkCatalogProvider.notifier).revalidate();
+      await settle();
+      expect(client.calls, hasLength(1), reason: 'au plus une récupération réussie par jour');
+    });
+
+    test('hors connexion puis réseau revenu : le bandeau disparaît à la réouverture', () async {
+      bool online = false;
+      final FakeApiClient client = FakeApiClient((RecordedCall call) async {
+        if (!online) throw const NetworkUnavailable(NetworkFailure.timeout);
+        return page(sampleLandmarks);
+      });
+      final MemoryStore store = MemoryStore(
+        StoredLandmarks(fetchedAt: fixedNow.subtract(const Duration(days: 2)), items: sampleLandmarks),
+      );
+      final ProviderContainer container = containerFor(client, store);
+      container.listen(landmarkCatalogProvider, (_, _) {});
+
+      await load(container);
+      await settle();
+      expect(container.read(landmarkCatalogProvider).requireValue.offline, isTrue);
+
+      online = true;
+      await container.read(landmarkCatalogProvider.notifier).revalidate();
+      await settle();
+
+      expect(container.read(landmarkCatalogProvider).requireValue.offline, isFalse);
+      expect(store.stored!.fetchedAt, fixedNow);
+    });
+  });
+
   group('destination choisie', () {
     test('aucune au départ ; le choix expose id, nom et point', () {
       final ProviderContainer container = ProviderContainer();
