@@ -97,12 +97,6 @@ class HomeScreen extends StatelessWidget {
                             ),
                           ),
                         ),
-                        const SizedBox(height: FidjuSpacing.lg),
-                        Text(
-                          l10n.currentLanguage,
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodyMedium?.copyWith(color: FidjuColors.white),
-                        ),
                       ],
                     ),
                   ),

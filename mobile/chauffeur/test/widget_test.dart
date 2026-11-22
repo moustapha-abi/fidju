@@ -41,8 +41,7 @@ void main() {
     expect(find.text(fr.appTitle), findsOneWidget);
     expect(find.text(fr.homeTagline), findsOneWidget);
     expect(find.text(fr.homeStatus), findsOneWidget);
-    expect(fr.currentLanguage, 'Langue\u00a0: français');
-    expect(find.text('Langue\u00a0: français'), findsOneWidget);
+    expect(find.textContaining('Langue'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
