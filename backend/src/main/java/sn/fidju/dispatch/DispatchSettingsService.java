@@ -5,14 +5,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * API publique du module Attribution : lecture des paramètres d'attribution en vigueur (L1-DSP-01), pour la future
- * attribution automatique (partie 4 : classement, propositions successives). La modification et sa journalisation
- * restent internes au module ({@link DispatchSettingsAdministration}, route d'administration).
+ * API publique du module Attribution : lecture des paramètres d'attribution en vigueur (L1-DSP-01), lue par
+ * l'attribution automatique ({@link DispatchAttribution}) à chaque course qui entre en recherche et à chaque
+ * proposition suivante. La modification et sa journalisation restent internes au module
+ * ({@link DispatchSettingsAdministration}, route d'administration).
  *
  * <p>Aucune valeur par défaut : tant qu'aucun {@code updateDispatchSettings} n'a réussi, {@link #current()} rend un
- * {@link Optional} vide. Ce que le cœur fait alors n'est pas décidé (question ouverte 11 du README du contrat) ; cette
- * lecture n'est pas encore utilisée, la bascule en dispatch opérateur de l'ADR 0039 ({@link OperatorHandover}) ne la
- * consulte pas.
+ * {@link Optional} vide, et le cœur bascule aussitôt chez l'opérateur toute course qui entre en recherche (ADR 0063,
+ * décision 5).
  */
 @Service
 @Transactional(readOnly = true)

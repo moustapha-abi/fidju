@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import sn.fidju.shared.GeoPoint;
 
 /**
  * Lecture des courses par les autres modules ({@code docs/conception/evenements-modules.md}, section 3.6 :
@@ -34,6 +35,13 @@ public interface RideQueries {
     List<UnpaidRide> findUnpaidRides(UnpaidRideCriteria criteria, UnpaidRidePosition after, int limit);
 
     /**
+     * Ce qu'il faut pour chercher un chauffeur à une course : son statut et son point de départ, pour le module
+     * {@code dispatch} (attribution automatique, L1-DSP-01). Course inconnue : vide. Lu dans la transaction de
+     * l'appelant s'il y en a une, sans verrou.
+     */
+    Optional<RideSearch> findSearch(UUID rideId);
+
+    /**
      * Statut et personnes d'une course, pour le module {@code safety} ({@code triggerSafetyAlert}, L1-SAF-01 : course
      * active, passager et chauffeur attribué, véhicule). Course inconnue : vide. Lu dans la transaction de l'appelant
      * s'il y en a une, sans verrou.
@@ -43,6 +51,26 @@ public interface RideQueries {
      * course ne peut donc pas être établie.
      */
     Optional<RideParties> findParties(UUID rideId);
+
+    /**
+     * Statut et départ d'une course, pour la recherche d'un chauffeur. Le départ est une position : le
+     * {@code toString} ne le montre pas, et aucun appelant ne le journalise.
+     *
+     * @param pickup point de départ de la course
+     */
+    record RideSearch(UUID rideId, RideStatus status, GeoPoint pickup) {
+
+        public RideSearch {
+            Objects.requireNonNull(rideId, "rideId");
+            Objects.requireNonNull(status, "status");
+            Objects.requireNonNull(pickup, "pickup");
+        }
+
+        @Override
+        public String toString() {
+            return "RideSearch[rideId=" + rideId + ", status=" + status + ", départ masqué]";
+        }
+    }
 
     /**
      * Statut et personnes d'une course. Identifiants seulement : ni nom, ni numéro, ni position.

@@ -1,10 +1,13 @@
 package sn.fidju.dispatch;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -14,41 +17,52 @@ import sn.fidju.ride.RideStatus;
 import sn.fidju.ride.RideStatusChanged;
 
 /**
- * Règle de la bascule en dispatch opérateur (L1-DSP-02), sans base : courses simulées. Tant que l'attribution
- * automatique (L1-DSP-01) n'existe pas, toute course qui entre en {@code RECHERCHE} bascule aussitôt (décision du
- * product owner du 1er novembre 2026), sans lire la disponibilité des chauffeurs.
+ * Aiguillage de l'écouteur des transitions de course (L1-DSP-02 et L1-DSP-01, partie 4a), sans base : l'attribution
+ * est simulée. Une course qui entre en {@code RECHERCHE} lance l'attribution ; une course qui en sort retire sa
+ * proposition en attente ; rien d'autre ne fait rien. La décision elle-même (proposition ou bascule) est éprouvée par
+ * {@link DispatchAttributionTests}.
  */
 class OperatorHandoverTests {
 
     private static final Instant NOW = Instant.parse("2026-11-01T08:00:00Z");
     private static final UUID RIDE = UUID.fromString("0190d0a0-0000-7000-8000-0000000007a1");
 
-    private final List<UUID> handedOver = new ArrayList<>();
-    private final OperatorHandover handover = new OperatorHandover(rideId -> handedOver.add(rideId));
+    private final DispatchAttribution attribution = mock(DispatchAttribution.class);
+    private final OperatorHandover handover = new OperatorHandover(attribution);
 
     @Test
-    void aRideEnteringTheSearchIsHandedOverToTheOperatorAtOnce() {
+    void aRideEnteringTheSearchStartsTheAttribution() {
         handover.on(changed(RideStatus.DEMANDEE, RideStatus.RECHERCHE));
 
-        assertThat(handedOver).containsExactly(RIDE);
+        verify(attribution).start(RIDE);
+        verify(attribution, never()).withdraw(RIDE);
     }
 
-    /** Livré deux fois, l'événement redemande la bascule ; c'est la transition qui ne se fait qu'une fois (règle 7). */
+    /** Livré deux fois, l'événement relance l'attribution ; c'est elle qui n'agit qu'une fois (règle 7). */
     @Test
-    void aReplayedEventAsksForTheHandOverAgain() {
+    void aReplayedEventStartsTheAttributionAgain() {
         handover.on(changed(RideStatus.DEMANDEE, RideStatus.RECHERCHE));
         handover.on(changed(RideStatus.DEMANDEE, RideStatus.RECHERCHE));
 
-        assertThat(handedOver).containsExactly(RIDE, RIDE);
+        verify(attribution, times(2)).start(RIDE);
     }
 
-    /** Seule l'entrée en RECHERCHE déclenche la décision ; les autres transitions sont ignorées. */
-    @ParameterizedTest(name = "vers {0}")
+    @ParameterizedTest(name = "de RECHERCHE vers {0}")
     @EnumSource(value = RideStatus.class, names = "RECHERCHE", mode = EnumSource.Mode.EXCLUDE)
-    void otherTransitionsAreIgnored(RideStatus to) {
+    void aRideLeavingTheSearchWithdrawsItsPendingOffer(RideStatus to) {
         handover.on(changed(RideStatus.RECHERCHE, to));
 
-        assertThat(handedOver).isEmpty();
+        verify(attribution).withdraw(RIDE);
+        verify(attribution, never()).start(RIDE);
+    }
+
+    /** Ni l'entrée en recherche ni sa sortie : ignoré. */
+    @ParameterizedTest(name = "de DISPATCH_OPERATEUR vers {0}")
+    @EnumSource(value = RideStatus.class, names = "RECHERCHE", mode = EnumSource.Mode.EXCLUDE)
+    void otherTransitionsAreIgnored(RideStatus to) {
+        handover.on(changed(RideStatus.DISPATCH_OPERATEUR, to));
+
+        verifyNoInteractions(attribution);
     }
 
     @Test
@@ -56,9 +70,9 @@ class OperatorHandoverTests {
         assertThat(OperatorHandover.startsSearch(changed(RideStatus.DEMANDEE, RideStatus.RECHERCHE))).isTrue();
         assertThat(OperatorHandover.startsSearch(changed(RideStatus.RECHERCHE, RideStatus.DISPATCH_OPERATEUR)))
                 .isFalse();
-        assertThat(OperatorHandover.handsOverAtOnce(changed(RideStatus.DEMANDEE, RideStatus.RECHERCHE))).isTrue();
-        assertThat(OperatorHandover.handsOverAtOnce(changed(RideStatus.RECHERCHE, RideStatus.DISPATCH_OPERATEUR)))
-                .isFalse();
+        assertThat(OperatorHandover.leavesSearch(changed(RideStatus.RECHERCHE, RideStatus.ACCEPTEE))).isTrue();
+        assertThat(OperatorHandover.leavesSearch(changed(RideStatus.DEMANDEE, RideStatus.RECHERCHE))).isFalse();
+        assertThat(OperatorHandover.leavesSearch(changed(null, RideStatus.DEMANDEE))).isFalse();
     }
 
     private static RideStatusChanged changed(RideStatus from, RideStatus to) {

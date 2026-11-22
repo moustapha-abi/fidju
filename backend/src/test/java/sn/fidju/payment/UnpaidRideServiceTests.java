@@ -165,6 +165,11 @@ class UnpaidRideServiceTests {
         }
 
         @Override
+        public Optional<RideSearch> findSearch(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public Optional<RideParties> findParties(UUID rideId) {
             throw new UnsupportedOperationException();
         }
