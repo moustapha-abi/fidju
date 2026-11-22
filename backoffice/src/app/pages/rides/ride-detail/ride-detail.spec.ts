@@ -9,7 +9,7 @@ import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
 import { problem } from '../../../../testing/fleet-fixtures';
-import { ride } from '../../../../testing/ride-fixtures';
+import { anonymizedRide, ride } from '../../../../testing/ride-fixtures';
 import { DriverSummary, Ride, RideCancellationInfo } from '../../../api/ride.models';
 import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
@@ -75,6 +75,40 @@ const CANCELLED: Ride = {
   cancellation: CANCELLATION,
   cancelledAt: '2026-10-31T09:52:00Z',
 };
+
+const LEAKY = ride({
+  id: 'r-leak',
+  origin: 'OPERATEUR',
+  status: 'ANNULEE',
+  anonymizedAt: '2027-11-01T03:00:00Z',
+  passenger: { id: 'p-1', displayName: 'LEAK-NOM', phoneNumber: '+221770009999' },
+  pickup: { point: { lat: 12.5, lng: -16.2 }, label: 'LEAK-DEPART' },
+  dropoff: { point: { lat: 12.6, lng: -16.3 }, label: 'LEAK-ARRIVEE' },
+  cancellation: {
+    cancelledBy: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+    reason: 'LEAK-MOTIF',
+    fromStatus: 'DEMANDEE',
+    cancelledAt: '2026-10-31T09:52:00Z',
+  },
+});
+
+/** Texte rendu et tous les noms accessibles (`aria-label`) d'un élément. */
+function exposed(node: Element): string {
+  const labels = Array.from(node.querySelectorAll('[aria-label]')).map((item) =>
+    item.getAttribute('aria-label'),
+  );
+  return `${node.textContent} ${labels.join(' ')}`;
+}
+
+/** Valeurs qui doivent rester invisibles quand `anonymizedAt` est renseigné, même si servies. */
+const LEAKS = ['LEAK-', '77 000 99 99', '770009999'];
+
+function expectNoLeak(node: Element): void {
+  const shown = exposed(node);
+  for (const leak of LEAKS) {
+    expect(shown).not.toContain(leak);
+  }
+}
 
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -503,6 +537,129 @@ describe('Courses : détail d’une course', () => {
         expect(spy).not.toHaveBeenCalled();
         spy.mockRestore();
       }
+    });
+  });
+
+  describe('course anonymisée', () => {
+    const ANONYMIZED = anonymizedRide({ id: 'r-anon', origin: 'OPERATEUR', status: 'PAYEE' });
+    const ANONYMIZED_CANCELLED = anonymizedRide({
+      id: 'r-anon-c',
+      origin: 'OPERATEUR',
+      status: 'ANNULEE',
+      cancellation: {
+        cancelledBy: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+        fromStatus: 'DISPATCH_OPERATEUR',
+        cancelledAt: '2026-10-31T09:52:00Z',
+      },
+      cancelledAt: '2026-10-31T09:52:00Z',
+    });
+
+    it('affiche la mention, sans départ ni destination ni « undefined », et dit que la course reste une donnée personnelle', async () => {
+      expect('pickup' in ANONYMIZED).toBe(false);
+      await render([ANONYMIZED]);
+      await openWith(ANONYMIZED.id, ANONYMIZED);
+
+      expect(field('ride-detail-anonymized')).toContain('Course anonymisée le 02/11/2027');
+      expect(field('ride-detail-anonymized')).toContain(
+        "la langue du client, l'indication pour le chauffeur",
+      );
+      expect(field('ride-detail-anonymized')).toContain('(pseudonymisée).');
+      expect(field('ride-detail-anonymized')).toContain('encore une donnée personnelle');
+      expect(field('ride-detail-pickup')).toBe('Effacé (course anonymisée)');
+      expect(field('ride-detail-dropoff')).toBe('Effacé (course anonymisée)');
+      expect(text(detail())).not.toContain('undefined');
+      expect(text(detail())).not.toContain('Lieu sans libellé');
+      expect(text(detail())).not.toContain('Destination non saisie');
+      // Les montants et le paiement sont gardés.
+      expect(pairs('ride-detail-amounts')).toContain('Prix annoncé : 500 FCFA');
+    });
+
+    it('affiche une course anonymisée annulée, au motif effacé, avec l’auteur et l’heure gardés', async () => {
+      await render([ANONYMIZED_CANCELLED]);
+      await openWith(ANONYMIZED_CANCELLED.id, ANONYMIZED_CANCELLED);
+
+      expect(field('ride-detail-reason')).toBe('Effacé (course anonymisée)');
+      expect(field('ride-detail-cancelled-by')).toBe("Opérateur d'exploitation");
+      expect(field('ride-detail-cancelled-at')).toBe('31/10/2026 · 09:52');
+      expect(text(detail())).not.toContain('undefined');
+    });
+
+    it('lit l’historique aux positions et motifs nuls sans erreur', async () => {
+      await render([ANONYMIZED_CANCELLED]);
+      await openWith(ANONYMIZED_CANCELLED.id, ANONYMIZED_CANCELLED);
+      expectHistory(ANONYMIZED_CANCELLED.id).flush({
+        items: [
+          {
+            id: 'e-1',
+            rideId: ANONYMIZED_CANCELLED.id,
+            sequence: 1,
+            fromStatus: null,
+            toStatus: 'DEMANDEE',
+            actor: { userId: null, role: 'SYSTEM', displayName: null },
+            position: null,
+            reason: null,
+            occurredAt: '2026-10-31T09:40:00Z',
+            recordedAt: '2026-10-31T09:40:01Z',
+          },
+          {
+            id: 'e-2',
+            rideId: ANONYMIZED_CANCELLED.id,
+            sequence: 2,
+            fromStatus: 'DEMANDEE',
+            toStatus: 'ANNULEE',
+            actor: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+            position: null,
+            reason: null,
+            occurredAt: '2026-10-31T09:52:00Z',
+            recordedAt: '2026-10-31T09:52:01Z',
+          },
+        ],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(drawer().querySelectorAll('[data-testid="ride-event-transition"]').length).toBe(2);
+      expect(text(drawer().querySelector('[data-testid="ride-history"]'))).not.toContain(
+        'undefined',
+      );
+    });
+
+    it('ne lit jamais les valeurs restantes d’une course marquée anonymisée : ni texte, ni aria-label', async () => {
+      await render([LEAKY]);
+      await openWith(LEAKY.id, LEAKY);
+      expectHistory(LEAKY.id).flush({
+        items: [
+          {
+            id: 'e-1',
+            rideId: LEAKY.id,
+            sequence: 1,
+            fromStatus: 'DEMANDEE',
+            toStatus: 'ANNULEE',
+            actor: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+            position: { lat: 12.5, lng: -16.2 },
+            reason: 'LEAK-MOTIF',
+            occurredAt: '2026-10-31T09:52:00Z',
+            recordedAt: '2026-10-31T09:52:01Z',
+          },
+        ],
+        nextCursor: null,
+      });
+      await settle();
+
+      expect(field('ride-detail-reason')).toBe('Effacé (course anonymisée)');
+      expect(field('ride-detail-pickup')).toBe('Effacé (course anonymisée)');
+      expect(field('ride-detail-dropoff')).toBe('Effacé (course anonymisée)');
+      expectNoLeak(root);
+    });
+
+    it('ne marque pas comme anonymisée une course hélée sans destination : affichage inchangé', async () => {
+      const hailed = ride({ id: 'r-h', origin: 'HELEE', dropoff: null });
+      await render([hailed]);
+      await openWith(hailed.id, hailed);
+
+      expect(drawer().querySelector('[data-testid="ride-detail-anonymized"]')).toBeNull();
+      expect(field('ride-detail-dropoff')).toBe('Destination non saisie');
+      expect(field('ride-detail-pickup')).toBe('Gare routière (démo)');
     });
   });
 

@@ -29,6 +29,7 @@ import {
   rideDriverName,
   rideOriginKey,
   ridePaymentMethodKey,
+  isRideAnonymized,
   ridePlaceLabel,
   rideStatusKey,
 } from '../ride-format';
@@ -97,6 +98,7 @@ export class RideDetail implements OnInit {
   protected readonly paymentMethodKey = ridePaymentMethodKey;
   protected readonly cancelledByKey = rideCancelledByKey;
   protected readonly placeLabel = ridePlaceLabel;
+  protected readonly anonymized = isRideAnonymized;
   protected readonly driverName = rideDriverName;
   protected readonly xof = exactXof;
 

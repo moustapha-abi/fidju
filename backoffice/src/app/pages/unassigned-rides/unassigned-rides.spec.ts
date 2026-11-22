@@ -14,7 +14,7 @@ import {
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem } from '../../../testing/fleet-fixtures';
-import { ride } from '../../../testing/ride-fixtures';
+import { anonymizedRide, ride } from '../../../testing/ride-fixtures';
 import { Ride, RideStatus } from '../../api/ride.models';
 import { routes } from '../../app.routes';
 import { roleGuard } from '../../auth/auth.guards';
@@ -75,6 +75,24 @@ const NEWEST = ride({
   vehicle: null,
   createdAt: '2026-11-02T10:29:40Z',
 });
+
+/** Texte rendu et tous les noms accessibles (`aria-label`) d'un élément. */
+function exposed(node: Element): string {
+  const labels = Array.from(node.querySelectorAll('[aria-label]')).map((item) =>
+    item.getAttribute('aria-label'),
+  );
+  return `${node.textContent} ${labels.join(' ')}`;
+}
+
+/** Valeurs qui doivent rester invisibles quand `anonymizedAt` est renseigné, même si servies. */
+const LEAKS = ['LEAK-', '77 000 99 99', '770009999'];
+
+function expectNoLeak(node: Element): void {
+  const shown = exposed(node);
+  for (const leak of LEAKS) {
+    expect(shown).not.toContain(leak);
+  }
+}
 
 function text(node: Element | null | undefined): string {
   return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
@@ -223,6 +241,54 @@ describe('Demandes sans chauffeur : liste', () => {
       ]);
       expect(cells(2)[0]).toBe("02/11/2026 · 10:29 Attente : moins d'1 min");
       expect(cells(2)[3]).toBe('—');
+    });
+
+    it('affiche une demande anonymisée sans erreur, avec la mention, et des actions nommées sans départ', async () => {
+      const anonymized = anonymizedRide({
+        id: 'r-anon',
+        origin: 'OPERATEUR',
+        status: 'DISPATCH_OPERATEUR',
+        createdAt: '2026-10-01T09:15:00Z',
+        driver: null,
+        vehicle: null,
+      });
+      await load([anonymized]);
+
+      const row = rows()[0];
+      expect(visible(row.querySelector('[data-testid="ride-erased-trip"]'))).toBe(
+        'Effacé (course anonymisée)',
+      );
+      expect(visible(row.querySelector('[data-testid="ride-customer"]'))).toBe(
+        'Effacé (course anonymisée)',
+      );
+      expect(text(row)).not.toContain('undefined');
+      expect(
+        Array.from(row.querySelectorAll('button')).map((item) => item.getAttribute('aria-label')),
+      ).toEqual([
+        'Attribuer la course anonymisée demandée le 01/10/2026 · 09:15',
+        'Annuler la course anonymisée demandée le 01/10/2026 · 09:15',
+      ]);
+    });
+
+    it('ne lit jamais les valeurs restantes d’une demande marquée anonymisée : ni texte, ni aria-label', async () => {
+      const leaky = ride({
+        id: 'r-leak',
+        origin: 'OPERATEUR',
+        status: 'DISPATCH_OPERATEUR',
+        anonymizedAt: '2027-11-01T03:00:00Z',
+        passenger: { id: 'p-1', displayName: 'LEAK-NOM', phoneNumber: '+221770009999' },
+        pickup: { point: { lat: 12.5, lng: -16.2 }, label: 'LEAK-DEPART' },
+        dropoff: { point: { lat: 12.6, lng: -16.3 }, label: 'LEAK-ARRIVEE' },
+        cancellation: {
+          cancelledBy: { userId: 'u-9', role: 'OPERATOR', displayName: null },
+          reason: 'LEAK-MOTIF',
+          fromStatus: 'DEMANDEE',
+          cancelledAt: '2026-10-31T09:52:00Z',
+        },
+      });
+      await load([leaky]);
+
+      expectNoLeak(root);
     });
 
     it('nomme chaque action par la course qu’elle vise, pour le lecteur d’écran', async () => {

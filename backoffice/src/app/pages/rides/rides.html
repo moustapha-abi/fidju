@@ -192,6 +192,11 @@
                 >
                   {{ item.createdAt | fjDateTime }}
                 </button>
+                @if (anonymized(item)) {
+                  <span class="sub anonymized-since" data-testid="ride-anonymized">{{
+                    'rides.anonymized.since' | translate: { at: (item.anonymizedAt | fjDateTime) }
+                  }}</span>
+                }
               </th>
               <td class="status-cell">
                 <span class="badge" [class]="'status-' + item.status" data-testid="ride-status">
@@ -219,30 +224,39 @@
                 </span>
               </td>
               <td class="place">
-                <!-- Départ puis destination, chacun annoncé par son libellé masqué. -->
-                <span class="trip-line" data-testid="ride-pickup">
-                  <span class="visually-hidden">{{ 'rides.table.pickup' | translate }}</span>
-                  @if (placeLabel(item.pickup); as label) {
-                    {{ label }}
-                  } @else {
-                    <span class="muted">{{ 'rides.table.noPlaceLabel' | translate }}</span>
-                  }
-                </span>
-                <span class="trip-line sub" data-testid="ride-dropoff">
-                  <span class="visually-hidden">{{ 'rides.table.dropoff' | translate }}</span>
-                  <span class="trip-arrow" aria-hidden="true">→</span>
-                  @if (!item.dropoff) {
-                    <span class="no-dropoff">{{ 'rides.table.noDropoff' | translate }}</span>
-                  } @else if (placeLabel(item.dropoff); as label) {
-                    {{ label }}
-                  } @else {
-                    {{ 'rides.table.noPlaceLabel' | translate }}
-                  }
-                </span>
+                @if (anonymized(item)) {
+                  <!-- Course anonymisée : ni départ ni destination à lire, une seule mention. -->
+                  <span class="trip-line muted" data-testid="ride-erased-trip">{{
+                    'rides.anonymized.erased' | translate
+                  }}</span>
+                } @else {
+                  <!-- Départ puis destination, chacun annoncé par son libellé masqué. -->
+                  <span class="trip-line" data-testid="ride-pickup">
+                    <span class="visually-hidden">{{ 'rides.table.pickup' | translate }}</span>
+                    @if (placeLabel(item.pickup); as label) {
+                      {{ label }}
+                    } @else {
+                      <span class="muted">{{ 'rides.table.noPlaceLabel' | translate }}</span>
+                    }
+                  </span>
+                  <span class="trip-line sub" data-testid="ride-dropoff">
+                    <span class="visually-hidden">{{ 'rides.table.dropoff' | translate }}</span>
+                    <span class="trip-arrow" aria-hidden="true">→</span>
+                    @if (!item.dropoff) {
+                      <span class="no-dropoff">{{ 'rides.table.noDropoff' | translate }}</span>
+                    } @else if (placeLabel(item.dropoff); as label) {
+                      {{ label }}
+                    } @else {
+                      {{ 'rides.table.noPlaceLabel' | translate }}
+                    }
+                  </span>
+                }
               </td>
               <td class="customer" data-testid="ride-customer">
                 @let customer = item.passenger;
-                @if (customer && (customer.displayName || customer.phoneNumber)) {
+                @if (anonymized(item)) {
+                  <span class="muted">{{ 'rides.anonymized.erased' | translate }}</span>
+                } @else if (customer && (customer.displayName || customer.phoneNumber)) {
                   @if (customer.displayName) {
                     <span class="strong">{{ customer.displayName }}</span>
                   }

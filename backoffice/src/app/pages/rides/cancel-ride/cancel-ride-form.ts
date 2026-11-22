@@ -22,7 +22,7 @@ import { ErrorAlert } from '../../../shared/error-alert';
 import { FieldMessage } from '../../../shared/field-message';
 import { trimmed } from '../../../shared/form-helpers';
 import { DakarDateTimePipe } from '../../../shared/format.pipes';
-import { ridePlaceLabel, rideDriverName, rideStatusKey } from '../ride-format';
+import { isRideAnonymized, ridePlaceLabel, rideDriverName, rideStatusKey } from '../ride-format';
 
 /** Échec après lequel le serveur a pu annuler la course (ou le fait encore). */
 function isOutcomeUnknown(error: ApiError): boolean {
@@ -100,6 +100,7 @@ export class CancelRideForm {
   protected readonly limits = RIDE_CANCELLATION_LIMITS;
   protected readonly statusKey = rideStatusKey;
   protected readonly placeLabel = ridePlaceLabel;
+  protected readonly anonymized = isRideAnonymized;
   protected readonly driverName = rideDriverName;
 
   protected readonly form = inject(NonNullableFormBuilder).group({

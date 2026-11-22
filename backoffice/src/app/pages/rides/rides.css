@@ -339,3 +339,8 @@
   font-weight: 700;
   white-space: nowrap;
 }
+
+/* Mention d'anonymisation sous la date : style secondaire, malgré l'en-tête de ligne en gras. */
+.anonymized-since {
+  font-weight: 400;
+}
