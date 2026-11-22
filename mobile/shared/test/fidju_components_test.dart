@@ -107,8 +107,8 @@ void main() {
     expect(find.text('Connexion nécessaire.'), findsOneWidget);
     // La raison est fusionnée à la sémantique du bouton (lecteurs d'écran).
     final Finder merged = find.descendant(of: find.byType(FidjuButton), matching: find.byType(MergeSemantics));
-    // ignore: avoid_print
-    print(tester.binding.rootPipelineOwner.semanticsOwner!.rootSemanticsNode!.toStringDeep());
+    await tester.pump();
+    debugDumpSemanticsTree();
     expect(tester.getSemantics(merged).label, contains('Connexion nécessaire.'));
     expect(tester.getSemantics(merged).label, contains('Continuer'));
     expect(tester.getSemantics(find.byType(TextButton)).flagsCollection.isEnabled, Tristate.isFalse);
