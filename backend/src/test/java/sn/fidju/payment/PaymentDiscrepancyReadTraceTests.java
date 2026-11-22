@@ -83,6 +83,21 @@ class PaymentDiscrepancyReadTraceTests {
         assertThat(other.discrepancyReasonIsTraced(cash(REASON, AUTHOR))).isFalse();
     }
 
+    /** Porteur de plusieurs rôles : tracé dès qu'il est gestionnaire de flotte ou administrateur. */
+    @Test
+    void aMultiRoleReaderWhoIsFleetManagerOrAdministratorIsTraced() {
+        PaymentReader driverAuthorAndManager = new PaymentReader(AUTHOR, Set.of("ROLE_DRIVER", "ROLE_FLEET_MANAGER"));
+        PaymentReader supportAndManager = new PaymentReader(READER, Set.of("ROLE_SUPPORT", "ROLE_FLEET_MANAGER"));
+        PaymentReader supportAndAdmin = new PaymentReader(READER, Set.of("ROLE_SUPPORT", "ROLE_ADMIN"));
+
+        assertThat(driverAuthorAndManager.discrepancyReasonIsTraced(cash(REASON, AUTHOR))).isTrue();
+        assertThat(supportAndManager.discrepancyReasonIsTraced(cash(REASON, AUTHOR))).isTrue();
+        assertThat(supportAndAdmin.discrepancyReasonIsTraced(cash(REASON, AUTHOR))).isTrue();
+
+        trace.recordIfRendered(driverAuthorAndManager, Operation.GET_PAYMENT, List.of(cash(REASON, AUTHOR)));
+        verify(jdbc).update(anyString(), any(SqlParameterSource.class));
+    }
+
     @Test
     void aNullReasonIsNeverTraced() {
         assertThat(reader("ROLE_FLEET_MANAGER").discrepancyReasonIsTraced(cash(null, AUTHOR))).isFalse();

@@ -79,8 +79,8 @@ class UnpaidRideService {
      * jamais l'abaisser). Les filtres {@code driverId}, {@code shiftId}, {@code paymentMethod},
      * {@code from} et {@code to} sont appliqués par la lecture des courses ; le filtre {@code overdue}, qui dépend du
      * service de la course et de l'heure, après la lecture, par lots de {@link #SCAN_BATCH} courses jusqu'à remplir la
-     * page : le curseur reste la position de la dernière course servie. Tout est lu dans une même transaction en lecture
-     * seule, en isolation {@code REPEATABLE READ} : une course payée pendant la lecture n'est pas servie avec un
+     * page : le curseur reste la position de la dernière course servie. Tout est lu dans une même transaction, en isolation {@code REPEATABLE READ} (en
+     * écriture, à cause de la trace, et non plus en lecture seule) : une course payée pendant la lecture n'est pas servie avec un
      * paiement réussi.
      *
      * <p>Trace (ADR 0063, décision 18) : une page dont un {@code lastPayment} rend un motif non nul à un gestionnaire de

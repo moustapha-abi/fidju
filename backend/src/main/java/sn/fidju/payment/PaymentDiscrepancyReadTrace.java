@@ -22,7 +22,7 @@ import sn.fidju.shared.IdGenerator;
  * au moins un motif non nul à un gestionnaire de flotte ou à un administrateur, page suivante comprise.
  *
  * <p>Contenu limité aux identifiants : qui a lu ({@code sub} du jeton), quand (heure du cœur, UTC), l'opération et les
- * identifiants des paiements dont un motif non nul est rendu. Jamais le motif : aucune signature ne le reçoit.
+ * identifiants des paiements dont un motif non nul est rendu. Seul l'identifiant des paiements est extrait ; le motif n'est jamais écrit.
  *
  * <p>Écrite dans la transaction de la lecture (les services appelants sont {@code @Transactional}, en écriture), par la
  * même connexion que JPA : si l'écriture échoue, l'exception remonte, la lecture échoue en erreur serveur et rien n'est

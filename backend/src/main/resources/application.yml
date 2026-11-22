@@ -188,6 +188,12 @@ fidju:
   # payment:
   #   idempotent-responses:
   #     retention: 30d
+  #   # Conservation de la trace des lectures du motif d'écart hors de la vue de caisse (getPayment, listRidePayments,
+  #   # lastPayment de listUnpaidRides ; sn.fidju.payment.PaymentDiscrepancyReadTracePurge) : 3 mois après la lecture,
+  #   # fixé par l'ADR 0063 (décision 18) et l'ADR 0046 (point 6), valeur par défaut dans
+  #   # PaymentDiscrepancyReadTraceProperties. Purge une fois par heure.
+  #   discrepancy-read-trace:
+  #     retention: P3M
   #   # Durée de séjour d'une course impayée dans listUnpaidRides, en jours de 24 heures depuis la fin de la course
   #   # (ADR 0061, décision 9 ; PaymentSettings.unpaidRideListingDays du contrat). Défaut 90, de 1 à 364 : une autre
   #   # valeur empêche le cœur de démarrer. Toute autre valeur que 90 impose de mettre à jour au préalable la politique
