@@ -155,7 +155,7 @@ class DispatchOfferResponses {
      *
      * @throws DispatchException {@code 404 RESOURCE_NOT_FOUND} si la course n'est plus la sienne sur ce véhicule
      */
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, noRollbackFor = DispatchException.class)
     public JsonNode replayedAcceptance(UUID driverId, UUID callingVehicleId, UUID offerId) {
         return offers.findById(offerId)
                 .filter(offer -> offer.driverId().equals(driverId))

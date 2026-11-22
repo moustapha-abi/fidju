@@ -56,8 +56,11 @@ import sn.fidju.shared.IdGenerator;
  *       retirée) sont validées avec lui ; les 429 n'existent pas sur ces routes.
  * </ol>
  *
- * <p>Seule l'empreinte SHA-256 de la requête est conservée avec la réponse mémorisée (les trois paramètres, qui ne sont
- * pas des données personnelles). Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
+ * <p>Avec la réponse mémorisée, seule l'empreinte SHA-256 de la requête est conservée. Contenu des réponses mémorisées :
+ * paramètres d'attribution, sans donnée personnelle ; refus métier, un Problem Details sans donnée personnelle ;
+ * {@code declineDispatchOffer}, la {@code DispatchOffer} refusée, qui porte le départ et l'arrivée de la course (positions
+ * et libellés de lieux, sans nom ni numéro de client) ; {@code acceptDispatchOffer}, un corps réduit à l'identifiant de la
+ * course ({@code {"id": ...}}), jamais la course complète (nom et numéro du client, lieux), que le rejeu relit. Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
  * {@link DispatchIdempotentResponsePurge}.
  */
 @Component
@@ -104,6 +107,9 @@ class DispatchIdempotency {
      *     rejeu ({@code acceptDispatchOffer} : la course est relue dans son état actuel, vue par le chauffeur, ce qui
      *     retire le numéro du client une fois la prise en charge faite, ADR 0019) ; une {@link DispatchException} levée
      *     ici est rendue comme refus, sans être mémorisée ; identité pour les autres opérations
+     * @param onStore appliqué au corps d'une réponse de succès avant de la mémoriser : la réponse envoyée reste complète,
+     *     la ligne mémorisée est réduite ({@code acceptDispatchOffer} : l'identifiant de la course seulement, le rejeu
+     *     relisant la course) ; identité pour les autres opérations
      */
     record Call(
             UUID callerId,
@@ -112,11 +118,13 @@ class DispatchIdempotency {
             String fingerprint,
             int successStatus,
             String instance,
-            UnaryOperator<JsonNode> onReplay) {
+            UnaryOperator<JsonNode> onReplay,
+            UnaryOperator<JsonNode> onStore) {
 
         /** Requête dont la réponse mémorisée est rejouée telle quelle. */
         Call(UUID callerId, UUID key, String operation, String fingerprint, int successStatus, String instance) {
-            this(callerId, key, operation, fingerprint, successStatus, instance, UnaryOperator.identity());
+            this(callerId, key, operation, fingerprint, successStatus, instance, UnaryOperator.identity(),
+                    UnaryOperator.identity());
         }
 
         @Override
@@ -145,12 +153,15 @@ class DispatchIdempotency {
 
             int responseStatus;
             JsonNode body;
+            JsonNode storedBody;
             try {
                 body = mapper.valueToTree(action.get());
+                storedBody = call.onStore().apply(body);
                 responseStatus = call.successStatus();
             } catch (DispatchException e) {
                 // Refus métier (4xx) : mémorisé comme une réponse, rejoué à l'identique (section « Idempotence »).
                 body = mapper.valueToTree(DispatchProblems.body(e.code(), e.getMessage(), e.field(), call.instance()));
+                storedBody = body;
                 responseStatus = e.code().httpStatus();
             }
             jdbc.update(INSERT, new MapSqlParameterSource()
@@ -160,7 +171,7 @@ class DispatchIdempotency {
                     .addValue("operation", call.operation())
                     .addValue("requestHash", hash, Types.BINARY)
                     .addValue("responseStatus", responseStatus)
-                    .addValue("responseBody", body.toString())
+                    .addValue("responseBody", storedBody.toString())
                     .addValue(
                             "createdAt",
                             clock.instant().truncatedTo(ChronoUnit.MILLIS).atOffset(ZoneOffset.UTC),

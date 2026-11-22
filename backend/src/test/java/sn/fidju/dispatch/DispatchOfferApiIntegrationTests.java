@@ -331,6 +331,23 @@ class DispatchOfferApiIntegrationTests {
                 .doesNotContain(String.valueOf(POSITION_LAT)).doesNotContain(String.valueOf(POSITION_LNG));
     }
 
+    /** Minimisation : la ligne mémorisée avec la clé ne garde ni le nom ni le numéro du client, ni les lieux. */
+    @Test
+    void theStoredAcceptanceResponseIsReducedToTheRideIdentifier() throws Exception {
+        UUID ride = insertRide(null, null, null, "RECHERCHE");
+        UUID offer = insertOffer(ride, driverA, V1, shiftA, 1, "PENDING", -5, 3600);
+        accept(driverA, offer, UUID.randomUUID(), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.passenger.phoneNumber").value(PHONE));
+
+        String stored = TestDatabase.owner()
+                .queryForObject("SELECT response_body::text FROM fidju.dispatch_idempotent_requests", String.class);
+
+        assertThat(stored).contains(ride.toString())
+                .doesNotContain(PHONE).doesNotContain("700000007").doesNotContain(CUSTOMER_NAME)
+                .doesNotContain("pickup").doesNotContain("passenger");
+    }
+
     @Test
     void theBodyIsOptional() throws Exception {
         UUID ride = insertRide(null, null, null, "RECHERCHE");

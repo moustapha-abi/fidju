@@ -1,6 +1,7 @@
 package sn.fidju.dispatch;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -87,7 +88,8 @@ class DispatchOfferController {
                                 + (occurredAt == null ? "-" : occurredAt),
                         HttpStatus.OK.value(),
                         http.getRequestURI(),
-                        stored -> responses.replayedAcceptance(driverId, tablet.vehicleId(), offerId)),
+                        stored -> responses.replayedAcceptance(driverId, tablet.vehicleId(), offerId),
+                        ride -> JsonNodeFactory.instance.objectNode().set("id", ride.path("id"))),
                 () -> responses.accept(driverId, tablet.vehicleId(), offerId, occurredAt));
     }
 
