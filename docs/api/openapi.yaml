@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.13.0
+  version: 3.13.1
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -4017,8 +4017,33 @@ paths:
       summary: Accepter la proposition de course
       description: |
         Dans le délai de réponse : la course passe `RECHERCHE` → `ACCEPTEE` et est attribuée au
-        chauffeur et à son véhicule. Après le délai : `409 OFFER_EXPIRED` ; proposition déjà
-        traitée : `409 OFFER_ALREADY_ANSWERED`.
+        chauffeur, à son véhicule et à son service ouvert (transition journalisée, auteur le
+        chauffeur) ; la proposition est close.
+
+        Une proposition n'est visible et répondable que par son chauffeur, depuis la tablette du
+        véhicule de la proposition (règle « Tablette appelante »). Refus :
+
+        - proposition inconnue, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette
+          appelante : `404 RESOURCE_NOT_FOUND`, sans révéler son existence ;
+        - échéance (`expiresAt`) atteinte, que la proposition soit déjà close par l'expiration ou
+          non : `409 OFFER_EXPIRED` ; rien n'est attribué ;
+        - proposition déjà acceptée, refusée ou retirée : `409 OFFER_ALREADY_ANSWERED` ;
+        - course plus en `RECHERCHE` (annulée, ou attribuée à la main entre-temps) : la proposition
+          est retirée et la réponse est `409 OFFER_ALREADY_ANSWERED` ;
+        - chauffeur plus disponible (service fermé, autre service que celui de la proposition, ou
+          course déjà en cours) : `409 DRIVER_NOT_AVAILABLE` ; la proposition reste en attente
+          jusqu'à son échéance, puis expire.
+
+        Ces refus sont des erreurs métier, mémorisées avec la clé d'idempotence. Idempotence commune
+        (section « Idempotence ») : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` si une requête de même clé
+        est en cours de traitement, `422 IDEMPOTENCY_KEY_REUSED` si la clé a déjà servi pour une autre
+        requête.
+
+        Corps facultatif. La position (`position`) est contrôlée (`400 VALIDATION_ERROR` si elle est
+        invalide) mais n'est pas conservée : ni colonne, ni journal ; elle n'entre que dans
+        l'empreinte de la requête mémorisée avec la clé d'idempotence, dont seul un hachage est
+        gardé. L'heure du geste (`occurredAt`) n'est contrôlée que dans son format ; sa valeur ne
+        provoque jamais de refus.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4045,6 +4070,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/dispatch/offers/{offerId}/decline:
     parameters:
       - $ref: '#/components/parameters/OfferId'
@@ -4055,7 +4082,26 @@ paths:
       description: |
         La proposition est close et la course est proposée au candidat suivant, ou passe en
         `DISPATCH_OPERATEUR` si les candidats ou les tentatives sont épuisés. Le statut de la course
-        ne change pas sur un refus.
+        ne change pas sur un refus. Le chauffeur qui refuse n'est plus proposé pour cette course.
+
+        Mêmes règles de visibilité et mêmes refus que `acceptDispatchOffer` pour la proposition :
+
+        - proposition inconnue, d'un autre chauffeur ou d'un autre véhicule que celui de la tablette
+          appelante : `404 RESOURCE_NOT_FOUND`, sans révéler son existence ;
+        - échéance (`expiresAt`) atteinte : `409 OFFER_EXPIRED` ; une proposition encore en attente
+          est laissée à l'expiration, qui propose la course au candidat suivant ;
+        - proposition déjà acceptée, refusée ou retirée : `409 OFFER_ALREADY_ANSWERED`.
+
+        Ces refus sont des erreurs métier, mémorisées avec la clé d'idempotence. Idempotence commune
+        (section « Idempotence ») : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` si une requête de même clé
+        est en cours de traitement, `422 IDEMPOTENCY_KEY_REUSED` si la clé a déjà servi pour une autre
+        requête.
+
+        Corps facultatif. Le motif (`reason`, texte libre) est contrôlé (500 caractères au plus,
+        sinon `400 VALIDATION_ERROR` ; un motif vide vaut un motif absent) mais n'est pas conservé :
+        ni colonne, ni journal ; il n'entre que dans l'empreinte de la requête mémorisée avec la clé
+        d'idempotence, dont seul un hachage est gardé. L'heure du geste (`occurredAt`) n'est
+        contrôlée que dans son format ; sa valeur ne provoque jamais de refus.
       x-roles: [DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4082,6 +4128,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/dispatch/unassigned-rides:
     get:
       tags: [dispatch]
@@ -8393,6 +8441,9 @@ components:
         reason:
           type: string
           maxLength: 500
+          description: |
+            Motif du refus, texte libre facultatif. Contrôlé mais jamais conservé (ni colonne, ni
+            journal) ; voir `declineDispatchOffer`.
         occurredAt:
           type: string
           format: date-time
