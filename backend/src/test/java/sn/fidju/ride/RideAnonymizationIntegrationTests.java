@@ -31,7 +31,6 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
-import org.springframework.scheduling.support.ScheduledMethodRunnable;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.account.Role;
@@ -134,13 +133,13 @@ class RideAnonymizationIntegrationTests {
                         .filter(m -> m.isAnnotationPresent(Scheduled.class))
                         .count())
                 .isEqualTo(1);
+        // Depuis Spring Framework 6.2, le planificateur enveloppe le ScheduledMethodRunnable dans un
+        // OutcomeTrackingRunnable : on ne dépend donc pas du type, seulement de la représentation textuelle,
+        // que l'enveloppe délègue au ScheduledMethodRunnable (classe déclarante + nom de méthode).
         assertThat(scheduledTasks.stream()
                         .flatMap(holder -> holder.getScheduledTasks().stream())
-                        .map(task -> task.getTask().getRunnable())
-                        .filter(ScheduledMethodRunnable.class::isInstance)
-                        .map(runnable -> (ScheduledMethodRunnable) runnable)
-                        .anyMatch(runnable -> runnable.getTarget() instanceof RideAnonymization
-                                && runnable.getMethod().getName().equals("anonymizeOnSchedule")))
+                        .map(task -> task.getTask().getRunnable().toString())
+                        .anyMatch(RideAnonymization.class.getName() + ".anonymizeOnSchedule"::equals))
                 .isTrue();
     }
 
