@@ -45,3 +45,10 @@ if [ "$nombre" -ne "$attendus" ]; then
   exit 1
 fi
 echo "$nombre captures de galerie copiées dans $sortie."
+# TEMPORAIRE (#281) : PNG en base64 dans le journal, l'artefact n'étant pas publié
+# quand la capture d'accueil échoue.
+for fichier in "$golden"/*.png; do
+  echo "::group::GALERIE $(basename "$fichier")"
+  base64 -w0 "$fichier"; echo
+  echo "::endgroup::"
+done
