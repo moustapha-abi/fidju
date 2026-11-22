@@ -248,3 +248,18 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Trace des lectures du motif d'écart hors de la vue de caisse (L1-PAY-01, V36 ; ADR 0063, décision 18). Même règle que
+-- cash_handover_access_traces : une ligne est écrite une fois et jamais modifiée ; fidju_app garde SELECT, INSERT et
+-- DELETE (purge à 3 mois), perd UPDATE et TRUNCATE.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V36 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait payment_discrepancy_read_traces adapte ces
+-- lignes dans la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_discrepancy_read_traces') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_discrepancy_read_traces FROM fidju_app;
+    END IF;
+END
+$$;
