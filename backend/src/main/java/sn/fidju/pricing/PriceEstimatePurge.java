@@ -29,8 +29,8 @@ import org.springframework.scheduling.annotation.Scheduled;
  * l'estimation reprise ({@code rides.price_estimate_id}, V11) et ne la relit qu'à sa création ({@link PriceEstimates}).
  * Passé le délai, une estimation inconnue est refusée comme une estimation qui n'a jamais existé.
  *
- * <p>Le journal applicatif ne donne que le nombre de lignes et la date limite : jamais un numéro, un point ni un
- * identifiant. {@code fidju_app} garde le droit {@code DELETE} sur la table ({@code afterMigrate.sql} ne retire que
+ * <p>Le journal applicatif ne donne que le nombre de lignes, la date limite et la durée de conservation : jamais un
+ * numéro, un point ni un identifiant. {@code fidju_app} garde le droit {@code DELETE} sur la table ({@code afterMigrate.sql} ne retire que
  * {@code UPDATE} et {@code TRUNCATE}).
  */
 @Configuration(proxyBeanMethods = false)
