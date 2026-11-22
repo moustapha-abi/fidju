@@ -234,6 +234,31 @@ void main() {
     });
   });
 
+  group('délai global', () {
+    test('un seul délai couvre les en-têtes puis le corps', () async {
+      // En-têtes après 60 ms, corps après 60 ms de plus : 120 ms au total, pour
+      // un délai de 100 ms. Deux compteurs séparés de 100 ms laisseraient passer.
+      final ApiClient client = ApiClient(
+        config: ApiConfig(baseUrl: Uri.parse('https://api.exemple.test')),
+        httpClient: MockClient.streaming((http.BaseRequest request, http.ByteStream body) async {
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+          return http.StreamedResponse(
+            Stream<List<int>>.fromFuture(
+              Future<List<int>>.delayed(const Duration(milliseconds: 60), () => utf8.encode('{}')),
+            ),
+            200,
+            headers: const <String, String>{'content-type': 'application/json'},
+          );
+        }),
+        now: () => DateTime.utc(2026, 11, 22, 10),
+      );
+      await expectLater(
+        client.get('/x', timeout: const Duration(milliseconds: 100)),
+        throwsA(isA<NetworkUnavailable>().having((NetworkUnavailable e) => e.reason, 'reason', NetworkFailure.timeout)),
+      );
+    });
+  });
+
   group('données sensibles', () {
     test('ni jeton ni corps de requête dans les messages d’erreur', () async {
       const String secretCode = '482913';

@@ -151,9 +151,9 @@ class ApiClient {
 
     final http.Response response;
     try {
-      response = await http.Response.fromStream(
-        await _http.send(request).timeout(timeout ?? config.requestTimeout),
-      ).timeout(timeout ?? config.requestTimeout);
+      // Un seul délai pour l'envoi, les en-têtes et la lecture complète du corps.
+      response = await (() async => http.Response.fromStream(await _http.send(request)))()
+          .timeout(timeout ?? config.requestTimeout);
     } on TimeoutException {
       throw const NetworkUnavailable(NetworkFailure.timeout);
     } on SocketException {
