@@ -41,7 +41,10 @@ class RideUnpaidQueries implements RideQueries {
     @Transactional(readOnly = true)
     public Optional<RideSearch> findSearch(UUID rideId) {
         Objects.requireNonNull(rideId, "rideId");
-        return rides.findById(rideId).map(ride -> new RideSearch(ride.id(), ride.status(), ride.pickup().point()));
+        // Une course anonymisée (V38) n'a plus de départ : elle n'est plus cherchée.
+        return rides.findById(rideId)
+                .filter(ride -> ride.pickup() != null)
+                .map(ride -> new RideSearch(ride.id(), ride.status(), ride.pickup().point()));
     }
 
     @Override

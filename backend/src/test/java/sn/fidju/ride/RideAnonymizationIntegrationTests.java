@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,16 +28,19 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.scheduling.support.ScheduledMethodRunnable;
 import org.springframework.transaction.PlatformTransactionManager;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 
 /**
- * Anonymisation des courses à 12 mois, partie client (L1-RID-05 partie 2, issue #322), sur la vraie base PostgreSQL
- * (Testcontainers), sous le rôle d'exécution {@code fidju_app}, avec une horloge simulée : bornes, idempotence, lots,
- * verrou d'une autre transaction, invariants et journal.
+ * Anonymisation des courses à 12 mois (L1-RID-05 parties 2 et 3, issue #322), sur la vraie base PostgreSQL
+ * (Testcontainers), sous le rôle d'exécution {@code fidju_app}, avec une horloge simulée : client, lieux et motif
+ * effacés ensemble, bornes, idempotence, lots, verrou d'une autre transaction, invariants, journal et planification.
  *
- * <p>Aucune planification : la tâche est appelée directement. <strong>Données de test fictives</strong> : numéros
+ * <p>La tâche est appelée directement, sauf le test de planification. <strong>Données de test fictives</strong> : numéros
  * {@code +22170000000x}, noms et indications inventés, points de Ziguinchor fictifs ({@code -16.27311}, {@code -16.26654}).
  */
 @SpringBootTest
@@ -51,6 +55,7 @@ class RideAnonymizationIntegrationTests {
     private static final String PHONE = "+221700000007";
     private static final String NAME = "Nom fictif de test";
     private static final String NOTE = "Indication fictive de test";
+    private static final String REASON = "Motif fictif de test";
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -63,6 +68,9 @@ class RideAnonymizationIntegrationTests {
 
     @Autowired
     private Environment environment;
+
+    @Autowired
+    private RideRepository rideRepository;
 
     @Autowired
     private RideAnonymization schedulerFreeBean;
@@ -99,14 +107,43 @@ class RideAnonymizationIntegrationTests {
                 environment);
     }
 
-    // ---------------------------------------------------------------- démarrage, pas de planification
+    // ---------------------------------------------------------------- démarrage et planification
+
+    @Autowired
+    private List<ScheduledTaskHolder> scheduledTasks;
 
     @Test
-    void theBeanStartsWithTheDefaultsAndIsNeverScheduled() {
+    void theTaskIsScheduledOncePerHourWithAFirstPassOneHourAfterStartup() throws NoSuchMethodException {
         assertThat(schedulerFreeBean).isNotNull();
+        java.lang.reflect.Method method = RideAnonymization.class.getMethod("anonymizeOnSchedule");
+        Scheduled scheduled = method.getAnnotation(Scheduled.class);
+        assertThat(scheduled).isNotNull();
+        assertThat(scheduled.initialDelay()).isEqualTo(1);
+        assertThat(scheduled.fixedDelay()).isEqualTo(1);
+        assertThat(scheduled.timeUnit()).isEqualTo(TimeUnit.HOURS);
+        assertThat(scheduled.cron()).isEmpty();
+        // Une seule méthode planifiée dans la classe, et elle est bien enregistrée auprès du planificateur du contexte.
         assertThat(java.util.Arrays.stream(RideAnonymization.class.getDeclaredMethods())
-                        .anyMatch(m -> m.isAnnotationPresent(org.springframework.scheduling.annotation.Scheduled.class)))
-                .isFalse();
+                        .filter(m -> m.isAnnotationPresent(Scheduled.class))
+                        .count())
+                .isEqualTo(1);
+        assertThat(scheduledTasks.stream()
+                        .flatMap(holder -> holder.getScheduledTasks().stream())
+                        .map(task -> task.getTask().getRunnable())
+                        .filter(ScheduledMethodRunnable.class::isInstance)
+                        .map(runnable -> (ScheduledMethodRunnable) runnable)
+                        .anyMatch(runnable -> runnable.getTarget() instanceof RideAnonymization
+                                && runnable.getMethod().getName().equals("anonymizeOnSchedule")))
+                .isTrue();
+    }
+
+    @Test
+    void theScheduledEntryPointRunsAPass() {
+        UUID due = insert(LIMIT.minusSeconds(5), "TERMINEE");
+
+        task(10).anonymizeOnSchedule();
+
+        assertThat(isAnonymized(due)).isTrue();
     }
 
     // ---------------------------------------------------------------- bornes
@@ -142,23 +179,149 @@ class RideAnonymizationIntegrationTests {
     }
 
     @Test
-    void theCustomerColumnsAndLandmarksAreErasedAndTheMarkerIsTheCoreTime() {
-        UUID id = insert(LIMIT.minusSeconds(1), "TERMINEE");
+    void customerPlacesLandmarksAndReasonAreErasedTogetherAndTheMarkerIsTheCoreTime() {
+        UUID id = insert(LIMIT.minusSeconds(1), "ANNULEE");
 
         task(10).anonymize();
 
         Map<String, Object> row = jdbc.queryForMap(
                 "SELECT customer_phone, customer_name, customer_language, driver_note, pickup_landmark_id,"
-                        + " dropoff_landmark_id, anonymized_at, revision FROM fidju.rides WHERE id = ?",
+                        + " dropoff_landmark_id, pickup_point, pickup_label, dropoff_point, dropoff_label,"
+                        + " cancellation_reason, anonymized_at, revision FROM fidju.rides WHERE id = ?",
                 id);
-        assertThat(row.get("customer_phone")).isNull();
-        assertThat(row.get("customer_name")).isNull();
-        assertThat(row.get("customer_language")).isNull();
-        assertThat(row.get("driver_note")).isNull();
-        assertThat(row.get("pickup_landmark_id")).isNull();
-        assertThat(row.get("dropoff_landmark_id")).isNull();
+        for (String column : List.of(
+                "customer_phone", "customer_name", "customer_language", "driver_note", "pickup_landmark_id",
+                "dropoff_landmark_id", "pickup_point", "pickup_label", "dropoff_point", "dropoff_label",
+                "cancellation_reason")) {
+            assertThat(row.get(column)).as(column).isNull();
+        }
         assertThat(((java.sql.Timestamp) row.get("anonymized_at")).toInstant()).isEqualTo(NOW);
         assertThat(row.get("revision")).isEqualTo(3L);
+    }
+
+    @Test
+    void noRideIsEverMarkedAnonymizedWhileKeepingAPreciseOrPersonalColumn() {
+        for (int i = 0; i < 5; i++) {
+            insert(LIMIT.minusSeconds(100 - i), i % 2 == 0 ? "TERMINEE" : "ANNULEE");
+        }
+        insert(LIMIT.plusSeconds(60), "TERMINEE");
+
+        // Lots de 2 : trois transactions, chacune effaçant tout ensemble.
+        assertThat(task(2).anonymize().batches()).isEqualTo(3);
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.rides WHERE anonymized_at IS NOT NULL AND (pickup_point IS NOT NULL"
+                                + " OR pickup_label IS NOT NULL OR dropoff_point IS NOT NULL OR dropoff_label IS NOT NULL"
+                                + " OR pickup_landmark_id IS NOT NULL OR dropoff_landmark_id IS NOT NULL"
+                                + " OR cancellation_reason IS NOT NULL OR customer_phone IS NOT NULL"
+                                + " OR customer_name IS NOT NULL OR customer_language IS NOT NULL"
+                                + " OR driver_note IS NOT NULL)",
+                        Integer.class))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.rides WHERE anonymized_at IS NOT NULL", Integer.class))
+                .isEqualTo(5);
+        // La course récente garde tout.
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.rides WHERE anonymized_at IS NULL AND pickup_point IS NOT NULL"
+                                + " AND customer_phone IS NOT NULL",
+                        Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aCancelledRideLosesItsReasonOnlyAndKeepsTheRestOfItsCancellation() {
+        UUID id = insert(LIMIT.minusSeconds(1), "ANNULEE");
+        String columns = "cancelled_at, cancelled_by_user_id, cancelled_by_role, cancelled_from_status, status, version";
+        Map<String, Object> before = jdbc.queryForMap("SELECT " + columns + " FROM fidju.rides WHERE id = ?", id);
+        assertThat(jdbc.queryForObject("SELECT cancellation_reason FROM fidju.rides WHERE id = ?", String.class, id))
+                .isEqualTo(REASON);
+
+        task(10).anonymize();
+
+        assertThat(jdbc.queryForObject("SELECT cancellation_reason FROM fidju.rides WHERE id = ?", String.class, id))
+                .isNull();
+        assertThat(jdbc.queryForMap("SELECT " + columns + " FROM fidju.rides WHERE id = ?", id)).isEqualTo(before);
+    }
+
+    @Test
+    void aHailedRideWithoutDestinationIsAnonymized() {
+        insertCashHandover();
+        UUID id = insert(LIMIT.minusSeconds(1), "TERMINEE", Kind.HAILED_WITHOUT_DESTINATION);
+
+        assertThat(task(10).anonymize().rides()).isEqualTo(1);
+
+        assertThat(isAnonymized(id)).isTrue();
+        assertThat(jdbc.queryForObject(
+                        "SELECT pickup_point IS NULL AND pickup_label IS NULL AND dropoff_point IS NULL"
+                                + " AND dropoff_label IS NULL AND dropoff_landmark_id IS NULL"
+                                + " AND pickup_landmark_id IS NULL FROM fidju.rides WHERE id = ?",
+                        Boolean.class,
+                        id))
+                .isTrue();
+        // Chauffeur, véhicule et service ne bougent pas.
+        assertThat(jdbc.queryForObject(
+                        "SELECT driver_id = ? AND vehicle_id = ? AND shift_id = ? FROM fidju.rides WHERE id = ?",
+                        Boolean.class,
+                        DRIVER,
+                        VEHICLE,
+                        SHIFT,
+                        id))
+                .isTrue();
+    }
+
+    @Test
+    void aRideWithAndWithoutLandmarksIsAnonymized() {
+        UUID withLandmarks = insert(LIMIT.minusSeconds(2), "TERMINEE");
+        UUID withoutLandmarks = insert(LIMIT.minusSeconds(1), "TERMINEE", Kind.NO_LANDMARK);
+        assertThat(jdbc.queryForObject(
+                        "SELECT pickup_landmark_id IS NOT NULL FROM fidju.rides WHERE id = ?", Boolean.class, withLandmarks))
+                .isTrue();
+        assertThat(jdbc.queryForObject(
+                        "SELECT pickup_landmark_id IS NULL AND dropoff_landmark_id IS NULL FROM fidju.rides WHERE id = ?",
+                        Boolean.class,
+                        withoutLandmarks))
+                .isTrue();
+
+        assertThat(task(10).anonymize().rides()).isEqualTo(2);
+
+        for (UUID id : List.of(withLandmarks, withoutLandmarks)) {
+            assertThat(isAnonymized(id)).isTrue();
+            assertThat(jdbc.queryForObject(
+                            "SELECT pickup_point IS NULL AND pickup_label IS NULL AND dropoff_point IS NULL"
+                                    + " AND dropoff_label IS NULL AND pickup_landmark_id IS NULL"
+                                    + " AND dropoff_landmark_id IS NULL FROM fidju.rides WHERE id = ?",
+                            Boolean.class,
+                            id))
+                    .isTrue();
+        }
+    }
+
+    @Test
+    void aNonTerminalRideOlderThanTwelveMonthsIsAnonymizedWithItsPlaces() {
+        UUID id = insert(LIMIT.minus(Duration.ofDays(40)), "RECHERCHE");
+
+        assertThat(task(10).anonymize().rides()).isEqualTo(1);
+
+        assertThat(jdbc.queryForObject(
+                        "SELECT status = 'RECHERCHE' AND pickup_point IS NULL AND dropoff_point IS NULL"
+                                + " AND anonymized_at IS NOT NULL FROM fidju.rides WHERE id = ?",
+                        Boolean.class,
+                        id))
+                .isTrue();
+    }
+
+    @Test
+    void anAnonymizedRideIsReadWithoutErrorAndWithoutAFakePoint() {
+        UUID id = insert(LIMIT.minusSeconds(1), "ANNULEE");
+        task(10).anonymize();
+
+        StoredRide ride = rideRepository.findById(id).orElseThrow();
+
+        assertThat(ride.pickup()).isNull();
+        assertThat(ride.dropoff()).isNull();
+        assertThat(ride.customer()).isNull();
+        assertThat(ride.cancellation()).isNotNull();
+        assertThat(ride.cancellation().reason()).isNull();
     }
 
     // ---------------------------------------------------------------- idempotence
@@ -250,7 +413,7 @@ class RideAnonymizationIntegrationTests {
     }
 
     /**
-     * Empreinte de tout ce que l'anonymisation ne doit pas toucher : toutes les colonnes de la course sauf les six
+     * Empreinte de tout ce que l'anonymisation ne doit pas toucher : toutes les colonnes de la course sauf les onze
      * effacées, {@code anonymized_at} et {@code revision} (liste lue dans {@code information_schema}, donc complète
      * aussi pour les colonnes ajoutées plus tard), journal des transitions, paiements, remises de caisse.
      */
@@ -259,9 +422,12 @@ class RideAnonymizationIntegrationTests {
                 "SELECT column_name FROM information_schema.columns WHERE table_schema = 'fidju'"
                         + " AND table_name = 'rides' AND column_name NOT IN ('customer_phone', 'customer_name',"
                         + " 'customer_language', 'driver_note', 'pickup_landmark_id', 'dropoff_landmark_id',"
+                        + " 'pickup_point', 'pickup_label', 'dropoff_point', 'dropoff_label', 'cancellation_reason',"
                         + " 'anonymized_at', 'revision') ORDER BY column_name",
                 String.class);
-        assertThat(columns).contains("version", "final_price_xof", "payment_status", "pickup_point", "status");
+        assertThat(columns)
+                .contains("version", "final_price_xof", "payment_status", "status", "cancelled_at", "cancelled_by_role")
+                .doesNotContain("pickup_point", "pickup_label", "dropoff_point", "cancellation_reason");
         String rideRow = String.join(
                 " || '|' || ", columns.stream().map(c -> "coalesce(r." + c + "::text, '~')").toList());
         return jdbc.queryForObject(
@@ -382,26 +548,65 @@ class RideAnonymizationIntegrationTests {
         return jdbc.queryForObject("SELECT revision FROM fidju.rides WHERE id = ?", Long.class, id);
     }
 
-    /** Course saisie par l'opérateur, avec toutes les données du client et deux repères, créée à l'instant donné. */
+    /** Forme de la course insérée. */
+    private enum Kind {
+        /** Course saisie par l'opérateur, avec le client, départ, arrivée (libellés) et deux repères. */
+        OPERATOR_FULL,
+        /** Idem, sans repère. */
+        NO_LANDMARK,
+        /** Course hélée : chauffeur, véhicule et service du test, sans client ni destination. */
+        HAILED_WITHOUT_DESTINATION
+    }
+
     private UUID insert(Instant createdAt, String status) {
+        return insert(createdAt, status, Kind.OPERATOR_FULL);
+    }
+
+    /** Course créée à l'instant donné, avec toutes les données visées par l'anonymisation selon la forme. */
+    private UUID insert(Instant createdAt, String status, Kind kind) {
         UUID id = UUID.randomUUID();
+        boolean hailed = kind == Kind.HAILED_WITHOUT_DESTINATION;
+        boolean operator = !hailed;
+        boolean landmarks = kind == Kind.OPERATOR_FULL;
+        boolean cancelled = status.equals("ANNULEE");
         jdbc.update(
-                "INSERT INTO fidju.rides (id, origin, status, version, revision, pickup_point, dropoff_point, fare_id,"
-                        + " announced_price_xof, discount_xof, amount_due_xof, payment_method, customer_phone,"
-                        + " customer_name, customer_language, price_estimate_id, driver_note, pickup_landmark_id,"
-                        + " dropoff_landmark_id, created_at)"
-                        + " VALUES (?, 'OPERATEUR', ?, 2, 2, ST_SetSRID(ST_MakePoint(-16.27311, 12.58337), 4326)::geography,"
-                        + " ST_SetSRID(ST_MakePoint(-16.26654, 12.59021), 4326)::geography, ?, 500, 0, 500, 'CASH', ?, ?, 'fr', ?,"
-                        + " ?, ?, ?, ?)",
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, pickup_label, dropoff_point, dropoff_label, fare_id, announced_price_xof,"
+                        + " discount_xof, amount_due_xof, payment_method, customer_phone, customer_name,"
+                        + " customer_language, price_estimate_id, driver_note, pickup_landmark_id, dropoff_landmark_id,"
+                        + " cancelled_at, cancelled_by_user_id, cancelled_by_role, cancelled_from_status,"
+                        + " cancellation_reason, created_at)"
+                        + " VALUES (?, ?, ?, 2, 2, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(-16.27311, 12.58337), 4326)::geography, ?,"
+                        + " CASE WHEN ? THEN ST_SetSRID(ST_MakePoint(-16.26654, 12.59021), 4326)::geography END, ?,"
+                        + " ?, 500, 0, 500, 'CASH', ?, ?, ?, ?, ?, ?, ?,"
+                        + " CASE WHEN ? THEN CAST(? AS timestamptz) END, CASE WHEN ? THEN CAST(? AS uuid) END, CASE WHEN ? THEN 'OPERATOR' END,"
+                        + " CASE WHEN ? THEN 'RECHERCHE' END, CASE WHEN ? THEN CAST(? AS varchar) END, ?)",
                 id,
+                hailed ? "HELEE" : "OPERATEUR",
                 status,
+                hailed ? DRIVER : null,
+                hailed ? VEHICLE : null,
+                hailed ? SHIFT : null,
+                "Départ fictif de test",
+                operator,
+                operator ? "Arrivée fictive de test" : null,
                 fare,
-                PHONE,
-                NAME,
+                operator ? PHONE : null,
+                operator ? NAME : null,
+                operator ? "fr" : null,
+                operator ? UUID.randomUUID() : null,
+                operator ? NOTE : null,
+                landmarks ? UUID.randomUUID() : null,
+                landmarks ? UUID.randomUUID() : null,
+                cancelled,
+                createdAt.plusSeconds(1).atOffset(ZoneOffset.UTC),
+                cancelled,
                 UUID.randomUUID(),
-                NOTE,
-                UUID.randomUUID(),
-                UUID.randomUUID(),
+                cancelled,
+                cancelled,
+                cancelled,
+                REASON,
                 createdAt.atOffset(ZoneOffset.UTC));
         return id;
     }

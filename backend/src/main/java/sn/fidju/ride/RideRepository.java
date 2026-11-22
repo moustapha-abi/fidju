@@ -512,10 +512,15 @@ class RideRepository {
                         new GeoPoint(dropoffLat, dropoffLng),
                         rs.getString("dropoff_label"),
                         rs.getObject("dropoff_landmark_id", UUID.class));
-        Place pickup = new Place(
-                new GeoPoint(rs.getDouble("pickup_lat"), rs.getDouble("pickup_lng")),
-                rs.getString("pickup_label"),
-                rs.getObject("pickup_landmark_id", UUID.class));
+        // Départ absent d'une course anonymisée (V38) : jamais un point par défaut.
+        Double pickupLat = rs.getObject("pickup_lat", Double.class);
+        Double pickupLng = rs.getObject("pickup_lng", Double.class);
+        Place pickup = pickupLat == null || pickupLng == null
+                ? null
+                : new Place(
+                        new GeoPoint(pickupLat, pickupLng),
+                        rs.getString("pickup_label"),
+                        rs.getObject("pickup_landmark_id", UUID.class));
         String phone = rs.getString("customer_phone");
         String language = rs.getString("customer_language");
         Customer customer = phone == null

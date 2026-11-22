@@ -16,7 +16,7 @@ import sn.fidju.shared.GeoPoint;
  * <p>Porte des positions et, pour une course saisie par l'opérateur, des données personnelles : {@link #toString()} ne
  * montre que l'identifiant, l'origine, le statut et les compteurs.
  *
- * @param pickup départ (point, libellé et repère)
+ * @param pickup départ (point, libellé et repère) ; {@code null} seulement pour une course anonymisée (V38)
  * @param dropoff arrivée, {@code null} tant qu'elle n'est pas saisie
  * @param fareId version du tarif dont le prix annoncé est repris (ADR 0007)
  * @param customer client qui appelle, saisi par l'opérateur ; {@code null} pour les autres origines
@@ -67,7 +67,6 @@ record StoredRide(
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(origin, "origin");
         Objects.requireNonNull(status, "status");
-        Objects.requireNonNull(pickup, "pickup");
         Objects.requireNonNull(fareId, "fareId");
         Objects.requireNonNull(paymentMethod, "paymentMethod");
         Objects.requireNonNull(createdAt, "createdAt");
@@ -161,7 +160,7 @@ record StoredRide(
      * @param byUserId auteur ({@code sub} du jeton)
      * @param byRole rôle du contrat sous lequel l'auteur a annulé : {@code PASSENGER}, {@code DRIVER} ou
      *     {@code OPERATOR}
-     * @param reason motif, tel que reçu
+     * @param reason motif, tel que reçu ; {@code null} seulement pour une course anonymisée (V38)
      * @param fromStatus statut de la course au moment de l'annulation
      * @param at heure de réception de l'annulation par le serveur, qui seule fait foi
      */
@@ -170,7 +169,6 @@ record StoredRide(
         Cancellation {
             Objects.requireNonNull(byUserId, "byUserId");
             Objects.requireNonNull(byRole, "byRole");
-            Objects.requireNonNull(reason, "reason");
             Objects.requireNonNull(fromStatus, "fromStatus");
             Objects.requireNonNull(at, "at");
         }

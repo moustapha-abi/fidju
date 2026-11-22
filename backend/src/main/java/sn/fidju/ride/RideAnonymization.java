@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -26,22 +27,25 @@ import org.springframework.core.env.PropertySource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Anonymisation des courses à 12 mois, partie client (L1-RID-05 partie 2, issue #322 ; modèle {@code
- * docs/conception/anonymisation-courses.md}, sections 3, 5 et 7 point 2 ; ADR 0063, décisions 11 à 17, 19 et 20).
+ * Anonymisation des courses à 12 mois (L1-RID-05 parties 2 et 3, issue #322 ; modèle {@code
+ * docs/conception/anonymisation-courses.md}, sections 3, 5 et 7 ; ADR 0063, décisions 11 à 17, 19 et 20).
  *
  * <p>Une course dont la création ({@code created_at}) est antérieure à l'heure du cœur ({@link Clock}) moins la durée
- * de conservation perd le nom, le numéro, la langue du client, l'indication au chauffeur et les repères ; son marqueur
- * {@code anonymized_at} est posé et sa {@code revision} avance de 1. Tous les statuts sont concernés, y compris les
- * statuts non terminaux. {@code version}, {@code ride_events}, les montants, {@code payments} et {@code cash_handovers}
- * ne sont pas touchés ; aucun événement ni message STOMP n'est publié.
+ * de conservation perd, <strong>dans une seule instruction {@code UPDATE}</strong>, le nom, le numéro, la langue du
+ * client, l'indication au chauffeur, les repères, les points et libellés du départ et de l'arrivée et le motif
+ * d'annulation ; son marqueur {@code anonymized_at} est posé et sa {@code revision} avance de 1. Aucune course n'est
+ * donc jamais marquée anonymisée en gardant un lieu précis (contrainte {@code rides_anonymized_ck} et garde V38). Tous
+ * les statuts sont concernés, y compris les statuts non terminaux. {@code version}, {@code ride_events}, les montants,
+ * {@code payments} et {@code cash_handovers} ne sont pas touchés ; aucun événement ni message STOMP n'est publié.
  *
- * <p><strong>Pas de planification</strong> : cette classe n'a ni {@code @Scheduled}, ni déclencheur par configuration.
- * Le départ, l'arrivée et le motif d'annulation sont traités par la partie 3, qui planifie la tâche (section 7 du
- * modèle) ; {@link #anonymize()} n'est appelée que par les tests.
+ * <p><strong>Planification</strong> : une passe par heure, la première une heure après le démarrage, comme les autres
+ * purges du cœur ({@link #anonymizeOnSchedule()}).
  *
  * <p>Traitement par lots, chacun dans sa transaction, jusqu'à un lot vide : sélection {@code FOR UPDATE SKIP LOCKED}
  * (une course verrouillée par une autre transaction est reprise à la passe suivante), puis mise à jour avec la même
@@ -54,6 +58,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * classes des autres modules.
  */
 @Configuration(proxyBeanMethods = false)
+@EnableScheduling
 @EnableConfigurationProperties(RideAnonymizationProperties.class)
 class RideAnonymization {
 
@@ -77,7 +82,8 @@ class RideAnonymization {
 
     private static final String ANONYMIZE = "UPDATE fidju.rides SET customer_phone = NULL, customer_name = NULL,"
             + " customer_language = NULL, driver_note = NULL, pickup_landmark_id = NULL, dropoff_landmark_id = NULL,"
-            + " anonymized_at = :now, revision = revision + 1"
+            + " pickup_point = NULL, pickup_label = NULL, dropoff_point = NULL, dropoff_label = NULL,"
+            + " cancellation_reason = NULL, anonymized_at = :now, revision = revision + 1"
             + " WHERE id IN (:ids) AND anonymized_at IS NULL";
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -107,8 +113,14 @@ class RideAnonymization {
      */
     record Outcome(int rides, int batches, Instant cutoff) {}
 
+    /** Passe horaire, la première une heure après le démarrage (comme {@code PlannedShiftJournalPurge}). */
+    @Scheduled(initialDelay = 1, fixedDelay = 1, timeUnit = TimeUnit.HOURS)
+    public void anonymizeOnSchedule() {
+        anonymize();
+    }
+
     /**
-     * Anonymise les données du client de toutes les courses échues, par lots successifs.
+     * Anonymise toutes les courses échues (client, lieux et motif ensemble), par lots successifs.
      *
      * @return le nombre de courses traitées, de lots et la limite appliquée
      */
