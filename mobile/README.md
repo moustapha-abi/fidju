@@ -228,6 +228,9 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   est appelée par les connexions (passager : code SMS ; chauffeur : Keycloak) ;
   `signOut()` efface les jetons de l'appareil d'abord, appelle ensuite la fin de
   session de Keycloak (au mieux, jamais mise en file), puis prévient les écouteurs.
+  Les transitions (connexion, déconnexion, fin de session) passent l'une après
+  l'autre : une connexion lancée pendant une déconnexion attend la fin de son
+  nettoyage (un Keycloak qui ne répond pas la retarde de 5 s au plus).
 - **Écouteurs** : `UserScopeListener` (`onUserChanged`, `onSessionExpired`),
   fournis par `userScopeListenersProvider` ; la file locale (mission 4) s'y inscrit.
   Au changement de compte, `onUserChanged` est appelé **avant** l'ouverture de la
