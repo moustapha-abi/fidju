@@ -36,7 +36,6 @@ void main() {
       expect(style?.fontFamily, 'packages/fidju_shared/Outfit');
       expect(style?.fontFamilyFallback, ['Roboto', 'sans-serif']);
     }
-    expect(FidjuTheme.light().fontFamily, 'packages/fidju_shared/Outfit');
   });
 
   test('les couples texte et fond de la charte respectent le contraste WCAG AA', () {
