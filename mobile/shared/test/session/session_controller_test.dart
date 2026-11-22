@@ -424,6 +424,90 @@ void main() {
     });
   });
 
+  group('transitions concurrentes', () {
+    test('connexion d’un autre compte pendant un renouvellement : la session ancienne est invalidée avant l’écriture', () async {
+      h = SessionHarness(store: storeWithSession(_userA, start: start), start: start);
+      await h.loaded();
+      h.clock.now = start.add(const Duration(seconds: 250));
+      h.refresher.gate = Completer<SessionGrant>();
+      final Future<String?> renewing = h.controller.accessToken();
+      await Future<void>.delayed(Duration.zero);
+
+      // B se connecte : son écriture attend, puis le renouvellement de A se termine pendant l'attente.
+      final Completer<void> writeGate = Completer<void>();
+      h.store.writeGate = writeGate;
+      final Future<void> signingIn = h.controller.signIn(grantFor(_userB, marker: 'b'));
+      await Future<void>.delayed(Duration.zero);
+      h.refresher.gate!.complete(grantFor(_userA, marker: 'a2'));
+      await Future<void>.delayed(Duration.zero);
+      writeGate.complete();
+      await signingIn;
+
+      expect(await renewing, isNull, reason: 'le renouvellement de A est écarté');
+      expect((h.current as SessionSignedIn).userId, _userB);
+      expect(h.store.values[SecureTokenStore.tokensKey], contains('refresh-b'));
+      expect(h.store.values[SecureTokenStore.tokensKey], isNot(contains('refresh-a2')));
+      expect(h.store.values[SecureTokenStore.lastUserKey], _userB);
+      expect(await h.controller.accessToken(), grantFor(_userB, marker: 'b').accessToken);
+    });
+
+    test('Keycloak qui tarde : la connexion suivante attend le nettoyage de la déconnexion', () async {
+      final FakeQueue queue = FakeQueue();
+      h = SessionHarness(
+        store: storeWithSession(_userA, start: start),
+        listeners: <UserScopeListener>[queue],
+        start: start,
+      );
+      await h.loaded();
+      h.ender.gate = Completer<void>();
+
+      final Future<void> signingOut = h.controller.signOut();
+      await Future<void>.delayed(Duration.zero);
+      expect(h.current, isA<SessionSignedOut>(), reason: 'l’interface bascule sans attendre Keycloak');
+      final Future<void> signingIn = h.controller.signIn(grantFor(_userB, marker: 'b'));
+      await Future<void>.delayed(Duration.zero);
+      expect(h.current, isA<SessionSignedOut>(), reason: 'la connexion attend');
+      expect(queue.userChangedCalls, 0);
+
+      h.ender.gate!.complete();
+      await signingOut;
+      await signingIn;
+
+      expect(queue.userChangedCalls, 1, reason: 'une seule purge, celle de A, avant la session de B');
+      expect((h.current as SessionSignedIn).userId, _userB);
+      expect(h.store.values[SecureTokenStore.lastUserKey], _userB,
+          reason: 'le dernier utilisateur de B n’est pas effacé par le nettoyage de A');
+      expect(h.store.values[SecureTokenStore.tokensKey], contains('refresh-b'));
+    });
+
+    test('fin de session visant une session déjà remplacée : sans effet', () async {
+      h = SessionHarness(store: storeWithSession(_userA, start: start), start: start);
+      await h.loaded();
+      final int epoch = h.controller.sessionEpoch;
+      await h.controller.signOut();
+      await h.controller.signIn(grantFor(_userB, marker: 'b'));
+
+      await h.controller.endBecause(SessionEndReason.accountDisabled, epoch: epoch);
+
+      expect((h.current as SessionSignedIn).userId, _userB);
+      expect(h.store.values.containsKey(SecureTokenStore.tokensKey), isTrue);
+    });
+
+    test('écriture impossible pendant la connexion : l’ancienne session est perdue, état déconnecté', () async {
+      h = SessionHarness(store: storeWithSession(_userA, start: start), start: start);
+      await h.loaded();
+      h.store.failWrites = true;
+
+      await expectLater(
+        h.controller.signIn(grantFor(_userB, marker: 'b')),
+        throwsA(isA<SessionException>()),
+      );
+
+      expect(h.current, isA<SessionSignedOut>());
+      expect(await h.controller.accessToken(), isNull);
+    });
+  });
+
   group('aucune fuite de jeton', () {
     test('ni dans les journaux, ni dans les messages d’erreur', () async {
       final List<String> output = <String>[];

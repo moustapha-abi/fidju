@@ -72,7 +72,7 @@ class SessionRequestRunner {
   /// Termine la session seulement si c'est encore celle de la requête : le refus
   /// du cœur concerne le compte de la requête, pas un compte connecté depuis.
   Future<void> _endIfCurrent(SessionEndReason reason, int epoch) async {
-    if (_session.sessionEpoch == epoch) await _session.endBecause(reason);
+    if (_session.sessionEpoch == epoch) await _session.endBecause(reason, epoch: epoch);
   }
 
   Future<void> _endIfForbidden(ApiProblem problem, int epoch) async {

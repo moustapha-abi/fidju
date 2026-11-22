@@ -78,9 +78,13 @@ class FakeEnder implements SessionEnder {
   Object? failure;
   void Function()? onEnd;
 
+  /// Retient l'appel tant qu'il n'est pas terminé (Keycloak qui tarde).
+  Completer<void>? gate;
+
   @override
   Future<void> end(String refreshToken) async {
     onEnd?.call();
+    await gate?.future;
     received.add(refreshToken);
     final Object? error = failure;
     if (error != null) throw error;

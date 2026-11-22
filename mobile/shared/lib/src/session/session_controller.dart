@@ -88,6 +88,12 @@ class SessionController extends AsyncNotifier<SessionState> {
   /// demandé pendant une écriture de jetons passe après elle et la défait.
   Future<void> _storeTail = Future<void>.value();
 
+  /// File des transitions de session ([signIn], [signOut], fin de session) : une
+  /// à la fois, de bout en bout. Une connexion attend que le nettoyage de la
+  /// déconnexion précédente soit terminé : ni purge ni oubli du dernier
+  /// utilisateur ne tombent dans la session suivante.
+  Future<void> _transitionTail = Future<void>.value();
+
   TokenStore get _store => ref.read(tokenStoreProvider);
   DateTime _now() => ref.read(sessionClockProvider)();
 
@@ -105,6 +111,12 @@ class SessionController extends AsyncNotifier<SessionState> {
     final Future<void> next = _storeTail.then((_) => operation());
     _storeTail = next.then((_) {}, onError: (Object _) {});
     return next;
+  }
+
+  Future<T> _exclusive<T>(Future<T> Function() body) {
+    final Future<T> result = _transitionTail.then((_) => body());
+    _transitionTail = result.then((_) {}, onError: (Object _) {});
+    return result;
   }
 
   void _requireEpoch(int? expected) {
@@ -142,67 +154,81 @@ class SessionController extends AsyncNotifier<SessionState> {
   Future<void> signIn(SessionGrant grant) async {
     await future;
     final SessionTokens tokens = SessionTokens.fromGrant(grant, now: _now());
-    final String? last;
-    try {
-      last = await _store.readLastUserId();
-    } on Object {
-      throw const SessionException('Stockage sécurisé indisponible.');
-    }
-    if (last != null && last != tokens.userId && !await _notifyUserChanged()) {
-      throw const SessionException('Nettoyage des données du compte précédent impossible.');
-    }
-    try {
-      await _storeOp(() => _store.write(tokens));
-    } on Object {
-      await _clearQuietly();
-      throw const SessionException('Stockage sécurisé indisponible.');
-    }
-    _epoch++;
-    _tokens = tokens;
-    _tokenVersion++;
-    state = AsyncData<SessionState>(_signedIn(tokens));
+    await _exclusive(() async {
+      final String? last;
+      try {
+        last = await _store.readLastUserId();
+      } on Object {
+        throw const SessionException('Stockage sécurisé indisponible.');
+      }
+      if (last != null && last != tokens.userId && !await _notifyUserChanged()) {
+        throw const SessionException('Nettoyage des données du compte précédent impossible.');
+      }
+      // L'ancienne session est invalidée avant toute attente : un renouvellement
+      // en cours pour elle est écarté et n'écrit plus rien derrière cette connexion.
+      _epoch++;
+      _tokens = null;
+      _tokenVersion++;
+      try {
+        await _storeOp(() => _store.write(tokens));
+      } on Object {
+        await _clearQuietly();
+        if (state.value is SessionSignedIn) state = const AsyncData<SessionState>(SessionSignedOut());
+        throw const SessionException('Stockage sécurisé indisponible.');
+      }
+      _epoch++;
+      _tokens = tokens;
+      _tokenVersion++;
+      state = AsyncData<SessionState>(_signedIn(tokens));
+    });
   }
 
   /// Déconnexion volontaire. Dans l'ordre : les jetons sont effacés de
   /// l'appareil, puis la fin de session est demandée à Keycloak (au mieux, jamais
   /// mise en file), puis les écouteurs sont prévenus d'un changement d'utilisateur.
+  /// Une connexion lancée pendant ce temps attend la fin de ces étapes.
   ///
   /// Lève une [SessionException] (message fixe) si l'effacement du stockage
   /// échoue, après avoir terminé les autres étapes.
   Future<void> signOut() async {
     await future;
-    final SessionTokens? previous = _tokens;
-    _epoch++;
-    _tokens = null;
-    _tokenVersion++;
-    bool cleared = true;
-    try {
-      await _storeOp(_store.clear);
-    } on Object {
-      cleared = false;
-    }
-    state = const AsyncData<SessionState>(SessionSignedOut());
-    if (previous != null) {
+    await _exclusive(() async {
+      final SessionTokens? previous = _tokens;
+      _epoch++;
+      _tokens = null;
+      _tokenVersion++;
+      bool cleared = true;
       try {
-        await ref.read(sessionEnderProvider).end(previous.refreshToken);
+        await _storeOp(_store.clear);
       } on Object {
-        // Au mieux : les jetons sont déjà effacés de l'appareil.
+        cleared = false;
       }
-    }
-    if (await _notifyUserChanged()) {
-      try {
-        await _storeOp(_store.clearLastUserId);
-      } on Object {
-        // Sans effet : le prochain changement de compte purgera de nouveau.
+      state = const AsyncData<SessionState>(SessionSignedOut());
+      if (previous != null) {
+        try {
+          await ref.read(sessionEnderProvider).end(previous.refreshToken);
+        } on Object {
+          // Au mieux : les jetons sont déjà effacés de l'appareil.
+        }
       }
-    }
-    if (!cleared) throw const SessionException('Effacement des jetons impossible.');
+      if (await _notifyUserChanged()) {
+        try {
+          await _storeOp(_store.clearLastUserId);
+        } on Object {
+          // Sans effet : le prochain changement de compte purgera de nouveau.
+        }
+      }
+      if (!cleared) throw const SessionException('Effacement des jetons impossible.');
+    });
   }
 
   /// Termine la session sans action de l'utilisateur (refus du cœur : compte
   /// désactivé, tablette révoquée, `401` après renouvellement). Les jetons sont
   /// effacés tout de suite ; la file locale garde ses actions.
-  Future<void> endBecause(SessionEndReason reason) => _end(reason, _epoch);
+  ///
+  /// [epoch] est l'époque de la session visée (par défaut la session courante) :
+  /// sans effet si la session a changé depuis (voir [sessionEpoch]).
+  Future<void> endBecause(SessionEndReason reason, {int? epoch}) => _end(reason, epoch ?? _epoch);
 
   /// Jeton d'accès à joindre à la requête, renouvelé d'abord s'il expire dans
   /// moins de [SessionConfig.refreshMargin]. `null` sans session.
@@ -297,14 +323,17 @@ class SessionController extends AsyncNotifier<SessionState> {
     return renewed;
   }
 
-  Future<void> _end(SessionEndReason reason, int epoch) async {
-    if (epoch != _epoch) return;
-    _epoch++;
-    _tokens = null;
-    _tokenVersion++;
-    await _clearQuietly();
-    state = AsyncData<SessionState>(SessionExpired(reason));
-    await _notifyExpired();
+  Future<void> _end(SessionEndReason reason, int epoch) {
+    return _exclusive(() async {
+      // Revérifiée dans la file : une connexion ou une déconnexion a pu passer avant.
+      if (epoch != _epoch) return;
+      _epoch++;
+      _tokens = null;
+      _tokenVersion++;
+      await _clearQuietly();
+      state = AsyncData<SessionState>(SessionExpired(reason));
+      await _notifyExpired();
+    });
   }
 
   Future<void> _clearQuietly() async {
