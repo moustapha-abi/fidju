@@ -153,6 +153,14 @@ done
 "${migration_psql[@]}" -c 'DROP TABLE check_positions' >/dev/null 2>&1 ||
   ko "fidju_migration n'a pas pu supprimer la table de contrôle"
 
+# Journal du serveur (L1-RID-05) : log_error_verbosity = terse, aucune ligne DETAIL ni valeur d'une
+# ligne refusée. Le script écrit ses propres lignes [ok] / [ÉCHEC].
+if "$infra_dir/scripts/verifier-journal-postgres.sh"; then
+  ok "journal du serveur PostgreSQL : pas de DETAIL, pas de valeur de ligne refusée"
+else
+  ko "journal du serveur PostgreSQL : voir le détail ci-dessus"
+fi
+
 section "Keycloak"
 issuer="$(http "${realm_url}/.well-known/openid-configuration" | jq -r '.issuer // empty' 2>/dev/null)"
 if [ "$issuer" = "$realm_url" ]; then
