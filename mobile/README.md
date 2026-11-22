@@ -210,11 +210,54 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 - **Android.** `INTERNET` est déclarée dans le manifeste principal des deux apps,
   avec une `network_security_config` qui interdit le trafic en clair (défense
   complémentaire : elle ne couvre pas `dart:io`).
-- **À faire dans la story « session et jetons »** (hors de ce socle) : un seul
-  renouvellement sur 401, puis effacement des jetons et retour à la connexion ;
-  effacement immédiat sur 403 `ACCOUNT_DISABLED`, `TABLET_REVOKED` ou
-  `TABLET_IDENTITY_REQUIRED` ; stockage dans le Keystore Android ou le Keychain
-  iOS, jamais dans `shared_preferences`, un fichier ou la file locale.
+## Session et jetons (`mobile/shared/lib/src/session/`)
+
+Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
+`SessionController` et du stockage sécurisé.
+
+- **Stockage** : `SecureTokenStore` sur `flutter_secure_storage` (Android
+  Keystore, trousseau iOS, accessible après le premier déverrouillage et sans
+  sauvegarde). Deux entrées seulement : les jetons (avec leurs heures d'expiration
+  et l'identifiant `sub` de l'utilisateur) et le dernier utilisateur connu ; les écritures passent par une file (un effacement demandé pendant une écriture passe après elle). Jamais
+  dans drift, `shared_preferences` ni un fichier (un test lit les sources pour le
+  vérifier).
+- **Contrôleur** : `sessionControllerProvider` (`AsyncNotifier<SessionState>`,
+  écrit à la main : `shared` ne déclare pas `riverpod_generator`). États
+  `SessionSignedOut`, `SessionSignedIn` (utilisateur, expiration, aucun jeton),
+  `SessionExpired(reason)` ; la session est relue au démarrage. `signIn(SessionGrant)`
+  est appelée par les connexions (passager : code SMS ; chauffeur : Keycloak) ;
+  `signOut()` efface les jetons de l'appareil d'abord, appelle ensuite la fin de
+  session de Keycloak (au mieux, jamais mise en file), puis prévient les écouteurs.
+  Les transitions (connexion, déconnexion, fin de session) passent l'une après
+  l'autre : une connexion lancée pendant une déconnexion attend la fin de son
+  nettoyage (un Keycloak qui ne répond pas la retarde de 5 s au plus).
+- **Écouteurs** : `UserScopeListener` (`onUserChanged`, `onSessionExpired`),
+  fournis par `userScopeListenersProvider` ; la file locale (mission 4) s'y inscrit.
+  Au changement de compte, `onUserChanged` est appelé **avant** l'ouverture de la
+  session ; s'il échoue, la connexion échoue. À l'expiration, seul `onSessionExpired`
+  est appelé : rien n'est purgé.
+- **Renouvellement** : interface `TokenRefresher`, que chaque app branche par
+  `tokenRefresherProvider`. `PublicClientTokenRefresher` (app passager) poste
+  `grant_type=refresh_token` sur le point de jeton de l'émetteur
+  `--dart-define=FIDJU_KEYCLOAK_ISSUER=<adresse du royaume>` (https obligatoire hors
+  debug, comme `FIDJU_API_BASE_URL`). L'app chauffeur n'en reçoit pas ici (client
+  confidentiel de la tablette, ADR 0040). Un seul renouvellement à la fois ; le
+  jeton d'accès est renouvelé quand il expire dans moins de `SessionConfig.refreshMargin`
+  (60 s par défaut) ; le nouveau jeton de renouvellement remplace l'ancien. Refus
+  (`invalid_grant`) : session expirée ; panne passagère : session gardée.
+- **Requêtes** : `SessionAccessTokenSource` (à passer à `ApiClient(tokens: …)`) et
+  `SessionRequestRunner.run(() => api…)` : sur `401`, un renouvellement puis un seul
+  nouvel essai (même clé d'idempotence) ; un second `401` efface les jetons et
+  demande la reconnexion ; `403 ACCOUNT_DISABLED`, `TABLET_REVOKED` ou
+  `TABLET_IDENTITY_REQUIRED` effacent les jetons sans attendre. Une requête n'est jamais
+  rejouée, ni continuée, sous la session d'un autre utilisateur : l'enveloppe relève
+  l'époque de la session (`sessionEpoch`) et `SessionAccessTokenSource` refuse de
+  joindre un jeton d'une autre époque (`SessionChanged`). Les routes
+  d'authentification (`requestOtp`, `verifyOtp`) ne passent pas par cette enveloppe.
+- **Garde** : `SessionGuard(signInLocation: '/connexion', isProtected: …).call`
+  dans `guards`, `refreshOn: sessionRefresh`, puis `guard.followSession(ref, router)` (go_router ne relance pas les gardes sur un écran ouvert par `push` : cet appel ramène à la connexion, par `go`, quand la session est perdue). Elle n'agit que sur les routes que
+  l'app désigne par `isProtected` (ADR 0061, point 3 : l'app passager n'en désigne
+  aucune avant « Commander » ; l'app chauffeur protège tout sauf « /connexion »).
 
 ## Traductions
 
