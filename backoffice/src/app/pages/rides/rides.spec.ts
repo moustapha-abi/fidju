@@ -15,7 +15,7 @@ import {
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { FakeRealtimeService, provideFakeRealtime } from '../../../testing/fake-realtime';
 import { problem } from '../../../testing/fleet-fixtures';
-import { ride } from '../../../testing/ride-fixtures';
+import { anonymizedRide, ride } from '../../../testing/ride-fixtures';
 import { DriverSummary, Ride, RIDE_STATUSES } from '../../api/ride.models';
 import { routes } from '../../app.routes';
 import { roleGuard } from '../../auth/auth.guards';
@@ -260,6 +260,39 @@ describe('Courses : liste', () => {
       expect(
         Array.from(row.querySelectorAll('.place .visually-hidden')).map((label) => text(label)),
       ).toEqual(['Départ :', 'Destination :']);
+    });
+
+    it('affiche une course anonymisée sans erreur, avec la mention, à côté d’une course normale', async () => {
+      const anonymized = anonymizedRide({
+        id: 'r-anon',
+        origin: 'OPERATEUR',
+        status: 'PAYEE',
+        createdAt: '2026-10-01T09:40:00Z',
+        anonymizedAt: '2027-10-02T03:00:00Z',
+      });
+      expect('pickup' in anonymized).toBe(false);
+      await load([HAILED, anonymized]);
+
+      expect(cell(1, 'ride-erased-trip')).toBe('Effacé (course anonymisée)');
+      expect(cell(1, 'ride-customer')).toBe('Effacé (course anonymisée)');
+      expect(cell(1, 'ride-anonymized')).toContain('Course anonymisée le 02/10/2027');
+      expect(cell(1, 'ride-pickup')).toBe('');
+      expect(rows()[1]).not.toContain('undefined');
+      expect(rows()[1]).not.toContain('Destination non saisie');
+      expect(rows()[1]).not.toContain('Lieu sans libellé');
+      // Le prix et le chauffeur sont gardés.
+      expect(cell(1, 'ride-price')).toBe('500 FCFA');
+      // La course normale garde son affichage, sans mention.
+      expect(cell(0, 'ride-pickup')).toBe('Lyndiane (démo)');
+      expect(root.querySelectorAll('[data-testid="ride-anonymized"]').length).toBe(1);
+    });
+
+    it('garde l’affichage d’une course hélée sans destination quand elle n’est pas anonymisée', async () => {
+      await load([HAILED]);
+
+      expect(cell(0, 'ride-dropoff')).toBe('Destination non saisie');
+      expect(root.querySelector('[data-testid="ride-erased-trip"]')).toBeNull();
+      expect(root.querySelector('[data-testid="ride-anonymized"]')).toBeNull();
     });
 
     it('affiche une course opérateur à attribuer, avec le client et son numéro servis par l’API', async () => {

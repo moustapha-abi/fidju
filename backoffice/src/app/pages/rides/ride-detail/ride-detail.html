@@ -43,6 +43,15 @@
       @if (loaded.kind === 'loaded') {
         @let current = loaded.ride;
 
+        @if (anonymized(current)) {
+          <p class="alert alert-info anonymized-note" data-testid="ride-detail-anonymized">
+            <strong>{{
+              'rides.anonymized.since' | translate: { at: (current.anonymizedAt | fjDateTime) }
+            }}</strong>
+            <span class="anonymized-text">{{ 'rides.anonymized.note' | translate }}</span>
+          </p>
+        }
+
         @if (current.status === 'ANNULEE') {
           <section
             class="section cancellation"
@@ -54,8 +63,14 @@
             </h3>
             @if (current.cancellation; as info) {
               <p class="reason-label">{{ 'rides.detail.reason' | translate }}</p>
-              <!-- Texte libre : interpolation seule, jamais innerHTML. -->
-              <p class="reason" data-testid="ride-detail-reason">{{ info.reason }}</p>
+              @if (anonymized(current) && !info.reason) {
+                <p class="reason muted" data-testid="ride-detail-reason">
+                  {{ 'rides.anonymized.erased' | translate }}
+                </p>
+              } @else {
+                <!-- Texte libre : interpolation seule, jamais innerHTML. -->
+                <p class="reason" data-testid="ride-detail-reason">{{ info.reason }}</p>
+              }
               <dl class="recap">
                 <div class="recap-item">
                   <dt>{{ 'rides.detail.cancelledBy' | translate }}</dt>
@@ -108,13 +123,19 @@
             <div class="recap-item">
               <dt>{{ 'rides.detail.pickup' | translate }}</dt>
               <dd data-testid="ride-detail-pickup">
-                {{ placeLabel(current.pickup) || ('rides.table.noPlaceLabel' | translate) }}
+                @if (anonymized(current)) {
+                  {{ 'rides.anonymized.erased' | translate }}
+                } @else {
+                  {{ placeLabel(current.pickup) || ('rides.table.noPlaceLabel' | translate) }}
+                }
               </dd>
             </div>
             <div class="recap-item">
               <dt>{{ 'rides.detail.dropoff' | translate }}</dt>
               <dd data-testid="ride-detail-dropoff">
-                @if (!current.dropoff) {
+                @if (anonymized(current)) {
+                  {{ 'rides.anonymized.erased' | translate }}
+                } @else if (!current.dropoff) {
                   {{ 'rides.table.noDropoff' | translate }}
                 } @else {
                   {{ placeLabel(current.dropoff) || ('rides.table.noPlaceLabel' | translate) }}

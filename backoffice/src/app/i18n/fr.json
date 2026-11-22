@@ -967,6 +967,12 @@
       "apply": "Filtrer",
       "reset": "Effacer le filtre"
     },
+    "anonymized": {
+      "label": "Anonymisation",
+      "since": "Course anonymisée le {{at}}",
+      "erased": "Effacé (course anonymisée)",
+      "note": "Le nom et le numéro du client, le départ, la destination et le motif d'annulation ont été effacés. La course reste rattachée à des comptes et à des horaires\u00a0: c'est encore une donnée personnelle."
+    },
     "table": {
       "createdAt": "Créée le",
       "status": "Statut",
@@ -1244,7 +1250,9 @@
       "assign": "Attribuer",
       "assignLabel": "Attribuer la course demandée le {{at}} au départ de {{pickup}}",
       "cancel": "Annuler",
-      "cancelLabel": "Annuler la course demandée le {{at}} au départ de {{pickup}}"
+      "cancelLabel": "Annuler la course demandée le {{at}} au départ de {{pickup}}",
+      "assignLabelAnonymized": "Attribuer la course anonymisée demandée le {{at}}",
+      "cancelLabelAnonymized": "Annuler la course anonymisée demandée le {{at}}"
     },
     "announce": {
       "changedNone": "Liste relue\u00a0: plus aucune demande en attente.",

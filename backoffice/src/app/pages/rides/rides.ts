@@ -45,6 +45,7 @@ import {
   formatPhoneNumber,
   rideDriverName,
   rideOriginKey,
+  isRideAnonymized,
   ridePlaceLabel,
   rideStatusKey,
 } from './ride-format';
@@ -292,6 +293,7 @@ export class Rides implements OnInit {
   protected readonly xof = exactXof;
   protected readonly driverName = rideDriverName;
   protected readonly placeLabel = ridePlaceLabel;
+  protected readonly anonymized = isRideAnonymized;
 
   constructor() {
     const timer = setInterval(() => this.tick(), RIDES_REFRESH_SECONDS * 1000);

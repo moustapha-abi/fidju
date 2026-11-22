@@ -14,7 +14,7 @@ import {
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem } from '../../../testing/fleet-fixtures';
-import { ride } from '../../../testing/ride-fixtures';
+import { anonymizedRide, ride } from '../../../testing/ride-fixtures';
 import { Ride, RideStatus } from '../../api/ride.models';
 import { routes } from '../../app.routes';
 import { roleGuard } from '../../auth/auth.guards';
@@ -223,6 +223,33 @@ describe('Demandes sans chauffeur : liste', () => {
       ]);
       expect(cells(2)[0]).toBe("02/11/2026 · 10:29 Attente : moins d'1 min");
       expect(cells(2)[3]).toBe('—');
+    });
+
+    it('affiche une demande anonymisée sans erreur, avec la mention, et des actions nommées sans départ', async () => {
+      const anonymized = anonymizedRide({
+        id: 'r-anon',
+        origin: 'OPERATEUR',
+        status: 'DISPATCH_OPERATEUR',
+        createdAt: '2026-10-01T09:15:00Z',
+        driver: null,
+        vehicle: null,
+      });
+      await load([anonymized]);
+
+      const row = rows()[0];
+      expect(visible(row.querySelector('[data-testid="ride-erased-trip"]'))).toBe(
+        'Effacé (course anonymisée)',
+      );
+      expect(visible(row.querySelector('[data-testid="ride-customer"]'))).toBe(
+        'Effacé (course anonymisée)',
+      );
+      expect(text(row)).not.toContain('undefined');
+      expect(
+        Array.from(row.querySelectorAll('button')).map((item) => item.getAttribute('aria-label')),
+      ).toEqual([
+        'Attribuer la course anonymisée demandée le 01/10/2026 · 09:15',
+        'Annuler la course anonymisée demandée le 01/10/2026 · 09:15',
+      ]);
     });
 
     it('nomme chaque action par la course qu’elle vise, pour le lecteur d’écran', async () => {

@@ -10,7 +10,7 @@ import { provideRouter } from '@angular/router';
 import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
 import { problem } from '../../../../testing/fleet-fixtures';
-import { ride } from '../../../../testing/ride-fixtures';
+import { anonymizedRide, ride } from '../../../../testing/ride-fixtures';
 import { DriverSummary, Ride, RIDE_STATUSES, RideStatus } from '../../../api/ride.models';
 import { BackofficeRole } from '../../../auth/roles';
 import { provideI18n } from '../../../i18n/i18n';
@@ -255,6 +255,23 @@ describe('Courses : annulation par l’opérateur', () => {
       const submit = drawer().querySelector('button[type="submit"]');
       expect(submit?.classList).toContain('btn-dark');
       expect(submit?.classList).not.toContain('btn-primary');
+    });
+
+    it('présente une course anonymisée sans départ ni destination, avec la mention', async () => {
+      const anonymized = anonymizedRide({
+        id: 'r-anon',
+        origin: 'OPERATEUR',
+        status: 'DEMANDEE',
+        createdAt: '2026-10-01T09:15:00Z',
+      });
+      await render([anonymized]);
+      await open(anonymized.id);
+
+      const recap = text(drawer().querySelector('[data-testid="cancel-ride-recap"]'));
+      expect(recap).toContain('Course anonymisée le 02/11/2027');
+      expect(recap).toContain('Effacé (course anonymisée)');
+      expect(recap).not.toContain('undefined');
+      expect(recap).not.toContain('Lieu sans libellé');
     });
 
     it('« Garder la course » ferme le volet sans requête et rend le focus à l’action', async () => {
