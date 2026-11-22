@@ -2,6 +2,7 @@ package sn.fidju.notification;
 
 import java.util.Locale;
 import java.util.Objects;
+import sn.fidju.account.LoginCode;
 
 /**
  * Texte du SMS du code de connexion (L1-ACC-01), en français seul (ADR 0057), sans lettre accentuée ni caractère hors

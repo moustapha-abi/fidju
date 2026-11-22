@@ -1,5 +1,6 @@
 package sn.fidju.notification;
 
+import sn.fidju.account.LoginCode;
 import sn.fidju.shared.Language;
 import sn.fidju.shared.PhoneNumber;
 
@@ -17,7 +18,7 @@ import sn.fidju.shared.PhoneNumber;
  * <p>Règle de toutes les implémentations : le code n'est jamais écrit dans un journal, une exception ou une
  * réponse ; le numéro n'est journalisé que masqué ({@link PhoneNumber#masked()}).
  */
-public interface SmsGateway {
+interface SmsGateway {
 
     /**
      * Envoie le code de connexion au numéro. Le texte du SMS est celui de {@code LoginCodeSms.text}

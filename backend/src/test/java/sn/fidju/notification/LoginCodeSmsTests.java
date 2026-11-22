@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import sn.fidju.account.LoginCode;
 
 /** Texte du SMS du code de connexion : alphabet GSM de base sans accent, 160 caractères, sans préfixe. */
 class LoginCodeSmsTests {

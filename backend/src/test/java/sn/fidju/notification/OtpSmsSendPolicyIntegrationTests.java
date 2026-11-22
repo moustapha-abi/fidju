@@ -1,26 +1,40 @@
-package sn.fidju.account;
+package sn.fidju.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.annotation.DirtiesContext.ClassMode;
-import org.springframework.jdbc.core.JdbcTemplate;
 import sn.fidju.TestDatabaseConfiguration;
-import sn.fidju.notification.SmsDeliveryException;
+import sn.fidju.account.LoginCode;
+import sn.fidju.account.OtpSendException;
+import sn.fidju.account.OtpService;
 import sn.fidju.shared.Language;
+import sn.fidju.shared.PhoneNumber;
 
 /**
- * Politique d'envoi des SMS réels devant la demande de code (ADR 0062, décision 4) : un fournisseur « réel » (ici le
- * faux fournisseur de test qui garde les codes) est actif, donc la liste fermée et le plafond s'appliquent. Une demande
+ * Adaptateur {@code SmsOtpSender} de la SPI {@code OtpSender} avec le service de codes du module Comptes : politique
+ * d'envoi des SMS réels (ADR 0062, décision 4) devant la demande de code. Un fournisseur « réel » (ici une passerelle de
+ * test qui garde les codes) est actif, donc la liste fermée et le plafond s'appliquent. Une demande
  * refusée ne crée aucun code, lève la même exception qu'un échec du fournisseur et n'écrit ni le code ni le numéro en
  * clair dans un journal.
  *
@@ -35,10 +49,11 @@ import sn.fidju.shared.Language;
             "fidju.notification.sms.daily-cap=2",
             "logging.level.sn.fidju=DEBUG"
         })
-@Import({TestDatabaseConfiguration.class, OtpTestConfiguration.class})
+@Import({TestDatabaseConfiguration.class, OtpSmsSendPolicyIntegrationTests.Doubles.class})
 @ExtendWith(OutputCaptureExtension.class)
 class OtpSmsSendPolicyIntegrationTests {
 
+    private static final Instant START = Instant.parse("2026-10-30T09:00:00.123Z");
     private static final String LISTED = "+221770000401";
     private static final String OTHER_LISTED = "+221770000402";
     private static final String UNLISTED = "+221770000499";
@@ -47,10 +62,10 @@ class OtpSmsSendPolicyIntegrationTests {
     private OtpService otp;
 
     @Autowired
-    private MutableClock clock;
+    private TestClock clock;
 
     @Autowired
-    private CapturingSmsGateway sms;
+    private CapturingGateway sms;
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -59,7 +74,7 @@ class OtpSmsSendPolicyIntegrationTests {
     void reset() {
         jdbc.update("DELETE FROM fidju.otp_requests");
         jdbc.update("DELETE FROM fidju.otp_phone_states");
-        clock.set(OtpTestConfiguration.START);
+        clock.set(START);
         sms.clear();
     }
 
@@ -68,9 +83,11 @@ class OtpSmsSendPolicyIntegrationTests {
         Throwable thrown = catchThrowable(() -> otp.request(UNLISTED, Language.FR));
 
         // Même exception, même message qu'une panne du fournisseur.
-        assertThat(thrown).isInstanceOf(SmsDeliveryException.class).hasMessage(SmsDeliveryException.MESSAGE);
+        assertThat(thrown)
+                .isInstanceOf(OtpSendException.class)
+                .hasMessage(OtpSendException.MESSAGE)
+                .hasCauseInstanceOf(SmsDeliveryException.class);
         assertThat(sms.sent()).isEmpty();
-        assertThat(sms.failedCodes()).isEmpty();
         assertThat(count("otp_requests", UNLISTED)).isZero();
         assertThat(count("otp_phone_states", UNLISTED)).isZero();
         assertThat(output.getAll())
@@ -98,7 +115,7 @@ class OtpSmsSendPolicyIntegrationTests {
 
         Throwable thrown = catchThrowable(() -> otp.request(LISTED, Language.FR));
 
-        assertThat(thrown).isInstanceOf(SmsDeliveryException.class);
+        assertThat(thrown).isInstanceOf(OtpSendException.class);
         assertThat(sms.sent()).hasSize(2);
         // La demande refusée n'a rien remplacé : le code précédent du numéro reste le seul actif.
         assertThat(jdbc.queryForObject(
@@ -113,7 +130,7 @@ class OtpSmsSendPolicyIntegrationTests {
     void capIsResetAtMidnightInDakar() {
         otp.request(LISTED, Language.FR);
         otp.request(OTHER_LISTED, Language.FR);
-        assertThat(catchThrowable(() -> otp.request(LISTED, Language.FR))).isInstanceOf(SmsDeliveryException.class);
+        assertThat(catchThrowable(() -> otp.request(LISTED, Language.FR))).isInstanceOf(OtpSendException.class);
 
         // Le lendemain à 00:00:00 en UTC, c'est-à-dire à Dakar (UTC+0) : le compteur repart de zéro.
         clock.set(java.time.Instant.parse("2026-10-31T00:00:00Z"));
@@ -125,5 +142,77 @@ class OtpSmsSendPolicyIntegrationTests {
     private int count(String table, String phone) {
         return jdbc.queryForObject(
                 "SELECT count(*) FROM fidju." + table + " WHERE phone_number = ?", Integer.class, phone);
+    }
+
+    /** Horloge réglable et passerelle de test qui garde les codes, prioritaires sur celles du cœur. */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Doubles {
+
+        @Bean
+        @Primary
+        TestClock policyTestClock() {
+            return new TestClock();
+        }
+
+        @Bean
+        @Primary
+        CapturingGateway capturingGateway() {
+            return new CapturingGateway();
+        }
+    }
+
+    static final class TestClock extends Clock {
+
+        private final AtomicReference<Instant> now = new AtomicReference<>(START);
+
+        void set(Instant instant) {
+            now.set(instant);
+        }
+
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+    }
+
+    /** Passerelle « réelle » de test : garde en mémoire les codes envoyés. */
+    static final class CapturingGateway implements SmsGateway {
+
+        record SentCode(PhoneNumber recipient, String digits, Language language) {
+
+            @Override
+            public String toString() {
+                return "SentCode[" + recipient + "]";
+            }
+        }
+
+        private final List<SentCode> sent = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language) {
+            sent.add(new SentCode(recipient, code.digits(), language));
+        }
+
+        List<SentCode> sent() {
+            return List.copyOf(sent);
+        }
+
+        String lastCode() {
+            return sent.get(sent.size() - 1).digits();
+        }
+
+        void clear() {
+            sent.clear();
+        }
     }
 }
