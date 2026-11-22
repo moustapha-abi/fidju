@@ -19,19 +19,22 @@ List<RouteBase> _routes() => <RouteBase>[
   GoRoute(path: '/connexion', builder: (BuildContext c, GoRouterState s) => const Text('connexion')),
 ];
 
-final Provider<GoRouter> _routerProvider = Provider<GoRouter>(
-  (Ref ref) => createFidjuRouter(
+final Provider<GoRouter> _routerProvider = Provider<GoRouter>((Ref ref) {
+  const SessionGuard guard = SessionGuard(
+    signInLocation: '/connexion',
+    isProtected: _isProtected,
+  );
+  final GoRouter router = createFidjuRouter(
     ref,
     routes: _routes(),
-    guards: <RouteGuard>[
-      SessionGuard(
-        signInLocation: '/connexion',
-        isProtected: (GoRouterState state) => state.matchedLocation == '/commande',
-      ).call,
-    ],
+    guards: <RouteGuard>[guard.call],
     refreshOn: sessionRefresh,
-  ),
-);
+  );
+  guard.followSession(ref, router);
+  return router;
+});
+
+bool _isProtected(String location) => location == '/commande';
 
 Future<(SessionHarness, GoRouter)> _pump(WidgetTester tester, SessionHarness h) async {
   addTearDown(h.dispose);

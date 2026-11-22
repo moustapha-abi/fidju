@@ -249,7 +249,7 @@ Commune aux deux apps (L1-MOB-00e, issue #285). Les jetons ne sortent pas de
   `TABLET_IDENTITY_REQUIRED` effacent les jetons sans attendre. Les routes
   d'authentification (`requestOtp`, `verifyOtp`) ne passent pas par cette enveloppe.
 - **Garde** : `SessionGuard(signInLocation: '/connexion', isProtected: …).call`
-  dans `guards`, et `refreshOn: sessionRefresh`. Elle n'agit que sur les routes que
+  dans `guards`, `refreshOn: sessionRefresh`, puis `guard.followSession(ref, router)` (go_router ne relance pas les gardes sur un écran ouvert par `push` : cet appel ramène à la connexion, par `go`, quand la session est perdue). Elle n'agit que sur les routes que
   l'app désigne par `isProtected` (ADR 0061, point 3 : l'app passager n'en désigne
   aucune avant « Commander » ; l'app chauffeur protège tout sauf « /connexion »).
 
