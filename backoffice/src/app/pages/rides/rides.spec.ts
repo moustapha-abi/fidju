@@ -1535,6 +1535,28 @@ describe('Courses : liste', () => {
       return text(zone);
     }
 
+    it.each([401, 403])(
+      'après un refus %i, un changement de mode n’annonce plus de relecture (#337)',
+      async (status) => {
+        await load([HAILED, OPERATOR]);
+        await goLive([HAILED, OPERATOR]);
+        button('Actualiser').click();
+        await settle();
+        expectRides().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+        expect(typed(root.querySelector('[data-testid="rides-mode"] .mode-badge'))).toBe(
+          'Relecture automatique suspendue',
+        );
+
+        realtime.drop();
+        await settle();
+        expect(await modeAnnounced()).toBe('');
+      },
+    );
+
     it('s’abonne à /topic/fleet/rides et se désabonne à la destruction de la page', async () => {
       await load();
       expect(realtime.watched).toEqual([FLEET_RIDES_TOPIC]);

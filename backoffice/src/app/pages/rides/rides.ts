@@ -323,6 +323,10 @@ export class Rides implements OnInit {
         }
         if (live !== this.settledLive) {
           this.settledLive = live;
+          if (this.refreshPaused()) {
+            // Accès refusé : aucune relecture n'a lieu, le changement de mode n'est pas annoncé.
+            return;
+          }
           this.modeAnnouncement.set(
             live
               ? { key: 'rides.mode.announceLive' }

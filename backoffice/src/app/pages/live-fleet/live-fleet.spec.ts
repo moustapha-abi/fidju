@@ -1622,6 +1622,46 @@ describe('Flotte en direct', () => {
       expect(await modeAnnounced()).toContain('Direct rétabli');
     });
 
+    it.each([401, 403])(
+      'après un refus %i, remplace la pastille et la phrase de relecture par « Relecture automatique suspendue » et n’annonce plus de relecture (#337)',
+      async (status) => {
+        await load();
+        await goLive();
+        realtime.drop();
+        await settle();
+        expect(text(modeLine()?.querySelector('.mode-badge'))).toBe(
+          `Relecture toutes les 5${NBSP}s`.replace(/\s+/g, ' '),
+        );
+        await modeAnnounced();
+
+        await tick();
+        expectPositions().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
+        });
+        await settle();
+
+        expect(modeLine()?.getAttribute('data-mode')).toBe('paused');
+        expect(text(modeLine()?.querySelector('.mode-badge'))).toBe(
+          'Relecture automatique suspendue',
+        );
+        expect(text(modeLine()?.querySelector('.mode-badge + span'))).toBe(
+          "La flotte n'est plus relue automatiquement tant que l'accès à cette page est refusé.",
+        );
+        expect(text(modeLine())).not.toContain('toutes les');
+        expect(text(modeLine())).not.toContain('Le direct est indisponible');
+        expect(text(modeLine())).not.toContain('En direct');
+
+        // Un retour du direct pendant le refus n'annonce pas de relecture qui n'a pas lieu.
+        realtime.open();
+        await settle();
+        expect(await modeAnnounced()).not.toContain('Direct rétabli');
+        expect(text(modeLine()?.querySelector('.mode-badge'))).toBe(
+          'Relecture automatique suspendue',
+        );
+      },
+    );
+
     it('déplace le repère et met à jour la ligne du véhicule, sans relecture ni annonce', async () => {
       await load();
       await goLive();
