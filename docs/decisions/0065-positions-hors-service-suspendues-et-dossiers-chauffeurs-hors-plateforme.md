@@ -17,7 +17,7 @@ L'ADR 0064 reporte après le 22 décembre l'alerte de circulation hors service (
 
 ## Décision
 
-1. **Pendant le pilote, le téléphone n'envoie sa position que pendant un service ouvert.** Aucune position hors service n'est collectée, quelle que soit l'heure, tant que l'alerte de circulation hors service n'est pas reprise. La collecte hors service de l'ADR 0011 ne revient qu'avec cette alerte, par une nouvelle décision, et après une nouvelle remise de la note d'information aux chauffeurs.
+1. **Pendant le pilote, le téléphone ne mesure sa position que pendant un service ouvert.** Aucune position hors service n'est collectée, quelle que soit l'heure, tant que l'alerte de circulation hors service n'est pas reprise. Les positions mesurées pendant le service et restées en file à sa fermeture (coupure réseau) sont toujours renvoyées et acceptées après la fermeture : le critère est l'heure de la mesure, pas celle de l'envoi. La collecte hors service de l'ADR 0011 ne revient qu'avec cette alerte, par une nouvelle décision, et après une nouvelle remise de la note d'information aux chauffeurs.
 2. **Le rappel « Hors service » de l'écran de connexion devient** : « Hors service, le téléphone n'envoie pas sa position à FIDJU. » (proposition de l'agent `conformite`, précisée dans son avis sur la PR #380 : l'opérateur de la carte SIM localise toujours l'appareil, et la précision de la localisation Google peut rester active, ADR 0053). L'agent `design` peut en ajuster la forme, pas le sens.
 3. **Les pièces des chauffeurs tenues hors plateforme suivent une consigne écrite stricte**, rédigée par l'agent `conformite` et remise au gestionnaire avant le pilote :
    - un seul support, sécurisé et identifié ;
