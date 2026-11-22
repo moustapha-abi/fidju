@@ -8,6 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'support/charter_test_app.dart';
 
+/// Rapport de contraste WCAG 2.x entre deux couleurs opaques.
+double contrast(Color a, Color b) {
+  final double la = a.computeLuminance();
+  final double lb = b.computeLuminance();
+  return (la > lb ? la + 0.05 : lb + 0.05) / (la > lb ? lb + 0.05 : la + 0.05);
+}
+
 void main() {
   setUpAll(loadCharterFonts);
 
@@ -38,7 +45,9 @@ void main() {
           final Finder button = find.byType(TextButton);
           final Size size = tester.getSize(button);
           expect(size.width, greaterThanOrEqualTo(tablet ? 64 : 48));
-          expect(size.height, greaterThanOrEqualTo(tablet ? 72 : 60));
+          // Le lien a une zone tactile de 48 dp (64 dp en tablette), les autres 60 (72 dp).
+          final bool link = variant == FidjuButtonVariant.link;
+          expect(size.height, greaterThanOrEqualTo(link ? (tablet ? 64 : 48) : (tablet ? 72 : 60)));
           final Text text = tester.widget(find.text(label));
           expect(text.maxLines, isNull);
           expect(text.overflow, isNull);
@@ -75,6 +84,7 @@ void main() {
         expect((decoration.focusedBorder! as OutlineInputBorder).borderSide.color, FidjuColors.red);
         expect(tester.getRect(find.text(label)).bottom, lessThan(tester.getRect(field).top));
         expect(tester.getSemantics(find.byType(EditableText)).label, contains(label));
+        expect(tester.getSemantics(find.byType(EditableText)).hint, contains(error));
         expect(find.text(error), findsOneWidget);
         await tester.enterText(field, 'Marché');
         expect(controller.text, 'Marché');
@@ -93,6 +103,9 @@ void main() {
     expect(button.style!.backgroundColor!.resolve({WidgetState.disabled}), FidjuColors.gray200);
     expect(button.style!.foregroundColor!.resolve({WidgetState.disabled}), FidjuColors.gray600);
     expect(find.text('Connexion nécessaire.'), findsOneWidget);
+    // La raison est fusionnée à la sémantique du bouton (lecteurs d'écran).
+    expect(tester.getSemantics(find.byType(TextButton)).label, contains('Connexion nécessaire.'));
+    expect(tester.getSemantics(find.byType(TextButton)).label, contains('Continuer'));
     expect(tester.getSemantics(find.byType(TextButton)).flagsCollection.isEnabled, Tristate.isFalse);
     await tester.tap(find.byType(TextButton));
     expect(tester.takeException(), isNull);
@@ -100,7 +113,7 @@ void main() {
 
   for (final FidjuLogoVariant variant in FidjuLogoVariant.values) {
     for (final Color background in [FidjuColors.white, FidjuColors.yellow, FidjuColors.black]) {
-      testWidgets('logo $variant intact, protégé sur $background et accessible', (tester) async {
+      testWidgets('logo $variant : PNG intact sur plaque blanche posée sur $background, libellé accessible', (tester) async {
         final String label = variant == FidjuLogoVariant.complete
             ? 'FIDJU. Petit prix, grand confort\u00a0!' : 'FIDJU';
         await tester.pumpWidget(charterTestApp(ColoredBox(
@@ -124,6 +137,10 @@ void main() {
         } else {
           expect(image.height, greaterThanOrEqualTo(32));
         }
+        // Le fond de la page est celui qui est testé, et la plaque reste blanche.
+        expect(tester.widget<ColoredBox>(find.ancestor(
+          of: find.byType(FidjuLogo), matching: find.byType(ColoredBox),
+        ).first).color, background);
         final Container plate = tester.widget(find.descendant(of: find.byType(FidjuLogo), matching: find.byType(Container)));
         final BoxDecoration decoration = plate.decoration! as BoxDecoration;
         expect(decoration.color, FidjuColors.white);
@@ -137,6 +154,129 @@ void main() {
       });
     }
   }
+
+  for (final bool tablet in [false, true]) {
+    testWidgets('bouton lien sans fond ni contour, zone tactile de 48 dp (64 dp en tablette), tablette=$tablet', (tester) async {
+      useCharterSurface(tester, tablet: tablet);
+      await tester.pumpWidget(charterTestApp(
+        const ColoredBox(color: FidjuColors.yellowLight, child: Center(child: FidjuButton(
+          label: 'Modifier', variant: FidjuButtonVariant.link, onPressed: _noop,
+        ))), tablet: tablet,
+      ));
+      final TextButton button = tester.widget(find.byType(TextButton));
+      final Color? background = button.style!.backgroundColor!.resolve(<WidgetState>{});
+      expect(background!.a, 0);
+      expect(button.style!.side!.resolve(<WidgetState>{}), BorderSide.none);
+      final Size size = tester.getSize(find.byType(TextButton));
+      expect(size.width, greaterThanOrEqualTo(tablet ? 64 : 48));
+      expect(size.height, greaterThanOrEqualTo(tablet ? 64 : 48));
+      expect(size.height, lessThan(tablet ? 72 : 60));
+      final Text text = tester.widget(find.text('Modifier'));
+      expect(text.style!.decoration, TextDecoration.underline);
+      expect(text.style!.fontWeight, FontWeight.w600);
+      expect(contrast(FidjuColors.black, FidjuColors.yellowLight), greaterThanOrEqualTo(4.5));
+    });
+  }
+
+  testWidgets('champ masqué : ni correction automatique ni suggestions', (tester) async {
+    await tester.pumpWidget(charterTestApp(const FidjuTextField(
+      label: 'Code', icon: Icons.lock_outline, obscureText: true,
+    )));
+    TextField field = tester.widget(find.byType(TextField));
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+    await tester.pumpWidget(charterTestApp(const FidjuTextField(
+      label: 'Repère', icon: Icons.place_outlined,
+    )));
+    field = tester.widget(find.byType(TextField));
+    expect(field.autocorrect, isTrue);
+    expect(field.enableSuggestions, isTrue);
+  });
+
+  testWidgets('contraste AA des couleurs réellement posées par les boutons', (tester) async {
+    for (final FidjuButtonVariant variant in FidjuButtonVariant.values) {
+      await tester.pumpWidget(charterTestApp(Center(child: FidjuButton(
+        label: 'Action', variant: variant, onPressed: () {},
+      ))));
+      final ButtonStyle style = tester.widget<TextButton>(find.byType(TextButton)).style!;
+      final Color foreground = style.foregroundColor!.resolve(<WidgetState>{})!;
+      Color background = style.backgroundColor!.resolve(<WidgetState>{})!;
+      if (background.a == 0) background = FidjuColors.white; // lien : fond de la page
+      expect(contrast(foreground, background), greaterThanOrEqualTo(4.5), reason: '$variant');
+    }
+  });
+
+  testWidgets('bandeaux : couleurs, icône jaune hors réseau, annonce aux lecteurs d’écran', (tester) async {
+    bool isLiveRegion(Type type) => tester.widget<Semantics>(find.descendant(
+      of: find.byType(type), matching: find.byType(Semantics),
+    ).first).properties.liveRegion ?? false;
+    Future<(Color, Color, Color)> colors(Widget banner) async {
+      await tester.pumpWidget(charterTestApp(banner));
+      final Container box = tester.widget(find.descendant(
+        of: find.byType(banner.runtimeType), matching: find.byType(Container),
+      ).first);
+      final Color background = (box.decoration! as BoxDecoration).color!;
+      final Color text = tester.widget<Text>(find.byType(Text)).style!.color!;
+      final Color icon = tester.widget<Icon>(find.byType(Icon)).color!;
+      return (background, text, icon);
+    }
+    final (Color offBackground, Color offText, Color offIcon) =
+        await colors(const OfflineBanner(message: 'Hors connexion.'));
+    expect(offBackground, FidjuColors.black);
+    expect(offText, FidjuColors.white);
+    expect(offIcon, FidjuColors.yellow);
+    expect(isLiveRegion(OfflineBanner), isTrue);
+    expect(find.text('Hors connexion.'), findsOneWidget);
+    for (final (StatusBannerVariant variant, Color expectedBackground, Color expectedText) in [
+      (StatusBannerVariant.success, FidjuColors.greenLight, FidjuColors.green),
+      (StatusBannerVariant.warning, FidjuColors.yellowLight, FidjuColors.black),
+      (StatusBannerVariant.error, FidjuColors.redLight, FidjuColors.red),
+    ]) {
+      final (Color background, Color text, Color icon) =
+          await colors(StatusBanner(variant: variant, message: 'Message'));
+      expect(background, expectedBackground);
+      expect(text, expectedText);
+      expect(icon, expectedText);
+      expect(contrast(text, background), greaterThanOrEqualTo(4.5), reason: '$variant');
+      expect(isLiveRegion(StatusBanner), isTrue);
+    }
+    await tester.pumpWidget(charterTestApp(const LoadingState(message: 'Recherche en cours…')));
+    expect(isLiveRegion(LoadingState), isTrue);
+    expect(find.text('Recherche en cours…'), findsOneWidget);
+    expect(tester.widget<CircularProgressIndicator>(find.byType(CircularProgressIndicator)).color, FidjuColors.yellow);
+    await tester.pump(const Duration(milliseconds: 100));
+  });
+
+  for (final FidjuLogoVariant variant in FidjuLogoVariant.values) {
+    testWidgets('logo $variant : une largeur sous la taille minimale est relevée, même en production', (tester) async {
+      await tester.pumpWidget(charterTestApp(Center(child: FidjuLogo(
+        variant: variant, semanticLabel: 'FIDJU', width: 10,
+      ))));
+      final Image image = tester.widget(find.byType(Image));
+      if (variant == FidjuLogoVariant.complete) {
+        expect(image.width, greaterThanOrEqualTo(240));
+      } else {
+        expect(image.height, greaterThanOrEqualTo(32));
+      }
+    });
+  }
+
+  test('la police Outfit est déclarée dans pubspec.yaml pour les graisses 400 à 800', () {
+    final String pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, contains('family: Outfit'));
+    expect(FidjuTheme.fontFamily, 'packages/fidju_shared/Outfit');
+    final Iterable<RegExpMatch> declared = RegExp(
+      r'asset:\s*(fonts/Outfit-\d+\.ttf)\s*\n\s*weight:\s*(\d+)',
+    ).allMatches(pubspec);
+    expect(
+      declared.map((RegExpMatch m) => int.parse(m.group(2)!)).toList()..sort(),
+      [400, 500, 600, 700, 800],
+    );
+    for (final RegExpMatch match in declared) {
+      expect(match.group(1), 'fonts/Outfit-${match.group(2)}.ttf');
+      expect(File('${match.group(1)}').existsSync(), isTrue, reason: '${match.group(1)}');
+    }
+  });
 
   testWidgets('le thème applique Outfit et le repli à toutes les graisses', (tester) async {
     const List<FontWeight> weights = [FontWeight.w400, FontWeight.w500, FontWeight.w600, FontWeight.w700, FontWeight.w800];
@@ -153,3 +293,5 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+void _noop() {}

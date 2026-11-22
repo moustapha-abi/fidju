@@ -63,7 +63,7 @@ class _Banner extends StatelessWidget {
       padding: const EdgeInsets.all(FidjuSpacing.lg),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(FidjuRadii.logo),
+        borderRadius: BorderRadius.circular(FidjuRadii.card),
         border: borderColor == null ? null : Border.all(color: borderColor!, width: 2),
       ),
       child: Row(

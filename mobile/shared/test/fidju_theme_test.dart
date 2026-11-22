@@ -28,11 +28,15 @@ void main() {
     expect(theme.colorScheme.onSurface, FidjuColors.black);
   });
 
-  test('la police Outfit est déclarée avec ses polices de repli', () {
-    final TextStyle? body = FidjuTheme.light().textTheme.bodyMedium;
-
-    expect(body?.fontFamily, FidjuTheme.fontFamily);
-    expect(body?.fontFamilyFallback, FidjuTheme.fontFamilyFallback);
+  test('le thème applique Outfit avec ses polices de repli, valeurs littérales de la charte', () {
+    for (final TextStyle? style in [
+      FidjuTheme.light().textTheme.bodyMedium,
+      FidjuTheme.light(tablet: true).textTheme.displayLarge,
+    ]) {
+      expect(style?.fontFamily, 'packages/fidju_shared/Outfit');
+      expect(style?.fontFamilyFallback, ['Roboto', 'sans-serif']);
+    }
+    expect(FidjuTheme.light().fontFamily, 'packages/fidju_shared/Outfit');
   });
 
   test('les couples texte et fond de la charte respectent le contraste WCAG AA', () {

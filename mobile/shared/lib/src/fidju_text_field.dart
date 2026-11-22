@@ -5,6 +5,12 @@ import 'fidju_metrics.dart';
 import 'fidju_typography.dart';
 
 /// Libellé au-dessus du champ ; message d'erreur fourni par l'appelant.
+///
+/// Le message d'erreur est annoncé à son apparition et porté par la sémantique
+/// du champ (indication), pour être relu quand le lecteur d'écran revient sur
+/// le champ. Un champ masqué ([obscureText]) désactive la correction
+/// automatique et les suggestions du clavier : un code ou un secret ne va pas
+/// au dictionnaire.
 class FidjuTextField extends StatelessWidget {
   const FidjuTextField({
     super.key,
@@ -48,6 +54,7 @@ class FidjuTextField extends StatelessWidget {
         const SizedBox(height: FidjuSpacing.sm),
         Semantics(
           label: label,
+          hint: errorText,
           child: TextField(
             controller: controller,
             focusNode: focusNode,
@@ -56,6 +63,8 @@ class FidjuTextField extends StatelessWidget {
             keyboardType: keyboardType,
             textInputAction: textInputAction,
             obscureText: obscureText,
+            autocorrect: !obscureText,
+            enableSuggestions: !obscureText,
             style: FidjuTypography.of(context).bodyLarge,
             decoration: InputDecoration(
               constraints: BoxConstraints(minHeight: FidjuMetrics.fieldHeight(context)),

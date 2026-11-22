@@ -7,6 +7,11 @@ import 'fidju_typography.dart';
 enum FidjuButtonVariant { primary, secondary, dark, danger, link }
 
 /// Bouton dont la hauteur minimale augmente avec les libellés et leur échelle.
+///
+/// La variante [FidjuButtonVariant.link] est un texte souligné sans fond, sur
+/// une zone tactile de 48 dp (64 dp en tablette) : à poser sur un fond clair.
+/// Si le bouton est désactivé, [disabledReason] est affichée sous le bouton et
+/// fusionnée à sa sémantique : les lecteurs d'écran lisent le libellé puis la raison.
 class FidjuButton extends StatelessWidget {
   const FidjuButton({
     super.key,
@@ -24,24 +29,29 @@ class FidjuButton extends StatelessWidget {
   final IconData? icon;
   final String? disabledReason;
 
+  static const Color _transparent = Color(0x00000000);
+
   @override
   Widget build(BuildContext context) {
     final bool disabled = onPressed == null;
+    final bool link = variant == FidjuButtonVariant.link;
     final (Color background, Color foreground) = disabled
-        ? (FidjuColors.gray200, FidjuColors.gray600)
+        ? (link ? _transparent : FidjuColors.gray200, FidjuColors.gray600)
         : switch (variant) {
             FidjuButtonVariant.primary => (FidjuColors.yellow, FidjuColors.black),
-            FidjuButtonVariant.secondary || FidjuButtonVariant.link =>
-              (FidjuColors.white, FidjuColors.black),
+            FidjuButtonVariant.secondary => (FidjuColors.white, FidjuColors.black),
+            FidjuButtonVariant.link => (_transparent, FidjuColors.black),
             FidjuButtonVariant.dark => (FidjuColors.black, FidjuColors.white),
             FidjuButtonVariant.danger => (FidjuColors.red, FidjuColors.white),
           };
     final TextStyle textStyle = FidjuTypography.of(context).labelLarge!.copyWith(
       color: foreground,
-      fontWeight: variant == FidjuButtonVariant.link ? FontWeight.w600 : FontWeight.w700,
-      decoration: variant == FidjuButtonVariant.link ? TextDecoration.underline : null,
+      fontWeight: link ? FontWeight.w600 : FontWeight.w700,
+      decoration: link ? TextDecoration.underline : null,
     );
-    return Column(
+    final double minHeight =
+        link ? FidjuMetrics.touchTarget(context) : FidjuMetrics.buttonHeight(context);
+    final Widget content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -49,10 +59,11 @@ class FidjuButton extends StatelessWidget {
           onPressed: onPressed,
           style: ButtonStyle(
             minimumSize: WidgetStatePropertyAll(Size(
-              FidjuMetrics.touchTarget(context), FidjuMetrics.buttonHeight(context),
+              FidjuMetrics.touchTarget(context), minHeight,
             )),
-            padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(
-              horizontal: FidjuSpacing.xl, vertical: FidjuSpacing.md,
+            padding: WidgetStatePropertyAll(EdgeInsets.symmetric(
+              horizontal: link ? FidjuSpacing.md : FidjuSpacing.xl,
+              vertical: link ? FidjuSpacing.sm : FidjuSpacing.md,
             )),
             backgroundColor: WidgetStatePropertyAll(background),
             foregroundColor: WidgetStatePropertyAll(foreground),
@@ -84,5 +95,8 @@ class FidjuButton extends StatelessWidget {
         ],
       ],
     );
+    // Désactivé : bouton et raison forment un seul élément pour les lecteurs
+    // d'écran, qui lisent le libellé puis la raison.
+    return disabled ? MergeSemantics(child: content) : content;
   }
 }

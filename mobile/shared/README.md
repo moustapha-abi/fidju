@@ -9,7 +9,7 @@ Le socle de l'issue #281 expose aussi `FidjuSpacing`, `FidjuRadii`,
 `FidjuTypography`, `FidjuLogo`, `FidjuButton`, `FidjuTextField`, `OfflineBanner`,
 `StatusBanner` et `LoadingState`. Il ne porte aucun écran d'app, état ni traduction.
 Tous les libellés viennent de l'appelant, y compris le texte accessible du logo
-(`FIDJU` ou `FIDJU. Petit prix, grand confort\u00a0!`). Un bouton désactivé exige
+(`FIDJU` ou `FIDJU. Petit prix, grand confort !`). Un bouton désactivé exige
 une raison visible fournie par l'appelant.
 
 Les composants utilisent les dimensions tablette dès que le petit côté fait
@@ -21,11 +21,14 @@ bandeau, bouton, texte courant, texte courant compact et texte secondaire.
 Les hauteurs de boutons (60/72 dp) et de champs (56/64 dp) sont des minimums :
 les libellés peuvent prendre plusieurs lignes et agrandir le composant à 130 %.
 
-Les composants sont destinés aux surfaces claires du thème. Les bandeaux et les
+Le bouton `link` est un texte souligné sans fond, sur une zone tactile de 48 dp
+(64 dp en tablette) : à poser sur un fond clair. Les composants sont destinés aux
+surfaces claires du thème. Les bandeaux et les
 boutons définissent leurs propres fonds. Le chargement pose son anneau jaune sur
 un disque noir pour conserver un contraste graphique AA sur fond clair.
 
-`FidjuLogo.width` désigne la largeur du PNG, hors zone de protection. Réserver
+`FidjuLogo.width` désigne la largeur du PNG, hors zone de protection ; une valeur
+inférieure à la taille minimale de la charte est relevée à cette taille. Réserver
 aussi cette marge autour de l'image : un quart de la hauteur des lettres sans
 slogan (pour le complet : hauteur de référence 247/1044 de sa largeur).
 Le logo sans slogan fait au moins 32 dp de haut, le complet au moins 240 dp de
@@ -35,8 +38,8 @@ ne suffit pas. Chaque variante repose sur une plaque blanche, de rayon 14 dp
 Les trois PNG sont copiés à l'identique depuis `docs/design/logo/`.
 
 Voir [fonts/README.md](fonts/README.md) pour la conversion reproductible, la
-licence et la couverture wolof : **ë, ñ, à, é, ó présents ; ŋ absent**, avec le
-repli existant conservé.
+licence et la couverture des lettres : **ë, ñ, à, é, ó présents ; ŋ et Ŋ absents**
+(sans objet en français seul, ADR 0057), avec le repli existant conservé.
 
 La galerie est exclusivement dans `test/`. Pour régénérer les captures de revue
 (390 × 844 et 1180 × 820, à 100 % et 130 %, sans dépendance de production) :

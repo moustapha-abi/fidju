@@ -4,7 +4,9 @@ import 'package:flutter/widgets.dart';
 abstract final class FidjuSpacing {
   static const double xs = 4;
   static const double sm = 8;
+  static const double smPlus = 10;
   static const double md = 12;
+  static const double mdPlus = 14;
   static const double lg = 16;
   static const double xl = 20;
   static const double xxl = 24;
@@ -14,7 +16,12 @@ abstract final class FidjuSpacing {
 /// Rayons de la charte, sections 0 et 4.
 abstract final class FidjuRadii {
   static const double small = 12;
+
+  /// Plaque blanche du logo sans slogan et de l'icône (section 0).
   static const double logo = 14;
+
+  /// Cartes compactes et encarts (14 à 16 px, section 4).
+  static const double card = 14;
   static const double field = 16;
   static const double button = 18;
   static const double dialog = 24;

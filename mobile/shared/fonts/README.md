@@ -24,6 +24,60 @@ print({c: ord(c) in source.getBestCmap() for c in 'ëñàéóŋ'})
 PY
 ```
 
+Les instances gardent les noms de l'instance par défaut du fichier variable
+(« Outfit Thin », poids 100). Les noms sont donc corrigés, sans toucher aux
+contours, par le script ci-dessous, lancé juste après la conversion : famille
+`Outfit` pour 400 (Regular) et 700 (Bold), `Outfit Medium`, `Outfit SemiBold` et
+`Outfit ExtraBold` pour les autres, famille typographique `Outfit`, noms
+PostScript `Outfit-Regular`, `Outfit-Medium`, `Outfit-SemiBold`, `Outfit-Bold` et
+`Outfit-ExtraBold`, bits gras et régulier de `OS/2` et `head` alignés. Contrôle
+après coup : table `cmap`, glyphes et largeurs identiques aux fichiers d'avant la
+correction.
+
+```sh
+python3 - <<'PY'
+"""Renomme les cinq instances statiques d'Outfit (voir mobile/shared/fonts/README.md)."""
+import sys
+from fontTools.ttLib import TTFont
+
+STYLES = {400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold'}
+VERSION = None
+
+def renommer(path, weight):
+    font = TTFont(path)
+    style = STYLES[weight]
+    ribbi = weight in (400, 700)  # Regular et Bold partagent la famille « Outfit »
+    family = 'Outfit' if ribbi else f'Outfit {style}'
+    legacy_style = style if ribbi else 'Regular'
+    full = 'Outfit' if weight == 400 else f'Outfit {style}'
+    postscript = f'Outfit-{style}'
+    name = font['name']
+    version = next(str(r) for r in name.names if r.nameID == 5)
+    for record in list(name.names):
+        if record.nameID in (1, 2, 3, 4, 6, 16, 17, 21, 22, 25):
+            name.removeNames(nameID=record.nameID, platformID=record.platformID,
+                             platEncID=record.platEncID, langID=record.langID)
+    for platform, enc, lang in ((3, 1, 0x409), (1, 0, 0)):
+        name.setName(family, 1, platform, enc, lang)
+        name.setName(legacy_style, 2, platform, enc, lang)
+        name.setName(f'{version};{postscript}', 3, platform, enc, lang)
+        name.setName(full, 4, platform, enc, lang)
+        name.setName(postscript, 6, platform, enc, lang)
+        name.setName('Outfit', 16, platform, enc, lang)
+        name.setName(style, 17, platform, enc, lang)
+    os2, head = font['OS/2'], font['head']
+    os2.usWeightClass = weight
+    selection = os2.fsSelection & ~(1 | 32 | 64)  # italique, gras, régulier
+    selection |= 32 if weight == 700 else (64 if weight == 400 else 0)
+    os2.fsSelection = selection
+    head.macStyle = 1 if weight == 700 else 0
+    font.save(path)
+
+for w in STYLES:
+    renommer(f'mobile/shared/fonts/Outfit-{w}.ttf', w)
+PY
+```
+
 Les cinq TTF sont des instances statiques du même dessin, pour que Flutter
 sélectionne exactement les graisses 400, 500, 600, 700 et 800 déclarées dans
 `pubspec.yaml`. Aucun glyphe n'a été ajouté ni remplacé. Le préfixe de famille
@@ -40,6 +94,14 @@ Contrôle de la table Unicode (`cmap`), identique dans la source et les cinq TTF
 | ó | U+00F3 | oui |
 | ŋ | U+014B | **non** |
 
-Lettre manquante parmi celles demandées : **ŋ**. Le repli existant `Roboto`, puis
-`sans-serif` et le système est conservé ; aucun remplacement de lettre n'est fait.
-La couverture de `ŋ` dans Outfit reste à traiter avec l'agent design.
+Lettres manquantes parmi celles demandées : **ŋ** (U+014B) et sa majuscule **Ŋ**
+(U+014A), absentes aussi de la source. Elles ne servent qu'à écrire le wolof :
+depuis l'ADR 0057 (français seul), aucun texte d'interface n'en a besoin, et
+`docs/design/textes-wolof.md` (qui contient « kuuraŋ ») n'est plus tenu. Si une
+nouvelle langue ou un nom propre en avait besoin, le glyphe de repli serait à
+choisir avec l'agent `design`. Aucun glyphe n'est remplacé.
+
+Repli : `Roboto` puis `sans-serif`. `Roboto` existe sur Android et pas sur iOS :
+sur l'app passager sous iOS, un glyphe absent d'Outfit retombe donc sur la police
+système (SF Pro). Aucun texte français n'est concerné (les lettres accentuées du
+français sont dans Outfit).

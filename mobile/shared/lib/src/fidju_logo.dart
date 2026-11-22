@@ -7,8 +7,9 @@ enum FidjuLogoVariant { complete, wordmark, icon }
 
 /// PNG officiel intact, sur une plaque blanche avec sa zone de protection.
 ///
-/// [width] désigne l'image, hors protection. L'appelant fournit le libellé
-/// traduit : « FIDJU » ou « FIDJU. Petit prix, grand confort\u00a0! ».
+/// [width] désigne l'image, hors protection ; une valeur inférieure à la taille
+/// minimale de la charte est relevée à cette taille. L'appelant fournit le libellé
+/// traduit : « FIDJU » ou « FIDJU. Petit prix, grand confort ! ».
 /// Prévoir la place de la plaque ; choisir l'icône dans un espace plus petit.
 class FidjuLogo extends StatelessWidget {
   const FidjuLogo({
@@ -29,8 +30,11 @@ class FidjuLogo extends StatelessWidget {
       FidjuLogoVariant.wordmark => ('sans-slogan', 1026 / 247, 32 * 1026 / 247),
       FidjuLogoVariant.icon => ('icone', 1, 32),
     };
-    final double imageWidth = width ?? minimumWidth;
-    assert(imageWidth >= minimumWidth);
+    // Taille minimale de la charte garantie aussi en production : une largeur
+    // trop petite est relevée au minimum, jamais affichée telle quelle.
+    final double imageWidth = width == null || width! < minimumWidth
+        ? minimumWidth
+        : width!;
     final double imageHeight = imageWidth / ratio;
     // Pour le complet, la référence reste la hauteur des lettres sans slogan.
     final double protection = variant == FidjuLogoVariant.complete
