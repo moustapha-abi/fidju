@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
@@ -61,31 +62,43 @@ class _DriverLoginScreenState extends ConsumerState<DriverLoginScreen> {
 
     return Scaffold(
       backgroundColor: FidjuColors.black,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          SafeArea(bottom: false, child: _NativeHeader(collapsed: keyboardOpen)),
-          Expanded(
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: FidjuColors.white,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(FidjuRadii.dialog)),
+      body: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            // La partie haute défile d'elle-même quand le texte est très agrandi :
+            // la zone de la page garde toujours au moins [_minZoneHeight].
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: math.max(0, constraints.maxHeight - _minZoneHeight)),
+              child: SingleChildScrollView(
+                child: SafeArea(bottom: false, child: _NativeHeader(collapsed: keyboardOpen)),
               ),
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(FidjuRadii.dialog)),
-                child: Semantics(
-                  container: true,
-                  label: l10n.loginTitle,
-                  child: const _LoginZone(),
+            ),
+            Expanded(
+              child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: FidjuColors.white,
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(FidjuRadii.dialog)),
+                ),
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(FidjuRadii.dialog)),
+                  child: Semantics(
+                    container: true,
+                    label: l10n.loginTitle,
+                    child: const _LoginZone(),
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
+
+/// Hauteur minimale de la zone de la page de connexion, en dp.
+const double _minZoneHeight = 300;
 
 class _NativeHeader extends ConsumerWidget {
   const _NativeHeader({required this.collapsed});

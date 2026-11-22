@@ -86,7 +86,7 @@ void main() {
       usePhone(tester);
       await pumpApp(tester, AuthHarness());
       final Rect zone = tester.getRect(find.byKey(const ValueKey('vue-web-remplacee')));
-      expect(zone.height, greaterThan(340), reason: 'la page de Keycloak a la place de montrer « Se connecter »');
+      expect(zone.height, greaterThanOrEqualTo(300), reason: 'la page de Keycloak a la place de montrer « Se connecter »');
       expect(zone.bottom, 800);
     });
 
@@ -131,12 +131,14 @@ void main() {
       final AuthHarness h = AuthHarness(online: false);
       await pumpApp(tester, h);
 
+      await tester.ensureVisible(find.text(fr.loginRetry));
       await tester.tap(find.text(fr.loginRetry));
       await tester.pumpAndSettle();
       expect(find.text(fr.loginStillNoNetwork), findsOneWidget);
       expect(h.probe.calls, 2);
 
       h.probe.online = true;
+      await tester.ensureVisible(find.text(fr.loginRetry));
       await tester.tap(find.text(fr.loginRetry));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('vue-web-remplacee')), findsOneWidget);
