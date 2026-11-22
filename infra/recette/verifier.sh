@@ -91,7 +91,10 @@ done
 page="$(http "$base/")"
 if grep -q '<fj-root' <<<"$page"; then ok "back-office servi"; else ko "back-office : page Angular absente"; fi
 
-if http --head "$base/" | grep -qi '^strict-transport-security: max-age='; then
+# Lecture en une fois puis recherche sans tube : sous pipefail, `cmd | grep -q` renvoie faux
+# malgré une correspondance (grep sort à la première, cmd reçoit SIGPIPE).
+entetes="$(http --head "$base/")"
+if grep -qi '^strict-transport-security: max-age=' <<<"$entetes"; then
   ok "en-tête HSTS"
 else
   ko "en-tête HSTS absent"
@@ -252,7 +255,7 @@ if [ "$journal_compose" = 1 ]; then
   attendu="$chemin?code=REDACTED&customerPhone=REDACTED&iss=verification&session_state=REDACTED&state=REDACTED"
   if [ -z "$ligne" ]; then
     ko "journal du frontal : requête de contrôle absente du journal"
-  elif docker compose logs --no-color frontal 2>/dev/null | grep -qF "$valeur"; then
+  elif journal="$(docker compose logs --no-color frontal 2>/dev/null)"; grep -qF -- "$valeur" <<<"$journal"; then
     ko "journal du frontal : paramètres visibles (code, state, session_state, id_token_hint ou customerPhone)"
   elif [[ "$ligne" == *"\"uri\":\"$attendu\""* && "$ligne" == *"\"Referer\":[\"$base$attendu\"]"* ]]; then
     ok "journal du frontal : id_token_hint supprimé, code, state, session_state et customerPhone masqués (adresse et Referer)"
@@ -272,7 +275,7 @@ if [ "$journal_compose" = 1 ]; then
   done
   if [[ "$retour" != 30[23]\ "$base/"*"state=$etat"* ]]; then
     ko "journal du frontal : redirection prompt=none inattendue ($retour)"
-  elif docker compose logs --no-color frontal 2>/dev/null | grep -qF "$etat"; then
+  elif journal="$(docker compose logs --no-color frontal 2>/dev/null)"; grep -qF -- "$etat" <<<"$journal"; then
     ko "journal du frontal : state visible dans l'en-tête Location"
   elif [ -n "$ligne" ]; then
     ok "journal du frontal : code, state et session_state masqués dans l'en-tête Location des redirections"
@@ -285,9 +288,10 @@ if [ "$journal_compose" = 1 ]; then
   http --output /dev/null "$base/carte/source.json?verification=$repere"
   http --output /dev/null --range 0-15 "$base/carte/ziguinchor.pmtiles?verification=$repere"
   sleep 2
-  if docker compose logs --no-color frontal 2>/dev/null | grep -qF "$repere"; then
+  journal="$(docker compose logs --no-color frontal 2>/dev/null)"
+  if grep -qF -- "$repere" <<<"$journal"; then
     ko "journal du frontal : requêtes /carte/ journalisées"
-  elif docker compose logs --no-color frontal 2>/dev/null | grep -qF "\"uri\":\"$chemin?"; then
+  elif grep -qF -- "\"uri\":\"$chemin?" <<<"$journal"; then
     ok "journal du frontal : requêtes /carte/ non journalisées"
   else
     ko "journal du frontal : illisible pour le contrôle de /carte/"
