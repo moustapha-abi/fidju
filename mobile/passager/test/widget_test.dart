@@ -58,13 +58,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test("le routeur déclare la seule route « / » et ignore les liens du système", () {
+  test("le routeur déclare « / » et « /destination » et ignore les liens du système", () {
     final ProviderContainer container = ProviderContainer();
     addTearDown(container.dispose);
     final GoRouter router = container.read(appRouterProvider);
 
     expect(router.routeInformationProvider.value.uri.toString(), '/');
-    expect(router.configuration.routes, hasLength(1));
+    expect(router.configuration.routes, hasLength(2));
   });
 
   test('français seul : aucune autre langue déclarée (ADR 0057)', () {
