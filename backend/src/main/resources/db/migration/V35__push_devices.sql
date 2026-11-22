@@ -6,8 +6,8 @@
 -- afterMigrate.sql, car le cœur insère, modifie (renouvellement du jeton, réattribution) et supprime (retrait) les
 -- lignes de push_devices.
 --
--- NUMÉROTATION : la version 34 est réservée par la pull request #364, non fusionnée au moment de cette migration ; elle
--- n'est donc pas utilisée ici, d'où le numéro 35.
+-- NUMÉROTATION : la version 34 est prise par la pull request #364 (dispatch_offers), fusionnée avant cette migration ;
+-- d'où le numéro 35.
 --
 -- 1. push_devices : une ligne par installation d'app, rattachée à un seul compte à la fois. L'identifiant d'installation
 --    (UUID généré par l'app au premier lancement) est la clé primaire : rattacher une installation à un autre compte
