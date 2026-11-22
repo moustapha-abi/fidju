@@ -54,21 +54,30 @@ class RideRepository {
      * prise en charge (renseignée vers {@code EN_COURSE} et reprise telle quelle sinon), annulation (renseignée seulement
      * vers {@code ANNULEE}) et paiement réussi (prix final, heure, statut et identifiant du dernier paiement, renseignés
      * seulement vers {@code PAYEE}), à condition que la course soit encore dans l'état lu (statut et révision), pour
-     * qu'aucune autre modification ne soit écrasée. L'heure d'arrivée ({@code SUR_PLACE}) n'a pas de colonne : elle est
+     * qu'aucune autre modification ne soit écrasée. Le motif d'annulation n'est écrit que si la course n'est pas anonymisée
+     * (V38) : une colonne effacée n'est jamais réécrite, et la garde {@code rides_anonymized_guard} reste stricte.
+     * L'heure d'arrivée ({@code SUR_PLACE}) n'a pas de colonne : elle est
      * relue dans le journal ({@link #RIDE_COLUMNS}).
      */
     private static final String UPDATE_STATUS = "UPDATE fidju.rides SET status = :status, version = :version,"
             + " revision = :revision, driver_id = :driverId, vehicle_id = :vehicleId, shift_id = :shiftId,"
             + " accepted_at = :acceptedAt, started_at = :startedAt, cancelled_at = :cancelledAt,"
             + " cancelled_by_user_id = :cancelledByUserId,"
-            + " cancelled_by_role = :cancelledByRole, cancellation_reason = :cancellationReason,"
+            + " cancelled_by_role = :cancelledByRole, cancellation_reason = CASE WHEN anonymized_at IS NULL"
+            + " THEN CAST(:cancellationReason AS varchar) END,"
             + " cancelled_from_status = :cancelledFromStatus, final_price_xof = :finalPriceXof, paid_at = :paidAt,"
             + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId"
             + " WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
 
-    /** Destination d'une course (point, libellé et repère), remplacée à la fin d'une course hélée. */
-    private static final String UPDATE_DROPOFF = "UPDATE fidju.rides SET dropoff_point = " + POINT.formatted("dropoff")
-            + ", dropoff_label = :dropoffLabel, dropoff_landmark_id = :dropoffLandmarkId WHERE id = :id";
+    /**
+     * Destination d'une course (point, libellé et repère), remplacée à la fin d'une course hélée. Sur une course
+     * anonymisée (V38), la destination effacée n'est pas réécrite : les trois colonnes restent nulles.
+     */
+    private static final String UPDATE_DROPOFF = "UPDATE fidju.rides SET"
+            + " dropoff_point = CASE WHEN anonymized_at IS NULL THEN " + POINT.formatted("dropoff") + " END,"
+            + " dropoff_label = CASE WHEN anonymized_at IS NULL THEN CAST(:dropoffLabel AS varchar) END,"
+            + " dropoff_landmark_id = CASE WHEN anonymized_at IS NULL THEN CAST(:dropoffLandmarkId AS uuid) END"
+            + " WHERE id = :id";
 
     private static final String INSERT_EVENT = "INSERT INTO fidju.ride_events"
             + " (id, ride_id, sequence, from_status, to_status, actor_user_id, actor_role, occurred_at, recorded_at)"

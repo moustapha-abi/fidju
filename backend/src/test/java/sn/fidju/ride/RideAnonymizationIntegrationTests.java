@@ -13,6 +13,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -32,6 +33,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.scheduling.support.ScheduledMethodRunnable;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import sn.fidju.account.Role;
+import sn.fidju.shared.GeoPoint;
 import sn.fidju.TestDatabase;
 import sn.fidju.TestDatabaseConfiguration;
 
@@ -74,6 +78,9 @@ class RideAnonymizationIntegrationTests {
 
     @Autowired
     private RideAnonymization scheduledBean;
+
+    @Autowired
+    private RideService rideService;
 
     private UUID fare;
 
@@ -517,6 +524,90 @@ class RideAnonymizationIntegrationTests {
     private static final UUID VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-0000000009a1");
     private static final UUID SHIFT = UUID.fromString("0190d0a0-0000-7000-8000-0000000009a2");
     private static final UUID DRIVER = UUID.fromString("5d1f0a8e-0000-4000-8000-0000000009a3");
+
+    // ------------------------------------------- écriture sur une course déjà anonymisée : rien n'est réécrit
+
+    private static final UUID OPERATOR_USER = UUID.fromString("5d1f0a8e-0000-4000-8000-0000000009b1");
+
+    @Test
+    void anAnonymizedSearchingOrOperatorDispatchRideIsStillCancelledByTheOperatorWithoutItsReason() {
+        for (String status : List.of("RECHERCHE", "DISPATCH_OPERATEUR")) {
+            UUID id = insert(LIMIT.minus(Duration.ofDays(40)), status);
+            assertThat(task(10).anonymize().rides()).isEqualTo(1);
+            assertThat(isAnonymized(id)).isTrue();
+
+            new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> rideService.cancel(
+                    id,
+                    new RideReader(OPERATOR_USER, Set.of(Role.OPERATOR)),
+                    new RideCancellationOrder("Motif fictif réécrit", null, null)));
+
+            Map<String, Object> ride = jdbc.queryForMap(
+                    "SELECT status, cancellation_reason, cancelled_by_user_id, cancelled_by_role,"
+                            + " cancelled_from_status, cancelled_at IS NOT NULL AS has_time,"
+                            + " anonymized_at IS NOT NULL AS anonymized FROM fidju.rides WHERE id = ?",
+                    id);
+            assertThat(ride.get("status")).isEqualTo("ANNULEE");
+            assertThat(ride.get("cancellation_reason")).isNull();
+            assertThat(ride.get("cancelled_by_user_id")).isEqualTo(OPERATOR_USER);
+            assertThat(ride.get("cancelled_by_role")).isEqualTo("OPERATOR");
+            assertThat(ride.get("cancelled_from_status")).isEqualTo(status);
+            assertThat(ride.get("has_time")).isEqualTo(true);
+            assertThat(ride.get("anonymized")).isEqualTo(true);
+            assertThat(jdbc.queryForObject(
+                            "SELECT count(*) FROM fidju.ride_events WHERE ride_id = ? AND to_status = 'ANNULEE'"
+                                    + " AND from_status = ? AND actor_role = 'OPERATOR'",
+                            Integer.class,
+                            id,
+                            status))
+                    .isEqualTo(1);
+        }
+    }
+
+    @Test
+    void aCancellationOfARideNotYetAnonymizedStillWritesItsReason() {
+        UUID id = insert(NOW.minus(Duration.ofDays(2)), "RECHERCHE");
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> rideService.cancel(
+                id,
+                new RideReader(OPERATOR_USER, Set.of(Role.OPERATOR)),
+                new RideCancellationOrder("Motif fictif conservé", null, null)));
+
+        assertThat(jdbc.queryForObject("SELECT cancellation_reason FROM fidju.rides WHERE id = ?", String.class, id))
+                .isEqualTo("Motif fictif conservé");
+    }
+
+    @Test
+    void anAnonymizedHailedRideStillEndsWithoutItsDestinationBeingWrittenBack() {
+        insertCashHandover();
+        Instant createdAt = LIMIT.minus(Duration.ofDays(40));
+        UUID id = insert(createdAt, "ACCEPTEE", Kind.HAILED_WITHOUT_DESTINATION);
+        jdbc.update(
+                "UPDATE fidju.rides SET status = 'EN_COURSE', started_at = ? WHERE id = ?",
+                createdAt.plusSeconds(5).atOffset(ZoneOffset.UTC),
+                id);
+        assertThat(task(10).anonymize().rides()).isEqualTo(1);
+        assertThat(isAnonymized(id)).isTrue();
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(transaction -> rideService.complete(
+                id,
+                new RideReader(DRIVER, Set.of(Role.DRIVER), VEHICLE),
+                new RideCompletionOrder(
+                        new Place(new GeoPoint(12.59021, -16.26654), "Arrivée fictive de test", null), null, null)));
+
+        assertThat(jdbc.queryForObject("SELECT status FROM fidju.rides WHERE id = ?", String.class, id))
+                .isEqualTo("TERMINEE");
+        assertThat(jdbc.queryForObject(
+                        "SELECT dropoff_point IS NULL AND dropoff_label IS NULL AND dropoff_landmark_id IS NULL"
+                                + " AND pickup_point IS NULL FROM fidju.rides WHERE id = ?",
+                        Boolean.class,
+                        id))
+                .isTrue();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM fidju.ride_events WHERE ride_id = ? AND to_status = 'TERMINEE'",
+                        Integer.class,
+                        id))
+                .isEqualTo(1);
+    }
 
     /** Véhicule, service fermé et remise de caisse à valider : ils ne doivent pas bouger. */
     private void insertCashHandover() {
