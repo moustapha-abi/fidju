@@ -250,10 +250,13 @@ class RideRepository {
     /**
      * Écrit la transition de {@code from} vers {@code to} (statut, {@code version}, {@code revision}).
      *
+     * @return la course telle qu'elle est enregistrée : {@code to}, sans destination ni motif d'annulation si la course
+     *     est anonymisée (V38), dont ces colonnes ne sont pas réécrites. Réponse, réponse mémorisée et message temps réel
+     *     partent de cet objet, jamais de {@code to}
      * @throws IllegalStateException si la course n'est plus dans l'état {@code from} : modification concurrente, la
      *     transaction est annulée
      */
-    void updateStatus(StoredRide from, StoredRide to) {
+    StoredRide updateStatus(StoredRide from, StoredRide to) {
         StoredRide.Cancellation cancellation = to.cancellation();
         StoredRide.Paid paid = to.paid();
         int updated = jdbc.update(UPDATE_STATUS, new MapSqlParameterSource()
@@ -292,6 +295,20 @@ class RideRepository {
         if (!Objects.equals(from.dropoff(), to.dropoff())) {
             updateDropoff(to.id(), to.dropoff());
         }
+        boolean carriesErasable =
+                to.dropoff() != null || (cancellation != null && cancellation.reason() != null);
+        if (carriesErasable && isAnonymized(to.id())) {
+            return to.withoutErasedPlaces();
+        }
+        return to;
+    }
+
+    /** Course anonymisée (V38) ; lue dans la transaction de l'écriture, course déjà verrouillée. */
+    private boolean isAnonymized(UUID id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT anonymized_at IS NOT NULL FROM fidju.rides WHERE id = :id",
+                new MapSqlParameterSource("id", id),
+                Boolean.class));
     }
 
     /**

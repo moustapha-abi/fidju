@@ -96,6 +96,7 @@ class RideAnonymizationIntegrationTests {
 
     private void emptyTables() {
         jdbc.update("DELETE FROM fidju.payments");
+        jdbc.update("DELETE FROM fidju.ride_idempotent_requests");
         jdbc.update("DELETE FROM fidju.ride_events");
         jdbc.update("DELETE FROM fidju.rides");
         TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations WHERE shift_id = ?", SHIFT);
@@ -606,6 +607,116 @@ class RideAnonymizationIntegrationTests {
                         Integer.class,
                         id))
                 .isEqualTo(1);
+    }
+
+    // ------------- réponse, réponse mémorisée et objet publié : l'état enregistré, sans motif ni destination
+
+    @Autowired
+    private RideIdempotency idempotency;
+
+    @Test
+    void theCancellationOfAnAnonymizedRideIsReturnedAndRememberedWithoutItsReason() {
+        UUID id = insert(LIMIT.minus(Duration.ofDays(40)), "RECHERCHE");
+        assertThat(task(10).anonymize().rides()).isEqualTo(1);
+        UUID caller = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+
+        RideViews.RideView[] returned = new RideViews.RideView[1];
+        var response = idempotency.execute(
+                new RideIdempotency.Call(caller, key, "cancelRide", "empreinte fictive", 200, "/api/v1/rides/" + id),
+                () -> {
+                    returned[0] = rideService.cancel(
+                            id,
+                            new RideReader(OPERATOR_USER, Set.of(Role.OPERATOR)),
+                            new RideCancellationOrder("Motif fictif réécrit", null, null));
+                    return returned[0];
+                });
+
+        assertThat(returned[0].status()).isEqualTo(RideStatus.ANNULEE);
+        assertThat(returned[0].cancellation()).isNotNull();
+        assertThat(returned[0].cancellation().reason()).isNull();
+        assertThat(response.getBody().toString()).doesNotContain("Motif fictif réécrit");
+        String remembered = jdbc.queryForObject(
+                "SELECT response_body FROM fidju.ride_idempotent_requests WHERE caller_id = ? AND idempotency_key = ?",
+                String.class,
+                caller,
+                key);
+        assertThat(remembered).contains("ANNULEE").doesNotContain("Motif fictif réécrit");
+    }
+
+    @Test
+    void theHailedCompletionOfAnAnonymizedRideIsReturnedAndRememberedWithoutItsDestination() {
+        insertCashHandover();
+        Instant createdAt = LIMIT.minus(Duration.ofDays(40));
+        UUID id = insert(createdAt, "ACCEPTEE", Kind.HAILED_WITHOUT_DESTINATION);
+        jdbc.update(
+                "UPDATE fidju.rides SET status = 'EN_COURSE', started_at = ? WHERE id = ?",
+                createdAt.plusSeconds(5).atOffset(ZoneOffset.UTC),
+                id);
+        assertThat(task(10).anonymize().rides()).isEqualTo(1);
+        UUID caller = UUID.randomUUID();
+        UUID key = UUID.randomUUID();
+
+        RideViews.RideView[] returned = new RideViews.RideView[1];
+        var response = idempotency.execute(
+                new RideIdempotency.Call(caller, key, "completeRide", "empreinte fictive", 200, "/api/v1/rides/" + id),
+                () -> {
+                    returned[0] = rideService.complete(
+                            id,
+                            new RideReader(DRIVER, Set.of(Role.DRIVER), VEHICLE),
+                            new RideCompletionOrder(
+                                    new Place(new GeoPoint(12.59021, -16.26654), "Arrivée fictive de test", null),
+                                    null,
+                                    null));
+                    return returned[0];
+                });
+
+        assertThat(returned[0].status()).isEqualTo(RideStatus.TERMINEE);
+        assertThat(returned[0].dropoff()).isNull();
+        assertThat(response.getBody().toString())
+                .doesNotContain("Arrivée fictive de test")
+                .doesNotContain("12.59021")
+                .doesNotContain("-16.26654");
+        String remembered = jdbc.queryForObject(
+                "SELECT response_body FROM fidju.ride_idempotent_requests WHERE caller_id = ? AND idempotency_key = ?",
+                String.class,
+                caller,
+                key);
+        assertThat(remembered)
+                .contains("TERMINEE")
+                .doesNotContain("Arrivée fictive de test")
+                .doesNotContain("12.59021")
+                .doesNotContain("-16.26654");
+    }
+
+    @Test
+    void theStoredRideHandedBackByTheRepositoryForAnAnonymizedRideHasNoReasonNorDestination() {
+        UUID id = insert(LIMIT.minus(Duration.ofDays(40)), "RECHERCHE");
+        assertThat(task(10).anonymize().rides()).isEqualTo(1);
+
+        StoredRide written = new TransactionTemplate(transactionManager).execute(transaction -> {
+            StoredRide ride = rideRepository.lockById(id).orElseThrow();
+            return rideRepository.updateStatus(
+                    ride,
+                    ride.cancelled(OPERATOR_USER, Role.OPERATOR, "Motif fictif réécrit", NOW));
+        });
+
+        assertThat(written.cancellation().reason()).isNull();
+        assertThat(written.dropoff()).isNull();
+    }
+
+    @Test
+    void theStoredRideHandedBackByTheRepositoryForARideNotYetAnonymizedKeepsItsReason() {
+        UUID id = insert(NOW.minus(Duration.ofDays(2)), "RECHERCHE");
+
+        StoredRide written = new TransactionTemplate(transactionManager).execute(transaction -> {
+            StoredRide ride = rideRepository.lockById(id).orElseThrow();
+            return rideRepository.updateStatus(
+                    ride,
+                    ride.cancelled(OPERATOR_USER, Role.OPERATOR, "Motif fictif conservé", NOW));
+        });
+
+        assertThat(written.cancellation().reason()).isEqualTo("Motif fictif conservé");
     }
 
     /** Véhicule, service fermé et remise de caisse à valider : ils ne doivent pas bouger. */

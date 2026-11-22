@@ -469,6 +469,48 @@ record StoredRide(
     }
 
     /**
+     * La même course sans la destination ni le motif d'annulation : l'état d'une course anonymisée (V38), dont ces
+     * champs sont effacés et jamais réécrits. Sert à ne renvoyer, ne mémoriser et ne publier que ce qui est enregistré.
+     * Révision, version et statut ne changent pas.
+     */
+    StoredRide withoutErasedPlaces() {
+        Cancellation kept = cancellation == null
+                ? null
+                : new Cancellation(
+                        cancellation.byUserId(),
+                        cancellation.byRole(),
+                        null,
+                        cancellation.fromStatus(),
+                        cancellation.at());
+        return new StoredRide(
+                id,
+                origin,
+                status,
+                version,
+                revision,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                null,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                arrivedAt,
+                startedAt,
+                completedAt,
+                kept,
+                paid);
+    }
+
+    /**
      * La même course terminée à montant dû nul, passée aussitôt à {@code PAYEE} sans paiement (contrat, opération
      * {@code completeRide} et tag {@code payment}) : prix final nul, heure de passage à {@code PAYEE}, aucun dernier
      * paiement ni statut de paiement ; {@code version} et {@code revision} avancent de 1.
