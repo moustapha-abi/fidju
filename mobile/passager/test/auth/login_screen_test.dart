@@ -108,6 +108,27 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('information sur le traitement du numéro et lien vers la politique', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+
+    expect(
+      find.text(
+        'Votre numéro sert à vous connecter et à suivre vos courses. '
+        'Kanuuren SUARL, exploitant de FIDJU, en est responsable.',
+      ),
+      findsOneWidget,
+    );
+    final Finder link = find.ancestor(
+      of: find.text('Politique de confidentialité'),
+      matching: find.byType(TextButton),
+    );
+    expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+    await tester.tap(link);
+    await tester.pump();
+    expect(h.openedLinks, <Uri>[Uri.parse('https://fidju.sn/confidentialite')]);
+  });
+
   testWidgets('un numéro invalide affiche l’erreur sous le champ, sans appel', (tester) async {
     final AuthHarness h = AuthHarness();
     await _pump(tester, h);

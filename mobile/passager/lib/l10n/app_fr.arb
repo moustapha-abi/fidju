@@ -377,5 +377,13 @@
         "example": "30 secondes"
       }
     }
+  },
+  "loginPrivacyNotice": "Votre numéro sert à vous connecter et à suivre vos courses. Kanuuren SUARL, exploitant de FIDJU, en est responsable.",
+  "@loginPrivacyNotice": {
+    "description": "Information du passager sous le champ du numéro, au moment de la collecte (T1) ; texte décidé par le titulaire le 22 novembre 2026."
+  },
+  "loginPrivacyLink": "Politique de confidentialité",
+  "@loginPrivacyLink": {
+    "description": "Lien vers la politique de confidentialité, ouvert dans le navigateur du système."
   }
 }

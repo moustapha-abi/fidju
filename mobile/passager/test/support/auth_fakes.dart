@@ -5,6 +5,7 @@ import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:passager/features/auth/login_controller.dart';
 import 'package:passager/features/auth/passenger_auth_api.dart';
+import 'package:passager/features/auth/privacy_policy.dart';
 
 /// JWT non signé portant `sub`, pour la session de test.
 String fakeJwt(String subject) {
@@ -102,6 +103,10 @@ class AuthHarness {
         passengerAuthApiProvider.overrideWithValue(api),
         tokenStoreProvider.overrideWithValue(store),
         sessionClockProvider.overrideWithValue(() => now),
+        privacyLinkOpenerProvider.overrideWithValue((Uri uri) async {
+          openedLinks.add(uri);
+          return true;
+        }),
       ],
     );
   }
@@ -109,6 +114,9 @@ class AuthHarness {
   DateTime now;
   final FakeAuthApi api = FakeAuthApi();
   final MemoryTokenStore store = MemoryTokenStore();
+
+  /// Adresses ouvertes dans le navigateur du système.
+  final List<Uri> openedLinks = <Uri>[];
   late final ProviderContainer container;
 
   LoginController get controller => container.read(loginControllerProvider.notifier);

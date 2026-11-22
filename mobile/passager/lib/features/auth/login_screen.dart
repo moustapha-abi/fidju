@@ -9,6 +9,7 @@ import '../../l10n/generated/app_localizations.dart';
 import 'durations.dart';
 import 'login_controller.dart';
 import 'phone_number.dart';
+import 'privacy_policy.dart';
 import 'return_location.dart';
 
 /// Connexion du passager : « Votre numéro », puis « Votre code ».
@@ -169,13 +170,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           errorText: error,
           onSubmitted: (String value) => controller.submitPhone(value),
         ),
-        const SizedBox(height: FidjuSpacing.xxl),
+        const SizedBox(height: FidjuSpacing.md),
+        Text(l10n.loginPrivacyNotice, style: FidjuTypography.of(context).bodyMedium),
+        FidjuButton(
+          label: l10n.loginPrivacyLink,
+          icon: Icons.open_in_new,
+          variant: FidjuButtonVariant.link,
+          onPressed: () => ref.read(privacyLinkOpenerProvider)(privacyPolicyUri),
+        ),
+        const SizedBox(height: FidjuSpacing.lg),
         FidjuButton(
           label: l10n.loginSendCode,
           icon: Icons.sms_outlined,
           onPressed: login.busy || blocked ? null : () => controller.submitPhone(_phone.text),
           busy: login.busy,
-          disabledReason: login.busy ? l10n.loginSending : _blockedReason(l10n, login, now),
+          disabledReason: login.busy
+              ? l10n.loginSending
+              : blocked
+              ? _blockedReason(l10n, login, now)
+              : null,
         ),
       ],
     );
@@ -223,7 +236,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             icon: Icons.login,
             onPressed: login.busy || blocked ? null : () => controller.verify(_code.text),
             busy: login.busy,
-            disabledReason: login.busy ? l10n.loginVerifying : _blockedReason(l10n, login, now),
+            disabledReason: login.busy
+                ? l10n.loginVerifying
+                : blocked
+                ? _blockedReason(l10n, login, now)
+                : null,
           ),
         const SizedBox(height: FidjuSpacing.lg),
         // Un nouveau code ne lève pas le blocage du numéro (contrat, `requestOtp`,
