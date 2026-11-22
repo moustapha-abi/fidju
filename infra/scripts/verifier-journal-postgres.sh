@@ -87,7 +87,9 @@ else
   ko "violations d'essai absentes du journal (${erreurs} sur 2) : la preuve n'a pas porté"
 fi
 
-if printf '%s\n' "$journal" | grep -Fq "$temoin_refuse"; then
+# Recherches par here-string et non par tube : sous pipefail, `printf | grep -q` renvoie faux
+# malgré une correspondance (grep sort à la première, printf reçoit SIGPIPE) quand le journal est long.
+if grep -Fq -- "$temoin_refuse" <<<"$journal"; then
   ko "la valeur témoin d'une violation sous terse figure au journal"
 else
   ok "valeur témoin absente du journal (réglage serveur terse)"
@@ -99,13 +101,14 @@ fi
 # DETAIL du contrôle positif, n'y entrent pas.
 depuis_essai="$(printf '%s\n' "$journal" | awk -v c="$contrainte" 'index($0, c) { on = 1 } on { print }')"
 avant_controle="$(printf '%s\n' "$depuis_essai" | awk -v t="$temoin_controle" 'index($0, t) { exit } { print }')"
-if printf '%s\n' "$avant_controle" | grep -q 'DETAIL'; then
+if grep -q 'DETAIL' <<<"$avant_controle"; then
   ko "ligne DETAIL au journal pour la violation sous terse"
 else
   ok "aucune ligne DETAIL au journal pour la violation sous terse"
 fi
 
-if printf '%s\n' "$journal" | grep 'DETAIL' | grep -Fq "$temoin_controle"; then
+lignes_detail="$(grep 'DETAIL' <<<"$journal")"
+if grep -Fq -- "$temoin_controle" <<<"$lignes_detail"; then
   ok "contrôle positif : sous default, DETAIL et sa valeur apparaissent (l'essai sait voir la fuite)"
 else
   ko "contrôle positif : pas de DETAIL avec le témoin sous default, la preuve ne sait pas voir la fuite"
