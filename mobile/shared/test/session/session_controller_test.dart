@@ -405,10 +405,12 @@ void main() {
         ])
           name: File('lib/src/session/$name.dart').readAsStringSync(),
       };
+      // Importations interdites (le code peut en parler dans ses commentaires),
+      // écriture de fichier et journaux.
       final RegExp forbidden = RegExp(
-        r'''shared_preferences|package:drift|path_provider|dart:io['"]\s*;|\bFile\(|\bprint\(|debugPrint|\blog\(''',
+        r"""import\s+['"][^'"]*(shared_preferences|drift|path_provider)|"""
+        r"""import\s+['"]dart:io['"]\s*;|\bFile\(|\bprint\(|debugPrint|\blog\(""",
       );
-      // keycloak.dart n'importe dart:io que pour SocketException et TlsException.
       sources.forEach((String name, String code) {
         expect(forbidden.hasMatch(code), isFalse, reason: '$name.dart');
       });

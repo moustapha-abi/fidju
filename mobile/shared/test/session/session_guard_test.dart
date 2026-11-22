@@ -143,7 +143,16 @@ void main() {
     await h.controller.signOut();
     await tester.pumpAndSettle();
 
-    expect(find.text('connexion'), findsOneWidget);
+    final String seen = <String>[
+      for (final String label in <String>['accueil', 'destination', 'commande', 'connexion'])
+        if (find.text(label).evaluate().isNotEmpty) label,
+    ].join(',');
+    expect(
+      find.text('connexion'),
+      findsOneWidget,
+      reason: 'adresse=${router.state.uri} ecrans=$seen '
+          'pile=${router.routerDelegate.currentConfiguration.matches.length}',
+    );
     expect(find.text('commande'), findsNothing);
   });
 
