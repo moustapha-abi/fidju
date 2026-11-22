@@ -133,7 +133,7 @@ class OffDutyPositionPurgeIntegrationTests {
         insertOnDuty(VEHICLE, CUTOFF.minusSeconds(1));
         insertOnDuty(VEHICLE, NOW.minus(Duration.ofDays(2)));
         // Une position hors service de la même période, elle, est supprimée : la purge ne confond pas les catégories.
-        insertOffDuty(VEHICLE, CUTOFF.minusSeconds(1));
+        insertOffDuty(VEHICLE, CUTOFF.minusSeconds(2));
         // Les points en service restent, même longtemps après la limite des 7 jours.
         assertThat(purgeAt(NOW.plus(Duration.ofDays(1000)))).isEqualTo(1);
 
@@ -213,7 +213,7 @@ class OffDutyPositionPurgeIntegrationTests {
     void anAlertOfAnotherTypeDoesNotProtectOffDutyPositions() {
         Instant old = NOW.minus(Duration.ofDays(20));
         insertOffDuty(VEHICLE, old);
-        insertAlert(VEHICLE, "OUT_OF_ZONE", "OPEN", old.plusSeconds(60), null);
+        insertAlert(VEHICLE, "OUT_OF_ZONE", "OPEN", old.plusSeconds(60), null, true);
         insertAlert(VEHICLE, "TABLET_SILENT", "RESOLVED", old.plusSeconds(120), NOW.minus(Duration.ofDays(1)), true);
 
         assertThat(purgeAt(NOW)).isEqualTo(1);
