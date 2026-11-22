@@ -95,6 +95,8 @@ void main() {
   }
 
   testWidgets('bouton désactivé avec raison visible et sans action', (tester) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
     await tester.pumpWidget(charterTestApp(FidjuButton(
       label: 'Continuer', onPressed: null, disabledReason: 'Connexion nécessaire.',
     )));
