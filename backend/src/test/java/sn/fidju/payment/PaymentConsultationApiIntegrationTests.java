@@ -50,8 +50,10 @@ import sn.fidju.account.security.TestTokens;
  * <p>Les courses et les paiements sont écrits directement en base. Chaque test part de tables de courses et de
  * paiements vides, avec deux véhicules actifs, leurs tablettes et un service ouvert par chauffeur, et les laisse vides.
  *
- * <p>Aucune course n'a encore de compte passager (L1-RID-01) : le rôle {@code PASSENGER} ne voit aucun paiement, comme
- * il ne voit aucune course par {@code getRide} ; la règle d'appartenance du passager est vérifiée par
+ * <p>Les courses des tests généraux sont hélées : sans compte passager, le rôle {@code PASSENGER} n'y voit aucun
+ * paiement. Une course commandée depuis l'app (L1-RID-01, {@code rides.passenger_id}) a un compte passager : son
+ * passager lit les paiements de sa course et un autre passager reçoit 404 ({@link #thePassengerOfAnAppRideReadsItsPayments}
+ * et {@link #anotherPassengerDoesNotSeeThePaymentsOfAnAppRide}). La règle d'appartenance est aussi vérifiée par
  * {@link PaymentReaderScopeTests}.
  *
  * <p><strong>Données de test fictives</strong> : points arbitraires autour du point 0, 0 et motif d'écart inventé.
@@ -208,11 +210,50 @@ class PaymentConsultationApiIntegrationTests {
 
     // ---------------------------------------------------------------- périmètre : passager, chauffeur
 
-    /** Aucune course n'a de compte passager : le passager reçoit 404, comme {@code getRide}. */
+    /**
+     * Course hélée : sans compte passager (le compte n'existe que pour une course d'origine {@code APP}), le passager
+     * reçoit 404, comme {@code getRide}.
+     */
     @Test
     void aPassengerSeesNoPayment() throws Exception {
         call(payment(cash), bearer("PASSENGER")).andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
         call(ridePayments(rideA), bearer("PASSENGER"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
+
+    /** Course d'origine APP du passager A : A lit le paiement et la liste de sa course (200), sans numéro de client. */
+    @Test
+    void thePassengerOfAnAppRideReadsItsPayments() throws Exception {
+        UUID passengerA = UUID.randomUUID();
+        UUID appRide = insertAppRide(passengerA);
+        UUID appCash = insertPayment(appRide, shiftA, "CASH", "SUCCEEDED", T0, 450, driverA, REASON);
+        String token = passengerToken(passengerA);
+
+        String one = call(payment(appCash), token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String page = call(ridePayments(appRide), token).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(mapper.readTree(one).path("id").asText()).isEqualTo(appCash.toString());
+        assertThat(mapper.readTree(page).path("items")).hasSize(1);
+        assertThat(mapper.readTree(page).path("items").get(0).path("id").asText()).isEqualTo(appCash.toString());
+        for (String body : new String[] {one, page}) {
+            assertThat(body).doesNotContain("+221").doesNotContain("phoneNumber").doesNotContain(REASON);
+        }
+    }
+
+    /** Course d'origine APP du passager A : le passager B reçoit 404, comme pour une course inconnue. */
+    @Test
+    void anotherPassengerDoesNotSeeThePaymentsOfAnAppRide() throws Exception {
+        UUID appRide = insertAppRide(UUID.randomUUID());
+        UUID appCash = insertPayment(appRide, shiftA, "CASH", "SUCCEEDED", T0, 450, driverA, REASON);
+        String passengerB = passengerToken(UUID.randomUUID());
+
+        call(payment(appCash), passengerB)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        call(ridePayments(appRide), passengerB)
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
     }
@@ -491,6 +532,32 @@ class PaymentConsultationApiIntegrationTests {
 
     private static String bearer(String role) {
         return TestTokens.tokenFor(role).subject(UUID.randomUUID().toString()).bearer();
+    }
+
+    private static String passengerToken(UUID passenger) {
+        return TestTokens.tokenFor("PASSENGER").subject(passenger.toString()).bearer();
+    }
+
+    /** Course d'origine {@code APP} {@code TERMINEE} du passager, attribuée au chauffeur A, écrite directement. */
+    private UUID insertAppRide(UUID passenger) {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, price_estimate_id, passenger_id, created_at, started_at)"
+                        + " VALUES (?, 'APP', 'TERMINEE', 1, 1, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH', ?, ?,"
+                        + " now(), now())",
+                id,
+                driverA,
+                V1,
+                shiftA,
+                fare,
+                UUID.randomUUID(),
+                passenger);
+        return id;
     }
 
     private static String driverToken(UUID driver, UUID tablet) {

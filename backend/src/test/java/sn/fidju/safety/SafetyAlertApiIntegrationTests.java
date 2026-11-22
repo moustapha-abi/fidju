@@ -218,6 +218,36 @@ class SafetyAlertApiIntegrationTests {
         assertThat(alertCount()).isEqualTo(1);
     }
 
+    /**
+     * Vraie course d'origine APP ({@code rides.passenger_id}, L1-RID-01), sans lecture des parties remplacée : le
+     * passager A déclenche l'alerte sur sa course {@code ACCEPTEE} (201), le passager B reçoit 404 ; aucune réponse ne
+     * porte de numéro de client.
+     */
+    @Test
+    void thePassengerOfARealAppRideRaisesTheAlertAndAnotherPassengerIsNotFound() throws Exception {
+        UUID passengerA = UUID.randomUUID();
+        UUID ride = insertAppRide("ACCEPTEE", passengerA);
+
+        String created = trigger(passengerA, "PASSENGER", UUID.randomUUID(), body(ride))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("SAFETY"))
+                .andExpect(jsonPath("$.raisedBy.userId").value(passengerA.toString()))
+                .andExpect(jsonPath("$.raisedBy.role").value("PASSENGER"))
+                .andExpect(jsonPath("$.passenger.id").value(passengerA.toString()))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(alertCount()).isEqualTo(1);
+
+        String refused = trigger(UUID.randomUUID(), "PASSENGER", UUID.randomUUID(), body(ride))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                .andReturn().getResponse().getContentAsString();
+        assertThat(alertCount()).isEqualTo(1);
+
+        for (String response : new String[] {created, refused}) {
+            assertThat(response).doesNotContain("+221").doesNotContain(PHONE).doesNotContain("\"phoneNumber\":\"");
+        }
+    }
+
     // ---------------------------------------------------------------- refus
 
     @ParameterizedTest
@@ -493,6 +523,29 @@ class SafetyAlertApiIntegrationTests {
     }
 
     /** Course opérateur écrite directement ; chauffeur, véhicule et service seulement pour les états actifs. */
+    /** Course d'origine {@code APP} du passager, attribuée au chauffeur du test, sans client saisi. */
+    private UUID insertAppRide(String status, UUID passenger) {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, driver_id, vehicle_id, shift_id,"
+                        + " pickup_point, dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, price_estimate_id, passenger_id, created_at)"
+                        + " VALUES (?, 'APP', ?, 1, 1, ?, ?, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH', ?, ?,"
+                        + " now())",
+                id,
+                status,
+                driver,
+                V1,
+                shift,
+                fare,
+                UUID.randomUUID(),
+                passenger);
+        return id;
+    }
+
     private UUID insertRide(String status, UUID rideDriver, UUID vehicle, UUID rideShift) {
         UUID id = UUID.randomUUID();
         UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
