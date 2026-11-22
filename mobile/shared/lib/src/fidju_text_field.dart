@@ -73,6 +73,7 @@ class FidjuTextField extends StatelessWidget {
                 vertical: FidjuSpacing.md, horizontal: FidjuSpacing.lg,
               ),
               hintText: hintText,
+              hintMaxLines: 2,
               hintStyle: FidjuTypography.of(context).bodyLarge!.copyWith(color: FidjuColors.gray600),
               prefixIcon: ExcludeSemantics(child: Icon(icon, color: FidjuColors.gray600)),
               filled: true,

@@ -37,6 +37,11 @@ case "$orientation" in
     ;;
 esac
 
+# TEMPORAIRE (#281) : captures de la galerie, avant l'émulateur.
+if [ "$paquet" = "sn.fidju.passager" ] && [ -f mobile/shared/test/fidju_gallery_test.dart ]; then
+  bash "$(dirname "$0")/captures-galerie.sh" docs/design/captures/2026-11-22-mobile-socle-charte "$(dirname "$sortie")"
+fi
+
 if [ ! -s "$apk" ]; then
   echo "::error::APK introuvable ou vide : $apk"
   exit 1

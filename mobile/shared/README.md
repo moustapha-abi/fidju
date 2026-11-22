@@ -38,7 +38,14 @@ Le logo sans slogan fait au moins 32 dp de haut, le complet au moins 240 dp de
 large et l'icône au moins 32 dp de côté. Choisir l'icône si l'espace disponible
 ne suffit pas. Chaque variante repose sur une plaque blanche, de rayon 14 dp
 (sans slogan et icône) ou 24 dp (complet), également invisible sur fond blanc.
-Les trois PNG sont copiés à l'identique depuis `docs/design/logo/`.
+Source des logos : `docs/design/logo/`. Les trois PNG de `assets/logo/` en sont une
+copie à l'identique : ne pas les modifier ici.
+
+**Raison d'un bouton désactivé : affichage provisoire, à reprendre.** La charte
+(sections 4 et 5) place cette ligne juste au-dessus du bouton, en 16,5 px à 600,
+avec une icône, et la passe au vert avec une coche quand la condition est remplie.
+Le composant l'affiche encore sous le bouton, en 12,5 px : c'est provisoire. La
+variante de la charte viendra avec le contrôle avant service.
 
 Voir [fonts/README.md](fonts/README.md) pour la conversion reproductible, la
 licence et la couverture des lettres : **ë, ñ, à, é, ó présents ; ŋ et Ŋ absents**
