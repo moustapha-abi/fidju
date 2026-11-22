@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'access_token_source.dart';
 import 'api_config.dart';
 import 'api_problem.dart';
+import 'idempotency_key.dart';
 
 /// Réponse réussie (2xx) du cœur.
 class ApiResponse {
@@ -37,6 +38,8 @@ class ApiResponse {
 ///   renvoi : l'appelant la génère une fois par action ([IdempotencyKey.generate]).
 /// - Lève [ApiProblem] pour une réponse non 2xx et [NetworkUnavailable] pour
 ///   une coupure ou un délai dépassé.
+/// - Ne joint le jeton que si [ApiConfig.allowsCredentials] ; ne suit aucune
+///   redirection (une 3xx devient un [ApiProblem] inconnu).
 /// - N'écrit aucun journal. Aucun message d'exception ne reprend le corps de
 ///   la requête ni l'en-tête `Authorization`.
 class ApiClient {
@@ -132,11 +135,16 @@ class ApiClient {
     Duration? timeout,
     required bool authenticated,
   }) async {
+    assert(
+      idempotencyKey == null || IdempotencyKey.isValid(idempotencyKey),
+      'La clé d\'idempotence doit être un UUID v4 généré par IdempotencyKey.generate().',
+    );
     final Map<String, String> headers = <String, String>{
       'Accept': 'application/json, application/problem+json',
       'Accept-Language': config.acceptLanguage,
     };
-    if (authenticated && tokens != null) {
+    // Le jeton ne part qu'en https (http vers un hôte local en debug seulement).
+    if (authenticated && tokens != null && config.allowsCredentials) {
       final String? token = await tokens!.accessToken();
       if (token != null && token.isNotEmpty) headers['Authorization'] = 'Bearer $token';
     }
@@ -148,6 +156,8 @@ class ApiClient {
       request.body = jsonEncode(body);
     }
     request.headers.addAll(headers);
+    // Le cœur n'émet aucune redirection : une 3xx est une réponse inconnue, jamais suivie.
+    request.followRedirects = false;
 
     final http.Response response;
     try {

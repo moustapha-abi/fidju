@@ -234,6 +234,57 @@ void main() {
     });
   });
 
+  group('transport sécurisé', () {
+    Future<Map<String, String>> headersSentTo(String baseUrl, {required bool debug}) async {
+      late Map<String, String> seen;
+      final ApiClient client = ApiClient(
+        config: ApiConfig(baseUrl: Uri.parse(baseUrl), debug: debug),
+        httpClient: MockClient((http.Request request) async {
+          seen = request.headers;
+          return http.Response('{}', 200, headers: const <String, String>{'content-type': 'application/json'});
+        }),
+        tokens: _Tokens('jeton-de-test'),
+      );
+      await client.get('/x');
+      return seen;
+    }
+
+    test('https : le jeton est joint', () async {
+      expect((await headersSentTo('https://api.exemple.test', debug: false))['Authorization'], 'Bearer jeton-de-test');
+    });
+
+    test('http vers un hôte non local : aucun jeton, même en debug', () async {
+      expect((await headersSentTo('http://api.exemple.test', debug: true)).containsKey('Authorization'), isFalse);
+      expect((await headersSentTo('http://api.exemple.test', debug: false)).containsKey('Authorization'), isFalse);
+    });
+
+    test('http vers un hôte local : jeton joint en debug seulement', () async {
+      expect((await headersSentTo('http://10.0.2.2:8080', debug: true))['Authorization'], 'Bearer jeton-de-test');
+      expect((await headersSentTo('http://10.0.2.2:8080', debug: false)).containsKey('Authorization'), isFalse);
+    });
+
+    test('aucune redirection suivie : une 3xx est une réponse inconnue', () async {
+      late bool follows;
+      final ApiClient client = _client((http.Request request) async {
+        follows = request.followRedirects;
+        return http.Response('', 302, headers: const <String, String>{'location': 'http://autre.exemple.test/'});
+      });
+      await expectLater(
+        client.get('/x'),
+        throwsA(isA<ApiProblem>().having((ApiProblem e) => e.kind, 'kind', ApiErrorKind.unknown)),
+      );
+      expect(follows, isFalse);
+    });
+
+    test('une clé d\'idempotence qui n\'est pas un UUID v4 est refusée', () async {
+      final ApiClient client = _client((http.Request request) async => http.Response('{}', 200));
+      await expectLater(
+        client.post('/x', idempotencyKey: '+221770000000'),
+        throwsA(isA<AssertionError>()),
+      );
+    });
+  });
+
   group('délai global', () {
     test('un seul délai couvre les en-têtes puis le corps', () async {
       // En-têtes après 60 ms, corps après 60 ms de plus : 120 ms au total, pour
