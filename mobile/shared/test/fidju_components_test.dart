@@ -105,13 +105,16 @@ void main() {
     expect(button.style!.backgroundColor!.resolve({WidgetState.disabled}), FidjuColors.gray200);
     expect(button.style!.foregroundColor!.resolve({WidgetState.disabled}), FidjuColors.gray600);
     expect(find.text('Connexion nécessaire.'), findsOneWidget);
-    // La raison est fusionnée à la sémantique du bouton (lecteurs d'écran).
-    final Finder merged = find.descendant(of: find.byType(FidjuButton), matching: find.byType(MergeSemantics));
+    // Bouton et raison forment un seul élément pour les lecteurs d'écran : une
+    // frontière de fusion dont les données réunissent libellé, raison et état.
     await tester.pump();
-    debugDumpSemanticsTree();
-    expect(tester.getSemantics(merged).label, contains('Connexion nécessaire.'));
-    expect(tester.getSemantics(merged).label, contains('Continuer'));
-    expect(tester.getSemantics(find.byType(TextButton)).flagsCollection.isEnabled, Tristate.isFalse);
+    final SemanticsData merged = tester.getSemantics(find.descendant(
+      of: find.byType(FidjuButton), matching: find.byType(MergeSemantics),
+    )).getSemanticsData();
+    expect(merged.label, contains('Continuer'));
+    expect(merged.label, contains('Connexion nécessaire.'));
+    expect(merged.flagsCollection.isButton, isTrue);
+    expect(merged.flagsCollection.isEnabled, Tristate.isFalse);
     await tester.tap(find.byType(TextButton));
     expect(tester.takeException(), isNull);
   });
