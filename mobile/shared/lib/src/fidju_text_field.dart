@@ -26,6 +26,9 @@ class FidjuTextField extends StatelessWidget {
     this.keyboardType,
     this.textInputAction,
     this.obscureText = false,
+    this.privateInput = false,
+    this.autofillHints,
+    this.semanticsLabel,
   }) : assert(label != '');
 
   final String label;
@@ -43,6 +46,17 @@ class FidjuTextField extends StatelessWidget {
   final TextInputAction? textInputAction;
   final bool obscureText;
 
+  /// Coupe la correction automatique et les suggestions du clavier, comme pour un
+  /// champ masqué, sans masquer la saisie (numéro, code reçu par SMS).
+  final bool privateInput;
+
+  /// Indications de saisie automatique (par exemple `AutofillHints.oneTimeCode`).
+  final Iterable<String>? autofillHints;
+
+  /// Libellé lu par le lecteur d'écran, quand il doit dire plus que le libellé
+  /// visible (par exemple le préfixe fixe et le nombre de chiffres).
+  final String? semanticsLabel;
+
   @override
   Widget build(BuildContext context) {
     final bool hasError = errorText != null;
@@ -57,7 +71,7 @@ class FidjuTextField extends StatelessWidget {
         ExcludeSemantics(child: Text(label, style: FidjuTypography.of(context).labelMedium)),
         const SizedBox(height: FidjuSpacing.sm),
         Semantics(
-          label: label,
+          label: semanticsLabel ?? label,
           hint: errorText,
           child: TextField(
             controller: controller,
@@ -67,8 +81,9 @@ class FidjuTextField extends StatelessWidget {
             keyboardType: keyboardType,
             textInputAction: textInputAction,
             obscureText: obscureText,
-            autocorrect: !obscureText,
-            enableSuggestions: !obscureText,
+            autofillHints: autofillHints,
+            autocorrect: !(obscureText || privateInput),
+            enableSuggestions: !(obscureText || privateInput),
             style: FidjuTypography.of(context).bodyLarge,
             decoration: InputDecoration(
               constraints: BoxConstraints(minHeight: FidjuMetrics.fieldHeight(context)),

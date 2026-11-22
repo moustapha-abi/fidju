@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fidju_shared/fidju_shared.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -67,7 +69,10 @@ Future<void> _snap(WidgetTester tester, String name) async {
       context,
     );
   });
-  await tester.pump();
+  // Animations terminées (contour du champ, tache du bouton) avant la capture.
+  for (int i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 300));
+  }
   await expectLater(
     find.byKey(const ValueKey<String>('capture')),
     matchesGoldenFile('$_captureDir/$name.png'),
@@ -113,6 +118,7 @@ void main() {
 
     expect(find.text(_l10n.loginErrorInvalidPhone), findsOneWidget);
     expect(h.api.requests, isEmpty);
+    await _snap(tester, '08-numero-invalide');
   });
 
   testWidgets('numéro valide : écran du code, numéro masqué, renvoi avec décompte', (tester) async {
@@ -164,9 +170,12 @@ void main() {
     await tester.tap(find.text(_l10n.loginSubmit));
     await _settle(tester);
 
+    // Une seule fois : sous le bouton désactivé, rien sous le champ.
     expect(find.text(_l10n.loginErrorOtpLocked(_l10n.durationMinutes(15))), findsOneWidget);
-    expect(find.text(_l10n.loginBlockedReason(_l10n.durationMinutes(15))), findsOneWidget);
     expect(_enabled(tester, _l10n.loginSubmit), isFalse);
+    // Un nouveau code ne lève pas le blocage : pas de renvoi proposé.
+    expect(find.text(_l10n.loginResend), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, isEmpty);
     await _snap(tester, '04-bloque');
   });
 
@@ -182,10 +191,60 @@ void main() {
 
     expect(find.text(_l10n.loginErrorOtpExpired), findsOneWidget);
     expect(find.text(_l10n.loginAskNewCode), findsOneWidget);
+    await _snap(tester, '09-code-expire');
     await tester.tap(find.text(_l10n.loginAskNewCode));
     await _settle(tester);
     expect(h.api.requests, hasLength(2));
     expect(find.text(_l10n.loginErrorOtpExpired), findsNothing);
+  });
+
+  testWidgets('envoi en cours : anneau jaune et raison, bouton désactivé', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    h.api.requestGate = Completer<void>();
+
+    await tester.enterText(find.byType(TextField), '77 123 45 67');
+    await tester.tap(find.text(_l10n.loginSendCode));
+    await tester.pump();
+
+    expect(find.text(_l10n.loginSending), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(_enabled(tester, _l10n.loginSendCode), isFalse);
+    await _snap(tester, '07-envoi-en-cours');
+
+    h.api.requestGate!.complete();
+    await _settle(tester);
+    expect(find.text(_l10n.loginCodeTitle), findsOneWidget);
+  });
+
+  testWidgets('compte désactivé : message en clair', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+    await _toCodeStep(tester, h);
+    h.api.verifyFailure = problem(403, 'ACCOUNT_DISABLED');
+
+    await tester.enterText(find.byType(TextField), '111111');
+    await tester.tap(find.text(_l10n.loginSubmit));
+    await _settle(tester);
+
+    expect(find.text(_l10n.loginErrorAccountDisabled), findsOneWidget);
+    await _snap(tester, '10-compte-desactive');
+  });
+
+  testWidgets('champs à 56 dp, sans correction du clavier, avec saisie automatique', (tester) async {
+    final AuthHarness h = AuthHarness();
+    await _pump(tester, h);
+
+    expect(tester.getSize(find.byType(TextField)).height, greaterThanOrEqualTo(56));
+    TextField field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+
+    await _toCodeStep(tester, h);
+    field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+    expect(field.autofillHints, contains(AutofillHints.oneTimeCode));
   });
 
   testWidgets('fournisseur en erreur : message neutre, on peut redemander', (tester) async {
@@ -219,6 +278,7 @@ void main() {
 
     expect(find.text(_l10n.loginOfflineBanner), findsOneWidget);
     expect(find.text(_l10n.loginErrorOffline), findsOneWidget);
+    expect(_l10n.loginOfflineBanner, isNot(_l10n.loginErrorOffline));
     await _snap(tester, '06-sans-reseau');
   });
 

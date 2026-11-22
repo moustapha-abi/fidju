@@ -95,7 +95,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 const SizedBox(height: FidjuSpacing.xxxl),
                 if (login.error == LoginError.offline) ...<Widget>[
-                  OfflineBanner(message: l10n.loginOfflineBanner),
+                  OfflineBanner(message: codeStep ? l10n.loginOfflineBannerVerify : l10n.loginOfflineBanner),
                   const SizedBox(height: FidjuSpacing.lg),
                 ],
                 Semantics(
@@ -134,10 +134,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   bool _blocked(LoginState login, DateTime now) => login.blockedUntil?.isAfter(now) ?? false;
 
-  String _blockedReason(AppLocalizations l10n, LoginState login, DateTime now) =>
-      login.blockedUntil == null
-      ? l10n.loginBlockedReasonUnknown
-      : l10n.loginBlockedReason(formatRemaining(l10n, login.blockedUntil!.difference(now)));
+  /// Raison affichée sous le bouton désactivé pendant un blocage : la cause et le
+  /// temps restant, une seule fois (rien sous le champ).
+  String _blockedReason(AppLocalizations l10n, LoginState login, DateTime now) {
+    final String time = formatRemaining(l10n, login.blockedUntil!.difference(now));
+    return login.error == LoginError.rateLimited
+        ? l10n.loginErrorRateLimited(time)
+        : l10n.loginErrorOtpLocked(time);
+  }
 
   Widget _phoneStep(
     BuildContext context,
@@ -147,14 +151,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     DateTime now,
   ) {
     final bool blocked = _blocked(login, now);
-    final String? error = _errorText(l10n, login, now);
+    final String? error = _errorText(l10n, login);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         FidjuTextField(
           label: l10n.loginPhoneLabel,
+          semanticsLabel: l10n.loginPhoneSemanticsLabel,
           icon: Icons.phone_outlined,
-          prefixText: '+221 ',
+          prefixText: '+221\u00a0',
+          privateInput: true,
+          autofillHints: const <String>[AutofillHints.telephoneNumberNational],
           hintText: l10n.loginPhoneHint,
           controller: _phone,
           keyboardType: TextInputType.phone,
@@ -167,6 +174,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           label: l10n.loginSendCode,
           icon: Icons.sms_outlined,
           onPressed: login.busy || blocked ? null : () => controller.submitPhone(_phone.text),
+          busy: login.busy,
           disabledReason: login.busy ? l10n.loginSending : _blockedReason(l10n, login, now),
         ),
       ],
@@ -183,7 +191,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final bool blocked = _blocked(login, now);
     final DateTime? resendAt = login.resendAvailableAt;
     final bool resendWaiting = resendAt != null && resendAt.isAfter(now);
-    final String? error = _errorText(l10n, login, now);
+    final String? error = _errorText(l10n, login);
     final bool expired = login.error == LoginError.otpExpired;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -192,6 +200,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           label: l10n.loginCodeLabel,
           icon: Icons.password_outlined,
           hintText: l10n.loginCodeHint,
+          privateInput: true,
+          autofillHints: const <String>[AutofillHints.oneTimeCode],
           controller: _code,
           keyboardType: TextInputType.number,
           textInputAction: TextInputAction.done,
@@ -204,6 +214,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             label: l10n.loginAskNewCode,
             icon: Icons.refresh,
             onPressed: login.busy ? null : controller.resend,
+            busy: login.busy,
             disabledReason: l10n.loginSending,
           )
         else
@@ -211,10 +222,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             label: l10n.loginSubmit,
             icon: Icons.login,
             onPressed: login.busy || blocked ? null : () => controller.verify(_code.text),
+            busy: login.busy,
             disabledReason: login.busy ? l10n.loginVerifying : _blockedReason(l10n, login, now),
           ),
         const SizedBox(height: FidjuSpacing.lg),
-        if (!expired)
+        // Un nouveau code ne lève pas le blocage du numéro (contrat, `requestOtp`,
+        // « Pendant le blocage ») : le renvoi n'est pas proposé tant qu'il dure.
+        if (!expired && !blocked)
           FidjuButton(
             label: l10n.loginResend,
             variant: FidjuButtonVariant.link,
@@ -223,6 +237,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ? l10n.loginSending
                 : l10n.loginResendIn(formatRemaining(l10n, (resendAt ?? now).difference(now))),
           ),
+        const SizedBox(height: FidjuSpacing.sm),
         FidjuButton(
           label: l10n.loginChangeNumber,
           variant: FidjuButtonVariant.link,
@@ -233,28 +248,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
   }
 
-  /// Texte de l'erreur courante, en clair. Les erreurs de saisie vont sous le
-  /// champ ; les autres (réseau, service) sont aussi affichées à cet endroit,
-  /// zone de message unique de l'écran.
-  String? _errorText(AppLocalizations l10n, LoginState login, DateTime now) {
+  /// Texte de l'erreur courante, sous le champ, une seule fois par cause : un
+  /// blocage (`OTP_LOCKED`, `RATE_LIMITED` avec `Retry-After`) n'est dit que sous le
+  /// bouton désactivé, avec le temps restant (voir `_blockedReason`).
+  String? _errorText(AppLocalizations l10n, LoginState login) {
     final LoginError? error = login.error;
     if (error == null) return null;
-    final Duration? remaining = login.blockedUntil != null && login.blockedUntil!.isAfter(now)
-        ? login.blockedUntil!.difference(now)
-        : login.retryAfter;
-    String time() => formatRemaining(l10n, remaining!);
     return switch (error) {
       LoginError.invalidPhone => l10n.loginErrorInvalidPhone,
       LoginError.otpInvalid => l10n.loginErrorOtpInvalid,
       LoginError.otpExpired => l10n.loginErrorOtpExpired,
-      LoginError.otpLocked =>
-        remaining == null ? l10n.loginErrorOtpLockedUnknown : l10n.loginErrorOtpLocked(time()),
+      LoginError.otpLocked => login.blockedUntil != null ? null : l10n.loginErrorOtpLockedUnknown,
       LoginError.rateLimited =>
-        remaining == null ? l10n.loginErrorRateLimitedUnknown : l10n.loginErrorRateLimited(time()),
+        login.blockedUntil != null ? null : l10n.loginErrorRateLimitedUnknown,
       LoginError.resendTooSoon =>
-        remaining == null
+        login.retryAfter == null
             ? l10n.loginErrorResendTooSoonUnknown
-            : l10n.loginErrorResendTooSoon(time()),
+            : l10n.loginErrorResendTooSoon(formatRemaining(l10n, login.retryAfter!)),
       LoginError.accountDisabled => l10n.loginErrorAccountDisabled,
       LoginError.serviceUnavailable => l10n.loginErrorServiceUnavailable,
       LoginError.offline => l10n.loginErrorOffline,

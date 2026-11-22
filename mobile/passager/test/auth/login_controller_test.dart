@@ -204,8 +204,10 @@ void main() {
 
     test('OTP_LOCKED : saisie bloquée, temps restant tiré de Retry-After', () async {
       h.api.verifyFailure = problem(429, 'OTP_LOCKED', retryAfter: const Duration(minutes: 15));
+      final int resets = h.state.codeResets;
       await h.controller.verify('111111');
       expect(h.state.error, LoginError.otpLocked);
+      expect(h.state.codeResets, resets + 1, reason: 'le code saisi est effacé au blocage');
       expect(h.state.blockedUntil, h.now.add(const Duration(minutes: 15)));
 
       h.api.verifyFailure = null;

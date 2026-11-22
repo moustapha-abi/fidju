@@ -283,8 +283,10 @@ class LoginController extends Notifier<LoginState> {
       resendAvailableAt: kind == LoginError.resendTooSoon && retryAfter != null
           ? () => now.add(retryAfter!)
           : null,
-      // Un code incorrect (ou jugé tel) : la saisie est effacée pour recommencer.
-      codeResets: kind == LoginError.otpInvalid ? state.codeResets + 1 : null,
+      // Un code incorrect (ou jugé tel) ou un blocage : la saisie est effacée.
+      codeResets: kind == LoginError.otpInvalid || kind == LoginError.otpLocked
+          ? state.codeResets + 1
+          : null,
     );
   }
 }

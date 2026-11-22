@@ -172,7 +172,7 @@
   "@loginPhoneTitle": {
     "description": "Titre de l’écran de saisie du numéro de téléphone (connexion du passager)."
   },
-  "loginPhoneIntro": "Nous vous envoyons un code par SMS pour vous connecter.",
+  "loginPhoneIntro": "Nous vous envoyons un code par SMS pour vous connecter. Le SMS arrive de « Fidju ».",
   "@loginPhoneIntro": {
     "description": "Phrase sous le titre de l’écran du numéro."
   },
@@ -254,20 +254,6 @@
   "@loginAskNewCode": {
     "description": "Bouton affiché quand le code a expiré."
   },
-  "loginBlockedReason": "Saisie bloquée. Réessayez dans {time}.",
-  "@loginBlockedReason": {
-    "description": "Raison affichée sous le bouton désactivé pendant un blocage, avec le temps restant.",
-    "placeholders": {
-      "time": {
-        "type": "String",
-        "example": "4 min"
-      }
-    }
-  },
-  "loginBlockedReasonUnknown": "Saisie bloquée. Réessayez plus tard.",
-  "@loginBlockedReasonUnknown": {
-    "description": "Raison du bouton désactivé pendant un blocage dont la durée est inconnue."
-  },
   "loginErrorInvalidPhone": "Ce numéro n’est pas valide. Saisissez 9 chiffres, par exemple 77 123 45 67.",
   "@loginErrorInvalidPhone": {
     "description": "Erreur sous le champ du numéro."
@@ -330,13 +316,13 @@
   "@loginErrorServiceUnavailable": {
     "description": "Erreur d’un fournisseur SMS ou d’un serveur en panne ; ne dit rien sur le numéro."
   },
-  "loginErrorOffline": "La connexion demande le réseau. Vérifiez votre réseau, puis réessayez.",
+  "loginErrorOffline": "Vérifiez votre réseau, puis réessayez.",
   "@loginErrorOffline": {
     "description": "Erreur quand aucun réseau n’est disponible ; rien n’est mis en file."
   },
-  "loginOfflineBanner": "Hors connexion. La connexion demande le réseau : rien n’est enregistré.",
+  "loginOfflineBanner": "Pas de réseau. Le code ne peut pas être envoyé.",
   "@loginOfflineBanner": {
-    "description": "Bandeau affiché quand aucun réseau n’est disponible pendant la connexion."
+    "description": "Bandeau affiché quand aucun réseau n’est disponible au moment de demander le code."
   },
   "loginErrorSessionFailed": "La session n’a pas pu être ouverte sur ce téléphone. Réessayez.",
   "@loginErrorSessionFailed": {
@@ -346,9 +332,21 @@
   "@loginErrorGeneric": {
     "description": "Erreur sans cause connue."
   },
-  "durationSeconds": "{seconds} s",
+  "startupLoading": "Chargement…",
+  "@startupLoading": {
+    "description": "Texte de l’écran d’attente neutre affiché pendant la lecture de la session au démarrage, avant tout contenu."
+  },
+  "loginOfflineBannerVerify": "Pas de réseau. Le code ne peut pas être vérifié.",
+  "@loginOfflineBannerVerify": {
+    "description": "Bandeau affiché quand aucun réseau n’est disponible au moment de vérifier le code."
+  },
+  "loginPhoneSemanticsLabel": "Numéro de téléphone, 9 chiffres après +221",
+  "@loginPhoneSemanticsLabel": {
+    "description": "Libellé lu par le lecteur d’écran pour le champ du numéro : le préfixe +221 est fixe."
+  },
+  "durationSeconds": "{seconds, plural, =1{{seconds} seconde} other{{seconds} secondes}}",
   "@durationSeconds": {
-    "description": "Durée en secondes, espace insécable avant l’unité.",
+    "description": "Durée en secondes, espace insécable entre le nombre et l’unité.",
     "placeholders": {
       "seconds": {
         "type": "int",
@@ -356,32 +354,28 @@
       }
     }
   },
-  "durationMinutes": "{minutes} min",
+  "durationMinutes": "{minutes, plural, =1{{minutes} minute} other{{minutes} minutes}}",
   "@durationMinutes": {
-    "description": "Durée en minutes pleines, espace insécable avant l’unité.",
+    "description": "Durée en minutes, espace insécable entre le nombre et l’unité.",
     "placeholders": {
       "minutes": {
         "type": "int",
-        "example": "4"
+        "example": "15"
       }
     }
   },
-  "durationMinutesSeconds": "{minutes} min {seconds} s",
-  "@durationMinutesSeconds": {
-    "description": "Durée en minutes et secondes, espaces insécables avant les unités.",
+  "durationJoin": "{minutes} et {seconds}",
+  "@durationJoin": {
+    "description": "Réunit les minutes et les secondes d’une durée.",
     "placeholders": {
       "minutes": {
-        "type": "int",
-        "example": "1"
+        "type": "String",
+        "example": "1 minute"
       },
       "seconds": {
-        "type": "int",
-        "example": "30"
+        "type": "String",
+        "example": "30 secondes"
       }
     }
-  },
-  "startupLoading": "Chargement…",
-  "@startupLoading": {
-    "description": "Texte de l’écran d’attente neutre affiché pendant la lecture de la session au démarrage, avant tout contenu."
   }
 }
