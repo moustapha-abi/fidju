@@ -42,6 +42,8 @@ void main() {
       expect(fr.destinationTitle, 'Où allez-vous ?');
       expect(find.text(fr.destinationFieldLabel), findsOneWidget);
       expect(fr.destinationFieldLabel, 'Quartier ou repère');
+      expect(find.text(fr.destinationFieldHint), findsOneWidget);
+      expect(fr.destinationFieldHint, 'Marché, gare, hôpital…');
       final List<String> expected = sortedAlphabetically(sampleLandmarks)
           .map((Landmark l) => l.id)
           .toList();
@@ -101,6 +103,8 @@ void main() {
 
       expect(find.text(fr.destinationNoMatch), findsOneWidget);
       expect(fr.destinationNoMatch, 'Aucun repère ne correspond.');
+      expect(find.text(fr.destinationNoMatchHint), findsOneWidget);
+      expect(fr.destinationNoMatchHint, 'Essayez un autre quartier ou effacez votre recherche.');
       expect(find.byType(InkWell), findsNothing);
       expect(find.byType(FidjuButton), findsNothing);
       expect(find.byType(ElevatedButton), findsNothing);
