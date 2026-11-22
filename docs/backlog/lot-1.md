@@ -30,6 +30,8 @@ Décisions du product owner titulaire du 19 novembre 2026, 16 h 12, intégrées 
 
 Décision du product owner titulaire du 22 novembre 2026, 12 h 22 : ADR 0064. **L1-DRV-03 (dossier chauffeur), la fin de L1-DRV-04 (planning visible par le chauffeur et alerte de prise de service hors planning), L1-PAY-04 (reçu de paiement) et la fin de L1-TRK-03 (alerte de circulation hors service) sont reportées après le 22 décembre** ; elles ne sont pas codées avant cette date, leurs critères restent inchangés et leur reprise est fixée par le titulaire après le 22 décembre. L'alerte de sortie de zone (L1-TRK-03) et les parties déjà faites de L1-DRV-04 restent en place.
 
+Décisions du product owner titulaire du 22 novembre 2026 : ADR 0065. **Pendant le pilote, le téléphone n'envoie sa position que pendant un service ouvert** (critères hors service de L1-TRK-01 suspendus) ; nouveau texte du rappel « Hors service » de l'écran de connexion ; consigne écrite stricte pour les pièces des chauffeurs tenues hors plateforme tant que L1-DRV-03 est reportée.
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -261,20 +263,23 @@ Questions ouvertes
 
 En tant que gestionnaire, je veux recevoir la position de chaque tricycle pendant le service, et une position espacée hors service pendant les heures d'ouverture, afin de voir la flotte en direct et de repérer un usage hors service (ADR 0011).
 
+Pendant le pilote, seule la position en service est envoyée : la position hors service est suspendue avec l'alerte de circulation hors service (ADR 0064 et 0065).
+
 Critères d'acceptation
 - Étant donné un service ouvert, quand la tablette a une position, alors elle l'envoie à la cadence en service, plus souvent en course qu'au repos.
-- Étant donné un tricycle hors service pendant les heures d'ouverture de FIDJU, quand la tablette a une position, alors elle l'envoie à la cadence hors service paramétrée, plus espacée qu'en service.
+- **Suspendu pendant le pilote (ADR 0065)** : étant donné un tricycle hors service pendant les heures d'ouverture de FIDJU, quand la tablette a une position, alors elle l'envoie à la cadence hors service paramétrée, plus espacée qu'en service.
+- Étant donné un tricycle sans service ouvert, quelle que soit l'heure, alors la tablette n'envoie aucune position, tant que l'alerte de circulation hors service n'est pas reprise (ADR 0065, décision 1). Un test automatique couvre ce cas.
 - Étant donné un tricycle hors service en dehors des heures d'ouverture, alors la tablette n'envoie aucune position.
 - Étant donné un service ouvert en dehors des heures d'ouverture, quand la tablette a une position, alors elle l'envoie à la cadence en service ; les heures d'ouverture ne limitent que l'envoi hors service (ADR 0061, point 5, qui précise l'ADR 0011). Un test automatique couvre ce cas. Condition avant toute donnée réelle : fermeture automatique ou forcée d'un service oublié (issue #24), car la seule borne de la collecte est alors la fermeture du service.
-- Les heures d'ouverture, les cadences en service (au repos, en course) et la cadence hors service sont des paramètres d'administration ; une modification s'applique aux tablettes sans réinstallation.
+- Les heures d'ouverture, les cadences en service (au repos, en course) et la cadence hors service (suspendue, ADR 0065) sont des paramètres d'administration ; une modification s'applique aux tablettes sans réinstallation.
 - Chaque position est stockée dans l'hypertable TimescaleDB avec sa source et l'indication « en service » ou « hors service », pour permettre une durée de conservation distincte (L0-H8).
 - Pendant une coupure réseau, les positions sont gardées et renvoyées au retour, sans doublon.
 - La position affichée au back-office a moins de 10 s de retard quand le réseau est disponible et que le tricycle est en service.
-- La collecte hors service n'est activée en production qu'après l'information écrite des chauffeurs (note d'information du dossier CDP, L0-07).
+- **Suspendu pendant le pilote (ADR 0065)** : la collecte hors service n'est activée en production qu'après l'information écrite des chauffeurs (note d'information du dossier CDP, L0-07).
 - Les positions sont purgées automatiquement par catégorie, selon l'ADR 0022 :
   - en service : points bruts gardés 3 mois, puis remplacés par des agrégats sans identifiant de chauffeur ni de véhicule ;
   - liées à une course : gardées avec la course ;
-  - hors service : gardées 7 jours, ou 30 jours après la fermeture de l'alerte `OFF_DUTY_MOVEMENT` qu'elles fondent.
+  - hors service : gardées 7 jours, ou 30 jours après la fermeture de l'alerte `OFF_DUTY_MOVEMENT` qu'elles fondent (aucune collecte pendant le pilote, ADR 0065 ; la purge à 7 jours reste un garde-fou si elle existe).
 - Un test automatique couvre cette purge pour chaque catégorie.
 - Étant donné un tricycle sans service ouvert, quand la « Flotte en direct » s'affiche, alors son repère est grisé à la dernière position de son dernier service ; aucune position hors service n'est affichée (ADR 0043, ADR 0011).
 - Le suivi en direct (`listLatestVehiclePositions`, `getLatestVehiclePosition`) est ouvert à `OPERATOR`, `FLEET_MANAGER`, `SUPPORT` et `ADMIN` (ADR 0043, constat C5).
@@ -283,7 +288,7 @@ Questions ouvertes
 - Tranchée : nom du nouveau chauffeur affiché au dernier point du service précédent tant que sa première position n'est pas arrivée : accepté tel quel, aucune correction (ADR 0044, qui complète l'ADR 0043).
 - Heures d'ouverture de FIDJU, cadences en service et cadence hors service : valeurs à fixer par le product owner.
 - Tranchée le 13 novembre 2026 (ADR 0061, point 5) : service ouvert en dehors des heures d'ouverture : la tablette envoie ses positions de service ; le service ouvert prime (critère ajouté ci-dessus).
-- Authentification de la tablette pour l'envoi hors service, quand aucun chauffeur n'est connecté : à fixer par l'architecte.
+- Authentification de la tablette pour l'envoi hors service, quand aucun chauffeur n'est connecté : suspendue avec la collecte hors service (ADR 0065) ; le compte de service des téléphones n'est pas activé.
 
 ### L1-TRK-02 — Alerte tablette silencieuse
 
@@ -317,7 +322,7 @@ Critères d'acceptation
 - Étant donné aucune zone de service tracée, alors aucune alerte `OUT_OF_ZONE` n'est créée (ADR 0063, décision 3).
 - Une alerte `OUT_OF_ZONE` ne se ferme que par l'accusé de réception (`acknowledgeAlert`) ; aucune fermeture automatique au retour dans la zone (ADR 0063, décision 4).
 - L'alerte `OUT_OF_ZONE` vise un service ouvert : elle peut partir en dehors des heures d'ouverture (ADR 0061, point 5) ; la phrase « aucune position n'est reçue » ci-dessous ne vise que le hors service.
-- Étant donné un tricycle hors service pendant les heures d'ouverture, quand ses positions hors service (L1-TRK-01) montrent un déplacement supérieur au seuil paramétré, alors une alerte « circulation hors service » apparaît au gestionnaire avec le véhicule, la dernière position et le dernier service connu.
+- Reportée après le 22 décembre (ADR 0064), avec pour préalable la reprise de la collecte hors service (ADR 0065) : étant donné un tricycle hors service pendant les heures d'ouverture, quand ses positions hors service (L1-TRK-01) montrent un déplacement supérieur au seuil paramétré, alors une alerte « circulation hors service » apparaît au gestionnaire avec le véhicule, la dernière position et le dernier service connu.
 - Le seuil de déplacement est un paramètre d'administration ; aucune valeur n'est fixée dans le code.
 - En dehors des heures d'ouverture, aucune position n'est reçue et aucune alerte de circulation hors service n'est créée.
 - Étant donné des positions hors service renvoyées en lot après une coupure réseau, quand elles sont traitées, alors l'alerte est créée avec l'heure réelle du déplacement, sans doublon.
