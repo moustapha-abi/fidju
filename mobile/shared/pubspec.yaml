@@ -1,5 +1,5 @@
 name: fidju_shared
-description: Composants communs aux applications FIDJU (charte graphique, repli des textes du framework en wolof).
+description: Composants communs aux applications FIDJU (charte graphique, client d'API, navigation).
 publish_to: none
 version: 0.1.0
 

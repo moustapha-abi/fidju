@@ -12,7 +12,6 @@ export 'src/fidju_states.dart';
 export 'src/fidju_text_field.dart';
 export 'src/fidju_theme.dart';
 export 'src/fidju_typography.dart';
-export 'src/wolof_fallback_localizations.dart';
 export 'src/time/dakar_time.dart';
 export 'src/navigation/fidju_router.dart';
 export 'src/navigation/route_guard.dart';

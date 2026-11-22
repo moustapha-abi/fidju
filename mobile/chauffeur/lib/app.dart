@@ -18,10 +18,7 @@ class ChauffeurApp extends ConsumerWidget {
       theme: FidjuTheme.light(),
       locale: const Locale('fr'),
       supportedLocales: AppLocalizations.supportedLocales,
-      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
-        ...AppLocalizations.localizationsDelegates,
-        ...WolofFallbackLocalizations.delegates,
-      ],
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: ref.watch(appRouterProvider),
     );
   }

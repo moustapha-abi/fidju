@@ -4,11 +4,11 @@
 | --- | --- | --- |
 | `passager/` | App passager : commande, prix, paiement, suivi, notation | Android 8+, iOS 15+ |
 | `chauffeur/` | App chauffeur : service, courses, course hélée, encaissement, envoi des positions | Tablette Android 10+, paysage, mode kiosque |
-| `shared/` | Paquet `fidju_shared` : charte graphique (couleurs, thème, police) et repli des textes du framework en wolof | Commun aux deux apps |
+| `shared/` | Paquet `fidju_shared` : charte graphique (couleurs, thème, police), client d'API et navigation | Commun aux deux apps |
 
 Règles : `CLAUDE.md` à la racine et `.claude/agents/mobile.md`. Écrans de référence : `docs/conception/maquettes.md`.
 
-État actuel (story L0-04 et socle L1-MOB-00) : squelettes sans fonction métier, un écran d'accueil à la charte, routeur et Riverpod en place, textes `fr` (les fichiers `wo` seront retirés avec #308), des tests de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`.
+État actuel (story L0-04 et socle L1-MOB-00) : squelettes sans fonction métier, un écran d'accueil à la charte, routeur et Riverpod en place, textes `fr` seul (ADR 0057), des tests de widget par app, dossiers de plateforme et `pubspec.lock` committés, CI `.github/workflows/mobile.yml`.
 
 ## Prérequis
 
@@ -29,7 +29,7 @@ Les dossiers `android/` (deux apps) et `ios/` (passager) sont dans le dépôt, a
 | passager | iOS minimum (`IPHONEOS_DEPLOYMENT_TARGET`) | 15.0, valeur du modèle de Flutter 3.47.7 (vérifiée par le script) |
 | les deux | `android/app/src/main/AndroidManifest.xml` | `flutter_deeplinking_enabled` = `false` (liens profonds du système fermés) |
 | passager | `ios/Runner/Info.plist` | `FlutterDeepLinkingEnabled` = `NO` |
-| passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr`, `wo` ; `CFBundleDevelopmentRegion` = `fr` |
+| passager | `ios/Runner/Info.plist` | `CFBundleLocalizations` = `fr` ; `CFBundleDevelopmentRegion` = `fr` |
 
 Ces réglages sont appliqués par `scripts/appliquer-reglages-plateforme.sh`, seule liste des écarts admis au modèle de Flutter. Identifiants : `sn.fidju.passager` et `sn.fidju.chauffeur`. Libellés affichés sous l'icône : ceux de `flutter create` (`passager` et `chauffeur` sous Android, `Passager` sous iOS), en attendant un nom arrêté par la charte. Orientation paysage dans le manifeste et mode kiosque du chauffeur : lot 1.
 
@@ -218,10 +218,8 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 
 ## Traductions
 
-- Fichiers ARB dans `lib/l10n/` de chaque app : `app_fr.arb` (modèle) et `app_wo.arb`. Configuration dans `l10n.yaml`.
+- Français seul (ADR 0057) : un seul fichier ARB dans `lib/l10n/` de chaque app, `app_fr.arb` (modèle). Configuration dans `l10n.yaml`. Aucun fichier `wo`, aucune bascule de langue.
 - Aucun texte d'interface en dur : toujours une clé ARB, lue par `AppLocalizations.of(context)`.
-- Tout texte wolof porte la mention « À relire par un locuteur natif » dans sa description ARB, tant qu'il n'a pas été relu.
-- Flutter ne traduit pas ses propres textes (boutons système, accessibilité) en wolof : `fidju_shared` fournit des délégués qui reprennent alors les textes français du framework.
 
 ## Police
 

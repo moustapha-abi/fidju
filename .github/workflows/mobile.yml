@@ -83,7 +83,7 @@ jobs:
       - name: Dépendances
         run: flutter pub get --enforce-lockfile
 
-      - name: Génération des traductions (fr, wo)
+      - name: Génération des traductions (fr)
         if: matrix.l10n
         run: flutter gen-l10n
 
@@ -249,7 +249,7 @@ jobs:
       - name: Dépendances
         run: flutter pub get --enforce-lockfile
 
-      - name: Génération des traductions (fr, wo)
+      - name: Génération des traductions (fr)
         run: flutter gen-l10n
 
       - name: Compilation iOS de débogage, sans signature
