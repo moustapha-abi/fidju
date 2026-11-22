@@ -247,6 +247,11 @@ jobs:
           # existant (redéploiement) sans erreur.
           test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq postgres-roles)")" = 0
           docker compose run --rm --no-deps postgres-roles
+          # Journal du serveur PostgreSQL (L1-RID-05) : log_error_verbosity = terse, aucune ligne
+          # DETAIL ni valeur d'une ligne refusée. Lancé deux fois sur le même conteneur : le second
+          # passage ne doit pas être gêné par les lignes du premier.
+          infra/scripts/verifier-journal-postgres.sh | tee "$RUNNER_TEMP/controles/journal-postgres-1.log"
+          infra/scripts/verifier-journal-postgres.sh | tee "$RUNNER_TEMP/controles/journal-postgres-2.log"
 
       # Client fidju-backoffice et double facteur du royaume fidju (L1-ACC-02, ADR 0020), réglés par
       # keycloak/demarrer.sh à chaque démarrage. Trois démarrages : base neuve (étape précédente),

@@ -27,7 +27,9 @@ if [ -z "${COMPOSE_FILE:-}" ]; then
 fi
 
 base=fidju_journal_essai
-contrainte='violates check constraint "essai_valeur_check"'
+jeton="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+nom_contrainte="essai_${jeton}_check"
+contrainte="violates check constraint \"${nom_contrainte}\""
 failures=0
 ok() { printf '  [ok]     %s\n' "$*"; }
 ko() { printf '  [ÉCHEC]  %s\n' "$*"; failures=$((failures + 1)); }
@@ -56,7 +58,7 @@ if ! su_psql -d postgres -c "CREATE DATABASE ${base}" >/dev/null 2>&1; then
   ko "impossible de créer la base jetable ${base}"
   exit 1
 fi
-su_psql -d "$base" -c "CREATE TABLE essai (id int, valeur text CHECK (valeur = 'valide'))" >/dev/null 2>&1 ||
+su_psql -d "$base" -c "CREATE TABLE essai (id int, valeur text CONSTRAINT ${nom_contrainte} CHECK (valeur = 'valide'))" >/dev/null 2>&1 ||
   ko "impossible de créer la table d'essai"
 
 # Violation par le protocole étendu : la valeur ne figure que dans les paramètres, jamais dans le
@@ -92,8 +94,9 @@ else
 fi
 
 # Journal avant le contrôle positif (écrit en second) : aucune ligne DETAIL pour la violation
-# sous terse. Un DETAIL antérieur d'une autre origine fausserait la lecture : la base jetable
-# est la seule à écrire dans cette fenêtre, après la création de la table d'essai.
+# sous terse. La fenêtre commence à la première erreur portant le nom de contrainte propre à ce
+# passage (jeton aléatoire) : les lignes d'un passage antérieur sur le même conteneur, dont le
+# DETAIL du contrôle positif, n'y entrent pas.
 depuis_essai="$(printf '%s\n' "$journal" | awk -v c="$contrainte" 'index($0, c) { on = 1 } on { print }')"
 avant_controle="$(printf '%s\n' "$depuis_essai" | awk -v t="$temoin_controle" 'index($0, t) { exit } { print }')"
 if printf '%s\n' "$avant_controle" | grep -q 'DETAIL'; then

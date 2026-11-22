@@ -155,7 +155,9 @@ done
 
 # Journal du serveur (L1-RID-05) : log_error_verbosity = terse, aucune ligne DETAIL ni valeur d'une
 # ligne refusée. Le script écrit ses propres lignes [ok] / [ÉCHEC].
-if "$infra_dir/scripts/verifier-journal-postgres.sh"; then
+# Lancé deux fois sur le même conteneur : le second passage ne doit pas être gêné par les lignes
+# du premier.
+if "$infra_dir/scripts/verifier-journal-postgres.sh" && "$infra_dir/scripts/verifier-journal-postgres.sh"; then
   ok "journal du serveur PostgreSQL : pas de DETAIL, pas de valeur de ligne refusée"
 else
   ko "journal du serveur PostgreSQL : voir le détail ci-dessus"
