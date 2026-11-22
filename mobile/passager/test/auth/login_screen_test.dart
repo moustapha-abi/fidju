@@ -90,7 +90,6 @@ void main() {
 
   testWidgets('écran du numéro : titre, préfixe +221, bouton, aucune bascule de langue', (tester) async {
     final SemanticsHandle semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     final AuthHarness h = AuthHarness();
     await _pump(tester, h);
 
@@ -100,6 +99,7 @@ void main() {
     expect(find.bySemanticsLabel(_l10n.appTitle), findsWidgets);
     expect(find.textContaining('Langue'), findsNothing);
     await _snap(tester, '01-numero');
+    semantics.dispose();
   });
 
   testWidgets('un numéro invalide affiche l’erreur sous le champ, sans appel', (tester) async {
