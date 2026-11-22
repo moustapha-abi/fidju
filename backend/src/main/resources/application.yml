@@ -281,7 +281,7 @@ fidju:
       interval: ${FIDJU_DISPATCH_OFFER_EXPIRY_INTERVAL:5s}
   notification:
     # Notifications push des étapes d'une course (L1-NOT-01, partie 2). Détail : backend/README.md, « Notifications push
-    # des étapes ». Fournisseur : « fake » (faux fournisseur, aucun envoi, fixé par le seul profil dev et par les tests),
+    # des étapes ». Fournisseur : « fake » (faux fournisseur, aucun envoi, admis dans le seul profil dev ; hors dev il se replie sur aucun envoi),
     # « fcm » (FCM HTTP v1 ; project-id et credentials-file obligatoires, sinon aucun envoi et un avertissement, jamais un
     # échec du démarrage) ; vide ou autre valeur : aucun envoi, une ligne de journal au démarrage (valeur par défaut).
     # Le fichier du compte de service reste hors du dépôt ; seul son chemin est un paramètre. https obligatoire hors dev.

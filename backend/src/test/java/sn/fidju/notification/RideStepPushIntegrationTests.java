@@ -104,6 +104,8 @@ class RideStepPushIntegrationTests {
     @Test
     void anAcceptedAppRideSendsToEveryPassengerInstallation(CapturedOutput output) {
         UUID passenger = passengerWithInstallation("PASSENGER", TOKEN_A, TOKEN_B);
+        // Un autre passager, avec ses propres installations : aucun de ses jetons ne reçoit le message de cette course.
+        UUID other = passengerWithInstallation("PASSENGER", "jeton-autre-passager-1", "jeton-autre-passager-2");
         // L'app chauffeur du même compte n'est pas notifiée.
         jdbc.update(
                 "INSERT INTO fidju.push_devices (installation_id, user_id, platform, app, push_token, created_at,"
@@ -118,6 +120,9 @@ class RideStepPushIntegrationTests {
             assertThat(message.title()).isEqualTo("Course acceptée");
             assertThat(message.data()).containsEntry("rideId", ride.toString()).containsEntry("status", "ACCEPTEE");
         });
+        assertThat(sender.sent()).extracting(PushMessage::token)
+                .containsExactlyInAnyOrder(TOKEN_A + "-" + passenger, TOKEN_B + "-" + passenger)
+                .noneMatch(token -> token.contains("jeton-autre-passager") || token.endsWith(other.toString()));
         assertThat(notificationRows(ride)).isEqualTo(1);
         assertThat(output.getAll()).doesNotContain(TOKEN_A).doesNotContain(TOKEN_B).doesNotContain(passenger.toString());
     }

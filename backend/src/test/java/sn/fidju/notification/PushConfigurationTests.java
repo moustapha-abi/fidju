@@ -64,11 +64,34 @@ class PushConfigurationTests {
     }
 
     @Test
-    void theFakeProviderIsActiveOnlyOnRequest() {
+    void theFakeProviderIsActiveInTheDevProfile() {
+        runner.withPropertyValues("spring.profiles.active=dev", "fidju.notification.push.provider=fake")
+                .run(context -> {
+                    assertThat(context).hasNotFailed().hasSingleBean(PushSender.class);
+                    assertThat(context.getBean(PushSender.class)).isInstanceOf(FakePushSender.class);
+                });
+    }
+
+    /** Hors du profil dev (recette comprise), « fake » se replie sur aucun envoi, avec un avertissement. */
+    @Test
+    void theFakeProviderOutsideDevFallsBackToDisabled(CapturedOutput output) {
+        runner.withPropertyValues("spring.profiles.active=recette", "fidju.notification.push.provider=fake")
+                .run(context -> {
+                    assertThat(context).hasNotFailed().hasSingleBean(PushSender.class);
+                    assertThat(context.getBean(PushSender.class)).isInstanceOf(DisabledPushSender.class);
+                });
+        assertThat(output.getAll()).contains("n'est admis que dans le profil dev");
+
         runner.withPropertyValues("fidju.notification.push.provider=fake").run(context -> {
-            assertThat(context).hasNotFailed().hasSingleBean(PushSender.class);
-            assertThat(context.getBean(PushSender.class)).isInstanceOf(FakePushSender.class);
+            assertThat(context.getBean(PushSender.class)).isInstanceOf(DisabledPushSender.class);
         });
+    }
+
+    @Test
+    void theTestOnlyPropertyAllowsTheFakeOutsideDev() {
+        runner.withPropertyValues(
+                        "fidju.notification.push.provider=fake", "fidju.notification.push.fake-allowed-outside-dev-tests-only=true")
+                .run(context -> assertThat(context.getBean(PushSender.class)).isInstanceOf(FakePushSender.class));
     }
 
     @Test

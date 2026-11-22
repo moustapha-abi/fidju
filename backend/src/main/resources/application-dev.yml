@@ -31,8 +31,8 @@ fidju:
       global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:1m}
   notification:
     push:
-      # Faux fournisseur push sur le poste du développeur : aucune notification n'est envoyée. Hors du profil dev, aucune
-      # configuration ne fixe « fake » (les tests le fixent dans leur propre configuration).
+      # Faux fournisseur push sur le poste du développeur : aucune notification n'est envoyée. Hors du profil dev, « fake » se
+      # replie sur aucun envoi (seule la configuration des tests l'admet par une propriété qui leur est réservée).
       provider: ${FIDJU_NOTIFICATION_PUSH_PROVIDER:fake}
   account:
     keycloak-admin:

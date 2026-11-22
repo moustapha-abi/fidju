@@ -20,8 +20,10 @@ import org.springframework.core.env.Profiles;
  * Choix du fournisseur push (L1-NOT-01, partie 2) selon {@code fidju.notification.push.provider} :
  *
  * <ul>
- *   <li>{@code fake} : {@link FakePushSender}. Fixé par le profil {@code dev} et par la configuration des tests ; aucune
- *       autre configuration ne le fixe ;
+ *   <li>{@code fake} : {@link FakePushSender}, <strong>seulement dans le profil {@code dev}</strong> (L1-NOT-01) ou si la
+ *       propriété réservée aux tests {@value #TEST_ONLY_FAKE} vaut {@code true} (fixée par la seule configuration des
+ *       tests, {@code src/test/resources/config/application.yml}). Ailleurs, recette comprise, {@code fake} se replie sur
+ *       {@link DisabledPushSender} avec un avertissement ;
  *   <li>{@code fcm} : {@link FcmPushSender}, si l'identifiant du projet et le fichier du compte de service sont
  *       renseignés et valides ; sinon aucun envoi, avec un avertissement qui nomme le paramètre, jamais sa valeur ;
  *   <li>vide ou autre valeur : {@link DisabledPushSender}, une ligne de journal au démarrage.
@@ -37,15 +39,26 @@ class PushConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(PushConfiguration.class);
     static final String PREFIX = "fidju.notification.push.fcm.";
+    /** Propriété RÉSERVÉE AUX TESTS : autorise le faux fournisseur hors du profil dev. Aucun profil applicatif ne la fixe. */
+    static final String TEST_ONLY_FAKE = "fidju.notification.push.fake-allowed-outside-dev-tests-only";
+
+    /** Faux fournisseur demandé ({@code provider=fake}) et admis : profil {@code dev}, ou propriété réservée aux tests. */
+    static class FakeAllowed implements org.springframework.context.annotation.Condition {
+        @Override
+        public boolean matches(
+                org.springframework.context.annotation.ConditionContext context,
+                org.springframework.core.type.AnnotatedTypeMetadata metadata) {
+            Environment environment = context.getEnvironment();
+            return "fake".equals(environment.getProperty("fidju.notification.push.provider"))
+                    && (environment.acceptsProfiles(Profiles.of("dev"))
+                            || environment.getProperty(TEST_ONLY_FAKE, Boolean.class, false));
+        }
+    }
 
     @Bean
-    @ConditionalOnProperty(prefix = "fidju.notification.push", name = "provider", havingValue = "fake")
-    FakePushSender fakePushSender(Environment environment) {
-        if (!environment.acceptsProfiles(Profiles.of("dev"))) {
-            log.warn("Push : faux fournisseur actif hors du profil dev ; aucune notification n'est envoyée.");
-        } else {
-            log.info("Push : faux fournisseur actif ; aucune notification n'est envoyée.");
-        }
+    @org.springframework.context.annotation.Conditional(FakeAllowed.class)
+    FakePushSender fakePushSender() {
+        log.info("Push : faux fournisseur actif ; aucune notification n'est envoyée.");
         return new FakePushSender();
     }
 
@@ -80,7 +93,11 @@ class PushConfiguration {
     /** Aucun fournisseur : un seul message au démarrage, aucun envoi. */
     @Bean
     @ConditionalOnMissingBean(PushSender.class)
-    PushSender disabledPushSender() {
+    PushSender disabledPushSender(Environment environment) {
+        if ("fake".equals(environment.getProperty("fidju.notification.push.provider"))) {
+            log.warn("Push : le faux fournisseur n'est admis que dans le profil dev ; aucune notification n'est envoyée.");
+            return new DisabledPushSender();
+        }
         log.info("Push : aucun fournisseur configuré (fidju.notification.push.provider), aucune notification n'est envoyée.");
         return new DisabledPushSender();
     }

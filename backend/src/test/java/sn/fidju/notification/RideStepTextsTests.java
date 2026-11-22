@@ -22,13 +22,13 @@ class RideStepTextsTests {
     }
 
     @Test
-    void theTextsAreTheOnesReviewedByDesign() {
+    void theTextsAreTheValidatedOnes() {
         assertThat(texts.forStatus(RideStatus.ACCEPTEE).orElseThrow())
-                .isEqualTo(new RideStepTexts.Text("Course acceptée", "Un chauffeur a accepté votre course."));
+                .isEqualTo(new RideStepTexts.Text("Course acceptée", "Votre chauffeur est en route."));
         assertThat(texts.forStatus(RideStatus.SUR_PLACE).orElseThrow())
-                .isEqualTo(new RideStepTexts.Text("Votre tricycle est là", "Le chauffeur vous attend."));
+                .isEqualTo(new RideStepTexts.Text("Votre tricycle est là", "Rejoignez-le au point de prise en charge."));
         assertThat(texts.forStatus(RideStatus.TERMINEE).orElseThrow())
-                .isEqualTo(new RideStepTexts.Text("Course terminée", "Merci d'avoir choisi FIDJU."));
+                .isEqualTo(new RideStepTexts.Text("Course terminée", "Ouvrez FIDJU pour régler votre course."));
     }
 
     @Test
