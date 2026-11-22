@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.12.0
+  version: 3.13.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -4956,8 +4956,29 @@ paths:
       summary: Enregistrer ou renouveler le jeton push de l'appareil
       description: |
         Rattache le jeton FCM de l'installation à l'utilisateur connecté. À rappeler à chaque
-        renouvellement du jeton et après chaque connexion. Une installation rattachée à un autre
-        utilisateur lui est réattribuée.
+        renouvellement du jeton et après chaque connexion. Une seule installation par
+        `installationId`.
+
+        **App du rôle.** `app` doit correspondre à un rôle de l'appelant : `PASSENGER` exige le
+        rôle `PASSENGER`, `DRIVER` le rôle `DRIVER`. Sinon `400 VALIDATION_ERROR` sur le champ `app`.
+
+        **Installation déjà rattachée.** Installation rattachée au compte connecté : le jeton, la
+        plateforme, l'app et la version sont renouvelés. Installation rattachée à un autre compte :
+        elle n'est réattribuée au compte connecté que si le `pushToken` reçu est celui déjà
+        enregistré pour cette installation (même appareil, par exemple le téléphone partagé des
+        chauffeurs, ADR 0056) ; l'ancien rattachement disparaît. Sinon (autre compte et autre
+        jeton), `409 PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT` et l'installation reste inchangée
+        (registre des traitements T6, mesure R4). L'app génère alors un nouvel identifiant
+        d'installation et rappelle l'opération avec ce nouvel identifiant et une nouvelle clé
+        d'idempotence : ce refus est une erreur métier mémorisée avec la clé (section
+        « Idempotence »), un renvoi avec la même clé le rend de nouveau.
+
+        **Réponses `409`** : `IDEMPOTENCY_REQUEST_IN_PROGRESS` (requête de même clé en cours de
+        traitement) ou `PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT`. Le corps est contrôlé avant la clé
+        d'idempotence : un `400` n'est pas mémorisé.
+
+        Le jeton push n'est jamais renvoyé (schéma `PushDevice`), ni dans la réponse ni dans une
+        réponse mémorisée.
       x-roles: [PASSENGER, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -4982,22 +5003,36 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
     delete:
       tags: [notification]
       operationId: unregisterPushDevice
       summary: Retirer le jeton push de l'appareil (déconnexion)
+      description: |
+        Retire l'installation du compte connecté, et d'elle seule. Une installation absente, ou
+        rattachée à un autre compte, donne `204` sans effet : elle n'est pas touchée, et la réponse
+        ne révèle pas son existence.
+
+        Idempotence commune (section « Idempotence ») : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` si une
+        requête de même clé est en cours de traitement, `422 IDEMPOTENCY_KEY_REUSED` si la clé a
+        déjà servi pour une autre requête (autre installation ou autre opération).
       x-roles: [PASSENGER, DRIVER]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
       responses:
         '204':
-          description: Appareil retiré (ou déjà absent).
+          description: Appareil retiré, ou déjà absent, ou rattaché à un autre compte (sans effet).
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
   /api/v1/notifications/preferences:
     get:
       tags: [notification]
@@ -5437,6 +5472,7 @@ components:
         | `REFUND_PROVIDER_NOT_SUPPORTED` | 422 | Remboursement par le fournisseur indisponible pour ce paiement |
         | `REFUND_DETAILS_REQUIRED` | 422 | Remboursement manuel sans description de l'opération |
         | `RATING_ALREADY_SUBMITTED` | 409 | Note déjà donnée |
+        | `PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT` | 409 | Installation push rattachée à un autre compte, avec un autre jeton que celui reçu : installation inchangée (`registerPushDevice`) |
         | `RATE_LIMITED` | 429 | Trop de requêtes (limite par utilisateur, par numéro, par adresse IP ou globale selon l'opération) |
       enum:
         - VALIDATION_ERROR
@@ -5517,6 +5553,7 @@ components:
         - REFUND_PROVIDER_NOT_SUPPORTED
         - REFUND_DETAILS_REQUIRED
         - RATING_ALREADY_SUBMITTED
+        - PUSH_DEVICE_OWNED_BY_ANOTHER_ACCOUNT
         - RATE_LIMITED
     Point:
       type: object
