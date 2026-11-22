@@ -77,8 +77,9 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
     }
 
     /**
-     * Vrai si l'appelant peut voir la course. Rôle {@code PASSENGER} : aucune course n'a encore de compte passager (la
-     * commande depuis l'app, L1-RID-01, n'est pas réalisée), aucune ne lui est donc visible.
+     * Vrai si l'appelant peut voir la course. Rôle {@code PASSENGER} : la lecture de ses courses ({@code getRide},
+     * {@code listRides}) n'est pas encore réalisée (suite de L1-RID-01, après la commande {@code createPassengerRide}),
+     * aucune course ne lui est donc visible.
      */
     boolean canRead(StoredRide ride) {
         if (isBackOffice()) {

@@ -83,10 +83,16 @@ class RideUnpaidQueries implements RideQueries {
     @Transactional(readOnly = true)
     public Optional<RideParties> findParties(UUID rideId) {
         Objects.requireNonNull(rideId, "rideId");
-        // Aucune colonne ne lie encore une course à un compte passager (L1-RID-01) : passengerId reste nul.
+        // passengerId : compte du passager d'une course commandée depuis l'app (migration V39), nul pour une course
+        // hélée ou saisie par l'opérateur.
         return rides.findById(rideId)
                 .map(ride -> new RideParties(
-                        ride.id(), ride.status(), null, ride.driverId(), ride.vehicleId(), ride.shiftId()));
+                        ride.id(),
+                        ride.status(),
+                        ride.passengerId(),
+                        ride.driverId(),
+                        ride.vehicleId(),
+                        ride.shiftId()));
     }
 
     @Override

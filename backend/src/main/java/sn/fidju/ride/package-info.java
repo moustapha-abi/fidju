@@ -2,7 +2,9 @@
  * Module Courses : courses, cycle de statuts, événements de course.
  *
  * <p>Réalisé : course hélée ({@code POST /api/v1/driver/hailed-rides}, L1-RID-03, partie 1), course saisie par
- * l'opérateur ({@code POST /api/v1/operator/rides}, L1-RID-02, partie 2), annulation avec motif
+ * l'opérateur ({@code POST /api/v1/operator/rides}, L1-RID-02, partie 2), course commandée depuis l'app passager
+ * ({@code POST /api/v1/rides}, {@code createPassengerRide}, L1-RID-01, partie « cœur » : compte du passager sur la
+ * course, migration V39), annulation avec motif
  * ({@code POST /api/v1/rides/{rideId}/cancel}, L1-RID-04, partie 1), arrivée au point de prise en charge et démarrage
  * de la course par le chauffeur ({@code POST /api/v1/rides/{rideId}/arrive} et {@code POST /api/v1/rides/{rideId}/start},
  * L1-RID-04, partie 3a), fin de course par le chauffeur ({@code POST /api/v1/rides/{rideId}/complete}, L1-RID-04,
@@ -35,15 +37,15 @@
  * vue par son chauffeur ({@link sn.fidju.ride.RideQueries#findForDriver}, pour le rejeu d'une acceptation, partie 4b) ;
  * le statut et les personnes d'une course
  * ({@link sn.fidju.ride.RideQueries#findParties}, identifiants seulement), lus par le module {@code safety}
- * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1 ; le compte passager y vaut {@code null} tant que L1-RID-01 ne lie pas
- * les courses à un compte).
+ * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1 ; le compte passager y vaut {@code null} pour une course hélée ou
+ * saisie par l'opérateur).
  * Implémente les SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et
  * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service pour son récapitulatif : terminées ou payées par
  * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
- * <p>Pas encore : commande depuis l'app passager ({@code createPassengerRide}, L1-RID-01) et lien d'une course à un
- * compte passager, échéance du paiement mobile à la
+ * <p>Pas encore : lecture et annulation de la course par le passager ({@code getRide}, {@code listRides},
+ * {@code cancelRide} en rôle {@code PASSENGER}, suite de L1-RID-01), échéance du paiement mobile à la
  * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
  * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur

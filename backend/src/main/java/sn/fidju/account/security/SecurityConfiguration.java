@@ -80,7 +80,8 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code /api/v1/alerts/**} (alertes) : en plus, quelle que soit la méthode, l'un des rôles {@code OPERATOR},
  *       {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/driver/hailed-rides/**} : en plus, le rôle {@code DRIVER} ; {@code /api/v1/operator/rides/**} :
- *       en plus, le rôle {@code OPERATOR} ; {@code GET /api/v1/rides}, {@code GET /api/v1/rides/{rideId}} et
+ *       en plus, le rôle {@code OPERATOR} ; {@code POST /api/v1/rides} : en plus, le rôle {@code PASSENGER} ;
+ *       {@code GET /api/v1/rides}, {@code GET /api/v1/rides/{rideId}} et
  *       {@code GET /api/v1/rides/{rideId}/events} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER},
  *       {@code OPERATOR}, {@code FLEET_MANAGER} ou {@code SUPPORT} ;
  *       {@code POST /api/v1/rides/{rideId}/cancel} : en plus, l'un des rôles {@code PASSENGER}, {@code DRIVER} ou
@@ -484,6 +485,7 @@ class SecurityConfiguration {
                         // à la route (même principe que C57) ; TABLET n'a accès à aucune course (ADR 0011).
                         .requestMatchers(HAILED_RIDE_PATHS).hasRole(Role.DRIVER.name())
                         .requestMatchers(OPERATOR_RIDE_PATHS).hasRole(Role.OPERATOR.name())
+                        .requestMatchers(HttpMethod.POST, RIDES_PATH).hasRole(Role.PASSENGER.name())
                         .requestMatchers(HttpMethod.GET, RIDE_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDES_PATH).hasAnyRole(RIDE_READ_ROLES)
                         .requestMatchers(HttpMethod.GET, RIDE_EVENTS_PATH).hasAnyRole(RIDE_READ_ROLES)

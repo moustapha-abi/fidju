@@ -60,8 +60,8 @@ final class SafetyRules {
      *       « Tablette appelante » du contrat : une course rattachée à un autre véhicule que celui de la tablette
      *       appelante est traitée comme inconnue) ;
      *   <li>{@link Role#PASSENGER} : le passager de la course, par son compte. Une course sans compte passager (course
-     *       hélée, course saisie par l'opérateur, et toute course tant que L1-RID-01 ne lie pas les courses à un compte)
-     *       n'a aucun passager qui puisse la déclencher.
+     *       hélée, course saisie par l'opérateur) n'a aucun passager qui puisse la déclencher ; seule une course commandée
+     *       depuis l'app (L1-RID-01, {@code rides.passenger_id}) en a un.
      * </ul>
      */
     static Optional<Role> raisingRole(SafetyCaller caller, RideParties ride) {

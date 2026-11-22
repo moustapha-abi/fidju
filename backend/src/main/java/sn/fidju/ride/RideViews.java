@@ -50,7 +50,8 @@ final class RideViews {
 
     /**
      * Schéma {@code PassengerSummary}. Pour une course saisie par l'opérateur : pas de compte ({@code id} nul), nom et
-     * numéro saisis par l'opérateur.
+     * numéro saisis par l'opérateur. Pour une course commandée depuis l'app : le compte du passager, sans nom ni numéro
+     * (pas encore de profil passager).
      */
     record PassengerSummary(UUID id, String displayName, String phoneNumber) {
 
@@ -63,7 +64,10 @@ final class RideViews {
         static PassengerSummary of(StoredRide ride, RideReader reader) {
             Customer customer = ride.customer();
             if (customer == null) {
-                return null;
+                // Course commandée depuis l'app : le compte du passager seulement. Nom et numéro restent nuls tant que
+                // le profil du passager n'existe pas (module account) : rien n'est déduit ni inventé. Gardé tel quel
+                // par l'anonymisation (contrat, schéma Ride : « passenger.id est gardé »).
+                return ride.passengerId() == null ? null : new PassengerSummary(ride.passengerId(), null, null);
             }
             boolean phoneVisible = reader.isBackOffice() || RideRules.driverSeesCustomerPhone(ride.status());
             return new PassengerSummary(null, customer.name(), phoneVisible ? customer.phone().value() : null);
