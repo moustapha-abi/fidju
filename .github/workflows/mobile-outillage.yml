@@ -1,0 +1,250 @@
+name: Mobile — outillage
+
+# Lancé à la main (workflow_dispatch) pour les contributeurs qui n'ont ni Flutter
+# ni accès à pub.dev ni aux artefacts GitHub Actions. Deux actions sur une
+# branche lot*/ ou tmp/ :
+#   dependances : flutter pub get dans mobile/shared, passager et chauffeur, puis
+#                 build_runner là où il est déclaré ; commit des pubspec.lock et
+#                 des fichiers générés.
+#   captures    : captures d'écran de mobile-captures.yml, commitées dans
+#                 docs/design/captures/<date>-<branche>/.
+# Usage : mobile/README.md, section « Outillage ». Ne signe rien, ne publie rien,
+# n'utilise aucun secret. Le workflow doit être sur main pour être déclenchable.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branche:
+        description: "Branche cible (lot*/... ou tmp/...), jamais main"
+        type: string
+        required: true
+      action:
+        description: "dependances : pubspec.lock et code généré ; captures : captures d'écran"
+        type: choice
+        options:
+          - dependances
+          - captures
+        required: true
+
+permissions: {}
+
+# Un seul passage à la fois par branche cible ; les suivants attendent.
+concurrency:
+  group: mobile-outillage-${{ inputs.branche }}
+  cancel-in-progress: false
+
+env:
+  # Même version que .github/workflows/mobile.yml : les changer ensemble.
+  FLUTTER_VERSION: "3.47.7"
+
+jobs:
+  controle:
+    name: contrôle de la branche
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.branche.outputs.sha }}
+      slug: ${{ steps.branche.outputs.slug }}
+    steps:
+      - name: Contrôler la branche cible
+        id: branche
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCHE: ${{ inputs.branche }}
+          REF_WORKFLOW: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          # Le workflow (et donc son droit d'écriture) vient toujours de main :
+          # une copie modifiée sur une branche ne peut pas s'en servir.
+          if [ "$REF_WORKFLOW" != "refs/heads/main" ]; then
+            echo "::error::Lancer ce workflow depuis main (gh workflow run mobile-outillage.yml, sans --ref), pas depuis ${REF_WORKFLOW}."
+            exit 1
+          fi
+          if ! printf '%s' "$BRANCHE" | grep -Eq '^(lot[0-9A-Za-z]*|tmp)/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$' \
+            || printf '%s' "$BRANCHE" | grep -Fq '..'; then
+            echo "::error::Branche refusée : seules les branches lot*/... et tmp/... sont acceptées."
+            exit 1
+          fi
+          git check-ref-format --branch "$BRANCHE" >/dev/null
+          defaut="$(gh api "repos/${REPO}" --jq .default_branch)"
+          if [ "$BRANCHE" = "$defaut" ]; then
+            echo "::error::Branche par défaut refusée."
+            exit 1
+          fi
+          infos="$(gh api "repos/${REPO}/branches/${BRANCHE}" --jq '[.protected, .commit.sha] | @tsv')" \
+            || { echo "::error::Branche ${BRANCHE} introuvable."; exit 1; }
+          protegee="$(printf '%s' "$infos" | cut -f1)"
+          sha="$(printf '%s' "$infos" | cut -f2)"
+          if [ "$protegee" != "false" ]; then
+            echo "::error::Branche protégée refusée."
+            exit 1
+          fi
+          # Règles de branche (rulesets) qui s'appliquent à cette branche : tout
+          # ce qui exige une pull request ou interdit la mise à jour la ferme.
+          regles="$(gh api "repos/${REPO}/rules/branches/${BRANCHE}" --jq '[.[].type] | join(",")')"
+          if printf '%s' "$regles" | grep -Eq 'pull_request|update|non_fast_forward|required_status_checks'; then
+            echo "::error::Branche couverte par des règles de protection (${regles}) : refusée."
+            exit 1
+          fi
+          echo "sha=${sha}" >>"$GITHUB_OUTPUT"
+          echo "slug=$(printf '%s' "$BRANCHE" | tr '/' '-')" >>"$GITHUB_OUTPUT"
+          echo "Branche ${BRANCHE} acceptée, pointe sur ${sha}." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  dependances:
+    name: pubspec.lock et code généré
+    needs: controle
+    if: inputs.action == 'dependances'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Récupérer la branche
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.controle.outputs.sha }}
+
+      - name: Installer Flutter ${{ env.FLUTTER_VERSION }}
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+          pub-cache: true
+
+      - name: Résoudre les dépendances et générer le code
+        run: |
+          set -euo pipefail
+          # shared d'abord : les deux apps en dépendent par chemin.
+          for paquet in shared passager chauffeur; do
+            echo "::group::mobile/${paquet}"
+            (
+              cd "mobile/${paquet}"
+              flutter pub get
+              # Les traductions ne sont pas suivies par git ; build_runner peut
+              # en avoir besoin (même ordre que mobile.yml).
+              if [ -f l10n.yaml ]; then flutter gen-l10n; fi
+              if grep -Eq '^[[:space:]]+build_runner[[:space:]]*:' pubspec.yaml; then
+                dart run build_runner build --delete-conflicting-outputs
+              else
+                echo "build_runner non déclaré : génération de code ignorée."
+              fi
+            )
+            echo "::endgroup::"
+          done
+
+      # Ne committe que des fichiers attendus : lock et sorties de build_runner.
+      - name: Committer et pousser si quelque chose a changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCHE: ${{ inputs.branche }}
+        run: |
+          set -euo pipefail
+          changes="$(git status --porcelain --untracked-files=all -- mobile | cut -c4-)"
+          if [ -z "$changes" ]; then
+            echo "Rien à changer : pubspec.lock et fichiers générés déjà à jour." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          inattendus="$(printf '%s\n' "$changes" | grep -Ev '^mobile/(shared|passager|chauffeur)/(.*/)?(pubspec\.lock|[^/]+\.(g|freezed|drift)\.dart)$' || true)"
+          if [ -n "$inattendus" ]; then
+            echo "::error::Fichiers modifiés hors pubspec.lock et code généré, rien n'est committé :"
+            printf '%s\n' "$inattendus"
+            exit 1
+          fi
+          printf '%s\n' "$changes" | xargs -d '\n' git add -A --
+          git config user.name 'Moustapha'
+          git config user.email 'moustapha@africa.blue-interaction.com'
+          git commit -m "chore(mobile): régénérer lock et code généré"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          # Pas de force : si la branche a avancé depuis le contrôle, la poussée
+          # est refusée et il faut relancer.
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${auth}" \
+            push origin "HEAD:refs/heads/${BRANCHE}"
+          {
+            echo "Commit $(git rev-parse --short HEAD) poussé sur ${BRANCHE} :"
+            printf '%s\n' "$changes" | sed 's/^/- /'
+            echo
+            echo "Une poussée faite par ce workflow ne lance pas la CI de la pull request : voir mobile/README.md, section « Outillage »."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Captures Android (Linux) et iOS (macOS, seule tâche macOS) : le même travail
+  # que mobile-captures.yml, appelé sur le commit contrôlé.
+  captures:
+    name: captures d'écran
+    needs: controle
+    if: inputs.action == 'captures'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/mobile-captures.yml
+    with:
+      ref: ${{ needs.controle.outputs.sha }}
+
+  commit-captures:
+    name: committer les captures
+    needs: [controle, captures]
+    # Lancée aussi si la capture iOS échoue : les captures Android sont gardées
+    # (l'assemblage les réunit tant que la tâche Android a réussi).
+    if: ${{ !cancelled() && needs.controle.result == 'success' && (needs.captures.result == 'success' || needs.captures.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Récupérer la branche
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.controle.outputs.sha }}
+
+      - name: Récupérer les captures
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: captures-accueil
+          path: ${{ runner.temp }}/captures
+
+      - name: Committer et pousser si quelque chose a changé
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCHE: ${{ inputs.branche }}
+          SLUG: ${{ needs.controle.outputs.slug }}
+          RECUES: ${{ runner.temp }}/captures
+        run: |
+          set -euo pipefail
+          date_jour="$(date -u +%F)"
+          dossier="docs/design/captures/${date_jour}-${SLUG}"
+          mkdir -p "$dossier"
+          copiees=0
+          for f in passager-android chauffeur-android passager-ios; do
+            if [ -s "${RECUES}/${f}.png" ] && [ "$(head -c 8 "${RECUES}/${f}.png" | od -An -tx1 | tr -d ' \n')" = "89504e470d0a1a0a" ]; then
+              cp "${RECUES}/${f}.png" "${dossier}/${f}.png"
+              copiees=$((copiees + 1))
+            else
+              echo "::warning::Capture ${f}.png absente ou invalide, ignorée."
+            fi
+          done
+          if [ "$copiees" -eq 0 ]; then
+            echo "::error::Aucune capture valide à committer."
+            exit 1
+          fi
+          git add -- "$dossier"
+          if git diff --cached --quiet; then
+            echo "Captures identiques à celles déjà présentes : rien à committer." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name 'Moustapha'
+          git config user.email 'moustapha@africa.blue-interaction.com'
+          git commit -m "docs(design): captures d'accueil du ${date_jour} pour ${BRANCHE}"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::${auth}"
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic ${auth}" \
+            push origin "HEAD:refs/heads/${BRANCHE}"
+          {
+            echo "Commit $(git rev-parse --short HEAD) poussé sur ${BRANCHE} : ${dossier}/ (${copiees} capture(s))."
+            echo
+            echo "Une poussée faite par ce workflow ne lance pas la CI de la pull request : voir mobile/README.md, section « Outillage »."
+          } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -191,6 +191,34 @@ Le workflow `.github/workflows/mobile-captures.yml` capture l'écran d'accueil d
 - **Langue** : français (langue de l'app sous Android, langue du simulateur sous iOS). Barre d'état figée à 12:00 quand l'appareil le permet.
 - La logique est dans `scripts/captures-android.sh` et `scripts/captures-ios.sh`, utilisables en local avec un émulateur ou un simulateur ouvert (usage en tête de chaque script). Les PNG sont contrôlés : non vides, signature PNG, orientation attendue.
 
+## Outillage (sans Flutter en local)
+
+Le workflow `.github/workflows/mobile-outillage.yml` fait à la place d'un poste équipé de Flutter ce qui ne peut pas se faire dans un conteneur sans Flutter, sans accès à pub.dev ni aux artefacts GitHub Actions. Il se lance à la main sur une branche de travail et committe le résultat sur cette branche.
+
+| Action | Ce que fait le workflow | Résultat sur la branche |
+| --- | --- | --- |
+| `dependances` | `flutter pub get` dans `shared`, `passager` et `chauffeur`, puis `dart run build_runner build --delete-conflicting-outputs` dans chaque paquet qui déclare `build_runner` | commit `chore(mobile): régénérer lock et code généré` : les `pubspec.lock` et les fichiers `*.g.dart` (`*.freezed.dart`, `*.drift.dart`) qui ont changé |
+| `captures` | mêmes captures que `mobile-captures.yml` (Android sur Linux, iOS sur macOS) | commit `docs(design): captures d'accueil …` : `docs/design/captures/<date>-<branche>/` (`/` de la branche remplacé par `-`) |
+
+Lancer, depuis n'importe quel poste avec `gh` (la branche cible est une entrée, le workflow lui-même vient toujours de `main`) :
+
+```sh
+gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=dependances
+gh workflow run mobile-outillage.yml -f branche=lot1/mobile-file-locale -f action=captures
+gh run list --workflow mobile-outillage.yml --limit 3     # suivre l'exécution
+git pull                                                  # récupérer le commit
+```
+
+Règles :
+
+- **Branches acceptées** : `lot*/…` et `tmp/…` seulement. `main`, toute branche protégée ou couverte par une règle de branche, et toute autre forme de nom sont refusées. Pas de poussée forcée : si la branche a avancé pendant l'exécution, la poussée est refusée, relancer.
+- **Un passage à la fois par branche** (file d'attente) ; ne pousse que si quelque chose a changé (sinon le résumé de l'exécution le dit).
+- **`dependances`** ne committe que `pubspec.lock` et les fichiers générés ; toute autre modification (par exemple de `pubspec.yaml`) fait échouer l'étape sans rien committer. Le `pubspec.yaml` modifié doit donc être poussé **avant** de lancer l'action.
+- **`captures`** : la tâche macOS (iOS) est la seule qui coûte cher (minutes macOS décomptées 10 fois sur le budget Actions) ; ne lancer qu'une fois les écrans prêts. Si la capture iOS échoue, les captures Android sont quand même committées.
+- Le commit est signé du nom `Moustapha <moustapha@africa.blue-interaction.com>`. Aucun secret n'est utilisé ; seule la permission `contents: write` est donnée, aux deux tâches qui poussent.
+- **La CI de la pull request ne se relance pas toute seule** : une poussée faite avec le jeton du workflow ne déclenche pas les autres workflows (règle de GitHub). Après le commit, relancer la CI par une poussée (`git commit --allow-empty -m "chore: relancer la CI" && git push`) ou par `gh workflow run mobile.yml --ref <branche>`, puis demander `@codex review` sur le nouveau commit de tête.
+- Le workflow n'est déclenchable qu'une fois présent sur `main` : GitHub n'ouvre `workflow_dispatch` que pour les fichiers de la branche par défaut. Les modifications de ce fichier se testent donc après fusion.
+
 ## Client d'API (`mobile/shared/lib/src/api/`)
 
 - **https obligatoire.** Hors mode debug, `ApiConfig.fromEnvironment()` refuse au
