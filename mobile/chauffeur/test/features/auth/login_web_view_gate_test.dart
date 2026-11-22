@@ -83,4 +83,31 @@ void main() {
       expect(LoginWebViewSettings.forBuild().debuggingEnabled, isTrue);
     });
   });
+
+  group('réponse HTTP en erreur', () {
+    test('document principal en 500, 502 ou 503 : échec du serveur, bouton « Réessayer » possible', () {
+      for (final int status in <int>[500, 502, 503]) {
+        failures.clear();
+        gate.httpError(requestUri: Uri.parse(inside), status: status);
+        expect(failures, <DriverLoginFailure>[DriverLoginFailure.serverError], reason: '$status');
+      }
+    });
+
+    test('sous-ressource en erreur (feuille de style, image) : sans effet', () {
+      gate.httpError(
+        requestUri: Uri.parse('https://keycloak.exemple.test/auth/resources/abc/login/fidju/css/login.css'),
+        status: 404,
+      );
+      gate.httpError(requestUri: Uri.parse('https://autre.exemple.test/x.png'), status: 500);
+      expect(failures, isEmpty);
+    });
+
+    test('réponse réussie, redirection ou données absentes : sans effet', () {
+      gate.httpError(requestUri: Uri.parse(inside), status: 200);
+      gate.httpError(requestUri: Uri.parse(inside), status: 302);
+      gate.httpError(requestUri: null, status: 500);
+      gate.httpError(requestUri: Uri.parse(inside), status: null);
+      expect(failures, isEmpty);
+    });
+  });
 }

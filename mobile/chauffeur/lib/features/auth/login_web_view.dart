@@ -73,6 +73,17 @@ class LoginWebViewGate {
   /// Erreur de certificat : le chargement est annulé, jamais ignoré.
   void sslError() => onFailure(DriverLoginFailure.refused);
 
+  /// Réponse HTTP d'erreur (400 et plus) à [requestUri]. Seules comptent celles
+  /// d'une adresse du document principal (page de Keycloak) : l'erreur d'une
+  /// sous-ressource (feuille de style, script, image) n'est pas un échec de
+  /// connexion. Sans cela, une panne 500, 502 ou 503 laisserait la page d'erreur
+  /// du serveur sans le bouton natif « Réessayer ».
+  void httpError({required Uri? requestUri, required int? status}) {
+    if (requestUri == null || status == null || status < 400) return;
+    if (policy.decideMainFrame(requestUri) != MainFrameDecision.allow) return;
+    onFailure(DriverLoginFailure.serverError);
+  }
+
   /// Erreur de chargement du document principal (réseau coupé en route).
   void loadError({required bool isMainFrame}) {
     if (isMainFrame) onFailure(DriverLoginFailure.noNetwork);
@@ -136,6 +147,8 @@ class _LoginWebViewState extends State<LoginWebView> {
             unawaited(error.cancel());
             _gate.sslError();
           },
+          onHttpError: (HttpResponseError error) =>
+              _gate.httpError(requestUri: error.request?.uri, status: error.response?.statusCode),
           onWebResourceError: (WebResourceError error) =>
               _gate.loadError(isMainFrame: error.isForMainFrame ?? true),
         ),
