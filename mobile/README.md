@@ -119,7 +119,7 @@ Les providers sont la seule colle entre couches.
 2. Les dépendances techniques (client d'API, client STOMP, base locale, horloge, source de jeton) sont des providers simples, remplaçables en test par `overrides`.
 3. Aucun autre gestionnaire d'état (Bloc, GetX, MobX…) ni aucun autre paquet de navigation (`auto_route`, `beamer`…) : refusés en revue.
 4. Tests : la logique se teste avec un `ProviderContainer` et des `overrides`, sans widget ; les widgets avec `ProviderScope(overrides: …)` ou `UncontrolledProviderScope`.
-5. Les règles `riverpod_lint` sont déclarées dans chaque `analysis_options.yaml` (plugin `custom_lint`) ; elles se lancent par `dart run custom_lint` dans le dossier du paquet.
+5. Les règles `riverpod_lint` (paquets `custom_lint` et `riverpod_lint`, en développement) se lancent par `dart run custom_lint` dans le dossier du paquet. Elles ne sont pas dans `flutter analyze` : le système de plugins hérité de l'analyseur est obsolète et son entrée dans `analysis_options.yaml` fait échouer l'analyse. La CI ne lance pas encore `dart run custom_lint` (à demander à `devops`).
 
 **Navigation.** `go_router`, par la fabrique `createFidjuRouter` de `mobile/shared/` (`lib/src/navigation/`) :
 

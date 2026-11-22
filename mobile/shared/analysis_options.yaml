@@ -1,8 +1,10 @@
 include: package:flutter_lints/flutter.yaml
 
+# Les règles riverpod_lint (ADR 0014, décision 1) se lancent par
+# `dart run custom_lint` : l'entrée `plugins: custom_lint` est retirée, le
+# système de plugins hérité de l'analyseur étant obsolète (avertissement qui
+# fait échouer `flutter analyze`).
+
 analyzer:
-  plugins:
-    # Règles riverpod_lint (ADR 0014, décision 1), lancées par `dart run custom_lint`.
-    - custom_lint
   exclude:
     - build/**
