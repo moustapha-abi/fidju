@@ -32,6 +32,8 @@ void main() {
   Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
 
   test('l’état expose les actions en attente et les actions refusées', () async {
+    // Le fournisseur se libère sans écouteur (comme dans l'interface) : on en garde un.
+    container.listen(outboxStateProvider, (_, _) {});
     final OutboxStatus initial = await container.read(outboxStateProvider.future);
     expect(initial.pending, 0);
     expect(initial.refused, 0);
