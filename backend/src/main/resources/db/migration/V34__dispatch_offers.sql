@@ -1,8 +1,8 @@
 -- L1-DSP-01 (issue #358, partie 4a) : propositions de course aux chauffeurs (attribution automatique).
 --
 -- Exécutée par Flyway sous le rôle fidju_migration, propriétaire du schéma fidju. Les droits de fidju_app viennent des
--- droits par défaut posés par infra/recette/postgres/roles-coeur.sh : aucun GRANT ici. La version 33 est réservée par la
--- pull request #357 (alerte de sortie de zone, non fusionnée) ; la version 32 (paramètres d'attribution) est sur main.
+-- droits par défaut posés par infra/recette/postgres/roles-coeur.sh : aucun GRANT ici. La version 33 est celle de la
+-- pull request #357 (alerte de sortie de zone, fusionnée) ; la version 32 (paramètres d'attribution) est aussi sur main.
 --
 -- dispatch_offers : une ligne par proposition faite à un chauffeur pour une course, du statut PENDING (en attente de
 -- réponse) à l'un des statuts finaux EXPIRED (délai dépassé), WITHDRAWN (la course n'est plus en recherche : annulée,
