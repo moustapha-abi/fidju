@@ -42,6 +42,8 @@ Widget charterTestApp(Widget child, {bool tablet = false, double scale = 1}) =>
 
 void useCharterSurface(WidgetTester tester, {bool tablet = false}) {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = tablet ? const Size(1180, 820) : const Size(390, 844);
+  // Téléphone passager (390 × 844) ou téléphone chauffeur en portrait (360 × 800,
+  // tailles « tablette » imposées par le thème, ADR 0056 et 0058).
+  tester.view.physicalSize = tablet ? const Size(360, 800) : const Size(390, 844);
   addTearDown(tester.view.reset);
 }

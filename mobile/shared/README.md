@@ -12,8 +12,11 @@ Tous les libellés viennent de l'appelant, y compris le texte accessible du logo
 (`FIDJU` ou `FIDJU. Petit prix, grand confort !`). Un bouton désactivé exige
 une raison visible fournie par l'appelant.
 
-Les composants utilisent les dimensions tablette dès que le petit côté fait
-600 dp. Pour le reste des textes d'un écran, utiliser
+Les composants utilisent les dimensions « tablette » (zones tactiles de 64 dp,
+boutons de 72 dp, champs de 64 dp) quand le thème impose le profil `large`
+(`FidjuTheme.light(tablet: true)`, `FidjuLayoutProfile`) : c'est le cas de l'app
+chauffeur, sur téléphone en portrait (ADR 0056 et 0058). Sans profil imposé, elles
+se règlent sur l'écran : dès que le petit côté fait 600 dp. Pour le reste des textes d'un écran, utiliser
 `FidjuTheme.light(tablet: true)` ou `FidjuTypography.of(context)` ; les rôles
 `displayLarge`, `headlineLarge`, `titleLarge`, `labelLarge`, `bodyLarge`,
 `bodyMedium` et `bodySmall` correspondent respectivement au montant, titre,
@@ -42,14 +45,14 @@ licence et la couverture des lettres : **ë, ñ, à, é, ó présents ; ŋ et Ŋ
 (sans objet en français seul, ADR 0057), avec le repli existant conservé.
 
 La galerie est exclusivement dans `test/`. Pour régénérer les captures de revue
-(390 × 844 et 1180 × 820, à 100 % et 130 %, sans dépendance de production) :
+(passager 390 × 844 et chauffeur 360 × 800 avec le profil `large`, à 100 % et 130 %, sans dépendance de production) :
 
 ```sh
 flutter test --update-goldens --dart-define=FIDJU_CAPTURE=true test/fidju_gallery_test.dart
 ```
 
 Les captures sont rangées dans
-`docs/design/captures/2026-11-12-mobile-socle-charte/`. Les libellés de démonstration
+`docs/design/captures/2026-11-22-mobile-socle-charte/`. Les libellés de démonstration
 sont français ; cette galerie de composants ne modifie aucun écran d'app.
 
 Vérifications : `flutter pub get`, `flutter analyze`, `flutter test`. Voir `../README.md`.

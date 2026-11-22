@@ -264,6 +264,26 @@ void main() {
     });
   }
 
+  testWidgets('sans profil imposé, un écran de 600 dp ou plus donne les tailles « tablette »', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 1000);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(charterTestApp(Center(child: FidjuButton(label: 'Continuer', onPressed: () {}))));
+    expect(tester.getSize(find.byType(TextButton)).height, greaterThanOrEqualTo(72));
+  });
+
+  testWidgets('profil « grand » imposé par le thème sur un écran étroit (app chauffeur)', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(charterTestApp(
+      Center(child: FidjuButton(label: 'Continuer', onPressed: () {})), tablet: true,
+    ));
+    expect(tester.getSize(find.byType(TextButton)).height, greaterThanOrEqualTo(72));
+    expect(FidjuTheme.light(tablet: true).extension<FidjuLayoutProfile>()!.large, isTrue);
+    expect(FidjuTheme.light().extension<FidjuLayoutProfile>(), isNull);
+  });
+
   test('la police Outfit est déclarée dans pubspec.yaml pour les graisses 400 à 800', () {
     final String pubspec = File('pubspec.yaml').readAsStringSync();
     expect(pubspec, contains('family: Outfit'));

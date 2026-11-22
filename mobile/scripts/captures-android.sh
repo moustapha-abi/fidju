@@ -37,6 +37,13 @@ case "$orientation" in
     ;;
 esac
 
+# App passager : le même passage produit aussi les captures de la galerie de
+# composants du socle (mobile/shared, issue #281), en fichiers galerie-*.png à
+# côté de la capture d'accueil (artefact captures-accueil).
+if [ "$paquet" = "sn.fidju.passager" ] && [ -f mobile/shared/test/fidju_gallery_test.dart ]; then
+  bash "$(dirname "$0")/captures-galerie.sh" docs/design/captures/2026-11-22-mobile-socle-charte "$(dirname "$sortie")"
+fi
+
 if [ ! -s "$apk" ]; then
   echo "::error::APK introuvable ou vide : $apk"
   exit 1
