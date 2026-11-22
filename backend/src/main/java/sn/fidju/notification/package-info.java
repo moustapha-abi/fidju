@@ -9,7 +9,15 @@
  * fidju.notification.sms.lafricamobile.*}) côtoie l'implémentation factice, qui n'envoie rien ({@code provider=fake},
  * valeur par défaut).
  *
- * <p>Ne dépend que du paquet technique partagé.
+ * <p>Jetons push (L1-NOT-01, partie 1, issue #372) : {@code PUT} et {@code DELETE
+ * /api/v1/notifications/devices/{installationId}} ({@code registerPushDevice}, {@code unregisterPushDevice}), rôles
+ * {@code PASSENGER} et {@code DRIVER}, {@code Idempotency-Key} obligatoire (table {@code notification_idempotent_requests},
+ * migration V35, conservation de 30 jours). Une installation est rattachée à un seul compte (table {@code push_devices}) ;
+ * le jeton FCM n'est jamais renvoyé ni journalisé. Contrôleur, service, règles et idempotence restent en visibilité
+ * package. Pas encore : envoi des notifications FCM et SMS de secours (partie 2), durée de conservation des installations.
+ *
+ * <p>Ne dépend que du paquet technique partagé : le module Comptes dépend de celui-ci (envoi du code SMS), donc les rôles
+ * de l'appelant sont lus par leur nom d'autorité, sans l'énumération de {@code account}.
  */
 @ApplicationModule(displayName = "Notifications", allowedDependencies = "shared")
 package sn.fidju.notification;
