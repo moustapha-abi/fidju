@@ -331,6 +331,41 @@ class RideAnonymizationIntegrationTests {
         assertThat(ride.cancellation().reason()).isNull();
     }
 
+    /**
+     * Course commandée depuis l'app (L1-RID-01, V39) : l'anonymisation efface les lieux et garde le compte du passager,
+     * comme le dit le schéma {@code Ride} du contrat (« passenger.id est gardé ») ; nom et numéro restent nuls.
+     */
+    @Test
+    void anAppRideKeepsItsPassengerAccountWhenAnonymized() {
+        UUID passenger = UUID.randomUUID();
+        UUID id = insertAppRide(LIMIT.minusSeconds(1), passenger);
+
+        task(10).anonymize();
+
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT passenger_id, anonymized_at, pickup_point, pickup_label, dropoff_point, dropoff_label"
+                        + " FROM fidju.rides WHERE id = ?",
+                id);
+        assertThat(row.get("passenger_id")).isEqualTo(passenger);
+        assertThat(row.get("anonymized_at")).isNotNull();
+        for (String column : List.of("pickup_point", "pickup_label", "dropoff_point", "dropoff_label")) {
+            assertThat(row.get(column)).as(column).isNull();
+        }
+
+        StoredRide ride = rideRepository.findById(id).orElseThrow();
+        assertThat(ride.passengerId()).isEqualTo(passenger);
+        RideViews.PassengerSummary summary = RideViews.RideView.of(ride, null, RideReader.FLEET_RIDES_AUDIENCE)
+                .passenger();
+        assertThat(summary).isNotNull();
+        assertThat(summary.id()).isEqualTo(passenger);
+        assertThat(summary.displayName()).isNull();
+        assertThat(summary.phoneNumber()).isNull();
+        // Une seconde passe ne touche plus à la course : le compte est toujours là.
+        task(10).anonymize();
+        assertThat(jdbc.queryForObject("SELECT passenger_id FROM fidju.rides WHERE id = ?", UUID.class, id))
+                .isEqualTo(passenger);
+    }
+
     // ---------------------------------------------------------------- idempotence
 
     @Test
@@ -765,6 +800,25 @@ class RideAnonymizationIntegrationTests {
 
     private UUID insert(Instant createdAt, String status) {
         return insert(createdAt, status, Kind.OPERATOR_FULL);
+    }
+
+    /** Course d'origine {@code APP} du passager {@code passenger}, avec départ et arrivée (libellés), sans client. */
+    private UUID insertAppRide(Instant createdAt, UUID passenger) {
+        UUID id = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, pickup_point, pickup_label,"
+                        + " dropoff_point, dropoff_label, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
+                        + " payment_method, price_estimate_id, passenger_id, created_at)"
+                        + " VALUES (?, 'APP', 'RECHERCHE', 2, 2,"
+                        + " ST_SetSRID(ST_MakePoint(-16.27311, 12.58337), 4326)::geography, 'Départ fictif de test',"
+                        + " ST_SetSRID(ST_MakePoint(-16.26654, 12.59021), 4326)::geography, 'Arrivée fictive de test',"
+                        + " ?, 500, 0, 500, 'CASH', ?, ?, ?)",
+                id,
+                fare,
+                UUID.randomUUID(),
+                passenger,
+                createdAt.atOffset(ZoneOffset.UTC));
+        return id;
     }
 
     /** Course créée à l'instant donné, avec toutes les données visées par l'anonymisation selon la forme. */

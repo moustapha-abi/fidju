@@ -41,12 +41,12 @@ class RideRepository {
             + " (id, origin, status, version, revision, driver_id, vehicle_id, shift_id, pickup_point, pickup_label,"
             + " pickup_landmark_id, dropoff_point, dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof,"
             + " discount_xof, amount_due_xof, payment_method, customer_phone, customer_name, customer_language,"
-            + " price_estimate_id, driver_note, created_at, started_at)"
+            + " price_estimate_id, driver_note, created_at, started_at, passenger_id)"
             + " VALUES (:id, :origin, :status, :version, :revision, :driverId, :vehicleId, :shiftId, "
             + POINT.formatted("pickup") + ", :pickupLabel, :pickupLandmarkId, " + POINT.formatted("dropoff") + ","
             + " :dropoffLabel, :dropoffLandmarkId, :fareId, :announcedPriceXof, :discountXof, :amountDueXof,"
             + " :paymentMethod, :customerPhone, :customerName, :customerLanguage, :priceEstimateId, :driverNote,"
-            + " :createdAt, :startedAt)";
+            + " :createdAt, :startedAt, :passengerId)";
 
     /**
      * Transition de statut d'une course : nouveau statut, {@code version}, {@code revision}, attribution (chauffeur,
@@ -96,7 +96,7 @@ class RideRepository {
             + " ST_Y(dropoff_point::geometry) AS dropoff_lat, ST_X(dropoff_point::geometry) AS dropoff_lng,"
             + " dropoff_label, dropoff_landmark_id, fare_id, announced_price_xof, discount_xof, amount_due_xof,"
             + " payment_method, customer_phone, customer_name, customer_language, price_estimate_id, driver_note,"
-            + " created_at, accepted_at, (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
+            + " passenger_id, created_at, accepted_at, (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
             + " AND e.to_status = 'SUR_PLACE' ORDER BY e.sequence DESC LIMIT 1) AS arrived_at, started_at,"
             + " (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
             + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1) AS completed_at, cancelled_at,"
@@ -243,7 +243,8 @@ class RideRepository {
                 .addValue("priceEstimateId", ride.priceEstimateId(), Types.OTHER)
                 .addValue("driverNote", ride.driverNote(), Types.VARCHAR)
                 .addValue("createdAt", utc(ride.createdAt()), Types.TIMESTAMP_WITH_TIMEZONE)
-                .addValue("startedAt", utc(ride.startedAt()), Types.TIMESTAMP_WITH_TIMEZONE);
+                .addValue("startedAt", utc(ride.startedAt()), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("passengerId", ride.passengerId(), Types.OTHER);
         jdbc.update(INSERT_RIDE, parameters);
     }
 
@@ -580,7 +581,8 @@ class RideRepository {
                 instant(rs, "started_at"),
                 instant(rs, "completed_at"),
                 cancellation(rs),
-                paid(rs));
+                paid(rs),
+                rs.getObject("passenger_id", UUID.class));
     }
 
     /**

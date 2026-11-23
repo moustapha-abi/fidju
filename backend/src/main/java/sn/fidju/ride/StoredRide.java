@@ -11,10 +11,10 @@ import sn.fidju.pricing.EstimateCheck;
 import sn.fidju.shared.GeoPoint;
 
 /**
- * Ligne de la table {@code rides} (migrations V10, V11, V13, V15 et V21).
+ * Ligne de la table {@code rides} (migrations V10, V11, V13, V15, V21 et V39).
  *
- * <p>Porte des positions et, pour une course saisie par l'opérateur, des données personnelles : {@link #toString()} ne
- * montre que l'identifiant, l'origine, le statut et les compteurs.
+ * <p>Porte des positions, le compte du passager et, pour une course saisie par l'opérateur, des données personnelles :
+ * {@link #toString()} ne montre que l'identifiant, l'origine, le statut et les compteurs.
  *
  * @param pickup départ (point, libellé et repère) ; {@code null} seulement pour une course anonymisée (V38)
  * @param dropoff arrivée, {@code null} tant qu'elle n'est pas saisie
@@ -35,6 +35,10 @@ import sn.fidju.shared.GeoPoint;
  * @param paid passage à {@code PAYEE} (migration V21), renseigné seulement pour une course {@code PAYEE} : paiement
  *     réussi, ou, pour une course à montant dû nul, passage sans paiement à la fin de course
  *     ({@link #settledWithoutPayment}, sans identifiant de paiement) ; {@code null} pour toute autre course
+ * @param passengerId compte du passager qui a commandé la course (migration V39) ; {@code null} pour une course hélée
+ *     ou saisie par l'opérateur. Une course d'origine {@code APP} en a toujours un (contrainte
+ *     {@code rides_passenger_app_ck}, garantie à la création par {@link #requestedByPassenger}). Jamais effacé par
+ *     l'anonymisation
  */
 record StoredRide(
         UUID id,
@@ -61,7 +65,8 @@ record StoredRide(
         Instant startedAt,
         Instant completedAt,
         Cancellation cancellation,
-        Paid paid) {
+        Paid paid,
+        UUID passengerId) {
 
     StoredRide {
         Objects.requireNonNull(id, "id");
@@ -76,6 +81,62 @@ record StoredRide(
         if (paid != null && status != RideStatus.PAYEE) {
             throw new IllegalArgumentException("Paiement réussi renseigné seulement pour une course PAYEE.");
         }
+    }
+
+    /** Course sans compte passager ({@code passengerId} à {@code null}) : course hélée ou saisie par l'opérateur. */
+    StoredRide(
+            UUID id,
+            RideOrigin origin,
+            RideStatus status,
+            long version,
+            long revision,
+            UUID driverId,
+            UUID vehicleId,
+            UUID shiftId,
+            Place pickup,
+            Place dropoff,
+            UUID fareId,
+            long announcedPriceXof,
+            long discountXof,
+            long amountDueXof,
+            PaymentMethod paymentMethod,
+            Customer customer,
+            UUID priceEstimateId,
+            String driverNote,
+            Instant createdAt,
+            Instant acceptedAt,
+            Instant arrivedAt,
+            Instant startedAt,
+            Instant completedAt,
+            Cancellation cancellation,
+            Paid paid) {
+        this(
+                id,
+                origin,
+                status,
+                version,
+                revision,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                dropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                arrivedAt,
+                startedAt,
+                completedAt,
+                cancellation,
+                paid,
+                null);
     }
 
     /** Course sans paiement réussi enregistré ({@code paid} à {@code null}). */
@@ -257,6 +318,46 @@ record StoredRide(
     }
 
     /**
+     * Course commandée depuis l'app passager à sa création (L1-RID-01), au statut {@code DEMANDEE}, {@code version} et
+     * {@code revision} à 1 : ni chauffeur, ni véhicule, ni service, ni client saisi. Prix annoncé, réduction et montant
+     * dû repris de l'estimation contrôlée par le module Tarification, avec la version du tarif qu'elle applique ; mode
+     * de paiement : l'intention du passager, rien n'est débité (ADR 0009).
+     *
+     * @param passengerId compte du passager appelant ({@code sub} du jeton)
+     * @param now heure de réception par le serveur
+     */
+    static StoredRide requestedByPassenger(
+            UUID id, UUID passengerId, PassengerRideOrder order, EstimateCheck.Valid estimate, Instant now) {
+        return new StoredRide(
+                id,
+                RideOrigin.APP,
+                RideStatus.DEMANDEE,
+                1L,
+                1L,
+                null,
+                null,
+                null,
+                order.pickup(),
+                order.dropoff(),
+                estimate.fareId(),
+                estimate.priceXof(),
+                estimate.discountXof(),
+                estimate.amountDueXof(),
+                order.paymentMethod(),
+                null,
+                estimate.estimateId(),
+                null,
+                now,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Objects.requireNonNull(passengerId, "passengerId"));
+    }
+
+    /**
      * La même course après une transition vers {@code status} : {@code version} (rang du dernier événement de course)
      * et {@code revision} avancent de 1.
      */
@@ -345,7 +446,8 @@ record StoredRide(
                 startedAt,
                 completedAt,
                 null,
-                null);
+                null,
+                passengerId);
     }
 
     /**
@@ -424,7 +526,8 @@ record StoredRide(
                 startedAt,
                 now,
                 null,
-                null);
+                null,
+                passengerId);
     }
 
     /**
@@ -465,7 +568,8 @@ record StoredRide(
                 startedAt,
                 completedAt,
                 cancellation,
-                paid);
+                paid,
+                passengerId);
     }
 
     /**
@@ -507,7 +611,8 @@ record StoredRide(
                 startedAt,
                 completedAt,
                 kept,
-                paid);
+                paid,
+                passengerId);
     }
 
     /**
@@ -549,7 +654,8 @@ record StoredRide(
                 startedAt,
                 completedAt,
                 null,
-                new Paid(null, 0L, now));
+                new Paid(null, 0L, now),
+                passengerId);
     }
 
     /**
@@ -590,7 +696,8 @@ record StoredRide(
                 startedAt,
                 completedAt,
                 null,
-                new Paid(paymentId, finalPriceXof, now));
+                new Paid(paymentId, finalPriceXof, now),
+                passengerId);
     }
 
     private StoredRide moved(RideStatus status, Cancellation cancellation) {
@@ -623,7 +730,8 @@ record StoredRide(
                 startedAt,
                 completedAt,
                 cancellation,
-                paid);
+                paid,
+                passengerId);
     }
 
     @Override

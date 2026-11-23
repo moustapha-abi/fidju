@@ -43,6 +43,7 @@ import sn.fidju.tracking.ServiceZones;
 
 /**
  * Courses : création d'une course hélée (L1-RID-03), création d'une course saisie par l'opérateur (L1-RID-02),
+ * création d'une course commandée depuis l'app passager ({@code createPassengerRide}, L1-RID-01, partie « cœur »),
  * arrivée au point de prise en charge, démarrage et fin de la course par le chauffeur (L1-RID-04, parties 3a et 3b),
  * annulation avec motif (L1-RID-04, partie 1), destination d'une course hélée en cours ({@code setRideDropoff}, L1-RID-03), consultation d'une course, de son journal des transitions (L1-RID-04)
  * et liste des courses ; bascule en dispatch opérateur, file des demandes sans chauffeur et attribution manuelle (L1-DSP-02, partie 1) ; passage à {@code PAYEE}
@@ -227,6 +228,82 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 "Course {} saisie par l'opérateur {} sur l'estimation {} : statut {}, version {}, révision {}.",
                 searching.id(),
                 operator,
+                estimate.estimateId(),
+                searching.status(),
+                searching.version(),
+                searching.revision());
+        return view(searching, reader, new HashMap<>());
+    }
+
+    /**
+     * Course commandée depuis l'app passager ({@code createPassengerRide}, L1-RID-01, partie « cœur »), dans cet ordre :
+     *
+     * <ol>
+     *   <li>mode de paiement {@code ORANGE_MONEY} : {@code 422 PAYMENT_PROVIDER_NOT_AVAILABLE} (lot 2), comme côté
+     *       opérateur ;
+     *   <li>estimation contrôlée par le module Tarification ({@link PriceEstimates#check}, sans numéro de client), qui
+     *       verrouille en partage la version du tarif en vigueur jusqu'à la fin de la transaction : inconnue, anonyme
+     *       (non enregistrée) ou demandée par un autre compte, {@code 404 RESOURCE_NOT_FOUND} ; expirée ou antérieure
+     *       à une modification du tarif, {@code 422 ESTIMATE_EXPIRED} ;
+     *   <li>arrivée hors de la zone de service : {@code 422 OUTSIDE_SERVICE_AREA}, aucune course créée (ADR 0061,
+     *       décision 4 ; le contrat ne lie pas les lieux du corps aux points de l'estimation). Aucun contrôle de zone
+     *       sur le départ : le contrat ne l'impose pas ;
+     *   <li>course écrite au statut {@code DEMANDEE}, d'origine {@code APP}, avec le compte du passager, sans chauffeur,
+     *       avec le prix annoncé, la réduction et le montant dû de l'estimation ; mode de paiement : une intention, rien
+     *       n'est débité (ADR 0009) ; puis passage à {@code RECHERCHE}, action du système. Chaque transition est écrite
+     *       dans le journal des événements de course (auteur : le passager pour la création, {@code SYSTEM} pour
+     *       {@code RECHERCHE}) et publiée ({@link RideStatusChanged}). Après validation, le module {@code dispatch}
+     *       prend le relais sur l'événement vers {@code RECHERCHE} (ADR 0039, ADR 0063, décision 5), sans changement
+     *       ici. La réponse, et la réponse mémorisée avec la clé d'idempotence, donnent la course au statut
+     *       {@code RECHERCHE}.
+     * </ol>
+     *
+     * <p>Hors de cette partie : code promotionnel (L1-PRC-02), contrôle du repère ({@code landmarkId}), lecture de la
+     * course par le passager, SMS et notifications (L1-NOT-01).
+     *
+     * @param passenger passager auteur ({@code sub} du jeton), qui doit avoir demandé l'estimation
+     * @param reader lecteur de la réponse (le passager et ses rôles)
+     * @param order corps déjà contrôlé
+     */
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = RideException.class)
+    public RideView createPassengerRide(UUID passenger, RideReader reader, PassengerRideOrder order) {
+        if (order.paymentMethod() == PaymentMethod.ORANGE_MONEY) {
+            throw new RideException(
+                    RideErrorCode.PAYMENT_PROVIDER_NOT_AVAILABLE,
+                    "Le paiement par Orange Money n'est pas encore ouvert : choisir les espèces ou Wave.");
+        }
+        EstimateCheck check = estimates.check(order.priceEstimateId(), passenger, null);
+        EstimateCheck.Valid estimate = switch (check) {
+            case EstimateCheck.Valid valid -> valid;
+            case EstimateCheck.Unknown unknown -> throw new RideException(
+                    RideErrorCode.RESOURCE_NOT_FOUND, "Estimation de prix inconnue.");
+            case EstimateCheck.Expired expired -> throw new RideException(
+                    RideErrorCode.ESTIMATE_EXPIRED,
+                    "L'estimation de prix a expiré ou le tarif a changé : demander une nouvelle estimation.");
+            // Une estimation du passager n'a jamais de numéro de client : cas non atteignable, rendu comme inconnue.
+            case EstimateCheck.CustomerPhoneMismatch mismatch -> throw new RideException(
+                    RideErrorCode.RESOURCE_NOT_FOUND, "Estimation de prix inconnue.");
+        };
+        if (!serviceZones.isInServiceArea(order.dropoff().point())) {
+            throw new RideException(
+                    RideErrorCode.OUTSIDE_SERVICE_AREA, "L'arrivée est en dehors de la zone de service.");
+        }
+
+        Instant now = now();
+        RideStatusChanged.Actor actor = new RideStatusChanged.Actor(passenger, Role.PASSENGER);
+        StoredRide requested = StoredRide.requestedByPassenger(ids.newId(), passenger, order, estimate, now);
+        rides.insert(requested);
+        recordTransition(null, requested, actor, null, now);
+
+        // Passage aussitôt à RECHERCHE, action du système : le module dispatch prend le relais sur l'événement.
+        StoredRide searching = requested.movedTo(RideStatus.RECHERCHE);
+        rides.updateStatus(requested, searching);
+        recordTransition(requested, searching, null, null, now);
+
+        log.info(
+                "Course {} commandée par le passager {} sur l'estimation {} : statut {}, version {}, révision {}.",
+                searching.id(),
+                passenger,
                 estimate.estimateId(),
                 searching.status(),
                 searching.version(),
@@ -781,9 +858,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
     /**
      * Page de {@code listRides}, triée par création décroissante. Périmètre : toutes les courses pour le back-office,
-     * celles du chauffeur sur le véhicule de la tablette appelante pour {@code DRIVER} ; pour {@code PASSENGER}, aucune
-     * course n'a encore de compte passager
-     * (L1-RID-01 non réalisée) : page vide. Le filtre {@code customerPhone} est réservé au back-office. L'accès du
+     * celles du chauffeur sur le véhicule de la tablette appelante pour {@code DRIVER} ; pour {@code PASSENGER}, la lecture de
+     * ses courses n'est pas encore réalisée (suite de L1-RID-01, après {@code createPassengerRide}) : page vide. Le filtre {@code customerPhone} est réservé au back-office. L'accès du
      * support est journalisé (compte, nombre de courses servies, identifiants des courses, présence d'un filtre par
      * numéro, jamais le numéro).
      *
@@ -865,7 +941,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
                 fromStatus,
                 to.status(),
                 actor,
-                null,
+                to.passengerId(),
                 to.driverId(),
                 to.vehicleId(),
                 to.shiftId(),
