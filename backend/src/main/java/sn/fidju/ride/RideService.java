@@ -816,7 +816,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
     /**
      * Course vue par le lecteur ({@code getRide}) : vide si elle est inconnue ou hors de son périmètre
-     * ({@link RideReader#canRead}), pour que les deux cas reçoivent la même réponse.
+     * ({@link RideReader#canRead}), pour que les deux cas reçoivent la même réponse. Le passager ne reçoit que ses
+     * courses, dans la vue minimisée ({@link RideViews.RideView#of}) ; aucun journal applicatif.
      */
     @Transactional(readOnly = true)
     public Optional<RideView> find(UUID rideId, RideReader reader) {
@@ -858,8 +859,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
     /**
      * Page de {@code listRides}, triée par création décroissante. Périmètre : toutes les courses pour le back-office,
-     * celles du chauffeur sur le véhicule de la tablette appelante pour {@code DRIVER} ; pour {@code PASSENGER}, la lecture de
-     * ses courses n'est pas encore réalisée (suite de L1-RID-01, après {@code createPassengerRide}) : page vide. Le filtre {@code customerPhone} est réservé au back-office. L'accès du
+     * celles du chauffeur sur le véhicule de la tablette appelante pour {@code DRIVER} ; celles dont le compte passager
+     * est le sien pour {@code PASSENGER} (« Mes courses » : jamais une course hélée ni saisie par l'opérateur), avec la
+     * vue minimisée du passager ({@link RideReader#isPassengerOnly}). Le filtre {@code customerPhone} est réservé au
+     * back-office, refusé en 400 au passager comme au chauffeur. L'accès du
      * support est journalisé (compte, nombre de courses servies, identifiants des courses, présence d'un filtre par
      * numéro, jamais le numéro).
      *
@@ -873,11 +876,12 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             throw RideException.invalid(
                     "customerPhone", "Le filtre par numéro du client est réservé au back-office.");
         }
-        if (!reader.isBackOffice() && !reader.isDriverOnly()) {
+        if (!reader.isBackOffice() && !reader.isDriverOnly() && !reader.isPassengerOnly()) {
             return RidePage.empty();
         }
 
         UUID onlyDriver = reader.isDriverOnly() ? reader.userId() : null;
+        UUID onlyPassenger = reader.isPassengerOnly() ? reader.userId() : null;
         RideFilter scoped = filter;
         if (reader.isDriverOnly()) {
             // Règle « Tablette appelante » : seulement les courses du véhicule de la tablette d'où le chauffeur appelle.
@@ -887,7 +891,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             }
             scoped = filter.withVehicle(vehicle);
         }
-        List<StoredRide> found = rides.findPage(scoped, onlyDriver, after, size + 1);
+        List<StoredRide> found = rides.findPage(scoped, onlyDriver, onlyPassenger, after, size + 1);
         boolean more = found.size() > size;
         List<StoredRide> served = more ? found.subList(0, size) : found;
         Map<UUID, VehicleSummary> vehicles = new HashMap<>();

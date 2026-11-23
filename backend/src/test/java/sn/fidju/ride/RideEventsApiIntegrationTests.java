@@ -232,9 +232,9 @@ class RideEventsApiIntegrationTests {
         expectProblem(as(driverB, "DRIVER", get(events(onV1))), 404, "RESOURCE_NOT_FOUND");
     }
 
-    /** Aucune course n'a encore de compte passager (L1-RID-01 non réalisée) : 404, comme getRide. */
+    /** Course sans compte passager (saisie par l'opérateur, hélée) : 404 pour un passager, comme getRide. */
     @Test
-    void aPassengerReadsNoRideWhileNoRideIsLinkedToAPassengerAccount() throws Exception {
+    void aPassengerReadsNoRideWithoutAPassengerAccount() throws Exception {
         UUID ride = insertCancelledRide();
 
         String body = expectProblem(as(UUID.randomUUID(), "PASSENGER", get(events(ride))), 404, "RESOURCE_NOT_FOUND")

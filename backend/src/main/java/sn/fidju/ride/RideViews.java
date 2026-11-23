@@ -69,7 +69,10 @@ final class RideViews {
                 // par l'anonymisation (contrat, schéma Ride : « passenger.id est gardé »).
                 return ride.passengerId() == null ? null : new PassengerSummary(ride.passengerId(), null, null);
             }
-            boolean phoneVisible = reader.isBackOffice() || RideRules.driverSeesCustomerPhone(ride.status());
+            // Le passager ne lit que des courses de son compte, sans client saisi : s'il en allait autrement, il ne
+            // verrait jamais le numéro d'un tiers.
+            boolean phoneVisible = !reader.isPassengerOnly()
+                    && (reader.isBackOffice() || RideRules.driverSeesCustomerPhone(ride.status()));
             return new PassengerSummary(null, customer.name(), phoneVisible ? customer.phone().value() : null);
         }
 
@@ -86,18 +89,22 @@ final class RideViews {
     record ActorView(UUID userId, String role, String displayName) {}
 
     /**
-     * Schéma {@code RideCancellationInfo}. Servi à tout lecteur de la course (back-office, chauffeur attribué) : le
-     * contrat ne restreint pas ce champ selon le rôle. Le motif est un texte libre : {@link #toString()} ne le montre
+     * Schéma {@code RideCancellationInfo}. Servi à tout lecteur de la course (back-office, chauffeur attribué,
+     * passager) : le contrat ne restreint pas ce champ selon le rôle, hors {@code cancelledBy.userId}, que le passager
+     * ne reçoit pas (contrat muet : lecture la plus restrictive). Le motif est un texte libre : {@link #toString()} ne le montre
      * pas.
      */
     record CancellationView(ActorView cancelledBy, String reason, RideStatus fromStatus, Instant cancelledAt) {
 
-        static CancellationView of(StoredRide.Cancellation cancellation) {
+        static CancellationView of(StoredRide.Cancellation cancellation, RideReader reader) {
             if (cancellation == null) {
                 return null;
             }
+            // Le contrat ne dit rien du compte auteur pour le passager (il peut être celui du chauffeur ou d'un
+            // opérateur) : seul le rôle lui est servi, comme dans le journal des événements.
+            UUID byUserId = reader.isPassengerOnly() ? null : cancellation.byUserId();
             return new CancellationView(
-                    new ActorView(cancellation.byUserId(), cancellation.byRole().name(), null),
+                    new ActorView(byUserId, cancellation.byRole().name(), null),
                     cancellation.reason(),
                     cancellation.fromStatus(),
                     cancellation.at());
@@ -193,7 +200,7 @@ final class RideViews {
                     RideRepository.paymentStatus(paid),
                     null,
                     null,
-                    CancellationView.of(cancellation),
+                    CancellationView.of(cancellation, reader),
                     ride.createdAt(),
                     ride.acceptedAt(),
                     ride.arrivedAt(),

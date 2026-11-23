@@ -226,6 +226,67 @@ class PassengerRideRulesTests {
                 .isNull();
     }
 
+    // ---------------------------------------------------------------- lecture par le passager
+
+    @Test
+    void aPassengerReadsOnlyTheRidesOfItsAccount() {
+        StoredRide ride = appRide();
+
+        assertThat(new RideReader(PASSENGER, Set.of(Role.PASSENGER)).canRead(ride)).isTrue();
+        assertThat(new RideReader(UUID.randomUUID(), Set.of(Role.PASSENGER)).canRead(ride)).isFalse();
+    }
+
+    /** Une course sans compte passager (hélée, saisie par l'opérateur) n'est lisible d'aucun passager. */
+    @Test
+    void aRideWithoutAPassengerAccountIsReadByNoPassenger() {
+        StoredRide operator = StoredRide.requestedByOperator(
+                UUID.randomUUID(),
+                new OperatorRideOrder(
+                        ESTIMATE,
+                        new Customer(sn.fidju.shared.PhoneNumber.of("+221700000009"), null, null),
+                        new Place(new GeoPoint(0.1, 0.2), null, null),
+                        new Place(new GeoPoint(0.1, 0.2), null, null),
+                        PaymentMethod.CASH,
+                        null),
+                estimate(),
+                NOW);
+
+        assertThat(operator.passengerId()).isNull();
+        assertThat(new RideReader(PASSENGER, Set.of(Role.PASSENGER)).canRead(operator)).isFalse();
+        assertThat(new RideReader(UUID.randomUUID(), Set.of(Role.PASSENGER)).canRead(operator)).isFalse();
+    }
+
+    @Test
+    void thePassengerScopeYieldsToTheDriverAndTheBackOffice() {
+        assertThat(new RideReader(PASSENGER, Set.of(Role.PASSENGER)).isPassengerOnly()).isTrue();
+        assertThat(new RideReader(PASSENGER, Set.of(Role.PASSENGER, Role.DRIVER)).isPassengerOnly()).isFalse();
+        assertThat(new RideReader(PASSENGER, Set.of(Role.PASSENGER, Role.OPERATOR)).isPassengerOnly()).isFalse();
+        assertThat(new RideReader(PASSENGER, Set.of(Role.DRIVER)).isPassengerOnly()).isFalse();
+        // Le back-office garde l'accès à toutes les courses, la course de l'app comprise.
+        assertThat(new RideReader(UUID.randomUUID(), Set.of(Role.PASSENGER, Role.SUPPORT)).canRead(appRide()))
+                .isTrue();
+    }
+
+    /** Contrat muet : le passager reçoit le rôle de l'auteur de l'annulation, jamais son compte. */
+    @Test
+    void thePassengerNeverReceivesTheAccountThatCancelled() {
+        UUID driver = UUID.randomUUID();
+        StoredRide cancelled = appRide().cancelled(driver, Role.DRIVER, "Motif fictif", NOW);
+
+        RideView seenByPassenger = RideView.of(cancelled, null, new RideReader(PASSENGER, Set.of(Role.PASSENGER)));
+        assertThat(seenByPassenger.cancellation().cancelledBy().userId()).isNull();
+        assertThat(seenByPassenger.cancellation().cancelledBy().role()).isEqualTo("DRIVER");
+        assertThat(seenByPassenger.cancellation().reason()).isEqualTo("Motif fictif");
+        assertThat(seenByPassenger.passenger().id()).isEqualTo(PASSENGER);
+
+        for (Role role : List.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT)) {
+            RideView backOffice = RideView.of(cancelled, null, new RideReader(UUID.randomUUID(), Set.of(role)));
+            assertThat(backOffice.cancellation().cancelledBy().userId()).as(role.name()).isEqualTo(driver);
+        }
+        RideView seenByDriver = RideView.of(cancelled, null, new RideReader(driver, Set.of(Role.DRIVER)));
+        assertThat(seenByDriver.cancellation().cancelledBy().userId()).isEqualTo(driver);
+    }
+
     // ---------------------------------------------------------------- données masquées
 
     @Test
