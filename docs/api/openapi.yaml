@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.13.1
+  version: 3.14.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -442,7 +442,8 @@ tags:
          (`amountDueXof`) et, pour un mode mobile, l'échéance du délai d'attente
          (`mobilePaymentDeadlineAt` = heure de fin de course + `mobilePaymentTimeoutSeconds`). Le
          message `PAYMENT_AWAITED` part vers l'app passager et la tablette, qui affiche « Paiement
-         Wave en attente » avec le bouton « Encaisser en espèces ».
+         Wave en attente » avec le bouton « Encaisser en espèces ». Tant que le délai n'a jamais
+         été saisi, la course n'a pas d'échéance (voir « Délai d'attente jamais saisi » ci-dessous).
       3. **Paiement mobile** : le passager valide le paiement (`initiateMobileMoneyPayment`,
          uniquement sur une course `TERMINEE`) ; la notification serveur du fournisseur le passe
          `SUCCEEDED` et la course `PAYEE` (message `PAYMENT_RECEIVED`).
@@ -504,6 +505,34 @@ tags:
       fermeture du service est refusée (`closeShift`, `409 WAVE_PAYMENT_PENDING`) ; l'encaissement
       en espèces reste permis à tout moment et lève ce refus. Aucun encaissement n'est jamais
       déclaré à la place du chauffeur.
+
+      **Délai d'attente jamais saisi** (depuis 3.14.0). Le délai d'attente du paiement mobile
+      (`PaymentSettings.mobilePaymentTimeoutSeconds`) n'a aucune valeur par défaut (ADR 0009,
+      ADR 0061 : valeur à fixer par le titulaire). Tant qu'aucun `updatePaymentSettings` n'a
+      réussi, `getPaymentSettings` répond `200` avec `mobilePaymentTimeoutSeconds` à `null`, et :
+
+      - une course en mode mobile qui passe `TERMINEE` n'a pas d'échéance
+        (`Ride.mobilePaymentDeadlineAt` à `null`, `deadlineAt` à `null` dans `PAYMENT_AWAITED`) ;
+        le délai ne s'applique qu'aux courses qui passent `TERMINEE` après sa saisie
+        (`updatePaymentSettings`), si bien qu'une course terminée avant la première saisie reste
+        sans échéance ;
+      - une course sans échéance n'est pas comptée en retard dans `listUnpaidRides`
+        (`UnpaidRide.overdue` à `false`), d'après la lecture de `UnpaidRide.overdue` en 3.13.1, le
+        comportement du cœur fusionné (`PaymentRules.isOverdue`) et la note de l'issue #268, et ne
+        reçoit jamais `PAYMENT_TIMEOUT` ;
+      - l'encaissement en espèces (`recordCashPayment`) reste permis comme pour toute course
+        `TERMINEE` ;
+      - **fermeture du service** (`closeShift`) avec une course Wave sans échéance non réglée :
+        **à décider** (question ouverte 58 du README du contrat). Le contrat ne fixe pas si une
+        telle course a un paiement Wave « en attente » au sens ci-dessus, ni donc si la fermeture
+        est refusée (`409 WAVE_PAYMENT_PENDING`) ; aucune règle n'est fixée d'ici la décision ;
+      - **initiation d'un paiement mobile** (`initiateMobileMoneyPayment`) sur une course sans
+        échéance : **à décider** (question ouverte 59 du README du contrat) ; aucune règle n'est
+        fixée d'ici la décision.
+
+      Ces deux cas ne se présentent que pour une course en mode mobile terminée avant la première
+      saisie du délai. Ils sont à trancher par le product owner avant que le cœur serve le refus
+      `409 WAVE_PAYMENT_PENDING` de `closeShift` et `initiateMobileMoneyPayment`.
   - name: safety
     description: Alerte de sécurité pendant une course (passager ou chauffeur), notation mutuelle et signalement après la course.
   - name: notification
@@ -1727,6 +1756,13 @@ paths:
         abandonné. Un dernier paiement dans l'un de ces trois statuts n'est plus en attente. Tant
         qu'aucun paiement mobile n'a été lancé pour la course, l'attente court et la fermeture reste
         refusée jusqu'à l'échéance (ADR 0061, décision 6).
+
+        **Course Wave sans échéance** (délai d'attente jamais saisi, depuis 3.14.0) : une course
+        `TERMINEE` en mode `WAVE` terminée avant la première saisie de
+        `mobilePaymentTimeoutSeconds` n'a pas d'échéance (`mobilePaymentDeadlineAt` à `null`). Le
+        refus ou l'acceptation de la fermeture pour une telle course non réglée est **à décider**
+        (question ouverte 58 du README du contrat) ; aucune règle n'est fixée d'ici la décision.
+        Voir « Délai d'attente jamais saisi » dans la description du tag `payment`.
 
         **Relance en Orange Money** (arbitrage écrit du product owner titulaire du 16 novembre 2026,
         depuis 3.8.1 ; Orange Money relève du lot 2) : un dernier paiement mobile Orange Money
@@ -3773,7 +3809,11 @@ paths:
         `EN_COURSE` → `TERMINEE`. Pour une course hélée sans destination, `dropoff` est obligatoire
         (`422 DROPOFF_REQUIRED`) ; le prix annoncé reste celui fixé à la création. Le paiement
         s'ouvre alors (ADR 0009) : pour un mode mobile, `mobilePaymentDeadlineAt` est fixé et le
-        message `PAYMENT_AWAITED` part vers l'app passager et la tablette. Si le montant dû est nul,
+        message `PAYMENT_AWAITED` part vers l'app passager et la tablette. Si le délai d'attente n'a
+        jamais été saisi (`PaymentSettings.mobilePaymentTimeoutSeconds` à `null`), la course en mode
+        mobile n'a pas d'échéance : `mobilePaymentDeadlineAt` reste `null` et `PAYMENT_AWAITED` part
+        avec `deadlineAt` à `null` (depuis 3.14.0 ; voir « Délai d'attente jamais saisi » dans la
+        description du tag `payment`). Si le montant dû est nul,
         la course passe aussitôt à `PAYEE`.
       x-roles: [DRIVER]
       parameters:
@@ -4336,7 +4376,10 @@ paths:
         renvoie `checkoutUrl`, que l'app ouvre ; le résultat arrive par la notification serveur du
         fournisseur, puis par WebSocket (`PAYMENT_STATUS_CHANGED`, `PAYMENT_RECEIVED`) et
         `getPayment`. L'initiation reste possible après l'échéance du délai d'attente tant que la
-        course est `TERMINEE`. `ORANGE_MONEY` est modélisé mais relève du lot 2 : au lot 1 il renvoie
+        course est `TERMINEE`. Course sans échéance (délai d'attente jamais saisi au passage à
+        `TERMINEE`, `mobilePaymentDeadlineAt` à `null`, depuis 3.14.0) : acceptation ou refus de
+        l'initiation **à décider** (question ouverte 59 du README du contrat) ; aucune règle n'est
+        fixée d'ici la décision. `ORANGE_MONEY` est modélisé mais relève du lot 2 : au lot 1 il renvoie
         `422 PAYMENT_PROVIDER_NOT_AVAILABLE`. Erreurs : `PAYMENT_NOT_ALLOWED_IN_STATUS`,
         `PAYMENT_IN_PROGRESS`, `PAYMENT_ALREADY_COMPLETED`, `502 PAYMENT_PROVIDER_ERROR`.
       x-roles: [PASSENGER]
@@ -4557,7 +4600,7 @@ paths:
         - name: overdue
           in: query
           required: false
-          description: '`true` : seulement les courses dont le délai d''attente du paiement est dépassé ; `false` : seulement celles encore dans le délai.'
+          description: '`true` : seulement les courses dont le délai d''attente du paiement est dépassé ; `false` : seulement celles qui ne le sont pas (encore dans le délai, ou en mode mobile sans échéance parce que le délai n''avait jamais été saisi à leur fin, voir `UnpaidRide.overdue`).'
           schema:
             type: boolean
         - name: driverId
@@ -4598,6 +4641,21 @@ paths:
       tags: [payment]
       operationId: getPaymentSettings
       summary: Consulter les paramètres de paiement
+      description: |
+        Rend les paramètres de paiement en vigueur. Toujours `200`, y compris avant toute saisie
+        (depuis 3.14.0) :
+
+        - `unpaidRideListingDays` est toujours présent : valeur décidée de 90 jours (ADR 0061,
+          décision 9) tant qu'aucun `updatePaymentSettings` ne l'a changée ;
+        - `mobilePaymentTimeoutSeconds` vaut `null` tant qu'aucun `updatePaymentSettings` n'a
+          réussi : le délai d'attente n'a aucune valeur par défaut (ADR 0009 ; ADR 0061, « Ce qui
+          reste ouvert », valeur à fixer par le titulaire). Une fois saisi, il n'est plus jamais
+          `null` (aucune requête ne l'efface).
+
+        Pas de `404` ici, à la différence de `getDispatchSettings` (`404 DISPATCH_SETTINGS_NOT_SET`) :
+        la durée de séjour dans « Courses non payées » a une valeur décidée, appliquée dès
+        aujourd'hui par `listUnpaidRides`, et doit rester lisible au back-office. Effets d'un délai
+        jamais saisi : « Délai d'attente jamais saisi » dans la description du tag `payment`.
       x-roles: [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN]
       responses:
         '200':
@@ -4615,15 +4673,28 @@ paths:
       operationId: updatePaymentSettings
       summary: Modifier les paramètres de paiement
       description: |
-        Délai d'attente du paiement mobile après la fin de la course (ADR 0009). S'applique aux
-        courses qui passent `TERMINEE` après la modification. Action journalisée.
+        Délai d'attente du paiement mobile après la fin de la course (ADR 0009,
+        `mobilePaymentTimeoutSeconds`) : **obligatoire à chaque requête, première saisie comprise**
+        (entier, au moins 1 seconde ; absent, `null` ou hors bornes : `400 VALIDATION_ERROR`). Le
+        contrat ne fixe aucune valeur : elle est choisie par le titulaire (ADR 0061). Le délai
+        s'applique aux courses qui passent `TERMINEE` après l'enregistrement ; une course déjà
+        `TERMINEE` garde son échéance, ou son absence d'échéance si elle s'est terminée avant la
+        première saisie (voir « Délai d'attente jamais saisi » dans la description du tag
+        `payment`). Le délai ne peut pas être effacé : aucune requête ne le remet à `null`.
 
         Durée de séjour d'une course impayée dans `listUnpaidRides` (`unpaidRideListingDays`,
         ADR 0061 décision 9, valeur décidée 90 jours, toujours inférieure à 12 mois) : facultative
-        en entrée, une valeur absente laisse la valeur en vigueur inchangée ; elle s'applique dès
-        l'enregistrement, à toutes les courses. Toute autre valeur que 90 impose de mettre à jour
-        la politique de confidentialité et le registre des traitements avant de l'enregistrer
-        (ADR 0061, conséquences pour l'architecte).
+        en entrée, une valeur absente laisse la valeur en vigueur inchangée ; `null` ou hors bornes
+        (de 1 à 364) : `400 VALIDATION_ERROR`. Elle s'applique dès l'enregistrement, à toutes les
+        courses. Toute autre valeur que 90 impose de mettre à jour la politique de confidentialité
+        et le registre des traitements avant de l'enregistrer (ADR 0061, conséquences pour
+        l'architecte). Le délai étant obligatoire, la durée de séjour ne se modifie qu'avec un délai
+        saisi dans la même requête.
+
+        Une requête refusée (`400`) n'enregistre rien : les deux valeurs en vigueur restent
+        inchangées. Action journalisée, comme `updateFare` : auteur, heure, anciennes et nouvelles
+        valeurs (à la première saisie, l'ancien délai est noté absent). La réponse `200` rend les
+        paramètres en vigueur après l'enregistrement, délai toujours renseigné.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -4632,7 +4703,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PaymentSettings'
+              $ref: '#/components/schemas/PaymentSettingsUpdate'
       responses:
         '200':
           description: Paramètres enregistrés.
@@ -8144,6 +8215,9 @@ components:
             Échéance du délai d'attente du paiement mobile : heure de fin de course plus
             `mobilePaymentTimeoutSeconds` (`getPaymentSettings`). Renseignée au passage à `TERMINEE`
             pour un mode mobile ; `null` sinon. Au-delà, la tablette invite à encaisser en espèces.
+            `null` aussi pour un mode mobile quand le délai n'avait jamais été saisi au passage à
+            `TERMINEE` (depuis 3.14.0) ; elle n'est pas fixée après coup par la première saisie. Voir
+            « Délai d'attente jamais saisi » dans la description du tag `payment`.
         pickupEtaSeconds:
           type: [integer, 'null']
           format: int32
@@ -8702,11 +8776,15 @@ components:
           description: Vrai si l'événement avait déjà été traité.
     PaymentSettings:
       type: object
-      description: Paramètres de paiement (ADR 0009, ADR 0061) ; le contrat ne fixe aucune valeur par défaut, sauf `unpaidRideListingDays`, dont la valeur de 90 jours est décidée par l'ADR 0061 (décision 9).
-      required: [mobilePaymentTimeoutSeconds]
+      description: |
+        Paramètres de paiement en vigueur (ADR 0009, ADR 0061), réponse de `getPaymentSettings` et
+        de `updatePaymentSettings`. Le contrat ne fixe aucune valeur par défaut, sauf
+        `unpaidRideListingDays`, dont la valeur de 90 jours est décidée par l'ADR 0061
+        (décision 9). Corps de `updatePaymentSettings` : `PaymentSettingsUpdate` (depuis 3.14.0).
+      required: [mobilePaymentTimeoutSeconds, unpaidRideListingDays]
       properties:
         mobilePaymentTimeoutSeconds:
-          type: integer
+          type: [integer, 'null']
           format: int32
           minimum: 1
           description: |
@@ -8716,6 +8794,10 @@ components:
             Pendant ce délai, un paiement Wave non réglé est « en attente » et bloque la fermeture
             du service (`closeShift`, `409 WAVE_PAYMENT_PENDING`, ADR 0061 décision 6). Valeur à
             fixer par le titulaire (ADR 0061, « Ce qui reste ouvert »).
+
+            `null` tant qu'aucun `updatePaymentSettings` n'a réussi (délai jamais saisi, depuis
+            3.14.0) ; jamais `null` ensuite. Effets d'un délai jamais saisi : « Délai d'attente
+            jamais saisi » dans la description du tag `payment`.
         unpaidRideListingDays:
           type: integer
           format: int32
@@ -8724,12 +8806,37 @@ components:
           description: |
             Durée de séjour, en jours de 24 heures comptés depuis la fin de la course
             (`Ride.completedAt`), d'une course impayée dans `listUnpaidRides` (ADR 0061,
-            décision 9). Valeur décidée : 90. Toujours inférieure à 12 mois (au plus 364 jours),
-            durée de conservation de la course avant anonymisation (issue #322). Toujours présente
-            en réponse de `getPaymentSettings` et `updatePaymentSettings` ; facultative en entrée de
-            `updatePaymentSettings` (absente : valeur en vigueur inchangée). Toute autre valeur que
-            90 impose de mettre à jour la politique de confidentialité et le registre des
-            traitements (depuis 3.8.0).
+            décision 9). Valeur décidée : 90, en vigueur avant toute saisie. Toujours inférieure à
+            12 mois (au plus 364 jours), durée de conservation de la course avant anonymisation
+            (issue #322). Toujours présente (depuis 3.8.0 ; déclarée dans `required` depuis 3.14.0).
+            Toute autre valeur que 90 impose de mettre à jour la politique de confidentialité et le
+            registre des traitements (depuis 3.8.0).
+    PaymentSettingsUpdate:
+      type: object
+      description: |
+        Corps de `updatePaymentSettings` (depuis 3.14.0 ; mêmes champs et mêmes bornes que
+        `PaymentSettings` en 3.13.1). Le délai d'attente est obligatoire à chaque requête,
+        première saisie comprise ; la durée de séjour est facultative.
+      required: [mobilePaymentTimeoutSeconds]
+      properties:
+        mobilePaymentTimeoutSeconds:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |
+            Délai d'attente du paiement mobile, en secondes (voir `PaymentSettings`). Obligatoire ;
+            absent, `null` ou inférieur à 1 : `400 VALIDATION_ERROR`. Aucune valeur n'est fixée par
+            le contrat (ADR 0061, « Ce qui reste ouvert »).
+        unpaidRideListingDays:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 364
+          description: |
+            Durée de séjour dans `listUnpaidRides` (voir `PaymentSettings`). Facultative : absente,
+            la valeur en vigueur reste inchangée ; `null` ou hors de 1 à 364 :
+            `400 VALIDATION_ERROR`. Toute autre valeur que 90 impose de mettre à jour la politique
+            de confidentialité et le registre des traitements avant de l'enregistrer.
     UnpaidRide:
       type: object
       description: Course terminée sans paiement réussi.
@@ -8744,7 +8851,13 @@ components:
           description: Dernière tentative de paiement, s'il y en a une.
         overdue:
           type: boolean
-          description: Vrai si le délai d'attente du paiement est dépassé (`ride.mobilePaymentDeadlineAt` passée), ou pour une course en espèces non encaissée à la fermeture du service.
+          description: |
+            Vrai si le délai d'attente du paiement est dépassé (`ride.mobilePaymentDeadlineAt`
+            passée), ou pour une course en espèces non encaissée à la fermeture du service. Une
+            course en mode mobile sans échéance (`ride.mobilePaymentDeadlineAt` à `null`, délai
+            d'attente jamais saisi à sa fin) n'est pas en retard (depuis 3.14.0), d'après la
+            lecture de ce champ en 3.13.1, le comportement du cœur fusionné
+            (`PaymentRules.isOverdue`) et la note de l'issue #268.
     UnpaidRidePage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
