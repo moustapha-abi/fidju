@@ -334,7 +334,7 @@ Type `PAYMENT_AWAITED` :
 }
 ```
 
-`deadlineAt` reprend `Ride.mobilePaymentDeadlineAt` (heure de fin de course plus le paramètre `mobilePaymentTimeoutSeconds`) ; il vaut `null` pour une course en espèces. L'échéance est fixée par la transition vers `TERMINEE` elle-même : `PAYMENT_AWAITED` porte donc la même `revision` que le `RIDE_STATUS_CHANGED` vers `TERMINEE` qu'il suit, et l'un des deux est ignoré par la règle 3 sans perte. La tablette affiche le temps restant d'après `deadlineAt`. Le bouton « Encaisser en espèces » reste disponible pendant toute l'attente : `POST /api/v1/payments/cash` annule le paiement mobile encore en attente.
+`deadlineAt` reprend `Ride.mobilePaymentDeadlineAt` (heure de fin de course plus le paramètre `mobilePaymentTimeoutSeconds`) ; il vaut `null` pour une course en espèces, et pour une course en mode mobile terminée alors que le délai d'attente n'avait jamais été saisi (`PaymentSettings.mobilePaymentTimeoutSeconds` à `null`, contrat 3.14.0) : la course n'a alors pas d'échéance, la tablette n'a pas de temps restant à afficher et aucun `PAYMENT_TIMEOUT` n'est émis pour elle (« Délai d'attente jamais saisi », description du tag `payment` du contrat). L'échéance est fixée par la transition vers `TERMINEE` elle-même : `PAYMENT_AWAITED` porte donc la même `revision` que le `RIDE_STATUS_CHANGED` vers `TERMINEE` qu'il suit, et l'un des deux est ignoré par la règle 3 sans perte. La tablette affiche le temps restant d'après `deadlineAt`. Le bouton « Encaisser en espèces » reste disponible pendant toute l'attente : `POST /api/v1/payments/cash` annule le paiement mobile encore en attente.
 
 Type `PAYMENT_TIMEOUT` :
 
