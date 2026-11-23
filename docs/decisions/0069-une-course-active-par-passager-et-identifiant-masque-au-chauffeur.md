@@ -24,7 +24,7 @@ La PR #409 livre la route `createPassengerRide`. L'avis de la conformité a pos�
 
 - `docs/backlog/lot-1.md` : critères ajoutés à L1-RID-01 ; mention de l'ADR dans l'en-tête du lot.
 - Agent `architecte` : décrire le code 409 de `createPassengerRide` dans `docs/api/openapi.yaml` ; décrire les vues du chauffeur sans `PassengerSummary.id` ni `actor.userId` du passager ; vérifier les schémas partagés entre rôles.
-- Agent `backend` : contrôle de la course active à la création, sans effet sur une rejouée avec la même `Idempotency-Key` ; masquage dans `getRide`, dans les réponses rejouées et dans `listRideEvents` pour le rôle `DRIVER` ; tests des trois cas des critères. À livrer dans la PR #409 ou une suite, selon l'issue #413.
+- Agent `backend` : contrôle de la course active à la création, sans effet sur une requête rejouée avec la même `Idempotency-Key` ; masquage dans `getRide`, dans les réponses rejouées et dans `listRideEvents` pour le rôle `DRIVER` ; tests des trois cas des critères. La PR #409 est fusionnée : à livrer dans une PR qui la suit (issue #413), après le contrat.
 - Agent `mobile` : message en français à l'app passager quand la commande est refusée en 409 (texte à proposer à l'agent `design`).
 - Agent `conformite` : relire le registre T2 après la livraison ; aucune modification du registre n'est nécessaire pour l'option retenue.
 
