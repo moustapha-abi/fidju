@@ -66,6 +66,7 @@ describe('App', () => {
       'Véhicules et tablettes',
       'Tarifs et zones',
       "Réglages d'attribution",
+      'Paramètres de paiement',
       'Support',
       'Comptes',
     ]);
@@ -83,6 +84,7 @@ describe('App', () => {
         'Véhicules et tablettes',
         'Tarifs et zones',
         "Réglages d'attribution",
+        'Paramètres de paiement',
       ],
     ],
     [
@@ -94,11 +96,19 @@ describe('App', () => {
         'Caisse',
         'Véhicules et tablettes',
         'Tarifs et zones',
+        'Paramètres de paiement',
       ],
     ],
     [
       'SUPPORT',
-      ['Flotte en direct', 'Courses', 'Véhicules et tablettes', 'Tarifs et zones', 'Support'],
+      [
+        'Flotte en direct',
+        'Courses',
+        'Véhicules et tablettes',
+        'Tarifs et zones',
+        'Paramètres de paiement',
+        'Support',
+      ],
     ],
     [
       'ADMIN',
@@ -109,6 +119,7 @@ describe('App', () => {
         'Véhicules et tablettes',
         'Tarifs et zones',
         "Réglages d'attribution",
+        'Paramètres de paiement',
         'Support',
         'Comptes',
       ],

@@ -44,6 +44,9 @@ export const NAVIGATION: readonly NavigationItem[] = [
     labelKey: 'nav.dispatchSettings',
     roles: ['OPERATOR', 'ADMIN'],
   },
+  // getPaymentSettings : OPERATOR, FLEET_MANAGER, SUPPORT et ADMIN ; updatePaymentSettings : ADMIN
+  // seul (L1-PAY-02). Hors de la maquette 5 : entrée propre.
+  { path: 'parametres-paiement', labelKey: 'nav.paymentSettings', roles: BACKOFFICE_ROLES },
   // listRefunds.
   { path: 'support', labelKey: 'nav.support', roles: ['SUPPORT', 'ADMIN'] },
   // listUsers, getUser : l'administrateur seul (L1-ACC-02, partie 2b). Hors de la maquette 5 :
