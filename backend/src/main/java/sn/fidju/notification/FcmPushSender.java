@@ -4,11 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import org.slf4j.Logger;
@@ -17,7 +15,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Adaptateur FCM HTTP v1 : {@code POST {base}/v1/projects/{projet}/messages:send}, jeton d'accès OAuth2 du compte de
  * service ({@link GoogleServiceAccount}). Client HTTP du JDK : certificat vérifié par le magasin de confiance du JDK,
- * aucune redirection suivie, délais bornés.
+ * aucune redirection suivie. Une seule échéance ({@code readTimeout}) couvre chaque échange jusqu'à la fin du corps
+ * de la réponse ({@link BoundedHttp}), demande du jeton d'accès comprise.
  *
  * <p>Résultat sans exception ({@link PushSender}). Jeton invalide : seulement {@code 404} avec le code d'erreur FCM
  * {@code UNREGISTERED}, ou {@code 400 INVALID_ARGUMENT} dont la violation porte sur le champ {@code message.token}. Un
@@ -66,12 +65,8 @@ final class FcmPushSender implements PushSender {
                     .header("Content-Type", "application/json; charset=UTF-8")
                     .POST(HttpRequest.BodyPublishers.ofString(body(message), StandardCharsets.UTF_8))
                     .build();
-            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            String responseBody;
-            try (InputStream stream = response.body()) {
-                responseBody = new String(stream.readNBytes(MAX_RESPONSE_BYTES), StandardCharsets.UTF_8);
-            }
-            return outcome(response.statusCode(), responseBody);
+            BoundedHttp.Response response = BoundedHttp.exchange(client, request, MAX_RESPONSE_BYTES, readTimeout);
+            return outcome(response.status(), response.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return failed("interrompu");

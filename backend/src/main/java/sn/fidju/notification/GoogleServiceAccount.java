@@ -7,7 +7,6 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -115,13 +114,11 @@ final class GoogleServiceAccount {
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(form))
                 .build();
-        HttpResponse<java.io.InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        String body;
-        try (java.io.InputStream stream = response.body()) {
-            body = new String(stream.readNBytes(MAX_RESPONSE_BYTES), StandardCharsets.UTF_8);
-        }
-        if (response.statusCode() / 100 != 2) {
-            throw new IOException("Jeton d'accès FCM refusé (statut " + response.statusCode() + ").");
+        // Échéance sur l'échange complet, corps compris : le verrou de cette méthode n'est jamais gardé sans limite.
+        BoundedHttp.Response response = BoundedHttp.exchange(client, request, MAX_RESPONSE_BYTES, timeout);
+        String body = response.body();
+        if (response.status() / 100 != 2) {
+            throw new IOException("Jeton d'accès FCM refusé (statut " + response.status() + ").");
         }
         JsonNode json;
         try {

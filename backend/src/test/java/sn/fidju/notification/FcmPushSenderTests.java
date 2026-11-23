@@ -107,6 +107,8 @@ class FcmPushSenderTests {
             record(exchange);
             respond(exchange, sendStatus, sendResponse);
         });
+        // Un fil par échange : une réponse bloquée (essais d'échéance) ne retient pas les autres.
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.start();
     }
 
@@ -139,6 +141,24 @@ class FcmPushSenderTests {
     }
 
     private FcmPushSender sender() throws Exception {
+        return sender(Duration.ofSeconds(3));
+    }
+
+    /** Envoie les en-têtes et le début du corps, puis bloque sans fermer la réponse (remarque Codex, P1). */
+    private static void stall(HttpExchange exchange) throws java.io.IOException {
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(200, 0);
+        exchange.getResponseBody().write("{\"".getBytes(StandardCharsets.UTF_8));
+        exchange.getResponseBody().flush();
+        try {
+            Thread.sleep(10_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        exchange.close();
+    }
+
+    private FcmPushSender sender(Duration readTimeout) throws Exception {
         String pem = "-----BEGIN PRIVATE KEY-----\n"
                 + Base64.getMimeEncoder(64, "\n".getBytes(StandardCharsets.US_ASCII))
                         .encodeToString(keys.getPrivate().getEncoded())
@@ -153,7 +173,7 @@ class FcmPushSenderTests {
                         "token_uri", base() + "/token")));
         GoogleServiceAccount account = GoogleServiceAccount.load(file, clock);
         return new FcmPushSender(
-                FcmPushSender.httpClient(Duration.ofSeconds(2)), account, base(), "projet-fictif", Duration.ofSeconds(3));
+                FcmPushSender.httpClient(Duration.ofSeconds(2)), account, base(), "projet-fictif", readTimeout);
     }
 
     private static PushMessage message() {
@@ -275,6 +295,34 @@ class FcmPushSenderTests {
 
         assertThat(sender().send(message())).isEqualTo(PushOutcome.FAILED);
         assertThat(received).extracting(Received::path).containsExactly("/token");
+    }
+
+    @Test
+    void aSendResponseWhoseBodyStallsIsCutAtTheDeadline() throws Exception {
+        server.removeContext("/v1/projects/projet-fictif/messages:send");
+        server.createContext("/v1/projects/projet-fictif/messages:send", FcmPushSenderTests::stall);
+        FcmPushSender sender = sender(Duration.ofMillis(500));
+
+        long start = System.nanoTime();
+        PushOutcome outcome = sender.send(message());
+        Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+
+        assertThat(outcome).isEqualTo(PushOutcome.FAILED);
+        assertThat(elapsed).isLessThan(Duration.ofSeconds(3));
+    }
+
+    @Test
+    void aTokenResponseWhoseBodyStallsIsCutAtTheDeadline() throws Exception {
+        server.removeContext("/token");
+        server.createContext("/token", FcmPushSenderTests::stall);
+        FcmPushSender sender = sender(Duration.ofMillis(500));
+
+        long start = System.nanoTime();
+        PushOutcome outcome = sender.send(message());
+        Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+
+        assertThat(outcome).isEqualTo(PushOutcome.FAILED);
+        assertThat(elapsed).isLessThan(Duration.ofSeconds(3));
     }
 
     @Test
