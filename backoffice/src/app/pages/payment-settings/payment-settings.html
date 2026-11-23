@@ -73,6 +73,11 @@
         <p class="alert-text">{{ 'paymentSettings.notSet.text' | translate }}</p>
       </div>
     }
+    @if (differsFromPublished()) {
+      <p class="alert alert-info" data-testid="differs-notice">
+        {{ 'paymentSettings.current.differs' | translate: { published: publishedDays } }}
+      </p>
+    }
     @if (!isAdmin()) {
       <p class="read-only-note" data-testid="read-only">
         {{ 'paymentSettings.readOnly' | translate }}
@@ -200,23 +205,16 @@
       } @else {
         <div class="form" role="group" aria-labelledby="confirm-title" data-testid="confirm">
           <h3 #confirmHeading id="confirm-title" class="confirm-title" tabindex="-1">
-            {{
-              'paymentSettings.confirm.title'
-                | translate: { days: entered()?.unpaidRideListingDays | fjInteger }
-            }}
+            {{ confirmKey('title') | translate: { days: confirmDays() | fjInteger } }}
           </h3>
           <p class="alert alert-info" data-testid="confirm-text">
             {{
-              'paymentSettings.confirm.' + confirmDirection()
-                | translate
-                  : {
-                      days: entered()?.unpaidRideListingDays | fjInteger,
-                      published: publishedDays,
-                    }
+              confirmKey(confirmDirection())
+                | translate: { days: confirmDays() | fjInteger, published: publishedDays }
             }}
           </p>
-          <p class="form-text">
-            {{ 'paymentSettings.confirm.policy' | translate: { published: publishedDays } }}
+          <p class="form-text" data-testid="confirm-policy">
+            {{ confirmKey('policy') | translate: { days: confirmDays() | fjInteger } }}
           </p>
           <div class="form-actions">
             <button

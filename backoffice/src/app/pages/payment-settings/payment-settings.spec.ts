@@ -22,12 +22,7 @@ import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { PaymentSettingsPage } from './payment-settings';
-import {
-  listingDaysValidator,
-  parseBounded,
-  PUBLISHED_UNPAID_LISTING_DAYS,
-  timeoutValidator,
-} from './payment-settings-format';
+import { listingDaysValidator, parseBounded, timeoutValidator } from './payment-settings-format';
 
 const URL = '/api/v1/admin/payment/settings';
 const TIMEOUT = 'payment-timeout';
@@ -216,6 +211,37 @@ describe('Paramètres de paiement', () => {
     });
   });
 
+  describe('encadré de durée différente de la politique publiée', () => {
+    const NOTICE = '[data-testid="differs-notice"]';
+
+    for (const role of BACKOFFICE_ROLES) {
+      it(`${role} : voit l’encadré quand la durée enregistrée est 120`, async () => {
+        await loaded([role], { mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 120 });
+
+        expect(text(root.querySelector(NOTICE))).toBe(
+          'Durée différente de celle annoncée par la politique de confidentialité publiée (90 jours).',
+        );
+      });
+    }
+
+    it('pas d’encadré quand la durée enregistrée est 90', async () => {
+      await loaded(['SUPPORT'], SAMPLE);
+
+      expect(root.querySelector(NOTICE)).toBeNull();
+    });
+
+    it('l’encadré disparaît quand la durée revient à 90', async () => {
+      await loadedAdmin({ mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 120 });
+      await type(DAYS, '90');
+      submit().click();
+      await settle();
+      expectPut().flush(SAMPLE);
+      await settle();
+
+      expect(root.querySelector(NOTICE)).toBeNull();
+    });
+  });
+
   describe('lecture seule hors administrateur', () => {
     for (const role of ['OPERATOR', 'FLEET_MANAGER', 'SUPPORT'] as const) {
       it(`${role} : voit les valeurs, sans formulaire ni bouton d’enregistrement`, async () => {
@@ -248,7 +274,7 @@ describe('Paramètres de paiement', () => {
 
       expect(submit().disabled).toBe(true);
       expect(text(root.querySelector('#payment-empty'))).toContain('Renseignez les deux valeurs');
-      await type(TIMEOUT, '45');
+      await type(TIMEOUT, '321');
       expect(submit().disabled).toBe(false);
     });
 
@@ -308,37 +334,32 @@ describe('Paramètres de paiement', () => {
 
       submit().click();
       await settle();
-      expect(expectPut().request.body).toEqual({
-        mobilePaymentTimeoutSeconds: 1,
-        unpaidRideListingDays: 90,
-      });
+      // Durée de séjour inchangée : facultative dans le contrat, elle n'est pas envoyée.
+      expect(expectPut().request.body).toEqual({ mobilePaymentTimeoutSeconds: 1 });
     });
   });
 
   describe('confirmation de la durée de séjour', () => {
     it('durée de 90 jours : aucune confirmation, envoi direct avec la clé d’idempotence', async () => {
       await loadedAdmin(NOT_ENTERED);
-      await type(TIMEOUT, '45');
+      await type(TIMEOUT, '321');
 
       submit().click();
       await settle();
 
       expect(root.querySelector('[data-testid="confirm"]')).toBeNull();
       const request = expectPut();
-      expect(request.request.body).toEqual({
-        mobilePaymentTimeoutSeconds: 45,
-        unpaidRideListingDays: PUBLISHED_UNPAID_LISTING_DAYS,
-      });
+      expect(request.request.body).toEqual({ mobilePaymentTimeoutSeconds: 321 });
       expect(request.request.headers.get('Idempotency-Key')).toMatch(/^[0-9a-f-]{36}$/);
       expect(submit().getAttribute('aria-disabled')).toBe('true');
-      request.flush({ mobilePaymentTimeoutSeconds: 45, unpaidRideListingDays: 90 });
+      request.flush({ mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 90 });
       await settle();
 
       expect(text(root.querySelector('[data-testid="notice"]'))).toContain(
         'Paramètres enregistrés',
       );
       expect(text(root.querySelector('[data-testid="value-mobilePaymentTimeoutSeconds"]'))).toBe(
-        '45 s',
+        '321 s',
       );
       expect(root.querySelector('[data-testid="not-set"]')).toBeNull();
     });
@@ -418,15 +439,96 @@ describe('Paramètres de paiement', () => {
       expect(input(DAYS).value).toBe('120');
     });
 
-    it('une durée déjà enregistrée différente de 90 demande aussi confirmation quand on change le délai', async () => {
+    it('durée déjà enregistrée (120) laissée telle quelle : ni confirmation, ni envoi de la durée', async () => {
       await loadedAdmin({ mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 120 });
       await type(TIMEOUT, '400');
 
       submit().click();
       await settle();
 
+      expect(root.querySelector('[data-testid="confirm"]')).toBeNull();
+      const request = expectPut();
+      expect(request.request.body).toEqual({ mobilePaymentTimeoutSeconds: 400 });
+      request.flush({ mobilePaymentTimeoutSeconds: 400, unpaidRideListingDays: 120 });
+    });
+
+    it('durée déjà enregistrée (120) changée pour une autre valeur différente de 90 : confirmation', async () => {
+      await loadedAdmin({ mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 120 });
+      await type(DAYS, '150');
+
+      submit().click();
+      await settle();
+
       http.expectNone(URL);
-      expect(root.querySelector('[data-testid="confirm"]')).not.toBeNull();
+      expect(text(root.querySelector('#confirm-title'))).toContain('150 jours');
+    });
+
+    it('retour de la durée à 90 depuis 120 : aucune confirmation, 90 envoyé', async () => {
+      await loadedAdmin({ mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 120 });
+      await type(DAYS, '90');
+
+      submit().click();
+      await settle();
+
+      expect(root.querySelector('[data-testid="confirm"]')).toBeNull();
+      const request = expectPut();
+      expect(request.request.body).toEqual({
+        mobilePaymentTimeoutSeconds: 321,
+        unpaidRideListingDays: 90,
+      });
+      request.flush(SAMPLE);
+    });
+
+    it('une durée de 1 jour s’écrit au singulier dans toute la confirmation', async () => {
+      await loadedAdmin();
+      await type(DAYS, '1');
+
+      submit().click();
+      await settle();
+
+      expect(text(root.querySelector('#confirm-title'))).toBe(
+        'Confirmer une durée de séjour de 1 jour',
+      );
+      expect(text(root.querySelector('[data-testid="confirm-text"]'))).toContain('Avec 1 jour,');
+      expect(text(root.querySelector('[data-testid="confirm-policy"]'))).toBe(
+        'Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour 1 jour.',
+      );
+    });
+
+    it('la confirmation pose la condition de la mise à jour de la politique et du registre', async () => {
+      await loadedAdmin();
+      await type(DAYS, '120');
+
+      submit().click();
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="confirm-policy"]'))).toBe(
+        'Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour 120 jours.',
+      );
+    });
+
+    it('plus de 90 jours : dit que départ, arrivée et numéro du client redeviennent visibles', async () => {
+      await loadedAdmin();
+      await type(DAYS, '120');
+
+      submit().click();
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="confirm-text"]'))).toContain(
+        "Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      );
+    });
+
+    it('moins de 90 jours : pas de phrase sur la visibilité des données', async () => {
+      await loadedAdmin();
+      await type(DAYS, '30');
+
+      submit().click();
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="confirm-text"]'))).not.toContain(
+        'redeviennent visibles',
+      );
     });
 
     it('ne laisse pas partir deux envois pendant l’enregistrement', async () => {

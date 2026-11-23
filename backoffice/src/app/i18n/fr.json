@@ -618,48 +618,53 @@
     }
   },
   "paymentSettings": {
-    "intro": "Le délai d'attente du paiement mobile après la fin d'une course, et la durée pendant laquelle une course impayée reste dans « Courses non payées ». Seul l'administrateur les modifie.",
+    "intro": "Le délai d'attente du paiement mobile après la fin d'une course, et la durée pendant laquelle une course impayée reste dans «\u00a0Courses non payées\u00a0». Seul l'administrateur les modifie.",
     "loading": "Chargement des paramètres…",
     "current": {
       "title": "Paramètres en vigueur",
       "timeout": "Délai d'attente du paiement mobile",
-      "listingDays": "Durée de séjour dans « Courses non payées »",
+      "listingDays": "Durée de séjour dans «\u00a0Courses non payées\u00a0»",
       "notEntered": "Non saisi",
-      "seconds": "{{value}} s",
-      "days": "{{value}} jours",
-      "day": "{{value}} jour"
+      "seconds": "{{value}}\u00a0s",
+      "days": "{{value}}\u00a0jours",
+      "day": "{{value}}\u00a0jour",
+      "differs": "Durée différente de celle annoncée par la politique de confidentialité publiée ({{published}}\u00a0jours)."
     },
     "notSet": {
       "title": "Délai d'attente jamais saisi",
-      "text": "Tant qu'il n'est pas saisi, une course payée en mobile n'a pas d'échéance de paiement\u00a0: elle n'est jamais comptée en retard dans « Courses non payées » et le chauffeur ne reçoit pas l'invitation à encaisser en espèces. Le délai ne s'applique qu'aux courses terminées après sa saisie, et une fois saisi il ne peut plus être effacé."
+      "text": "Tant qu'il n'est pas saisi, une course payée en mobile n'a pas d'échéance de paiement\u00a0: elle n'est jamais comptée en retard dans «\u00a0Courses non payées\u00a0» et le chauffeur ne reçoit pas l'invitation à encaisser en espèces. Le délai ne s'applique qu'aux courses terminées après sa saisie, et une fois saisi il ne peut plus être effacé."
     },
-    "readOnly": "Lecture seule : seul l'administrateur modifie ces paramètres.",
+    "readOnly": "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.",
     "form": {
       "titleFirst": "Saisir le délai d'attente",
       "title": "Modifier les paramètres",
       "timeout": "Délai d'attente du paiement mobile, en secondes",
-      "timeoutHelpFirst": "Obligatoire. Aucune valeur n'est proposée : elle est choisie par le titulaire.",
+      "timeoutHelpFirst": "Obligatoire. Aucune valeur n'est proposée\u00a0: elle est choisie par le titulaire.",
       "timeoutHelp": "Obligatoire à chaque enregistrement. Compté à partir de la fin de la course.",
       "listingDays": "Durée de séjour, en jours",
-      "listingDaysHelp": "De 1 à {{max}}\u00a0jours, comptés depuis la fin de la course. La politique de confidentialité publiée annonce {{published}} jours.",
+      "listingDaysHelp": "De 1 à {{max}}\u00a0jours, comptés depuis la fin de la course. La politique de confidentialité publiée annonce {{published}}\u00a0jours.",
       "format": "Nombres entiers, sans décimale ni espace. Les deux valeurs sont enregistrées ensemble.",
-      "effect": "Le délai s'applique aux courses qui passent à « terminée » après l'enregistrement ; la durée de séjour s'applique dès l'enregistrement, à toutes les courses impayées.",
+      "effect": "Le délai s'applique aux courses qui passent à «\u00a0terminée\u00a0» après l'enregistrement\u00a0; la durée de séjour s'applique dès l'enregistrement, à toutes les courses impayées.",
       "submit": "Enregistrer les paramètres",
       "emptyHint": "Renseignez les deux valeurs pour pouvoir enregistrer.",
       "unchangedHint": "Modifiez au moins une valeur pour pouvoir enregistrer.",
       "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez."
     },
     "confirm": {
-      "title": "Confirmer une durée de séjour de {{days}} jours",
-      "longer": "La politique de confidentialité publiée annonce {{published}} jours. Avec {{days}} jours, des courses déjà sorties de la liste « Courses non payées » y réapparaissent dès l'enregistrement.",
-      "shorter": "La politique de confidentialité publiée annonce {{published}} jours. Avec {{days}} jours, des courses encore dans la liste « Courses non payées » en sortent dès l'enregistrement.",
-      "policy": "Avant d'enregistrer une autre durée que {{published}} jours, la politique de confidentialité et le registre des traitements doivent être mis à jour.",
+      "title": "Confirmer une durée de séjour de {{days}}\u00a0jours",
+      "longer": "La politique de confidentialité publiée annonce {{published}}\u00a0jours. Avec {{days}}\u00a0jours, des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      "shorter": "La politique de confidentialité publiée annonce {{published}}\u00a0jours. Avec {{days}}\u00a0jours, des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
+      "policy": "Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour {{days}}\u00a0jours.",
+      "titleOne": "Confirmer une durée de séjour de {{days}}\u00a0jour",
+      "longerOne": "La politique de confidentialité publiée annonce {{published}}\u00a0jours. Avec {{days}}\u00a0jour, des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      "shorterOne": "La politique de confidentialité publiée annonce {{published}}\u00a0jours. Avec {{days}}\u00a0jour, des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
+      "policyOne": "Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour {{days}}\u00a0jour.",
       "back": "Revenir à la saisie",
       "submit": "Confirmer et enregistrer"
     },
     "notice": {
       "saved": "Paramètres enregistrés.",
-      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus : vérifiez-les ci-dessus."
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus\u00a0: vérifiez-les ci-dessus."
     },
     "errors": {
       "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."

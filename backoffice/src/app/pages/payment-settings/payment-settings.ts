@@ -151,16 +151,39 @@ export class PaymentSettingsPage implements OnInit {
     () => this.entered() !== null && this.current() !== null && !this.changed(),
   );
   protected readonly incomplete = computed(() => this.entered() === null);
-  /** Durée de séjour saisie qui diffère de celle de la politique publiée : confirmation requise. */
-  protected readonly needsConfirmation = computed(() => {
+  /** Durée de séjour saisie, différente de celle déjà enregistrée : seule celle-là est envoyée. */
+  private readonly listingDaysChanged = computed(() => {
     const entered = this.entered();
-    return entered !== null && entered.unpaidRideListingDays !== PUBLISHED_UNPAID_LISTING_DAYS;
+    const current = this.current();
+    return (
+      entered !== null &&
+      current !== null &&
+      entered.unpaidRideListingDays !== current.unpaidRideListingDays
+    );
   });
+  /**
+   * Confirmation requise seulement quand la saisie change la durée vers une valeur différente de
+   * celle de la politique publiée : une durée déjà enregistrée et laissée telle quelle n'en demande pas.
+   */
+  protected readonly needsConfirmation = computed(
+    () =>
+      this.listingDaysChanged() &&
+      this.entered()?.unpaidRideListingDays !== PUBLISHED_UNPAID_LISTING_DAYS,
+  );
+  /** Durée enregistrée différente de celle de la politique publiée : rappel permanent. */
+  protected readonly differsFromPublished = computed(() => {
+    const current = this.current();
+    return current !== null && current.unpaidRideListingDays !== PUBLISHED_UNPAID_LISTING_DAYS;
+  });
+  /** Durée à confirmer, pour les textes de la confirmation. */
+  protected readonly confirmDays = computed(() => this.entered()?.unpaidRideListingDays ?? 0);
+  /** Clé de traduction de la confirmation, au singulier pour 1 jour. */
+  protected confirmKey(name: 'title' | 'policy' | 'longer' | 'shorter'): string {
+    return `paymentSettings.confirm.${name}${this.confirmDays() === 1 ? 'One' : ''}`;
+  }
   /** Sens de l'écart avec la durée publiée, pour le texte de confirmation. */
   protected readonly confirmDirection = computed<'longer' | 'shorter'>(() =>
-    (this.entered()?.unpaidRideListingDays ?? 0) > PUBLISHED_UNPAID_LISTING_DAYS
-      ? 'longer'
-      : 'shorter',
+    this.confirmDays() > PUBLISHED_UNPAID_LISTING_DAYS ? 'longer' : 'shorter',
   );
 
   protected readonly errorKey = errorMessageKey;
@@ -246,10 +269,14 @@ export class PaymentSettingsPage implements OnInit {
   }
 
   private send(): void {
-    const body = this.entered();
-    if (this.busy() || !this.isAdmin() || body === null || !this.changed()) {
+    const entered = this.entered();
+    if (this.busy() || !this.isAdmin() || entered === null || !this.changed()) {
       return;
     }
+    // La durée de séjour est facultative (contrat 3.14.0) : inchangée, elle n'est pas envoyée.
+    const body: PaymentSettingsUpdate = this.listingDaysChanged()
+      ? entered
+      : { mobilePaymentTimeoutSeconds: entered.mobilePaymentTimeoutSeconds };
     this.saving.set(true);
     this.saveError.set(null);
     this.notice.set(null);
