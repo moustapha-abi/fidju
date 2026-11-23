@@ -36,6 +36,8 @@ Décision du product owner titulaire du 22 novembre 2026 : ADR 0066. **Story L1-
 
 Décision du product owner titulaire du 22 novembre 2026 : ADR 0067. Information du passager et lien vers la politique de confidentialité sur l'écran du numéro (critère ajouté à L1-ACC-01).
 
+Décisions du product owner titulaire du 23 novembre 2026 : ADR 0069. Une seule course active par passager ; identifiant du compte passager masqué dans les vues du chauffeur (critères ajoutés à L1-RID-01, issue #413).
+
 Ordre de réalisation conseillé : comptes, flotte et services, suivi des positions, commande et tarification, dispatch, cycle de course, paiement, caisse, sécurité, notifications.
 
 ## Comptes et identité
@@ -448,8 +450,13 @@ Critères d'acceptation
 - Étant donné une app sans réseau, quand le passager pose une épingle, alors le contrôle de zone se fait sur la zone gardée en cache ; sans zone en cache, la commande attend le réseau.
 - Estimation et repères sans compte (ADR 0063, décisions 7 à 10 ; contrat à faire évoluer par l'architecte) : étant donné un visiteur sans compte, alors il voit les repères et le prix d'une estimation ; la recherche de lieu (`searchPlaces`) lui est refusée et l'app lui propose un repère ou l'épingle ; l'estimation anonyme n'est pas enregistrée par le cœur (ni l'estimation, ni ses points, ni l'adresse IP, sauf compteur en mémoire de la limite de débit et journal d'accès du frontal, T9) et n'est pas reprise à la commande ; la limite de débit des routes ouvertes est un paramètre (valeurs proposées par l'équipe, soumises au titulaire, question 51) ; un visiteur qui dépasse la limite reçoit un message en français et peut réessayer plus tard.
 - Étant donné un passager non connecté, quand il touche « Commander » après avoir vu le prix, alors la connexion s'ouvre (L1-ACC-01, ADR 0061, point 3), puis la commande part avec la même `Idempotency-Key`, une seule fois.
+- Une seule course active par passager (ADR 0069, issue #413) : étant donné un passager qui a une course active (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`, liste à confirmer par le titulaire), quand il commande de nouveau avec une autre `Idempotency-Key`, alors `createPassengerRide` répond 409 et aucune course n'est créée.
+- Étant donné une commande déjà créée, quand l'app la renvoie avec la même `Idempotency-Key`, alors la réponse d'origine est rejouée, sans 409 (ADR 0069).
+- Étant donné un passager qui n'a aucune course active (ses courses sont `PAYEE` ou `ANNULEE`), quand il commande, alors la course est créée. Une course `TERMINEE` suit la réponse du titulaire (question ouverte ci-dessous) ; d'ici là, elle n'est pas comptée comme active (critère de l'issue #413).
+- Étant donné une course attribuée à un chauffeur, quand le chauffeur lit la course, reçoit une réponse de transition, une réponse rejouée ou un message WebSocket de la course, ou lit son journal (`listRideEvents`), alors ni `passenger.id` ni l'identifiant du compte passager (`actor.userId`) n'apparaissent ; le prénom reste visible comme le prévoit le registre T2 (ADR 0069).
 
 Questions ouvertes
+- Une course `TERMINEE` non encore payée bloque-t-elle une nouvelle commande ? Les critères de l'issue #413 la classent comme non active ; à confirmer par le titulaire (ADR 0069).
 - Tranchée le 13 novembre 2026 (ADR 0061, point 4) : épingle posée hors de la zone de service : refus (voir les critères ci-dessus). Reste ouvert : la règle de l'opérateur (L1-RID-02) et du chauffeur (course hélée, L1-RID-03) pour une destination hors zone.
 
 ### L1-RID-02 — Commande saisie par l'opérateur
@@ -532,6 +539,7 @@ Critères d'acceptation
 - Libellé accessible : le lecteur d'écran annonce « Note moyenne 4,8 sur 5 » (l'étoile seule n'est pas lue), ou « Nouveau chauffeur » ; textes dans le fichier de traduction `fr` (ADR 0057).
 - Étant donné une course qui passe à `TERMINEE`, alors le passager et le chauffeur voient le montant dû (prix annoncé moins la réduction éventuelle, L1-PRC-02) ; la course passe à `PAYEE` à l'encaissement en espèces (L1-PAY-01) ou à la confirmation du paiement mobile (L1-PAY-02).
 - Une course terminée et non payée reste au statut `TERMINEE` (ADR 0009).
+- Masquage de l'identifiant du compte passager dans les vues du chauffeur : voir L1-RID-01 et l'ADR 0069.
 - Back-office, liste « Courses » (décision du product owner titulaire du 2 novembre 2026) : étant donné la liste ouverte, alors elle est relue automatiquement toutes les 30 secondes, comme « Demandes sans chauffeur », et à tout moment avec « Actualiser » ; la relecture est suspendue tant qu'un volet est ouvert, qu'une lecture est en cours ou que plusieurs pages sont affichées, et l'introduction de la page le dit. Quand le cœur publiera `/topic/fleet/rides` (`docs/api/websocket.md`, section 3.2), la liste passera aux mises à jour poussées, la relecture toutes les 30 secondes restant le repli pendant une coupure.
 - Back-office, motif d'annulation (ADR 0046, décisions du product owner titulaire des 2 et 3 novembre 2026) : étant donné une course `ANNULEE`, quand l'opérateur, le gestionnaire de flotte ou le support ouvre sa vue de détail, alors le motif d'annulation (`Ride.cancellation.reason`) y est affiché. Comme sur l'écran de la PR #179 (`backoffice/README.md`), il est accompagné du rôle de l'auteur, du statut au moment de l'annulation (`fromStatus`, s'il est servi, ce champ n'étant pas requis au contrat) et de l'heure. Le motif est lu par `getRide`, dont les rôles au back-office sont l'opérateur (`OPERATOR`), le gestionnaire de flotte (`FLEET_MANAGER`) et le support (`SUPPORT`) ; le gestionnaire de flotte voit le motif (option A du 3 novembre 2026).
 
