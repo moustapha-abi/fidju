@@ -63,9 +63,8 @@ public interface RideQueries {
      * active, passager et chauffeur attribué, véhicule). Course inconnue : vide. Lu dans la transaction de l'appelant
      * s'il y en a une, sans verrou.
      *
-     * <p>Aucune course n'a encore de compte passager (la commande depuis l'app, L1-RID-01, n'est pas réalisée) :
-     * {@link RideParties#passengerId()} vaut toujours {@code null} aujourd'hui, et l'appartenance d'un passager à une
-     * course ne peut donc pas être établie.
+     * <p>{@link RideParties#passengerId()} est le compte du passager qui a commandé la course depuis l'app
+     * ({@code createPassengerRide}, L1-RID-01) ; {@code null} pour une course hélée ou saisie par l'opérateur.
      */
     Optional<RideParties> findParties(UUID rideId);
 
@@ -94,7 +93,7 @@ public interface RideQueries {
      *
      * @param status statut courant
      * @param passengerId compte du passager, {@code null} pour une course sans compte passager (course hélée, course
-     *     saisie par l'opérateur, et toute course tant que L1-RID-01 n'est pas réalisée)
+     *     saisie par l'opérateur)
      * @param driverId chauffeur attribué, {@code null} avant l'attribution
      * @param vehicleId véhicule de la course, {@code null} avant l'attribution
      * @param shiftId service de la course, {@code null} avant l'attribution

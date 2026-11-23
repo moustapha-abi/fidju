@@ -27,7 +27,8 @@ import sn.fidju.shared.CallingTablet;
 import sn.fidju.shared.GeoPoint;
 
 /**
- * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createOperatorRide},
+ * Routes des courses (tag {@code ride} du contrat) réalisées : {@code createHailedRide}, {@code createPassengerRide},
+ * {@code createOperatorRide},
  * {@code cancelRide}, {@code markRideArrived}, {@code startRide}, {@code setRideDropoff}, {@code completeRide}, {@code getRide},
  * {@code listRideEvents} et {@code listRides}. Les rôles reprennent l'extension {@code x-roles} de chaque opération ;
  * ils sont aussi vérifiés par le filtre de sécurité, avant toute lecture de la requête
@@ -35,7 +36,7 @@ import sn.fidju.shared.GeoPoint;
  * l'annulation et des transitions du chauffeur sont rendues, et mémorisées avec la clé d'idempotence quand elle est
  * fournie, par {@link RideIdempotency}.
  *
- * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide}, {@code markRideArrived},
+ * <p>{@code Idempotency-Key} est obligatoire sur {@code createHailedRide}, {@code createPassengerRide}, {@code markRideArrived},
  * {@code startRide}, {@code setRideDropoff} et {@code completeRide} (rôle {@code DRIVER}) et sur {@code cancelRide} (paramètre
  * {@code IdempotencyKeyRequired} du contrat, quel que soit le rôle) : absent, {@code 400 IDEMPOTENCY_KEY_MISSING}. Il
  * est facultatif sur {@code createOperatorRide} (rôle {@code OPERATOR}) : absent, la requête est traitée sans rien
@@ -56,6 +57,9 @@ class RideController {
      * {@code completeRide}.
      */
     static final String DRIVER_ROLE = "hasRole('DRIVER')";
+
+    /** {@code x-roles} de {@code createPassengerRide}. */
+    static final String PASSENGER_ROLE = "hasRole('PASSENGER')";
 
     /** {@code x-roles} de {@code createOperatorRide}. */
     static final String OPERATOR_ROLE = "hasRole('OPERATOR')";
@@ -96,6 +100,31 @@ class RideController {
                         HttpStatus.CREATED.value(),
                         http.getRequestURI()),
                 () -> rides.createHailedRide(driverId, tablet, pickup, dropoff, occurredAt));
+    }
+
+    /**
+     * {@code createPassengerRide} : 201 et la course d'origine {@code APP}, passée aussitôt de {@code DEMANDEE} à
+     * {@code RECHERCHE} (schéma {@code Ride}). Le corps est contrôlé avant la clé d'idempotence, comme pour les autres
+     * créations ; l'en-tête {@code Idempotency-Key} est obligatoire (paramètre {@code IdempotencyKeyRequired}). Un refus
+     * métier, destination hors zone comprise (ADR 0061, décision 4), est mémorisé avec la clé.
+     */
+    @PostMapping("/api/v1/rides")
+    @PreAuthorize(PASSENGER_ROLE)
+    public ResponseEntity<JsonNode> createPassengerRide(
+            @RequestHeader(name = IDEMPOTENCY_KEY) UUID idempotencyKey,
+            @RequestBody PassengerRideRequest request,
+            HttpServletRequest http) {
+        RideReader reader = RideCaller.reader();
+        PassengerRideOrder order = RideRules.passengerOrder(request);
+        return idempotency.execute(
+                new RideIdempotency.Call(
+                        reader.userId(),
+                        idempotencyKey,
+                        "createPassengerRide",
+                        RideRules.fingerprint(order),
+                        HttpStatus.CREATED.value(),
+                        http.getRequestURI()),
+                () -> rides.createPassengerRide(reader.userId(), reader, order));
     }
 
     /**

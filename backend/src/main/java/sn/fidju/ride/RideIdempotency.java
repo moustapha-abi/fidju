@@ -24,7 +24,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Idempotence des opérations de modification du module ({@code createHailedRide}, {@code cancelRide},
+ * Idempotence des opérations de modification du module ({@code createHailedRide}, {@code createPassengerRide},
+ * {@code cancelRide},
  * {@code markRideArrived}, {@code startRide} et {@code completeRide}, clé obligatoire ; {@code createOperatorRide}, clé
  * facultative : voir {@link #executeWithoutKey}), selon la section « Idempotence » du contrat. Même mécanisme que celui du module {@code driver} ({@code ShiftIdempotency}), propre au
  * module en attendant le mécanisme commun de {@code sn.fidju.shared} (issue #115), qui remplacera les deux.

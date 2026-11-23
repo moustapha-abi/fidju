@@ -188,6 +188,48 @@ final class RideRules {
     }
 
     /**
+     * Corps {@code PassengerRideCreate} : {@code priceEstimateId}, {@code pickup}, {@code dropoff} et
+     * {@code paymentMethod} obligatoires (le contrat n'en fixe aucune valeur par défaut) ; {@code paymentMethod} parmi
+     * les valeurs du contrat ; libellés d'au plus 200 caractères. Les messages ne recopient jamais la valeur reçue.
+     *
+     * @throws RideException {@code 400 VALIDATION_ERROR} sur le premier champ en cause
+     */
+    static PassengerRideOrder passengerOrder(PassengerRideRequest body) {
+        if (body == null) {
+            throw RideException.invalid(null, "Corps de requête absent : un objet JSON est attendu.");
+        }
+        if (body.priceEstimateId() == null) {
+            throw RideException.invalid("priceEstimateId", "Le champ priceEstimateId est obligatoire.");
+        }
+        Place pickup = place("pickup", body.pickup());
+        Place dropoff = place("dropoff", body.dropoff());
+        if (body.paymentMethod() == null) {
+            throw RideException.invalid("paymentMethod", "Le champ paymentMethod est obligatoire.");
+        }
+        PaymentMethod paymentMethod;
+        try {
+            paymentMethod = PaymentMethod.valueOf(body.paymentMethod());
+        } catch (IllegalArgumentException e) {
+            throw RideException.invalid(
+                    "paymentMethod", "Le mode de paiement est attendu : CASH, WAVE ou ORANGE_MONEY.");
+        }
+        return new PassengerRideOrder(body.priceEstimateId(), pickup, dropoff, paymentMethod);
+    }
+
+    /**
+     * Forme canonique d'un corps {@code PassengerRideCreate} contrôlé, pour l'idempotence. Seule son empreinte SHA-256
+     * est conservée, jamais cette forme.
+     */
+    static String fingerprint(PassengerRideOrder order) {
+        return new StringBuilder()
+                .append("priceEstimateId=").append(order.priceEstimateId())
+                .append("|pickup=").append(canonical(order.pickup()))
+                .append("|dropoff=").append(canonical(order.dropoff()))
+                .append("|paymentMethod=").append(order.paymentMethod())
+                .toString();
+    }
+
+    /**
      * Forme canonique de la requête de {@code createHailedRide} pour l'idempotence : deux requêtes de même forme sont la
      * même. Seule son empreinte SHA-256 est conservée, jamais cette forme.
      */
@@ -271,8 +313,9 @@ final class RideRules {
     /**
      * Rôle sous lequel l'appelant peut annuler la course, selon {@code cancelRide} : l'opérateur annule toutes les
      * courses, le chauffeur celles qui lui sont attribuées sur le véhicule de la tablette appelante (règle « Tablette
-     * appelante »), le passager les siennes. Aucune course n'a encore de compte
-     * passager (L1-RID-01 non réalisée) : un passager n'en annule aucune. Si l'appelant porte plusieurs rôles,
+     * appelante »), le passager les siennes. L'annulation par le passager
+     * n'est pas encore réalisée (suite de L1-RID-01, après {@code createPassengerRide}) : un passager n'en annule
+     * aucune. Si l'appelant porte plusieurs rôles,
      * {@code OPERATOR} l'emporte.
      *
      * @return le rôle retenu pour l'auteur de l'annulation, ou vide si la course est hors du périmètre de l'appelant

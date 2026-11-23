@@ -39,8 +39,8 @@
  * du contrat sauf {@code TABLET}. Le périmètre est celui de la course, lue par l'API publique
  * {@link sn.fidju.ride.RideQueries#findParties} ({@code PaymentConsultationService}, {@code PaymentReader#canSeePaymentsOf}) :
  * le back-office voit tout ; le chauffeur, les paiements des courses qui lui sont attribuées depuis la tablette du
- * véhicule de la course ; le passager, ceux de sa course (aucune course n'a encore de compte passager, L1-RID-01 : il
- * ne voit rien pour l'instant). Hors périmètre ou inconnu : {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide}. Les
+ * véhicule de la course ; le passager, ceux de sa course (le compte passager n'existe que pour une course commandée
+ * depuis l'app, L1-RID-01 : une course hélée ou saisie par l'opérateur ne lui est pas visible). Hors périmètre ou inconnu : {@code 404 RESOURCE_NOT_FOUND}, comme {@code getRide}. Les
  * tentatives d'une course sont rendues par date de création croissante, en pages à curseur ({@code PaymentCursor}) ;
  * chaque paiement passe par {@code PaymentView.of(StoredPayment, PaymentReader)} (motif d'écart selon le lecteur).
  * L'accès du support est journalisé, identifiants seulement. Aucune migration.
