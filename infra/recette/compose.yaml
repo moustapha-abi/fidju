@@ -219,7 +219,11 @@ services:
       POSTGRES_DB: fidju
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       NO_TS_TUNE: "true"
-    command: ["postgres", "-c", "timescaledb.telemetry_level=off", "-c", "shared_buffers=256MB"]
+    # log_error_verbosity=terse au niveau du serveur (L1-RID-05, docs/conception/anonymisation-courses.md
+    # §2.4) : retire du journal les lignes DETAIL, dont « Failing row contains (…) » (valeurs de la
+    # ligne refusée : numéro, nom, coordonnées). Vaut pour toutes les sessions : cœur, Flyway, Keycloak.
+    # Éprouvé par infra/scripts/verifier-journal-postgres.sh.
+    command: ["postgres", "-c", "timescaledb.telemetry_level=off", "-c", "shared_buffers=256MB", "-c", "log_error_verbosity=terse"]
     secrets:
       - postgres_password
       - keycloak_db_password
