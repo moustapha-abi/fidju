@@ -161,7 +161,8 @@ info:
     passager suit la même règle dans les vues du chauffeur. **Réponses rejouées** : une réponse
     rejouée au chauffeur avec une clé d'idempotence (section « Idempotence », y compris le rejeu
     de `acceptDispatchOffer`, rendu dans l'état actuel de la course) est masquée de la même façon,
-    y compris une réponse mémorisée avant 3.15.0. Les vues du passager (son propre compte) et du
+    y compris une réponse mémorisée avant 3.15.0 : le masquage est appliqué à la restitution, pas
+    au corps stocké (exception au point 2 de la section « Idempotence »). Les vues du passager (son propre compte) et du
     back-office ne changent pas.
 
     Un compte désactivé (chauffeur ou back-office) est refusé par l'API (`403 ACCOUNT_DISABLED`)
@@ -207,6 +208,13 @@ info:
        (`OTP_LOCKED`, `OTP_RESEND_TOO_SOON`, `RATE_LIMITED`), sur toutes les routes, ne sont jamais
        mémorisées : le client peut renvoyer avec la même clé, et la requête est alors traitée de
        nouveau (un `Retry-After` n'est donc jamais rejoué périmé).
+       **Exceptions au « même corps »** : le rejeu d'une acceptation réussie de
+       `acceptDispatchOffer` (course rendue dans son état actuel, numéro du client selon l'ADR 0019)
+       et le masquage de la vue du chauffeur (section « Vue du chauffeur : identifiant du compte
+       passager masqué », ADR 0069). Ce masquage s'applique à la restitution de la réponse, sans se
+       fier au corps stocké : les réponses mémorisées des modules `ride` et `safety` peuvent garder
+       l'identifiant du compte passager jusqu'à leur purge, et le cœur le retire à chaque rejeu
+       destiné au rôle `DRIVER`.
     3. **Rejeu pendant le traitement initial** : `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` ; le client
        réessaie plus tard avec la même clé.
     4. **Même clé, corps différent** : `422 IDEMPOTENCY_KEY_REUSED` ; rien n'est traité.
@@ -3598,8 +3606,10 @@ paths:
           enregistré. Ce refus est une erreur métier, mémorisée avec la clé d'idempotence comme
           `OUTSIDE_SERVICE_AREA` : une nouvelle commande, après la fin de la course ouverte, part
           avec une nouvelle clé.
-        - Le corps d'erreur (`Problem`) ne porte que le code et un texte générique : ni identifiant
-          de course, ni lieu, ni statut, ni donnée du chauffeur. L'app retrouve la course ouverte
+        - Le corps d'erreur (`Problem`) ne porte que le code et un `detail` au texte fixe : ni
+          identifiant de course ou de compte, ni lieu, ni statut, ni donnée du chauffeur. Le
+          `detail` ne reprend jamais le message de la base de données (qui contient l'identifiant
+          du compte passager) ; les journaux du cœur suivent la même règle. L'app retrouve la course ouverte
           du passager par `listRides` (filtre `status`), qui ne rend que ses propres courses.
         - Ce code est distinct de `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` (requête de même clé en
           cours de traitement, à renvoyer plus tard avec la même clé).
@@ -3608,7 +3618,10 @@ paths:
           d'une commande réussie rend donc son `201` d'origine, et non un `409`, alors que la
           course créée est elle-même ouverte.
         - **Deux commandes simultanées** avec des clés différentes : une seule course est créée ;
-          l'autre requête reçoit `409 PASSENGER_RIDE_ALREADY_OPEN`. La garantie est tenue par la
+          l'autre requête reçoit `409 PASSENGER_RIDE_ALREADY_OPEN`, mémorisé avec sa clé comme le
+          refus ci-dessus (la course est insérée dans un point de sauvegarde de la transaction,
+          annulé sur la violation de l'index ; le refus est enregistré dans la transaction
+          externe). La garantie est tenue par la
           base de données, pas seulement par une lecture préalable (dossier de conception,
           section 5, « Une seule course ouverte par passager »).
         - Seules les courses rattachées au compte du passager sont comptées : une course saisie
