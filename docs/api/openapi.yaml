@@ -517,7 +517,9 @@ tags:
         (`updatePaymentSettings`), si bien qu'une course terminée avant la première saisie reste
         sans échéance ;
       - une course sans échéance n'est pas comptée en retard dans `listUnpaidRides`
-        (`UnpaidRide.overdue` à `false`, issue #268) et ne reçoit jamais `PAYMENT_TIMEOUT` ;
+        (`UnpaidRide.overdue` à `false`), d'après la lecture de `UnpaidRide.overdue` en 3.13.1, le
+        comportement du cœur fusionné (`PaymentRules.isOverdue`) et la note de l'issue #268, et ne
+        reçoit jamais `PAYMENT_TIMEOUT` ;
       - l'encaissement en espèces (`recordCashPayment`) reste permis comme pour toute course
         `TERMINEE` ;
       - **fermeture du service** (`closeShift`) avec une course Wave sans échéance non réglée :
@@ -3807,7 +3809,11 @@ paths:
         `EN_COURSE` → `TERMINEE`. Pour une course hélée sans destination, `dropoff` est obligatoire
         (`422 DROPOFF_REQUIRED`) ; le prix annoncé reste celui fixé à la création. Le paiement
         s'ouvre alors (ADR 0009) : pour un mode mobile, `mobilePaymentDeadlineAt` est fixé et le
-        message `PAYMENT_AWAITED` part vers l'app passager et la tablette. Si le montant dû est nul,
+        message `PAYMENT_AWAITED` part vers l'app passager et la tablette. Si le délai d'attente n'a
+        jamais été saisi (`PaymentSettings.mobilePaymentTimeoutSeconds` à `null`), la course en mode
+        mobile n'a pas d'échéance : `mobilePaymentDeadlineAt` reste `null` et `PAYMENT_AWAITED` part
+        avec `deadlineAt` à `null` (depuis 3.14.0 ; voir « Délai d'attente jamais saisi » dans la
+        description du tag `payment`). Si le montant dû est nul,
         la course passe aussitôt à `PAYEE`.
       x-roles: [DRIVER]
       parameters:
@@ -8849,7 +8855,9 @@ components:
             Vrai si le délai d'attente du paiement est dépassé (`ride.mobilePaymentDeadlineAt`
             passée), ou pour une course en espèces non encaissée à la fermeture du service. Une
             course en mode mobile sans échéance (`ride.mobilePaymentDeadlineAt` à `null`, délai
-            d'attente jamais saisi à sa fin) n'est pas en retard (issue #268, depuis 3.14.0).
+            d'attente jamais saisi à sa fin) n'est pas en retard (depuis 3.14.0), d'après la
+            lecture de ce champ en 3.13.1, le comportement du cœur fusionné
+            (`PaymentRules.isOverdue`) et la note de l'issue #268.
     UnpaidRidePage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
