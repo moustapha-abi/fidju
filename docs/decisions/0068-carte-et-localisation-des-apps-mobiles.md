@@ -137,6 +137,7 @@ Proposé, sans nouvelle règle métier :
 
 - la position lue par le plugin vit dans l'état Riverpod de l'écran (mémoire) ; elle n'est écrite ni dans `drift`, ni dans `shared_preferences`, ni dans un fichier, ni dans `flutter_secure_storage` ;
 - seule exception, déjà prévue : le départ de toute commande, avec ou sans réseau, est enregistré dans le corps de l'action de la file locale avant l'envoi (ADR 0014, point 4 : chaque action est persistée avec sa clé d'idempotence avant l'envoi, puis renvoyée jusqu'à une réponse définitive, y compris si l'app est arrêtée entre l'envoi et la réponse) et suit ses règles de purge (réponse définitive, 72 heures, changement d'utilisateur, exclusion des sauvegardes). L'action ne contient que les champs du corps prévus par le contrat, sans précision, heure de mesure ni position brute lue par le plugin ;
+- l'estimation du prix (`createPriceEstimate`), avec ou sans compte, n'est pas une action de la file : elle n'est enregistrée ni dans `drift` ni ailleurs sur l'appareil (cohérent avec l'ADR 0063, décision 10) ;
 - le départ gardé pendant la connexion (ADR 0061, point 3) reste en mémoire : il n'est persisté ni par la restauration d'état de Flutter (`RestorationMixin`, `restorationScopeId`) ni dans `shared_preferences`. Si le système tue l'app pendant la connexion, la saisie est perdue (risque accepté) ;
 - aucune position ni coordonnée dans un journal, un rapport de plantage, un outil de mesure d'audience, une adresse ou un paramètre de route (la règle des adresses figure déjà dans `mobile/README.md` ; celle des journaux est à y ajouter, voir « Conséquences ») ; elle part seulement dans le corps des requêtes au cœur (`createPriceEstimate`, `createPassengerRide`) et, quand elles seront livrées, de l'annulation et de l'alerte (registre, T2) ;
 - le point « passager » de la carte (charte §7) est dessiné à partir de cette position en mémoire ; il disparaît avec l'écran. `maplibre_geolocator` n'est utilisé dans l'app passager que s'il n'ouvre pas de flux continu de positions ; sinon, le point est dessiné par une couche alimentée par la position en mémoire (à vérifier pendant l'essai).
@@ -150,7 +151,7 @@ L'interaction du départ proposée par l'agent `mobile` (carte déplacée sous u
 3. Origine des tuiles : `FIDJU_MAP_BASE_URL` facultative, défaut `FIDJU_API_BASE_URL` + `/carte` (option 3 B) ; style JSON embarqué dans `mobile/shared/`, sans service tiers.
 4. Cache : cache ambiant du moteur, borné, exclu des sauvegardes (option 4 A).
 5. Contour de zone : `listZones` admis sans compte, limité aux zones `SERVICE`, par une version mineure du contrat (option 5 A).
-6. Position du passager : en mémoire seulement, sauf dans le corps d'une commande mise en file locale (ADR 0014), jamais journalisée (point 6).
+6. Position du passager : en mémoire seulement, sauf dans le corps de l'action de commande, enregistrée dans la file locale avant tout envoi, avec ou sans réseau (ADR 0014, point 4) ; jamais journalisée (point 6).
 
 ## Conséquences
 
