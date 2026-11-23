@@ -208,9 +208,14 @@
             {{ confirmKey('title') | translate: { days: confirmDays() | fjInteger } }}
           </h3>
           <p class="alert alert-info" data-testid="confirm-text">
+            {{ 'paymentSettings.confirm.published' | translate: { published: publishedDays } }}
             {{
               confirmKey(confirmDirection())
-                | translate: { days: confirmDays() | fjInteger, published: publishedDays }
+                | translate
+                  : {
+                      days: confirmDays() | fjInteger,
+                      current: confirmCurrentDays() | fjInteger,
+                    }
             }}
           </p>
           <p class="form-text" data-testid="confirm-policy">

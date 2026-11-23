@@ -652,12 +652,13 @@
     },
     "confirm": {
       "title": "Confirmer une durée de séjour de {{days}}\u00a0jours",
-      "longer": "La politique de confidentialité publiée annonce {{published}}\u00a0jours. Avec {{days}}\u00a0jours, des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
-      "shorter": "La politique de confidentialité publiée annonce {{published}}\u00a0jours. Avec {{days}}\u00a0jours, des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
+      "published": "La politique de confidentialité publiée annonce {{published}}\u00a0jours.",
+      "longer": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jours\u00a0: des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      "shorter": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jours\u00a0: des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
       "policy": "Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour {{days}}\u00a0jours.",
       "titleOne": "Confirmer une durée de séjour de {{days}}\u00a0jour",
-      "longerOne": "La politique de confidentialité publiée annonce {{published}}\u00a0jours. Avec {{days}}\u00a0jour, des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
-      "shorterOne": "La politique de confidentialité publiée annonce {{published}}\u00a0jours. Avec {{days}}\u00a0jour, des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
+      "longerOne": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jour\u00a0: des courses déjà sorties de la liste «\u00a0Courses non payées\u00a0» y réapparaissent dès l'enregistrement. Leurs points de départ et d'arrivée précis et le numéro du client redeviennent visibles de l'opérateur, du gestionnaire de flotte, du support et de l'administrateur.",
+      "shorterOne": "La durée en vigueur passe de {{current}} à {{days}}\u00a0jour\u00a0: des courses encore dans la liste «\u00a0Courses non payées\u00a0» en sortent dès l'enregistrement.",
       "policyOne": "Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour {{days}}\u00a0jour.",
       "back": "Revenir à la saisie",
       "submit": "Confirmer et enregistrer"

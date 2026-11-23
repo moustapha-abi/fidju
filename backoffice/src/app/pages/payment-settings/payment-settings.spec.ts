@@ -489,7 +489,9 @@ describe('Paramètres de paiement', () => {
       expect(text(root.querySelector('#confirm-title'))).toBe(
         'Confirmer une durée de séjour de 1 jour',
       );
-      expect(text(root.querySelector('[data-testid="confirm-text"]'))).toContain('Avec 1 jour,');
+      expect(text(root.querySelector('[data-testid="confirm-text"]'))).toContain(
+        'passe de 90 à 1 jour',
+      );
       expect(text(root.querySelector('[data-testid="confirm-policy"]'))).toBe(
         'Ne confirmez que si la politique de confidentialité et le registre des traitements ont déjà été mis à jour pour 1 jour.',
       );
@@ -529,6 +531,56 @@ describe('Paramètres de paiement', () => {
       expect(text(root.querySelector('[data-testid="confirm-text"]'))).not.toContain(
         'redeviennent visibles',
       );
+    });
+
+    describe('effet annoncé : comparé à la durée en vigueur, pas à 90', () => {
+      const VISIBLE = 'redeviennent visibles';
+      async function confirmFor(current: number, entered: string) {
+        await loadedAdmin({ mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: current });
+        await type(DAYS, entered);
+        submit().click();
+        await settle();
+        http.expectNone(URL);
+        return text(root.querySelector('[data-testid="confirm-text"]'));
+      }
+
+      it('30 → 60 : des courses réapparaissent, avec la visibilité des données', async () => {
+        const t = await confirmFor(30, '60');
+        expect(t).toContain('annonce 90 jours');
+        expect(t).toContain('passe de 30 à 60 jours');
+        expect(t).toContain('réapparaissent');
+        expect(t).toContain(VISIBLE);
+        expect(t).not.toContain('en sortent');
+      });
+
+      it('150 → 120 : des courses sortent de la liste', async () => {
+        const t = await confirmFor(150, '120');
+        expect(t).toContain('passe de 150 à 120 jours');
+        expect(t).toContain('en sortent');
+        expect(t).not.toContain('réapparaissent');
+        expect(t).not.toContain(VISIBLE);
+      });
+
+      it('90 → 120 : réapparition, inchangé', async () => {
+        const t = await confirmFor(90, '120');
+        expect(t).toContain('réapparaissent');
+        expect(t).toContain(VISIBLE);
+      });
+
+      it('90 → 60 : sortie, inchangé', async () => {
+        const t = await confirmFor(90, '60');
+        expect(t).toContain('en sortent');
+        expect(t).not.toContain(VISIBLE);
+      });
+
+      it('120 → 90 : aucune confirmation', async () => {
+        await loadedAdmin({ mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 120 });
+        await type(DAYS, '90');
+        submit().click();
+        await settle();
+        expect(root.querySelector('[data-testid="confirm"]')).toBeNull();
+        expectPut().flush(SAMPLE);
+      });
     });
 
     it('ne laisse pas partir deux envois pendant l’enregistrement', async () => {

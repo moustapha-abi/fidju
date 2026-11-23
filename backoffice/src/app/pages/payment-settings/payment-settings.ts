@@ -181,9 +181,16 @@ export class PaymentSettingsPage implements OnInit {
   protected confirmKey(name: 'title' | 'policy' | 'longer' | 'shorter'): string {
     return `paymentSettings.confirm.${name}${this.confirmDays() === 1 ? 'One' : ''}`;
   }
-  /** Sens de l'écart avec la durée publiée, pour le texte de confirmation. */
+  /** Durée en vigueur, avant la saisie : celle que la confirmation remplace. */
+  protected readonly confirmCurrentDays = computed(
+    () => this.current()?.unpaidRideListingDays ?? PUBLISHED_UNPAID_LISTING_DAYS,
+  );
+  /**
+   * Sens de l'écart avec la durée en vigueur (et non avec la politique publiée) : le serveur applique
+   * la nouvelle durée tout de suite à toutes les courses, l'effet dépend donc de la durée actuelle.
+   */
   protected readonly confirmDirection = computed<'longer' | 'shorter'>(() =>
-    this.confirmDays() > PUBLISHED_UNPAID_LISTING_DAYS ? 'longer' : 'shorter',
+    this.confirmDays() > this.confirmCurrentDays() ? 'longer' : 'shorter',
   );
 
   protected readonly errorKey = errorMessageKey;
