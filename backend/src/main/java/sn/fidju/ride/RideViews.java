@@ -122,6 +122,8 @@ final class RideViews {
      *
      * <ul>
      *   <li>{@code passenger} d'une course hélée : ni compte passager ni client saisi ;
+     *   <li>{@code shiftId} : {@code null} pour le passager (avis de la conformité : identifiant du service du
+     *       chauffeur, sans usage pour lui) ; servi aux autres lecteurs ;
      *   <li>{@code driver} : {@code DriverSummary} exige le prénom du chauffeur, que le cœur ne connaît pas encore
      *       (annuaire des utilisateurs du module {@code account}) ; le chauffeur se retrouve par {@code shiftId}. La note
      *       du chauffeur ({@code driver.averageRating}, ADR 0033) n'est donc jamais servie, ni dans les autres vues, ni
@@ -187,7 +189,7 @@ final class RideViews {
                     customer == null || customer.language() == null ? null : customer.language().code(),
                     null,
                     vehicle,
-                    ride.shiftId(),
+                    reader.isPassengerOnly() ? null : ride.shiftId(),
                     PlaceView.of(ride.pickup()),
                     PlaceView.of(ride.dropoff()),
                     ride.priceEstimateId(),

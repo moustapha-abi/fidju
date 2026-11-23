@@ -138,6 +138,7 @@ class PassengerRideReadApiIntegrationTests {
                 .andExpect(jsonPath("$.pickup.label").value(PICKUP_LABEL))
                 .andExpect(jsonPath("$.dropoff.label").value(DROPOFF_LABEL))
                 .andExpect(jsonPath("$.vehicle.plateNumber").value("ZG-601"))
+                .andExpect(jsonPath("$.shiftId").value(nullValue()))
                 // Le compte du passager est le sien ; ni nom ni numéro (pas de profil passager).
                 .andExpect(jsonPath("$.passenger.id").value(passenger.toString()))
                 .andExpect(jsonPath("$.passenger.displayName").value(nullValue()))
@@ -146,7 +147,7 @@ class PassengerRideReadApiIntegrationTests {
                 .andExpect(jsonPath("$.cancellation").value(nullValue()))
                 .andReturn().getResponse().getContentAsString();
         // Aucune donnée d'un autre acteur : ni le compte du chauffeur, ni sa note.
-        assertThat(body).doesNotContain(driver.toString());
+        assertThat(body).doesNotContain(driver.toString()).doesNotContain(shift.toString());
         assertThat(JSON.readTree(body).path("driver").isNull()).isTrue();
     }
 
@@ -234,7 +235,11 @@ class PassengerRideReadApiIntegrationTests {
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(ids(page)).containsExactly(newest.toString(), middle.toString(), oldest.toString());
-        assertThat(page).doesNotContain(PHONE).doesNotContain(CUSTOMER_NAME).doesNotContain(driver.toString());
+        assertThat(page)
+                .doesNotContain(PHONE)
+                .doesNotContain(CUSTOMER_NAME)
+                .doesNotContain(driver.toString())
+                .doesNotContain(shift.toString());
         // Un passager sans course reçoit une page vide.
         as(UUID.randomUUID(), get(RIDES)).andExpect(status().isOk()).andExpect(jsonPath("$.items").isEmpty());
     }
@@ -351,6 +356,7 @@ class PassengerRideReadApiIntegrationTests {
             assertThat((String) JsonPath.read(page, "$.items[2].passenger.id"))
                     .as(role)
                     .isEqualTo(passenger.toString());
+            assertThat((String) JsonPath.read(page, "$.items[2].shiftId")).as(role).isEqualTo(shift.toString());
             assertThat((String) JsonPath.read(page, "$.items[0].passenger.phoneNumber"))
                     .as(role)
                     .isEqualTo(PHONE);
