@@ -423,6 +423,12 @@ class PaymentSettingsApiIntegrationTests {
                     .as(kept)
                     .isTrue();
         }
+        for (String revoked : new String[] {"DELETE", "TRUNCATE"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.payment_settings', ?)", Boolean.class, revoked))
+                    .as(revoked)
+                    .isFalse();
+        }
     }
 
     // ---------------------------------------------------------------- une seule ligne en vigueur

@@ -262,6 +262,11 @@ BEGIN
     IF to_regclass('"${flyway:defaultSchema}".payment_settings_changes') IS NOT NULL THEN
         REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_settings_changes FROM fidju_app;
     END IF;
+    -- La ligne des paramètres : fidju_app garde SELECT, INSERT et UPDATE, perd DELETE et TRUNCATE. Supprimer la ligne
+    -- remettrait le délai d'attente à null sans trace au journal.
+    IF to_regclass('"${flyway:defaultSchema}".payment_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_settings FROM fidju_app;
+    END IF;
 END
 $$;
 
