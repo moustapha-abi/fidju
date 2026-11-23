@@ -46,4 +46,18 @@ class ModularityTests {
                         .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
                 .contains("account");
     }
+
+    /** L1-NOT-01, partie 2 : {@code notification} écoute l'événement de {@code ride} ; l'inverse n'existe pas. */
+    @Test
+    void notificationListensToRideButRideDoesNotDependOnNotification() {
+        ApplicationModule ride = MODULES.getModuleByName("ride").orElseThrow();
+        ApplicationModule notification = MODULES.getModuleByName("notification").orElseThrow();
+
+        assertThat(ride.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .doesNotContain("notification");
+        assertThat(notification.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .contains("ride");
+    }
 }

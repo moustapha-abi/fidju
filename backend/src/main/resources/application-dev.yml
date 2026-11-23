@@ -29,6 +29,11 @@ fidju:
       per-ip-window: ${FIDJU_ANONYMOUS_LANDMARKS_PER_IP_WINDOW:1m}
       global-limit: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_LIMIT:300}
       global-window: ${FIDJU_ANONYMOUS_LANDMARKS_GLOBAL_WINDOW:1m}
+  notification:
+    push:
+      # Faux fournisseur push sur le poste du développeur : aucune notification n'est envoyée. Hors du profil dev, « fake » se
+      # replie sur aucun envoi (seule la configuration des tests l'admet par une propriété qui leur est réservée).
+      provider: ${FIDJU_NOTIFICATION_PUSH_PROVIDER:fake}
   account:
     keycloak-admin:
       # Faux fournisseur en mémoire sur le poste du développeur : aucun compte n'est créé dans Keycloak.
