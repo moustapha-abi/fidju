@@ -23,7 +23,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import sn.fidju.shared.IdGenerator;
 
 /**
- * Idempotence des opérations de modification du module ({@code recordCashPayment}, clé obligatoire), selon la section
+ * Idempotence des opérations de modification du module ({@code recordCashPayment}, clé obligatoire ;
+ * {@code updatePaymentSettings}, clé facultative : sans clé, rien n'est mémorisé), selon la section
  * « Idempotence » du contrat. Même mécanisme que ceux des modules {@code driver} ({@code ShiftIdempotency}) et
  * {@code ride} ({@code RideIdempotency}), propre au module en attendant le mécanisme commun de {@code sn.fidju.shared}
  * (issue #115), qui les remplacera.

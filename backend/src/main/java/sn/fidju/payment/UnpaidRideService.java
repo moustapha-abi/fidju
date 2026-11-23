@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,7 +33,6 @@ import sn.fidju.ride.RideQueries.UnpaidRidePosition;
  * {@code listRides} ; jamais de motif d'écart, de position ni de donnée du client.
  */
 @Service
-@EnableConfigurationProperties(UnpaidRideListingProperties.class)
 class UnpaidRideService {
 
     private static final Logger log = LoggerFactory.getLogger(UnpaidRideService.class);
@@ -49,7 +47,7 @@ class UnpaidRideService {
     private final ShiftQueries shifts;
     private final PaymentRepository payments;
     private final Clock clock;
-    private final UnpaidRideListingProperties listing;
+    private final PaymentSettingsStore settings;
     private final PaymentDiscrepancyReadTrace trace;
 
     UnpaidRideService(
@@ -57,24 +55,21 @@ class UnpaidRideService {
             ShiftQueries shifts,
             PaymentRepository payments,
             Clock clock,
-            UnpaidRideListingProperties listing,
+            PaymentSettingsStore settings,
             PaymentDiscrepancyReadTrace trace) {
         this.rides = rides;
         this.shifts = shifts;
         this.payments = payments;
         this.clock = clock;
-        this.listing = listing;
+        this.settings = settings;
         this.trace = trace;
-        String warning = UnpaidRideListingProperties.warningFor(listing.unpaidRideListingDays());
-        if (warning != null) {
-            log.warn(warning);
-        }
     }
 
     /**
      * Page de {@code listUnpaidRides}, par heure de fin de course croissante puis par identifiant. Paramètres contrôlés
      * d'abord ({@code limit}, puis curseur). Borne de séjour (ADR 0061, décision 9) : seules les courses dont l'heure de
-     * fin ne précède pas l'heure du serveur moins {@code unpaidRideListingDays} fois 24 heures sont lues, avant tout
+     * fin ne précède pas l'heure du serveur moins {@code unpaidRideListingDays} fois 24 heures (valeur en vigueur des
+     * paramètres de paiement, 90 tant que rien n'est saisi, relue à chaque requête) sont lues, avant tout
      * filtre et toute page ; elle est évaluée à chaque requête (elle relève l'heure de début {@code from} si besoin, sans
      * jamais l'abaisser). Les filtres {@code driverId}, {@code shiftId}, {@code paymentMethod},
      * {@code from} et {@code to} sont appliqués par la lecture des courses ; le filtre {@code overdue}, qui dépend du
@@ -96,7 +91,7 @@ class UnpaidRideService {
         Instant now = clock.instant();
         // Une course reste listée tant que now <= fin + N x 24 h, soit fin >= now - N x 24 h : la borne est inclusive,
         // comme from, et le plus tardif des deux s'applique.
-        Instant listedSince = now.minus(Duration.ofHours(24L * listing.unpaidRideListingDays()));
+        Instant listedSince = now.minus(Duration.ofHours(24L * settings.unpaidRideListingDays()));
         Instant from = filter.from() == null || filter.from().isBefore(listedSince) ? listedSince : filter.from();
         UnpaidRideCriteria criteria = new UnpaidRideCriteria(
                 filter.driverId(),

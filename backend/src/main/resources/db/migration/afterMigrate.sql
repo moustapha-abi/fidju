@@ -249,6 +249,22 @@ BEGIN
 END
 $$;
 
+-- Journal des paramètres de paiement (updatePaymentSettings, L1-PAY-02, V41). Même règle que dispatch_settings_changes :
+-- une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde SELECT et INSERT, perd UPDATE,
+-- DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe. payment_settings, elle, reste
+-- modifiable par fidju_app : le cœur y remplace l'ensemble des paramètres en vigueur.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V41 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait payment_settings_changes adapte ces lignes dans
+-- la même pull request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".payment_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".payment_settings_changes FROM fidju_app;
+    END IF;
+END
+$$;
+
 -- Trace des lectures du motif d'écart hors de la vue de caisse (L1-PAY-01, V36 ; ADR 0063, décision 18). Même règle que
 -- cash_handover_access_traces : une ligne est écrite une fois et jamais modifiée ; fidju_app garde SELECT, INSERT et
 -- DELETE (purge à 3 mois), perd UPDATE et TRUNCATE.
