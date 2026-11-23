@@ -1,8 +1,8 @@
 # 0068 — Carte et localisation des apps mobiles
 
-- Statut : proposée
+- Statut : acceptée
 - Date : 23 novembre 2026
-- Décideur : Moustapha, product owner titulaire. Validation écrite attendue dans l'issue #287 (questions en fin de document).
+- Décideur : Moustapha, product owner titulaire. Accord écrit du 23 novembre 2026 : options A aux questions 1 à 5. Âge maximal d'une commande dans la file locale : laissé ouvert (voir fin de document).
 - Complète : ADR 0014 et ADR 0055 (outillage des apps Flutter : état, navigation, file locale, appels de l'API), ADR 0061 (point 3 : prix vu sans compte ; point 4 : épingle hors zone refusée), ADR 0063 (décisions 7 à 10 : estimation et repères sans compte). S'appuie sur ADR 0022, 0056 et 0065 pour l'app chauffeur, sans les modifier. Aucune ADR existante n'est modifiée ni remplacée.
 - Numérotation : 0068 était libre sur `main` et dans l'historique des branches le 23 novembre 2026 (dernière ADR : 0067).
 - Débloque : L1-RID-01 (issue #287), partie mobile « carte et départ » ; plus tard, la carte de l'app chauffeur.
@@ -144,7 +144,7 @@ Proposé, sans nouvelle règle métier :
 
 L'interaction du départ proposée par l'agent `mobile` (carte déplacée sous un viseur central fixe, bouton « Ma position ») est compatible avec les options A des points 1 et 2 ; sa forme relève de l'agent `design`.
 
-## Décision proposée
+## Décision
 
 1. Carte des deux apps : `maplibre` 0.4 (option 1 A), après un essai préalable réussi ; repli sur `maplibre_gl` 0.28 avec iOS 15.5 au minimum si l'essai échoue sur un point éliminatoire.
 2. Localisation : `geolocator` (option 2 A), derrière une interface de `mobile/shared/` ; app passager en lecture ponctuelle, sans arrière-plan ni service de premier plan, sans `permission_handler`.
@@ -191,7 +191,10 @@ L'interaction du départ proposée par l'agent `mobile` (carte déplacée sous u
 
 La forme de l'attribution ODbL dans l'app chauffeur en kiosque, un temps à vérifier, est réglée par l'avis de l'agent `conformite` (point 3, « Attribution »).
 
-## Questions au product owner titulaire
+## Réponses du product owner titulaire
+
+Le 23 novembre 2026, le titulaire a retenu l'option A aux questions 1 à 5. La question de l'agent `conformite` sur l'âge maximal d'une commande dans la file locale (PR #412) reste ouverte, notée dans l'issue #287 (L1-RID-01) : d'ici sa réponse, la règle générale de l'ADR 0014 s'applique.
+
 
 1. **Bibliothèque de carte** — A : `maplibre` 0.4, après un essai préalable, iOS 15.0 gardé (recommandé) / B : `maplibre_gl` 0.28 d'emblée, paquet plus ancien, iOS 15.5 au minimum.
 2. **Adresse de la carte dans l'app** — A : réglage `FIDJU_MAP_BASE_URL` facultatif, par défaut celui de l'API suivi de `/carte` (recommandé) / B : adresse toujours déduite de celle de l'API, sans réglage propre.
