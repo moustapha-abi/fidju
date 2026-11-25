@@ -382,3 +382,43 @@ Avec un numéro reçu vers le 29 novembre et une séance du 30 novembre au 4 dé
 - [ ] Créneau de repli réservé avec M. THIAM (30 novembre au 4 décembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 15. Point du 25 novembre 2026 : échéance de la réserve « compte Apple »
+
+État à 07 h 40 (heure de Dakar) : rien de consigné dans #11 depuis le 2 novembre. La demande de D-U-N-S du 30 octobre a 26 jours ; le délai de 30 jours annoncé par Google (section 10) tombe le 29 novembre. La décision sur la réserve, attendue avant aujourd'hui, n'est pas prise.
+
+### Faits relevés
+
+- Boîte de courriel reliée à l'équipe, recherche du 25 novembre (`dnb`, « D-U-N-S », « Dun & Bradstreet », « Apple Developer », Kanuuren, tous dossiers, 40 derniers jours) : aucun message. Si cette boîte n'est pas celle déclarée à D&B, le geste 1 reste à faire.
+- Conditions d'Apple pour une organisation, relues sur [developer.apple.com/help/account/membership/program-enrollment](https://developer.apple.com/help/account/membership/program-enrollment/) le 25 novembre 2026 :
+
+| Condition d'Apple (citation) | État pour Kanuuren SUARL |
+| --- | --- |
+| « We don't accept DBAs, fictitious businesses, trade names, or branches » : la raison sociale devient le nom du vendeur | inscrire « KANUUREN SUARL », pas « FIDJU » ; FIDJU reste le nom de l'app |
+| D-U-N-S obligatoire | attendu (section 10) |
+| Titulaire : « owner/founder, executive team member… » | M. THIAM, gérant (ADR 0036) : aucune attestation de tiers à prévoir |
+| « Your work email address needs to be associated with your organization's domain name » | `contact@fidju.sn` (section 1) |
+| Site « publicly available and functional », domaine associé à l'organisation ; page minimale refusée | `https://fidju.sn` : vérifier le jour de la séance que la page cite Kanuuren SUARL (mentions de l'issue #11) |
+| Compte Apple avec double authentification, noms légaux (« an alias, nickname, or company name in the name fields will cause a delay ») | compte Apple de M. THIAM, prénom et nom de sa pièce d'identité |
+| Pièces notariées possibles selon la région ; aucun délai de traitement annoncé | prévoir statuts et RCCM en copie le jour de la séance |
+| 99 USD par an | inchangé |
+
+### Conséquence
+
+Le créneau du 30 novembre au 4 décembre n'est pas réservé. Le message de la section 13 reste valable s'il part au plus tard le vendredi 27 novembre ; au-delà, le repli suivant est la semaine du 7 au 11 décembre, ce qui exclut TestFlight avant le 22 décembre au vu des délais relevés en section 14. Recommandation inchangée : A.
+
+### Gestes du titulaire (15 minutes)
+
+1. Boîte ABI déclarée à D&B : courriel de `dnb.com` (« Promotions » et « Spam » compris).
+2. Recherche « KANUUREN SUARL », Sénégal, dans l'outil d'Apple ; sans résultat, relance par [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV).
+3. Répondre « A » ou « B » sur la réserve ; si A, envoyer le message de la section 13 à M. THIAM avant le 27 novembre.
+4. Noter dans #11 la date et le résultat.
+
+### Cases de l'issue #11 concernées
+
+- [x] Conditions d'Apple pour une organisation relues et rapprochées de Kanuuren SUARL (25 novembre)
+- [ ] Décision sur la réserve « compte Apple » notée dans #11
+- [ ] Numéro trouvé ou relance envoyée à D&B
+- [ ] Créneau réservé avec M. THIAM (30 novembre au 4 décembre, sinon 7 au 11 décembre)
+
+— Équipe FIDJU (agent product-owner)
