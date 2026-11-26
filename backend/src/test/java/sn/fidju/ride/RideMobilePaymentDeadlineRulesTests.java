@@ -153,6 +153,14 @@ class RideMobilePaymentDeadlineRulesTests {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void aDeadlineOnARideWithNothingDueIsRefused() {
+        StoredRide due = ride(PaymentMethod.WAVE, 0L);
+
+        assertThatThrownBy(() -> due.completed(null, COMPLETED, COMPLETED.plusSeconds(300)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     // ---------------------------------------------------------------- outils
 
     /** Course {@code EN_COURSE} attribuée au chauffeur {@link #DRIVER}, prix annoncé 500 et montant dû donné. */

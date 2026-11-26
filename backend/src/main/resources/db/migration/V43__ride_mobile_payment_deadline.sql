@@ -14,14 +14,15 @@
 -- encore terminée, et course terminée avant la première saisie du délai (aucune valeur par défaut du délai, ADR 0009
 -- et ADR 0061 ; la première saisie ne pose jamais d'échéance après coup). Aucun remplissage des courses existantes.
 --
--- Donnée d'exploitation, ni position ni donnée personnelle.
+-- Donnée d'exploitation rattachée à la course (T2 et T5 du registre), pseudonymisée, sans position ni numéro.
 
 ALTER TABLE rides ADD COLUMN mobile_payment_deadline_at timestamptz;
 
--- Une échéance n'existe que sur une course terminée (TERMINEE, ou PAYEE ensuite) et prévue en paiement mobile.
+-- Une échéance n'existe que sur une course terminée (TERMINEE, ou PAYEE ensuite), prévue en paiement mobile et dont
+-- le montant dû n'est pas nul (une course à montant dû nul est réglée d'office et n'attend aucun paiement).
 ALTER TABLE rides ADD CONSTRAINT rides_mobile_payment_deadline_ck CHECK (
     mobile_payment_deadline_at IS NULL
-    OR (status IN ('TERMINEE', 'PAYEE') AND payment_method <> 'CASH'));
+    OR (status IN ('TERMINEE', 'PAYEE') AND payment_method <> 'CASH' AND amount_due_xof > 0));
 
 COMMENT ON COLUMN rides.mobile_payment_deadline_at IS
     'Échéance du paiement mobile (Ride.mobilePaymentDeadlineAt) : fin de course + délai d''attente en vigueur à cet instant ; NULL pour une course en espèces, à montant dû nul, ou terminée sans délai saisi.';

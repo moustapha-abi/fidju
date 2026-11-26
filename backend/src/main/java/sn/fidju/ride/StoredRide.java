@@ -87,9 +87,10 @@ record StoredRide(
         }
         if (mobilePaymentDeadlineAt != null
                 && (paymentMethod == PaymentMethod.CASH
+                        || amountDueXof <= 0L
                         || (status != RideStatus.TERMINEE && status != RideStatus.PAYEE))) {
             throw new IllegalArgumentException(
-                    "Échéance du paiement mobile réservée à une course terminée prévue en paiement mobile.");
+                    "Échéance du paiement mobile réservée à une course terminée, prévue en paiement mobile, à montant dû non nul.");
         }
     }
 

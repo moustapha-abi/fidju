@@ -99,17 +99,31 @@ class RideMobilePaymentDeadlineSchemaIntegrationTests {
                 .hasMessageContaining("rides_mobile_payment_deadline_ck");
     }
 
+    @Test
+    void aRideWithNothingDueNeverHasADeadline() {
+        assertThatThrownBy(() -> insert("TERMINEE", "WAVE", true, 0L))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("rides_mobile_payment_deadline_ck");
+        insert("TERMINEE", "WAVE", false, 0L);
+    }
+
     private void insert(String status, String method, boolean withDeadline) {
+        insert(status, method, withDeadline, 500L);
+    }
+
+    private void insert(String status, String method, boolean withDeadline, long amountDue) {
         jdbc.update(
                 "INSERT INTO fidju.rides (id, origin, status, version, revision, pickup_point, dropoff_point, fare_id,"
                         + " announced_price_xof, discount_xof, amount_due_xof, payment_method, customer_phone,"
                         + " price_estimate_id, created_at, mobile_payment_deadline_at)"
                         + " VALUES (?, 'OPERATEUR', ?, 2, 2, ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
-                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, ?, '+221700000009',"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, ?, ?, ?, '+221700000009',"
                         + " ?, now(), CASE WHEN ? THEN now() + interval '5 minutes' END)",
                 UUID.randomUUID(),
                 status,
                 fare,
+                500L - amountDue,
+                amountDue,
                 method,
                 UUID.randomUUID(),
                 withDeadline);
