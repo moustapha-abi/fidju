@@ -5078,8 +5078,22 @@ paths:
 
         Contrôles portés par le schéma `SafetySettings`, refusés en `400 VALIDATION_ERROR` : champ
         absent, délai inférieur à 1 seconde, liste de numéros vide, numéro hors du format
-        `PhoneNumber` (`+221` suivi de 9 chiffres). Le contrat ne fixe ni borne haute du délai, ni
-        nombre maximal de numéros (question ouverte 66 du README du contrat). Action journalisée.
+        `PhoneNumber` (`+221` suivi de 9 chiffres). `422 IDEMPOTENCY_KEY_REUSED` : même clé, corps
+        différent (section « Idempotence »). La validité fine d'un numéro au-delà du format
+        (`422 INVALID_PHONE_NUMBER`, schéma `PhoneNumber`) n'est pas définie par le contrat à ce
+        jour ; un numéro au bon format est enregistré. Le contrat ne fixe ni borne haute du délai,
+        ni nombre maximal de numéros (question ouverte 66 du README du contrat).
+
+        Action journalisée : auteur (`sub` du jeton, jamais son nom ni son téléphone), heure (UTC),
+        ancien et nouveau délai, nombre de numéros avant et après, et numéros sous forme masquée
+        seulement (par exemple `+22177*****67`). Aucun numéro d'escalade n'apparaît en clair dans
+        le journal, ni dans les journaux techniques, ni dans un message d'erreur : le corps de la
+        requête et la réponse ne sont jamais journalisés, et un `400 VALIDATION_ERROR` ne recopie
+        pas la valeur refusée. Le journal n'est exposé par aucune route ; sa durée de conservation
+        n'est pas fixée.
+
+        Sort d'une alerte en attente d'accusé quand les paramètres changent : non fixé par le
+        contrat (question ouverte 67).
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -5098,6 +5112,8 @@ paths:
                 $ref: '#/components/schemas/SafetySettings'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
