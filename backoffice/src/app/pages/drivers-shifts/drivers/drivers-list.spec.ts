@@ -512,6 +512,14 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
       },
     );
 
+    it('affiche la note maximale au format « 5,0 » avec son libellé accessible', async () => {
+      await load(['ADMIN'], [wire({ averageRating: 5 })]);
+
+      const rating = root.querySelector('[data-testid="drivers-rating"]');
+      expect(text(rating?.querySelector('.rating'))).toBe('5,0');
+      expect(text(rating?.querySelector('.visually-hidden'))).toBe('Note moyenne 5,0 sur 5');
+    });
+
     it('n’arrondit jamais : une note qui n’est pas au dixième est hors contrat', async () => {
       await load(
         ['FLEET_MANAGER'],
