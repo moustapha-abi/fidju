@@ -126,6 +126,8 @@ class RideCompletionApiIntegrationTests {
 
     @BeforeEach
     void twoDriversOnShift() {
+        // Aucun délai d'attente du paiement mobile saisi au départ : chaque test fixe le sien (V41).
+        TestDatabase.owner().update("DELETE FROM fidju.payment_settings");
         emptyRideTables();
         jdbc.update("DELETE FROM fidju.driver_idempotent_requests");
         TestDatabase.owner().update("DELETE FROM fidju.cash_handover_validations");
@@ -148,6 +150,7 @@ class RideCompletionApiIntegrationTests {
 
     @AfterEach
     void leaveNoRide() {
+        TestDatabase.owner().update("DELETE FROM fidju.payment_settings");
         // Les écouteurs de RideStatusChanged tournent dans un autre fil : leurs livraisons sont terminées avant de
         // vider les tables.
         await().atMost(DELIVERY_WAIT).untilAsserted(() -> assertThat(jdbc.queryForObject(
@@ -230,7 +233,7 @@ class RideCompletionApiIntegrationTests {
                 .andExpect(jsonPath("$.announcedPriceXof").value(ANNOUNCED_PRICE))
                 .andExpect(jsonPath("$.discountXof").value(0))
                 .andExpect(jsonPath("$.amountDueXof").value(ANNOUNCED_PRICE))
-                // Pas encore de paiement (ADR 0009) ; échéance du paiement mobile hors de cette partie (L1-PAY-02).
+                // Pas encore de paiement (ADR 0009) ; course en espèces : pas d'échéance du paiement mobile (L1-PAY-02).
                 .andExpect(jsonPath("$.paymentStatus").value(nullValue()))
                 .andExpect(jsonPath("$.finalPriceXof").value(nullValue()))
                 .andExpect(jsonPath("$.paidAt").value(nullValue()))
@@ -311,11 +314,11 @@ class RideCompletionApiIntegrationTests {
     }
 
     /**
-     * Course en mode mobile (Wave) : elle se termine comme une autre et reste {@code TERMINEE} ; l'échéance du paiement
-     * mobile et le message {@code PAYMENT_AWAITED} relèvent de L1-PAY-02 (délai d'attente non fixé, ADR 0009).
+     * Course en mode mobile (Wave), délai d'attente jamais saisi : elle se termine et reste {@code TERMINEE}, sans
+     * échéance (contrat 3.14.0, « Délai d'attente jamais saisi ») ; la première saisie ne lui en donne pas après coup.
      */
     @Test
-    void aRideToBePaidByWaveIsCompletedWithoutDeadline() throws Exception {
+    void aRideToBePaidByWaveWithoutATimeoutIsCompletedWithoutDeadlineForGood() throws Exception {
         UUID ride = insertRide("OPERATEUR", driverA, V1, shiftA, "EN_COURSE", true, ANNOUNCED_PRICE, 200L, "WAVE");
 
         complete(driverA, "DRIVER", ride, UUID.randomUUID(), null)
@@ -328,6 +331,101 @@ class RideCompletionApiIntegrationTests {
                 .andExpect(jsonPath("$.mobilePaymentDeadlineAt").value(nullValue()));
         assertStatus(ride, "TERMINEE");
         assertEventCount(ride, 1);
+        assertThat(storedDeadline(ride)).isNull();
+
+        setMobilePaymentTimeout(300);
+
+        assertThat(storedDeadline(ride)).isNull();
+        as(UUID.randomUUID(), "OPERATOR", get(RIDES + "/" + ride))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mobilePaymentDeadlineAt").value(nullValue()));
+    }
+
+    /**
+     * Course Wave, délai saisi : l'échéance est l'heure de fin de course plus le délai en vigueur, renvoyée par
+     * {@code completeRide}, stockée, servie par {@code getRide}, et jamais modifiée par un changement ultérieur du délai.
+     */
+    @Test
+    void aRideToBePaidByWaveGetsTheCompletionTimePlusTheTimeoutAndKeepsItWhenTheTimeoutChanges() throws Exception {
+        setMobilePaymentTimeout(300);
+        UUID ride = insertRide("OPERATEUR", driverA, V1, shiftA, "EN_COURSE", true, ANNOUNCED_PRICE, 200L, "WAVE");
+
+        String body = complete(driverA, "DRIVER", ride, UUID.randomUUID(), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TERMINEE"))
+                .andExpect(jsonPath("$.mobilePaymentDeadlineAt").value(matchesPattern(UTC_INSTANT)))
+                .andReturn().getResponse().getContentAsString();
+
+        Instant completedAt = Instant.parse(JsonPath.read(body, "$.completedAt"));
+        Instant deadline = Instant.parse(JsonPath.read(body, "$.mobilePaymentDeadlineAt"));
+        assertThat(deadline).isEqualTo(completedAt.plusSeconds(300));
+        assertThat(storedDeadline(ride)).isEqualTo(deadline);
+
+        setMobilePaymentTimeout(900);
+
+        assertThat(storedDeadline(ride)).isEqualTo(deadline);
+        as(driverA, "DRIVER", get(RIDES + "/" + ride))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mobilePaymentDeadlineAt").value(deadline.toString()));
+        as(UUID.randomUUID(), "OPERATOR", get(RIDES + "/" + ride))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mobilePaymentDeadlineAt").value(deadline.toString()));
+    }
+
+    @Test
+    void aRideToBePaidByOrangeMoneyGetsADeadlineToo() throws Exception {
+        setMobilePaymentTimeout(120);
+        UUID ride =
+                insertRide("OPERATEUR", driverA, V1, shiftA, "EN_COURSE", true, ANNOUNCED_PRICE, 200L, "ORANGE_MONEY");
+
+        String body = complete(driverA, "DRIVER", ride, UUID.randomUUID(), null)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(Instant.parse(JsonPath.read(body, "$.mobilePaymentDeadlineAt")))
+                .isEqualTo(Instant.parse(JsonPath.read(body, "$.completedAt")).plusSeconds(120));
+    }
+
+    @Test
+    void aCashRideHasNoDeadlineEvenWithATimeout() throws Exception {
+        setMobilePaymentTimeout(300);
+        UUID ride = insertRide(driverA, V1, shiftA, "EN_COURSE");
+
+        complete(driverA, "DRIVER", ride, UUID.randomUUID(), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("TERMINEE"))
+                .andExpect(jsonPath("$.mobilePaymentDeadlineAt").value(nullValue()));
+        assertThat(storedDeadline(ride)).isNull();
+    }
+
+    @Test
+    void aWaveRideWithNothingDueIsPaidAtOnceWithoutDeadline() throws Exception {
+        setMobilePaymentTimeout(300);
+        UUID ride = insertRide("OPERATEUR", driverA, V1, shiftA, "EN_COURSE", true, ANNOUNCED_PRICE, 0L, "WAVE");
+
+        complete(driverA, "DRIVER", ride, UUID.randomUUID(), null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAYEE"))
+                .andExpect(jsonPath("$.amountDueXof").value(0))
+                .andExpect(jsonPath("$.mobilePaymentDeadlineAt").value(nullValue()));
+        assertThat(storedDeadline(ride)).isNull();
+    }
+
+    /** Délai d'attente en vigueur : écrit directement dans la ligne unique des paramètres (V41). */
+    private void setMobilePaymentTimeout(int seconds) {
+        TestDatabase.owner().update("DELETE FROM fidju.payment_settings");
+        TestDatabase.owner()
+                .update("INSERT INTO fidju.payment_settings (id, mobile_payment_timeout_seconds,"
+                                + " unpaid_ride_listing_days, updated_by_user_id, updated_at)"
+                                + " VALUES (1, ?, 90, ?, now())",
+                        seconds,
+                        UUID.randomUUID());
+    }
+
+    private Instant storedDeadline(UUID ride) {
+        java.sql.Timestamp stored = jdbc.queryForObject(
+                "SELECT mobile_payment_deadline_at FROM fidju.rides WHERE id = ?", java.sql.Timestamp.class, ride);
+        return stored == null ? null : stored.toInstant();
     }
 
     /** La course n'est plus active : le chauffeur peut démarrer une nouvelle course hélée. */

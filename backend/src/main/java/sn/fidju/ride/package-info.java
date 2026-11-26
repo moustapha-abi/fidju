@@ -46,9 +46,17 @@
  * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
+ * <p>Échéance du paiement mobile (L1-PAY-02, partie 4, migration V43) : à {@code completeRide}, une course dont le mode
+ * prévu est mobile ({@code WAVE}, {@code ORANGE_MONEY}) et dont le montant dû n'est pas nul reçoit
+ * {@code mobilePaymentDeadlineAt} = heure de fin de course + délai d'attente en vigueur à cet instant
+ * ({@link sn.fidju.ride.RideRules#mobilePaymentDeadline}) ; sans délai saisi, elle reste {@code null}, et la première
+ * saisie ne la pose jamais après coup. Le délai est lu par la SPI {@link sn.fidju.ride.MobilePaymentTimeouts}, que le
+ * module {@code payment} implémente : {@code payment} dépend déjà de {@code ride}, la dépendance inverse est interdite,
+ * donc l'interface vit dans {@code ride} (comme les SPI de {@code driver}) et aucun cycle n'apparaît.
+ *
  * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
  * suite de L1-RID-01), échéance du paiement mobile à la
- * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
+ * message {@code PAYMENT_AWAITED} à la fin de course (L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
  * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
  * à chaque transition, autres transitions, codes promotionnels (L1-PRC-02, dont la libération à l'annulation), autres

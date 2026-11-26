@@ -114,6 +114,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
     private final ApplicationEventPublisher events;
     private final RideRealtimeMessages realtime;
     private final ObjectMapper mapper;
+    private final MobilePaymentTimeouts mobilePaymentTimeouts;
 
     RideService(
             RideRepository rides,
@@ -127,7 +128,8 @@ class RideService implements RideAssignment, RidePaymentUpdates {
             Clock clock,
             ApplicationEventPublisher events,
             RideRealtimeMessages realtime,
-            ObjectMapper mapper) {
+            ObjectMapper mapper,
+            MobilePaymentTimeouts mobilePaymentTimeouts) {
         this.rides = rides;
         this.shifts = shifts;
         this.availability = availability;
@@ -140,6 +142,7 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         this.events = events;
         this.realtime = realtime;
         this.mapper = mapper;
+        this.mobilePaymentTimeouts = mobilePaymentTimeouts;
     }
 
     /**
@@ -409,9 +412,15 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      *       payée (ADR 0009).
      * </ol>
      *
-     * <p>Hors de cette partie (L1-PAY-02, paramètres non fixés) : échéance du paiement mobile
-     * ({@code mobilePaymentDeadlineAt}, toujours nulle) et message {@code PAYMENT_AWAITED} ; une course en mode mobile
-     * se termine comme une autre. Pas encore : messages WebSocket, push et SMS (l'événement suffit à leurs futurs
+     * <p>Échéance du paiement mobile (L1-PAY-02, partie 4) : pour une course dont le mode prévu est mobile
+     * ({@code WAVE}, {@code ORANGE_MONEY}) et dont le montant dû n'est pas nul, {@code mobilePaymentDeadlineAt} est posée
+     * à la fin de course : heure de fin de course + {@code mobilePaymentTimeoutSeconds} en vigueur à cet instant, lu par
+     * la SPI {@link MobilePaymentTimeouts} ({@link RideRules#mobilePaymentDeadline}). Jamais de valeur par défaut :
+     * sans délai saisi, l'échéance reste {@code null} et la première saisie ne la pose pas après coup. Course en
+     * espèces ou à montant dû nul : pas d'échéance. Elle est écrite avec la transition et ne change plus.
+     *
+     * <p>Hors de cette partie (questions 58 et 59 ouvertes) : message {@code PAYMENT_AWAITED}, paiement mobile et refus
+     * de fermeture du service ({@code WAVE_PAYMENT_PENDING}). Pas encore : messages WebSocket, push et SMS (l'événement suffit à leurs futurs
      * consommateurs). Aucune règle de distance, de durée ni de zone pour la destination : ni le contrat ni le dossier
      * n'en fixent pour la fin de course.
      *
@@ -435,7 +444,9 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         }
 
         Instant now = now();
-        StoredRide completed = rides.updateStatus(ride, ride.completed(order.dropoff(), now));
+        // Échéance du paiement mobile : posée ici, une fois, avec le délai en vigueur à cet instant ; vide sans délai saisi.
+        Instant deadline = RideRules.mobilePaymentDeadline(ride, mobilePaymentTimeouts.currentSeconds(), now);
+        StoredRide completed = rides.updateStatus(ride, ride.completed(order.dropoff(), now, deadline));
         RideStatusChanged.Actor driver = new RideStatusChanged.Actor(reader.userId(), Role.DRIVER);
         recordTransition(ride, completed, driver, order.occurredAt(), now);
         log.info(
