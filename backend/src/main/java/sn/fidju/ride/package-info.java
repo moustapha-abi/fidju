@@ -9,7 +9,9 @@
  * de la course par le chauffeur ({@code POST /api/v1/rides/{rideId}/arrive} et {@code POST /api/v1/rides/{rideId}/start},
  * L1-RID-04, partie 3a), fin de course par le chauffeur ({@code POST /api/v1/rides/{rideId}/complete}, L1-RID-04,
  * partie 3b : passage aussitôt à {@code PAYEE} si le montant dû est nul), consultation d'une course
- * ({@code GET /api/v1/rides/{rideId}}) et liste des courses ({@code GET /api/v1/rides}) ; bascule en dispatch
+ * ({@code GET /api/v1/rides/{rideId}}), journal de ses transitions ({@code GET /api/v1/rides/{rideId}/events}) et liste des
+ * courses ({@code GET /api/v1/rides}), y compris en rôle {@code PASSENGER} (L1-RID-01, partie « lecture » : le passager
+ * ne lit que les courses de son compte, en vue minimisée, et reçoit {@code 404} pour toute autre) ; bascule en dispatch
  * opérateur, file des demandes sans chauffeur ({@code GET /api/v1/dispatch/unassigned-rides}) et attribution manuelle
  * ({@code PUT /api/v1/dispatch/rides/{rideId}/assignment}) (L1-DSP-02, partie 1) ; liste des repères locaux
  * ({@code GET /api/v1/places/landmarks}, L1-RID-02, partie 4a : table {@code landmarks} en lecture seule, remplie par
@@ -44,8 +46,8 @@
  * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
- * <p>Pas encore : lecture et annulation de la course par le passager ({@code getRide}, {@code listRides},
- * {@code cancelRide} en rôle {@code PASSENGER}, suite de L1-RID-01), échéance du paiement mobile à la
+ * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
+ * suite de L1-RID-01), échéance du paiement mobile à la
  * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
  * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur

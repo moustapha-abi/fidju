@@ -17,8 +17,8 @@ import sn.fidju.shared.GeoPoint;
 
 /**
  * Vue d'un événement du journal d'une course ({@code RideEvent}) selon le lecteur : identifiant du compte auteur, motif
- * d'annulation, heure de l'action, position. Les lecteurs passagers ne lisent encore aucune course (L1-RID-01 non
- * réalisée) : leur règle n'est éprouvée qu'ici.
+ * d'annulation, heure de l'action, position. La règle du lecteur passager (aucun compte auteur) est éprouvée ici ;
+ * son accès à ses courses l'est par {@code PassengerRideReadApiIntegrationTests}.
  */
 class RideEventViewTests {
 

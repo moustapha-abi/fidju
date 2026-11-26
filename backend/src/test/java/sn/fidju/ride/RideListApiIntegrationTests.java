@@ -255,9 +255,13 @@ class RideListApiIntegrationTests {
         assertThat(ids(fromFreeTablet)).isEmpty();
     }
 
-    /** Aucune course n'a encore de compte passager (L1-RID-01 non réalisée) : page vide, même avec des courses. */
+    /**
+     * Les courses hélées et saisies par l'opérateur n'ont pas de compte passager : un passager ne les voit jamais (page
+     * vide, comme avant ; sa lecture de ses propres courses est éprouvée par
+     * {@code PassengerRideReadApiIntegrationTests}).
+     */
     @Test
-    void aPassengerGetsAnEmptyPageWhileNoRideIsLinkedToAPassengerAccount() throws Exception {
+    void aPassengerNeverSeesRidesWithoutAPassengerAccount() throws Exception {
         insertHailed(driverA, V1, shiftA, "TERMINEE", "2026-10-30T08:00:00Z");
         insertOperatorRide(null, null, null, "RECHERCHE", PHONE, "2026-10-30T09:00:00Z");
 

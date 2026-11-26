@@ -376,14 +376,21 @@ class RideRepository {
      * identifiant décroissant, strictement après {@code after} s'il est donné.
      *
      * @param onlyDriverId périmètre du chauffeur (ses courses seulement), ou {@code null} pour toutes les courses
+     * @param onlyPassengerId périmètre du passager (les courses de son compte seulement, index partiel de V39), ou
+     *     {@code null}
      * @param size nombre maximal de courses lues
      */
-    List<StoredRide> findPage(RideFilter filter, UUID onlyDriverId, RideCursor.Key after, int size) {
+    List<StoredRide> findPage(
+            RideFilter filter, UUID onlyDriverId, UUID onlyPassengerId, RideCursor.Key after, int size) {
         StringBuilder sql = new StringBuilder(RIDE_COLUMNS).append(" WHERE TRUE");
         MapSqlParameterSource parameters = new MapSqlParameterSource();
         if (onlyDriverId != null) {
             sql.append(" AND driver_id = :onlyDriverId");
             parameters.addValue("onlyDriverId", onlyDriverId);
+        }
+        if (onlyPassengerId != null) {
+            sql.append(" AND passenger_id = :onlyPassengerId");
+            parameters.addValue("onlyPassengerId", onlyPassengerId);
         }
         if (!filter.statuses().isEmpty()) {
             sql.append(" AND status IN (:statuses)");
