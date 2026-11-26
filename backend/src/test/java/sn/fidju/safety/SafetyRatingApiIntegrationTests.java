@@ -397,6 +397,37 @@ class SafetyRatingApiIntegrationTests {
         assertThat(ratingCount()).isZero();
     }
 
+    /**
+     * ADR 0069, décision 3 : la réponse mémorisée est celle que le chauffeur a reçue, déjà masquée. Ni la réponse
+     * d'origine, ni le rejeu, ni la colonne {@code response_body} ne portent l'identifiant du compte du passager.
+     */
+    @Test
+    void theReplayedRatingOfTheDriverNeverCarriesThePassengerAccountIdentifier() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        UUID ride = insertAppRide("TERMINEE", passenger);
+        UUID key = UUID.randomUUID();
+
+        String first = rate(driver, "DRIVER", key, body(ride, 4))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.targetUserId").value(org.hamcrest.Matchers.nullValue()))
+                .andReturn().getResponse().getContentAsString();
+        String replayed = rate(driver, "DRIVER", key, body(ride, 4))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.targetUserId").value(org.hamcrest.Matchers.nullValue()))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(first).doesNotContain(passenger.toString());
+        assertThat(replayed).doesNotContain(passenger.toString());
+        String stored = jdbc.queryForObject(
+                "SELECT response_body FROM fidju.safety_idempotent_requests WHERE caller_id = ? AND idempotency_key = ?",
+                String.class,
+                driver,
+                key);
+        assertThat(stored).isNotNull().doesNotContain(passenger.toString());
+        assertThat(ratingCount()).isEqualTo(1);
+    }
+
     @Test
     void theSameKeyWithAnotherBodyIsRefused() throws Exception {
         UUID ride = insertAppRide("TERMINEE", UUID.randomUUID());
