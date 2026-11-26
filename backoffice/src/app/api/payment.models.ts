@@ -66,3 +66,36 @@ export interface PaymentPage extends PageInfo {
 export interface UnpaidRidePage extends PageInfo {
   items: UnpaidRide[];
 }
+
+/**
+ * `components.schemas.PaymentSettings` : paramètres de paiement en vigueur (ADR 0009, ADR 0061).
+ * `getPaymentSettings` répond toujours `200`.
+ */
+export interface PaymentSettings {
+  /**
+   * Délai d'attente du paiement mobile, en secondes (`int32`, minimum 1). `null` tant qu'aucun
+   * `updatePaymentSettings` n'a réussi : le contrat ne fixe aucune valeur par défaut ; jamais
+   * `null` ensuite.
+   */
+  mobilePaymentTimeoutSeconds: number | null;
+  /** Durée de séjour dans « Courses non payées », en jours (de 1 à 364). Toujours présente. */
+  unpaidRideListingDays: number;
+}
+
+/**
+ * `components.schemas.PaymentSettingsUpdate` : le délai d'attente est obligatoire à chaque
+ * requête, première saisie comprise ; la durée de séjour est facultative (absente, la valeur en
+ * vigueur reste inchangée).
+ */
+export interface PaymentSettingsUpdate {
+  mobilePaymentTimeoutSeconds: number;
+  unpaidRideListingDays?: number;
+}
+
+/** Bornes du contrat, seules appliquées par le back-office (aucun plafond métier). */
+export const PAYMENT_SETTINGS_LIMITS = {
+  /** `PaymentSettingsUpdate.mobilePaymentTimeoutSeconds` : `minimum: 1`, `format: int32`. */
+  timeout: { min: 1, max: 2_147_483_647 },
+  /** `PaymentSettingsUpdate.unpaidRideListingDays` : de 1 à 364. */
+  listingDays: { min: 1, max: 364 },
+} as const;

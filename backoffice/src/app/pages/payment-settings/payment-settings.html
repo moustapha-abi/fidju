@@ -1,0 +1,241 @@
+<header class="page-header">
+  <h1 class="page-title">{{ 'nav.paymentSettings' | translate }}</h1>
+  <p class="page-intro">{{ 'paymentSettings.intro' | translate }}</p>
+</header>
+
+<div class="notice-zone" role="status" aria-live="polite">
+  @if (notice(); as current) {
+    <div class="alert alert-success" data-testid="notice">
+      {{ 'paymentSettings.notice.' + current | translate }}
+    </div>
+  }
+</div>
+
+@if (state().kind === 'loading') {
+  <div class="state state-loading" role="status">
+    <span class="spinner" aria-hidden="true"></span>
+    <p>{{ 'paymentSettings.loading' | translate }}</p>
+  </div>
+} @else if (loadError(); as failure) {
+  <div class="state state-error" role="alert">
+    <p>{{ errorKey(failure) | translate }}</p>
+    @if (failure.status === 401) {
+      <button type="button" class="btn btn-secondary" (click)="reconnect()">
+        {{ 'auth.expired.reconnect' | translate }}
+      </button>
+    } @else if (failure.status !== 403) {
+      <button type="button" class="btn btn-secondary" (click)="retry()">
+        {{ 'common.retry' | translate }}
+      </button>
+    } @else {
+      <fj-back-home />
+    }
+  </div>
+} @else if (current(); as settings) {
+  <section class="block" aria-labelledby="current-title">
+    <h2 id="current-title" class="block-title">
+      {{ 'paymentSettings.current.title' | translate }}
+    </h2>
+    <dl class="values" data-testid="current-values">
+      <div
+        class="value-card"
+        [class.value-card-unset]="settings.mobilePaymentTimeoutSeconds === null"
+      >
+        <dt class="value-label">{{ 'paymentSettings.current.timeout' | translate }}</dt>
+        @if (settings.mobilePaymentTimeoutSeconds === null) {
+          <dd class="value-unset" data-testid="value-mobilePaymentTimeoutSeconds">
+            {{ 'paymentSettings.current.notEntered' | translate }}
+          </dd>
+        } @else {
+          <dd class="value-amount" data-testid="value-mobilePaymentTimeoutSeconds">
+            {{
+              'paymentSettings.current.seconds'
+                | translate: { value: settings.mobilePaymentTimeoutSeconds | fjInteger }
+            }}
+          </dd>
+        }
+      </div>
+      <div class="value-card">
+        <dt class="value-label">{{ 'paymentSettings.current.listingDays' | translate }}</dt>
+        <dd class="value-amount" data-testid="value-unpaidRideListingDays">
+          {{
+            (settings.unpaidRideListingDays === 1
+              ? 'paymentSettings.current.day'
+              : 'paymentSettings.current.days'
+            ) | translate: { value: settings.unpaidRideListingDays | fjInteger }
+          }}
+        </dd>
+      </div>
+    </dl>
+    @if (settings.mobilePaymentTimeoutSeconds === null) {
+      <div class="alert alert-info" data-testid="not-set">
+        <p class="alert-text strong">{{ 'paymentSettings.notSet.title' | translate }}</p>
+        <p class="alert-text">{{ 'paymentSettings.notSet.text' | translate }}</p>
+      </div>
+    }
+    @if (differsFromPublished()) {
+      <p class="alert alert-info" data-testid="differs-notice">
+        {{ 'paymentSettings.current.differs' | translate: { published: publishedDays } }}
+      </p>
+    }
+    @if (!isAdmin()) {
+      <p class="read-only-note" data-testid="read-only">
+        {{ 'paymentSettings.readOnly' | translate }}
+      </p>
+    }
+  </section>
+
+  @if (isAdmin()) {
+    <section class="block" aria-labelledby="form-title">
+      <h2 id="form-title" class="block-title">
+        {{
+          (settings.mobilePaymentTimeoutSeconds === null
+            ? 'paymentSettings.form.titleFirst'
+            : 'paymentSettings.form.title'
+          ) | translate
+        }}
+      </h2>
+
+      @if (step() === 'edit') {
+        <form class="form settings-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+          <p class="form-text">{{ 'paymentSettings.form.format' | translate }}</p>
+          <div class="fields">
+            <div class="field">
+              <label class="field-label" for="payment-timeout">
+                {{ 'paymentSettings.form.timeout' | translate }}
+              </label>
+              <input
+                class="field-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                id="payment-timeout"
+                formControlName="mobilePaymentTimeoutSeconds"
+                [attr.aria-invalid]="
+                  isRefused('mobilePaymentTimeoutSeconds') ||
+                  (form.controls.mobilePaymentTimeoutSeconds.invalid &&
+                    form.controls.mobilePaymentTimeoutSeconds.touched)
+                "
+                aria-describedby="payment-timeout-help payment-timeout-error"
+              />
+              <p class="field-help" id="payment-timeout-help">
+                {{
+                  (settings.mobilePaymentTimeoutSeconds === null
+                    ? 'paymentSettings.form.timeoutHelpFirst'
+                    : 'paymentSettings.form.timeoutHelp'
+                  ) | translate
+                }}
+              </p>
+              <fj-field-message
+                messageId="payment-timeout-error"
+                [control]="form.controls.mobilePaymentTimeoutSeconds"
+                [serverKey]="
+                  isRefused('mobilePaymentTimeoutSeconds')
+                    ? 'paymentSettings.form.serverRefused'
+                    : null
+                "
+              />
+            </div>
+            <div class="field">
+              <label class="field-label" for="payment-listing-days">
+                {{ 'paymentSettings.form.listingDays' | translate }}
+              </label>
+              <input
+                class="field-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                id="payment-listing-days"
+                formControlName="unpaidRideListingDays"
+                [attr.aria-invalid]="
+                  isRefused('unpaidRideListingDays') ||
+                  (form.controls.unpaidRideListingDays.invalid &&
+                    form.controls.unpaidRideListingDays.touched)
+                "
+                aria-describedby="payment-listing-days-help payment-listing-days-error"
+              />
+              <p class="field-help" id="payment-listing-days-help">
+                {{
+                  'paymentSettings.form.listingDaysHelp'
+                    | translate: { published: publishedDays, max: limits.listingDays.max }
+                }}
+              </p>
+              <fj-field-message
+                messageId="payment-listing-days-error"
+                [control]="form.controls.unpaidRideListingDays"
+                [serverKey]="
+                  isRefused('unpaidRideListingDays') ? 'paymentSettings.form.serverRefused' : null
+                "
+              />
+            </div>
+          </div>
+          <p class="form-text">{{ 'paymentSettings.form.effect' | translate }}</p>
+
+          @if (saveError(); as failure) {
+            <fj-error-alert
+              [error]="failure"
+              [focusTarget]="true"
+              [messageOverride]="saveErrorOverride(failure)"
+            />
+          }
+
+          <div class="form-actions">
+            @if (incomplete()) {
+              <p class="field-help action-hint" id="payment-empty">
+                {{ 'paymentSettings.form.emptyHint' | translate }}
+              </p>
+            } @else if (unchanged()) {
+              <p class="field-help action-hint" id="payment-unchanged">
+                {{ 'paymentSettings.form.unchangedHint' | translate }}
+              </p>
+            }
+            <button
+              type="submit"
+              class="btn btn-primary"
+              [disabled]="!changed() || refreshing()"
+              [fjBusy]="busy()"
+              [attr.aria-describedby]="
+                incomplete() ? 'payment-empty' : unchanged() ? 'payment-unchanged' : null
+              "
+            >
+              {{ (busy() ? 'common.saving' : 'paymentSettings.form.submit') | translate }}
+            </button>
+          </div>
+        </form>
+      } @else {
+        <div class="form" role="group" aria-labelledby="confirm-title" data-testid="confirm">
+          <h3 #confirmHeading id="confirm-title" class="confirm-title" tabindex="-1">
+            {{ confirmKey('title') | translate: { days: confirmDays() | fjInteger } }}
+          </h3>
+          <p class="alert alert-info" data-testid="confirm-text">
+            {{ 'paymentSettings.confirm.published' | translate: { published: publishedDays } }}
+            {{
+              confirmKey(confirmDirection())
+                | translate
+                  : {
+                      days: confirmDays() | fjInteger,
+                      current: confirmCurrentDays() | fjInteger,
+                    }
+            }}
+          </p>
+          <p class="form-text" data-testid="confirm-policy">
+            {{ confirmKey('policy') | translate: { days: confirmDays() | fjInteger } }}
+          </p>
+          <div class="form-actions">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              [disabled]="saving()"
+              (click)="backToEdit()"
+            >
+              {{ 'paymentSettings.confirm.back' | translate }}
+            </button>
+            <button type="button" class="btn btn-primary" [fjBusy]="saving()" (click)="confirm()">
+              {{ (saving() ? 'common.saving' : 'paymentSettings.confirm.submit') | translate }}
+            </button>
+          </div>
+        </div>
+      }
+    </section>
+  }
+}

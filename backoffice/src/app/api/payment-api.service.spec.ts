@@ -113,4 +113,76 @@ describe('PaymentApi', () => {
       expect(failure).toMatchObject({ status });
     });
   });
+
+  describe('paramètres de paiement', () => {
+    const SETTINGS_URL = '/api/v1/admin/payment/settings';
+    /** Valeurs d'exemple des tests : aucune n'est une valeur recommandée. */
+    const SAMPLE = { mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 90 };
+
+    it('lit les paramètres en vigueur (getPaymentSettings, 200)', async () => {
+      const result = firstValueFrom(api.getPaymentSettings());
+
+      const request = http.expectOne(SETTINGS_URL);
+      expect(request.request.method).toBe('GET');
+      request.flush(SAMPLE);
+
+      expect(await result).toEqual(SAMPLE);
+    });
+
+    it('rend un délai à null tel quel quand il n’a jamais été saisi', async () => {
+      const result = firstValueFrom(api.getPaymentSettings());
+
+      http
+        .expectOne(SETTINGS_URL)
+        .flush({ mobilePaymentTimeoutSeconds: null, unpaidRideListingDays: 90 });
+
+      expect((await result).mobilePaymentTimeoutSeconds).toBeNull();
+    });
+
+    it('enregistre en PUT avec la clé d’idempotence (updatePaymentSettings)', async () => {
+      const body = { mobilePaymentTimeoutSeconds: 321, unpaidRideListingDays: 120 };
+      const result = firstValueFrom(api.updatePaymentSettings(body, 'cle-1'));
+
+      const request = http.expectOne(SETTINGS_URL);
+      expect(request.request.method).toBe('PUT');
+      expect(request.request.body).toEqual(body);
+      expect(request.request.headers.get('Idempotency-Key')).toBe('cle-1');
+      request.flush({ ...SAMPLE, unpaidRideListingDays: 120 });
+
+      expect(await result).toEqual({
+        settings: { ...SAMPLE, unpaidRideListingDays: 120 },
+        replayed: false,
+      });
+    });
+
+    it('n’envoie pas d’en-tête Idempotency-Key sans clé (facultatif dans le contrat)', () => {
+      api.updatePaymentSettings({ mobilePaymentTimeoutSeconds: 321 }).subscribe();
+
+      const request = http.expectOne(SETTINGS_URL);
+      expect(request.request.headers.has('Idempotency-Key')).toBe(false);
+      request.flush(SAMPLE);
+    });
+
+    it('signale une réponse rejouée (en-tête Idempotent-Replayed: true)', async () => {
+      const result = firstValueFrom(
+        api.updatePaymentSettings({ mobilePaymentTimeoutSeconds: 321 }, 'cle-1'),
+      );
+
+      http.expectOne(SETTINGS_URL).flush(SAMPLE, { headers: { 'Idempotent-Replayed': 'true' } });
+
+      expect((await result).replayed).toBe(true);
+    });
+
+    it.each([400, 401, 403])('rend le refus %i du serveur en erreur lisible', async (status) => {
+      const result = firstValueFrom(
+        api.updatePaymentSettings({ mobilePaymentTimeoutSeconds: 321 }, 'cle-1'),
+      );
+      http
+        .expectOne(SETTINGS_URL)
+        .flush(problem(status, 'ERREUR'), { status, statusText: 'Erreur' });
+
+      const failure = await result.catch((error: unknown) => toApiError(error));
+      expect(failure).toMatchObject({ status });
+    });
+  });
 });
