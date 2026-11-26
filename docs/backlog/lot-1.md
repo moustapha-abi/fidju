@@ -782,6 +782,8 @@ Critères d'acceptation
 - L'alerte demande une confirmation pour éviter les déclenchements accidentels.
 - L'opérateur la reçoit immédiatement avec la course, les personnes et la position ; un SMS part si le back-office n'accuse pas réception.
 
+Note de contrat (3.16.0, issue #291) : tant que les paramètres d'escalade n'ont jamais été saisis, `getSafetySettings` répond `404 SAFETY_SETTINGS_NOT_SET` ; la règle d'envoi du SMS dans ce cas reste à décider par le product owner titulaire (question ouverte 65 de `docs/api/README.md`), comme le plafond du nombre de numéros (question 66).
+
 ### L1-SAF-02 — Notation mutuelle
 
 - Module : safety
