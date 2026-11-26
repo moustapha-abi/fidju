@@ -45,6 +45,16 @@
  * chaque paiement passe par {@code PaymentView.of(StoredPayment, PaymentReader)} (motif d'écart selon le lecteur).
  * L'accès du support est journalisé, identifiants seulement. Aucune migration.
  *
+ * <p>L1-PAY-02, partie 3b : paramètres de paiement ({@code GET} et {@code PUT /api/v1/admin/payment/settings},
+ * {@code getPaymentSettings} et {@code updatePaymentSettings}, contrat 3.14.0 ; {@code PaymentSettingsController},
+ * {@code PaymentSettingsAdministration}, {@code PaymentSettingsStore}, migration V41). Délai d'attente du paiement
+ * mobile sans valeur par défaut (absent, {@code null}, tant qu'aucune saisie n'a réussi, jamais remis à {@code null}
+ * ensuite) et durée de séjour de {@code listUnpaidRides} (90 jours tant que rien n'est saisi, ADR 0061, décision 9),
+ * lue à chaque requête par {@code UnpaidRideService} : la propriété {@code fidju.payment.unpaid-ride-listing-days} est
+ * supprimée. Modification réservée à {@code ADMIN}, journalisée ({@code payment_settings_changes}), idempotence
+ * facultative par {@link PaymentIdempotency}. Le délai saisi n'a pas encore d'effet sur les courses : l'échéance
+ * {@code Ride.mobilePaymentDeadlineAt} sera posée à la fin d'une course Wave (partie ultérieure).
+ *
  * <p>Pas encore : annulation du paiement mobile
  * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), paiement Wave, webhooks,
  * remboursements, reçus, messages WebSocket.

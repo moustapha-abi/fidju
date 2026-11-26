@@ -194,12 +194,9 @@ fidju:
   #   # PaymentDiscrepancyReadTraceProperties. Purge une fois par heure.
   #   discrepancy-read-trace:
   #     retention: P3M
-  #   # Durée de séjour d'une course impayée dans listUnpaidRides, en jours de 24 heures depuis la fin de la course
-  #   # (ADR 0061, décision 9 ; PaymentSettings.unpaidRideListingDays du contrat). Défaut 90, de 1 à 364 : une autre
-  #   # valeur empêche le cœur de démarrer. Toute autre valeur que 90 impose de mettre à jour au préalable la politique
-  #   # de confidentialité et le registre des traitements (avis de l'agent conformité) ; un avertissement est journalisé
-  #   # au démarrage. Remplacée par la table des paramètres d'administration quand elle existera.
-  #   unpaid-ride-listing-days: 90
+  #   # La durée de séjour d'une course impayée dans listUnpaidRides n'est plus une propriété : elle est lue dans les
+  #   # paramètres de paiement (updatePaymentSettings, table payment_settings), 90 jours tant que rien n'est saisi
+  #   # (ADR 0061, décision 9).
   # pricing:
   #   idempotent-responses:
   #     retention: 24h
