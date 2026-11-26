@@ -47,6 +47,23 @@ class ModularityTests {
                 .contains("account");
     }
 
+    /**
+     * L1-SAF-02, partie 1 : la SPI {@code DriverRatingProvider} est définie par {@code driver} et implémentée par
+     * {@code safety} ; la dépendance va de {@code safety} vers {@code driver}, jamais l'inverse.
+     */
+    @Test
+    void safetyImplementsTheDriverRatingProviderButDriverDoesNotDependOnSafety() {
+        ApplicationModule driver = MODULES.getModuleByName("driver").orElseThrow();
+        ApplicationModule safety = MODULES.getModuleByName("safety").orElseThrow();
+
+        assertThat(driver.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .doesNotContain("safety");
+        assertThat(safety.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .contains("driver");
+    }
+
     /** L1-NOT-01, partie 2 : {@code notification} écoute l'événement de {@code ride} ; l'inverse n'existe pas. */
     @Test
     void notificationListensToRideButRideDoesNotDependOnNotification() {

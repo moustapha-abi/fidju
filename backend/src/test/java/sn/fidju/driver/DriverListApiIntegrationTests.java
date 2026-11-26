@@ -124,6 +124,7 @@ class DriverListApiIntegrationTests {
     @AfterEach
     void removeTestRows() {
         for (UUID ride : rides) {
+            jdbc.update("DELETE FROM fidju.ratings WHERE ride_id = ?", ride);
             jdbc.update("DELETE FROM fidju.ride_events WHERE ride_id = ?", ride);
             jdbc.update("DELETE FROM fidju.rides WHERE id = ?", ride);
         }
@@ -477,6 +478,92 @@ class DriverListApiIntegrationTests {
         }
     }
 
+    // ---------------------------------------------------------------- note moyenne calculée (ADR 0033, L1-SAF-02)
+
+    @ParameterizedTest(name = "note calculée en {0}")
+    @ValueSource(strings = {"FLEET_MANAGER", "ADMIN"})
+    void fleetManagerAndAdminReceiveTheRoundedAverageOverTheTwelveMonthsAndNullBelowTheThreshold(String role)
+            throws Exception {
+        UUID rideOfRatings = insertRide(null, null, null, "TERMINEE");
+        // 20 notes de total 87 (4,35) : 4.4 ; 20 notes de total 93 (4,65) : 4.7 ; 8 notes de total 38 (4,75) : 4.8 ;
+        // 5 notes de total 25 : 5.0 ; 4 notes : null.
+        UUID a = insertDriver("Prenom", "Aaa", "+221700001201", "MAT-T201", true);
+        UUID b = insertDriver("Prenom", "Bbb", "+221700001202", "MAT-T202", true);
+        UUID c = insertDriver("Prenom", "Ccc", "+221700001203", "MAT-T203", true);
+        UUID d = insertDriver("Prenom", "Ddd", "+221700001204", "MAT-T204", true);
+        UUID e = insertDriver("Prenom", "Eee", "+221700001205", "MAT-T205", true);
+        insertRatings(rideOfRatings, a, 20, 87, "1 day");
+        insertRatings(rideOfRatings, b, 20, 93, "1 day");
+        insertRatings(rideOfRatings, c, 8, 38, "1 day");
+        insertRatings(rideOfRatings, d, 5, 25, "1 day");
+        insertRatings(rideOfRatings, e, 4, 20, "1 day");
+
+        String body = asRole(role, get(DRIVERS)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+
+        // Valeurs JSON exactes (nombre à une décimale), jamais 4.35 ni 5.
+        List<Map<String, Object>> items = JsonPath.read(body, "$.items");
+        assertThat(items).extracting(item -> item.get("lastName")).containsExactly("Aaa", "Bbb", "Ccc", "Ddd", "Eee");
+        assertThat(body).contains("\"averageRating\":4.4", "\"averageRating\":4.7", "\"averageRating\":4.8",
+                "\"averageRating\":5.0", "\"averageRating\":null");
+        assertThat(((Number) items.get(0).get("averageRating")).doubleValue()).isEqualTo(4.4);
+        assertThat(((Number) items.get(1).get("averageRating")).doubleValue()).isEqualTo(4.7);
+        assertThat(((Number) items.get(2).get("averageRating")).doubleValue()).isEqualTo(4.8);
+        assertThat(((Number) items.get(3).get("averageRating")).doubleValue()).isEqualTo(5.0);
+        assertThat(items.get(4)).containsEntry("averageRating", null);
+    }
+
+    @Test
+    void aRatingRecordedMoreThanTwelveMonthsAgoIsNotCountedAndAFirstOneJustInsideIs() throws Exception {
+        UUID rideOfRatings = insertRide(null, null, null, "TERMINEE");
+        UUID withOld = insertDriver("Prenom", "Aaa", "+221700001211", "MAT-T211", true);
+        UUID withRecent = insertDriver("Prenom", "Bbb", "+221700001212", "MAT-T212", true);
+        // Quatre notes récentes et une de 13 mois : seules quatre comptent, donc null.
+        insertRatings(rideOfRatings, withOld, 4, 20, "1 day");
+        insertRating(rideOfRatings, withOld, "PASSENGER", 5, "13 months");
+        // Quatre notes récentes et une de 11 mois : cinq comptent.
+        insertRatings(rideOfRatings, withRecent, 4, 20, "1 day");
+        insertRating(rideOfRatings, withRecent, "PASSENGER", 5, "11 months");
+
+        String body = asRole("FLEET_MANAGER", get(DRIVERS)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+
+        List<Map<String, Object>> items = JsonPath.read(body, "$.items");
+        assertThat(items.get(0)).containsEntry("averageRating", null);
+        assertThat(((Number) items.get(1).get("averageRating")).doubleValue()).isEqualTo(5.0);
+    }
+
+    @Test
+    void theNotesAGivenByDriversNeverCountInADriversAverage() throws Exception {
+        UUID rideOfRatings = insertRide(null, null, null, "TERMINEE");
+        UUID target = insertDriver("Prenom", "Aaa", "+221700001221", "MAT-T221", true);
+        insertRatings(rideOfRatings, target, 4, 20, "1 day");
+        // Notes du côté chauffeur vers passager visant le même compte : jamais comptées.
+        insertRating(rideOfRatings, target, "DRIVER", 1, "1 day");
+
+        String body = asRole("ADMIN", get(DRIVERS)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+
+        List<Map<String, Object>> items = JsonPath.read(body, "$.items");
+        assertThat(items.get(0)).containsEntry("averageRating", null);
+    }
+
+    @ParameterizedTest(name = "pas de note, même existante, en {0}")
+    @ValueSource(strings = {"OPERATOR", "SUPPORT"})
+    void operatorAndSupportDoNotReceiveTheRatingEvenWhenRatingsExist(String role) throws Exception {
+        UUID rideOfRatings = insertRide(null, null, null, "TERMINEE");
+        UUID rated = insertDriver("Prenom", "Aaa", "+221700001231", "MAT-T231", true);
+        insertRatings(rideOfRatings, rated, 20, 87, "1 day");
+
+        String body = asRole(role, get(DRIVERS)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+
+        List<Map<String, Object>> items = JsonPath.read(body, "$.items");
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).keySet()).containsExactlyInAnyOrderElementsOf(KEYS_WITHOUT_RATING);
+        assertThat(body).doesNotContain("averageRating").doesNotContain("4.4");
+    }
+
     @Test
     void aBackOfficeAccountWithBothRolesSeesTheRating() throws Exception {
         insertDriver("Prenom", "Aaa", "+221700001121", "MAT-T121", true);
@@ -593,6 +680,31 @@ class DriverListApiIntegrationTests {
                 endedAt == null ? null : 1010L);
         shifts.add(id);
         return id;
+    }
+
+    /** {@code count} notes de passagers au chauffeur, de total {@code sum} (notes de 1 à 5), enregistrées il y a {@code age}. */
+    private void insertRatings(UUID ride, UUID target, int count, int sum, String age) {
+        int remaining = sum;
+        for (int i = 0; i < count; i++) {
+            int left = count - i - 1;
+            int score = Math.min(5, remaining - left);
+            insertRating(ride, target, "PASSENGER", score, age);
+            remaining -= score;
+        }
+        assertThat(remaining).isZero();
+    }
+
+    private void insertRating(UUID ride, UUID target, String raterRole, int score, String age) {
+        jdbc.update(
+                "INSERT INTO fidju.ratings (id, ride_id, rater_user_id, rater_role, target_user_id, score, created_at)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, now() - ?::interval)",
+                UUID.randomUUID(),
+                ride,
+                UUID.randomUUID(),
+                raterRole,
+                target,
+                score,
+                age);
     }
 
     /**
