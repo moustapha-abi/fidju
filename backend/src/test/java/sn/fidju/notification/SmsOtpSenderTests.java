@@ -22,7 +22,7 @@ class SmsOtpSenderTests {
     @Test
     void authorizeDelegatesToThePolicyAndSendDelegatesToTheGateway() {
         SmsOtpSender sender = new SmsOtpSender(
-                (recipient, code, language) -> calls.add("send " + recipient.value() + " " + language),
+                loginCodeOnly((recipient, code, language) -> calls.add("send " + recipient.value() + " " + language)),
                 recipient -> calls.add("authorize " + recipient.value()));
 
         sender.authorize(PHONE);
@@ -34,7 +34,7 @@ class SmsOtpSenderTests {
     @Test
     void policyRefusalBecomesTheSingleSendErrorWithoutSendingAnything() {
         SmsOtpSender sender = new SmsOtpSender(
-                (recipient, code, language) -> calls.add("send"),
+                loginCodeOnly((recipient, code, language) -> calls.add("send")),
                 recipient -> {
                     throw new SmsDeliveryException();
                 });
@@ -49,9 +49,9 @@ class SmsOtpSenderTests {
     @Test
     void providerFailureBecomesTheSameSendError() {
         SmsOtpSender sender = new SmsOtpSender(
-                (recipient, code, language) -> {
+                loginCodeOnly((recipient, code, language) -> {
                     throw new SmsDeliveryException(new IllegalStateException("panne"));
-                },
+                }),
                 recipient -> {});
 
         assertThatThrownBy(() -> sender.sendLoginCode(PHONE, new LoginCode("53142768"), Language.FR))
@@ -64,9 +64,9 @@ class SmsOtpSenderTests {
     void anyOtherGatewayExceptionIsRethrownAsIs() {
         IllegalStateException failure = new IllegalStateException("inattendu");
         SmsOtpSender sender = new SmsOtpSender(
-                (recipient, code, language) -> {
+                loginCodeOnly((recipient, code, language) -> {
                     throw failure;
-                },
+                }),
                 recipient -> {});
 
         assertThatThrownBy(() -> sender.sendLoginCode(PHONE, new LoginCode("53142768"), null))
@@ -82,5 +82,25 @@ class SmsOtpSenderTests {
                     sender.sendLoginCode(PHONE, new LoginCode("53142768"), null);
                 })
                 .doesNotThrowAnyException();
+    }
+
+    /** Passerelle de test réduite au code de connexion ; le SMS de course n'est jamais attendu ici. */
+    @FunctionalInterface
+    private interface LoginCodeGateway {
+        void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language);
+    }
+
+    private static SmsGateway loginCodeOnly(LoginCodeGateway delegate) {
+        return new SmsGateway() {
+            @Override
+            public void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language) {
+                delegate.sendLoginCode(recipient, code, language);
+            }
+
+            @Override
+            public void sendRideStep(PhoneNumber recipient, String text) {
+                throw new AssertionError("SMS de course inattendu dans les tests du code de connexion.");
+            }
+        };
     }
 }

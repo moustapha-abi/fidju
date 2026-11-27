@@ -233,6 +233,67 @@ class LafricaMobileSmsGatewayTests {
                 .contains("password=absent");
     }
 
+    // --- SMS de course (L1-NOT-01, partie 3)
+
+    private static final String RIDE_TEXT = "Course acceptee. Votre chauffeur est en route.";
+
+    private void sendRideStep(LafricaMobileSmsGateway gateway) {
+        gateway.sendRideStep(PhoneNumber.of(NUMBER), RIDE_TEXT);
+    }
+
+    private static void assertNoNumberNoText(String text) {
+        assertThat(text).doesNotContain(NUMBER).doesNotContain("770000301").doesNotContain(RIDE_TEXT).doesNotContain(PASSWORD);
+    }
+
+    @Test
+    void rideStepSendsTheTextAndTheNumberAndLogsNeitherInClear(CapturedOutput output) throws Exception {
+        sendRideStep(gateway());
+
+        assertThat(received).hasSize(1);
+        Map<String, String> body = JSON.readValue(received.get(0).body(), new TypeReference<>() {});
+        assertThat(body)
+                .containsOnlyKeys("accountid", "password", "sender", "text", "to")
+                .containsEntry("sender", "Fidju")
+                .containsEntry("to", NUMBER)
+                .containsEntry("text", RIDE_TEXT);
+        assertThat(output.getAll()).contains("+22177*****01").contains("12345666");
+        assertNoNumberNoText(output.getAll());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 500, 503, 302})
+    void rideStepNon2xxIsAFailureWithoutNumberNorText(int httpStatus, CapturedOutput output) {
+        status.set(httpStatus);
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(() -> sendRideStep(gateway()));
+
+        assertThat(thrown).isInstanceOf(SmsDeliveryException.class).hasMessage(SmsDeliveryException.MESSAGE);
+        assertThat(thrown.getCause()).isNull();
+        assertNoNumberNoText(output.getAll());
+    }
+
+    @Test
+    void rideStepSlowServerIsAFailureWithoutNumberNorText(CapturedOutput output) {
+        delayMillis = 1_500;
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> sendRideStep(gateway(apiUrl(), Duration.ofMillis(300))));
+
+        assertThat(thrown).isInstanceOf(SmsDeliveryException.class).hasMessage(SmsDeliveryException.MESSAGE);
+        assertNoNumberNoText(output.getAll());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Course acceptée.", "Votre tricycle est là", "Prix 100 €", "x[y]"})
+    void rideStepTextOutsideTheAlphabetIsRefusedBeforeAnyHttpCall(String text, CapturedOutput output) {
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> gateway().sendRideStep(PhoneNumber.of(NUMBER), text));
+
+        assertThat(thrown).isInstanceOf(IllegalStateException.class);
+        assertThat(received).isEmpty();
+        assertThat(output.getAll()).doesNotContain(text).doesNotContain(NUMBER);
+    }
+
     private void assertFailure(Runnable call, CapturedOutput output) {
         Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(call::run);
 
