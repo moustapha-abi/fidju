@@ -3595,22 +3595,37 @@ paths:
         **Une seule course ouverte par passager** (ADR 0069, décisions 1 et 2 ; depuis 3.15.0). Une
         « course ouverte » est, pour cette règle seulement, une course rattachée au compte du
         passager appelant (`passenger.id`) dont le statut est `DEMANDEE`, `RECHERCHE`,
-        `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`. Cette liste est appliquée
-        jusqu'à la confirmation du product owner titulaire (ADR 0069, « Ce qui reste ouvert ») ;
-        `TERMINEE`, `PAYEE` et `ANNULEE` ne sont pas ouverts, une course `TERMINEE` non encore payée
-        comprise. Le terme est distinct de la « course active » de `triggerSafetyAlert`
+        `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`. Une course
+        `TERMINEE`, terminée mais pas encore payée, est ouverte (réponse du product owner
+        titulaire du 27 novembre 2026 à la question 62 du README du contrat, option B, qui
+        complète la liste de l'ADR 0069, décision 2) : le passager ne commande pas de nouvelle
+        course tant que la précédente n'est pas payée. Seuls `PAYEE` et `ANNULEE` ne sont pas
+        ouverts. Le terme est distinct de la « course active » de `triggerSafetyAlert`
         (`ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`), dont le sens ne change pas.
+
+        Conséquences, d'après le cycle du paiement (description du tag `payment`) : une course
+        payée en espèces reste `TERMINEE`, donc ouverte, jusqu'à l'encaissement saisi par le
+        chauffeur (`recordCashPayment`) ; une course en mode mobile non réglée (paiement refusé,
+        abandonné ou délai dépassé, liste « Courses non payées ») reste `TERMINEE` et bloque le
+        passager sans limite de durée tant qu'elle n'est pas payée, y compris après sa sortie de
+        la liste « Courses non payées » (`unpaidRideListingDays`) ; une course dont le montant dû
+        est nul passe `PAYEE` dès la fin de la course et ne bloque pas. Aucune opération ne lève
+        le blocage d'une course `TERMINEE` autrement que par son paiement ; la levée du blocage
+        d'une course restée impayée est **à décider** (question ouverte 68 du README du contrat),
+        aucune règle n'est fixée d'ici la décision.
 
         - Le passager a déjà une course ouverte : `409 PASSENGER_RIDE_ALREADY_OPEN`. Aucune course
           n'est créée, aucune attribution ne démarre, aucun usage de code promotionnel n'est
           enregistré. Ce refus est une erreur métier, mémorisée avec la clé d'idempotence comme
-          `OUTSIDE_SERVICE_AREA` : une nouvelle commande, après la fin de la course ouverte, part
+          `OUTSIDE_SERVICE_AREA` : une nouvelle commande, après le paiement ou l'annulation de la
+          course ouverte, part
           avec une nouvelle clé.
         - Le corps d'erreur (`Problem`) ne porte que le code et un `detail` au texte fixe : ni
           identifiant de course ou de compte, ni lieu, ni statut, ni donnée du chauffeur. Le
           `detail` ne reprend jamais le message de la base de données (qui contient l'identifiant
           du compte passager) ; les journaux du cœur suivent la même règle. L'app retrouve la course ouverte
-          du passager par `listRides` (filtre `status`), qui ne rend que ses propres courses.
+          du passager par `listRides` (filtre `status`), qui ne rend que ses propres courses, et
+          voit son statut (`TERMINEE` : course à payer).
         - Ce code est distinct de `409 IDEMPOTENCY_REQUEST_IN_PROGRESS` (requête de même clé en
           cours de traitement, à renvoyer plus tard avec la même clé).
         - **Requête rejouée avec la même `Idempotency-Key`** : la réponse mémorisée est rendue
@@ -5662,7 +5677,7 @@ components:
         | `ODOMETER_INVALID` | 422 | Kilométrage inférieur au dernier relevé valide, ou valeur corrigée hors de l'intervalle des relevés valides voisins |
         | `ODOMETER_READING_ALREADY_INVALIDATED` | 409 | Relevé de kilométrage déjà invalidé par une correction |
         | `RIDE_IN_PROGRESS` | 409 | Une course est en cours |
-        | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE` ou `EN_COURSE`) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
+        | `PASSENGER_RIDE_ALREADY_OPEN` | 409 | Le passager a déjà une course ouverte (`DEMANDEE`, `RECHERCHE`, `DISPATCH_OPERATEUR`, `ACCEPTEE`, `SUR_PLACE`, `EN_COURSE` ou `TERMINEE`, course terminée pas encore payée comprise) : nouvelle commande refusée, aucune course créée (`createPassengerRide`, ADR 0069). Distinct de `IDEMPOTENCY_REQUEST_IN_PROGRESS` |
         | `WAVE_PAYMENT_PENDING` | 409 | Fermeture du service refusée : une course du service a un paiement Wave en attente (définition dans la description du tag `payment`) ; l'encaissement en espèces reste permis et lève le refus (`closeShift`, ADR 0061, décision 6) |
         | `CASH_HANDOVER_ALREADY_VALIDATED` | 409 | Remise déjà validée |
         | `DISCREPANCY_COMMENT_REQUIRED` | 422 | Écart de caisse non nul sans commentaire |
