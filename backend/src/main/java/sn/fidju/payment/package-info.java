@@ -52,8 +52,12 @@
  * ensuite) et durée de séjour de {@code listUnpaidRides} (90 jours tant que rien n'est saisi, ADR 0061, décision 9),
  * lue à chaque requête par {@code UnpaidRideService} : la propriété {@code fidju.payment.unpaid-ride-listing-days} est
  * supprimée. Modification réservée à {@code ADMIN}, journalisée ({@code payment_settings_changes}), idempotence
- * facultative par {@link PaymentIdempotency}. Le délai saisi n'a pas encore d'effet sur les courses : l'échéance
- * {@code Ride.mobilePaymentDeadlineAt} sera posée à la fin d'une course Wave (partie ultérieure).
+ * facultative par {@link PaymentIdempotency}. Le délai saisi sert, depuis la partie 4, à poser l'échéance
+ * {@code Ride.mobilePaymentDeadlineAt} à la fin d'une course en mode mobile : le module {@code payment} implémente la
+ * SPI {@link sn.fidju.ride.MobilePaymentTimeouts} du module Courses ({@code PaymentMobileTimeout}), qui rend le délai en
+ * vigueur à l'instant de {@code completeRide} (vide s'il n'a jamais été saisi) ; {@code ride} calcule l'échéance
+ * ({@code RideRules.mobilePaymentDeadline}), l'écrit avec la transition et ne la modifie plus. La liste « Courses non
+ * payées » la lit ({@code PaymentRules.isOverdue}) : une course dont l'échéance est atteinte est en retard.
  *
  * <p>Pas encore : annulation du paiement mobile
  * {@code PENDING} de la course (L1-PAY-02 : aucun paiement mobile n'existe encore), paiement Wave, webhooks,

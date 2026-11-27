@@ -199,7 +199,7 @@ class RideCompletionRulesTests {
         assertThat(view.paidAt()).isNull();
         assertThat(view.finalPriceXof()).isNull();
         assertThat(view.paymentStatus()).isNull();
-        // L1-PAY-02 : délai d'attente non fixé, aucune échéance n'est calculée.
+        // Course en espèces : pas d'échéance (L1-PAY-02, partie 4).
         assertThat(view.mobilePaymentDeadlineAt()).isNull();
         // ADR 0019 : plus de numéro du client sur la tablette après la prise en charge.
         assertThat(view.passenger().phoneNumber()).isNull();
