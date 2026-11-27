@@ -127,6 +127,7 @@ class SafetyAlertApiIntegrationTests {
         jdbc.update("DELETE FROM fidju.ride_events");
         jdbc.update("DELETE FROM fidju.rides");
         jdbc.update("DELETE FROM fidju.safety_idempotent_requests");
+        TestDatabase.owner().update("DELETE FROM fidju.safety_escalation_settings");
     }
 
     // ---------------------------------------------------------------- rôles (x-roles du contrat)
@@ -428,6 +429,164 @@ class SafetyAlertApiIntegrationTests {
         trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG)).andExpect(status().isCreated());
 
         assertThat(output.getAll()).doesNotContain("4848484", "5959595", PHONE);
+    }
+
+    // ---------------------------------------------------------------- échéance d'escalade (partie 2b-2a)
+
+    /** Paramètres saisis : échéance = heure de création de l'alerte + délai en vigueur, une ligne, aucun numéro stocké. */
+    @Test
+    void theDeadlineIsTheCreationTimePlusTheTimeoutInForce() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+
+        String response = trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+
+        UUID alert = UUID.fromString(JsonPath.read(response, "$.id"));
+        assertThat(deadlineRows()).isEqualTo(1);
+        assertThat(secondsBetweenCreationAndDeadline(alert)).isEqualTo(90L);
+        // Aucun numéro ni aucune position dans la table de l'échéance.
+        assertThat(jdbc.queryForList(
+                                "SELECT column_name FROM information_schema.columns"
+                                        + " WHERE table_schema = 'fidju' AND table_name = 'safety_alert_escalations'"
+                                        + " ORDER BY column_name",
+                                String.class))
+                .containsExactly("alert_id", "escalation_due_at");
+    }
+
+    @Test
+    void withoutSettingsTheAlertHasNoDeadlineAndTheAnswerIsTheSame() throws Exception {
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+
+        trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("SAFETY"))
+                .andExpect(jsonPath("$.status").value("OPEN"));
+
+        assertThat(alertCount()).isEqualTo(1);
+        assertThat(deadlineRows()).isZero();
+    }
+
+    /** La réponse de l'API ne porte aucun champ d'échéance : avec ou sans paramètres, les mêmes champs. */
+    @Test
+    void theAnswerIsTheSameWithAndWithoutSettingsAndExposesNoDeadline() throws Exception {
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        String without = trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                .andReturn().getResponse().getContentAsString();
+        clean();
+        settingsInForce(90);
+        ride = insertRide("EN_COURSE", driver, V1, shift);
+        String with = trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                .andReturn().getResponse().getContentAsString();
+
+        Set<String> fieldsWithout = new java.util.HashSet<>();
+        new com.fasterxml.jackson.databind.ObjectMapper().readTree(without).fieldNames().forEachRemaining(fieldsWithout::add);
+        Set<String> fieldsWith = new java.util.HashSet<>();
+        new com.fasterxml.jackson.databind.ObjectMapper().readTree(with).fieldNames().forEachRemaining(fieldsWith::add);
+        assertThat(fieldsWith).isEqualTo(fieldsWithout);
+        assertThat(with).doesNotContainIgnoringCase("escalation").doesNotContainIgnoringCase("deadline");
+    }
+
+    @Test
+    void aLaterChangeOfTheTimeoutDoesNotMoveTheDeadline() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        UUID alert = UUID.fromString(JsonPath.read(
+                trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
+                        .andReturn().getResponse().getContentAsString(),
+                "$.id"));
+
+        settingsInForce(600);
+
+        assertThat(secondsBetweenCreationAndDeadline(alert)).isEqualTo(90L);
+        // Une alerte créée ensuite prend le nouveau délai.
+        UUID other = insertRide("EN_COURSE", driver, V1, shift);
+        UUID second = UUID.fromString(JsonPath.read(
+                trigger(driver, "DRIVER", UUID.randomUUID(), body(other, LAT, LNG))
+                        .andReturn().getResponse().getContentAsString(),
+                "$.id"));
+        assertThat(secondsBetweenCreationAndDeadline(second)).isEqualTo(600L);
+        assertThat(secondsBetweenCreationAndDeadline(alert)).isEqualTo(90L);
+    }
+
+    @Test
+    void theFirstEntryAfterAnAlertWithoutDeadlineGivesItNone() throws Exception {
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG)).andExpect(status().isCreated());
+
+        settingsInForce(90);
+
+        assertThat(alertCount()).isEqualTo(1);
+        assertThat(deadlineRows()).isZero();
+    }
+
+    @Test
+    void replayingTheSameRequestWritesTheDeadlineOnce() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        UUID key = UUID.randomUUID();
+
+        String first = trigger(driver, "DRIVER", key, body(ride, LAT, LNG))
+                .andReturn().getResponse().getContentAsString();
+        // Le délai change entre l'original et le rejeu : le rejeu ne réécrit rien.
+        settingsInForce(600);
+        String second = trigger(driver, "DRIVER", key, body(ride, LAT, LNG))
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(second).isEqualTo(first);
+        assertThat(alertCount()).isEqualTo(1);
+        assertThat(deadlineRows()).isEqualTo(1);
+        assertThat(secondsBetweenCreationAndDeadline(UUID.fromString(JsonPath.read(first, "$.id"))))
+                .isEqualTo(90L);
+    }
+
+    @Test
+    void aRefusedTriggerWritesNoDeadline() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("TERMINEE", driver, V1, shift);
+
+        expectProblem(trigger(driver, "DRIVER", UUID.randomUUID(), body(ride)), 409, "RIDE_NOT_ACTIVE");
+
+        assertThat(alertCount()).isZero();
+        assertThat(deadlineRows()).isZero();
+    }
+
+    @Test
+    void theDeadlineDisappearsWithItsAlert() throws Exception {
+        settingsInForce(90);
+        UUID ride = insertRide("EN_COURSE", driver, V1, shift);
+        trigger(driver, "DRIVER", UUID.randomUUID(), body(ride)).andExpect(status().isCreated());
+        assertThat(deadlineRows()).isEqualTo(1);
+
+        jdbc.update("DELETE FROM fidju.alerts");
+
+        assertThat(deadlineRows()).isZero();
+    }
+
+    private void settingsInForce(int timeoutSeconds) {
+        TestDatabase.owner().update("DELETE FROM fidju.safety_escalation_settings");
+        TestDatabase.owner()
+                .update("INSERT INTO fidju.safety_escalation_settings (id, acknowledgement_timeout_seconds,"
+                        + " escalation_phone_numbers, updated_by_user_id, updated_at)"
+                        + " VALUES (1, ?, ARRAY['+221770000001'], ?, now())",
+                        timeoutSeconds,
+                        UUID.randomUUID());
+    }
+
+    private int deadlineRows() {
+        return jdbc.queryForObject("SELECT count(*) FROM fidju.safety_alert_escalations", Integer.class);
+    }
+
+    /** Écart exact, en secondes, entre {@code alerts.created_at} et l'échéance. */
+    private long secondsBetweenCreationAndDeadline(UUID alert) {
+        return jdbc.queryForObject(
+                "SELECT EXTRACT(EPOCH FROM (e.escalation_due_at - a.created_at))::bigint"
+                        + " FROM fidju.safety_alert_escalations e JOIN fidju.alerts a ON a.id = e.alert_id"
+                        + " WHERE e.alert_id = ?",
+                Long.class,
+                alert);
     }
 
     // ---------------------------------------------------------------- outils

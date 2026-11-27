@@ -35,8 +35,15 @@ import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
  * personne et laisse à l'opérateur le soin de la constater.
  *
  * <p>Aucune position, aucun nom, aucun numéro dans les journaux : la course, l'alerte, le compte de l'auteur et son rôle
- * seulement. L'escalade par SMS (délai d'accusé de réception, destinataires, compte rendu) n'existe pas encore : elle
- * viendra avec la partie 2 de la story.
+ * seulement. L'escalade par SMS n'est faite qu'en partie (partie 2b-2a) : si les
+ * paramètres d'escalade ({@link SafetySettingsStore}) ont déjà été saisis, l'échéance du SMS est enregistrée avec
+ * l'alerte, dans la même transaction ({@link SafetyEscalationDeadlines}, table propre au module, migration V47) :
+ * heure de création de l'alerte (heure du serveur) + délai d'accusé de réception en vigueur à cet instant. Elle n'est
+ * jamais déplacée par une modification ultérieure du délai ; si les paramètres n'ont jamais été saisis, l'alerte n'a
+ * pas d'échéance et la première saisie ne lui en donne pas. Les destinataires ne sont pas figés : aucun numéro n'est
+ * stocké avec l'alerte, ils seront lus au moment de l'envoi. La création, la diffusion ({@code ALERT_RAISED}) et la
+ * réponse ne dépendent pas des paramètres. Reste à faire : l'envoi du SMS à l'échéance des alertes non accusées
+ * (lecture des alertes échues, planification, envoi, compte rendu).
  */
 @Service
 class SafetyAlertService {
@@ -45,10 +52,18 @@ class SafetyAlertService {
 
     private final RideQueries rides;
     private final AlertRegistry alerts;
+    private final SafetySettingsStore settings;
+    private final SafetyEscalationDeadlines deadlines;
 
-    SafetyAlertService(RideQueries rides, AlertRegistry alerts) {
+    SafetyAlertService(
+            RideQueries rides,
+            AlertRegistry alerts,
+            SafetySettingsStore settings,
+            SafetyEscalationDeadlines deadlines) {
         this.rides = rides;
         this.alerts = alerts;
+        this.settings = settings;
+        this.deadlines = deadlines;
     }
 
     /**
@@ -73,6 +88,7 @@ class SafetyAlertService {
                 caller.userId(),
                 role,
                 order.position()));
+        recordEscalationDeadline(opened);
         log.info(
                 "Alerte de sécurité {} ouverte pour la course {} par le compte {} ({}).",
                 opened.id(),
@@ -80,5 +96,16 @@ class SafetyAlertService {
                 caller.userId(),
                 role.name());
         return opened.alert();
+    }
+
+    /**
+     * Pose l'échéance d'escalade : heure de création de l'alerte + délai d'accusé de réception en vigueur à cet
+     * instant. Sans paramètres saisis, aucune échéance n'est écrite. Écrite dans la transaction de la création : jamais
+     * sans l'alerte, et annulée avec elle.
+     */
+    private void recordEscalationDeadline(OpenedSafetyAlert opened) {
+        settings.find()
+                .ifPresent(current -> deadlines.record(
+                        opened.id(), opened.createdAt().plusSeconds(current.acknowledgementTimeoutSeconds())));
     }
 }

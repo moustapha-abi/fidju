@@ -11,7 +11,9 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -27,6 +29,7 @@ import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.RideParties;
 import sn.fidju.ride.RideStatus;
 import sn.fidju.shared.GeoPoint;
+import sn.fidju.shared.PhoneNumber;
 import sn.fidju.tracking.AlertRegistry;
 import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
 import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
@@ -47,13 +50,16 @@ class SafetyAlertServiceTests {
     private static final UUID SHIFT = UUID.fromString("0190d0a0-0000-7000-8000-00000000b005");
     private static final UUID STRANGER = UUID.fromString("0190d0a0-0000-7000-8000-00000000b006");
     private static final UUID ALERT = UUID.fromString("0190d0a0-0000-7000-8000-00000000b007");
+    private static final Instant CREATED_AT = Instant.parse("2026-11-27T10:00:00.123Z");
     private static final GeoPoint POINT = new GeoPoint(0.4848484, 0.5959595);
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private final RideQueries rides = mock(RideQueries.class);
     private final AlertRegistry registry = mock(AlertRegistry.class);
-    private final SafetyAlertService service = new SafetyAlertService(rides, registry);
+    private final SafetySettingsStore settings = mock(SafetySettingsStore.class);
+    private final SafetyEscalationDeadlines deadlines = mock(SafetyEscalationDeadlines.class);
+    private final SafetyAlertService service = new SafetyAlertService(rides, registry, settings, deadlines);
 
     // ---------------------------------------------------------------- déclenchement
 
@@ -107,7 +113,7 @@ class SafetyAlertServiceTests {
         when(rides.findParties(RIDE))
                 .thenReturn(Optional.of(new RideParties(RIDE, RideStatus.EN_COURSE, null, DRIVER, VEHICLE, SHIFT)));
         when(registry.openSafetyAlert(any(SafetyAlertOpening.class)))
-                .thenReturn(new OpenedSafetyAlert(ALERT, JSON.createObjectNode().put("type", "SAFETY")));
+                .thenReturn(new OpenedSafetyAlert(ALERT, CREATED_AT, JSON.createObjectNode().put("type", "SAFETY")));
 
         service.trigger(driver(), order(null));
 
@@ -185,14 +191,76 @@ class SafetyAlertServiceTests {
         assertThat(messageOfRefusal(passenger())).isEqualTo(ofSomeoneElse);
     }
 
+    // ---------------------------------------------------------------- échéance d'escalade (partie 2b-2a)
+
+    @Test
+    void theDeadlineIsTheCreationTimeOfTheAlertPlusTheTimeoutInForce() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.find()).thenReturn(Optional.of(escalation(90)));
+
+        service.trigger(driver(), order(POINT));
+
+        verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(90));
+    }
+
+    @Test
+    void withoutSettingsNoDeadlineIsWrittenAndTheAlertIsStillReturned() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.find()).thenReturn(Optional.empty());
+
+        JsonNode alert = service.trigger(driver(), order(POINT));
+
+        verifyNoInteractions(deadlines);
+        assertThat(alert.get("type").asText()).isEqualTo("SAFETY");
+        assertThat(opened().rideId()).isEqualTo(RIDE);
+    }
+
+    /** La réponse est celle du registre, telle quelle, avec ou sans paramètres. */
+    @Test
+    void theAnswerIsTheRegistryViewWhateverTheSettings() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.find()).thenReturn(Optional.empty());
+        JsonNode without = service.trigger(driver(), order(POINT));
+        when(settings.find()).thenReturn(Optional.of(escalation(45)));
+
+        JsonNode with = service.trigger(driver(), order(POINT));
+
+        assertThat(with).isEqualTo(without).isEqualTo(JSON.createObjectNode().put("type", "SAFETY"));
+    }
+
+    @Test
+    void theTimeoutInForceAtCreationIsUsedEachTime() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.find()).thenReturn(Optional.of(escalation(90)), Optional.of(escalation(600)));
+
+        service.trigger(driver(), order(POINT));
+        service.trigger(driver(), order(POINT));
+
+        verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(90));
+        verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(600));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RideStatus.class, names = {"DEMANDEE", "TERMINEE", "ANNULEE"})
+    void aRefusedTriggerReadsNoSettingsAndWritesNoDeadline(RideStatus status) {
+        when(rides.findParties(RIDE))
+                .thenReturn(Optional.of(new RideParties(RIDE, status, PASSENGER, DRIVER, VEHICLE, SHIFT)));
+
+        assertThatThrownBy(() -> service.trigger(driver(), order(POINT))).isInstanceOf(SafetyException.class);
+
+        verifyNoInteractions(settings, deadlines);
+    }
+
     // ---------------------------------------------------------------- journaux
 
     @Test
     void theLogsCarryIdentifiersOnlyNeverPositionNameNorNumber(CapturedOutput output) throws Exception {
         ride(RideStatus.EN_COURSE);
+        when(settings.find()).thenReturn(Optional.of(escalation(90)));
 
         service.trigger(driver(), order(POINT));
 
+        assertThat(output.getAll()).doesNotContain("+221770000001", "770000001");
         assertThat(output.getAll()).contains(ALERT.toString(), RIDE.toString(), DRIVER.toString(), "DRIVER");
         assertThat(output.getAll()).doesNotContain("4848484", "5959595", "+221");
     }
@@ -203,7 +271,11 @@ class SafetyAlertServiceTests {
         when(rides.findParties(RIDE))
                 .thenReturn(Optional.of(new RideParties(RIDE, status, PASSENGER, DRIVER, VEHICLE, SHIFT)));
         when(registry.openSafetyAlert(any(SafetyAlertOpening.class)))
-                .thenReturn(new OpenedSafetyAlert(ALERT, JSON.createObjectNode().put("type", "SAFETY")));
+                .thenReturn(new OpenedSafetyAlert(ALERT, CREATED_AT, JSON.createObjectNode().put("type", "SAFETY")));
+    }
+
+    private static SafetyEscalationSettings escalation(int timeoutSeconds) {
+        return new SafetyEscalationSettings(timeoutSeconds, List.of(PhoneNumber.of("+221770000001")));
     }
 
     private SafetyAlertOpening opened() {

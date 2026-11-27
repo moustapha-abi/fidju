@@ -1,6 +1,7 @@
 package sn.fidju.tracking;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 import sn.fidju.account.Role;
@@ -74,13 +75,16 @@ public interface AlertRegistry {
      * Alerte ouverte.
      *
      * @param id identifiant de l'alerte
+     * @param createdAt heure de création de l'alerte (heure du serveur, UTC), point de départ des règles de délai du
+     *     module appelant
      * @param alert schéma {@code Alert} du contrat tel que la personne qui a déclenché l'alerte le reçoit (même
      *     projection que le back-office, sauf le nom de famille du chauffeur), en arbre JSON : l'appelant le sert tel quel
      */
-    record OpenedSafetyAlert(UUID id, JsonNode alert) {
+    record OpenedSafetyAlert(UUID id, Instant createdAt, JsonNode alert) {
 
         public OpenedSafetyAlert {
             Objects.requireNonNull(id, "id");
+            Objects.requireNonNull(createdAt, "createdAt");
             Objects.requireNonNull(alert, "alert");
         }
 

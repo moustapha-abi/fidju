@@ -70,6 +70,6 @@ class SafetyAlerts implements AlertRegistry {
         messages.raised(id);
         StoredAlert stored = alerts.find(id)
                 .orElseThrow(() -> new IllegalStateException("Alerte de sécurité introuvable après son écriture."));
-        return new OpenedSafetyAlert(id, mapper.valueToTree(views.raiserView(stored)));
+        return new OpenedSafetyAlert(id, now, mapper.valueToTree(views.raiserView(stored)));
     }
 }
