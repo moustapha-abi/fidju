@@ -62,6 +62,17 @@ record PaymentReader(UUID userId, Set<String> authorities) {
         return authorities.contains(PASSENGER_AUTHORITY) && userId.equals(ride.passengerId());
     }
 
+    static final String PASSENGER_ROLE = "PASSENGER";
+
+    /**
+     * Vrai si l'appelant est un chauffeur sans rôle du back-office : il ne reçoit jamais l'identifiant du compte d'un
+     * passager (ADR 0069, décision 3 ; contrat 3.15.0).
+     */
+    boolean hidesPassengerAccount() {
+        return authorities.contains(DRIVER_AUTHORITY)
+                && authorities.stream().noneMatch(BACK_OFFICE_AUTHORITIES::contains);
+    }
+
     /** Vrai si l'appelant porte le rôle {@code SUPPORT} : son accès aux courses servies est journalisé. */
     boolean isSupport() {
         return authorities.contains(SUPPORT_AUTHORITY);

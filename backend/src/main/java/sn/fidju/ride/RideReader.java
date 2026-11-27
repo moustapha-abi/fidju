@@ -89,6 +89,15 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
     }
 
     /**
+     * Vrai si l'appelant ne doit pas recevoir l'identifiant du compte d'un auteur de rôle {@code authorRole} : le
+     * chauffeur ne reçoit jamais celui d'un passager (ADR 0069, décision 3 ; contrat 3.15.0). Le back-office et le
+     * passager ne sont pas concernés ici.
+     */
+    boolean hidesAccountOf(String authorRole) {
+        return isDriverOnly() && Role.PASSENGER.name().equals(authorRole);
+    }
+
+    /**
      * Vrai si l'appelant peut voir la course. Rôle {@code PASSENGER} : seulement une course dont le compte passager est
      * le sien ({@code rides.passenger_id} égal au {@code sub} du jeton) ; une course sans compte passager (hélée, saisie
      * par l'opérateur) ou d'un autre passager est hors de son périmètre, rendue comme une course inconnue.

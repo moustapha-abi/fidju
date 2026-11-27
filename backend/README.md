@@ -786,6 +786,15 @@ Données : © les contributeurs d'OpenStreetMap, disponibles sous licence Open D
 - **Liste** (`listLandmarks`, `LandmarkController`, `LandmarkService`, `LandmarkRepository`) : tri par nom selon la collation ICU française de la colonne (`fr-x-icu` : « Église » parmi les E, la casse et les accents ne changent pas la place d'une lettre), puis par identifiant ; `limit` de 1 à 100 (20 par défaut) ; curseur opaque `LandmarkCursor` (identifiant du dernier repère de la page, `l1:<identifiant>` en Base64 URL, 52 caractères), le nom étant relu en base comme pour les zones. Curseur illisible, trop long, d'une autre liste ou qui désigne un repère inconnu : `400 VALIDATION_ERROR` sur `cursor` ; `limit` hors bornes ou pas un entier : `400 VALIDATION_ERROR` sur `limit`. Réponse `LandmarkPage` : `id`, `name`, `neighborhood` (nul si le CSV n'a pas de quartier), `point` (`lat`, `lng`) et `nextCursor` (nul sur la dernière page).
 - **Pas encore** : recherche de lieux (`searchPlaces`, qui attend le géocodeur auto-hébergé) ; contrôle, à la création d'une course, que le `landmarkId` d'un lieu désigne un repère connu.
 
+### Vue du chauffeur : identifiant du compte passager masqué (L1-RID-01, issue #413, partie 2, ADR 0069 décision 3, contrat 3.15.0)
+
+Aucune réponse REST destinée au rôle `DRIVER` (sans rôle du back-office) ne porte l'identifiant du compte d'un passager ; le prénom reste visible. Deux niveaux, sans schéma propre au chauffeur :
+
+- **Vues construites** (`RideViews`, `RideReader.isDriverOnly`) : `PassengerSummary.id` et `cancellation.cancelledBy.userId` / `RideEvent.actor.userId` d'un auteur `PASSENGER` sont `null` dans la vue du chauffeur ; `RatingView.targetUserId` l'était déjà (`rateRide`).
+- **Retrait des clés** (`sn.fidju.shared.PassengerAccountMask`, JSON) : appliqué par `RideController` à `getRide`, `listRides`, `listRideEvents`, `markRideArrived`, `startRide`, `setRideDropoff`, `completeRide` et `cancelRide` quand l'appelant est un chauffeur ; par `DispatchOfferResponses` à `acceptDispatchOffer` (réponse et rejeu) ; par `SafetyAlertService` à `triggerSafetyAlert` quand l'auteur est le chauffeur. La clé est **absente** (jamais remplacée par une autre valeur), sauf `Rating.targetUserId`, requis et nullable, écrit à `null`.
+- **Rejeu par clé d'idempotence** : le masquage est appliqué à la restitution (`Call.onReplay`), jamais au corps mémorisé : une réponse mémorisée avant 3.15.0 est donc masquée elle aussi. Les rejeux du passager et du back-office ne sont pas touchés.
+- **Pas encore** (aucune émission réalisée aujourd'hui) : messages `/topic/rides/{rideId}/status` et `RIDE_ASSIGNED` (filtre par session, `websocket.md` section 3.4) ; `Payment.recordedBy.userId` d'un auteur passager (aucun paiement n'est enregistré par un passager aujourd'hui ; la vue `PaymentView` rend déjà `null` pour le chauffeur).
+
 ## Module Sécurité (`sn.fidju.safety`)
 
 ### Déclenchement d'une alerte de sécurité (L1-SAF-01, partie 1, issue #291)

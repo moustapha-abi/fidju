@@ -55,7 +55,8 @@ class SafetyRatingController {
                         "rateRide",
                         SafetyRatingRules.fingerprint(order),
                         HttpStatus.CREATED.value(),
-                        http.getRequestURI()),
+                        http.getRequestURI(),
+                        SafetyRules::replayedForAuthor),
                 () -> ratings.rate(caller, order));
     }
 }

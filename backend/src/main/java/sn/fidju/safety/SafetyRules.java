@@ -1,10 +1,12 @@
 package sn.fidju.safety;
 
 import java.time.temporal.ChronoUnit;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.Optional;
 import sn.fidju.account.Role;
 import sn.fidju.ride.RideQueries.RideParties;
 import sn.fidju.shared.GeoPoint;
+import sn.fidju.shared.PassengerAccountMask;
 
 /**
  * Règles de {@code triggerSafetyAlert} (L1-SAF-01, partie 1) : contrôle du corps, appartenance de l'appelant à la
@@ -64,6 +66,16 @@ final class SafetyRules {
      *       depuis l'app (L1-RID-01, {@code rides.passenger_id}) en a un.
      * </ul>
      */
+    /**
+     * Réponse rejouée au chauffeur : l'identifiant du compte passager est retiré à la restitution, y compris d'une réponse
+     * mémorisée avant le contrat 3.15.0 (ADR 0069, décision 3). Le rôle d'auteur est lu dans la réponse mémorisée
+     * ({@code raisedBy} d'une alerte, {@code rater} d'une note) : une réponse du passager est rejouée telle quelle.
+     */
+    static JsonNode replayedForAuthor(JsonNode stored) {
+        String role = stored.path("raisedBy").path("role").asText(stored.path("rater").path("role").asText(null));
+        return Role.DRIVER.name().equals(role) ? PassengerAccountMask.applyTo(stored) : stored;
+    }
+
     static Optional<Role> raisingRole(SafetyCaller caller, RideParties ride) {
         if (caller.roles().contains(Role.DRIVER)
                 && caller.userId().equals(ride.driverId())

@@ -249,6 +249,43 @@ class SafetyAlertApiIntegrationTests {
         }
     }
 
+    /**
+     * ADR 0069, décision 3 : l'alerte rendue au chauffeur, à la création comme au rejeu, ne porte pas l'identifiant du
+     * compte du passager ; le passager de la même course reçoit le sien.
+     */
+    @Test
+    void theAlertRaisedByTheDriverNeverCarriesThePassengerAccountEvenOnReplay() throws Exception {
+        UUID passengerA = UUID.randomUUID();
+        UUID ride = insertAppRide("ACCEPTEE", passengerA);
+        UUID key = UUID.randomUUID();
+
+        String created = trigger(driver, "DRIVER", key, body(ride))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.raisedBy.userId").value(driver.toString()))
+                .andExpect(jsonPath("$.raisedBy.role").value("DRIVER"))
+                .andExpect(jsonPath("$.passenger.id").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(created).doesNotContain(passengerA.toString());
+
+        // Réponse mémorisée avant le contrat 3.15.0 : elle portait l'identifiant. Le masquage est fait à la restitution.
+        jdbc.update(
+                "UPDATE fidju.safety_idempotent_requests SET response_body = jsonb_set(response_body::jsonb,"
+                        + " '{passenger}', jsonb_build_object('id', ?::text))::text WHERE idempotency_key = ?",
+                passengerA.toString(),
+                key);
+        String replay = trigger(driver, "DRIVER", key, body(ride))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.passenger.id").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(replay).doesNotContain(passengerA.toString());
+
+        trigger(passengerA, "PASSENGER", UUID.randomUUID(), body(ride))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.passenger.id").value(passengerA.toString()))
+                .andExpect(jsonPath("$.raisedBy.userId").value(passengerA.toString()));
+    }
+
     // ---------------------------------------------------------------- refus
 
     @ParameterizedTest
