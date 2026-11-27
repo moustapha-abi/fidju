@@ -69,19 +69,13 @@ record PaymentReader(UUID userId, Set<String> authorities) {
     private static final String ROLE_PREFIX = "ROLE_";
 
     /**
-     * Rôles du back-office qui lisent les paiements ({@code CONSULTATION_ROLES} de {@code PaymentController}, hors
-     * {@code PASSENGER} et {@code DRIVER}) : cumulés avec {@code DRIVER}, ils lèvent le masquage du compte passager.
-     */
-    private static final Set<String> BACK_OFFICE_READER_NAMES = Set.of("OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN");
-
-    /**
-     * Vrai si l'appelant est un chauffeur sans rôle du back-office : il ne reçoit jamais l'identifiant du compte d'un
+     * Vrai si l'appelant porte le rôle {@code DRIVER}, même avec un rôle du back-office (option A) : il ne reçoit jamais l'identifiant du compte d'un
      * passager (ADR 0069, décision 3 ; contrat 3.15.0).
      */
     boolean hidesPassengerAccount() {
         return PassengerAccountMask.appliesTo(authorities.stream()
                 .map(authority -> authority.startsWith(ROLE_PREFIX) ? authority.substring(ROLE_PREFIX.length()) : authority)
-                .collect(Collectors.toUnmodifiableSet()), BACK_OFFICE_READER_NAMES);
+                .collect(Collectors.toUnmodifiableSet()));
     }
 
     /** Vrai si l'appelant porte le rôle {@code SUPPORT} : son accès aux courses servies est journalisé. */

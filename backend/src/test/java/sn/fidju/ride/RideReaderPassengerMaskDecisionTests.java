@@ -9,8 +9,8 @@ import sn.fidju.account.Role;
 
 /**
  * Une seule règle décide de la vue du chauffeur (ADR 0069, décision 3) : {@code PassengerAccountMask#appliesTo}. Le
- * lecteur des courses l'applique à la première réponse comme au rejeu ; un jeton qui cumule {@code DRIVER} et un rôle du
- * back-office reçoit la vue du back-office (règle actuelle du cœur, décision de cumul posée au product owner titulaire).
+ * lecteur des courses l'applique à la première réponse comme au rejeu ; un jeton qui porte {@code DRIVER} reçoit la vue du
+ * chauffeur, même s'il porte aussi un rôle du back-office (option A, choix du product owner titulaire).
  */
 class RideReaderPassengerMaskDecisionTests {
 
@@ -28,24 +28,16 @@ class RideReaderPassengerMaskDecisionTests {
         assertThat(driver.hidesAccountOf("OPERATOR")).isFalse();
     }
 
+    /** Option A (choix du product owner titulaire du 27 novembre 2026) : un jeton qui porte {@code DRIVER} est masqué. */
     @Test
-    void aTokenCumulatingDriverAndABackOfficeRoleKeepsTheBackOfficeView() {
-        for (Role backOffice : Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT)) {
+    void aTokenCumulatingDriverAndABackOfficeRoleGetsTheDriverView() {
+        for (Role backOffice : Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT, Role.ADMIN)) {
             RideReader cumulated = reader(Role.DRIVER, backOffice);
 
-            assertThat(cumulated.hidesPassengerAccount()).as(backOffice.name()).isFalse();
-            assertThat(cumulated.hidesAccountOf("PASSENGER")).isFalse();
+            assertThat(cumulated.hidesPassengerAccount()).as(backOffice.name()).isTrue();
+            assertThat(cumulated.hidesAccountOf("PASSENGER")).as(backOffice.name()).isTrue();
+            assertThat(cumulated.hidesAccountOf("OPERATOR")).as(backOffice.name()).isFalse();
         }
-    }
-
-    /** {@code ADMIN} ne lit pas les courses : cumulé avec {@code DRIVER}, il ne lève pas le masquage (revue de #439). */
-    @Test
-    void aTokenCumulatingDriverAndAdminKeepsTheDriverView() {
-        RideReader cumulated = reader(Role.DRIVER, Role.ADMIN);
-
-        assertThat(cumulated.hidesPassengerAccount()).isTrue();
-        assertThat(cumulated.hidesPassengerAccount()).isEqualTo(cumulated.isDriverOnly());
-        assertThat(cumulated.hidesAccountOf("PASSENGER")).isTrue();
     }
 
     @Test

@@ -35,19 +35,14 @@ public final class PassengerAccountMask {
 
     /**
      * Règle unique de décision : l'appelant reçoit-il la vue du chauffeur (identifiant du compte passager masqué) ?
-     * Vrai pour un jeton qui porte {@code DRIVER} sans aucun des rôles du back-office qui ouvrent la lecture de la
-     * ressource servie ({@code backOfficeReaders}) : le back-office l'emporte sur un jeton qui cumule les deux, mais
-     * seulement par un rôle qui donne effectivement accès à la ressource (un {@code ADMIN} sans accès aux courses ne lève
-     * pas le masquage d'une course). La décision sur le cumul de rôles est posée au product owner titulaire (option A :
-     * {@code DRIVER} l'emporte ; option B : union des rôles) ; passer à l'option A se fait ici, en ne testant plus
-     * {@code backOfficeReaders}. Tous les points de masquage des lectures partagées passent par cette méthode.
+     * Vrai pour tout jeton qui porte {@code DRIVER}, même s'il porte aussi un rôle du back-office : le rôle
+     * {@code DRIVER} l'emporte (option A, choix écrit du product owner titulaire du 27 novembre 2026, PR #439). Tous les
+     * points de masquage des lectures partagées passent par cette méthode.
      *
      * @param roleNames noms des rôles du contrat ({@code DRIVER}, {@code OPERATOR}…), sans préfixe {@code ROLE_}
-     * @param backOfficeReaders rôles du back-office qui lisent la ressource servie (ses {@code x-roles} hors
-     *     {@code PASSENGER} et {@code DRIVER}), mêmes noms
      */
-    public static boolean appliesTo(Collection<String> roleNames, Collection<String> backOfficeReaders) {
-        return roleNames.contains(DRIVER_ROLE) && roleNames.stream().noneMatch(backOfficeReaders::contains);
+    public static boolean appliesTo(Collection<String> roleNames) {
+        return roleNames.contains(DRIVER_ROLE);
     }
 
     /**

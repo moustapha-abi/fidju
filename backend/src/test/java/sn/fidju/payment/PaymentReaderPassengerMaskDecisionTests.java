@@ -19,9 +19,10 @@ class PaymentReaderPassengerMaskDecisionTests {
     }
 
     @Test
-    void aTokenCumulatingDriverAndABackOfficeRoleKeepsTheBackOfficeView() {
+    void aTokenCumulatingDriverAndABackOfficeRoleGetsTheDriverView() {
+        // Option A (choix du product owner titulaire du 27 novembre 2026) : DRIVER l'emporte.
         for (String backOffice : Set.of("ROLE_OPERATOR", "ROLE_FLEET_MANAGER", "ROLE_SUPPORT", "ROLE_ADMIN")) {
-            assertThat(reader("ROLE_DRIVER", backOffice).hidesPassengerAccount()).as(backOffice).isFalse();
+            assertThat(reader("ROLE_DRIVER", backOffice).hidesPassengerAccount()).as(backOffice).isTrue();
         }
     }
 
