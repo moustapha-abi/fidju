@@ -8,8 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static sn.fidju.ride.DriverPositionRules.ride;
-import static sn.fidju.ride.DriverPositionRules.update;
+import static sn.fidju.ride.DriverPositionRulesTests.ride;
+import static sn.fidju.ride.DriverPositionRulesTests.update;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

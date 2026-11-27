@@ -3,8 +3,8 @@ package sn.fidju.ride;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static sn.fidju.ride.DriverPositionRules.cancelled;
-import static sn.fidju.ride.DriverPositionRules.ride;
+import static sn.fidju.ride.DriverPositionRulesTests.cancelled;
+import static sn.fidju.ride.DriverPositionRulesTests.ride;
 
 import java.time.Instant;
 import java.util.Optional;
