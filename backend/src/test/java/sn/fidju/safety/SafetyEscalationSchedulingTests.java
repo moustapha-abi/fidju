@@ -55,7 +55,12 @@ class SafetyEscalationSchedulingTests {
             // Un seul fil : deux passes ne se chevauchent pas.
             assertThat(scheduler.getScheduledThreadPoolExecutor().getCorePoolSize()).isEqualTo(1);
             // Ce planificateur ne devient jamais celui des autres tâches planifiées.
-            assertThat(context.getBeanProvider(TaskScheduler.class).stream()).isEmpty();
+            // (stream() énumère aussi les beans non candidats : on vérifie la résolution d'injection et la définition.)
+            assertThat(context.getBeanFactory()
+                            .getBeanDefinition(SafetyEscalationScheduling.SCHEDULER_BEAN)
+                            .isAutowireCandidate())
+                    .isFalse();
+            assertThat(context.getBeanProvider(TaskScheduler.class).getIfAvailable()).isNull();
         }
     }
 

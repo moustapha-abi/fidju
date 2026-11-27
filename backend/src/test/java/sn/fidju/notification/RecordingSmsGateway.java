@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -35,7 +36,10 @@ public final class RecordingSmsGateway implements SmsGateway {
 
     private final List<Sent> sent = new CopyOnWriteArrayList<>();
     private final Set<String> failing = ConcurrentHashMap.newKeySet();
+    /** Porte du blocage : reste en place après l'entrée de l'envoi bloqué, pour que {@link #releaseBlockedSend()} l'ouvre. */
     private volatile CountDownLatch release;
+    /** Vrai tant que le blocage armé n'a pas été pris par un envoi : seul le premier envoi s'y arrête. */
+    private final AtomicBoolean armed = new AtomicBoolean();
     private volatile CountDownLatch entered = new CountDownLatch(1);
 
     /** SMS d'escalade remis, dans l'ordre. */
@@ -47,6 +51,8 @@ public final class RecordingSmsGateway implements SmsGateway {
     public void reset() {
         sent.clear();
         failing.clear();
+        armed.set(false);
+        releaseBlockedSend();
         release = null;
         entered = new CountDownLatch(1);
     }
@@ -67,6 +73,7 @@ public final class RecordingSmsGateway implements SmsGateway {
     public void blockNextSend() {
         entered = new CountDownLatch(1);
         release = new CountDownLatch(1);
+        armed.set(true);
     }
 
     /** Vrai quand l'envoi bloqué est en cours dans la passerelle (dans le délai donné). */
@@ -95,9 +102,8 @@ public final class RecordingSmsGateway implements SmsGateway {
     @Override
     public void sendSafetyEscalation(PhoneNumber recipient, String text) {
         CountDownLatch gate = release;
-        if (gate != null) {
-            // Seul le premier envoi attend : les suivants passent.
-            release = null;
+        if (gate != null && armed.compareAndSet(true, false)) {
+            // Seul le premier envoi attend : les suivants passent. La porte reste référencée pour être ouverte.
             entered.countDown();
             try {
                 if (!gate.await(30, TimeUnit.SECONDS)) {
