@@ -18,6 +18,7 @@
     "pricingZones": "Tarifs et zones",
     "dispatchSettings": "Réglages d'attribution",
     "paymentSettings": "Paramètres de paiement",
+    "safetySettings": "Paramètres d'escalade des alertes",
     "support": "Support",
     "accounts": "Comptes"
   },
@@ -612,6 +613,48 @@
     "notice": {
       "saved": "Réglages enregistrés. Ils s'appliquent aux nouvelles propositions.",
       "replayed": "Cette saisie avait déjà été enregistrée. Les réglages en vigueur ont été relus : vérifiez-les ci-dessous."
+    },
+    "errors": {
+      "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
+    }
+  },
+  "safetySettings": {
+    "intro": "Délai sans accusé de réception et numéros qui reçoivent le SMS d'escalade quand une alerte du bouton d'alerte n'est pas prise en compte. Seul l'administrateur les saisit ; aucune valeur n'est fixée d'avance.",
+    "loading": "Chargement des paramètres…",
+    "current": {
+      "title": "Paramètres en vigueur",
+      "timeout": "Délai sans accusé de réception",
+      "phones": "Numéros destinataires du SMS",
+      "seconds": "{{value}} s"
+    },
+    "notSet": {
+      "title": "Paramètres jamais saisis",
+      "text": "Aucun paramètre d'escalade n'a encore été saisi. Tant qu'ils ne le sont pas, aucun SMS d'escalade n'est envoyé : l'alerte est créée et affichée au back-office comme d'habitude, mais personne n'est prévenu par SMS si elle reste sans accusé de réception."
+    },
+    "form": {
+      "titleFirst": "Saisir les paramètres",
+      "title": "Modifier les paramètres",
+      "format": "Délai : nombre entier de secondes, au moins 1, sans décimale ni espace. Numéros : de 1 à 3, sans doublon, chacun avec l'indicatif +221 suivi de 9 chiffres. Le délai et les numéros sont enregistrés ensemble.",
+      "timeout": "Délai sans accusé de réception, en secondes",
+      "timeoutHelp": "Temps écoulé sans accusé de réception au bout duquel le SMS d'escalade part.",
+      "phones": "Numéros destinataires du SMS d'escalade",
+      "phonesHelp": "De 1 à 3 numéros, sans doublon. Saisissez les 9 chiffres, sans l'indicatif {{prefix}}.",
+      "phoneN": "Numéro {{n}}",
+      "removePhone": "Retirer",
+      "removePhoneN": "Retirer le numéro {{n}}",
+      "addPhone": "Ajouter un numéro",
+      "maxPhones": "3 numéros au plus : retirez-en un pour en ajouter un autre.",
+      "duplicate": "Ce numéro figure déjà plus haut dans la liste. Chaque numéro n'y figure qu'une fois.",
+      "effect": "Le nouveau délai s'applique aux alertes créées après l'enregistrement : l'échéance d'une alerte est fixée à sa création. Le SMS part vers les numéros en vigueur au moment de l'envoi : un numéro retiré avant l'échéance ne le reçoit pas, un numéro ajouté le reçoit.",
+      "submit": "Enregistrer les paramètres",
+      "emptyHint": "Renseignez le délai et au moins un numéro valide pour pouvoir enregistrer.",
+      "unchangedHint": "Modifiez le délai ou les numéros pour pouvoir enregistrer.",
+      "serverRefused": "Le serveur a refusé cette valeur. Vérifiez-la, puis réessayez.",
+      "serverRefusedPhones": "Le serveur a refusé la liste de numéros. Vérifiez-la, puis réessayez."
+    },
+    "notice": {
+      "saved": "Paramètres enregistrés. Le nouveau délai s'applique aux alertes créées à partir de maintenant ; les alertes déjà créées gardent leur échéance. Le SMS part vers les numéros en vigueur au moment de l'envoi.",
+      "replayed": "Cette saisie avait déjà été enregistrée. Les paramètres en vigueur ont été relus : vérifiez-les ci-dessous."
     },
     "errors": {
       "keyReused": "Le serveur a refusé ce renvoi, qui ne correspond plus à la première demande. Vérifiez la saisie, puis réessayez."
