@@ -3608,7 +3608,8 @@ paths:
         chauffeur (`recordCashPayment`) ; une course en mode mobile non réglée (paiement refusé,
         abandonné ou délai dépassé, liste « Courses non payées ») reste `TERMINEE` et bloque le
         passager sans limite de durée tant qu'elle n'est pas payée, y compris après sa sortie de
-        la liste « Courses non payées » (`unpaidRideListingDays`) ; une course dont le montant dû
+        la liste « Courses non payées » (`unpaidRideListingDays`) et après l'anonymisation à 12 mois,
+        qui garde son statut et son rattachement au compte (ADR 0063) ; une course dont le montant dû
         est nul passe `PAYEE` dès la fin de la course et ne bloque pas. Aucune opération ne lève
         le blocage d'une course `TERMINEE` autrement que par son paiement ; la levée du blocage
         d'une course restée impayée est **à décider** (question ouverte 68 du README du contrat),
