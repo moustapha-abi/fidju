@@ -35,6 +35,9 @@ import sn.fidju.shared.GeoPoint;
  * @param paid passage à {@code PAYEE} (migration V21), renseigné seulement pour une course {@code PAYEE} : paiement
  *     réussi, ou, pour une course à montant dû nul, passage sans paiement à la fin de course
  *     ({@link #settledWithoutPayment}, sans identifiant de paiement) ; {@code null} pour toute autre course
+ * @param mobilePaymentDeadlineAt échéance du paiement mobile (migration V43, {@code Ride.mobilePaymentDeadlineAt}) :
+ *     heure de fin de course + délai d'attente en vigueur à cet instant, posée une fois par {@link #completed} ; {@code null}
+ *     pour une course en espèces, à montant dû nul, non terminée, ou terminée sans délai saisi
  * @param passengerId compte du passager qui a commandé la course (migration V39) ; {@code null} pour une course hélée
  *     ou saisie par l'opérateur. Une course d'origine {@code APP} en a toujours un (contrainte
  *     {@code rides_passenger_app_ck}, garantie à la création par {@link #requestedByPassenger}). Jamais effacé par
@@ -66,7 +69,8 @@ record StoredRide(
         Instant completedAt,
         Cancellation cancellation,
         Paid paid,
-        UUID passengerId) {
+        UUID passengerId,
+        Instant mobilePaymentDeadlineAt) {
 
     StoredRide {
         Objects.requireNonNull(id, "id");
@@ -81,6 +85,71 @@ record StoredRide(
         if (paid != null && status != RideStatus.PAYEE) {
             throw new IllegalArgumentException("Paiement réussi renseigné seulement pour une course PAYEE.");
         }
+        if (mobilePaymentDeadlineAt != null
+                && (paymentMethod == PaymentMethod.CASH
+                        || amountDueXof <= 0L
+                        || (status != RideStatus.TERMINEE && status != RideStatus.PAYEE))) {
+            throw new IllegalArgumentException(
+                    "Échéance du paiement mobile réservée à une course terminée, prévue en paiement mobile, à montant dû non nul.");
+        }
+    }
+
+    /** Course sans échéance du paiement mobile ({@code mobilePaymentDeadlineAt} à {@code null}). */
+    StoredRide(
+            UUID id,
+            RideOrigin origin,
+            RideStatus status,
+            long version,
+            long revision,
+            UUID driverId,
+            UUID vehicleId,
+            UUID shiftId,
+            Place pickup,
+            Place dropoff,
+            UUID fareId,
+            long announcedPriceXof,
+            long discountXof,
+            long amountDueXof,
+            PaymentMethod paymentMethod,
+            Customer customer,
+            UUID priceEstimateId,
+            String driverNote,
+            Instant createdAt,
+            Instant acceptedAt,
+            Instant arrivedAt,
+            Instant startedAt,
+            Instant completedAt,
+            Cancellation cancellation,
+            Paid paid,
+            UUID passengerId) {
+        this(
+                id,
+                origin,
+                status,
+                version,
+                revision,
+                driverId,
+                vehicleId,
+                shiftId,
+                pickup,
+                dropoff,
+                fareId,
+                announcedPriceXof,
+                discountXof,
+                amountDueXof,
+                paymentMethod,
+                customer,
+                priceEstimateId,
+                driverNote,
+                createdAt,
+                acceptedAt,
+                arrivedAt,
+                startedAt,
+                completedAt,
+                cancellation,
+                paid,
+                passengerId,
+                null);
     }
 
     /** Course sans compte passager ({@code passengerId} à {@code null}) : course hélée ou saisie par l'opérateur. */
@@ -447,7 +516,8 @@ record StoredRide(
                 completedAt,
                 null,
                 null,
-                passengerId);
+                passengerId,
+                mobilePaymentDeadlineAt);
     }
 
     /**
@@ -493,6 +563,16 @@ record StoredRide(
      *     course hélée resterait sans destination ({@link RideRules#completionNeedsDropoff})
      */
     StoredRide completed(Place dropoff, Instant now) {
+        return completed(dropoff, now, null);
+    }
+
+    /**
+     * Comme {@link #completed(Place, Instant)}, avec l'échéance du paiement mobile posée à la fin de course
+     * ({@link RideRules#mobilePaymentDeadline}), ou {@code null} si la course n'en a pas.
+     *
+     * @param mobilePaymentDeadlineAt échéance du paiement mobile, ou {@code null}
+     */
+    StoredRide completed(Place dropoff, Instant now, Instant mobilePaymentDeadlineAt) {
         if (!RideRules.mayComplete(this.status)) {
             throw new IllegalStateException(
                     "Course " + id + " : fin de course impossible au statut " + this.status + ".");
@@ -527,7 +607,8 @@ record StoredRide(
                 now,
                 null,
                 null,
-                passengerId);
+                passengerId,
+                mobilePaymentDeadlineAt);
     }
 
     /**
@@ -569,7 +650,8 @@ record StoredRide(
                 completedAt,
                 cancellation,
                 paid,
-                passengerId);
+                passengerId,
+                mobilePaymentDeadlineAt);
     }
 
     /**
@@ -612,7 +694,8 @@ record StoredRide(
                 completedAt,
                 kept,
                 paid,
-                passengerId);
+                passengerId,
+                mobilePaymentDeadlineAt);
     }
 
     /**
@@ -655,7 +738,8 @@ record StoredRide(
                 completedAt,
                 null,
                 new Paid(null, 0L, now),
-                passengerId);
+                passengerId,
+                mobilePaymentDeadlineAt);
     }
 
     /**
@@ -697,7 +781,8 @@ record StoredRide(
                 completedAt,
                 null,
                 new Paid(paymentId, finalPriceXof, now),
-                passengerId);
+                passengerId,
+                mobilePaymentDeadlineAt);
     }
 
     private StoredRide moved(RideStatus status, Cancellation cancellation) {
@@ -731,7 +816,8 @@ record StoredRide(
                 completedAt,
                 cancellation,
                 paid,
-                passengerId);
+                passengerId,
+                mobilePaymentDeadlineAt);
     }
 
     @Override

@@ -66,7 +66,8 @@ class RideRepository {
             + " cancelled_by_role = :cancelledByRole, cancellation_reason = CASE WHEN anonymized_at IS NULL"
             + " THEN CAST(:cancellationReason AS varchar) END,"
             + " cancelled_from_status = :cancelledFromStatus, final_price_xof = :finalPriceXof, paid_at = :paidAt,"
-            + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId"
+            + " payment_status = :paymentStatus, last_payment_id = :lastPaymentId,"
+            + " mobile_payment_deadline_at = :mobilePaymentDeadlineAt"
             + " WHERE id = :id AND status = :fromStatus AND revision = :fromRevision";
 
     /**
@@ -101,7 +102,8 @@ class RideRepository {
             + " (SELECT e.recorded_at FROM fidju.ride_events e WHERE e.ride_id = rides.id"
             + " AND e.to_status = 'TERMINEE' ORDER BY e.sequence DESC LIMIT 1) AS completed_at, cancelled_at,"
             + " cancelled_by_user_id, cancelled_by_role,"
-            + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id"
+            + " cancellation_reason, cancelled_from_status, final_price_xof, paid_at, last_payment_id,"
+            + " mobile_payment_deadline_at"
             + " FROM fidju.rides";
 
     private static final String SELECT_RIDE = RIDE_COLUMNS + " WHERE id = :id";
@@ -306,6 +308,10 @@ class RideRepository {
                 // à PAYEE sans paiement n'a ni dernier paiement ni statut de paiement.
                 .addValue("paymentStatus", paymentStatus(paid), Types.VARCHAR)
                 .addValue("lastPaymentId", paid == null ? null : paid.paymentId(), Types.OTHER)
+                .addValue(
+                        "mobilePaymentDeadlineAt",
+                        utc(to.mobilePaymentDeadlineAt()),
+                        Types.TIMESTAMP_WITH_TIMEZONE)
                 .addValue("fromStatus", from.status().name())
                 .addValue("fromRevision", from.revision()));
         if (updated != 1) {
@@ -607,7 +613,8 @@ class RideRepository {
                 instant(rs, "completed_at"),
                 cancellation(rs),
                 paid(rs),
-                rs.getObject("passenger_id", UUID.class));
+                rs.getObject("passenger_id", UUID.class),
+                instant(rs, "mobile_payment_deadline_at"));
     }
 
     /**

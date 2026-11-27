@@ -129,9 +129,16 @@ final class RideViews {
      *       du chauffeur ({@code driver.averageRating}, ADR 0033) n'est donc jamais servie, ni dans les autres vues, ni
      *       dans la file des demandes sans chauffeur et l'attribution manuelle (L1-DSP-02) ;
      *   <li>{@code promoCode} : codes promotionnels non réalisés (L1-PRC-02) ;
-     *   <li>{@code mobilePaymentDeadlineAt} : paiement mobile non réalisé (L1-PAY-02) ; même une course en mode mobile
-     *       terminée ({@code completeRide}) n'a pas d'échéance, faute du paramètre {@code mobilePaymentTimeoutSeconds}
-     *       (valeur non fixée, ADR 0009). {@code finalPriceXof}, {@code paidAt} et {@code paymentStatus}
+     * </ul>
+     *
+     * <p>Échéance du paiement mobile ({@code mobilePaymentDeadlineAt}, L1-PAY-02, partie 4) : servie telle qu'elle a été
+     * posée à la fin de course ({@link RideRules#mobilePaymentDeadline}, migration V43), à tout lecteur de la course ;
+     * {@code null} pour une course en espèces, à montant dû nul, non terminée, ou terminée sans délai saisi.
+     *
+     * <p>Autres champs sans source ou partiels :
+     *
+     * <ul>
+     *   <li>{@code finalPriceXof}, {@code paidAt} et {@code paymentStatus}
      *       ({@code SUCCEEDED}) ne sont renseignés que sur une course payée par un encaissement en espèces (L1-PAY-01,
      *       partie 1) ; une course à montant dû nul passée à {@code PAYEE} à la fin de course a un prix final nul et
      *       {@code paidAt}, sans {@code paymentStatus} (aucun paiement) ; aucun paiement n'existe avant
@@ -200,7 +207,7 @@ final class RideViews {
                     paid == null ? null : paid.finalPriceXof(),
                     ride.paymentMethod(),
                     RideRepository.paymentStatus(paid),
-                    null,
+                    ride.mobilePaymentDeadlineAt(),
                     null,
                     CancellationView.of(cancellation, reader),
                     ride.createdAt(),
