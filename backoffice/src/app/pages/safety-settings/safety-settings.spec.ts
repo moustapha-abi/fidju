@@ -226,11 +226,72 @@ describe('Paramètres d’escalade des alertes', () => {
       expect(text(root.querySelector('.state-error button'))).not.toBe('Réessayer');
     });
 
-    it('sans le rôle ADMIN (route déjà refusée) : aucun appel, aucun formulaire', async () => {
-      await render(['OPERATOR']);
+    it('sans rôle de lecture (route déjà refusée) : aucun appel, aucun formulaire', async () => {
+      await render(['SUPPORT']);
 
       http.expectNone(URL);
       expect(root.querySelector('form')).toBeNull();
+    });
+  });
+
+  describe('vue de l’opérateur (lecture seule)', () => {
+    const FORM_CONTROLS =
+      'form, input, textarea, select, button[type="submit"], [data-testid="phone-row"], .add-phone';
+
+    async function loadedOperator() {
+      await render(['OPERATOR']);
+      expectGet().flush(SAMPLE);
+      await settle();
+    }
+
+    it('affiche le délai et les numéros en clair, sans aucun contrôle de modification', async () => {
+      await loadedOperator();
+
+      expect(text(root.querySelector('[data-testid="value-timeout"]'))).toBe('1 234 s');
+      const phones = Array.from(root.querySelectorAll('[data-testid="value-phones"] li')).map(
+        (li) => li.textContent,
+      );
+      expect(phones).toEqual(
+        SAMPLE.escalationPhoneNumbers.map((p) => formatPhoneNumber(p).replaceAll(' ', '\u00a0')),
+      );
+      expect(root.querySelectorAll(FORM_CONTROLS).length).toBe(0);
+      expect(root.querySelector('button')).toBeNull();
+      expect(root.querySelector('#form-title')).toBeNull();
+      expect(text(root.querySelector('[data-testid="read-only"]'))).toBe(
+        "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.".replace(/\s+/g, ' '),
+      );
+      expect(root.querySelector('[data-testid="notice"]')).toBeNull();
+    });
+
+    it('jamais saisi : le dit, sans formulaire de première saisie', async () => {
+      await render(['OPERATOR']);
+      expectGet().flush(problem(404, 'SAFETY_SETTINGS_NOT_SET'), {
+        status: 404,
+        statusText: 'Not Found',
+      });
+      await settle();
+
+      expect(text(root.querySelector('[data-testid="not-set"]'))).toContain(
+        "aucun SMS d'escalade n'est envoyé",
+      );
+      expect(root.querySelectorAll(FORM_CONTROLS).length).toBe(0);
+      expect(root.querySelector('[data-testid="read-only"]')).not.toBeNull();
+    });
+
+    it('n’envoie jamais updateSafetySettings, même en appelant save()', async () => {
+      await loadedOperator();
+
+      (fixture.componentInstance as unknown as { save(): void }).save();
+      await settle();
+
+      http.expectNone((r) => r.method === 'PUT');
+    });
+
+    it('l’administrateur garde le formulaire et n’a pas la mention de lecture seule', async () => {
+      await loadedAdmin();
+
+      expect(root.querySelector('form')).not.toBeNull();
+      expect(root.querySelector('[data-testid="read-only"]')).toBeNull();
     });
   });
 
@@ -595,16 +656,16 @@ describe('Paramètres d’escalade des alertes', () => {
   describe('accès par rôle', () => {
     const item = NAVIGATION.find((entry) => entry.path === 'parametres-escalade');
 
-    it('déclare une entrée de menu et une route pour ADMIN seulement', () => {
-      expect(item?.roles).toEqual(['ADMIN']);
+    it('déclare une entrée de menu et une route pour OPERATOR et ADMIN', () => {
+      expect(item?.roles).toEqual(['OPERATOR', 'ADMIN']);
       const route = (routes[0].children ?? []).find((child) => child.path === item?.path);
-      expect(route?.data?.['roles']).toEqual(['ADMIN']);
+      expect(route?.data?.['roles']).toEqual(['OPERATOR', 'ADMIN']);
       expect(route?.canActivate).toContain(roleGuard);
       expect(route?.loadComponent).toBeDefined();
     });
 
     for (const role of BACKOFFICE_ROLES) {
-      const allowed = role === 'ADMIN';
+      const allowed = role === 'ADMIN' || role === 'OPERATOR';
       it(`${allowed ? 'ouvre' : 'refuse'} la route au rôle ${role}`, () => {
         TestBed.configureTestingModule({
           providers: [provideRouter([]), provideFakeAuth(new FakeAuthService([role]))],

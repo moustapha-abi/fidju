@@ -621,6 +621,7 @@
   "safetySettings": {
     "intro": "Délai sans accusé de réception et numéros qui reçoivent le SMS d'escalade quand une alerte du bouton d'alerte n'est pas prise en compte. Seul l'administrateur les saisit ; aucune valeur n'est fixée d'avance.",
     "loading": "Chargement des paramètres…",
+    "readOnly": "Lecture seule\u00a0: seul l'administrateur modifie ces paramètres.",
     "current": {
       "title": "Paramètres en vigueur",
       "timeout": "Délai sans accusé de réception",

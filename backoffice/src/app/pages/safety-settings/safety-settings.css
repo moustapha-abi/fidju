@@ -179,3 +179,8 @@
   color: var(--fj-red);
   font-weight: 600;
 }
+
+.read-only-note {
+  margin: 12px 0 0;
+  color: var(--fj-text-secondary);
+}
