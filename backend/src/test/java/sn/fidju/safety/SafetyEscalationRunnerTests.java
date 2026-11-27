@@ -346,7 +346,7 @@ class SafetyEscalationRunnerTests {
                 .hasMessageContaining("fidju.safety.escalation.poll-interval");
         assertThatThrownBy(() -> new SafetyEscalationProperties(null, 20, BUDGET, PASS_BUDGET))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(10), 0, BUDGET))
+        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(10), 0, BUDGET, PASS_BUDGET))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.safety.escalation.batch-size");
     }
