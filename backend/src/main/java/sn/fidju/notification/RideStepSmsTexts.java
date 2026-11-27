@@ -24,6 +24,8 @@ final class RideStepSmsTexts {
     static final String RESOURCE = "/notification/sms-messages.properties";
 
     static final String SAFETY_ESCALATION_KEY = "safety.escalation";
+    static final String SAFETY_ESCALATION_FLEET_KEY = "safety.escalation.fleet";
+    static final String FLEET_NUMBER_PLACEHOLDER = "{fleetNumber}";
 
     private final ResourceBundle bundle;
 
@@ -46,6 +48,12 @@ final class RideStepSmsTexts {
         }
         try {
             SmsAlphabet.requireSendable(bundle.getString(SAFETY_ESCALATION_KEY));
+            String withFleet = bundle.getString(SAFETY_ESCALATION_FLEET_KEY);
+            if (!withFleet.contains(FLEET_NUMBER_PLACEHOLDER)) {
+                throw new IllegalStateException("Texte du SMS d'escalade avec numéro de flotte : emplacement absent.");
+            }
+            // Le gabarit, une fois l'emplacement remplacé par un numéro d'un caractère, doit tenir dans un SMS.
+            SmsAlphabet.requireSendable(withFleet.replace(FLEET_NUMBER_PLACEHOLDER, "1"));
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("Texte du SMS d'escalade : " + e.getMessage());
         }
@@ -61,9 +69,27 @@ final class RideStepSmsTexts {
         return sendsSms(status) ? Optional.of(bundle.getString(key(status))) : Optional.empty();
     }
 
-    /** Texte du SMS d'escalade d'une alerte de sécurité non accusée. */
+    /** Texte du SMS d'escalade d'une alerte de sécurité non accusée, sans numéro de flotte. */
     String safetyEscalation() {
         return bundle.getString(SAFETY_ESCALATION_KEY);
+    }
+
+    /**
+     * Texte du SMS d'escalade avec le numéro de flotte du tricycle, ou {@link #safetyEscalation()} si le numéro est
+     * absent, vide, hors de l'alphabet des SMS ({@link SmsAlphabet}) ou si le texte dépasserait 160 caractères. Le numéro
+     * est une saisie du gestionnaire : il n'entre dans le texte qu'après ce contrôle.
+     */
+    String safetyEscalation(String fleetNumber) {
+        if (fleetNumber == null || fleetNumber.isBlank()) {
+            return safetyEscalation();
+        }
+        String text = bundle.getString(SAFETY_ESCALATION_FLEET_KEY).replace(FLEET_NUMBER_PLACEHOLDER, fleetNumber.strip());
+        return SmsAlphabet.isSendable(text) ? text : safetyEscalation();
+    }
+
+    /** Vrai si {@link #safetyEscalation(String)} porte le numéro de flotte donné. */
+    boolean safetyEscalationCarries(String fleetNumber) {
+        return fleetNumber != null && !fleetNumber.isBlank() && !safetyEscalation(fleetNumber).equals(safetyEscalation());
     }
 
     private static String key(RideStatus status) {

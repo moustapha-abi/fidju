@@ -20,8 +20,12 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import sn.fidju.account.UserDirectory;
+import sn.fidju.fleet.FleetErrorCode;
+import sn.fidju.fleet.FleetException;
 import sn.fidju.fleet.FleetService;
 import sn.fidju.fleet.MaintenancePlanService;
+import sn.fidju.fleet.Vehicle;
+import sn.fidju.fleet.VehicleStatus;
 import sn.fidju.shared.RealtimeMessage;
 import sn.fidju.shared.TestRealtimePublishers;
 import sn.fidju.tracking.AlertEscalations.Claim;
@@ -47,10 +51,11 @@ class SafetyAlertEscalationsTests {
     private final SimpMessagingTemplate broker = mock(SimpMessagingTemplate.class);
     private final AlertRepository alerts = mock(AlertRepository.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final FleetService fleet = mock(FleetService.class);
     private final AlertViews views =
             new AlertViews(mock(FleetService.class), mock(MaintenancePlanService.class), mock(UserDirectory.class));
     private final AlertMessages messages = new AlertMessages(TestRealtimePublishers.of(broker, clock), alerts, views);
-    private final SafetyAlertEscalations escalations = new SafetyAlertEscalations(alerts, messages, clock);
+    private final SafetyAlertEscalations escalations = new SafetyAlertEscalations(alerts, messages, fleet, clock);
 
     @AfterEach
     void closeSynchronization() {
@@ -91,6 +96,53 @@ class SafetyAlertEscalationsTests {
         when(alerts.lockSafetyForEscalation(ALERT)).thenReturn(Optional.empty());
 
         assertThat(escalations.claim(ALERT)).isEqualTo(Claim.UNAVAILABLE);
+    }
+
+    // ---------------------------------------------------------------- numéro de flotte
+
+    private static final UUID VEHICLE = UUID.fromString("0190d0a0-0000-7000-8000-00000000d104");
+
+    private static Vehicle vehicle(String fleetNumber) {
+        return new Vehicle(VEHICLE, "ZG-001-A", fleetNumber, "Modele fictif", 3, 0, VehicleStatus.ACTIVE, null, CREATED);
+    }
+
+    @Test
+    void theFleetNumberIsThatOfTheVehicleOfTheAlert() {
+        when(alerts.findSafetyVehicleId(ALERT)).thenReturn(Optional.of(VEHICLE));
+        when(fleet.getVehicle(VEHICLE)).thenReturn(vehicle("07"));
+
+        assertThat(escalations.fleetNumber(ALERT)).contains("07");
+    }
+
+    @Test
+    void anAlertWithoutVehicleHasNoFleetNumberAndTheVehicleIsNotRead() {
+        when(alerts.findSafetyVehicleId(ALERT)).thenReturn(Optional.empty());
+
+        assertThat(escalations.fleetNumber(ALERT)).isEmpty();
+        verify(fleet, never()).getVehicle(any());
+    }
+
+    @Test
+    void aMissingOrBlankFleetNumberGivesNothing() {
+        when(alerts.findSafetyVehicleId(ALERT)).thenReturn(Optional.of(VEHICLE));
+        when(fleet.getVehicle(VEHICLE)).thenReturn(vehicle(null)).thenReturn(vehicle("")).thenReturn(vehicle("   "));
+
+        assertThat(escalations.fleetNumber(ALERT)).isEmpty();
+        assertThat(escalations.fleetNumber(ALERT)).isEmpty();
+        assertThat(escalations.fleetNumber(ALERT)).isEmpty();
+    }
+
+    @Test
+    void aVanishedVehicleGivesNothingButAnotherFailureIsNotHidden() {
+        when(alerts.findSafetyVehicleId(ALERT)).thenReturn(Optional.of(VEHICLE));
+        FleetException notFound = mock(FleetException.class);
+        when(notFound.code()).thenReturn(FleetErrorCode.RESOURCE_NOT_FOUND);
+        FleetException other = mock(FleetException.class);
+        when(other.code()).thenReturn(FleetErrorCode.VALIDATION_ERROR);
+        when(fleet.getVehicle(VEHICLE)).thenThrow(notFound).thenThrow(other);
+
+        assertThat(escalations.fleetNumber(ALERT)).isEmpty();
+        assertThatThrownBy(() -> escalations.fleetNumber(ALERT)).isSameAs(other);
     }
 
     // ---------------------------------------------------------------- envoi marqué

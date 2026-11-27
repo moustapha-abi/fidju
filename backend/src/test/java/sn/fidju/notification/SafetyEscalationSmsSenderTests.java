@@ -72,7 +72,7 @@ class SafetyEscalationSmsSenderTests {
 
     @Test
     void sendsTheFixedTextToEachRecipientAfterThePolicyApprovedIt() {
-        SafetyEscalationSms.Result result = sender.send(List.of(A, B, C), BUDGET);
+        SafetyEscalationSms.Result result = sender.send(List.of(A, B, C), null, BUDGET);
 
         assertThat(result).isEqualTo(new SafetyEscalationSms.Result(3, 0));
         InOrder order = inOrder(policy, gateway);
@@ -98,7 +98,7 @@ class SafetyEscalationSmsSenderTests {
     void aRefusedRecipientDoesNotStopTheOthersAndIsCounted() {
         doThrow(new SmsDeliveryException()).when(policy).authorize(B);
 
-        SafetyEscalationSms.Result result = sender.send(List.of(A, B, C), BUDGET);
+        SafetyEscalationSms.Result result = sender.send(List.of(A, B, C), null, BUDGET);
 
         assertThat(result).isEqualTo(new SafetyEscalationSms.Result(2, 1));
         verify(gateway).sendSafetyEscalation(A, texts.safetyEscalation());
@@ -110,7 +110,7 @@ class SafetyEscalationSmsSenderTests {
     void aProviderFailureForOneRecipientDoesNotStopTheOthers() {
         doThrow(new SmsDeliveryException()).when(gateway).sendSafetyEscalation(A, texts.safetyEscalation());
 
-        SafetyEscalationSms.Result result = sender.send(List.of(A, B), BUDGET);
+        SafetyEscalationSms.Result result = sender.send(List.of(A, B), null, BUDGET);
 
         assertThat(result).isEqualTo(new SafetyEscalationSms.Result(1, 1));
         verify(gateway).sendSafetyEscalation(B, texts.safetyEscalation());
@@ -120,7 +120,7 @@ class SafetyEscalationSmsSenderTests {
     void whenEveryRecipientFailsNothingIsDeliveredAndNothingIsThrown() {
         doThrow(new SmsDeliveryException()).when(gateway).sendSafetyEscalation(any(), any());
 
-        assertThat(sender.send(List.of(A, B, C), BUDGET)).isEqualTo(new SafetyEscalationSms.Result(0, 3));
+        assertThat(sender.send(List.of(A, B, C), null, BUDGET)).isEqualTo(new SafetyEscalationSms.Result(0, 3));
     }
 
     @Test
@@ -129,7 +129,7 @@ class SafetyEscalationSmsSenderTests {
                 .when(gateway)
                 .sendSafetyEscalation(any(), any());
 
-        SafetyEscalationSms.Result result = sender.send(List.of(A), BUDGET);
+        SafetyEscalationSms.Result result = sender.send(List.of(A), null, BUDGET);
 
         assertThat(result).isEqualTo(new SafetyEscalationSms.Result(0, 1));
         assertThat(output.getAll())
@@ -140,13 +140,13 @@ class SafetyEscalationSmsSenderTests {
 
     @Test
     void noRecipientMeansNoSend() {
-        assertThat(sender.send(List.of(), BUDGET)).isEqualTo(new SafetyEscalationSms.Result(0, 0));
+        assertThat(sender.send(List.of(), null, BUDGET)).isEqualTo(new SafetyEscalationSms.Result(0, 0));
         verify(gateway, never()).sendSafetyEscalation(any(), any());
     }
 
     @Test
     void theLogsCarryOnlyCountsNeverANumberNorTheText(CapturedOutput output) {
-        sender.send(List.of(A, B), BUDGET);
+        sender.send(List.of(A, B), null, BUDGET);
 
         assertThat(output.getAll()).contains("2 remis").doesNotContain(A.value()).doesNotContain(B.value());
         assertThat(output.getAll()).doesNotContain(texts.safetyEscalation());
@@ -162,7 +162,7 @@ class SafetyEscalationSmsSenderTests {
                 .when(gateway)
                 .sendSafetyEscalation(A, texts.safetyEscalation());
 
-        SafetyEscalationSms.Result result = sender.send(List.of(A, B, C), BUDGET);
+        SafetyEscalationSms.Result result = sender.send(List.of(A, B, C), null, BUDGET);
 
         assertThat(result).isEqualTo(new SafetyEscalationSms.Result(1, 2));
         verify(gateway, never()).sendSafetyEscalation(B, texts.safetyEscalation());
@@ -179,6 +179,54 @@ class SafetyEscalationSmsSenderTests {
                 .when(gateway)
                 .sendSafetyEscalation(A, texts.safetyEscalation());
 
-        assertThat(sender.send(List.of(A, B), BUDGET)).isEqualTo(new SafetyEscalationSms.Result(2, 0));
+        assertThat(sender.send(List.of(A, B), null, BUDGET)).isEqualTo(new SafetyEscalationSms.Result(2, 0));
+    }
+
+    // ---------------------------------------------------------------- numéro de flotte
+
+    @Test
+    void sendsTheTextWithTheFleetNumberToEveryRecipient() {
+        SafetyEscalationSms.Result result = sender.send(List.of(A, B), "07", BUDGET);
+
+        assertThat(result).isEqualTo(new SafetyEscalationSms.Result(2, 0, false));
+        verify(gateway).sendSafetyEscalation(A, texts.safetyEscalation("07"));
+        verify(gateway).sendSafetyEscalation(B, texts.safetyEscalation("07"));
+        assertThat(texts.safetyEscalation("07")).contains("tricycle 07.");
+    }
+
+    @Test
+    void noFleetNumberMeansTheTextWithoutItAndNoOmissionIsReported() {
+        assertThat(sender.send(List.of(A), null, BUDGET).fleetNumberOmitted()).isFalse();
+        assertThat(sender.send(List.of(A), "", BUDGET).fleetNumberOmitted()).isFalse();
+        assertThat(sender.send(List.of(A), "  ", BUDGET).fleetNumberOmitted()).isFalse();
+
+        verify(gateway, org.mockito.Mockito.times(3)).sendSafetyEscalation(A, texts.safetyEscalation());
+    }
+
+    @Test
+    void aFleetNumberOutsideTheAlphabetIsOmittedAndTheOmissionIsReportedWithoutLoggingIt(CapturedOutput output) {
+        SafetyEscalationSms.Result result = sender.send(List.of(A, B), "N\u00b07", BUDGET);
+
+        assertThat(result).isEqualTo(new SafetyEscalationSms.Result(2, 0, true));
+        verify(gateway).sendSafetyEscalation(A, texts.safetyEscalation());
+        verify(gateway).sendSafetyEscalation(B, texts.safetyEscalation());
+        assertThat(output.getAll()).doesNotContain("N\u00b07").doesNotContain(A.value()).doesNotContain(B.value());
+    }
+
+    @Test
+    void aFleetNumberThatMakesTheTextLongerThan160CharactersIsOmitted() {
+        SafetyEscalationSms.Result result = sender.send(List.of(A), "0123456789", BUDGET);
+
+        assertThat(result).isEqualTo(new SafetyEscalationSms.Result(1, 0, true));
+        verify(gateway).sendSafetyEscalation(A, texts.safetyEscalation());
+    }
+
+    @Test
+    void theFleetNumberIsNeverInTheLogs(CapturedOutput output) {
+        sender.send(List.of(A), "07", BUDGET);
+        doThrow(new IllegalStateException("panne")).when(gateway).sendSafetyEscalation(any(), any());
+        sender.send(List.of(B), "07", BUDGET);
+
+        assertThat(output.getAll()).doesNotContain("tricycle").doesNotContain(A.value()).doesNotContain(B.value());
     }
 }

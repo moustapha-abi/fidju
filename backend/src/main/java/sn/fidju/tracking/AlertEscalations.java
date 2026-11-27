@@ -32,6 +32,13 @@ public interface AlertEscalations {
     Claim claim(UUID alertId);
 
     /**
+     * Numéro de flotte du véhicule de l'alerte {@code SAFETY}, lu au moment de l'envoi (saisie du gestionnaire, donc
+     * à contrôler par l'appelant avant de l'écrire dans un SMS). Vide si l'alerte n'a pas de véhicule, si le véhicule
+     * n'existe plus ou si son numéro de flotte est absent ou vide. Lecture seule ; ne lève rien pour un véhicule absent.
+     */
+    java.util.Optional<String> fleetNumber(UUID alertId);
+
+    /**
      * Pose l'heure d'envoi du SMS d'escalade (heure du serveur, UTC) sur l'alerte verrouillée par {@link #claim} et publie
      * {@code ALERT_UPDATED} sur {@code /topic/alerts} après la validation de la transaction, avec la vue du back-office.
      *

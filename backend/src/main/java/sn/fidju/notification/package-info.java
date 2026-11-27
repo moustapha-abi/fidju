@@ -37,8 +37,9 @@
  * l'échéance et des destinataires et appelle {@link sn.fidju.notification.SafetyEscalationSms#send} avec les numéros en
  * vigueur ; {@code SafetyEscalationSmsSender} envoie un SMS par numéro, après {@code SmsSendPolicy}, par
  * {@code SmsGateway.sendSafetyEscalation}, et rend le nombre de SMS remis et d'échecs, sans rien lever. Texte fixe,
- * {@code safety.escalation} dans {@code notification/sms-messages.properties} : sans accent ({@code SmsAlphabet}), sans
- * position, sans nom, sans numéro, sans identifiant de course. Aucun journal du numéro en clair ni du texte.
+ * {@code safety.escalation} et {@code safety.escalation.fleet} dans {@code notification/sms-messages.properties} : sans
+ * accent ({@code SmsAlphabet}), sans position, sans nom, sans numéro de téléphone, sans identifiant de course ; seul le
+ * numéro de flotte du tricycle peut y figurer, une fois contrôlé (alphabet, 160 caractères : sinon texte sans numéro). Aucun journal du numéro en clair ni du texte.
  *
  * <p>Dépend du paquet technique partagé, de l'API publique du module Comptes ({@code notification → account}, jamais
  * l'inverse : la SPI {@link sn.fidju.account.OtpSender} inverse la dépendance) et de l'événement du module Courses

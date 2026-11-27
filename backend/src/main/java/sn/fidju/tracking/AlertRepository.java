@@ -372,6 +372,15 @@ class AlertRepository {
                 .findFirst();
     }
 
+    /** Véhicule de l'alerte {@code SAFETY} ; vide si l'alerte est inconnue, d'un autre type ou sans véhicule. */
+    Optional<UUID> findSafetyVehicleId(UUID alertId) {
+        List<UUID> ids = jdbc.query(
+                "SELECT vehicle_id FROM alerts WHERE id = :id AND type = 'SAFETY'",
+                new MapSqlParameterSource("id", alertId),
+                (rs, row) -> rs.getObject("vehicle_id", UUID.class));
+        return ids.isEmpty() ? Optional.empty() : Optional.ofNullable(ids.get(0));
+    }
+
     /**
      * Pose l'heure d'envoi du SMS d'escalade, une seule fois : sans effet si elle est déjà posée. L'heure n'est jamais
      * antérieure à la création (contrainte {@code alerts_escalated_by_sms_ck}).

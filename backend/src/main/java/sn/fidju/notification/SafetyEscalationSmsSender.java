@@ -12,7 +12,7 @@ import sn.fidju.shared.PhoneNumber;
 
 /**
  * Implémentation de {@link SafetyEscalationSms} : pour chaque numéro, accord de {@link SmsSendPolicy} puis remise à la
- * passerelle ({@link SmsGateway#sendSafetyEscalation}), avec le texte de {@link RideStepSmsTexts#safetyEscalation()}.
+ * passerelle ({@link SmsGateway#sendSafetyEscalation}), avec le texte de {@link RideStepSmsTexts#safetyEscalation(String)} (numéro de flotte contrôlé, ou texte sans numéro).
  *
  * <p>Un échec n'arrête pas les envois suivants : refus de la politique ou panne du fournisseur
  * ({@link SmsDeliveryException}, déjà journalisés sans le numéro en clair), erreur inattendue (garde-fou, journalisée par
@@ -39,10 +39,12 @@ class SafetyEscalationSmsSender implements SafetyEscalationSms {
     }
 
     @Override
-    public Result send(List<PhoneNumber> recipients, Duration budget) {
+    public Result send(List<PhoneNumber> recipients, String fleetNumber, Duration budget) {
         Objects.requireNonNull(recipients, "recipients");
         Objects.requireNonNull(budget, "budget");
-        String text = texts.safetyEscalation();
+        // Le numéro de flotte est une saisie : il n'entre dans le texte qu'une fois contrôlé (alphabet, 160 caractères).
+        String text = texts.safetyEscalation(fleetNumber);
+        boolean omitted = fleetNumber != null && !fleetNumber.isBlank() && !texts.safetyEscalationCarries(fleetNumber);
         Instant limit = clock.instant().plus(budget);
         int delivered = 0;
         int failed = 0;
@@ -64,6 +66,6 @@ class SafetyEscalationSmsSender implements SafetyEscalationSms {
             }
         }
         log.info("SMS d'escalade : {} remis à la passerelle, {} en échec.", delivered, failed);
-        return new Result(delivered, failed);
+        return new Result(delivered, failed, omitted);
     }
 }

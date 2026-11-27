@@ -38,7 +38,8 @@ import sn.fidju.tracking.AlertEscalations.Claim;
  *   <li>une alerte accusée ou fermée à l'échéance ne donne aucun SMS : issue {@code SKIPPED}, enregistrée une fois ;
  *   <li>les destinataires sont les numéros en vigueur <b>au moment de l'envoi</b>
  *       ({@link SafetyEscalationSettingsService#current()}), de 1 à 3 ;
- *   <li>le SMS ne porte pas la position de l'alerte : le texte est fixe ({@link SafetyEscalationSms}).
+ *   <li>le SMS ne porte pas la position de l'alerte : le texte est fixe, avec le seul numéro de flotte du tricycle
+ *       ({@link AlertEscalations#fleetNumber}, lu à l'envoi) quand il est connu et envoyable ({@link SafetyEscalationSms}).
  * </ul>
  *
  * <p><strong>Un seul envoi par alerte.</strong> Chaque alerte est traitée dans sa propre transaction, qui prend d'abord le
@@ -213,7 +214,10 @@ class SafetyEscalationRunner {
             return false;
         }
         List<PhoneNumber> recipients = current.get().phoneNumbers();
-        SafetyEscalationSms.Result result = sms.send(recipients, properties.sendBudget());
+        SafetyEscalationSms.Result result = sms.send(recipients, fleetNumberOf(alertId), properties.sendBudget());
+        if (result.fleetNumberOmitted()) {
+            log.warn("Alerte de sécurité {} : numéro de flotte inutilisable dans le SMS (hors alphabet ou trop long), SMS envoyé sans numéro.", alertId);
+        }
         if (result.delivered() == 0) {
             int failures = scheduleRetry(alertId);
             log.warn(
@@ -232,6 +236,19 @@ class SafetyEscalationRunner {
                 result.delivered(),
                 result.failed());
         return true;
+    }
+
+    /**
+     * Numéro de flotte du véhicule de l'alerte, lu à l'envoi ; {@code null} si absent. Une panne de lecture ne retient pas
+     * l'alerte : le SMS part sans numéro (journal : identifiant d'alerte et classe de l'erreur seulement).
+     */
+    private String fleetNumberOf(UUID alertId) {
+        try {
+            return escalations.fleetNumber(alertId).orElse(null);
+        } catch (RuntimeException e) {
+            log.warn("Alerte de sécurité {} : numéro de flotte illisible ({}), SMS envoyé sans numéro.", alertId, e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     /** Note un échec et espace la prochaine tentative (1, 2, 5, puis 10 minutes au plus). @return le nombre d'échecs */

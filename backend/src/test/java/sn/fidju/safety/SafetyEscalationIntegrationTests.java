@@ -101,6 +101,7 @@ class SafetyEscalationIntegrationTests {
     private void wipe() {
         // La suppression des alertes emporte, en cascade, échéances et issues.
         jdbc.update("DELETE FROM fidju.alerts");
+        jdbc.update("DELETE FROM fidju.vehicles WHERE plate_number LIKE 'ZG-ESC-%'");
         TestDatabase.owner().update("DELETE FROM fidju.safety_escalation_settings");
     }
 
@@ -149,6 +150,60 @@ class SafetyEscalationIntegrationTests {
         assertThat(text).doesNotContain(alert.toString());
         assertThat(jdbc.queryForObject("SELECT position IS NOT NULL FROM fidju.alerts WHERE id = ?", Boolean.class, alert))
                 .isTrue();
+    }
+
+    @Test
+    void theSmsCarriesTheFleetNumberOfTheVehicleOfTheAlertAndNothingElse(CapturedOutput output) throws Exception {
+        settings(90, N1);
+        Instant now = Instant.now();
+        UUID alert = alertOnVehicle(now.minusSeconds(600), now.minusSeconds(510), "07");
+
+        runner.run();
+
+        String text = gateway.sent().get(0).text();
+        assertThat(text)
+                .isEqualTo("Alerte de securite non prise en charge au back-office. Une personne a declenche l'alerte"
+                        + " pendant une course, tricycle 07. Ouvrez le back-office tout de suite.");
+        assertThat(text.length()).isLessThanOrEqualTo(160);
+        assertThat(text).matches("[A-Za-z0-9 .,'!?:;()/\\-]+").doesNotContain(alert.toString());
+        assertThat(outcomes(alert)).containsExactly("SENT");
+        // Ni le numéro de flotte ni un numéro de téléphone dans les journaux.
+        assertThat(output.getAll()).doesNotContain(N1).doesNotContain("tricycle 07");
+    }
+
+    @Test
+    void anAlertWithoutVehicleOrWithoutFleetNumberGetsTheTextWithoutNumber() throws Exception {
+        settings(90, N1);
+        Instant now = Instant.now();
+        alert(now.minusSeconds(600), now.minusSeconds(510));
+        alertOnVehicle(now.minusSeconds(600), now.minusSeconds(510), null);
+        alertOnVehicle(now.minusSeconds(600), now.minusSeconds(510), "");
+
+        assertThat(runner.run()).isEqualTo(3);
+
+        assertThat(gateway.sent()).hasSize(3).extracting(Sent::text).containsOnly(escalationText());
+    }
+
+    @Test
+    void aFleetNumberOutsideTheSmsAlphabetOrTooLongIsLeftOutAndLoggedWithTheAlertIdOnly(CapturedOutput output)
+            throws Exception {
+        settings(90, N1);
+        Instant now = Instant.now();
+        UUID accented = alertOnVehicle(now.minusSeconds(600), now.minusSeconds(510), "N\u00b07");
+        UUID tooLong = alertOnVehicle(now.minusSeconds(600), now.minusSeconds(510), "0123456789");
+
+        assertThat(runner.run()).isEqualTo(2);
+
+        assertThat(gateway.sent()).hasSize(2).extracting(Sent::text).containsOnly(escalationText());
+        assertThat(outcomes(accented)).containsExactly("SENT");
+        assertThat(outcomes(tooLong)).containsExactly("SENT");
+        assertThat(output.getAll())
+                .contains(accented.toString())
+                .contains(tooLong.toString())
+                .contains("numéro de flotte inutilisable")
+                .doesNotContain("N\u00b07")
+                .doesNotContain("0123456789")
+                .doesNotContain(N1);
     }
 
     @Test
@@ -529,6 +584,20 @@ class SafetyEscalationIntegrationTests {
                     id,
                     Timestamp.from(dueAt));
         }
+        return id;
+    }
+
+    /** Alerte {@code SAFETY} ouverte sur un véhicule de numéro de flotte {@code fleetNumber} (peut être nul ou vide). */
+    private UUID alertOnVehicle(Instant createdAt, Instant dueAt, String fleetNumber) {
+        UUID vehicle = UUID.randomUUID();
+        jdbc.update(
+                "INSERT INTO fidju.vehicles (id, plate_number, fleet_number, model, seat_capacity, odometer_km, status,"
+                        + " created_at) VALUES (?, ?, ?, 'Modele fictif', 3, 0, 'ACTIVE', now())",
+                vehicle,
+                "ZG-ESC-" + vehicle.toString().substring(0, 8),
+                fleetNumber);
+        UUID id = alert(createdAt, dueAt);
+        jdbc.update("UPDATE fidju.alerts SET vehicle_id = ? WHERE id = ?", vehicle, id);
         return id;
     }
 

@@ -4,10 +4,14 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import sn.fidju.fleet.FleetErrorCode;
+import sn.fidju.fleet.FleetException;
+import sn.fidju.fleet.FleetService;
 import sn.fidju.tracking.AlertRepository.EscalationState;
 
 /**
@@ -19,6 +23,8 @@ import sn.fidju.tracking.AlertRepository.EscalationState;
  * celle du serveur, tronquée à la milliseconde ({@code clock}). {@link #markEscalatedBySms} publie {@code ALERT_UPDATED}
  * ({@link AlertMessages#updated(UUID)}) après la validation, avec la même vue que {@code getAlert}.
  *
+ * <p>{@link #fleetNumber} lit le numéro de flotte du véhicule de l'alerte par l'API publique du module Flotte.
+ *
  * <p>Rien n'est journalisé ici : ni position, ni nom, ni numéro. L'appelant ({@code safety}) journalise les identifiants.
  */
 @Component
@@ -26,11 +32,13 @@ class SafetyAlertEscalations implements AlertEscalations {
 
     private final AlertRepository alerts;
     private final AlertMessages messages;
+    private final FleetService fleet;
     private final Clock clock;
 
-    SafetyAlertEscalations(AlertRepository alerts, AlertMessages messages, Clock clock) {
+    SafetyAlertEscalations(AlertRepository alerts, AlertMessages messages, FleetService fleet, Clock clock) {
         this.alerts = alerts;
         this.messages = messages;
+        this.fleet = fleet;
         this.clock = clock;
     }
 
@@ -39,6 +47,26 @@ class SafetyAlertEscalations implements AlertEscalations {
     public Claim claim(UUID alertId) {
         Objects.requireNonNull(alertId, "alertId");
         return alerts.lockSafetyForEscalation(alertId).map(SafetyAlertEscalations::claimOf).orElse(Claim.UNAVAILABLE);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> fleetNumber(UUID alertId) {
+        Objects.requireNonNull(alertId, "alertId");
+        Optional<UUID> vehicleId = alerts.findSafetyVehicleId(alertId);
+        if (vehicleId.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(fleet.getVehicle(vehicleId.get()).fleetNumber())
+                    .map(String::strip)
+                    .filter(number -> !number.isEmpty());
+        } catch (FleetException e) {
+            if (e.code() == FleetErrorCode.RESOURCE_NOT_FOUND) {
+                return Optional.empty();
+            }
+            throw e;
+        }
     }
 
     @Override
