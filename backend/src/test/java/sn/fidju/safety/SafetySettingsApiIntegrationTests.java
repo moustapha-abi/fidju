@@ -459,11 +459,13 @@ class SafetySettingsApiIntegrationTests {
     /** Ni les journaux techniques, ni les réponses d'erreur ne portent un numéro en clair, même à l'occasion d'une saisie. */
     @Test
     void noClearNumberIsInTheTechnicalLogsOrTheErrorResponses(CapturedOutput output) throws Exception {
+        UUID admin = UUID.randomUUID();
         UUID key = UUID.randomUUID();
-        mvc.perform(putKeyed(body(45, P1, P2), UUID.randomUUID(), key)).andExpect(status().isOk());
-        mvc.perform(putKeyed(body(45, P1, P2), UUID.randomUUID(), key)).andExpect(status().isOk());
+        mvc.perform(putKeyed(body(45, P1, P2), admin, key)).andExpect(status().isOk());
+        mvc.perform(putKeyed(body(45, P1, P2), admin, key)).andExpect(status().isOk());
         mvc.perform(put(body(45, P3), "ADMIN")).andExpect(status().isOk());
-        String conflict = mvc.perform(putKeyed(body(45, P4), UUID.randomUUID(), key))
+        String conflict = mvc.perform(putKeyed(body(45, P4), admin, key))
+                .andExpect(status().isUnprocessableEntity())
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
