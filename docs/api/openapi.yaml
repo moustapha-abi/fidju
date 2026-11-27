@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.16.0
+  version: 3.17.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -5041,10 +5041,19 @@ paths:
         déclenche une alerte, après confirmation dans l'app. Elle crée une alerte de type `SAFETY`,
         poussée immédiatement au back-office avec la course, les personnes et la position. Sans accusé
         de réception dans le délai paramétré (`getSafetySettings`), un SMS part vers les numéros
-        d'escalade. Tant que ces paramètres n'ont jamais été saisis (`404 SAFETY_SETTINGS_NOT_SET`),
-        aucune règle d'envoi du SMS d'escalade n'est fixée par le contrat (question ouverte 65 du
-        README du contrat) ; l'alerte est créée et poussée au back-office de la même façon. Course
-        non active : `409 RIDE_NOT_ACTIVE`.
+        d'escalade. Course non active : `409 RIDE_NOT_ACTIVE`.
+
+        **Escalade par SMS** (depuis 3.17.0, réponses du product owner titulaire du 26 novembre
+        2026 aux questions 65 et 67 du README du contrat) :
+        - l'échéance du SMS est fixée à la création de l'alerte, avec le délai
+          (`acknowledgementTimeoutSeconds`) alors en vigueur, compté à l'heure du serveur
+          (ADR 0015) ; une modification ultérieure du délai ne la déplace pas ;
+        - les destinataires sont les numéros (`escalationPhoneNumbers`) en vigueur au moment de
+          l'envoi, et non ceux de la création de l'alerte ;
+        - tant que les paramètres n'ont jamais été saisis (`404 SAFETY_SETTINGS_NOT_SET`), aucun
+          SMS d'escalade n'est envoyé ; l'alerte est créée et poussée au back-office
+          (`ALERT_RAISED`) de la même façon. Une alerte créée dans cet état n'a pas d'échéance, et la
+          première saisie ne lui en donne pas après coup.
 
         Réponse au chauffeur (y compris rejouée) : `passenger.id` absent, le prénom restant rendu
         (ADR 0069, section « Vue du chauffeur : identifiant du compte passager masqué »). La vue du
@@ -5161,10 +5170,11 @@ paths:
         owner titulaire) ; une réponse `200` porterait des valeurs que personne n'a décidées, et
         rendre les champs nullables romprait le schéma `SafetySettings`.
 
-        **Comportement du cœur sans paramètres** : tant que les paramètres n'ont jamais été saisis,
-        aucune règle d'envoi du SMS d'escalade n'est fixée par le contrat (question ouverte 65 du
-        README du contrat, à décider par le product owner titulaire). La création de l'alerte et sa
-        diffusion au back-office (`triggerSafetyAlert`) ne dépendent pas de ces paramètres.
+        **Comportement du cœur sans paramètres** (depuis 3.17.0, réponse A du product owner
+        titulaire du 26 novembre 2026 à la question 65 du README du contrat) : tant que les
+        paramètres n'ont jamais été saisis, aucun SMS d'escalade n'est envoyé. L'alerte est créée et
+        poussée au back-office (`ALERT_RAISED`, `triggerSafetyAlert`) de la même façon : ni sa
+        création ni sa diffusion ne dépendent de ces paramètres.
       x-roles: [OPERATOR, ADMIN]
       responses:
         '200':
@@ -5190,23 +5200,29 @@ paths:
         `404 SAFETY_SETTINGS_NOT_SET` de `getSafetySettings`.
 
         Contrôles portés par le schéma `SafetySettings`, refusés en `400 VALIDATION_ERROR` : champ
-        absent, délai inférieur à 1 seconde, liste de numéros vide, numéro hors du format
-        `PhoneNumber` (`+221` suivi de 9 chiffres). `422 IDEMPOTENCY_KEY_REUSED` : même clé, corps
-        différent (section « Idempotence »). La validité fine d'un numéro au-delà du format
+        absent, délai inférieur à 1 seconde, liste de numéros vide, liste de plus de 3 numéros,
+        numéro présent deux fois dans la liste, numéro hors du format `PhoneNumber` (`+221` suivi
+        de 9 chiffres). Le plafond de 3 numéros et le refus des doublons datent de 3.17.0 (réponse A
+        du product owner titulaire du 26 novembre 2026 à la question 66 du README du contrat). Rien
+        n'est enregistré sur un refus. `422 IDEMPOTENCY_KEY_REUSED` : même clé, corps différent
+        (section « Idempotence »). La validité fine d'un numéro au-delà du format
         (`422 INVALID_PHONE_NUMBER`, schéma `PhoneNumber`) n'est pas définie par le contrat à ce
-        jour ; un numéro au bon format est enregistré. Le contrat ne fixe ni borne haute du délai,
-        ni nombre maximal de numéros (question ouverte 66 du README du contrat).
+        jour ; un numéro au bon format est enregistré. Le contrat ne fixe aucune borne haute du
+        délai (question ouverte 69 du README du contrat).
 
         Action journalisée : auteur (`sub` du jeton, jamais son nom ni son téléphone), heure (UTC),
         ancien et nouveau délai, nombre de numéros avant et après, et numéros sous forme masquée
         seulement (par exemple `+22177*****67`). Aucun numéro d'escalade n'apparaît en clair dans
         le journal, ni dans les journaux techniques, ni dans un message d'erreur : le corps de la
         requête et la réponse ne sont jamais journalisés, et un `400 VALIDATION_ERROR` ne recopie
-        pas la valeur refusée. Le journal n'est exposé par aucune route ; sa durée de conservation
+        pas la valeur refusée (ni le numéro en double, ni la liste trop longue). Le journal n'est exposé par aucune route ; sa durée de conservation
         n'est pas fixée.
 
-        Sort d'une alerte en attente d'accusé quand les paramètres changent : non fixé par le
-        contrat (question ouverte 67).
+        Alerte en attente d'accusé quand les paramètres changent (depuis 3.17.0, réponse A du
+        product owner titulaire du 26 novembre 2026 à la question 67 du README du contrat) : son
+        échéance reste celle fixée à sa création avec le délai alors en vigueur (heure du serveur,
+        ADR 0015) ; le SMS part vers les numéros en vigueur au moment de l'envoi. Un numéro retiré
+        avant l'échéance ne reçoit pas le SMS, un numéro ajouté le reçoit.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -9238,18 +9254,28 @@ components:
       type: object
       description: |
         Paramètres d'escalade ; aucune valeur par défaut n'est fixée par le contrat. Tant qu'ils
-        n'ont jamais été saisis, `getSafetySettings` répond `404 SAFETY_SETTINGS_NOT_SET`.
+        n'ont jamais été saisis, `getSafetySettings` répond `404 SAFETY_SETTINGS_NOT_SET` et aucun
+        SMS d'escalade n'est envoyé (`triggerSafetyAlert`).
       required: [acknowledgementTimeoutSeconds, escalationPhoneNumbers]
       properties:
         acknowledgementTimeoutSeconds:
           type: integer
           format: int32
           minimum: 1
-          description: Délai sans accusé de réception au-delà duquel le SMS d'escalade part.
+          description: |
+            Délai sans accusé de réception au-delà duquel le SMS d'escalade part. Appliqué aux
+            alertes créées après son enregistrement : l'échéance d'une alerte est fixée à sa
+            création (depuis 3.17.0). Aucune borne haute (question ouverte 69 du README du contrat).
         escalationPhoneNumbers:
           type: array
           minItems: 1
-          description: Destinataires du SMS d'escalade.
+          maxItems: 3
+          uniqueItems: true
+          description: |
+            Destinataires du SMS d'escalade : de 1 à 3 numéros, sans doublon (depuis 3.17.0). Une
+            liste plus longue ou qui contient deux fois le même numéro est refusée en
+            `400 VALIDATION_ERROR`, sans recopier la valeur refusée. Le SMS part vers les numéros en
+            vigueur au moment de l'envoi.
           items:
             $ref: '#/components/schemas/PhoneNumber'
     RatingCreate:
