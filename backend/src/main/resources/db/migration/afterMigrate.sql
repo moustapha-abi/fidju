@@ -284,3 +284,19 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Notes de course (L1-SAF-02, V42). Une note est écrite une fois et jamais modifiée : fidju_app garde SELECT, INSERT et
+-- DELETE (purge à 12 mois), perd UPDATE et TRUNCATE. Même avec les identifiants de fidju_app, la note, son auteur, sa
+-- cible, son commentaire ou son horodatage ne se réécrivent pas : la fenêtre de la note du chauffeur ne peut pas être
+-- falsifiée en rajeunissant une note.
+--
+-- Le retrait dépend de l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V42 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait ratings adapte ces lignes dans la même pull
+-- request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".ratings') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ratings FROM fidju_app;
+    END IF;
+END
+$$;

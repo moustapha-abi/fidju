@@ -37,6 +37,17 @@ class SafetyException extends RuntimeException {
                         + " avant sa fin.");
     }
 
+    static SafetyException rideNotFinished() {
+        return new SafetyException(
+                SafetyErrorCode.RIDE_NOT_FINISHED,
+                "La course n'est pas terminée : elle ne peut être notée qu'une fois terminée.");
+    }
+
+    static SafetyException ratingAlreadySubmitted() {
+        return new SafetyException(
+                SafetyErrorCode.RATING_ALREADY_SUBMITTED, "Vous avez déjà noté cette course.");
+    }
+
     SafetyErrorCode code() {
         return code;
     }
