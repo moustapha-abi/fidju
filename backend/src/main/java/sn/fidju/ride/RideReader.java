@@ -28,6 +28,13 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
     static final Set<Role> BACK_OFFICE = Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT);
 
     /**
+     * Noms des rôles de {@link #BACK_OFFICE} : seuls rôles du back-office qui lisent les courses ({@code READ_ROLES} de
+     * {@code RideController}). {@code ADMIN} n'y est pas : cumulé avec {@code DRIVER}, il ne lève pas le masquage.
+     */
+    private static final Set<String> BACK_OFFICE_READER_NAMES =
+            BACK_OFFICE.stream().map(Role::name).collect(Collectors.toUnmodifiableSet());
+
+    /**
      * Lecteur des messages de {@code /topic/fleet/rides} ({@code docs/api/websocket.md}, section 3.2) : le courtier en
      * mémoire envoie le même message à tous les abonnés du back-office, donc une seule vue, celle que {@code getRide}
      * sert à {@code OPERATOR}, {@code FLEET_MANAGER} et {@code SUPPORT} (minimisation identique, la vue ne dépendant que
@@ -102,7 +109,7 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
     /** Vrai si la vue de l'appelant est celle du chauffeur ({@link PassengerAccountMask#appliesTo}, règle unique). */
     boolean hidesPassengerAccount() {
         return PassengerAccountMask.appliesTo(
-                roles.stream().map(Role::name).collect(Collectors.toUnmodifiableSet()));
+                roles.stream().map(Role::name).collect(Collectors.toUnmodifiableSet()), BACK_OFFICE_READER_NAMES);
     }
 
     /**

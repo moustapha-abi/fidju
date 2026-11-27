@@ -38,6 +38,16 @@ class RideReaderPassengerMaskDecisionTests {
         }
     }
 
+    /** {@code ADMIN} ne lit pas les courses : cumulé avec {@code DRIVER}, il ne lève pas le masquage (revue de #439). */
+    @Test
+    void aTokenCumulatingDriverAndAdminKeepsTheDriverView() {
+        RideReader cumulated = reader(Role.DRIVER, Role.ADMIN);
+
+        assertThat(cumulated.hidesPassengerAccount()).isTrue();
+        assertThat(cumulated.hidesPassengerAccount()).isEqualTo(cumulated.isDriverOnly());
+        assertThat(cumulated.hidesAccountOf("PASSENGER")).isTrue();
+    }
+
     @Test
     void thePassengerAndTheBackOfficeAreNotConcerned() {
         assertThat(reader(Role.PASSENGER).hidesPassengerAccount()).isFalse();
