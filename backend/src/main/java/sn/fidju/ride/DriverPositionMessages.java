@@ -66,17 +66,21 @@ class DriverPositionMessages implements VehiclePositionObserver {
         // Le calcul d'itinéraire est un appel réseau hors transaction : la course a pu être annulée ou close pendant
         // ce temps. Elle est relue avant l'envoi pour ne publier aucune position hors des statuts actifs
         // (websocket.md, section 3.5).
-        if (routed && !stillConcerns(ride, update)) {
+        // Le statut relu décide aussi du temps d'arrivée : une course passée à EN_COURSE pendant le calcul n'en porte
+        // plus.
+        StoredRide current = routed ? reread(ride, update) : ride;
+        if (current == null) {
             return;
         }
-        publisher.publishAfterCommit(destination(ride.id()), TYPE, data(ride, update, eta));
+        Integer published = DriverPositionRules.carriesPickupEta(current.status()) ? eta : null;
+        publisher.publishAfterCommit(destination(current.id()), TYPE, data(current, update, published));
     }
 
-    private boolean stillConcerns(StoredRide ride, VehiclePositionUpdate update) {
+    private StoredRide reread(StoredRide ride, VehiclePositionUpdate update) {
         return rides.findActiveOfShift(update.shiftId())
                 .filter(current -> current.id().equals(ride.id()))
                 .filter(current -> DriverPositionRules.concerns(current, update))
-                .isPresent();
+                .orElse(null);
     }
 
     /** Contenu de {@code DRIVER_POSITION} : le seul point, le cap, l'heure de mesure et le temps d'arrivée. */

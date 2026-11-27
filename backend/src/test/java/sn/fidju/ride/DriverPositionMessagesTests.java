@@ -111,6 +111,26 @@ class DriverPositionMessagesTests {
         verify(broker, never()).convertAndSend(anyString(), any(Object.class));
     }
 
+    /** Course passée à EN_COURSE pendant le calcul d'itinéraire : la position part, sans temps d'arrivée. */
+    @Test
+    void theEtaIsDroppedWhenTheRideStartsDuringTheRouteComputation() throws Exception {
+        StoredRide onTheSpot = ride(RideStatus.SUR_PLACE, VEHICLE, SHIFT, ACCEPTED_AT);
+        StoredRide started = new StoredRide(
+                onTheSpot.id(), onTheSpot.origin(), RideStatus.EN_COURSE, 5L, 5L, onTheSpot.driverId(),
+                onTheSpot.vehicleId(), onTheSpot.shiftId(), onTheSpot.pickup(), onTheSpot.dropoff(), onTheSpot.fareId(),
+                onTheSpot.announcedPriceXof(), onTheSpot.discountXof(), onTheSpot.amountDueXof(),
+                onTheSpot.paymentMethod(), onTheSpot.customer(), onTheSpot.priceEstimateId(), onTheSpot.driverNote(),
+                onTheSpot.createdAt(), onTheSpot.acceptedAt(), onTheSpot.arrivedAt(), ACCEPTED_AT.plusSeconds(20),
+                onTheSpot.completedAt(), null, null, onTheSpot.passengerId());
+        when(rides.findActiveOfShift(SHIFT)).thenReturn(Optional.of(onTheSpot), Optional.of(started));
+
+        messages().onVehiclePosition(update(VEHICLE, SHIFT, 30));
+
+        assertThat(routed).hasSize(1);
+        JsonNode data = sentOn(started.id());
+        assertThat(data.get("pickupEtaSeconds").isNull()).isTrue();
+    }
+
     /** Minimisation : ni vitesse, ni précision, ni identifiant du service, du véhicule ou du chauffeur. */
     @Test
     void theMessageCarriesOnlyTheFieldsOfTheContract() throws Exception {
