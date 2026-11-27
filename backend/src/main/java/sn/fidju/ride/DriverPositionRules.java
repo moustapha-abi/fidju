@@ -1,5 +1,6 @@
 package sn.fidju.ride;
 
+import java.time.Instant;
 import java.util.Set;
 import sn.fidju.tracking.VehiclePositionUpdate;
 
@@ -35,13 +36,20 @@ final class DriverPositionRules {
 
     /**
      * Vrai si {@code update} est une position à publier pour {@code ride} : course dans un statut qui publie, rattachée
-     * au véhicule et au service du lot, et point mesuré à partir de l'acceptation.
+     * au véhicule et au service du lot, et point mesuré à partir de l'acceptation (course attribuée) ou du démarrage
+     * (course hélée, créée directement {@code EN_COURSE} sans acceptation).
      */
     static boolean concerns(StoredRide ride, VehiclePositionUpdate update) {
+        Instant from = publishedFrom(ride);
         return publishes(ride.status())
                 && update.vehicleId().equals(ride.vehicleId())
                 && update.shiftId().equals(ride.shiftId())
-                && ride.acceptedAt() != null
-                && !update.recordedAt().isBefore(ride.acceptedAt());
+                && from != null
+                && !update.recordedAt().isBefore(from);
+    }
+
+    /** Borne de publication : acceptation pour une course attribuée, démarrage pour une course hélée. */
+    private static Instant publishedFrom(StoredRide ride) {
+        return ride.acceptedAt() != null ? ride.acceptedAt() : ride.startedAt();
     }
 }

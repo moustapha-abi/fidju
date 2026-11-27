@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import sn.fidju.account.Role;
+import sn.fidju.driver.OpenShift;
+import sn.fidju.pricing.CurrentFare;
 import sn.fidju.shared.GeoPoint;
 import sn.fidju.tracking.VehiclePositionUpdate;
 
@@ -87,6 +89,23 @@ class DriverPositionRulesTests {
                 .isFalse();
         assertThat(DriverPositionRules.concerns(ride(RideStatus.ACCEPTEE, VEHICLE, null, ACCEPTED_AT), update(VEHICLE, SHIFT, 5)))
                 .isFalse();
+    }
+
+    /** Course hélée : créée EN_COURSE sans acceptation, ses positions partent à partir du démarrage. */
+    @Test
+    void aHailedRideIsFollowedFromItsStart() {
+        Instant startedAt = ACCEPTED_AT;
+        StoredRide hailed = StoredRide.hailed(
+                UUID.randomUUID(),
+                new OpenShift(SHIFT, DRIVER, VEHICLE, startedAt.minusSeconds(3600), null),
+                new GeoPoint(12.5600, -16.2700),
+                null,
+                new CurrentFare(UUID.randomUUID(), 500L),
+                startedAt);
+
+        assertThat(hailed.acceptedAt()).isNull();
+        assertThat(DriverPositionRules.concerns(hailed, update(VEHICLE, SHIFT, 30))).isTrue();
+        assertThat(DriverPositionRules.concerns(hailed, update(VEHICLE, SHIFT, -30))).isFalse();
     }
 
     // ---------------------------------------------------------------- outils (aussi lus par DriverPositionMessagesTests)
