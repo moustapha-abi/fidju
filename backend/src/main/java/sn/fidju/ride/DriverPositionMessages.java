@@ -57,8 +57,26 @@ class DriverPositionMessages implements VehiclePositionObserver {
     public void onVehiclePosition(VehiclePositionUpdate update) {
         rides.findActiveOfShift(update.shiftId())
                 .filter(ride -> DriverPositionRules.concerns(ride, update))
-                .ifPresent(ride -> publisher.publishAfterCommit(
-                        destination(ride.id()), TYPE, data(ride, update, pickupEta(ride, update))));
+                .ifPresent(ride -> publish(ride, update));
+    }
+
+    private void publish(StoredRide ride, VehiclePositionUpdate update) {
+        boolean routed = DriverPositionRules.carriesPickupEta(ride.status()) && ride.pickup() != null;
+        Integer eta = routed ? pickupEta(ride, update) : null;
+        // Le calcul d'itinéraire est un appel réseau hors transaction : la course a pu être annulée ou close pendant
+        // ce temps. Elle est relue avant l'envoi pour ne publier aucune position hors des statuts actifs
+        // (websocket.md, section 3.5).
+        if (routed && !stillConcerns(ride, update)) {
+            return;
+        }
+        publisher.publishAfterCommit(destination(ride.id()), TYPE, data(ride, update, eta));
+    }
+
+    private boolean stillConcerns(StoredRide ride, VehiclePositionUpdate update) {
+        return rides.findActiveOfShift(update.shiftId())
+                .filter(current -> current.id().equals(ride.id()))
+                .filter(current -> DriverPositionRules.concerns(current, update))
+                .isPresent();
     }
 
     /** Contenu de {@code DRIVER_POSITION} : le seul point, le cap, l'heure de mesure et le temps d'arrivée. */
@@ -72,9 +90,6 @@ class DriverPositionMessages implements VehiclePositionObserver {
      * quand l'itinéraire n'est pas calculable (service d'itinéraires en panne, délai dépassé, aucun itinéraire).
      */
     private Integer pickupEta(StoredRide ride, VehiclePositionUpdate update) {
-        if (!DriverPositionRules.carriesPickupEta(ride.status()) || ride.pickup() == null) {
-            return null;
-        }
         try {
             return routing.route(update.point(), ride.pickup().point()).durationSeconds();
         } catch (RuntimeException e) {

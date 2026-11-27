@@ -99,6 +99,18 @@ class DriverPositionMessagesTests {
         assertThat(routed).isEmpty();
     }
 
+    /** Course annulée pendant le calcul d'itinéraire : relue avant l'envoi, aucune position publiée. */
+    @Test
+    void nothingIsPublishedWhenTheRideEndsDuringTheRouteComputation() {
+        StoredRide ride = ride(RideStatus.ACCEPTEE, VEHICLE, SHIFT, ACCEPTED_AT);
+        when(rides.findActiveOfShift(SHIFT)).thenReturn(Optional.of(ride), Optional.empty());
+
+        messages().onVehiclePosition(update(VEHICLE, SHIFT, 30));
+
+        assertThat(routed).hasSize(1);
+        verify(broker, never()).convertAndSend(anyString(), any(Object.class));
+    }
+
     /** Minimisation : ni vitesse, ni précision, ni identifiant du service, du véhicule ou du chauffeur. */
     @Test
     void theMessageCarriesOnlyTheFieldsOfTheContract() throws Exception {
