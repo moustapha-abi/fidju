@@ -39,6 +39,11 @@ class SafetySettingsStore {
 
     private static final String LOCK = "SELECT pg_advisory_xact_lock(:lockKey)";
 
+    private static final String LOCK_SHARED = "SELECT pg_advisory_xact_lock_shared(:lockKey)";
+
+    private static final String TIMEOUT =
+            "SELECT acknowledgement_timeout_seconds FROM fidju.safety_escalation_settings WHERE id = :id";
+
     private static final String SELECT = "SELECT acknowledgement_timeout_seconds,"
             + " array_to_string(escalation_phone_numbers, ',') AS phone_numbers"
             + " FROM fidju.safety_escalation_settings WHERE id = :id";
@@ -76,9 +81,31 @@ class SafetySettingsStore {
                 .findFirst();
     }
 
+    /**
+     * Délai d'accusé de réception en vigueur, seul, ou vide si rien n'a jamais été saisi. Ne lit ni ne valide aucun
+     * numéro : le déclenchement d'une alerte n'a pas à les charger (minimisation, et un numéro stocké illisible ne doit
+     * jamais faire échouer une alerte).
+     */
+    Optional<Integer> findAcknowledgementTimeout() {
+        return jdbc
+                .query(TIMEOUT, Map.of("id", ROW_ID), (rs, row) -> rs.getInt("acknowledgement_timeout_seconds"))
+                .stream()
+                .findFirst();
+    }
+
     /** Verrou consultatif de transaction, bloquant, libéré à la fin de la transaction en cours. */
     void lock() {
         jdbc.query(LOCK, Map.of("lockKey", LOCK_KEY), (ResultSetExtractor<Void>) resultSet -> null);
+    }
+
+    /**
+     * Verrou consultatif de transaction partagé, sur la même clé que {@link #lock()} : pris par le déclenchement d'une
+     * alerte avant de lire le délai et de créer l'alerte, il attend la fin d'une saisie en cours et empêche une saisie
+     * de s'intercaler, même quand la table est encore vide. Plusieurs alertes le prennent ensemble sans s'attendre.
+     * Libéré à la fin de la transaction en cours.
+     */
+    void lockShared() {
+        jdbc.query(LOCK_SHARED, Map.of("lockKey", LOCK_KEY), (ResultSetExtractor<Void>) resultSet -> null);
     }
 
     /** Première saisie : crée l'unique ligne. */
