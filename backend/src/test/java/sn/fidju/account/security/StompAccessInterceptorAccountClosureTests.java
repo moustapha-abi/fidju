@@ -38,6 +38,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import sn.fidju.account.DirectoryUser;
+import sn.fidju.account.RideRealtimeAccess;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.account.security.AccountSessions.Closure;
@@ -79,7 +80,8 @@ class StompAccessInterceptorAccountClosureTests {
             new TabletEntryControls(null, null),
             users,
             Clock.fixed(NOW, ZoneOffset.UTC),
-            sessions);
+            sessions,
+            mock(RideRealtimeAccess.class));
 
     private final Logger interceptorLogger = (Logger) LoggerFactory.getLogger(StompAccessInterceptor.class);
     private final Logger sessionsLogger = (Logger) LoggerFactory.getLogger(StompSessions.class);

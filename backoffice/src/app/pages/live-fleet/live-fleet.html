@@ -131,6 +131,10 @@
   </section>
 
   <div class="side">
+    @if (canSeeUnassigned()) {
+      <fj-unassigned-summary [now]="now()" />
+    }
+
     <fj-silent-tablet-alerts
       [now]="now()"
       [selectedId]="selectedAlertId()"

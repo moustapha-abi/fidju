@@ -1,0 +1,25 @@
+package sn.fidju.account;
+
+import java.util.UUID;
+
+/**
+ * Interface fournisseur (SPI) du module Comptes : ce que le contrôle d'accès STOMP ({@code SUBSCRIBE}) doit savoir
+ * d'une course pour autoriser l'abonnement à une destination de course ({@code docs/api/websocket.md}, section 4,
+ * {@code /topic/rides/{rideId}/driver-position}). Implémentée par le module {@code ride}, qui tient les courses : le
+ * module Comptes ne peut pas l'appeler directement sans cycle.
+ *
+ * <p>Les deux lectures se font à chaque abonnement, sur la course en base, sans cache. Aucune ne révèle autre chose
+ * qu'un oui ou un non : une course inconnue et une course d'autrui donnent la même réponse.
+ */
+public interface RideRealtimeAccess {
+
+    /** Vrai si la course existe (abonnement du personnel du back-office, qui voit toute course). */
+    boolean rideExists(UUID rideId);
+
+    /**
+     * Vrai si {@code passengerId} est le passager de la course et si elle est {@code ACCEPTEE}, {@code SUR_PLACE} ou
+     * {@code EN_COURSE}. Faux pour une course inconnue, d'un autre passager, ou dans un autre statut (avant
+     * l'acceptation, ou terminée, payée, annulée).
+     */
+    boolean passengerMayFollowDriver(UUID passengerId, UUID rideId);
+}

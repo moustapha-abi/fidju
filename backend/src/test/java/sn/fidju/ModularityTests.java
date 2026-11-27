@@ -47,6 +47,44 @@ class ModularityTests {
                 .contains("account");
     }
 
+    /**
+     * L1-SAF-02, partie 1 : la SPI {@code DriverRatingProvider} est définie par {@code driver} et implémentée par
+     * {@code safety} ; la dépendance va de {@code safety} vers {@code driver}, jamais l'inverse.
+     */
+    @Test
+    void safetyImplementsTheDriverRatingProviderButDriverDoesNotDependOnSafety() {
+        ApplicationModule driver = MODULES.getModuleByName("driver").orElseThrow();
+        ApplicationModule safety = MODULES.getModuleByName("safety").orElseThrow();
+
+        assertThat(driver.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .doesNotContain("safety");
+        assertThat(safety.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .contains("driver");
+    }
+
+    /**
+     * L1-RID-04, position du chauffeur : les SPI {@code VehiclePositionObserver} (définie par {@code tracking}) et
+     * {@code RideRealtimeAccess} (définie par {@code account}) sont implémentées par {@code ride} ; les dépendances
+     * vont de {@code ride} vers {@code tracking} et {@code account}, jamais l'inverse.
+     */
+    @Test
+    void rideImplementsTheTrackingAndAccountSpisButTheyDoNotDependOnRide() {
+        ApplicationModule ride = MODULES.getModuleByName("ride").orElseThrow();
+        for (String module : new String[] {"tracking", "account"}) {
+            ApplicationModule spiOwner = MODULES.getModuleByName(module).orElseThrow();
+
+            assertThat(spiOwner.getDirectDependencies(MODULES).stream()
+                            .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                    .as(module)
+                    .doesNotContain("ride");
+        }
+        assertThat(ride.getDirectDependencies(MODULES).stream()
+                        .map(dependency -> dependency.getTargetModule().getIdentifier().toString()))
+                .contains("tracking", "account");
+    }
+
     /** L1-NOT-01, partie 2 : {@code notification} écoute l'événement de {@code ride} ; l'inverse n'existe pas. */
     @Test
     void notificationListensToRideButRideDoesNotDependOnNotification() {
