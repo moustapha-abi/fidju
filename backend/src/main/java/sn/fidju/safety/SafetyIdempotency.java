@@ -45,7 +45,8 @@ import sn.fidju.shared.IdGenerator;
  *
  * <p>Seule l'empreinte SHA-256 de la requête est conservée : ni la course, ni la position ne sont lisibles dans la
  * table. La réponse mémorisée est l'alerte rendue à son auteur, qui contient la position du déclenchement, le prénom du
- * chauffeur et celui du passager. Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
+ * chauffeur et celui du passager. La réponse mémorisée de {@code updateSafetySettings} contient les numéros d'astreinte
+ * (destinataires du SMS d'escalade) EN CLAIR pendant toute la durée de conservation. Conservation : 30 jours après la création, puis suppression (ADR 0047, point 6), par
  * {@link SafetyIdempotentResponsePurge}.
  */
 @Component

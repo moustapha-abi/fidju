@@ -96,6 +96,9 @@ import sn.fidju.fleet.TabletDirectory;
  *   <li>{@code GET /api/v1/admin/dispatch/settings} : en plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ;
  *       toute autre méthode sur ce chemin ({@code updateDispatchSettings}) : le rôle {@code ADMIN} ; vérifiés par le
  *       filtre de la même façon ;
+ *   <li>{@code GET /api/v1/admin/safety/settings} ({@code getSafetySettings}, tag {@code safety}, L1-SAF-01) : en
+ *       plus, l'un des rôles {@code OPERATOR} ou {@code ADMIN} ; toute autre méthode sur ce chemin
+ *       ({@code updateSafetySettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la même façon ;
  *   <li>{@code GET /api/v1/admin/payment/settings} ({@code getPaymentSettings}, tag {@code payment}, L1-PAY-02) : en
  *       plus, l'un des rôles {@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT} ou {@code ADMIN} ; toute autre
  *       méthode sur ce chemin ({@code updatePaymentSettings}) : le rôle {@code ADMIN} ; vérifiés par le filtre de la
@@ -315,6 +318,12 @@ class SecurityConfiguration {
     /** {@code x-roles} de {@code getDispatchSettings} ; {@code updateDispatchSettings} est réservée à {@code ADMIN}. */
     static final String[] DISPATCH_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
 
+    /** Paramètres d'escalade des alertes ({@code getSafetySettings} et {@code updateSafetySettings}, L1-SAF-01). */
+    static final String SAFETY_SETTINGS_PATH = "/api/v1/admin/safety/settings";
+
+    /** {@code x-roles} de {@code getSafetySettings} ; {@code updateSafetySettings} est réservée à {@code ADMIN}. */
+    static final String[] SAFETY_SETTINGS_READ_ROLES = {Role.OPERATOR.name(), Role.ADMIN.name()};
+
     /** Paramètres de paiement ({@code getPaymentSettings} et {@code updatePaymentSettings}, L1-PAY-02). */
     static final String PAYMENT_SETTINGS_PATH = "/api/v1/admin/payment/settings";
 
@@ -523,6 +532,10 @@ class SecurityConfiguration {
                         // (même principe que C57).
                         .requestMatchers(HttpMethod.GET, DISPATCH_SETTINGS_PATH).hasAnyRole(DISPATCH_SETTINGS_READ_ROLES)
                         .requestMatchers(DISPATCH_SETTINGS_PATH).hasRole(Role.ADMIN.name())
+                        // Paramètres d'escalade des alertes (x-roles [OPERATOR, ADMIN] en lecture, [ADMIN] en
+                        // écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(HttpMethod.GET, SAFETY_SETTINGS_PATH).hasAnyRole(SAFETY_SETTINGS_READ_ROLES)
+                        .requestMatchers(SAFETY_SETTINGS_PATH).hasRole(Role.ADMIN.name())
                         // Paramètres de paiement (x-roles [OPERATOR, FLEET_MANAGER, SUPPORT, ADMIN] en lecture, [ADMIN]
                         // en écriture) : même principe, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(HttpMethod.GET, PAYMENT_SETTINGS_PATH).hasAnyRole(PAYMENT_SETTINGS_READ_ROLES)

@@ -30,6 +30,12 @@ class SafetyException extends RuntimeException {
         return new SafetyException(SafetyErrorCode.RESOURCE_NOT_FOUND, "Course inconnue.");
     }
 
+    /** Aucun {@code updateSafetySettings} n'a jamais réussi. */
+    static SafetyException settingsNotSet() {
+        return new SafetyException(
+                SafetyErrorCode.SAFETY_SETTINGS_NOT_SET, "Les paramètres d'escalade des alertes n'ont jamais été saisis.");
+    }
+
     static SafetyException rideNotActive() {
         return new SafetyException(
                 SafetyErrorCode.RIDE_NOT_ACTIVE,
