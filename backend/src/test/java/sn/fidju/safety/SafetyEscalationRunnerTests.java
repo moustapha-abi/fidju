@@ -104,8 +104,8 @@ class SafetyEscalationRunnerTests {
         assertThat(runner.run()).isEqualTo(1);
 
         InOrder order = inOrder(escalations, sms, queue);
-        order.verify(escalations).claim(ALERT_1);
         order.verify(escalations).fleetNumber(ALERT_1);
+        order.verify(escalations).claim(ALERT_1);
         order.verify(sms).send(List.of(A, B, C), null, BUDGET);
         order.verify(escalations).markEscalatedBySms(ALERT_1);
         order.verify(queue).record(ALERT_1, Outcome.SENT, SERVER_TIME);
@@ -461,12 +461,37 @@ class SafetyEscalationRunnerTests {
     }
 
     @Test
-    void anAlertClosedAtTheDeadlineDoesNotReadTheVehicle() {
+    void theFleetNumberIsReadBeforeTheAlertTransactionStarts() {
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        SafetyEscalationRunner isolated = new SafetyEscalationRunner(
+                queue,
+                escalations,
+                settings,
+                sms,
+                new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET, PASS_BUDGET),
+                clock,
+                manager);
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
+        when(escalations.claim(ALERT_1)).thenReturn(Claim.AWAITING);
+
+        isolated.run();
+
+        // Une panne de la lecture ne peut donc pas condamner la transaction qui enregistre l'envoi.
+        InOrder order = inOrder(escalations, manager);
+        order.verify(escalations).fleetNumber(ALERT_1);
+        order.verify(manager).getTransaction(any());
+        order.verify(escalations).claim(ALERT_1);
+    }
+
+    @Test
+    void anAlertClosedAtTheDeadlineGetsNoSmsEvenThoughItsFleetNumberWasRead() {
         when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.CLOSED);
+        when(escalations.fleetNumber(ALERT_1)).thenReturn(Optional.of("07"));
 
         runner.run();
 
-        verify(escalations, never()).fleetNumber(any());
+        verify(sms, never()).send(any(), any(), any());
+        verify(queue).record(ALERT_1, Outcome.SKIPPED, SERVER_TIME);
     }
 }

@@ -172,8 +172,13 @@ class SafetyEscalationRunner {
                 break;
             }
             processed++;
+            // Lu avant la transaction de l'alerte, dans sa propre transaction en lecture : une panne de cette lecture
+            // facultative ne peut pas condamner (rollback-only) la transaction qui enregistre l'envoi, sans quoi le SMS
+            // partirait sans que l'heure d'escalade ni l'issue SENT soient validées, puis repartirait à la tentative
+            // suivante. Aucun verrou n'est pris ici.
+            String fleetNumber = fleetNumberOf(alertId);
             try {
-                if (Boolean.TRUE.equals(transaction.execute(status -> escalate(alertId)))) {
+                if (Boolean.TRUE.equals(transaction.execute(status -> escalate(alertId, fleetNumber)))) {
                     escalated++;
                 }
             } catch (RuntimeException e) {
@@ -193,8 +198,12 @@ class SafetyEscalationRunner {
         retries.clear();
     }
 
-    /** Dans la transaction de l'alerte. Vrai si le SMS est parti. */
-    private boolean escalate(UUID alertId) {
+    /**
+     * Dans la transaction de l'alerte. Vrai si le SMS est parti.
+     *
+     * @param fleetNumber numéro de flotte lu avant la transaction, ou {@code null}
+     */
+    private boolean escalate(UUID alertId, String fleetNumber) {
         Claim claim = escalations.claim(alertId);
         if (claim == Claim.UNAVAILABLE) {
             // Traitée en ce moment par une autre instance (ou supprimée) : pas attendue, revue à la passe suivante.
@@ -214,7 +223,7 @@ class SafetyEscalationRunner {
             return false;
         }
         List<PhoneNumber> recipients = current.get().phoneNumbers();
-        SafetyEscalationSms.Result result = sms.send(recipients, fleetNumberOf(alertId), properties.sendBudget());
+        SafetyEscalationSms.Result result = sms.send(recipients, fleetNumber, properties.sendBudget());
         if (result.fleetNumberOmitted()) {
             log.warn("Alerte de sécurité {} : numéro de flotte inutilisable dans le SMS (hors alphabet ou trop long), SMS envoyé sans numéro.", alertId);
         }
@@ -239,7 +248,8 @@ class SafetyEscalationRunner {
     }
 
     /**
-     * Numéro de flotte du véhicule de l'alerte, lu à l'envoi ; {@code null} si absent. Une panne de lecture ne retient pas
+     * Numéro de flotte du véhicule de l'alerte, lu juste avant la transaction de l'envoi, hors d'elle ; {@code null} si
+     * absent. Une panne de lecture ne retient pas
      * l'alerte : le SMS part sans numéro (journal : identifiant d'alerte et classe de l'erreur seulement).
      */
     private String fleetNumberOf(UUID alertId) {
