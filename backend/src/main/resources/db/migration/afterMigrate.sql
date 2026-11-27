@@ -320,3 +320,15 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Échéance d'escalade des alertes de sécurité (safety_alert_escalations, L1-SAF-01 partie 2b-2a, V47) : écrite une seule
+-- fois à la création de l'alerte et jamais déplacée. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE ;
+-- la suppression en cascade depuis alerts (clé étrangère) reste possible, elle s'exécute avec les droits du propriétaire.
+-- Le retrait dépend de l'existence de la table (base migrée jusqu'à une version antérieure à V47).
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".safety_alert_escalations') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_alert_escalations FROM fidju_app;
+    END IF;
+END
+$$;

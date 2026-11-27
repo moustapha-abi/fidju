@@ -13,7 +13,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -29,7 +28,6 @@ import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.RideParties;
 import sn.fidju.ride.RideStatus;
 import sn.fidju.shared.GeoPoint;
-import sn.fidju.shared.PhoneNumber;
 import sn.fidju.tracking.AlertRegistry;
 import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
 import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
@@ -196,7 +194,7 @@ class SafetyAlertServiceTests {
     @Test
     void theDeadlineIsTheCreationTimeOfTheAlertPlusTheTimeoutInForce() {
         ride(RideStatus.EN_COURSE);
-        when(settings.find()).thenReturn(Optional.of(escalation(90)));
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90));
 
         service.trigger(driver(), order(POINT));
 
@@ -206,7 +204,7 @@ class SafetyAlertServiceTests {
     @Test
     void withoutSettingsNoDeadlineIsWrittenAndTheAlertIsStillReturned() {
         ride(RideStatus.EN_COURSE);
-        when(settings.find()).thenReturn(Optional.empty());
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.empty());
 
         JsonNode alert = service.trigger(driver(), order(POINT));
 
@@ -219,9 +217,9 @@ class SafetyAlertServiceTests {
     @Test
     void theAnswerIsTheRegistryViewWhateverTheSettings() {
         ride(RideStatus.EN_COURSE);
-        when(settings.find()).thenReturn(Optional.empty());
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.empty());
         JsonNode without = service.trigger(driver(), order(POINT));
-        when(settings.find()).thenReturn(Optional.of(escalation(45)));
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(45));
 
         JsonNode with = service.trigger(driver(), order(POINT));
 
@@ -231,13 +229,24 @@ class SafetyAlertServiceTests {
     @Test
     void theTimeoutInForceAtCreationIsUsedEachTime() {
         ride(RideStatus.EN_COURSE);
-        when(settings.find()).thenReturn(Optional.of(escalation(90)), Optional.of(escalation(600)));
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90), Optional.of(600));
 
         service.trigger(driver(), order(POINT));
         service.trigger(driver(), order(POINT));
 
         verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(90));
         verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(600));
+    }
+
+    /** Le déclenchement ne lit que le délai : les numéros ne sont jamais chargés. */
+    @Test
+    void theTriggerNeverLoadsThePhoneNumbers() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90));
+
+        service.trigger(driver(), order(POINT));
+
+        verify(settings, never()).find();
     }
 
     @ParameterizedTest
@@ -256,7 +265,7 @@ class SafetyAlertServiceTests {
     @Test
     void theLogsCarryIdentifiersOnlyNeverPositionNameNorNumber(CapturedOutput output) throws Exception {
         ride(RideStatus.EN_COURSE);
-        when(settings.find()).thenReturn(Optional.of(escalation(90)));
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90));
 
         service.trigger(driver(), order(POINT));
 
@@ -272,10 +281,6 @@ class SafetyAlertServiceTests {
                 .thenReturn(Optional.of(new RideParties(RIDE, status, PASSENGER, DRIVER, VEHICLE, SHIFT)));
         when(registry.openSafetyAlert(any(SafetyAlertOpening.class)))
                 .thenReturn(new OpenedSafetyAlert(ALERT, CREATED_AT, JSON.createObjectNode().put("type", "SAFETY")));
-    }
-
-    private static SafetyEscalationSettings escalation(int timeoutSeconds) {
-        return new SafetyEscalationSettings(timeoutSeconds, List.of(PhoneNumber.of("+221770000001")));
     }
 
     private SafetyAlertOpening opened() {

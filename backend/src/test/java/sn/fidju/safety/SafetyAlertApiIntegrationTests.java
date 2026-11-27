@@ -565,6 +565,23 @@ class SafetyAlertApiIntegrationTests {
         assertThat(deadlineRows()).isZero();
     }
 
+    /** {@code fidju_app} : SELECT et INSERT seuls sur l'échéance ; la cascade depuis les alertes reste possible. */
+    @Test
+    void theAppRoleCanOnlyReadAndInsertTheDeadline() {
+        for (String kept : new String[] {"SELECT", "INSERT"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.safety_alert_escalations', ?)", Boolean.class, kept))
+                    .as(kept)
+                    .isTrue();
+        }
+        for (String revoked : new String[] {"UPDATE", "DELETE", "TRUNCATE"}) {
+            assertThat(jdbc.queryForObject(
+                            "SELECT has_table_privilege('fidju.safety_alert_escalations', ?)", Boolean.class, revoked))
+                    .as(revoked)
+                    .isFalse();
+        }
+    }
+
     private void settingsInForce(int timeoutSeconds) {
         TestDatabase.owner().update("DELETE FROM fidju.safety_escalation_settings");
         TestDatabase.owner()

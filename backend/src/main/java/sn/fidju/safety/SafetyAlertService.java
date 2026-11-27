@@ -100,12 +100,11 @@ class SafetyAlertService {
 
     /**
      * Pose l'échéance d'escalade : heure de création de l'alerte + délai d'accusé de réception en vigueur à cet
-     * instant. Sans paramètres saisis, aucune échéance n'est écrite. Écrite dans la transaction de la création : jamais
+     * instant. Sans paramètres saisis, aucune échéance n'est écrite. Seul le délai est lu : les numéros ne sont ni chargés ni validés. Écrite dans la transaction de la création : jamais
      * sans l'alerte, et annulée avec elle.
      */
     private void recordEscalationDeadline(OpenedSafetyAlert opened) {
-        settings.find()
-                .ifPresent(current -> deadlines.record(
-                        opened.id(), opened.createdAt().plusSeconds(current.acknowledgementTimeoutSeconds())));
+        settings.findAcknowledgementTimeout()
+                .ifPresent(seconds -> deadlines.record(opened.id(), opened.createdAt().plusSeconds(seconds)));
     }
 }

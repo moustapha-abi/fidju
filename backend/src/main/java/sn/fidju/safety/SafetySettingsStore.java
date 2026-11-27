@@ -39,6 +39,9 @@ class SafetySettingsStore {
 
     private static final String LOCK = "SELECT pg_advisory_xact_lock(:lockKey)";
 
+    private static final String TIMEOUT =
+            "SELECT acknowledgement_timeout_seconds FROM fidju.safety_escalation_settings WHERE id = :id";
+
     private static final String SELECT = "SELECT acknowledgement_timeout_seconds,"
             + " array_to_string(escalation_phone_numbers, ',') AS phone_numbers"
             + " FROM fidju.safety_escalation_settings WHERE id = :id";
@@ -72,6 +75,18 @@ class SafetySettingsStore {
                         Arrays.stream(rs.getString("phone_numbers").split(SEPARATOR))
                                 .map(PhoneNumber::of)
                                 .toList()))
+                .stream()
+                .findFirst();
+    }
+
+    /**
+     * Délai d'accusé de réception en vigueur, seul, ou vide si rien n'a jamais été saisi. Ne lit ni ne valide aucun
+     * numéro : le déclenchement d'une alerte n'a pas à les charger (minimisation, et un numéro stocké illisible ne doit
+     * jamais faire échouer une alerte).
+     */
+    Optional<Integer> findAcknowledgementTimeout() {
+        return jdbc
+                .query(TIMEOUT, Map.of("id", ROW_ID), (rs, row) -> rs.getInt("acknowledgement_timeout_seconds"))
                 .stream()
                 .findFirst();
     }

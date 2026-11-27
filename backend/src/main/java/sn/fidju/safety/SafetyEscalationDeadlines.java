@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
  * <p>Table propre au module Sécurité, et non colonne du registre {@code alerts} du module Suivi : l'échéance est une
  * règle de Sécurité, interne (aucun champ du contrat) et propre aux alertes {@code SAFETY}, ce qui évite d'élargir
  * l'API publique du registre. Une ligne par alerte qui a une échéance ; pas de ligne, pas d'échéance. Écrite une fois,
- * dans la transaction de la création de l'alerte, jamais mise à jour : aucun numéro, aucune donnée personnelle.
+ * dans la transaction de la création de l'alerte, jamais mise à jour ni supprimée par l'application (droits retirés dans afterMigrate.sql) : aucun numéro, aucune donnée personnelle.
  */
 @Component
 class SafetyEscalationDeadlines {

@@ -16,7 +16,11 @@
 -- vigueur à cet instant, en timestamptz (UTC). Les destinataires ne sont PAS figés ici : aucun numéro n'est stocké, ils
 -- seront lus dans les paramètres au moment de l'envoi. Aucune donnée personnelle dans cette table.
 --
--- Suppression en cascade : si une alerte est supprimée du registre, son échéance disparaît avec elle.
+-- Écriture unique garantie par les droits : afterMigrate.sql retire UPDATE, DELETE et TRUNCATE à fidju_app (SELECT et
+-- INSERT restent).
+--
+-- Suppression en cascade : si une alerte est supprimée du registre, son échéance disparaît avec elle (la cascade
+-- s'exécute avec les droits du propriétaire, donc malgré le retrait du DELETE à fidju_app).
 
 CREATE TABLE safety_alert_escalations (
     alert_id          uuid        NOT NULL,
