@@ -320,6 +320,52 @@ class UnpaidRidesApiIntegrationTests {
                 .andExpect(jsonPath("$.items[1].ride.id").value(waveClosed.toString()));
     }
 
+    /**
+     * Course mobile avec échéance (L1-PAY-02, partie 4) : en retard dès que l'heure du serveur atteint l'échéance, pas
+     * avant, et servie avec elle ({@code ride.mobilePaymentDeadlineAt}) ; une course mobile sans échéance sur un
+     * service fermé n'est pas en retard (aucun délai inventé).
+     */
+    @Test
+    void aMobileRideIsOverdueOnceItsDeadlineIsReached() throws Exception {
+        Instant deadline = T0.plusSeconds(300);
+        UUID waiting = insertUnpaid("OPERATEUR", "WAVE", driverA, V1, openShift, T0);
+        setDeadline(waiting, deadline.plusSeconds(600));
+        UUID late = insertUnpaid("OPERATEUR", "WAVE", driverA, V1, openShift, T0.plusSeconds(60));
+        setDeadline(late, deadline);
+        UUID withoutDeadline = insertUnpaid("OPERATEUR", "WAVE", driverB, V2, closedShift, T0.plusSeconds(120));
+
+        clock.set(deadline.minusSeconds(1));
+        list("OPERATOR", "overdue=true").andExpect(jsonPath("$.items.length()").value(0));
+
+        clock.set(deadline);
+        list("OPERATOR", "")
+                .andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].ride.id").value(waiting.toString()))
+                .andExpect(jsonPath("$.items[0].overdue").value(false))
+                .andExpect(jsonPath("$.items[0].ride.mobilePaymentDeadlineAt")
+                        .value(deadline.plusSeconds(600).toString()))
+                .andExpect(jsonPath("$.items[1].ride.id").value(late.toString()))
+                .andExpect(jsonPath("$.items[1].overdue").value(true))
+                .andExpect(jsonPath("$.items[1].ride.mobilePaymentDeadlineAt").value(deadline.toString()))
+                .andExpect(jsonPath("$.items[2].ride.id").value(withoutDeadline.toString()))
+                .andExpect(jsonPath("$.items[2].overdue").value(false))
+                .andExpect(jsonPath("$.items[2].ride.mobilePaymentDeadlineAt").value(nullValue()));
+        list("OPERATOR", "overdue=true")
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].ride.id").value(late.toString()));
+
+        clock.set(deadline.plusSeconds(600));
+        list("OPERATOR", "overdue=true").andExpect(jsonPath("$.items.length()").value(2));
+    }
+
+    /** Échéance posée directement, comme le fait {@code completeRide} à la fin de course (V43). */
+    private void setDeadline(UUID ride, Instant deadline) {
+        jdbc.update(
+                "UPDATE fidju.rides SET mobile_payment_deadline_at = ? WHERE id = ?",
+                deadline.atOffset(ZoneOffset.UTC),
+                ride);
+    }
+
     /** Le filtre overdue écarte des courses après leur lecture : la pagination reste continue et sans doublon. */
     @Test
     void theOverdueFilterPaginatesWithoutGapNorDuplicate() throws Exception {

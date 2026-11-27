@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.15.0
+  version: 3.16.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -5041,7 +5041,10 @@ paths:
         déclenche une alerte, après confirmation dans l'app. Elle crée une alerte de type `SAFETY`,
         poussée immédiatement au back-office avec la course, les personnes et la position. Sans accusé
         de réception dans le délai paramétré (`getSafetySettings`), un SMS part vers les numéros
-        d'escalade. Course non active : `409 RIDE_NOT_ACTIVE`.
+        d'escalade. Tant que ces paramètres n'ont jamais été saisis (`404 SAFETY_SETTINGS_NOT_SET`),
+        aucune règle d'envoi du SMS d'escalade n'est fixée par le contrat (question ouverte 65 du
+        README du contrat) ; l'alerte est créée et poussée au back-office de la même façon. Course
+        non active : `409 RIDE_NOT_ACTIVE`.
 
         Réponse au chauffeur (y compris rejouée) : `passenger.id` absent, le prénom restant rendu
         (ADR 0069, section « Vue du chauffeur : identifiant du compte passager masqué »). La vue du
@@ -5149,6 +5152,19 @@ paths:
       tags: [safety]
       operationId: getSafetySettings
       summary: Consulter les paramètres d'escalade des alertes
+      description: |
+        Rend les paramètres d'escalade en vigueur : ceux du dernier `updateSafetySettings` réussi.
+
+        **Paramètres jamais saisis** (depuis 3.16.0) : tant qu'aucun `updateSafetySettings` n'a
+        réussi, la réponse est `404 SAFETY_SETTINGS_NOT_SET`. Le contrat ne fixe aucune valeur par
+        défaut (question ouverte 13 du README du contrat : délai et numéros à fixer par le product
+        owner titulaire) ; une réponse `200` porterait des valeurs que personne n'a décidées, et
+        rendre les champs nullables romprait le schéma `SafetySettings`.
+
+        **Comportement du cœur sans paramètres** : tant que les paramètres n'ont jamais été saisis,
+        aucune règle d'envoi du SMS d'escalade n'est fixée par le contrat (question ouverte 65 du
+        README du contrat, à décider par le product owner titulaire). La création de l'alerte et sa
+        diffusion au back-office (`triggerSafetyAlert`) ne dépendent pas de ces paramètres.
       x-roles: [OPERATOR, ADMIN]
       responses:
         '200':
@@ -5161,11 +5177,36 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     put:
       tags: [safety]
       operationId: updateSafetySettings
       summary: Modifier les paramètres d'escalade des alertes
-      description: Action journalisée.
+      description: |
+        Délai sans accusé de réception et numéros destinataires du SMS d'escalade. Les deux valeurs
+        sont toujours envoyées ensemble et remplacent l'ensemble des paramètres en vigueur ; aucune
+        mise à jour partielle. Le premier appel réussi met fin à la réponse
+        `404 SAFETY_SETTINGS_NOT_SET` de `getSafetySettings`.
+
+        Contrôles portés par le schéma `SafetySettings`, refusés en `400 VALIDATION_ERROR` : champ
+        absent, délai inférieur à 1 seconde, liste de numéros vide, numéro hors du format
+        `PhoneNumber` (`+221` suivi de 9 chiffres). `422 IDEMPOTENCY_KEY_REUSED` : même clé, corps
+        différent (section « Idempotence »). La validité fine d'un numéro au-delà du format
+        (`422 INVALID_PHONE_NUMBER`, schéma `PhoneNumber`) n'est pas définie par le contrat à ce
+        jour ; un numéro au bon format est enregistré. Le contrat ne fixe ni borne haute du délai,
+        ni nombre maximal de numéros (question ouverte 66 du README du contrat).
+
+        Action journalisée : auteur (`sub` du jeton, jamais son nom ni son téléphone), heure (UTC),
+        ancien et nouveau délai, nombre de numéros avant et après, et numéros sous forme masquée
+        seulement (par exemple `+22177*****67`). Aucun numéro d'escalade n'apparaît en clair dans
+        le journal, ni dans les journaux techniques, ni dans un message d'erreur : le corps de la
+        requête et la réponse ne sont jamais journalisés, et un `400 VALIDATION_ERROR` ne recopie
+        pas la valeur refusée. Le journal n'est exposé par aucune route ; sa durée de conservation
+        n'est pas fixée.
+
+        Sort d'une alerte en attente d'accusé quand les paramètres changent : non fixé par le
+        contrat (question ouverte 67).
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -5184,6 +5225,8 @@ paths:
                 $ref: '#/components/schemas/SafetySettings'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5549,7 +5592,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     NotFound:
-      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`), ou paramètres d'attribution jamais saisis (`DISPATCH_SETTINGS_NOT_SET`).
+      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`), ou paramètres d'attribution ou d'escalade jamais saisis (`DISPATCH_SETTINGS_NOT_SET`, `SAFETY_SETTINGS_NOT_SET`).
       content:
         application/problem+json:
           schema:
@@ -5655,6 +5698,7 @@ components:
         | `RESOURCE_NOT_FOUND` | 404 | Ressource inconnue ou hors périmètre |
         | `SHARE_LINK_NOT_FOUND` | 404 | Lien de partage inconnu ou expiré |
         | `DISPATCH_SETTINGS_NOT_SET` | 404 | Paramètres d'attribution jamais saisis : aucun `updateDispatchSettings` n'a réussi (`getDispatchSettings`) |
+        | `SAFETY_SETTINGS_NOT_SET` | 404 | Paramètres d'escalade des alertes jamais saisis : aucun `updateSafetySettings` n'a réussi (`getSafetySettings`) |
         | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | 409 | Requête de même clé en cours de traitement |
         | `IDEMPOTENCY_KEY_REUSED` | 422 | Même clé, corps différent |
         | `INVALID_PHONE_NUMBER` | 422 | Numéro non sénégalais ou invalide |
@@ -5737,6 +5781,7 @@ components:
         - RESOURCE_NOT_FOUND
         - SHARE_LINK_NOT_FOUND
         - DISPATCH_SETTINGS_NOT_SET
+        - SAFETY_SETTINGS_NOT_SET
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - IDEMPOTENCY_KEY_REUSED
         - INVALID_PHONE_NUMBER
@@ -9191,7 +9236,9 @@ components:
           format: date-time
     SafetySettings:
       type: object
-      description: Paramètres d'escalade ; aucune valeur par défaut n'est fixée par le contrat.
+      description: |
+        Paramètres d'escalade ; aucune valeur par défaut n'est fixée par le contrat. Tant qu'ils
+        n'ont jamais été saisis, `getSafetySettings` répond `404 SAFETY_SETTINGS_NOT_SET`.
       required: [acknowledgementTimeoutSeconds, escalationPhoneNumbers]
       properties:
         acknowledgementTimeoutSeconds:

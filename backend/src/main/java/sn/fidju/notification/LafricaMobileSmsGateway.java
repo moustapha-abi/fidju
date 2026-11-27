@@ -52,7 +52,22 @@ final class LafricaMobileSmsGateway implements SmsGateway {
     @Override
     public void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language) {
         // Hors du try : un gabarit hors alphabet est un défaut du code, pas une panne du fournisseur.
-        String text = LoginCodeSms.text(code);
+        deliver(recipient, LoginCodeSms.text(code), "du code de connexion");
+    }
+
+    @Override
+    public void sendRideStep(PhoneNumber recipient, String text) {
+        // Même contrôle que le code de connexion : un texte hors alphabet est un défaut du code, jamais envoyé.
+        try {
+            SmsAlphabet.requireSendable(text);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Texte du SMS de course hors de l'alphabet des SMS.");
+        }
+        deliver(recipient, text, "de course");
+    }
+
+    /** @param purpose complément du journal, « du code de connexion » ou « de course » ; jamais le texte */
+    private void deliver(PhoneNumber recipient, String text, String purpose) {
         Payload body = new Payload(accountId, password, sender, text, recipient.value());
 
         Exchange result;
@@ -65,24 +80,26 @@ final class LafricaMobileSmsGateway implements SmsGateway {
                             new Exchange(response.getStatusCode().value(), read(response.getBody())));
         } catch (RuntimeException e) {
             // Ni l'exception ni son message ne sont recopiés : ils peuvent reprendre l'adresse ou la requête.
-            throw failure(recipient, "erreur d'entrée-sortie ou délai dépassé (" + e.getClass().getSimpleName() + ")");
+            throw failure(recipient, purpose, "erreur d'entrée-sortie ou délai dépassé (" + e.getClass().getSimpleName() + ")");
         }
         if (result.status() < 200 || result.status() >= 300) {
-            throw failure(recipient, "statut HTTP " + result.status());
+            throw failure(recipient, purpose, "statut HTTP " + result.status());
         }
         String messageId = result.body().trim();
         if (!MESSAGE_ID.matcher(messageId).matches()) {
-            throw failure(recipient, "réponse sans identifiant numérique");
+            throw failure(recipient, purpose, "réponse sans identifiant numérique");
         }
         log.info(
-                "SMS du code de connexion remis à LAfricaMobile pour {} (envoi n° {}).",
+                "SMS {} remis à LAfricaMobile pour {} (envoi n° {}).",
+                purpose,
                 recipient.masked(),
                 messageId);
     }
 
-    private static SmsDeliveryException failure(PhoneNumber recipient, String reason) {
+    private static SmsDeliveryException failure(PhoneNumber recipient, String purpose, String reason) {
         log.warn(
-                "LAfricaMobile : envoi du SMS du code de connexion impossible pour {} ({}).",
+                "LAfricaMobile : envoi du SMS {} impossible pour {} ({}).",
+                purpose,
                 recipient.masked(),
                 reason);
         return new SmsDeliveryException();

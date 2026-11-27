@@ -3,6 +3,7 @@ package sn.fidju.ride;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import sn.fidju.account.Role;
 import sn.fidju.ride.HailedRideRequest.PlaceBody;
@@ -510,6 +511,31 @@ final class RideRules {
      */
     static boolean isSettledAtCompletion(StoredRide ride) {
         return ride.amountDueXof() == 0L;
+    }
+
+    /** Vrai pour un mode de paiement mobile : {@code WAVE}, ou {@code ORANGE_MONEY} (lot 2, modélisé). */
+    static boolean isMobilePayment(PaymentMethod method) {
+        return method == PaymentMethod.WAVE || method == PaymentMethod.ORANGE_MONEY;
+    }
+
+    /**
+     * Échéance du paiement mobile d'une course qui passe à {@code TERMINEE} (contrat, opération {@code completeRide} et
+     * description du tag {@code payment}, « Délai d'attente jamais saisi » ; ADR 0009 et 0061) : heure de fin de
+     * course + délai d'attente en vigueur à cet instant, si, et seulement si, le mode de paiement prévu est mobile, le
+     * montant dû n'est pas nul (course réglée d'office, {@link #isSettledAtCompletion}) et un délai a été saisi.
+     * Aucune valeur par défaut : sans délai, {@code null}. Calculée une seule fois, à la fin de course ; un
+     * changement ultérieur du délai ne la modifie pas, et la première saisie ne la pose pas après coup.
+     *
+     * @param ride course avant sa fin ({@code EN_COURSE}) : mode de paiement prévu et montant dû, fixés à la création
+     * @param timeoutSeconds délai d'attente en vigueur à l'instant de la fin de course, vide s'il n'a jamais été saisi
+     * @param completedAt heure du serveur de la fin de course
+     * @return l'échéance, ou {@code null} si la course n'en a pas
+     */
+    static Instant mobilePaymentDeadline(StoredRide ride, OptionalInt timeoutSeconds, Instant completedAt) {
+        if (!isMobilePayment(ride.paymentMethod()) || isSettledAtCompletion(ride) || timeoutSeconds.isEmpty()) {
+            return null;
+        }
+        return completedAt.plusSeconds(timeoutSeconds.getAsInt());
     }
 
     /**

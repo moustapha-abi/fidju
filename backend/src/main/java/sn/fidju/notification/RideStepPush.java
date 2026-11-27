@@ -20,8 +20,11 @@ import sn.fidju.ride.RideStatusChanged;
  * l'émetteur, de façon asynchrone, dans une nouvelle transaction, avec livraison enregistrée au registre de
  * publications. Idempotent par {@code rideId} et {@code version} ({@link PushDeliveryLedger}) : une livraison rejouée ne
  * renvoie rien. L'envoi ne lève jamais d'exception ({@link PushSender}) : un échec du fournisseur n'annule ni la
- * transaction de l'écouteur ni rien chez l'émetteur ; la notification perdue n'est pas renvoyée (le SMS de secours est la
- * partie 3).
+ * transaction de l'écouteur ni rien chez l'émetteur ; le push perdu n'est pas renvoyé.
+ *
+ * <p>SMS de secours (partie 3) : si aucun message n'a été accepté par le fournisseur pour l'étape (passager sans
+ * installation, jetons invalides, échec de l'envoi, aucun fournisseur), l'appareil est tenu pour non joignable et
+ * {@link RideStepSms} envoie le SMS de secours, pour {@code ACCEPTEE} et {@code SUR_PLACE} seulement.
  *
  * <p>Le message ne porte aucune donnée personnelle : texte fixe ({@link RideStepTexts}), et en données techniques
  * l'identifiant de la course et le statut. Un jeton déclaré invalide par le fournisseur supprime l'installation. Le
@@ -36,12 +39,19 @@ class RideStepPush {
     private final PushDeviceStore devices;
     private final PushSender sender;
     private final RideStepTexts texts;
+    private final RideStepSms smsFallback;
 
-    RideStepPush(PushDeliveryLedger ledger, PushDeviceStore devices, PushSender sender, RideStepTexts texts) {
+    RideStepPush(
+            PushDeliveryLedger ledger,
+            PushDeviceStore devices,
+            PushSender sender,
+            RideStepTexts texts,
+            RideStepSms smsFallback) {
         this.ledger = ledger;
         this.devices = devices;
         this.sender = sender;
         this.texts = texts;
+        this.smsFallback = smsFallback;
     }
 
     /** Vrai si l'événement notifie le passager : course de l'app, avec passager, dans une des trois étapes. */
@@ -88,6 +98,10 @@ class RideStepPush {
                 sent,
                 invalid,
                 failed);
+        // Aucun envoi accepté (aucune installation, jetons invalides, échecs, aucun fournisseur) : appareil non joignable.
+        if (sent == 0) {
+            smsFallback.sendFallback(event.rideId(), event.passengerId(), event.toStatus());
+        }
     }
 
     private PushOutcome send(PushMessage message) {

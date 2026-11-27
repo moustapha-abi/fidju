@@ -144,9 +144,10 @@ public interface RideQueries {
      * @param endedAt heure de fin de course ({@code Ride.completedAt}), clé du tri ; l'heure de création si la course
      *     n'a pas d'événement vers {@code TERMINEE} dans son journal (cas qui ne se produit pas : chaque transition est
      *     journalisée)
-     * @param mobilePaymentDeadlineAt échéance du paiement mobile ({@code Ride.mobilePaymentDeadlineAt}), toujours
-     *     {@code null} tant qu'elle n'est pas fixée à la fin de course (L1-PAY-02, paramètre
-     *     {@code mobilePaymentTimeoutSeconds} non fixé, ADR 0009)
+     * @param mobilePaymentDeadlineAt échéance du paiement mobile ({@code Ride.mobilePaymentDeadlineAt}), posée à
+     *     la fin de course d'une course en mode mobile à montant dû non nul quand un délai d'attente était saisi
+     *     (L1-PAY-02, partie 4, {@link RideRules#mobilePaymentDeadline}) ; {@code null} sinon (espèces, aucun délai
+     *     saisi à la fin de la course : ADR 0009 et 0061)
      * @param ride vue {@code Ride} du contrat, la même pour tous les rôles de {@code listUnpaidRides} : celle que
      *     {@code getRide} sert au back-office ({@code OPERATOR}, {@code FLEET_MANAGER}, {@code SUPPORT}), numéro du
      *     client compris, y compris pour {@code ADMIN} (décision du product owner titulaire du 12 novembre 2026)
