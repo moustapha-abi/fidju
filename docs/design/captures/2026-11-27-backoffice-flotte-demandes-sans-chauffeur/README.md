@@ -11,9 +11,9 @@ Story L1-DSP-02 (issue #154), maquette 5 : le résumé « Demandes sans chauffeu
 
 ## Limites de ces captures
 
-- Le fond de carte (`/carte/`) et le direct (`/ws`) ne sont pas servis sur le poste de capture : la carte reste sur « Chargement de la carte… » avec le bandeau du fond de carte indisponible (WebGL absent du navigateur de capture), et la page est en relecture toutes les 5 s. Ce n'est pas l'aspect définitif de la carte.
-- Les données sont fictives (plaques `DEMO-ZG-0x`, aucune donnée de client dans le résumé). Horloge fixée au 27 novembre 2026, 10:30 (Dakar).
+- Le fond de carte de la recette (`/carte/ziguinchor.pmtiles`) n'est pas joignable depuis le poste de capture : la carte est rendue (WebGL logiciel) sur un fichier PMTiles vide, c'est-à-dire sur le fond uni de la charte, sans les rues. La zone de service et les tricycles simulés sont dessinés ; aucun bandeau d'erreur ni indicateur de chargement. Les rues ne sont pas montrées.
+- Les données sont fictives (plaques `DEMO-ZG-0x`, aucune donnée de client dans le résumé). Horloge fixée au 27 novembre 2026, 10:30 (Dakar). Le direct (`/ws`) est simulé par une connexion STOMP qui accepte la connexion, sans message poussé : la page est « En direct ».
 
 ## Méthode
 
-Back-office construit en local (`ng build --configuration development`) dans une copie hors du dépôt, avec une session simulée (rôle choisi) à la place de Keycloak (substitution non versionnée). API simulée par interception des routes (Playwright, Chromium).
+Back-office construit en local (`ng build --configuration development`) dans une copie hors du dépôt, avec une session simulée (rôle choisi) à la place de Keycloak (substitution non versionnée). API simulée par interception des routes (Playwright, Chromium lancé avec le rendu logiciel `--use-angle=swiftshader`).
