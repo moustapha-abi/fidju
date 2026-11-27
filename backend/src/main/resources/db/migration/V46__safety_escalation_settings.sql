@@ -1,5 +1,5 @@
 -- L1-SAF-01 (issue #291, partie 2b-1) : paramètres d'escalade des alertes de sécurité (getSafetySettings et
--- updateSafetySettings, /api/v1/admin/safety/settings ; contrat 3.16.0 et règle 66 A du product owner titulaire :
+-- updateSafetySettings, /api/v1/admin/safety/settings ; contrat 3.16.0, puis 3.17.0 (règle 66 A du product owner titulaire : 3 numéros au plus, sans doublon) :
 -- « Action journalisée »). Cette migration ne porte que la saisie et son journal : l'envoi du SMS d'escalade (échéance,
 -- planification, envoi) vient avec la partie 2b-2.
 --
