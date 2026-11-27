@@ -3,6 +3,7 @@ package sn.fidju.safety;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import sn.fidju.account.Role;
@@ -247,6 +249,25 @@ class SafetyAlertServiceTests {
         service.trigger(driver(), order(POINT));
 
         verify(settings, never()).find();
+    }
+
+    /**
+     * Le délai est lu sous le verrou partagé des paramètres, avant la création de l'alerte : une saisie concurrente ne
+     * peut pas s'intercaler entre la lecture et l'heure de création (revue de la PR #436).
+     */
+    @Test
+    void theTimeoutIsReadUnderTheSharedLockBeforeTheAlertIsCreated() {
+        ride(RideStatus.EN_COURSE);
+        when(settings.findAcknowledgementTimeout()).thenReturn(Optional.of(90));
+
+        service.trigger(driver(), order(POINT));
+
+        InOrder sequence = inOrder(settings, registry, deadlines);
+        sequence.verify(settings).lockShared();
+        sequence.verify(settings).findAcknowledgementTimeout();
+        sequence.verify(registry).openSafetyAlert(any(SafetyAlertOpening.class));
+        sequence.verify(deadlines).record(ALERT, CREATED_AT.plusSeconds(90));
+        verify(settings, never()).lock();
     }
 
     @ParameterizedTest

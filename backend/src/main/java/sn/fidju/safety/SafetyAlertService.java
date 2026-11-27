@@ -1,6 +1,7 @@
 package sn.fidju.safety;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -79,6 +80,12 @@ class SafetyAlertService {
         if (!ride.status().isActive()) {
             throw SafetyException.rideNotActive();
         }
+        // Délai lu AVANT la création de l'alerte, sous le verrou partagé des paramètres : une saisie concurrente
+        // (updateSafetySettings, verrou exclusif) ne peut pas s'intercaler entre cette lecture et l'heure de création.
+        // L'alerte reçoit donc le délai en vigueur à sa création, et aucune échéance si les paramètres n'existaient pas
+        // encore (y compris pendant une première saisie concurrente).
+        settings.lockShared();
+        Optional<Integer> timeout = settings.findAcknowledgementTimeout();
         OpenedSafetyAlert opened = alerts.openSafetyAlert(new SafetyAlertOpening(
                 ride.rideId(),
                 ride.vehicleId(),
@@ -88,7 +95,7 @@ class SafetyAlertService {
                 caller.userId(),
                 role,
                 order.position()));
-        recordEscalationDeadline(opened);
+        recordEscalationDeadline(opened, timeout);
         log.info(
                 "Alerte de sécurité {} ouverte pour la course {} par le compte {} ({}).",
                 opened.id(),
@@ -99,12 +106,12 @@ class SafetyAlertService {
     }
 
     /**
-     * Pose l'échéance d'escalade : heure de création de l'alerte + délai d'accusé de réception en vigueur à cet
-     * instant. Sans paramètres saisis, aucune échéance n'est écrite. Seul le délai est lu : les numéros ne sont ni chargés ni validés. Écrite dans la transaction de la création : jamais
-     * sans l'alerte, et annulée avec elle.
+     * Pose l'échéance d'escalade : heure de création de l'alerte + délai d'accusé de réception lu juste avant la
+     * création, sous le verrou partagé des paramètres. Sans paramètres saisis, aucune échéance n'est écrite. Seul le
+     * délai est lu : les numéros ne sont ni chargés ni validés. Écrite dans la transaction de la création : jamais sans
+     * l'alerte, et annulée avec elle.
      */
-    private void recordEscalationDeadline(OpenedSafetyAlert opened) {
-        settings.findAcknowledgementTimeout()
-                .ifPresent(seconds -> deadlines.record(opened.id(), opened.createdAt().plusSeconds(seconds)));
+    private void recordEscalationDeadline(OpenedSafetyAlert opened, Optional<Integer> timeout) {
+        timeout.ifPresent(seconds -> deadlines.record(opened.id(), opened.createdAt().plusSeconds(seconds)));
     }
 }

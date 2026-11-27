@@ -39,6 +39,8 @@ class SafetySettingsStore {
 
     private static final String LOCK = "SELECT pg_advisory_xact_lock(:lockKey)";
 
+    private static final String LOCK_SHARED = "SELECT pg_advisory_xact_lock_shared(:lockKey)";
+
     private static final String TIMEOUT =
             "SELECT acknowledgement_timeout_seconds FROM fidju.safety_escalation_settings WHERE id = :id";
 
@@ -94,6 +96,16 @@ class SafetySettingsStore {
     /** Verrou consultatif de transaction, bloquant, libéré à la fin de la transaction en cours. */
     void lock() {
         jdbc.query(LOCK, Map.of("lockKey", LOCK_KEY), (ResultSetExtractor<Void>) resultSet -> null);
+    }
+
+    /**
+     * Verrou consultatif de transaction partagé, sur la même clé que {@link #lock()} : pris par le déclenchement d'une
+     * alerte avant de lire le délai et de créer l'alerte, il attend la fin d'une saisie en cours et empêche une saisie
+     * de s'intercaler, même quand la table est encore vide. Plusieurs alertes le prennent ensemble sans s'attendre.
+     * Libéré à la fin de la transaction en cours.
+     */
+    void lockShared() {
+        jdbc.query(LOCK_SHARED, Map.of("lockKey", LOCK_KEY), (ResultSetExtractor<Void>) resultSet -> null);
     }
 
     /** Première saisie : crée l'unique ligne. */
