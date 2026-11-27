@@ -5,6 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -12,10 +16,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.stomp.StompCommand;
@@ -60,6 +67,46 @@ class StompAccessInterceptorDriverPositionTests {
             Clock.fixed(NOW, ZoneOffset.UTC),
             new StompSessions(mock(TaskScheduler.class), mock(MessageChannel.class)),
             rides);
+
+    private final Logger interceptorLogger = (Logger) LoggerFactory.getLogger(StompAccessInterceptor.class);
+    private final ListAppender<ILoggingEvent> log = new ListAppender<>();
+
+    @BeforeEach
+    void captureLog() {
+        interceptorLogger.setLevel(Level.DEBUG);
+        log.start();
+        interceptorLogger.addAppender(log);
+    }
+
+    @AfterEach
+    void detachTheAppender() {
+        interceptorLogger.detachAppender(log);
+        log.stop();
+    }
+
+    /** Journal de l'accès du support (section 4) : compte et course, aucune coordonnée, pour {@code SUPPORT} seulement. */
+    @Test
+    void theSupportSubscriptionIsLoggedWithTheAccountAndTheRideOnly() {
+        when(rides.rideExists(RIDE)).thenReturn(true);
+
+        interceptor.preSend(subscribe(Role.SUPPORT, DESTINATION), mock(MessageChannel.class));
+
+        assertThat(log.list).hasSize(1);
+        String line = log.list.get(0).getFormattedMessage();
+        assertThat(line).contains(USER.toString()).contains(RIDE.toString());
+        assertThat(line).doesNotContainPattern("-?\\d+\\.\\d{3,}");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "PASSENGER"})
+    void noSupportLogLineForTheOtherRoles(Role role) {
+        when(rides.rideExists(RIDE)).thenReturn(true);
+        when(rides.passengerMayFollowDriver(USER, RIDE)).thenReturn(true);
+
+        interceptor.preSend(subscribe(role, DESTINATION), mock(MessageChannel.class));
+
+        assertThat(log.list).isEmpty();
+    }
 
     @Test
     void aPassengerWhoMayFollowTheDriverSubscribes() {

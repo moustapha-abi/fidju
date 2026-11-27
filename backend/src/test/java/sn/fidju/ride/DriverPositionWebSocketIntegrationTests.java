@@ -291,6 +291,15 @@ class DriverPositionWebSocketIntegrationTests {
         awaitClosed(session);
     }
 
+    /** Le rôle {@code TABLET} n'ouvre aucune session : il ne peut donc pas s'abonner à cette destination. */
+    @Test
+    void aTabletTokenCannotReachTheDestination() throws Exception {
+        Connection connection = connect(TestTokens.tokenFor("TABLET").bearer());
+
+        assertThat(connection.nextError()).isEqualTo("FORBIDDEN");
+        assertThat(connection.connected).isNotCompleted();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"OPERATOR", "FLEET_MANAGER", "SUPPORT"})
     void theBackOfficeStaffSubscribesToAnyRide(String role) throws Exception {

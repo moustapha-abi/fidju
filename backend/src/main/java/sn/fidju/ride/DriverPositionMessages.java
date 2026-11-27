@@ -23,8 +23,9 @@ import sn.fidju.tracking.VehiclePositionUpdate;
  *
  * <p>{@code pickupEtaSeconds} : durée d'itinéraire entre la position du véhicule et le départ de la course
  * ({@link RoutingService}), de {@code ACCEPTEE} à {@code SUR_PLACE} ; {@code null} ensuite. Quand l'itinéraire ne peut
- * pas être calculé, la position est publiée quand même, avec {@code pickupEtaSeconds} à {@code null} (champ nullable du
- * contrat) : la position ne dépend jamais du calcul d'itinéraire.
+ * pas être calculé, la position est publiée quand même, avec {@code pickupEtaSeconds} à {@code null} : cas non écrit
+ * dans la section 3.5 de {@code websocket.md} (ETA nul si l'itinéraire n'est pas calculable, cap nul si non envoyé),
+ * signalé à l'architecte. La position ne dépend jamais du calcul d'itinéraire.
  *
  * <p>Rien n'est journalisé de la position : ni coordonnée, ni cap.
  */
