@@ -34,9 +34,15 @@
  * OSRM auto-hébergé ({@code fidju.routing.provider=osrm}, adresse {@code FIDJU_ROUTING_OSRM_BASE_URL}) et faux
  * fournisseur actif par défaut ({@code fake}), sans aucune journalisation de coordonnée.
  *
+ * <p>SPI {@link sn.fidju.tracking.VehiclePositionObserver} (L1-RID-04, position du chauffeur) : à chaque lot qui apporte
+ * un point en service plus récent que le dernier connu du véhicule (même règle que {@code VEHICLE_POSITION}), les
+ * observateurs reçoivent une {@link sn.fidju.tracking.VehiclePositionUpdate} (véhicule, service du lot, heure de mesure,
+ * point, cap ; ni vitesse ni précision), après la validation de la transaction du lot, hors transaction et hors registre
+ * de publications ({@code VehiclePositionNotifier}). Un observateur en échec n'affecte ni le lot ni les autres. Le module
+ * {@code ride} l'implémente pour {@code DRIVER_POSITION} ({@code /topic/rides/{rideId}/driver-position}).
+ *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
- * la tablette non tranchée), SPI {@code VehiclePositionObserver}
- * ({@code DRIVER_POSITION} du module Courses), purge par catégorie (partie 2), alertes de sortie de zone et de
+ * la tablette non tranchée), purge par catégorie (partie 2), alertes de sortie de zone et de
  * circulation hors service (parties suivantes de L1-TRK-03), destinations réservées des alertes
  * {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} ({@code websocket.md}, sections 3.7 et
  * 3.8).

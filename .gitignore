@@ -12,6 +12,7 @@ GoogleService-Info.plist
 
 # Java / Maven
 backend/target/
+backend/javac.*.args
 *.class
 
 # Node / Angular

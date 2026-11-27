@@ -44,6 +44,15 @@
  * Implémente les SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et
  * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service pour son récapitulatif : terminées ou payées par
  * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
+ * Implémente aussi la SPI {@link sn.fidju.tracking.VehiclePositionObserver} du module Suivi : {@code DRIVER_POSITION}
+ * sur {@code /topic/rides/{rideId}/driver-position} (L1-RID-04, partie position du chauffeur), pour la course
+ * {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} du service qui envoie la position, avec le temps d'arrivée
+ * estimé au départ ({@code pickupEtaSeconds}, {@link sn.fidju.tracking.RoutingService}) de {@code ACCEPTEE} à
+ * {@code SUR_PLACE} seulement, {@code null} si l'itinéraire n'est pas calculable ; ni vitesse, ni précision, ni
+ * identifiant du service ; rien avant l'acceptation, rien après la fin. Implémente enfin la SPI
+ * {@link sn.fidju.account.RideRealtimeAccess} du module Comptes : autorisation de cet abonnement STOMP (le passager de
+ * la course seulement, de {@code ACCEPTEE} à {@code EN_COURSE} ; le personnel du back-office pour toute course
+ * existante).
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
  * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},

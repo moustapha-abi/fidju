@@ -7,6 +7,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+import sn.fidju.account.RideRealtimeAccess;
 import sn.fidju.account.UserDirectory;
 
 /**
@@ -30,14 +31,16 @@ class StompSecurityConfiguration implements WebSocketMessageBrokerConfigurer {
             TabletEntryControls tabletEntryControls,
             UserDirectory users,
             Clock clock,
-            StompSessions sessions) {
+            StompSessions sessions,
+            RideRealtimeAccess rides) {
         this.interceptor = new StompAccessInterceptor(
                 jwtDecoder,
                 SecurityConfiguration.jwtAuthenticationConverter(policy),
                 tabletEntryControls,
                 users,
                 clock,
-                sessions);
+                sessions,
+                rides);
     }
 
     @Override
