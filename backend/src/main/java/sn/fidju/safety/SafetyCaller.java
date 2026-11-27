@@ -13,7 +13,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import sn.fidju.account.Role;
 import sn.fidju.shared.CallingTablet;
-import sn.fidju.shared.PassengerAccountMask;
 
 /**
  * Appelant de {@code triggerSafetyAlert} : le {@code sub} du jeton d'accès (identifiant technique du compte Keycloak,
@@ -60,12 +59,6 @@ record SafetyCaller(UUID userId, Set<Role> roles, UUID callingVehicleId) {
                 ? CallingTablet.current().map(CallingTablet::vehicleId).orElse(null)
                 : null;
         return new SafetyCaller(UUID.fromString(subject), roles, callingVehicle);
-    }
-
-    /** Vrai si la vue de l'appelant est celle du chauffeur ({@link PassengerAccountMask#appliesTo}, règle unique). */
-    boolean hidesPassengerAccount() {
-        return PassengerAccountMask.appliesTo(
-                roles.stream().map(Role::name).collect(Collectors.toUnmodifiableSet()));
     }
 
     @Override

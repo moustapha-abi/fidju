@@ -93,11 +93,18 @@ final class SafetyRules {
     }
 
     /**
-     * Réponse rejouée à cet appelant : si c'est la vue du chauffeur ({@link PassengerAccountMask#appliesTo}, règle
-     * unique), l'identifiant du compte passager est retiré à la restitution, y compris d'une réponse mémorisée avant le
-     * contrat 3.15.0 (ADR 0069, décision 3), comme à la première réponse ; sinon la réponse est rejouée telle quelle.
+     * Réponse rejouée à cet appelant. Les routes {@code rateRide} et {@code triggerSafetyAlert} n'ont aucun accès au
+     * titre du back-office : un appelant qui porte {@code DRIVER} et dont la réponse mémorisée a été écrite pour un
+     * auteur chauffeur ({@code rater.role} ou {@code raisedBy.role} égal à {@code DRIVER}, ou absent) reçoit la même
+     * réponse masquée qu'à la première réponse, même si son jeton porte aussi un rôle du back-office ; l'identifiant du
+     * compte passager est retiré à la restitution, y compris d'une réponse mémorisée avant le contrat 3.15.0 (ADR 0069,
+     * décision 3). Un jeton {@code PASSENGER} et {@code DRIVER} qui a agi en passager rejoue sa réponse telle quelle.
      */
     static JsonNode replayedFor(SafetyCaller caller, JsonNode stored) {
-        return caller.hidesPassengerAccount() ? PassengerAccountMask.applyTo(stored) : stored;
+        if (!caller.roles().contains(Role.DRIVER) || stored == null) {
+            return stored;
+        }
+        String author = stored.path("rater").path("role").asText(stored.path("raisedBy").path("role").asText(null));
+        return Role.PASSENGER.name().equals(author) ? stored : PassengerAccountMask.applyTo(stored);
     }
 }

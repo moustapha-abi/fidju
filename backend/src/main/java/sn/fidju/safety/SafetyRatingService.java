@@ -82,8 +82,10 @@ class SafetyRatingService {
                 ride.rideId(),
                 caller.userId(),
                 role.name());
-        // Le chauffeur ne reçoit jamais l'identifiant du compte du passager (ADR 0069, décision 3).
-        UUID targetShown = role == Role.DRIVER && caller.hidesPassengerAccount() ? null : target;
+        // Le chauffeur ne reçoit jamais l'identifiant du compte du passager (ADR 0069, décision 3). La route est
+        // réservée à PASSENGER et DRIVER (aucun accès au titre du back-office) : le rôle effectif de l'auteur décide,
+        // même si son jeton porte aussi un rôle du back-office.
+        UUID targetShown = role == Role.DRIVER ? null : target;
         return new RatingView(
                 id,
                 ride.rideId(),
