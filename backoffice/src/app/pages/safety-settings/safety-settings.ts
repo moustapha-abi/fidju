@@ -36,14 +36,13 @@ import {
 } from './safety-settings-format';
 
 /**
- * Rôle de cet écran : `updateSafetySettings` est réservé à ADMIN (`x-roles`).
- *
- * `getSafetySettings` est aussi ouvert à OPERATOR par le contrat, mais l'accès de l'opérateur en
- * lecture n'est PAS livré : il dépend d'une question ouverte au product owner (l'opérateur
- * doit-il lire les numéros d'astreinte en clair, ou masqués ?). Tant qu'elle n'est pas tranchée,
- * l'écran, son entrée de menu et sa route sont réservés à ADMIN.
+ * Rôles de cet écran : `updateSafetySettings` est réservé à ADMIN (`x-roles`), qui seul voit le
+ * formulaire. `getSafetySettings` est aussi ouvert à OPERATOR par le contrat : l'opérateur lit les
+ * paramètres et les numéros d'astreinte en clair, en lecture seule (décision du product owner
+ * titulaire, issue #291, 27 novembre 2026).
  */
 export const SAFETY_SETTINGS_ADMIN_ROLES: readonly BackofficeRole[] = ['ADMIN'];
+export const SAFETY_SETTINGS_READ_ROLES: readonly BackofficeRole[] = ['OPERATOR', 'ADMIN'];
 
 type SettingsState =
   | { readonly kind: 'loading' }
@@ -56,8 +55,8 @@ type Notice = 'saved' | 'replayed';
 
 /**
  * « Paramètres d'escalade des alertes » (L1-SAF-01, partie 3b) : délai sans accusé de réception
- * et numéros destinataires du SMS d'escalade. Consultation et saisie réservées à ADMIN
- * (`getSafetySettings`, `updateSafetySettings`). Le contrat ne fixe aucune valeur par défaut :
+ * et numéros destinataires du SMS d'escalade. Consultation pour OPERATOR et ADMIN
+ * (`getSafetySettings`), saisie réservée à ADMIN (`updateSafetySettings`). Le contrat ne fixe aucune valeur par défaut :
  * tant que rien n'a été saisi, les champs sont vides et aucun SMS d'escalade n'est envoyé.
  * Les numéros ne sont jamais écrits dans la console ni dans un message d'erreur.
  * Une clé `Idempotency-Key` par saisie : la même pour chaque renvoi du même envoi, une nouvelle
@@ -94,6 +93,7 @@ export class SafetySettingsPage implements OnInit {
     formatPhoneNumber(value).replaceAll(' ', '\u00a0');
   protected readonly maxPhones = SAFETY_PHONE_LIMITS.max;
   protected readonly isAdmin = computed(() => this.auth.hasAnyRole(SAFETY_SETTINGS_ADMIN_ROLES));
+  protected readonly canRead = computed(() => this.auth.hasAnyRole(SAFETY_SETTINGS_READ_ROLES));
 
   protected readonly state = signal<SettingsState>({ kind: 'loading' });
   protected readonly saving = signal(false);
@@ -188,8 +188,8 @@ export class SafetySettingsPage implements OnInit {
   }
 
   ngOnInit(): void {
-    // Écran réservé à ADMIN : sans ce rôle (la route le refuse déjà), aucun appel n'est fait.
-    if (this.isAdmin()) {
+    // Lecture pour OPERATOR et ADMIN : sans l'un de ces rôles (la route le refuse déjà), aucun appel.
+    if (this.canRead()) {
       this.load();
     }
   }
@@ -206,11 +206,18 @@ export class SafetySettingsPage implements OnInit {
       next: (settings) => {
         this.refreshing.set(false);
         this.state.set({ kind: 'loaded', settings });
-        this.fill(settings);
+        // Minimisation : le formulaire (numéros préremplis) n'existe que pour l'administrateur.
+        if (this.isAdmin()) {
+          this.fill(settings);
+        }
       },
       error: (failure: unknown) => {
         this.refreshing.set(false);
         const error = toApiError(failure);
+        if (isAccessDenied(error)) {
+          // Session close ou rôle retiré : plus aucun numéro ne reste affiché ni saisi.
+          this.clearForm();
+        }
         if (error.status === 404 && error.code === 'SAFETY_SETTINGS_NOT_SET') {
           this.state.set({ kind: 'notSet' });
         } else {

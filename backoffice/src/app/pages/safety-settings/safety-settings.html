@@ -3,14 +3,16 @@
   <p class="page-intro">{{ 'safetySettings.intro' | translate }}</p>
 </header>
 
-@if (isAdmin()) {
-  <div class="notice-zone" role="status" aria-live="polite">
-    @if (notice(); as current) {
-      <div class="alert alert-success" data-testid="notice">
-        {{ 'safetySettings.notice.' + current | translate }}
-      </div>
-    }
-  </div>
+@if (canRead()) {
+  @if (isAdmin()) {
+    <div class="notice-zone" role="status" aria-live="polite">
+      @if (notice(); as current) {
+        <div class="alert alert-success" data-testid="notice">
+          {{ 'safetySettings.notice.' + current | translate }}
+        </div>
+      }
+    </div>
+  }
 
   @if (state().kind === 'loading') {
     <div class="state state-loading" role="status">
@@ -71,144 +73,152 @@
       </section>
     }
 
-    <section class="block" aria-labelledby="form-title">
-      <h2 id="form-title" class="block-title">
-        {{
-          (state().kind === 'notSet'
-            ? 'safetySettings.form.titleFirst'
-            : 'safetySettings.form.title'
-          ) | translate
-        }}
-      </h2>
-      <form class="form settings-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
-        <p class="form-text">{{ 'safetySettings.form.format' | translate }}</p>
-        <div class="fields">
-          <div class="field field-timeout">
-            <label class="field-label" for="safety-timeout">{{
-              'safetySettings.form.timeout' | translate
-            }}</label>
-            <input
-              class="field-input"
-              type="text"
-              inputmode="numeric"
-              autocomplete="off"
-              id="safety-timeout"
-              formControlName="acknowledgementTimeoutSeconds"
-              [attr.aria-invalid]="isTimeoutRefused() || (timeout.invalid && timeout.touched)"
-              aria-describedby="safety-timeout-help safety-timeout-error"
-            />
-            <p class="field-help" id="safety-timeout-help">
-              {{ 'safetySettings.form.timeoutHelp' | translate }}
-            </p>
-            <fj-field-message
-              messageId="safety-timeout-error"
-              [control]="timeout"
-              [serverKey]="isTimeoutRefused() ? 'safetySettings.form.serverRefused' : null"
-            />
-          </div>
-
-          <fieldset class="phone-set" aria-describedby="safety-phones-help safety-phones-error">
-            <legend class="field-label phone-legend">
-              {{ 'safetySettings.form.phones' | translate }}
-            </legend>
-            <p class="field-help" id="safety-phones-help">
-              {{ 'safetySettings.form.phonesHelp' | translate: { prefix: prefix } }}
-            </p>
-            <ul class="phone-rows" formArrayName="escalationPhoneNumbers">
-              @for (control of phones.controls; track control; let i = $index) {
-                <li class="phone-row" data-testid="phone-row">
-                  <span class="phone-prefix" aria-hidden="true">{{ prefix }}</span>
-                  <input
-                    class="field-input phone-input"
-                    type="tel"
-                    inputmode="tel"
-                    autocomplete="off"
-                    maxlength="20"
-                    [id]="'safety-phone-' + i"
-                    [formControlName]="i"
-                    [attr.aria-label]="'safetySettings.form.phoneN' | translate: { n: i + 1 }"
-                    [attr.aria-invalid]="
-                      isDuplicate(i) || phoneRefused() || (control.invalid && control.touched)
-                    "
-                    [attr.aria-describedby]="'safety-phone-' + i + '-error'"
-                  />
-                  <button
-                    type="button"
-                    class="btn btn-secondary"
-                    [disabled]="!canRemovePhone()"
-                    [attr.aria-label]="'safetySettings.form.removePhoneN' | translate: { n: i + 1 }"
-                    (click)="removePhone(i)"
-                  >
-                    {{ 'safetySettings.form.removePhone' | translate }}
-                  </button>
-                  <div class="phone-row-message">
-                    @if (isDuplicate(i)) {
-                      <p class="field-error" [id]="'safety-phone-' + i + '-error'">
-                        {{ 'safetySettings.form.duplicate' | translate }}
-                      </p>
-                    } @else {
-                      <fj-field-message
-                        [messageId]="'safety-phone-' + i + '-error'"
-                        [control]="control"
-                      />
-                    }
-                  </div>
-                </li>
-              }
-            </ul>
-            <div id="safety-phones-error">
-              @if (phoneRefused()) {
-                <p class="field-error">
-                  {{ 'safetySettings.form.serverRefusedPhones' | translate }}
-                </p>
-              }
+    @if (!isAdmin()) {
+      <p class="read-only-note" data-testid="read-only">
+        {{ 'safetySettings.readOnly' | translate }}
+      </p>
+    } @else {
+      <section class="block" aria-labelledby="form-title">
+        <h2 id="form-title" class="block-title">
+          {{
+            (state().kind === 'notSet'
+              ? 'safetySettings.form.titleFirst'
+              : 'safetySettings.form.title'
+            ) | translate
+          }}
+        </h2>
+        <form class="form settings-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+          <p class="form-text">{{ 'safetySettings.form.format' | translate }}</p>
+          <div class="fields">
+            <div class="field field-timeout">
+              <label class="field-label" for="safety-timeout">{{
+                'safetySettings.form.timeout' | translate
+              }}</label>
+              <input
+                class="field-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="off"
+                id="safety-timeout"
+                formControlName="acknowledgementTimeoutSeconds"
+                [attr.aria-invalid]="isTimeoutRefused() || (timeout.invalid && timeout.touched)"
+                aria-describedby="safety-timeout-help safety-timeout-error"
+              />
+              <p class="field-help" id="safety-timeout-help">
+                {{ 'safetySettings.form.timeoutHelp' | translate }}
+              </p>
+              <fj-field-message
+                messageId="safety-timeout-error"
+                [control]="timeout"
+                [serverKey]="isTimeoutRefused() ? 'safetySettings.form.serverRefused' : null"
+              />
             </div>
-            <button
-              type="button"
-              class="btn btn-secondary add-phone"
-              [disabled]="!canAddPhone()"
-              (click)="addPhone()"
-            >
-              {{ 'safetySettings.form.addPhone' | translate }}
-            </button>
-            @if (!canAddPhone()) {
-              <p class="field-help">{{ 'safetySettings.form.maxPhones' | translate }}</p>
-            }
-          </fieldset>
-        </div>
-        <p class="form-text">{{ 'safetySettings.form.effect' | translate }}</p>
 
-        @if (saveError(); as failure) {
-          <fj-error-alert
-            [error]="failure"
-            [focusTarget]="true"
-            [messageOverride]="saveErrorOverride(failure)"
-          />
-        }
+            <fieldset class="phone-set" aria-describedby="safety-phones-help safety-phones-error">
+              <legend class="field-label phone-legend">
+                {{ 'safetySettings.form.phones' | translate }}
+              </legend>
+              <p class="field-help" id="safety-phones-help">
+                {{ 'safetySettings.form.phonesHelp' | translate: { prefix: prefix } }}
+              </p>
+              <ul class="phone-rows" formArrayName="escalationPhoneNumbers">
+                @for (control of phones.controls; track control; let i = $index) {
+                  <li class="phone-row" data-testid="phone-row">
+                    <span class="phone-prefix" aria-hidden="true">{{ prefix }}</span>
+                    <input
+                      class="field-input phone-input"
+                      type="tel"
+                      inputmode="tel"
+                      autocomplete="off"
+                      maxlength="20"
+                      [id]="'safety-phone-' + i"
+                      [formControlName]="i"
+                      [attr.aria-label]="'safetySettings.form.phoneN' | translate: { n: i + 1 }"
+                      [attr.aria-invalid]="
+                        isDuplicate(i) || phoneRefused() || (control.invalid && control.touched)
+                      "
+                      [attr.aria-describedby]="'safety-phone-' + i + '-error'"
+                    />
+                    <button
+                      type="button"
+                      class="btn btn-secondary"
+                      [disabled]="!canRemovePhone()"
+                      [attr.aria-label]="
+                        'safetySettings.form.removePhoneN' | translate: { n: i + 1 }
+                      "
+                      (click)="removePhone(i)"
+                    >
+                      {{ 'safetySettings.form.removePhone' | translate }}
+                    </button>
+                    <div class="phone-row-message">
+                      @if (isDuplicate(i)) {
+                        <p class="field-error" [id]="'safety-phone-' + i + '-error'">
+                          {{ 'safetySettings.form.duplicate' | translate }}
+                        </p>
+                      } @else {
+                        <fj-field-message
+                          [messageId]="'safety-phone-' + i + '-error'"
+                          [control]="control"
+                        />
+                      }
+                    </div>
+                  </li>
+                }
+              </ul>
+              <div id="safety-phones-error">
+                @if (phoneRefused()) {
+                  <p class="field-error">
+                    {{ 'safetySettings.form.serverRefusedPhones' | translate }}
+                  </p>
+                }
+              </div>
+              <button
+                type="button"
+                class="btn btn-secondary add-phone"
+                [disabled]="!canAddPhone()"
+                (click)="addPhone()"
+              >
+                {{ 'safetySettings.form.addPhone' | translate }}
+              </button>
+              @if (!canAddPhone()) {
+                <p class="field-help">{{ 'safetySettings.form.maxPhones' | translate }}</p>
+              }
+            </fieldset>
+          </div>
+          <p class="form-text">{{ 'safetySettings.form.effect' | translate }}</p>
 
-        <div class="form-actions">
-          @if (incomplete()) {
-            <p class="field-help action-hint" id="safety-empty">
-              {{ 'safetySettings.form.emptyHint' | translate }}
-            </p>
-          } @else if (unchanged()) {
-            <p class="field-help action-hint" id="safety-unchanged">
-              {{ 'safetySettings.form.unchangedHint' | translate }}
-            </p>
+          @if (saveError(); as failure) {
+            <fj-error-alert
+              [error]="failure"
+              [focusTarget]="true"
+              [messageOverride]="saveErrorOverride(failure)"
+            />
           }
-          <button
-            type="submit"
-            class="btn btn-primary"
-            [disabled]="!changed() || refreshing()"
-            [fjBusy]="busy()"
-            [attr.aria-describedby]="
-              incomplete() ? 'safety-empty' : unchanged() ? 'safety-unchanged' : null
-            "
-          >
-            {{ (busy() ? 'common.saving' : 'safetySettings.form.submit') | translate }}
-          </button>
-        </div>
-      </form>
-    </section>
+
+          <div class="form-actions">
+            @if (incomplete()) {
+              <p class="field-help action-hint" id="safety-empty">
+                {{ 'safetySettings.form.emptyHint' | translate }}
+              </p>
+            } @else if (unchanged()) {
+              <p class="field-help action-hint" id="safety-unchanged">
+                {{ 'safetySettings.form.unchangedHint' | translate }}
+              </p>
+            }
+            <button
+              type="submit"
+              class="btn btn-primary"
+              [disabled]="!changed() || refreshing()"
+              [fjBusy]="busy()"
+              [attr.aria-describedby]="
+                incomplete() ? 'safety-empty' : unchanged() ? 'safety-unchanged' : null
+              "
+            >
+              {{ (busy() ? 'common.saving' : 'safetySettings.form.submit') | translate }}
+            </button>
+          </div>
+        </form>
+      </section>
+    }
   }
 }
