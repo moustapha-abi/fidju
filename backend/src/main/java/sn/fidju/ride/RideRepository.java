@@ -13,6 +13,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -224,6 +226,70 @@ class RideRepository {
                         RideOrigin.valueOf(row.getString("origin")),
                         RideStatus.valueOf(row.getString("status")),
                         row.getString("payment_status")));
+    }
+
+    /** Nom de l'index unique partiel « une seule course ouverte par passager » (migration V45, ADR 0069). */
+    static final String OPEN_PASSENGER_INDEX = "rides_open_passenger_uk";
+
+    /** Nom du point de sauvegarde de {@link #insertUnlessPassengerHasOpenRide}. */
+    private static final String OPEN_PASSENGER_SAVEPOINT = "passenger_ride_insert";
+
+    /** Statuts d'une course ouverte pour la règle de commande, repris de {@link RideStatus#isOpenForPassengerOrder}. */
+    static final List<String> OPEN_STATUSES = java.util.Arrays.stream(RideStatus.values())
+            .filter(RideStatus::isOpenForPassengerOrder)
+            .map(RideStatus::name)
+            .toList();
+
+    private static final String EXISTS_OPEN_RIDE = "SELECT EXISTS (SELECT 1 FROM fidju.rides WHERE passenger_id = :passengerId"
+            + " AND status IN ("
+            + OPEN_STATUSES.stream().map(status -> "'" + status + "'").collect(Collectors.joining(", "))
+            + "))";
+
+    /**
+     * Vrai si le compte passager a une course ouverte ({@link RideStatus#isOpenForPassengerOrder}). Lecture préalable
+     * qui évite d'écrire pour un refus évident ; la garantie reste l'index {@value #OPEN_PASSENGER_INDEX}.
+     */
+    boolean hasOpenRide(UUID passengerId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+                EXISTS_OPEN_RIDE, new MapSqlParameterSource("passengerId", passengerId), Boolean.class));
+    }
+
+    /**
+     * Écrit la course d'un passager dans un point de sauvegarde de la transaction en cours : si l'insertion viole l'index
+     * {@value #OPEN_PASSENGER_INDEX} (une autre commande du même compte a gagné la course de vitesse), la transaction
+     * revient au point de sauvegarde, reste utilisable, et la méthode rend {@code false}. Toute autre violation est
+     * relancée telle quelle. Le message de la base, qui contient l'identifiant du compte, n'est ni journalisé ni propagé
+     * pour la violation reconnue.
+     *
+     * @return {@code true} si la course est écrite, {@code false} si le passager a déjà une course ouverte
+     */
+    boolean insertUnlessPassengerHasOpenRide(StoredRide ride) {
+        jdbc.getJdbcOperations().execute("SAVEPOINT " + OPEN_PASSENGER_SAVEPOINT);
+        try {
+            insert(ride);
+        } catch (DataIntegrityViolationException e) {
+            if (!violatesOpenPassengerIndex(e)) {
+                throw e;
+            }
+            jdbc.getJdbcOperations().execute("ROLLBACK TO SAVEPOINT " + OPEN_PASSENGER_SAVEPOINT);
+            return false;
+        }
+        jdbc.getJdbcOperations().execute("RELEASE SAVEPOINT " + OPEN_PASSENGER_SAVEPOINT);
+        return true;
+    }
+
+    /** Violation d'unicité (SQLSTATE 23505) de l'index des courses ouvertes, reconnue par son nom. */
+    static boolean violatesOpenPassengerIndex(Throwable failure) {
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 10; depth++, cause = cause.getCause()) {
+            if (cause instanceof SQLException sql
+                    && "23505".equals(sql.getSQLState())
+                    && sql.getMessage() != null
+                    && sql.getMessage().contains("\"" + OPEN_PASSENGER_INDEX + "\"")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void insert(StoredRide ride) {

@@ -248,8 +248,9 @@ class PassengerRideReadApiIntegrationTests {
     void thePassengerPagesThroughItsRidesWithTheCursor() throws Exception {
         List<UUID> created = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
-            created.add(insertAppRide(passenger, "RECHERCHE", "2026-10-30T0" + (i + 1) + ":00:00Z", false));
-            insertAppRide(otherPassenger, "RECHERCHE", "2026-10-30T0" + (i + 1) + ":30:00Z", false);
+            // PAYEE : une seule course ouverte par passager (V45, ADR 0069) ; le statut est sans effet sur la pagination.
+            created.add(insertAppRide(passenger, "PAYEE", "2026-10-30T0" + (i + 1) + ":00:00Z", false));
+            insertAppRide(otherPassenger, "PAYEE", "2026-10-30T0" + (i + 1) + ":30:00Z", false);
         }
 
         List<String> seen = new ArrayList<>();
