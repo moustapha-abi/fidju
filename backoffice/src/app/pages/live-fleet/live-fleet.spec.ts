@@ -50,10 +50,12 @@ import {
 } from './live-fleet';
 import { driverName, formatPositionTime, markerState, positionAge } from './live-fleet-format';
 import { expectBackHome } from '../../../testing/back-home';
+import { UNASSIGNED_REFRESH_SECONDS } from '../unassigned-rides/unassigned-rides';
 
 const POSITIONS_URL = '/api/v1/tracking/vehicles/positions/latest';
 const ZONES_URL = '/api/v1/zones';
 const ALERTS_URL = '/api/v1/alerts';
+const UNASSIGNED_URL = '/api/v1/dispatch/unassigned-rides';
 
 /** Heure du poste pendant les tests : 10:42:05 à Dakar (UTC+0). */
 const NOW = new Date('2026-11-05T10:42:05Z');
@@ -131,6 +133,8 @@ describe('Flotte en direct', () => {
   afterEach(() => {
     // Relecture des alertes lancée par le dernier tour du minuteur, sans objet pour le test.
     http?.match((r) => r.url === ALERTS_URL);
+    // Résumé des demandes sans chauffeur (opérateur) : testé dans `unassigned-summary.spec.ts`.
+    http?.match((r) => r.url === UNASSIGNED_URL);
     http?.verify();
     vi.useRealTimers();
   });
@@ -185,6 +189,10 @@ describe('Flotte en direct', () => {
     expectZones().flush({ items: [SERVICE_ZONE, FORBIDDEN_ZONE], nextCursor: null });
     expectPositions().flush({ items, nextCursor: null });
     expectAlerts().flush({ items: alerts, nextCursor: null });
+    // Résumé des demandes sans chauffeur (opérateur) : aucune demande, testé à part.
+    http
+      .match((r) => r.method === 'GET' && r.url === UNASSIGNED_URL)
+      .forEach((r) => r.flush({ items: [], nextCursor: null }));
     await settle();
   }
 
@@ -782,7 +790,8 @@ describe('Flotte en direct', () => {
       fixture.destroy();
 
       expect(pending.cancelled).toBe(true);
-      expect(clear).toHaveBeenCalledOnce();
+      // Minuteur de la page, et minuteur du résumé des demandes sans chauffeur (opérateur).
+      expect(clear).toHaveBeenCalledTimes(2);
       expect(removed).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
       expect(map.destroyed).toBe(true);
       clear.mockRestore();
@@ -2273,6 +2282,48 @@ describe('Flotte en direct', () => {
       expect(zoneRows()).toHaveLength(0);
       expect(map.alerts).toEqual([]);
     });
+  });
+
+  describe('demandes sans chauffeur (résumé)', () => {
+    const SUMMARY = '[data-testid="unassigned-summary"]';
+
+    it('l’opérateur voit le résumé, lu par l’API des demandes sans chauffeur, en tête de la colonne de droite', async () => {
+      await render(['OPERATOR']);
+      expectZones().flush({ items: [SERVICE_ZONE], nextCursor: null });
+      expectPositions().flush({ items: [ON_RIDE], nextCursor: null });
+      expectAlerts().flush({ items: [], nextCursor: null });
+      const queue = http.expectOne((r) => r.method === 'GET' && r.url === UNASSIGNED_URL);
+      expect(queue.request.params.get('limit')).toBe('20');
+      queue.flush({
+        items: [{ id: 'r-1', status: 'DISPATCH_OPERATEUR', createdAt: '2026-11-05T10:12:05Z' }],
+        nextCursor: null,
+      });
+      await settle();
+
+      const summary = root.querySelector(SUMMARY);
+      expect(summary).not.toBeNull();
+      expect(text(summary?.querySelector('h2'))).toBe('Demandes sans chauffeur');
+      expect(text(summary?.querySelector('[data-testid="unassigned-summary-count"]'))).toBe(
+        '1 demande en attente',
+      );
+      expect(root.querySelector('.side')?.firstElementChild?.tagName.toLowerCase()).toBe(
+        'fj-unassigned-summary',
+      );
+    });
+
+    it.each<BackofficeRole>(['FLEET_MANAGER', 'SUPPORT', 'ADMIN'])(
+      'le rôle %s ne voit pas le résumé et n’appelle pas l’API des demandes',
+      async (role) => {
+        await load([ON_RIDE], [role]);
+        expect(root.querySelector(SUMMARY)).toBeNull();
+        http.expectNone((r) => r.url === UNASSIGNED_URL);
+        vi.advanceTimersByTime(UNASSIGNED_REFRESH_SECONDS * 1000);
+        await settle();
+        // Relectures de la flotte déjà dues : sans objet ici.
+        http.match((r) => r.url === POSITIONS_URL || r.url === ZONES_URL);
+        http.expectNone((r) => r.url === UNASSIGNED_URL);
+      },
+    );
   });
 
   describe('carte', () => {

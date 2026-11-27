@@ -1,6 +1,7 @@
 package sn.fidju.driver;
 
-import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -34,9 +35,11 @@ import sn.fidju.fleet.FleetService;
  *   <li>véhicule des chauffeurs en service de la page, lu dans le module Flotte.
  * </ol>
  *
- * <p>La note moyenne n'est ni calculée ni lue : la notation (module {@code safety}, L1-SAF-02) n'est pas livrée, aucune
- * note n'existe, et la règle du contrat donne {@code null} sous 5 notes. Elle est écrite à {@code null} pour
- * {@code FLEET_MANAGER} et {@code ADMIN}, et absente pour {@code OPERATOR} et {@code SUPPORT}.
+ * <p>La note moyenne (ADR 0033, L1-SAF-02) n'est calculée et écrite que pour {@code FLEET_MANAGER} et {@code ADMIN} :
+ * {@link DriverRatings} lit le nombre et la somme des notes des 12 mois glissants qui précèdent la lecture, par la SPI
+ * {@link DriverRatingProvider} (module {@code safety}), applique le seuil et l'arrondi ; {@code null} sous le seuil.
+ * Pour {@code OPERATOR} et {@code SUPPORT}, le fournisseur n'est pas appelé et le champ est absent. Une seule heure de
+ * lecture sert à toute la page.
  *
  * <p>Aucun journal : ni nom, ni numéro, ni matricule ne sont écrits.
  */
@@ -47,16 +50,22 @@ class DriverListService {
     private final ShiftRepository shifts;
     private final FleetService fleet;
     private final ObjectProvider<DriverRideActivity> rideActivities;
+    private final DriverRatings ratings;
+    private final Clock clock;
 
     DriverListService(
             UserDirectory directory,
             ShiftRepository shifts,
             FleetService fleet,
-            ObjectProvider<DriverRideActivity> rideActivities) {
+            ObjectProvider<DriverRideActivity> rideActivities,
+            DriverRatings ratings,
+            Clock clock) {
         this.directory = directory;
         this.shifts = shifts;
         this.fleet = fleet;
         this.rideActivities = rideActivities;
+        this.ratings = ratings;
+        this.clock = clock;
     }
 
     /**
@@ -92,14 +101,17 @@ class DriverListService {
         boolean more = rows.size() > size;
         List<DirectoryUser> page = more ? rows.subList(0, size) : rows;
 
+        Instant readAt = clock.instant();
         List<DriverItem> items = page.stream()
-                .map(user -> item(user, openShiftByDriver.get(user.id()), onRide.contains(user.id()), withRating))
+                .map(user -> item(
+                        user, openShiftByDriver.get(user.id()), onRide.contains(user.id()), withRating, readAt))
                 .toList();
         String next = more ? DriverListCursor.of(page.get(page.size() - 1).id()) : null;
         return new DriverPage(items, next);
     }
 
-    private DriverItem item(DirectoryUser user, ShiftEntity openShift, boolean hasActiveRide, boolean withRating) {
+    private DriverItem item(
+            DirectoryUser user, ShiftEntity openShift, boolean hasActiveRide, boolean withRating, Instant readAt) {
         boolean inService = openShift != null;
         Driver driver = new Driver(
                 user.id(),
@@ -113,9 +125,8 @@ class DriverListService {
                 // aucun véhicule).
                 inService ? VehicleSummary.of(fleet.getVehicle(openShift.vehicleId())) : null,
                 user.enabled());
-        // Aucune note n'existe encore (L1-SAF-02 non livrée) : null, règle « null sous 5 notes » du contrat.
-        BigDecimal averageRating = null;
-        return withRating ? RatedDriver.of(driver, averageRating) : driver;
+        // Note moyenne : calculée seulement pour FLEET_MANAGER et ADMIN (ADR 0033) ; null sous le seuil de 5 notes.
+        return withRating ? RatedDriver.of(driver, ratings.averageAt(user.id(), readAt).orElse(null)) : driver;
     }
 
     private boolean hasActiveRide(UUID driverId) {

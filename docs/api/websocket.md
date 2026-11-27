@@ -254,6 +254,13 @@ Les valeurs des exemples (positions, heures) sont fictives.
 - **Émission** : chaque transition de statut (`RIDE_STATUS_CHANGED`), chaque changement hors statut (`RIDE_UPDATED`, notamment le temps d'arrivée estimé du chauffeur), et le cycle du paiement après la course (ADR 0009) : paiement attendu (`PAYMENT_AWAITED`), changement de statut d'une tentative de paiement (`PAYMENT_STATUS_CHANGED`), délai d'attente dépassé (`PAYMENT_TIMEOUT`), paiement reçu (`PAYMENT_RECEIVED`).
 - **Usage** : écran « Suivi du chauffeur » (étapes Acceptée, Sur place, En course), écran de paiement de l'app passager, écran « Paiement Wave en attente » de la tablette avec le bouton « Encaisser en espèces », écran de course de la tablette. L'état initial se charge par `GET /api/v1/rides/{rideId}`.
 - La vue `ride` envoyée respecte la minimisation du contrat : le passager ne reçoit le numéro de contact du chauffeur, et le chauffeur celui du passager, que de `ACCEPTEE` à `TERMINEE`. La note moyenne du chauffeur (`ride.driver.averageRating`, ADR 0033) n'est renseignée que pour le passager, de `ACCEPTEE` à `EN_COURSE`, et vaut `null` sous le seuil de 5 notes. Le serveur publie donc une vue adaptée à chaque catégorie d'abonné.
+- **Identifiant du compte passager masqué au chauffeur** (ADR 0069, décision 3 ; contrat 3.15.0, section « Vue du chauffeur : identifiant du compte passager masqué » de `info.description`). Dans tout message reçu par une session `DRIVER` : `data.ride.passenger.id` est absent ; `data.actor.userId` (`RIDE_STATUS_CHANGED`), `data.ride.cancellation.cancelledBy.userId` et `data.payment.recordedBy.userId` sont absents quand l'auteur est le passager (`role` `PASSENGER`, qui reste rendu). Le prénom reste visible. La vue du passager (son propre compte) et celle du back-office ne changent pas.
+- **Filtrage de la destination partagée.** La destination est commune au passager, au chauffeur et au back-office, mais le filtre est fait par le serveur, jamais par le client :
+  1. À l'abonnement (`SUBSCRIBE`), le serveur fixe la catégorie de la session pour cette destination, d'après le jeton et la course en base (section 4) : **chauffeur** pour une session `DRIVER` (chauffeur attribué), **passager** pour le passager de la course, **back-office** pour `OPERATOR`, `FLEET_MANAGER` et `SUPPORT`. Une session `DRIVER` reçoit toujours la vue du chauffeur.
+  2. Pour chaque événement, le serveur construit une vue par catégorie (minimisation ci-dessus) et la remet aux seules sessions de cette catégorie. Les vues d'un même événement portent le même `type`, le même `messageId` et la même `revision` : un client n'en reçoit qu'une, et la règle de fusion de la section 2 ne change pas.
+  3. Aucune vue complète n'est diffusée à toutes les sessions pour être triée ensuite par l'app. Un message que le serveur ne sait pas rattacher à la catégorie de la session n'est pas remis.
+
+  Mise en œuvre conseillée au cœur (sans effet sur les échanges) : la catégorie est gardée dans les attributs de la session STOMP à l'abonnement ; un intercepteur du canal sortant ne laisse passer, pour chaque session, que la vue de sa catégorie, marquée par un en-tête interne retiré avant l'envoi.
 
 Exemple `RIDE_STATUS_CHANGED` reçu par le passager :
 
@@ -560,7 +567,7 @@ Type `RIDE_ASSIGNED` :
 }
 ```
 
-`data.revision` est la révision de `data.ride` ; le message suit la règle de fusion de la section 2.
+`data.revision` est la révision de `data.ride` ; le message suit la règle de fusion de la section 2. `data.ride` est la vue du chauffeur : sans `passenger.id` (ADR 0069, contrat 3.15.0 ; section 3.4).
 
 ### 3.7 `/topic/alerts/driver-records` — alertes du dossier chauffeur
 
@@ -627,7 +634,7 @@ Le rôle `TABLET` (identité de la tablette hors service) n'a accès à aucune d
 
 - Le contrôle est fait **à chaque `SUBSCRIBE`** par un intercepteur du canal entrant, d'après les rôles du jeton et, pour les destinations d'une course, d'après la course en base (passager, chauffeur attribué, statut).
 - Un abonnement refusé reçoit une trame `ERROR` (`message:FORBIDDEN`) et la session est fermée, conformément à STOMP. Une destination de course inconnue est traitée comme refusée, pour ne pas révéler l'existence de la course.
-- Le serveur ne publie sur une destination de course qu'une vue conforme à la minimisation (section 8 du dossier) : jamais de numéro de téléphone hors de la période de course, jamais de position avant l'acceptation ni après la fin, jamais le motif d'écart d'un encaissement (`discrepancyReason`, contrat 3.5.0).
+- Le serveur ne publie sur une destination de course qu'une vue conforme à la minimisation (section 8 du dossier) : jamais de numéro de téléphone hors de la période de course, jamais de position avant l'acceptation ni après la fin, jamais le motif d'écart d'un encaissement (`discrepancyReason`, contrat 3.5.0), jamais l'identifiant du compte passager à une session `DRIVER` (ADR 0069, contrat 3.15.0, section 3.4).
 - L'accès du support aux trajets d'un passager est journalisé, y compris par abonnement WebSocket.
 - Tout abonnement à une destination absente de ce document est refusé.
 - Le serveur limite le débit des trames `CONNECT` et `SUBSCRIBE` par utilisateur (valeurs de configuration du serveur) ; au-delà, il répond par une trame `ERROR` (`message:RATE_LIMITED`) et ferme la session. Le client applique alors le délai croissant de la section 5, étape 2.

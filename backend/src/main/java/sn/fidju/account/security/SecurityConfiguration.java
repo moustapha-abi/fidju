@@ -104,6 +104,8 @@ import sn.fidju.fleet.TabletDirectory;
  *       {@code DRIVER} ou {@code OPERATOR}, vérifié par le filtre de la même façon ;
  *   <li>{@code /api/v1/safety/alerts} ({@code triggerSafetyAlert}, tag {@code safety}, L1-SAF-01) : en plus, quelle que
  *       soit la méthode, l'un des rôles {@code PASSENGER} ou {@code DRIVER}, vérifié par le filtre de la même façon ;
+ *   <li>{@code /api/v1/safety/ratings} ({@code rateRide}, tag {@code safety}, L1-SAF-02) : même règle que le bouton
+ *       d'alerte ;
  *   <li>{@code /api/v1/notifications/devices/**} ({@code registerPushDevice} et {@code unregisterPushDevice}, tag
  *       {@code notification}, L1-NOT-01) : en plus, quelle que soit la méthode, l'un des rôles {@code PASSENGER} ou
  *       {@code DRIVER}, vérifié par le filtre de la même façon ; {@code /api/v1/notifications/preferences} n'en relève
@@ -356,6 +358,12 @@ class SecurityConfiguration {
     /** {@code x-roles} de {@code triggerSafetyAlert} : ni le back-office, ni {@code TABLET}. */
     static final String[] SAFETY_ALERT_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
 
+    /** Notation d'une course ({@code rateRide}, tag {@code safety}, L1-SAF-02) : chemin exact, seule opération dessus. */
+    static final String[] SAFETY_RATING_PATHS = {"/api/v1/safety/ratings", "/api/v1/safety/ratings/**"};
+
+    /** {@code x-roles} de {@code rateRide} : ni le back-office, ni {@code TABLET}. */
+    static final String[] SAFETY_RATING_ROLES = {Role.PASSENGER.name(), Role.DRIVER.name()};
+
     /**
      * Liste des chauffeurs ({@code listDrivers}, tag {@code driver}, L1-DSP-02) : chemin exact, seule opération sur ce
      * chemin. Les sous-chemins du dossier chauffeur ({@code /api/v1/drivers/{driverId}/documents}) ont leurs propres
@@ -531,6 +539,9 @@ class SecurityConfiguration {
                         // Bouton d'alerte (triggerSafetyAlert, x-roles [PASSENGER, DRIVER]) : refus au filtre des rôles
                         // du back-office et de TABLET, avant toute lecture de l'en-tête Idempotency-Key ou du corps.
                         .requestMatchers(SAFETY_ALERT_PATHS).hasAnyRole(SAFETY_ALERT_ROLES)
+                        // Notation d'une course (rateRide, x-roles [PASSENGER, DRIVER]) : même refus au filtre, avant
+                        // toute lecture de l'en-tête Idempotency-Key ou du corps.
+                        .requestMatchers(SAFETY_RATING_PATHS).hasAnyRole(SAFETY_RATING_ROLES)
                         // Jetons push (registerPushDevice et unregisterPushDevice, x-roles [PASSENGER, DRIVER]) : refus
                         // au filtre des rôles du back-office et de TABLET, avant toute lecture de l'en-tête
                         // Idempotency-Key ou du corps, quelle que soit la méthode (même principe que C57).

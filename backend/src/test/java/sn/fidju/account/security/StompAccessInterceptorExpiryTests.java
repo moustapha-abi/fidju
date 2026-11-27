@@ -27,6 +27,7 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import sn.fidju.account.RideRealtimeAccess;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 
@@ -52,7 +53,8 @@ class StompAccessInterceptorExpiryTests {
             new TabletEntryControls(null, null),
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new StompSessions(scheduler, outbound));
+            new StompSessions(scheduler, outbound),
+            mock(RideRealtimeAccess.class));
 
     /**
      * Jeton expiré entre le contrôle du {@code CONNECT} et la programmation : le planificateur exécute la tâche dans
