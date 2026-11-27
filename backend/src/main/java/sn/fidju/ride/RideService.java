@@ -102,6 +102,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
 
     private static final Logger log = LoggerFactory.getLogger(RideService.class);
 
+    /** Texte fixe du refus {@code PASSENGER_RIDE_ALREADY_OPEN} : aucune course, aucun compte, lieu ni statut. */
+    static final String ALREADY_OPEN_DETAIL =
+            "Une course est déjà ouverte : attendre sa fin, son paiement ou l'annuler avant d'en commander une autre.";
+
     private final RideRepository rides;
     private final ShiftQueries shifts;
     private final DriverAvailability availability;
@@ -251,6 +255,10 @@ class RideService implements RideAssignment, RidePaymentUpdates {
      *   <li>arrivée hors de la zone de service : {@code 422 OUTSIDE_SERVICE_AREA}, aucune course créée (ADR 0061,
      *       décision 4 ; le contrat ne lie pas les lieux du corps aux points de l'estimation). Aucun contrôle de zone
      *       sur le départ : le contrat ne l'impose pas ;
+     *   <li>passager qui a déjà une course ouverte ({@link RideStatus#isOpenForPassengerOrder}) : {@code 409
+     *       PASSENGER_RIDE_ALREADY_OPEN} (ADR 0069), aucune course créée, texte fixe, refus mémorisé avec la clé. Lecture
+     *       préalable, puis insertion dans un point de sauvegarde que la violation de l'index
+     *       {@code rides_open_passenger_uk} (V45) annule : deux commandes simultanées ne créent qu'une course ;
      *   <li>course écrite au statut {@code DEMANDEE}, d'origine {@code APP}, avec le compte du passager, sans chauffeur,
      *       avec le prix annoncé, la réduction et le montant dû de l'estimation ; mode de paiement : une intention, rien
      *       n'est débité (ADR 0009) ; puis passage à {@code RECHERCHE}, action du système. Chaque transition est écrite
@@ -295,7 +303,16 @@ class RideService implements RideAssignment, RidePaymentUpdates {
         Instant now = now();
         RideStatusChanged.Actor actor = new RideStatusChanged.Actor(passenger, Role.PASSENGER);
         StoredRide requested = StoredRide.requestedByPassenger(ids.newId(), passenger, order, estimate, now);
-        rides.insert(requested);
+        // Une seule course ouverte par passager (ADR 0069). La lecture évite d'écrire pour un refus évident ; la
+        // garantie est l'index rides_open_passenger_uk (V45) : deux commandes simultanées passent la lecture, la seconde
+        // insertion le viole. L'insertion se fait dans un point de sauvegarde, annulé sur cette violation : la
+        // transaction reste utilisable et le refus est mémorisé avec la clé, comme tout refus métier. Aucun code
+        // promotionnel n'est enregistré avant ce point (L1-PRC-02 non réalisée) ; son usage s'écrira après l'insertion.
+        if (rides.hasOpenRide(passenger) || !rides.insertUnlessPassengerHasOpenRide(requested)) {
+            // Ni l'identifiant du compte ni le message de la base, ni dans ce journal ni dans le corps.
+            log.info("Commande d'un passager refusée : une course est déjà ouverte.");
+            throw new RideException(RideErrorCode.PASSENGER_RIDE_ALREADY_OPEN, ALREADY_OPEN_DETAIL);
+        }
         recordTransition(null, requested, actor, null, now);
 
         // Passage aussitôt à RECHERCHE, action du système : le module dispatch prend le relais sur l'événement.
