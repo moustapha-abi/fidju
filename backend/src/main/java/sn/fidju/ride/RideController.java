@@ -86,7 +86,7 @@ class RideController {
      * format de réponse écrirait sinon à {@code null}.
      */
     private Object viewFor(RideReader reader, Object view) {
-        return reader.isDriverOnly() ? PassengerAccountMask.applyTo(mapper.valueToTree(view)) : view;
+        return reader.hidesPassengerAccount() ? PassengerAccountMask.applyTo(mapper.valueToTree(view)) : view;
     }
 
     /** {@code createHailedRide} : 201 et la course créée au statut {@code EN_COURSE} (schéma {@code Ride}). */
@@ -190,7 +190,7 @@ class RideController {
                         RideRules.fingerprint(rideId, order),
                         HttpStatus.OK.value(),
                         http.getRequestURI(),
-                        replayed -> reader.isDriverOnly() ? PassengerAccountMask.applyTo(replayed) : replayed),
+                        replayed -> reader.hidesPassengerAccount() ? PassengerAccountMask.applyTo(replayed) : replayed),
                 () -> viewFor(reader, rides.cancel(rideId, reader, order)));
     }
 
@@ -332,8 +332,10 @@ class RideController {
     private JsonNode withoutStaleCustomerPhone(UUID rideId, RideReader reader, JsonNode replayed) {
         RideStatus current = rides.currentStatusFor(rideId, reader).orElseThrow(RideException::notFound);
         // Vue du chauffeur : l'identifiant du compte passager est retiré à la restitution, y compris d'une réponse
-        // mémorisée avant le contrat 3.15.0 (ADR 0069, décision 3).
-        PassengerAccountMask.applyTo(replayed);
+        // mémorisée avant le contrat 3.15.0 (ADR 0069, décision 3), selon la même règle que la première réponse.
+        if (reader.hidesPassengerAccount()) {
+            PassengerAccountMask.applyTo(replayed);
+        }
         if (!RideRules.driverSeesCustomerPhone(current)
                 && replayed.path("passenger") instanceof ObjectNode passenger
                 && passenger.has(PHONE_NUMBER)) {

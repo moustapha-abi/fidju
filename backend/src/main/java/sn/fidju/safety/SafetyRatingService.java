@@ -83,7 +83,7 @@ class SafetyRatingService {
                 caller.userId(),
                 role.name());
         // Le chauffeur ne reçoit jamais l'identifiant du compte du passager (ADR 0069, décision 3).
-        UUID targetShown = role == Role.DRIVER ? null : target;
+        UUID targetShown = role == Role.DRIVER && caller.hidesPassengerAccount() ? null : target;
         return new RatingView(
                 id,
                 ride.rideId(),

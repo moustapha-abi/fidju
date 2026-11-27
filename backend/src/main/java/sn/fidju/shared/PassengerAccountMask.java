@@ -3,6 +3,7 @@ package sn.fidju.shared;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.Collection;
 import java.util.Set;
 
 /**
@@ -30,7 +31,24 @@ public final class PassengerAccountMask {
     /** Clés d'objets {@code Actor} qui peuvent avoir le passager pour auteur. */
     private static final Set<String> ACTOR_KEYS = Set.of("actor", "cancelledBy", "recordedBy", "raisedBy");
 
+    /** Rôles du back-office : s'ils sont portés avec {@code DRIVER}, la vue du back-office l'emporte (règle actuelle). */
+    private static final Set<String> BACK_OFFICE_ROLES = Set.of("OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN");
+
     private PassengerAccountMask() {}
+
+    /**
+     * Règle unique de décision : l'appelant reçoit-il la vue du chauffeur (identifiant du compte passager masqué) ?
+     * Vrai pour un jeton qui porte {@code DRIVER} sans aucun rôle du back-office ({@code OPERATOR},
+     * {@code FLEET_MANAGER}, {@code SUPPORT}, {@code ADMIN}) : le back-office l'emporte sur un jeton qui cumule les deux,
+     * comme {@code RideReader#isDriverOnly}. La décision sur le cumul de rôles est posée au product owner titulaire
+     * (option A : {@code DRIVER} l'emporte ; option B : union des rôles) ; passer à l'option A se fait ici, en ne
+     * testant plus {@code BACK_OFFICE_ROLES}. Tous les points de masquage du cœur passent par cette méthode.
+     *
+     * @param roleNames noms des rôles du contrat ({@code DRIVER}, {@code OPERATOR}…), sans préfixe {@code ROLE_}
+     */
+    public static boolean appliesTo(Collection<String> roleNames) {
+        return roleNames.contains(DRIVER_ROLE) && roleNames.stream().noneMatch(BACK_OFFICE_ROLES::contains);
+    }
 
     /**
      * Masque {@code node} sur place et le rend (même instance).

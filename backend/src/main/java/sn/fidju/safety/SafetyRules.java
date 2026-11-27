@@ -1,7 +1,7 @@
 package sn.fidju.safety;
 
-import java.time.temporal.ChronoUnit;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import sn.fidju.account.Role;
 import sn.fidju.ride.RideQueries.RideParties;
@@ -66,16 +66,6 @@ final class SafetyRules {
      *       depuis l'app (L1-RID-01, {@code rides.passenger_id}) en a un.
      * </ul>
      */
-    /**
-     * Réponse rejouée au chauffeur : l'identifiant du compte passager est retiré à la restitution, y compris d'une réponse
-     * mémorisée avant le contrat 3.15.0 (ADR 0069, décision 3). Le rôle d'auteur est lu dans la réponse mémorisée
-     * ({@code raisedBy} d'une alerte, {@code rater} d'une note) : une réponse du passager est rejouée telle quelle.
-     */
-    static JsonNode replayedForAuthor(JsonNode stored) {
-        String role = stored.path("raisedBy").path("role").asText(stored.path("rater").path("role").asText(null));
-        return Role.DRIVER.name().equals(role) ? PassengerAccountMask.applyTo(stored) : stored;
-    }
-
     static Optional<Role> raisingRole(SafetyCaller caller, RideParties ride) {
         if (caller.roles().contains(Role.DRIVER)
                 && caller.userId().equals(ride.driverId())
@@ -100,5 +90,14 @@ final class SafetyRules {
                 : order.position().lat() + "," + order.position().lng();
         return "rideId=" + order.rideId() + "|position=" + position + "|occurredAt="
                 + (order.occurredAt() == null ? "-" : order.occurredAt());
+    }
+
+    /**
+     * Réponse rejouée à cet appelant : si c'est la vue du chauffeur ({@link PassengerAccountMask#appliesTo}, règle
+     * unique), l'identifiant du compte passager est retiré à la restitution, y compris d'une réponse mémorisée avant le
+     * contrat 3.15.0 (ADR 0069, décision 3), comme à la première réponse ; sinon la réponse est rejouée telle quelle.
+     */
+    static JsonNode replayedFor(SafetyCaller caller, JsonNode stored) {
+        return caller.hidesPassengerAccount() ? PassengerAccountMask.applyTo(stored) : stored;
     }
 }

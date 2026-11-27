@@ -3,7 +3,9 @@ package sn.fidju.ride;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import sn.fidju.account.Role;
+import sn.fidju.shared.PassengerAccountMask;
 
 /**
  * Appelant de {@code getRide}, {@code listRides} et {@code listRideEvents}, et règle d'accès du contrat : le passager
@@ -94,7 +96,13 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
      * passager ne sont pas concernés ici.
      */
     boolean hidesAccountOf(String authorRole) {
-        return isDriverOnly() && Role.PASSENGER.name().equals(authorRole);
+        return hidesPassengerAccount() && Role.PASSENGER.name().equals(authorRole);
+    }
+
+    /** Vrai si la vue de l'appelant est celle du chauffeur ({@link PassengerAccountMask#appliesTo}, règle unique). */
+    boolean hidesPassengerAccount() {
+        return PassengerAccountMask.appliesTo(
+                roles.stream().map(Role::name).collect(Collectors.toUnmodifiableSet()));
     }
 
     /**

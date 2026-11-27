@@ -70,7 +70,7 @@ final class RideViews {
                 // Vue du chauffeur : identifiant du compte masqué, clé absente (ADR 0069, décision 3).
                 return ride.passengerId() == null
                         ? null
-                        : new PassengerSummary(reader.isDriverOnly() ? null : ride.passengerId(), null, null);
+                        : new PassengerSummary(reader.hidesPassengerAccount() ? null : ride.passengerId(), null, null);
             }
             // Le passager ne lit que des courses de son compte, sans client saisi : s'il en allait autrement, il ne
             // verrait jamais le numéro d'un tiers.

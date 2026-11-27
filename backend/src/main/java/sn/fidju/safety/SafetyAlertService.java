@@ -103,8 +103,8 @@ class SafetyAlertService {
                 ride.rideId(),
                 caller.userId(),
                 role.name());
-        // Vue du chauffeur : ni passenger.id ni, par construction, userId d'un auteur passager (ADR 0069, décision 3).
-        return role == Role.DRIVER ? PassengerAccountMask.applyTo(opened.alert()) : opened.alert();
+        // Vue du chauffeur (règle unique de l'appelant, comme au rejeu) : sans passenger.id (ADR 0069, décision 3).
+        return caller.hidesPassengerAccount() ? PassengerAccountMask.applyTo(opened.alert()) : opened.alert();
     }
 
     /**

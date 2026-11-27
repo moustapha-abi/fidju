@@ -47,8 +47,11 @@ record PaymentView(
         Instant createdAt,
         Instant completedAt) {
 
-    /** Schéma {@code Actor} : auteur d'une action. */
-    record ActorView(UUID userId, String role, String displayName) {}
+    /**
+     * Schéma {@code Actor} : auteur d'une action. {@code userId} est absent (clé non écrite) pour un auteur passager vu
+     * du chauffeur (ADR 0069).
+     */
+    record ActorView(@JsonInclude(JsonInclude.Include.NON_NULL) UUID userId, String role, String displayName) {}
 
     /**
      * Motif d'écart rendu au lecteur : la clé {@code discrepancyReason} est toujours écrite, à {@code null} sans motif.

@@ -790,10 +790,12 @@ Données : © les contributeurs d'OpenStreetMap, disponibles sous licence Open D
 
 Aucune réponse REST destinée au rôle `DRIVER` (sans rôle du back-office) ne porte l'identifiant du compte d'un passager ; le prénom reste visible. Deux niveaux, sans schéma propre au chauffeur :
 
-- **Vues construites** (`RideViews`, `RideReader.isDriverOnly`) : `PassengerSummary.id` et `cancellation.cancelledBy.userId` / `RideEvent.actor.userId` d'un auteur `PASSENGER` sont `null` dans la vue du chauffeur ; `RatingView.targetUserId` l'était déjà (`rateRide`).
+- **Vues construites** (`RideViews`, `RideReader.hidesPassengerAccount`) : `PassengerSummary.id` et `cancellation.cancelledBy.userId` / `RideEvent.actor.userId` d'un auteur `PASSENGER` sont `null` dans la vue du chauffeur ; `RatingView.targetUserId` l'était déjà (`rateRide`).
 - **Retrait des clés** (`sn.fidju.shared.PassengerAccountMask`, JSON) : appliqué par `RideController` à `getRide`, `listRides`, `listRideEvents`, `markRideArrived`, `startRide`, `setRideDropoff`, `completeRide` et `cancelRide` quand l'appelant est un chauffeur ; par `DispatchOfferResponses` à `acceptDispatchOffer` (réponse et rejeu) ; par `SafetyAlertService` à `triggerSafetyAlert` quand l'auteur est le chauffeur. La clé est **absente** (jamais remplacée par une autre valeur), sauf `Rating.targetUserId`, requis et nullable, écrit à `null`.
 - **Rejeu par clé d'idempotence** : le masquage est appliqué à la restitution (`Call.onReplay`), jamais au corps mémorisé : une réponse mémorisée avant 3.15.0 est donc masquée elle aussi. Les rejeux du passager et du back-office ne sont pas touchés.
-- **Pas encore** (aucune émission réalisée aujourd'hui) : messages `/topic/rides/{rideId}/status` et `RIDE_ASSIGNED` (filtre par session, `websocket.md` section 3.4) ; `Payment.recordedBy.userId` d'un auteur passager (aucun paiement n'est enregistré par un passager aujourd'hui ; la vue `PaymentView` rend déjà `null` pour le chauffeur).
+- **Règle unique de décision** : `PassengerAccountMask.appliesTo(rôles)` ; `RideReader`, `PaymentReader` et `SafetyCaller` l'appellent, et la première réponse comme le rejeu suivent la même décision. Un jeton qui cumule `DRIVER` et un rôle du back-office (`OPERATOR`, `FLEET_MANAGER`, `SUPPORT`, `ADMIN`) reçoit la vue du back-office (règle actuelle, question de cumul posée au product owner titulaire : option A `DRIVER` l'emporte, option B union des rôles ; passer à l'option A se fait dans cette seule méthode). `acceptDispatchOffer`, route réservée à `DRIVER`, rend toujours la vue du chauffeur.
+- **`Payment.recordedBy.userId`** : clé absente pour un auteur passager vu du chauffeur (`PaymentView`) ; aucun paiement n'est enregistré par un passager aujourd'hui.
+- **Pas encore** (aucune émission réalisée aujourd'hui) : messages `/topic/rides/{rideId}/status` et `RIDE_ASSIGNED` (filtre par session, `websocket.md` section 3.4).
 
 ## Module Sécurité (`sn.fidju.safety`)
 
