@@ -1,0 +1,78 @@
+<section
+  class="summary-block"
+  aria-labelledby="unassigned-summary-title"
+  data-testid="unassigned-summary"
+>
+  <div class="summary-head">
+    <h2 id="unassigned-summary-title" class="block-title">
+      {{ 'liveFleet.unassigned.title' | translate }}
+    </h2>
+    @if (refreshPaused()) {
+      <p class="summary-mode" data-testid="unassigned-summary-mode" data-mode="paused">
+        <span class="badge mode-badge mode-fallback">{{
+          'unassigned.mode.pausedLabel' | translate
+        }}</span>
+      </p>
+    }
+  </div>
+
+  <!-- Seule zone annoncée du résumé : changement du nombre de demandes. -->
+  <p
+    class="visually-hidden"
+    role="status"
+    aria-live="polite"
+    data-testid="unassigned-summary-announce"
+  >
+    @if (announcement.current(); as current) {
+      {{ current.key | translate: current.params }}
+    }
+  </p>
+
+  @let view = state();
+  @if (view.kind === 'loading') {
+    <div class="state state-loading" data-testid="unassigned-summary-loading">
+      <span class="spinner" aria-hidden="true"></span>
+      <p>{{ 'liveFleet.unassigned.loading' | translate }}</p>
+    </div>
+  } @else if (view.kind === 'error' && view.error; as failure) {
+    <div class="state state-error" role="alert" data-testid="unassigned-summary-error">
+      <p>{{ errorKey(failure) | translate }}</p>
+      @if (refreshPaused()) {
+        <p>{{ 'liveFleet.unassigned.paused' | translate }}</p>
+      }
+      @if (failure.status === 401) {
+        <button type="button" class="btn btn-secondary" (click)="reconnect()">
+          {{ 'auth.expired.reconnect' | translate }}
+        </button>
+      } @else if (failure.status !== 403) {
+        <button type="button" class="btn btn-secondary" (click)="load()">
+          {{ 'common.retry' | translate }}
+        </button>
+      }
+    </div>
+  } @else if (view.summary; as summary) {
+    @if (summary.count === 0) {
+      <div class="state state-empty" data-testid="unassigned-summary-empty">
+        <p>{{ 'liveFleet.unassigned.empty' | translate }}</p>
+      </div>
+    } @else {
+      <p class="count" data-testid="unassigned-summary-count">
+        {{ countKey(summary) | translate: { count: summary.count } }}
+      </p>
+      @if (oldestWaiting(); as waiting) {
+        <p class="oldest" data-testid="unassigned-summary-oldest">
+          {{
+            'liveFleet.unassigned.oldest'
+              | translate: { duration: (waiting.key | translate: waiting.params) }
+          }}
+        </p>
+      }
+    }
+    <a
+      class="btn btn-secondary open-link"
+      [routerLink]="['/', 'demandes-sans-chauffeur']"
+      data-testid="unassigned-summary-link"
+      >{{ 'liveFleet.unassigned.open' | translate }}</a
+    >
+  }
+</section>

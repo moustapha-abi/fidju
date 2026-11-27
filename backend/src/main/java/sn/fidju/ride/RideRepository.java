@@ -131,6 +131,14 @@ class RideRepository {
             + " WHERE driver_id IN (:driverIds) AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE')";
 
     /**
+     * Course {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} rattachée à un service (index
+     * {@code rides_shift_idx}) ; au plus une, le chauffeur du service n'ayant qu'une course active
+     * ({@code rides_active_driver_uk}).
+     */
+    private static final String SELECT_ACTIVE_OF_SHIFT =
+            RIDE_COLUMNS + " WHERE shift_id = :shiftId AND status IN ('ACCEPTEE', 'SUR_PLACE', 'EN_COURSE')";
+
+    /**
      * Courses d'un service (index {@code rides_shift_idx}), réduites à l'origine, au statut et au statut du dernier
      * paiement, pour les compteurs du récapitulatif de service ({@link RideShiftStatistics}).
      */
@@ -195,6 +203,16 @@ class RideRepository {
                 (RowCallbackHandler) rs ->
                         rideByDriver.put(rs.getObject("driver_id", UUID.class), rs.getObject("id", UUID.class)));
         return Map.copyOf(rideByDriver);
+    }
+
+    /** Course active du service (voir {@link #SELECT_ACTIVE_OF_SHIFT}), vide s'il n'en a pas. */
+    Optional<StoredRide> findActiveOfShift(UUID shiftId) {
+        return jdbc.query(
+                        SELECT_ACTIVE_OF_SHIFT,
+                        new MapSqlParameterSource().addValue("shiftId", shiftId, Types.OTHER),
+                        RideRepository::ride)
+                .stream()
+                .findFirst();
     }
 
     /** Courses du service, réduites à l'origine, au statut et au statut du dernier paiement ; aucune donnée du client. */
@@ -376,14 +394,21 @@ class RideRepository {
      * identifiant décroissant, strictement après {@code after} s'il est donné.
      *
      * @param onlyDriverId périmètre du chauffeur (ses courses seulement), ou {@code null} pour toutes les courses
+     * @param onlyPassengerId périmètre du passager (les courses de son compte seulement, index partiel de V39), ou
+     *     {@code null}
      * @param size nombre maximal de courses lues
      */
-    List<StoredRide> findPage(RideFilter filter, UUID onlyDriverId, RideCursor.Key after, int size) {
+    List<StoredRide> findPage(
+            RideFilter filter, UUID onlyDriverId, UUID onlyPassengerId, RideCursor.Key after, int size) {
         StringBuilder sql = new StringBuilder(RIDE_COLUMNS).append(" WHERE TRUE");
         MapSqlParameterSource parameters = new MapSqlParameterSource();
         if (onlyDriverId != null) {
             sql.append(" AND driver_id = :onlyDriverId");
             parameters.addValue("onlyDriverId", onlyDriverId);
+        }
+        if (onlyPassengerId != null) {
+            sql.append(" AND passenger_id = :onlyPassengerId");
+            parameters.addValue("onlyPassengerId", onlyPassengerId);
         }
         if (!filter.statuses().isEmpty()) {
             sql.append(" AND status IN (:statuses)");

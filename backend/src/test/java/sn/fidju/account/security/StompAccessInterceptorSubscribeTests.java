@@ -23,6 +23,7 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import sn.fidju.account.RideRealtimeAccess;
 import sn.fidju.account.Role;
 import sn.fidju.account.UserDirectory;
 import sn.fidju.shared.RealtimeRefusal;
@@ -57,7 +58,8 @@ class StompAccessInterceptorSubscribeTests {
             new TabletEntryControls(null, null),
             mock(UserDirectory.class),
             Clock.fixed(NOW, ZoneOffset.UTC),
-            new StompSessions(mock(TaskScheduler.class), mock(MessageChannel.class)));
+            new StompSessions(mock(TaskScheduler.class), mock(MessageChannel.class)),
+            mock(RideRealtimeAccess.class));
 
     @ParameterizedTest
     @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})

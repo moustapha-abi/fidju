@@ -72,7 +72,7 @@ class UnpaidRideServiceTests {
                 shifts,
                 noPayment,
                 CLOCK,
-                new UnpaidRideListingProperties(90),
+                UnpaidRideListingBoundTests.listingDays(90),
                 mock(PaymentDiscrepancyReadTrace.class));
     }
 

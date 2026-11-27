@@ -9,7 +9,9 @@
  * de la course par le chauffeur ({@code POST /api/v1/rides/{rideId}/arrive} et {@code POST /api/v1/rides/{rideId}/start},
  * L1-RID-04, partie 3a), fin de course par le chauffeur ({@code POST /api/v1/rides/{rideId}/complete}, L1-RID-04,
  * partie 3b : passage aussitôt à {@code PAYEE} si le montant dû est nul), consultation d'une course
- * ({@code GET /api/v1/rides/{rideId}}) et liste des courses ({@code GET /api/v1/rides}) ; bascule en dispatch
+ * ({@code GET /api/v1/rides/{rideId}}), journal de ses transitions ({@code GET /api/v1/rides/{rideId}/events}) et liste des
+ * courses ({@code GET /api/v1/rides}), y compris en rôle {@code PASSENGER} (L1-RID-01, partie « lecture » : le passager
+ * ne lit que les courses de son compte, en vue minimisée, et reçoit {@code 404} pour toute autre) ; bascule en dispatch
  * opérateur, file des demandes sans chauffeur ({@code GET /api/v1/dispatch/unassigned-rides}) et attribution manuelle
  * ({@code PUT /api/v1/dispatch/rides/{rideId}/assignment}) (L1-DSP-02, partie 1) ; liste des repères locaux
  * ({@code GET /api/v1/places/landmarks}, L1-RID-02, partie 4a : table {@code landmarks} en lecture seule, remplie par
@@ -42,10 +44,19 @@
  * Implémente les SPI {@link sn.fidju.driver.DriverRideActivity} (course active d'un chauffeur) et
  * {@link sn.fidju.driver.ShiftRideStatistics} (courses d'un service pour son récapitulatif : terminées ou payées par
  * origine, annulées, terminées sans paiement réussi) du module Chauffeurs.
+ * Implémente aussi la SPI {@link sn.fidju.tracking.VehiclePositionObserver} du module Suivi : {@code DRIVER_POSITION}
+ * sur {@code /topic/rides/{rideId}/driver-position} (L1-RID-04, partie position du chauffeur), pour la course
+ * {@code ACCEPTEE}, {@code SUR_PLACE} ou {@code EN_COURSE} du service qui envoie la position, avec le temps d'arrivée
+ * estimé au départ ({@code pickupEtaSeconds}, {@link sn.fidju.tracking.RoutingService}) de {@code ACCEPTEE} à
+ * {@code SUR_PLACE} seulement, {@code null} si l'itinéraire n'est pas calculable ; ni vitesse, ni précision, ni
+ * identifiant du service ; rien avant l'acceptation, rien après la fin. Implémente enfin la SPI
+ * {@link sn.fidju.account.RideRealtimeAccess} du module Comptes : autorisation de cet abonnement STOMP (le passager de
+ * la course seulement, de {@code ACCEPTEE} à {@code EN_COURSE} ; le personnel du back-office pour toute course
+ * existante).
  * Dépôt, service, contrôleurs, règles, idempotence et corps de requête et de réponse restent en visibilité package.
  *
- * <p>Pas encore : lecture et annulation de la course par le passager ({@code getRide}, {@code listRides},
- * {@code cancelRide} en rôle {@code PASSENGER}, suite de L1-RID-01), échéance du paiement mobile à la
+ * <p>Pas encore : annulation de la course par le passager ({@code cancelRide} en rôle {@code PASSENGER},
+ * suite de L1-RID-01), échéance du paiement mobile à la
  * fin de course ({@code mobilePaymentDeadlineAt}, message {@code PAYMENT_AWAITED} : L1-PAY-02), messages à l'abonné du chauffeur proposé (L1-DSP-01, suite), SMS au
  * client et notification du chauffeur attribué (L1-NOT-01), autres messages WebSocket ({@code PAYMENT_TIMEOUT}, destination
  * {@code /topic/rides/{rideId}/status}), information du passager et du chauffeur
