@@ -45,6 +45,8 @@ import {
 import { OutOfZoneAlerts } from './out-of-zone-alerts';
 import { SafetyAlerts } from './safety-alerts';
 import { SilentTabletAlerts } from './silent-tablet-alerts';
+import { UnassignedSummary } from './unassigned-summary';
+import { UNASSIGNED_RIDE_ROLES } from '../unassigned-rides/unassigned-rides';
 import { FleetAlertsStore } from './fleet-alerts-store';
 import { BackHome } from '../../shared/back-home';
 
@@ -147,12 +149,25 @@ function isAccessRefusal(error: ApiError | null): boolean {
  * par le même `FleetAlertsStore` (mêmes messages de `/topic/alerts`, même lecture), position de
  * chaque alerte dessinée sur la carte par un repère rouge distinct, au-dessus des tricycles.
  *
- * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », demandes
- * sans chauffeur, remises de caisse, autres alertes et bouton « Appeler ».
+ * Demandes sans chauffeur (L1-DSP-02, maquette 5) : résumé `UnassignedSummary` en tête de la colonne
+ * de droite, pour l'opérateur seul (`UNASSIGNED_RIDE_ROLES`) : nombre de demandes en attente,
+ * attente de la plus ancienne et lien vers l'écran « Demandes sans chauffeur », qui garde le détail
+ * et l'attribution. Les autres rôles ne voient pas le résumé et n'appellent pas l'API.
+ *
+ * Hors de cet écran pour le moment (maquette 5) : « Créer une course pour un client », remises de
+ * caisse, autres alertes et bouton « Appeler ».
  */
 @Component({
   selector: 'fj-live-fleet',
-  imports: [BackHome, TranslatePipe, FleetMap, OutOfZoneAlerts, SafetyAlerts, SilentTabletAlerts],
+  imports: [
+    BackHome,
+    TranslatePipe,
+    FleetMap,
+    OutOfZoneAlerts,
+    SafetyAlerts,
+    SilentTabletAlerts,
+    UnassignedSummary,
+  ],
   providers: [FleetAlertsStore],
   templateUrl: './live-fleet.html',
   styleUrl: './live-fleet.css',
@@ -205,6 +220,8 @@ export class LiveFleet implements OnInit {
   /** Positions poussées actives : la relecture toutes les 5 secondes est arrêtée. */
   protected readonly live = computed(() => this.mode() === 'live');
   /** Accès refusé (401 ou 403) : la relecture est arrêtée, la ligne du mode ne l'annonce plus. */
+  /** Résumé des demandes sans chauffeur : rôles de `listUnassignedRides` seulement. */
+  protected readonly canSeeUnassigned = computed(() => this.auth.hasAnyRole(UNASSIGNED_RIDE_ROLES));
   protected readonly refreshPaused = computed(() => isAccessRefusal(this.fleet().error));
   /** Annonce d'un changement de mode (zone `aria-live` polie de l'introduction). */
   protected readonly modeAnnouncement = new LiveMessage<Notice>();
