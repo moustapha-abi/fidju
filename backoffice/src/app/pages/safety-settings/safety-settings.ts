@@ -16,7 +16,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { startWith, Subscription } from 'rxjs';
 
 import { IdempotencyKey } from '../../api/idempotency';
-import { ApiError, errorMessageKey, toApiError } from '../../api/problem';
+import { ApiError, errorMessageKey, isAccessDenied, toApiError } from '../../api/problem';
 import { SAFETY_PHONE_LIMITS, SafetyApi, SafetySettings } from '../../api/safety-api.service';
 import { AuthService } from '../../auth/auth.service';
 import { BackofficeRole } from '../../auth/roles';
@@ -26,7 +26,7 @@ import { ErrorAlert } from '../../shared/error-alert';
 import { focusErrorAlertIn } from '../../shared/error-focus';
 import { FieldMessage } from '../../shared/field-message';
 import { IntegerPipe } from '../../shared/format.pipes';
-import { phoneDigits, SENEGAL_PREFIX } from '../../shared/phone';
+import { formatPhoneNumber, phoneDigits, SENEGAL_PREFIX } from '../../shared/phone';
 import {
   duplicateIndexes,
   escalationPhoneValidator,
@@ -89,6 +89,9 @@ export class SafetySettingsPage implements OnInit {
   private request?: Subscription;
 
   protected readonly prefix = SENEGAL_PREFIX;
+  /** `+221 77 000 00 01` avec des espaces insécables : le numéro ne se coupe pas en fin de ligne. */
+  protected readonly phone = (value: string): string =>
+    formatPhoneNumber(value).replaceAll(' ', '\u00a0');
   protected readonly maxPhones = SAFETY_PHONE_LIMITS.max;
   protected readonly isAdmin = computed(() => this.auth.hasAnyRole(SAFETY_SETTINGS_ADMIN_ROLES));
 
@@ -284,6 +287,12 @@ export class SafetySettingsPage implements OnInit {
   private failed(error: ApiError): void {
     this.key.afterFailure(error);
     this.saving.set(false);
+    if (isAccessDenied(error)) {
+      // Session close ou rôle retiré : plus aucun numéro ne reste affiché ni saisi.
+      this.clearForm();
+      this.state.set({ kind: 'error', error });
+      return;
+    }
     // Les messages reçus ne sont jamais affichés tels quels : un numéro pourrait s'y trouver.
     // Seuls les champs concernés sont signalés.
     this.refusedFields.set(new Set(error.fieldErrors.map((fieldError) => fieldError.field)));
@@ -324,6 +333,18 @@ export class SafetySettingsPage implements OnInit {
     this.form.updateValueAndValidity();
     this.refusedFields.set(new Set());
     this.saveError.set(null);
+  }
+
+  private clearForm(): void {
+    this.phones.clear({ emitEvent: false });
+    this.phones.push(this.newPhone(), { emitEvent: false });
+    this.form.patchValue({ acknowledgementTimeoutSeconds: '' }, { emitEvent: false });
+    this.form.markAsPristine();
+    this.form.markAsUntouched();
+    this.form.updateValueAndValidity();
+    this.refusedFields.set(new Set());
+    this.saveError.set(null);
+    this.notice.set(null);
   }
 
   private focusPhone(index: number): void {

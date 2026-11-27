@@ -82,6 +82,8 @@
   font-weight: 800;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
+  /* Un numéro ne se coupe jamais en fin de ligne. */
+  white-space: nowrap;
 }
 
 .fields {

@@ -61,8 +61,8 @@
             <dt class="value-label">{{ 'safetySettings.current.phones' | translate }}</dt>
             <dd class="value-phones">
               <ul class="value-list" data-testid="value-phones">
-                @for (phone of settings.escalationPhoneNumbers; track phone) {
-                  <li>{{ phone }}</li>
+                @for (number of settings.escalationPhoneNumbers; track number) {
+                  <li>{{ phone(number) }}</li>
                 }
               </ul>
             </dd>

@@ -14,6 +14,7 @@ import {
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
 import { problem } from '../../../testing/fleet-fixtures';
+import { formatPhoneNumber } from '../../shared/phone';
 import { SafetySettings } from '../../api/safety-api.service';
 import { roleGuard } from '../../auth/auth.guards';
 import { BACKOFFICE_ROLES, BackofficeRole } from '../../auth/roles';
@@ -162,7 +163,7 @@ describe('Paramètres d’escalade des alertes', () => {
       const listed = Array.from(root.querySelectorAll('[data-testid="value-phones"] li')).map(
         (item) => text(item),
       );
-      expect(listed).toEqual(['+221700000001', '+221700000002']);
+      expect(listed).toEqual(['+221 70 000 00 01', '+221 70 000 00 02']);
       expect(input(TIMEOUT).value).toBe('1234');
       expect(phoneRows().length).toBe(2);
       expect(input(phone(0)).value).toBe('700000001');
@@ -516,16 +517,46 @@ describe('Paramètres d’escalade des alertes', () => {
       second.flush({ acknowledgementTimeoutSeconds: 45, escalationPhoneNumbers: [] });
     });
 
-    it('403 à l’enregistrement : message en clair', async () => {
-      await notSetAdmin();
-      await fillFirstEntry();
+    for (const [status, label] of [
+      [403, 'Forbidden'],
+      [401, 'Unauthorized'],
+    ] as const) {
+      it(`${status} à l’enregistrement : message en clair, formulaire vidé, aucun numéro affiché`, async () => {
+        await loadedAdmin();
+        await type(TIMEOUT, '1235');
 
-      submit().click();
-      await settle();
-      expectPut().flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
-      await settle();
+        submit().click();
+        await settle();
+        expectPut().flush(problem(status, status === 403 ? 'FORBIDDEN' : 'UNAUTHENTICATED'), {
+          status,
+          statusText: label,
+        });
+        await settle();
 
-      expect(text(root.querySelector('fj-error-alert'))).toContain("n'a pas le droit");
+        const alert = text(root.querySelector('.state-error'));
+        expect(alert).toContain(status === 403 ? "n'a pas le droit" : "session n'est plus valide");
+        expect(root.querySelector('form')).toBeNull();
+        expect(root.textContent).not.toMatch(/\+?221|70000000|0 00 00/);
+        expect(input(TIMEOUT)).toBeNull();
+        expect(fixture.componentInstance['form'].getRawValue()).toEqual({
+          acknowledgementTimeoutSeconds: '',
+          escalationPhoneNumbers: [''],
+        });
+      });
+    }
+  });
+
+  describe('affichage des numéros', () => {
+    it('formate +221 77 000 00 01 et laisse tout autre texte tel quel', () => {
+      expect(formatPhoneNumber('+221770000001')).toBe('+221 77 000 00 01');
+      expect(formatPhoneNumber('0770000001')).toBe('0770000001');
+    });
+
+    it('les numéros en vigueur s’affichent avec des espaces insécables', async () => {
+      await loadedAdmin();
+
+      const item = root.querySelector('[data-testid="value-phones"] li') as HTMLElement;
+      expect(item.textContent).toBe('+221\u00a070\u00a0000\u00a000\u00a001');
     });
   });
 
