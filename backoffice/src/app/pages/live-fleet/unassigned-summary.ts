@@ -44,7 +44,11 @@ function isAccessRefusal(error: ApiError | null): boolean {
   return error?.status === 401 || error?.status === 403;
 }
 
-/** Plus ancienne heure de demande de la page, sans compter sur l'ordre servi. */
+/**
+ * Plus ancienne heure de demande de la page, sans compter sur l'ordre servi. Le contrat sert la file
+ * « des plus anciennes aux plus récentes » (`listUnassignedRides`) : la plus ancienne demande de toute
+ * la file est donc sur la première page, même quand d'autres pages existent (nombre « ou plus »).
+ */
 function oldestCreatedAt(items: readonly { createdAt: string }[]): string | null {
   let oldest: { at: string; time: number } | null = null;
   for (const item of items) {
