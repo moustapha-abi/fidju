@@ -2,10 +2,12 @@ package sn.fidju.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -56,11 +58,24 @@ class RideCustomerSmsTests {
         sms = new RideCustomerSms(texts, ledger, rides, policy, gateway);
         ride = UUID.randomUUID();
         when(ledger.reserve(any(), any())).thenReturn(true);
+        when(ledger.reserveAcceptance(any(), anyLong())).thenReturn(true);
         when(rides.findOperatorCustomerPhone(ride)).thenReturn(Optional.of(PhoneNumber.of(NUMBER)));
     }
 
     private RideStatusChanged event(RideOrigin origin, RideStatus to) {
-        return new RideStatusChanged(ride, 3, 3, origin, null, to, null, null, null, null, null, Instant.now());
+        return event(origin, to, 3);
+    }
+
+    private RideStatusChanged event(RideOrigin origin, RideStatus to, long version) {
+        return new RideStatusChanged(ride, version, version, origin, null, to, null, null, null, null, null, Instant.now());
+    }
+
+    private void verifyReserved(RideStatus status, long version) {
+        if (status == RideStatus.ACCEPTEE) {
+            verify(ledger).reserveAcceptance(ride, version);
+        } else {
+            verify(ledger).reserve(ride, status);
+        }
     }
 
     @ParameterizedTest
@@ -71,7 +86,11 @@ class RideCustomerSmsTests {
         sms.on(event(RideOrigin.OPERATEUR, status));
 
         InOrder order = inOrder(ledger, policy, gateway);
-        order.verify(ledger).reserve(ride, status);
+        if (status == RideStatus.ACCEPTEE) {
+            order.verify(ledger).reserveAcceptance(ride, 3);
+        } else {
+            order.verify(ledger).reserve(ride, status);
+        }
         order.verify(policy).authorize(PhoneNumber.of(NUMBER));
         order.verify(gateway).sendRideStep(PhoneNumber.of(NUMBER), texts.forStatus(status).orElseThrow());
     }
@@ -100,11 +119,34 @@ class RideCustomerSmsTests {
 
     @Test
     void aStepAlreadyReservedSendsNothing() {
-        when(ledger.reserve(ride, RideStatus.ACCEPTEE)).thenReturn(false);
+        when(ledger.reserveAcceptance(ride, 3)).thenReturn(false);
 
         sms.on(event(RideOrigin.OPERATEUR, RideStatus.ACCEPTEE));
 
         verifyNoInteractions(rides, policy, gateway);
+    }
+
+    @Test
+    void anAcceptanceIsReservedPerTransitionSoAReassignmentSendsASecondSms() {
+        sms.on(event(RideOrigin.OPERATEUR, RideStatus.ACCEPTEE, 3));
+        sms.on(event(RideOrigin.OPERATEUR, RideStatus.ACCEPTEE, 7));
+
+        verify(ledger).reserveAcceptance(ride, 3);
+        verify(ledger).reserveAcceptance(ride, 7);
+        verify(ledger, never()).reserve(any(), any());
+        verify(gateway, times(2)).sendRideStep(PhoneNumber.of(NUMBER), texts.forStatus(RideStatus.ACCEPTEE).orElseThrow());
+    }
+
+    @Test
+    void theOnPlaceStepStaysReservedPerRideWhateverTheVersion() {
+        when(ledger.reserve(ride, RideStatus.SUR_PLACE)).thenReturn(true, false);
+
+        sms.on(event(RideOrigin.OPERATEUR, RideStatus.SUR_PLACE, 4));
+        sms.on(event(RideOrigin.OPERATEUR, RideStatus.SUR_PLACE, 9));
+
+        verify(ledger, times(2)).reserve(ride, RideStatus.SUR_PLACE);
+        verify(ledger, never()).reserveAcceptance(any(), anyLong());
+        verify(gateway, times(1)).sendRideStep(any(), any());
     }
 
     @Test
@@ -136,7 +178,7 @@ class RideCustomerSmsTests {
         sms.on(event(RideOrigin.OPERATEUR, RideStatus.ACCEPTEE));
 
         verify(gateway).sendRideStep(any(), any());
-        verify(ledger).reserve(ride, RideStatus.ACCEPTEE);
+        verifyReserved(RideStatus.ACCEPTEE, 3);
     }
 
     @Test

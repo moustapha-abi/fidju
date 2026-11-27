@@ -23,10 +23,16 @@ import sn.fidju.shared.PhoneNumber;
  * publique du module Courses ({@link RideQueries#findOperatorCustomerPhone}). Course sans numéro (anonymisée) : rien.
  *
  * <p>Même garanties que le SMS de secours : {@code @ApplicationModuleListener} (après validation de la transaction de
- * l'émetteur, donc un refus ou une panne n'affecte jamais la transition de la course) ; un SMS au plus par course et par
- * étape ({@link SmsFallbackLedger}, réservation validée avant l'appel à la passerelle), jamais retenté ; politique
- * d'envoi ({@link SmsSendPolicy} : liste fermée, plafond quotidien) avant la passerelle. Aucun délai ni nouvelle
- * tentative propres à cette partie.
+ * l'émetteur, donc un refus ou une panne n'affecte jamais la transition de la course) ; réservation validée avant
+ * l'appel à la passerelle ({@link SmsFallbackLedger}), jamais retenté ; politique d'envoi ({@link SmsSendPolicy} :
+ * liste fermée, plafond quotidien) avant la passerelle. Aucun délai ni nouvelle tentative propres à cette partie.
+ *
+ * <p>Déduplication (décision du product owner titulaire du 28 novembre 2026) : le SMS « Acceptée » est envoyé à chaque
+ * transition vers {@code ACCEPTEE}, clé = {@link RideStatusChanged#version()} ({@code reserveAcceptance}, V49). Si un
+ * chauffeur annule et qu'un autre accepte ensuite, la course repasse en {@code ACCEPTEE} avec une nouvelle version : le
+ * client reçoit un nouveau SMS ; le même événement rejoué (même version) n'en envoie qu'un. Le SMS « Sur place » reste
+ * limité à un par course ({@code reserve}, V44). Le SMS de secours des courses {@code APP} est inchangé (un par course
+ * et par étape). Aucune autre étape n'est ajoutée.
  *
  * <p>Le journal ne reçoit que l'identifiant de course, le statut et l'issue : jamais le numéro, le texte ni le nom du
  * client.
@@ -65,13 +71,25 @@ class RideCustomerSms {
         if (!notifies(event)) {
             return;
         }
-        send(event.rideId(), event.toStatus());
+        send(event);
+    }
+
+    /**
+     * {@code ACCEPTEE} : une réservation par transition (version de l'événement), car une réattribution renvoie un SMS.
+     * {@code SUR_PLACE} : une par course.
+     */
+    private boolean reserve(RideStatusChanged event) {
+        return event.toStatus() == RideStatus.ACCEPTEE
+                ? ledger.reserveAcceptance(event.rideId(), event.version())
+                : ledger.reserve(event.rideId(), event.toStatus());
     }
 
     /** Ne lève jamais d'exception. */
-    private void send(UUID rideId, RideStatus status) {
+    private void send(RideStatusChanged event) {
+        UUID rideId = event.rideId();
+        RideStatus status = event.toStatus();
         Optional<String> text = texts.forStatus(status);
-        if (text.isEmpty() || !ledger.reserve(rideId, status)) {
+        if (text.isEmpty() || !reserve(event)) {
             return;
         }
         try {

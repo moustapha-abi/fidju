@@ -36,7 +36,11 @@
  * {@code RideCustomerSms} envoie les mêmes textes pour {@code ACCEPTEE} et {@code SUR_PLACE} d'une course d'origine
  * {@code OPERATEUR}, au numéro saisi par l'opérateur, lu par {@link sn.fidju.ride.RideQueries#findOperatorCustomerPhone}
  * (l'événement ne porte pas le numéro). Même registre {@code SmsFallbackLedger}, même politique d'envoi, mêmes garanties
- * (un SMS par course et par étape, jamais retenté, aucun effet sur la transition).
+ * (jamais retenté, aucun effet sur la transition). Déduplication propre aux courses saisies par l'opérateur : le SMS
+ * {@code ACCEPTEE} est envoyé à chaque transition vers cette étape, clé = version de l'événement (table
+ * {@code ride_customer_sms_acceptances}, migration V49 ; décision du product owner titulaire du 28 novembre 2026), de
+ * sorte qu'une réattribution renvoie un SMS et qu'un événement rejoué n'en envoie qu'un ; le SMS {@code SUR_PLACE} reste
+ * limité à un par course (V44). Le SMS de secours des courses {@code APP} est inchangé (un par course et par étape).
  *
  * <p>Dépend du paquet technique partagé, de l'API publique du module Comptes ({@code notification → account}, jamais
  * l'inverse : la SPI {@link sn.fidju.account.OtpSender} inverse la dépendance) et de l'événement du module Courses
