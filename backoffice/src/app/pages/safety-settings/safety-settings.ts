@@ -206,11 +206,18 @@ export class SafetySettingsPage implements OnInit {
       next: (settings) => {
         this.refreshing.set(false);
         this.state.set({ kind: 'loaded', settings });
-        this.fill(settings);
+        // Minimisation : le formulaire (numéros préremplis) n'existe que pour l'administrateur.
+        if (this.isAdmin()) {
+          this.fill(settings);
+        }
       },
       error: (failure: unknown) => {
         this.refreshing.set(false);
         const error = toApiError(failure);
+        if (isAccessDenied(error)) {
+          // Session close ou rôle retiré : plus aucun numéro ne reste affiché ni saisi.
+          this.clearForm();
+        }
         if (error.status === 404 && error.code === 'SAFETY_SETTINGS_NOT_SET') {
           this.state.set({ kind: 'notSet' });
         } else {

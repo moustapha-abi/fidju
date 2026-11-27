@@ -30,8 +30,9 @@ export interface SafetySettingsSaved {
 
 /**
  * Client de la sécurité (tag `safety` de `docs/api/openapi.yaml`). Rôles (`x-roles`) :
- * `getSafetySettings` : OPERATOR et ADMIN ; `updateSafetySettings` : ADMIN seul. Cet écran n'est
- * livré qu'à ADMIN (voir `navigation.ts`).
+ * `getSafetySettings` : OPERATOR et ADMIN ; `updateSafetySettings` : ADMIN seul. L'écran est ouvert en
+ * lecture à OPERATOR et ADMIN, la saisie reste à ADMIN (décision du product owner titulaire du
+ * 27 novembre 2026, issue #291 ; voir `navigation.ts`).
  */
 @Injectable({ providedIn: 'root' })
 export class SafetyApi {

@@ -287,11 +287,43 @@ describe('Paramètres d’escalade des alertes', () => {
       http.expectNone((r) => r.method === 'PUT');
     });
 
+    it('ne remplit jamais le formulaire avec les numéros', async () => {
+      await loadedOperator();
+
+      const component = fixture.componentInstance as unknown as {
+        phones: { getRawValue(): string[] };
+        timeout: { value: string };
+      };
+      expect(component.phones.getRawValue()).toEqual(['']);
+      expect(component.timeout.value).toBe('');
+    });
+
     it('l’administrateur garde le formulaire et n’a pas la mention de lecture seule', async () => {
       await loadedAdmin();
 
       expect(root.querySelector('form')).not.toBeNull();
       expect(root.querySelector('[data-testid="read-only"]')).toBeNull();
+    });
+  });
+
+  describe('refus d’accès au chargement', () => {
+    it('403 au rechargement : formulaire vidé, aucun numéro conservé', async () => {
+      await loadedAdmin();
+      expect(input(phone(0)).value).toBe('700000001');
+      const component = fixture.componentInstance as unknown as { load(): void };
+
+      component.load();
+      expectGet().flush(problem(403, 'ACCESS_DENIED'), { status: 403, statusText: 'Forbidden' });
+      await settle();
+
+      expect(root.querySelector('form')).toBeNull();
+      const values = fixture.componentInstance as unknown as {
+        phones: { getRawValue(): string[] };
+        timeout: { value: string };
+      };
+      expect(values.phones.getRawValue()).toEqual(['']);
+      expect(values.timeout.value).toBe('');
+      expect(root.textContent).not.toContain('70 000 00 01');
     });
   });
 
