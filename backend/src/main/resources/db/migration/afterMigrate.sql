@@ -332,3 +332,15 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Issue de l'échéance d'escalade des alertes de sécurité (safety_alert_escalation_outcomes, L1-SAF-01 partie 2b-2b, V48) :
+-- écrite une seule fois par la tâche d'envoi du SMS. fidju_app garde SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE ;
+-- la suppression en cascade depuis safety_alert_escalations reste possible, elle s'exécute avec les droits du
+-- propriétaire. Le retrait dépend de l'existence de la table (base migrée jusqu'à une version antérieure à V48).
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".safety_alert_escalation_outcomes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_alert_escalation_outcomes FROM fidju_app;
+    END IF;
+END
+$$;

@@ -39,8 +39,9 @@ class RideStepSmsTextsTests {
     }
 
     @Test
-    void theFileHoldsExactlyTheTwoTemplates() throws Exception {
-        assertThat(fileContent().stringPropertyNames()).containsExactlyInAnyOrder("ride.ACCEPTEE", "ride.SUR_PLACE");
+    void theFileHoldsExactlyTheTwoRideTemplatesAndTheEscalationTemplate() throws Exception {
+        assertThat(fileContent().stringPropertyNames())
+                .containsExactlyInAnyOrder("ride.ACCEPTEE", "ride.SUR_PLACE", "safety.escalation");
     }
 
     @Test

@@ -66,7 +66,18 @@ final class LafricaMobileSmsGateway implements SmsGateway {
         deliver(recipient, text, "de course");
     }
 
-    /** @param purpose complément du journal, « du code de connexion » ou « de course » ; jamais le texte */
+    @Override
+    public void sendSafetyEscalation(PhoneNumber recipient, String text) {
+        // Même contrôle : un texte hors alphabet est un défaut du code, jamais envoyé.
+        try {
+            SmsAlphabet.requireSendable(text);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Texte du SMS d'escalade hors de l'alphabet des SMS.");
+        }
+        deliver(recipient, text, "d'escalade");
+    }
+
+    /** @param purpose complément du journal, « du code de connexion », « de course » ou « d'escalade » ; jamais le texte */
     private void deliver(PhoneNumber recipient, String text, String purpose) {
         Payload body = new Payload(accountId, password, sender, text, recipient.value());
 

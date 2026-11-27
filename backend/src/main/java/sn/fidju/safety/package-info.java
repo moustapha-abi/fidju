@@ -19,7 +19,8 @@
  *
  * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module Courses
  * ({@link sn.fidju.ride.RideQueries#findParties} : statut, passager, chauffeur, véhicule de la course), du module Suivi
- * ({@link sn.fidju.tracking.AlertRegistry#openSafetyAlert}) et du module Comptes (rôles du contrat), du module Chauffeurs
+ * ({@link sn.fidju.tracking.AlertRegistry#openSafetyAlert}, {@link sn.fidju.tracking.AlertEscalations}), du module
+ * Notifications ({@link sn.fidju.notification.SafetyEscalationSms}) et du module Comptes (rôles du contrat), du module Chauffeurs
  * (SPI {@link sn.fidju.driver.DriverRatingProvider} et règle {@link sn.fidju.driver.DriverRatingPolicy}) ; du paquet technique
  * partagé (tablette appelante, identifiants). Contrôleur, service, règles, idempotence et corps de requête restent en
  * visibilité package.
@@ -37,17 +38,26 @@
  * pour {@code ADMIN} seul ; journal de chaque modification (auteur, heure UTC, délais, nombres de numéros, numéros
  * masqués seulement), exposé par aucune route ; idempotence facultative par {@code Idempotency-Key}. Les numéros sont
  * une donnée personnelle : jamais en clair dans un journal, un message d'erreur ou le journal des modifications. Le
- * module en offre la lecture à la suite, {@link sn.fidju.safety.SafetyEscalationSettingsService#current()}, que rien
- * n'utilise encore.
+ * module en offre la lecture à la suite, {@link sn.fidju.safety.SafetyEscalationSettingsService#current()}, que lit la
+ * tâche d'envoi du SMS d'escalade.
  *
- * <p>Pas encore (parties suivantes de L1-SAF-01 et questions ouvertes de l'issue #291) : SMS d'escalade en l'absence
- * d'accusé de réception (partie 2b-2 : échéance, planification, envoi), compte rendu structuré de l'alerte, durée de
- * conservation des alertes {@code SAFETY} ;
+ * <p>Réalisé aussi : SMS d'escalade d'une alerte non accusée (L1-SAF-01, parties 2b-2a et 2b-2b ; tables
+ * {@code safety_alert_escalations}, V47, et {@code safety_alert_escalation_outcomes}, V48 ; colonne
+ * {@code alerts.escalated_by_sms_at}, V48). L'échéance est fixée à la création de l'alerte (création + délai en vigueur) ;
+ * une tâche planifiée ({@code SafetyEscalationRunner}, cadence {@code fidju.safety.escalation.poll-interval}, 10 secondes
+ * par défaut) traite les échéances passées sans issue, y compris très en retard : l'alerte encore ouverte reçoit le SMS
+ * d'escalade, envoyé par le module Notifications ({@link sn.fidju.notification.SafetyEscalationSms}) aux numéros en
+ * vigueur au moment de l'envoi, puis le module Suivi pose {@code escalatedBySmsAt}
+ * ({@link sn.fidju.tracking.AlertEscalations}) et publie {@code ALERT_UPDATED} ; une alerte accusée ou fermée à
+ * l'échéance ne reçoit rien. Un seul envoi par alerte, même avec plusieurs instances (verrou de ligne de l'alerte).
+ *
+ * <p>Pas encore (parties suivantes de L1-SAF-01 et questions ouvertes de l'issue #291) : compte rendu structuré de
+ * l'alerte, durée de conservation des alertes {@code SAFETY} ;
  * signalement ({@code reportRideIssue}) ; purge nocturne des notes à 12 mois ; {@code PassengerRatingProvider}.
  */
 @ApplicationModule(
         displayName = "Sécurité",
-        allowedDependencies = {"shared", "account", "driver", "ride", "tracking"})
+        allowedDependencies = {"shared", "account", "driver", "ride", "tracking", "notification"})
 package sn.fidju.safety;
 
 import org.springframework.modulith.ApplicationModule;

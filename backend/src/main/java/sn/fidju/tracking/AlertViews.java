@@ -145,6 +145,7 @@ class AlertViews {
                         : new Alert.ActorView(alert.acknowledgedById(), alert.acknowledgedByRole(), null),
                 alert.acknowledgementComment(),
                 alert.resolvedAt(),
+                alert.safety() == null ? null : alert.safety().escalatedBySmsAt(),
                 alert.maintenanceDue() == null ? null : alert.maintenanceDue().planId(),
                 alert.maintenanceDue() == null ? null : maintenancePlanLabel,
                 alert.maintenanceDue() == null ? null : alert.maintenanceDue().dueOdometerKm(),

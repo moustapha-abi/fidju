@@ -1,0 +1,37 @@
+package sn.fidju.safety;
+
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/**
+ * Réglages techniques de la tâche d'envoi du SMS d'escalade (préfixe {@code fidju.safety.escalation}), voir
+ * {@link SafetyEscalationRunner}. Ce ne sont pas des règles métier : le délai d'accusé de réception et les numéros sont
+ * les paramètres d'escalade saisis par l'administrateur ({@code updateSafetySettings}).
+ *
+ * <p>Un intervalle nul ou négatif, ou un lot de moins de 1, empêche le cœur de démarrer, avec un message qui nomme la
+ * propriété.
+ *
+ * @param pollInterval pause entre la fin d'une passe et le début de la suivante, durée ISO-8601 comme les autres tâches
+ *     planifiées du cœur ({@code PT10S} pour 10 secondes) : l'envoi du SMS peut suivre l'échéance d'au plus cette durée,
+ *     plus la durée d'une passe
+ * @param batchSize nombre maximal d'échéances traitées par passe ; les suivantes le sont à la passe d'après
+ */
+@ConfigurationProperties(SafetyEscalationProperties.PREFIX)
+record SafetyEscalationProperties(
+        @DefaultValue("PT10S") Duration pollInterval, @DefaultValue("20") int batchSize) {
+
+    static final String PREFIX = "fidju.safety.escalation";
+
+    /** Valeur lue par {@code @Scheduled}, avec la même valeur par défaut que {@link #pollInterval()}. */
+    static final String POLL_INTERVAL = "${" + PREFIX + ".poll-interval:PT10S}";
+
+    SafetyEscalationProperties {
+        if (pollInterval == null || pollInterval.isZero() || pollInterval.isNegative()) {
+            throw new IllegalStateException(PREFIX + ".poll-interval doit être une durée strictement positive.");
+        }
+        if (batchSize < 1) {
+            throw new IllegalStateException(PREFIX + ".batch-size doit être au moins 1.");
+        }
+    }
+}

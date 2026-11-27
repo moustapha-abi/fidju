@@ -11,9 +11,10 @@ import org.springframework.stereotype.Component;
 import sn.fidju.ride.RideStatus;
 
 /**
- * Textes des SMS de secours des étapes d'une course, lus dans {@code notification/sms-messages.properties} (français
+ * Textes des SMS de secours des étapes d'une course et du SMS d'escalade d'une alerte de sécurité, lus dans {@code notification/sms-messages.properties} (français
  * seul, ADR 0057). Deux étapes seulement : {@code ACCEPTEE} et {@code SUR_PLACE} (L1-NOT-01) ; {@code TERMINEE} n'a pas
- * de SMS. Chaque texte est contrôlé à la lecture avec {@link SmsAlphabet} (sans accent, GSM de base, 160 caractères au
+ * de SMS. Le SMS d'escalade ({@code safety.escalation}, L1-SAF-01, partie 2b-2b) est un texte fixe, sans position ni
+ * donnée personnelle. Chaque texte est contrôlé à la lecture avec {@link SmsAlphabet} (sans accent, GSM de base, 160 caractères au
  * plus) : un texte hors alphabet est un défaut du fichier et empêche le démarrage. Aucun texte ne porte de donnée
  * personnelle.
  */
@@ -21,6 +22,8 @@ import sn.fidju.ride.RideStatus;
 final class RideStepSmsTexts {
 
     static final String RESOURCE = "/notification/sms-messages.properties";
+
+    static final String SAFETY_ESCALATION_KEY = "safety.escalation";
 
     private final ResourceBundle bundle;
 
@@ -41,6 +44,11 @@ final class RideStepSmsTexts {
                 throw new IllegalStateException("Texte du SMS de secours " + status + " : " + e.getMessage());
             }
         }
+        try {
+            SmsAlphabet.requireSendable(bundle.getString(SAFETY_ESCALATION_KEY));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Texte du SMS d'escalade : " + e.getMessage());
+        }
     }
 
     /** Vrai si le passage dans ce statut peut envoyer un SMS de secours. */
@@ -51,6 +59,11 @@ final class RideStepSmsTexts {
     /** Texte du statut, vide pour un statut sans SMS. */
     Optional<String> forStatus(RideStatus status) {
         return sendsSms(status) ? Optional.of(bundle.getString(key(status))) : Optional.empty();
+    }
+
+    /** Texte du SMS d'escalade d'une alerte de sécurité non accusée. */
+    String safetyEscalation() {
+        return bundle.getString(SAFETY_ESCALATION_KEY);
     }
 
     private static String key(RideStatus status) {

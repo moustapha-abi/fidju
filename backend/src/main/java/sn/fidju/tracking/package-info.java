@@ -14,13 +14,17 @@
  * ({@code triggerSafetyAlert}, L1-SAF-01, partie 1) par {@link sn.fidju.tracking.AlertRegistry} : écrite au registre dans
  * la transaction de l'appelant, avec l'auteur du déclenchement et le compte du passager (colonnes de la migration V31,
  * identifiants seulement), publiée sur {@code /topic/alerts} après validation, lue, filtrée par rôle et accusée comme
- * les autres. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes, escalade par SMS des
- * alertes {@code SAFETY} (L1-SAF-01, partie 2 : statut lu par {@code safety}, escalade enregistrée).
+ * les autres ; escalade par SMS d'une alerte {@code SAFETY} non accusée (L1-SAF-01, partie 2b-2b) : le module
+ * {@code safety} verrouille l'alerte et lit son statut, puis y fait poser l'heure d'envoi du SMS
+ * ({@code escalatedBySmsAt}, colonne de la migration V48) par {@link sn.fidju.tracking.AlertEscalations}, qui publie
+ * {@code ALERT_UPDATED}. Plus tard : positions hors service (rôle {@code TABLET}), purge, autres alertes.
  *
  * <p>API publique : {@link sn.fidju.tracking.ServiceZones} (appartenance d'un point à la zone de service), pour
  * l'estimation du prix ({@code pricing}) et la commande ({@code ride}) ; {@link sn.fidju.tracking.AlertRegistry}
  * (création de l'alerte {@code SAFETY}), pour le module {@code safety}, avec ses types
- * {@link sn.fidju.tracking.AlertRegistry.SafetyAlertOpening} et {@link sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert}.
+ * {@link sn.fidju.tracking.AlertRegistry.SafetyAlertOpening} et {@link sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert} ;
+ * {@link sn.fidju.tracking.AlertEscalations} (verrou et statut d'une alerte {@code SAFETY} à l'échéance de son escalade,
+ * pose de l'heure d'envoi du SMS), pour le module {@code safety}.
  * Service, dépôts, contrôleurs des routes
  * {@code /api/v1/zones}, {@code /api/v1/tracking/positions} et {@code /api/v1/tracking/vehicles/...}, idempotence,
  * règles de saisie et corps de requête et de réponse restent en visibilité package.

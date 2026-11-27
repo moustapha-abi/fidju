@@ -1,7 +1,8 @@
 /**
  * Module Notifications : push FCM, SMS, gabarits en français seul (ADR 0057).
  *
- * <p>API publique : aucune classe. Le module implémente la SPI {@link sn.fidju.account.OtpSender} définie par le module
+ * <p>API publique : {@link sn.fidju.notification.SafetyEscalationSms} (SMS d'escalade d'une alerte de sécurité, voir
+ * plus bas), avec son compte rendu {@link sn.fidju.notification.SafetyEscalationSms.Result}. Le module implémente la SPI {@link sn.fidju.account.OtpSender} définie par le module
  * Comptes (envoi du code SMS de connexion, ADR 0010 : passagers seuls) ; l'adaptateur {@code SmsOtpSender} applique la
  * politique d'envoi des SMS réels {@code SmsSendPolicy} (liste fermée de numéros, plafond quotidien : ADR 0062,
  * décision 4) puis la passerelle {@code SmsGateway}, et traduit {@code SmsDeliveryException} (refus de la politique ou
@@ -31,6 +32,13 @@
  * (jamais {@code TERMINEE}), au numéro lu par {@link sn.fidju.account.UserDirectory}, après {@code SmsSendPolicy} et par
  * {@code SmsGateway.sendRideStep}. Un SMS au plus par course et par étape (table {@code ride_sms_notifications},
  * migration V44). Textes dans {@code notification/sms-messages.properties}, sans accent ({@code SmsAlphabet}).
+ *
+ * <p>SMS d'escalade d'une alerte de sécurité non accusée (L1-SAF-01, partie 2b-2b) : le module {@code safety} décide de
+ * l'échéance et des destinataires et appelle {@link sn.fidju.notification.SafetyEscalationSms#send} avec les numéros en
+ * vigueur ; {@code SafetyEscalationSmsSender} envoie un SMS par numéro, après {@code SmsSendPolicy}, par
+ * {@code SmsGateway.sendSafetyEscalation}, et rend le nombre de SMS remis et d'échecs, sans rien lever. Texte fixe,
+ * {@code safety.escalation} dans {@code notification/sms-messages.properties} : sans accent ({@code SmsAlphabet}), sans
+ * position, sans nom, sans numéro, sans identifiant de course. Aucun journal du numéro en clair ni du texte.
  *
  * <p>Dépend du paquet technique partagé, de l'API publique du module Comptes ({@code notification → account}, jamais
  * l'inverse : la SPI {@link sn.fidju.account.OtpSender} inverse la dépendance) et de l'événement du module Courses
