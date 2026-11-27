@@ -47,6 +47,7 @@ class SafetyEscalationRunnerTests {
     private static final Instant NOW = Instant.parse("2026-11-27T10:00:00.123456Z");
     private static final Instant SERVER_TIME = Instant.parse("2026-11-27T10:00:00.123Z");
     private static final Duration BUDGET = Duration.ofSeconds(10);
+    private static final Duration PASS_BUDGET = Duration.ofSeconds(30);
     private static final PhoneNumber A = PhoneNumber.of("+221770000801");
     private static final PhoneNumber B = PhoneNumber.of("+221770000802");
     private static final PhoneNumber C = PhoneNumber.of("+221770000803");
@@ -87,7 +88,7 @@ class SafetyEscalationRunnerTests {
                 escalations,
                 settings,
                 sms,
-                new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET),
+                new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET, PASS_BUDGET),
                 clock,
                 mock(PlatformTransactionManager.class));
         when(settings.current()).thenReturn(Optional.of(new SafetyEscalationSettings(90, List.of(A, B, C))));
@@ -327,25 +328,79 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void theDefaultsAreTenSecondsAndTwentyAlertsPerPass() {
-        SafetyEscalationProperties defaults = new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET);
+        SafetyEscalationProperties defaults = new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET, PASS_BUDGET);
 
         assertThat(defaults.pollInterval()).isEqualTo(Duration.ofSeconds(10));
         assertThat(defaults.batchSize()).isEqualTo(20);
+        assertThat(defaults.passBudget()).isEqualTo(Duration.ofSeconds(30));
         assertThat(SafetyEscalationProperties.POLL_INTERVAL).isEqualTo("${fidju.safety.escalation.poll-interval:PT10S}");
     }
 
     @Test
     void aNonPositiveIntervalOrBatchRefusesToStartAndNamesTheProperty() {
-        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ZERO, 20, BUDGET))
+        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ZERO, 20, BUDGET, PASS_BUDGET))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.safety.escalation.poll-interval");
-        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(-1), 20, BUDGET))
+        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(-1), 20, BUDGET, PASS_BUDGET))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.safety.escalation.poll-interval");
-        assertThatThrownBy(() -> new SafetyEscalationProperties(null, 20, BUDGET))
+        assertThatThrownBy(() -> new SafetyEscalationProperties(null, 20, BUDGET, PASS_BUDGET))
                 .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(10), 0, BUDGET))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.safety.escalation.batch-size");
+    }
+
+    @Test
+    void aMissingOrNonPositivePassBudgetRefusesToStartAndNamesTheProperty() {
+        for (Duration invalid : new Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
+            assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET, invalid))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("fidju.safety.escalation.pass-budget");
+        }
+    }
+
+    // ---------------------------------------------------------------- budget de la passe
+
+    @Test
+    void onceThePassBudgetIsSpentNoNewAlertIsOpenedAndTheRestWaitsForTheNextPass() {
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1, ALERT_2));
+        when(escalations.claim(any())).thenReturn(Claim.AWAITING);
+        // Le premier envoi dure plus que le budget de la passe (fournisseur lent).
+        when(sms.send(any(), any())).thenAnswer(invocation -> {
+            time.set(NOW.plus(PASS_BUDGET).plusSeconds(1));
+            return new SafetyEscalationSms.Result(3, 0);
+        });
+
+        assertThat(runner.run()).isEqualTo(1);
+
+        verify(escalations).claim(ALERT_1);
+        verify(escalations, never()).claim(ALERT_2);
+        verify(queue, never()).record(ALERT_2, Outcome.SENT, SERVER_TIME);
+    }
+
+    @Test
+    void theNextPassResumesWithTheAlertsLeftByTheBudget() {
+        when(queue.due(any(), anyInt(), any())).thenReturn(List.of(ALERT_1, ALERT_2));
+        when(escalations.claim(any())).thenReturn(Claim.AWAITING);
+        when(sms.send(any(), any())).thenAnswer(invocation -> {
+            time.set(time.get().plus(PASS_BUDGET).plusSeconds(1));
+            return new SafetyEscalationSms.Result(3, 0);
+        });
+        runner.run();
+
+        // Dans la base, la première alerte n'est plus due : la passe suivante ne voit que la seconde.
+        when(queue.due(any(), anyInt(), any())).thenReturn(List.of(ALERT_2));
+        assertThat(runner.run()).isEqualTo(1);
+
+        verify(escalations).claim(ALERT_2);
+    }
+
+    @Test
+    void aBatchWithinTheBudgetIsProcessedWholeAndASlowFirstAlertIsAlwaysProcessed() {
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1, ALERT_2));
+        when(escalations.claim(any())).thenReturn(Claim.AWAITING);
+
+        assertThat(runner.run()).isEqualTo(2);
     }
 }

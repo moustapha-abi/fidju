@@ -19,12 +19,17 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param sendBudget durée globale au-delà de laquelle l'appel d'escalade d'une alerte ne démarre plus de nouvel envoi
  *     (durée ISO-8601, {@code PT10S} par défaut) : borne le temps pendant lequel le verrou de ligne de l'alerte est tenu
  *     pendant l'appel au fournisseur ; pire cas, ce budget plus un seul appel en cours
+ * @param passBudget durée maximale d'une passe (durée ISO-8601, {@code PT30S} par défaut) : une fois écoulée, la passe
+ *     n'ouvre plus de nouvelle alerte et s'arrête, la suivante reprend avec les échéances restantes ; l'alerte en cours
+ *     va jusqu'au bout (son appel est borné par {@code sendBudget}). Borne le temps pendant lequel le fil dédié du module
+ *     est occupé
  */
 @ConfigurationProperties(SafetyEscalationProperties.PREFIX)
 record SafetyEscalationProperties(
         @DefaultValue("PT10S") Duration pollInterval,
         @DefaultValue("20") int batchSize,
-        @DefaultValue("PT10S") Duration sendBudget) {
+        @DefaultValue("PT10S") Duration sendBudget,
+        @DefaultValue("PT30S") Duration passBudget) {
 
     static final String PREFIX = "fidju.safety.escalation";
 
@@ -40,6 +45,9 @@ record SafetyEscalationProperties(
         }
         if (sendBudget == null || sendBudget.isZero() || sendBudget.isNegative()) {
             throw new IllegalStateException(PREFIX + ".send-budget doit être une durée strictement positive.");
+        }
+        if (passBudget == null || passBudget.isZero() || passBudget.isNegative()) {
+            throw new IllegalStateException(PREFIX + ".pass-budget doit être une durée strictement positive.");
         }
     }
 }

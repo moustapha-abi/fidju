@@ -72,6 +72,15 @@ import sn.fidju.tracking.AlertEscalations.Claim;
  * <p><strong>Cadence.</strong> Une passe toutes les {@code fidju.safety.escalation.poll-interval} (10 secondes par
  * défaut), au plus {@code fidju.safety.escalation.batch-size} alertes par passe ({@link SafetyEscalationProperties}).
  *
+ * <p><strong>Planificateur dédié.</strong> Les appels au fournisseur sont synchrones et peuvent être lents : la tâche ne
+ * tourne pas sur le planificateur commun du cœur ({@code shared.SchedulingConfiguration}, un seul fil, partagé avec
+ * l'expiration des propositions et l'alerte « téléphone silencieux »), mais sur son propre planificateur à un fil
+ * ({@link SafetyEscalationScheduling}, fils {@code safety-escalation-}). Un seul fil et un délai fixe entre les passes :
+ * deux passes ne se chevauchent jamais dans une instance. Une passe est de plus bornée par
+ * {@code fidju.safety.escalation.pass-budget} (30 secondes par défaut) : au-delà, elle n'ouvre plus d'alerte et la
+ * suivante reprend ; l'alerte en cours va à son terme, donc une passe dure au plus ce budget plus le pire cas d'une
+ * alerte (voir « Durée du verrou »).
+ *
  * <p>Journaux de la tâche : identifiants d'alerte et nombres seulement ; jamais un numéro (même masqué), un texte, une
  * position ou un nom. Cela vaut pour cette tâche et pour le module Notifications d'escalade ; la passerelle factice
  * ({@code provider=fake}) journalise, comme avant, le numéro masqué de chaque SMS qu'elle reçoit, et la politique d'envoi
@@ -120,7 +129,10 @@ class SafetyEscalationRunner {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    @Scheduled(fixedDelayString = SafetyEscalationProperties.POLL_INTERVAL, initialDelayString = SafetyEscalationProperties.POLL_INTERVAL)
+    @Scheduled(
+            scheduler = SafetyEscalationScheduling.SCHEDULER_BEAN,
+            fixedDelayString = SafetyEscalationProperties.POLL_INTERVAL,
+            initialDelayString = SafetyEscalationProperties.POLL_INTERVAL)
     public void runOnSchedule() {
         try {
             run();
@@ -146,8 +158,19 @@ class SafetyEscalationRunner {
             }
         });
         List<UUID> due = queue.due(now, properties.batchSize(), waiting);
+        Instant deadline = now.plus(properties.passBudget());
         int escalated = 0;
+        int processed = 0;
         for (UUID alertId : due) {
+            if (processed > 0 && !clock.instant().isBefore(deadline)) {
+                // Budget de la passe écoulé : les alertes restantes sont reprises à la passe suivante (elles restent dues).
+                log.warn(
+                        "Escalade des alertes de sécurité : budget de passe écoulé, {} alerte(s) sur {} reportée(s) à la passe suivante.",
+                        due.size() - processed,
+                        due.size());
+                break;
+            }
+            processed++;
             try {
                 if (Boolean.TRUE.equals(transaction.execute(status -> escalate(alertId)))) {
                     escalated++;
