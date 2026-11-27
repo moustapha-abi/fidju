@@ -13,7 +13,8 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
- * Erreurs de lecture de la requête de {@code triggerSafetyAlert} et de {@code rateRide} au format Problem Details (RFC 9457), type
+ * Erreurs de lecture de la requête de {@code triggerSafetyAlert}, de {@code rateRide} et des paramètres d'escalade
+ * ({@code getSafetySettings}, {@code updateSafetySettings}) au format Problem Details (RFC 9457), type
  * {@code application/problem+json}, avec le champ {@code code} du contrat. Les refus métier (404, 409) sont rendus, et
  * mémorisés avec la clé d'idempotence, par {@link SafetyIdempotency}.
  *
@@ -21,7 +22,8 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * recopier une coordonnée reçue. Rien n'est journalisé ici. Les refus d'accès (401, 403) sont rendus par la sécurité du
  * cœur ({@code sn.fidju.account.security}).
  */
-@RestControllerAdvice(assignableTypes = {SafetyAlertController.class, SafetyRatingController.class})
+@RestControllerAdvice(
+        assignableTypes = {SafetyAlertController.class, SafetyRatingController.class, SafetySettingsController.class})
 class SafetyProblemHandler {
 
     @ExceptionHandler(SafetyException.class)

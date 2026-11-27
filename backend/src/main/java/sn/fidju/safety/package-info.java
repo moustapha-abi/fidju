@@ -29,9 +29,20 @@
  * envoie au déclenchement (la position suivie ensuite est celle de la tablette) ; les journaux ne montrent ni position,
  * ni nom, ni numéro.
  *
+ * <p>Réalisé aussi : paramètres d'escalade des alertes ({@code GET} et {@code PUT /api/v1/admin/safety/settings},
+ * {@code getSafetySettings}, {@code updateSafetySettings}, L1-SAF-01, partie 2b-1 ; tables
+ * {@code safety_escalation_settings} et {@code safety_escalation_settings_changes}, migration V46). Délai sans accusé
+ * de réception et de 1 à 3 numéros destinataires, sans doublon, remplacés ensemble ; {@code 404 SAFETY_SETTINGS_NOT_SET}
+ * tant que rien n'est saisi, aucune valeur par défaut ; lecture pour {@code OPERATOR} et {@code ADMIN}, modification
+ * pour {@code ADMIN} seul ; journal de chaque modification (auteur, heure UTC, délais, nombres de numéros, numéros
+ * masqués seulement), exposé par aucune route ; idempotence facultative par {@code Idempotency-Key}. Les numéros sont
+ * une donnée personnelle : jamais en clair dans un journal, un message d'erreur ou le journal des modifications. Le
+ * module en offre la lecture à la suite, {@link sn.fidju.safety.SafetyEscalationSettingsService#current()}, que rien
+ * n'utilise encore.
+ *
  * <p>Pas encore (parties suivantes de L1-SAF-01 et questions ouvertes de l'issue #291) : SMS d'escalade en l'absence
- * d'accusé de réception, paramètres d'escalade ({@code getSafetySettings}, {@code updateSafetySettings} : délai
- * d'accusé, destinataires), compte rendu structuré de l'alerte, durée de conservation des alertes {@code SAFETY} ;
+ * d'accusé de réception (partie 2b-2 : échéance, planification, envoi), compte rendu structuré de l'alerte, durée de
+ * conservation des alertes {@code SAFETY} ;
  * signalement ({@code reportRideIssue}) ; purge nocturne des notes à 12 mois ; {@code PassengerRatingProvider}.
  */
 @ApplicationModule(

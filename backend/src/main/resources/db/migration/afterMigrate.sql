@@ -300,3 +300,23 @@ BEGIN
     END IF;
 END
 $$;
+
+-- Journal des paramètres d'escalade des alertes de sécurité (updateSafetySettings, L1-SAF-01, V46). Même règle que
+-- payment_settings_changes : une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde
+-- SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe.
+-- safety_escalation_settings, elle, reste modifiable par fidju_app (le cœur y remplace l'ensemble des paramètres), sans
+-- DELETE ni TRUNCATE : supprimer la ligne rendrait le 404 SAFETY_SETTINGS_NOT_SET sans trace au journal.
+--
+-- Le retrait dépend de l'existence des tables, absentes d'une base migrée jusqu'à une version antérieure à V46 (test de
+-- migration arrêté à une version cible). Une migration qui renommerait ces tables adapte ces lignes dans la même pull
+-- request.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".safety_escalation_settings_changes') IS NOT NULL THEN
+        REVOKE UPDATE, DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_escalation_settings_changes FROM fidju_app;
+    END IF;
+    IF to_regclass('"${flyway:defaultSchema}".safety_escalation_settings') IS NOT NULL THEN
+        REVOKE DELETE, TRUNCATE ON TABLE "${flyway:defaultSchema}".safety_escalation_settings FROM fidju_app;
+    END IF;
+END
+$$;
