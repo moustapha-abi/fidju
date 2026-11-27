@@ -44,6 +44,10 @@ class SafetyEscalationSchedulingTests {
             context.registerBean(SafetyEscalationSms.class, () -> mock(SafetyEscalationSms.class));
             context.registerBean(Clock.class, Clock::systemUTC);
             context.registerBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
+            // Planificateur commun du cœur, comme shared/SchedulingConfiguration : c'est lui que l'injection doit rendre.
+            ThreadPoolTaskScheduler shared = new ThreadPoolTaskScheduler();
+            shared.setThreadNamePrefix("scheduling-");
+            context.registerBean("taskScheduler", ThreadPoolTaskScheduler.class, () -> shared);
             context.register(SafetyEscalationRunner.class, SafetyEscalationScheduling.class);
             context.refresh();
 
@@ -55,12 +59,15 @@ class SafetyEscalationSchedulingTests {
             // Un seul fil : deux passes ne se chevauchent pas.
             assertThat(scheduler.getScheduledThreadPoolExecutor().getCorePoolSize()).isEqualTo(1);
             // Ce planificateur ne devient jamais celui des autres tâches planifiées.
-            // (stream() énumère aussi les beans non candidats : on vérifie la résolution d'injection et la définition.)
+            // (stream() énumère aussi les beans non candidats, et un bean non candidat resté seul de son type peut encore
+            // être rendu par getIfAvailable() : on vérifie la définition, puis qu'à côté du planificateur commun,
+            // l'injection par type rend toujours ce dernier.)
             assertThat(context.getBeanFactory()
                             .getBeanDefinition(SafetyEscalationScheduling.SCHEDULER_BEAN)
                             .isAutowireCandidate())
                     .isFalse();
-            assertThat(context.getBeanProvider(TaskScheduler.class).getIfAvailable()).isNull();
+            assertThat(context.getBeanProvider(TaskScheduler.class).getIfAvailable()).isSameAs(shared);
+            assertThat(context.getBean(TaskScheduler.class)).isSameAs(shared);
         }
     }
 
