@@ -27,7 +27,6 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
     /** Rôles du back-office autorisés par {@code getRide} et {@code listRides}, qui voient toutes les courses. */
     static final Set<Role> BACK_OFFICE = Set.of(Role.OPERATOR, Role.FLEET_MANAGER, Role.SUPPORT);
 
-
     /**
      * Lecteur des messages de {@code /topic/fleet/rides} ({@code docs/api/websocket.md}, section 3.2) : le courtier en
      * mémoire envoie le même message à tous les abonnés du back-office, donc une seule vue, celle que {@code getRide}

@@ -69,8 +69,8 @@ record PaymentReader(UUID userId, Set<String> authorities) {
     private static final String ROLE_PREFIX = "ROLE_";
 
     /**
-     * Vrai si l'appelant porte le rôle {@code DRIVER}, même avec un rôle du back-office (option A) : il ne reçoit jamais l'identifiant du compte d'un
-     * passager (ADR 0069, décision 3 ; contrat 3.15.0).
+     * Vrai si l'appelant porte le rôle {@code DRIVER}, même avec un rôle du back-office (option A) : il ne reçoit
+     * jamais l'identifiant du compte d'un passager (ADR 0069, décision 3 ; contrat 3.15.0).
      */
     boolean hidesPassengerAccount() {
         return PassengerAccountMask.appliesTo(authorities.stream()

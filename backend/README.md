@@ -788,7 +788,7 @@ Données : © les contributeurs d'OpenStreetMap, disponibles sous licence Open D
 
 ### Vue du chauffeur : identifiant du compte passager masqué (L1-RID-01, issue #413, partie 2, ADR 0069 décision 3, contrat 3.15.0)
 
-Aucune réponse REST destinée au rôle `DRIVER` (sans rôle du back-office) ne porte l'identifiant du compte d'un passager ; le prénom reste visible. Deux niveaux, sans schéma propre au chauffeur :
+Aucune réponse REST destinée à un jeton qui porte le rôle `DRIVER` (même avec un rôle du back-office, option A) ne porte l'identifiant du compte d'un passager ; le prénom reste visible. Deux niveaux, sans schéma propre au chauffeur :
 
 - **Vues construites** (`RideViews`, `RideReader.hidesPassengerAccount`) : `PassengerSummary.id` et `cancellation.cancelledBy.userId` / `RideEvent.actor.userId` d'un auteur `PASSENGER` sont `null` dans la vue du chauffeur ; `RatingView.targetUserId` l'était déjà (`rateRide`).
 - **Retrait des clés** (`sn.fidju.shared.PassengerAccountMask`, JSON) : appliqué par `RideController` à `getRide`, `listRides`, `listRideEvents`, `markRideArrived`, `startRide`, `setRideDropoff`, `completeRide` et `cancelRide` quand l'appelant est un chauffeur ; par `DispatchOfferResponses` à `acceptDispatchOffer` (réponse et rejeu) ; par `SafetyAlertService` à `triggerSafetyAlert` quand l'auteur est le chauffeur. La clé est **absente** (jamais remplacée par une autre valeur), sauf `Rating.targetUserId`, requis et nullable, écrit à `null`.
