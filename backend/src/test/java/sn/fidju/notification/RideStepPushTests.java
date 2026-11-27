@@ -40,6 +40,7 @@ class RideStepPushTests {
     private PushDeliveryLedger ledger;
     private PushDeviceStore devices;
     private FakePushSender sender;
+    private RideStepSms smsFallback;
     private RideStepPush listener;
     private UUID passenger;
     private UUID ride;
@@ -49,7 +50,8 @@ class RideStepPushTests {
         ledger = mock(PushDeliveryLedger.class);
         devices = mock(PushDeviceStore.class);
         sender = new FakePushSender();
-        listener = new RideStepPush(ledger, devices, sender, new RideStepTexts());
+        smsFallback = mock(RideStepSms.class);
+        listener = new RideStepPush(ledger, devices, sender, new RideStepTexts(), smsFallback);
         passenger = UUID.randomUUID();
         ride = UUID.randomUUID();
         when(ledger.firstTime(any(), anyLong())).thenReturn(true);
@@ -87,7 +89,7 @@ class RideStepPushTests {
         listener.on(event(RideOrigin.APP, status, passenger, 3));
 
         assertThat(sender.sent()).isEmpty();
-        verifyNoInteractions(ledger, devices);
+        verifyNoInteractions(ledger, devices, smsFallback);
     }
 
     @ParameterizedTest
@@ -98,7 +100,7 @@ class RideStepPushTests {
         listener.on(event(origin, RideStatus.ACCEPTEE, passenger, 3));
 
         assertThat(sender.sent()).isEmpty();
-        verifyNoInteractions(ledger, devices);
+        verifyNoInteractions(ledger, devices, smsFallback);
     }
 
     @Test
@@ -106,7 +108,7 @@ class RideStepPushTests {
         listener.on(event(RideOrigin.APP, RideStatus.ACCEPTEE, null, 3));
 
         assertThat(sender.sent()).isEmpty();
-        verifyNoInteractions(ledger, devices);
+        verifyNoInteractions(ledger, devices, smsFallback);
     }
 
     @Test
@@ -162,7 +164,7 @@ class RideStepPushTests {
         PushSender failing = message -> {
             throw new IllegalStateException("panne simulée " + message.token());
         };
-        RideStepPush fragile = new RideStepPush(ledger, devices, failing, new RideStepTexts());
+        RideStepPush fragile = new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback);
 
         fragile.on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3));
 
@@ -171,7 +173,7 @@ class RideStepPushTests {
 
     @Test
     void aDisabledProviderSendsAndRemovesNothing() {
-        RideStepPush disabled = new RideStepPush(ledger, devices, new DisabledPushSender(), new RideStepTexts());
+        RideStepPush disabled = new RideStepPush(ledger, devices, new DisabledPushSender(), new RideStepTexts(), smsFallback);
 
         disabled.on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3));
 
@@ -184,7 +186,7 @@ class RideStepPushTests {
             throw new IllegalStateException("panne simulée " + message.token());
         };
         listener.on(event(RideOrigin.APP, RideStatus.TERMINEE, passenger, 5));
-        new RideStepPush(ledger, devices, failing, new RideStepTexts())
+        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback)
                 .on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 6));
 
         PushMessage message = sender.sent().get(0);
@@ -196,5 +198,81 @@ class RideStepPushTests {
                 .doesNotContain(message.body())
                 .doesNotContain(passenger.toString());
         assertThat(message.toString()).doesNotContain(TOKEN_1);
+    }
+
+    // --- SMS de secours (L1-NOT-01, partie 3) : appareil non joignable = aucun envoi push accepté.
+
+    @Test
+    void noSmsWhenAPushWasAccepted() {
+        listener.on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3));
+
+        verifyNoInteractions(smsFallback);
+    }
+
+    @Test
+    void noSmsWhenAtLeastOneOfSeveralInstallationsWasReached() {
+        UUID bad = UUID.randomUUID();
+        when(devices.passengerInstallations(passenger))
+                .thenReturn(List.of(new Installation(bad, TOKEN_1), new Installation(UUID.randomUUID(), TOKEN_2)));
+        sender.rejectAsInvalid(TOKEN_1);
+
+        listener.on(event(RideOrigin.APP, RideStatus.SUR_PLACE, passenger, 3));
+
+        verifyNoInteractions(smsFallback);
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = RideStatus.class,
+            names = {"ACCEPTEE", "SUR_PLACE"})
+    void aSmsIsAskedForAPassengerWithoutActiveInstallation(RideStatus status) {
+        when(devices.passengerInstallations(passenger)).thenReturn(List.of());
+
+        listener.on(event(RideOrigin.APP, status, passenger, 3));
+
+        verify(smsFallback).sendFallback(ride, passenger, status);
+    }
+
+    @Test
+    void aSmsIsAskedAfterADefinitiveFailureOfThePush() {
+        sender.rejectAsInvalid(TOKEN_1);
+
+        listener.on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3));
+
+        verify(smsFallback).sendFallback(ride, passenger, RideStatus.ACCEPTEE);
+    }
+
+    @Test
+    void aSmsIsAskedWhenEveryAttemptOfThePushFailed() {
+        PushSender failing = message -> PushOutcome.FAILED;
+
+        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback)
+                .on(event(RideOrigin.APP, RideStatus.SUR_PLACE, passenger, 3));
+
+        verify(smsFallback).sendFallback(ride, passenger, RideStatus.SUR_PLACE);
+    }
+
+    @Test
+    void aSmsIsAskedWhenTheSenderRaisesUnexpectedly() {
+        PushSender failing = message -> {
+            throw new IllegalStateException("panne simulée");
+        };
+
+        new RideStepPush(ledger, devices, failing, new RideStepTexts(), smsFallback)
+                .on(event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3));
+
+        verify(smsFallback).sendFallback(ride, passenger, RideStatus.ACCEPTEE);
+    }
+
+    @Test
+    void aReplayedEventAsksForNoSecondSms() {
+        when(ledger.firstTime(ride, 3)).thenReturn(true, false);
+        when(devices.passengerInstallations(passenger)).thenReturn(List.of());
+        RideStatusChanged event = event(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3);
+
+        listener.on(event);
+        listener.on(event);
+
+        verify(smsFallback).sendFallback(ride, passenger, RideStatus.ACCEPTEE);
     }
 }

@@ -29,4 +29,13 @@ interface SmsGateway {
      *     contrôlée levée sans être déclarée l'annule aussi) ; son message ne contient jamais le code
      */
     void sendLoginCode(PhoneNumber recipient, LoginCode code, Language language);
+
+    /**
+     * Envoie le SMS de secours d'une étape de course (L1-NOT-01, partie 3). Le texte vient de {@code RideStepSmsTexts}
+     * (sans accent, GSM de base, 160 caractères) ; l'implémentation réelle le vérifie avec {@link SmsAlphabet} avant tout
+     * appel. L'appelant a déjà obtenu l'accord de {@link SmsSendPolicy}. Le texte n'est jamais journalisé.
+     *
+     * @throws SmsDeliveryException si le fournisseur refuse l'envoi ; son message ne contient ni le numéro ni le texte
+     */
+    void sendRideStep(PhoneNumber recipient, String text);
 }

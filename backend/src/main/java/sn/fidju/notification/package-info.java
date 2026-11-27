@@ -15,7 +15,7 @@
  * {@code PASSENGER} et {@code DRIVER}, {@code Idempotency-Key} obligatoire (table {@code notification_idempotent_requests},
  * migration V35, conservation de 30 jours). Une installation est rattachée à un seul compte (table {@code push_devices}) ;
  * une installation d'un autre compte n'est reprise qu'avec le jeton déjà enregistré (sinon {@code 409}) ; le jeton FCM n'est jamais renvoyé ni journalisé. Contrôleur, service, règles et idempotence restent en visibilité
- * package. Pas encore : SMS de secours (partie 3), durée de conservation des installations.
+ * package. Pas encore : durée de conservation des installations.
  *
  * <p>Notifications push des étapes (L1-NOT-01, partie 2) : l'écouteur {@code RideStepPush} reçoit {@link
  * sn.fidju.ride.RideStatusChanged} ; pour une course d'origine {@code APP} avec passager, {@code ACCEPTEE}, {@code
@@ -25,6 +25,12 @@
  * implémentations choisies par {@code fidju.notification.push.provider} : faux fournisseur ({@code fake}, profil {@code
  * dev} et tests), FCM HTTP v1 ({@code fcm}, compte de service hors du dépôt) et aucun envoi (défaut). Un jeton que FCM
  * déclare invalide supprime l'installation. Rien de cela n'est public.
+ *
+ * <p>SMS de secours (L1-NOT-01, partie 3) : quand le push d'une étape n'a atteint aucun appareil du passager (aucune
+ * installation, jeton invalide, échec), {@code RideStepSms} envoie un SMS pour {@code ACCEPTEE} et {@code SUR_PLACE}
+ * (jamais {@code TERMINEE}), au numéro lu par {@link sn.fidju.account.UserDirectory}, après {@code SmsSendPolicy} et par
+ * {@code SmsGateway.sendRideStep}. Un SMS au plus par course et par étape (table {@code ride_sms_notifications},
+ * migration V44). Textes dans {@code notification/sms-messages.properties}, sans accent ({@code SmsAlphabet}).
  *
  * <p>Dépend du paquet technique partagé, de l'API publique du module Comptes ({@code notification → account}, jamais
  * l'inverse : la SPI {@link sn.fidju.account.OtpSender} inverse la dépendance) et de l'événement du module Courses
