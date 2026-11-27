@@ -67,6 +67,7 @@ describe('App', () => {
       'Tarifs et zones',
       "Réglages d'attribution",
       'Paramètres de paiement',
+      "Paramètres d'escalade des alertes",
       'Support',
       'Comptes',
     ]);
@@ -120,6 +121,7 @@ describe('App', () => {
         'Tarifs et zones',
         "Réglages d'attribution",
         'Paramètres de paiement',
+        "Paramètres d'escalade des alertes",
         'Support',
         'Comptes',
       ],
