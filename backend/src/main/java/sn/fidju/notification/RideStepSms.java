@@ -15,8 +15,10 @@ import sn.fidju.ride.RideStatus;
  * appareil du passager : aucune installation active, ou aucun envoi accepté (jeton invalide, échec du fournisseur). Seuls
  * {@code ACCEPTEE} et {@code SUR_PLACE} envoient un SMS ; {@code TERMINEE} n'en envoie pas.
  *
- * <p>Un SMS au plus par course et par étape ({@link SmsFallbackLedger}), jamais retenté : ni délai d'attente, ni
- * plafond, ni nouvelle tentative propres à cette partie. Le numéro est celui du compte (annuaire du module Comptes), la
+ * <p>Un SMS au plus par course et par étape ({@link SmsFallbackLedger} : réservation validée dans sa propre transaction
+ * avant l'appel à la passerelle, donc conservée même si la transaction de l'écouteur est annulée ensuite), jamais retenté : ni délai d'attente, ni
+ * plafond, ni nouvelle tentative propres à cette partie. Le numéro est celui du compte (annuaire du module Comptes) ; un
+ * compte désactivé ne reçoit rien. La
  * politique d'envoi des SMS réels ({@link SmsSendPolicy} : liste fermée, plafond quotidien) précède la passerelle. Un
  * refus ou un échec est journalisé sans rien renvoyer à l'appelant : il n'annule ni le push ni l'écouteur.
  *
@@ -57,6 +59,10 @@ class RideStepSms {
             Optional<DirectoryUser> user = directory.findById(passengerId);
             if (user.isEmpty()) {
                 log.warn("SMS de secours : course {} statut {}, compte du passager inconnu, rien envoyé.", rideId, status);
+                return;
+            }
+            if (!user.get().enabled()) {
+                log.info("SMS de secours : course {} statut {}, compte du passager désactivé, rien envoyé.", rideId, status);
                 return;
             }
             policy.authorize(user.get().phoneNumber());

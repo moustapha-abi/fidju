@@ -145,4 +145,21 @@ class RideStepSmsTests {
                 .doesNotContain(texts.forStatus(RideStatus.SUR_PLACE).orElseThrow())
                 .doesNotContain(passenger.toString());
     }
+
+    @Test
+    void aDisabledAccountReceivesNothingAndTheLogsHoldNoPersonalData(CapturedOutput output) {
+        UUID disabled = UUID.randomUUID();
+        when(directory.findById(disabled))
+                .thenReturn(Optional.of(new DirectoryUser(
+                        disabled, PhoneNumber.of(NUMBER), "Prénom", "Nom", null, Set.of(Role.PASSENGER), false, null)));
+
+        sms.sendFallback(ride, disabled, RideStatus.ACCEPTEE);
+
+        verifyNoInteractions(policy, gateway);
+        assertThat(output.getAll())
+                .doesNotContain(NUMBER)
+                .doesNotContain("770000501")
+                .doesNotContain(disabled.toString())
+                .doesNotContain("Prénom");
+    }
 }

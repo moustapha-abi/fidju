@@ -70,6 +70,9 @@ class RideStepSmsIntegrationTests {
     @Autowired
     private RecordingGateway sms;
 
+    @Autowired
+    private SmsFallbackLedger smsLedger;
+
     private final List<UUID> passengers = new ArrayList<>();
     private final List<UUID> rides = new ArrayList<>();
 
@@ -157,7 +160,7 @@ class RideStepSmsIntegrationTests {
 
         await().atMost(WAIT).untilAsserted(() -> assertThat(sms.sent()).hasSize(1));
         assertThat(sms.sent().get(0).text())
-                .isEqualTo("Votre tricycle est la. Rejoignez-le au point de prise en charge.");
+                .isEqualTo("Votre tricycle est sur place. Rejoignez-le au point de prise en charge.");
         assertThat(smsRows(ride)).isEqualTo(1);
     }
 
@@ -218,6 +221,34 @@ class RideStepSmsIntegrationTests {
         assertThat(sms.sent()).isEmpty();
         assertThat(smsRows(ride)).isEqualTo(1);
         assertThat(output.getAll()).doesNotContain(UNLISTED).doesNotContain("770000699");
+    }
+
+    @Test
+    void theReservationSurvivesARollbackOfTheListenerTransactionAfterTheSend() {
+        UUID ride = UUID.randomUUID();
+        rides.add(ride);
+
+        try {
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                assertThat(smsLedger.reserve(ride, RideStatus.ACCEPTEE)).isTrue();
+                throw new IllegalStateException("annulation simulée après l'envoi");
+            });
+        } catch (IllegalStateException expected) {
+            // La transaction englobante est annulée.
+        }
+
+        assertThat(smsRows(ride)).isEqualTo(1);
+        assertThat(smsLedger.reserve(ride, RideStatus.ACCEPTEE)).isFalse();
+    }
+
+    @Test
+    void aDisabledAccountReceivesNoSms() {
+        UUID passenger = passenger("+221770000601");
+        jdbc.update("UPDATE fidju.users SET enabled = false WHERE id = ?", passenger);
+        publish(RideOrigin.APP, RideStatus.ACCEPTEE, passenger, 3, UUID.randomUUID());
+
+        awaitListenersDone();
+        assertThat(sms.sent()).isEmpty();
     }
 
     /** Passerelle « réelle » de test : garde en mémoire les SMS de course reçus. */

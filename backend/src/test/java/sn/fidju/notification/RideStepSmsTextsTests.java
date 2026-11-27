@@ -68,7 +68,7 @@ class RideStepSmsTextsTests {
         assertThat(texts.forStatus(RideStatus.ACCEPTEE).orElseThrow())
                 .isEqualTo("Course acceptee. Votre chauffeur est en route.");
         assertThat(texts.forStatus(RideStatus.SUR_PLACE).orElseThrow())
-                .isEqualTo("Votre tricycle est la. Rejoignez-le au point de prise en charge.");
+                .isEqualTo("Votre tricycle est sur place. Rejoignez-le au point de prise en charge.");
         for (RideStatus status : EnumSet.of(RideStatus.ACCEPTEE, RideStatus.SUR_PLACE)) {
             String text = texts.forStatus(status).orElseThrow();
             assertThat(text).doesNotContainIgnoringCase("fidju").doesNotContainPattern("[0-9{}%$]");
