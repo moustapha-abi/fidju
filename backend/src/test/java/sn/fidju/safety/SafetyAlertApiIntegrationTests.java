@@ -500,10 +500,9 @@ class SafetyAlertApiIntegrationTests {
         settingsInForce(600);
 
         assertThat(secondsBetweenCreationAndDeadline(alert)).isEqualTo(90L);
-        // Une alerte créée ensuite prend le nouveau délai.
-        UUID other = insertRide("EN_COURSE", driver, V1, shift);
+        // Une alerte créée ensuite (sur la même course : un chauffeur n'a qu'une course active) prend le nouveau délai.
         UUID second = UUID.fromString(JsonPath.read(
-                trigger(driver, "DRIVER", UUID.randomUUID(), body(other, LAT, LNG))
+                trigger(driver, "DRIVER", UUID.randomUUID(), body(ride, LAT, LNG))
                         .andReturn().getResponse().getContentAsString(),
                 "$.id"));
         assertThat(secondsBetweenCreationAndDeadline(second)).isEqualTo(600L);
@@ -545,7 +544,11 @@ class SafetyAlertApiIntegrationTests {
     @Test
     void aRefusedTriggerWritesNoDeadline() throws Exception {
         settingsInForce(90);
-        UUID ride = insertRide("TERMINEE", driver, V1, shift);
+        // Course terminée vue par le chauffeur attribué (comme le test des états non actifs) : 409, pas 404.
+        UUID ride = UUID.randomUUID();
+        doReturn(Optional.of(new RideParties(ride, RideStatus.TERMINEE, null, driver, V1, shift)))
+                .when(rideQueries)
+                .findParties(ride);
 
         expectProblem(trigger(driver, "DRIVER", UUID.randomUUID(), body(ride)), 409, "RIDE_NOT_ACTIVE");
 
