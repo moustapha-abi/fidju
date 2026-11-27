@@ -38,7 +38,7 @@ class SmsFallbackLedger {
     /** @return vrai si l'envoi de cette étape pour cette course est réservé maintenant, faux s'il l'était déjà */
     boolean reserve(UUID rideId, RideStatus status) {
         OffsetDateTime now = clock.instant().truncatedTo(ChronoUnit.MILLIS).atOffset(ZoneOffset.UTC);
-        Boolean reserved = ownTransaction.execute(status -> jdbc.update(
+        Boolean reserved = ownTransaction.execute(tx -> jdbc.update(
                         "INSERT INTO fidju.ride_sms_notifications (ride_id, status, created_at)"
                                 + " VALUES (:rideId, :status, :now) ON CONFLICT (ride_id, status) DO NOTHING",
                         new MapSqlParameterSource()
