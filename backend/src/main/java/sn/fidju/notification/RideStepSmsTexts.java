@@ -77,10 +77,15 @@ final class RideStepSmsTexts {
     /**
      * Texte du SMS d'escalade avec le numéro de flotte du tricycle, ou {@link #safetyEscalation()} si le numéro est
      * absent, vide, hors de l'alphabet des SMS ({@link SmsAlphabet}) ou si le texte dépasserait 160 caractères. Le numéro
-     * est une saisie du gestionnaire : il n'entre dans le texte qu'après ce contrôle.
+     * est une saisie du gestionnaire : il n'entre dans le texte qu'après ce contrôle. Un numéro qui contient un caractère
+     * de contrôle (saut de ligne, retour chariot, échappement…) est aussi écarté : l'alphabet des SMS admet le saut de
+     * ligne et le retour chariot, qui casseraient la phrase du texte validé.
      */
     String safetyEscalation(String fleetNumber) {
         if (fleetNumber == null || fleetNumber.isBlank()) {
+            return safetyEscalation();
+        }
+        if (fleetNumber.strip().chars().anyMatch(Character::isISOControl)) {
             return safetyEscalation();
         }
         String text = bundle.getString(SAFETY_ESCALATION_FLEET_KEY).replace(FLEET_NUMBER_PLACEHOLDER, fleetNumber.strip());
