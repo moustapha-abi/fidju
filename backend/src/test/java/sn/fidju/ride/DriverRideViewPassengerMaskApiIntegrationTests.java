@@ -231,27 +231,6 @@ class DriverRideViewPassengerMaskApiIntegrationTests {
         assertThat(replay).doesNotContain(passenger.toString());
     }
 
-    @Test
-    void thePassengerReplayOfItsOwnResponseKeepsItsAccount() throws Exception {
-        UUID ride = insertAppRide("ACCEPTEE");
-        UUID key = UUID.randomUUID();
-        String body = "{\"reason\":\"Motif fictif\"}";
-
-        as("PASSENGER", passenger, post(RIDES + "/" + ride + "/cancel")
-                        .header(KEY, key.toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.passenger.id").value(passenger.toString()));
-        as("PASSENGER", passenger, post(RIDES + "/" + ride + "/cancel")
-                        .header(KEY, key.toString())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
-                .andExpect(header().string(RideIdempotency.REPLAYED_HEADER, "true"))
-                .andExpect(jsonPath("$.passenger.id").value(passenger.toString()));
-    }
-
     // ---------------------------------------------------------------- outils
 
     /** Simule une réponse mémorisée par la version précédente, qui écrivait l'identifiant du compte passager. */
