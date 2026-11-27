@@ -349,6 +349,34 @@ class DispatchOfferApiIntegrationTests {
                 .doesNotContain("pickup").doesNotContain("passenger");
     }
 
+    /**
+     * ADR 0069, décision 3 : sur une course commandée depuis l'app (compte passager renseigné), la réponse de
+     * l'acceptation comme son rejeu n'ont ni {@code passenger.id}, ni l'identifiant du compte nulle part dans le corps.
+     */
+    @Test
+    void acceptingAnAppRideNeverGivesTheDriverThePassengerAccountNorOnReplay() throws Exception {
+        UUID passengerAccount = UUID.randomUUID();
+        UUID ride = insertAppRide(passengerAccount);
+        UUID offer = insertOffer(ride, driverA, V1, shiftA, 1, "PENDING", -5, 3600);
+        UUID key = UUID.randomUUID();
+
+        String first = accept(driverA, offer, key, null)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(ride.toString()))
+                .andExpect(jsonPath("$.status").value("ACCEPTEE"))
+                .andExpect(jsonPath("$.passenger.id").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String replay = accept(driverA, offer, key, null)
+                .andExpect(status().isOk())
+                .andExpect(header().string(DispatchIdempotency.REPLAYED_HEADER, "true"))
+                .andExpect(jsonPath("$.id").value(ride.toString()))
+                .andExpect(jsonPath("$.passenger.id").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(first).doesNotContain(passengerAccount.toString());
+        assertThat(replay).doesNotContain(passengerAccount.toString());
+    }
+
     @Test
     void theBodyIsOptional() throws Exception {
         UUID ride = insertRide(null, null, null, "RECHERCHE");
@@ -1061,6 +1089,23 @@ class DispatchOfferApiIntegrationTests {
                 offeredAfterSeconds,
                 expiresAfterSeconds,
                 status);
+        return id;
+    }
+
+    /** Course commandée depuis l'app par {@code passenger}, en recherche, sans client saisi. */
+    private UUID insertAppRide(UUID passenger) {
+        UUID id = UUID.randomUUID();
+        UUID fare = jdbc.queryForObject("SELECT id FROM fidju.fares WHERE effective_until IS NULL", UUID.class);
+        jdbc.update(
+                "INSERT INTO fidju.rides (id, origin, status, version, revision, passenger_id, pickup_point,"
+                        + " dropoff_point, fare_id, announced_price_xof, discount_xof, amount_due_xof, payment_method,"
+                        + " price_estimate_id, created_at) VALUES (?, 'APP', 'RECHERCHE', 2, 2, ?,"
+                        + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                        + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, ?, 500, 0, 500, 'CASH', ?, now())",
+                id,
+                passenger,
+                fare,
+                UUID.randomUUID());
         return id;
     }
 

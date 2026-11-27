@@ -3,7 +3,9 @@ package sn.fidju.ride;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import sn.fidju.account.Role;
+import sn.fidju.shared.PassengerAccountMask;
 
 /**
  * Appelant de {@code getRide}, {@code listRides} et {@code listRideEvents}, et règle d'accès du contrat : le passager
@@ -86,6 +88,21 @@ record RideReader(UUID userId, Set<Role> roles, UUID callingVehicleId) {
      */
     boolean seesActorAccounts() {
         return isBackOffice() || roles.contains(Role.DRIVER);
+    }
+
+    /**
+     * Vrai si l'appelant ne doit pas recevoir l'identifiant du compte d'un auteur de rôle {@code authorRole} : le
+     * chauffeur ne reçoit jamais celui d'un passager (ADR 0069, décision 3 ; contrat 3.15.0). Le back-office et le
+     * passager ne sont pas concernés ici.
+     */
+    boolean hidesAccountOf(String authorRole) {
+        return hidesPassengerAccount() && Role.PASSENGER.name().equals(authorRole);
+    }
+
+    /** Vrai si la vue de l'appelant est celle du chauffeur ({@link PassengerAccountMask#appliesTo}, règle unique). */
+    boolean hidesPassengerAccount() {
+        return PassengerAccountMask.appliesTo(
+                roles.stream().map(Role::name).collect(Collectors.toUnmodifiableSet()));
     }
 
     /**

@@ -3,7 +3,9 @@ package sn.fidju.payment;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import sn.fidju.ride.RideQueries;
+import sn.fidju.shared.PassengerAccountMask;
 
 /**
  * Appelant à qui une réponse REST rend un paiement (schéma {@code Payment}), et ce qu'elle lui en montre.
@@ -60,6 +62,20 @@ record PaymentReader(UUID userId, Set<String> authorities) {
             return true;
         }
         return authorities.contains(PASSENGER_AUTHORITY) && userId.equals(ride.passengerId());
+    }
+
+    static final String PASSENGER_ROLE = "PASSENGER";
+
+    private static final String ROLE_PREFIX = "ROLE_";
+
+    /**
+     * Vrai si l'appelant porte le rôle {@code DRIVER}, même avec un rôle du back-office (option A) : il ne reçoit
+     * jamais l'identifiant du compte d'un passager (ADR 0069, décision 3 ; contrat 3.15.0).
+     */
+    boolean hidesPassengerAccount() {
+        return PassengerAccountMask.appliesTo(authorities.stream()
+                .map(authority -> authority.startsWith(ROLE_PREFIX) ? authority.substring(ROLE_PREFIX.length()) : authority)
+                .collect(Collectors.toUnmodifiableSet()));
     }
 
     /** Vrai si l'appelant porte le rôle {@code SUPPORT} : son accès aux courses servies est journalisé. */

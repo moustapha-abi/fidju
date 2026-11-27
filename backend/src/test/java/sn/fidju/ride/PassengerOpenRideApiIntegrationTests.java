@@ -318,6 +318,8 @@ class PassengerOpenRideApiIntegrationTests {
         String replay = create(passenger, key, body)
                 .andExpect(status().isCreated())
                 .andExpect(header().string(RideIdempotency.REPLAYED_HEADER, "true"))
+                // ADR 0069 : le masquage du compte ne touche que le chauffeur ; le passager le garde au rejeu.
+                .andExpect(jsonPath("$.passenger.id").value(passenger.toString()))
                 .andReturn().getResponse().getContentAsString();
 
         assertThat(JSON.readTree(replay)).isEqualTo(JSON.readTree(first));

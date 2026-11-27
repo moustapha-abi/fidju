@@ -428,6 +428,35 @@ class SafetyRatingApiIntegrationTests {
         assertThat(ratingCount()).isEqualTo(1);
     }
 
+    /**
+     * Réponse mémorisée avant le contrat 3.15.0 : elle portait {@code targetUserId}. Le masquage est fait à la
+     * restitution, pas au corps stocké ; le rejeu au chauffeur rend {@code null}.
+     */
+    @Test
+    void aRatingResponseStoredBeforeThe3150ContractIsMaskedOnReplay() throws Exception {
+        UUID passenger = UUID.randomUUID();
+        UUID ride = insertAppRide("TERMINEE", passenger);
+        UUID key = UUID.randomUUID();
+
+        rate(driver, "DRIVER", key, body(ride, 4)).andExpect(status().isCreated());
+        int updated = jdbc.update(
+                "UPDATE fidju.safety_idempotent_requests SET response_body = jsonb_set(response_body::jsonb,"
+                        + " '{targetUserId}', to_jsonb(?::text))::text WHERE caller_id = ? AND idempotency_key = ?",
+                passenger.toString(),
+                driver,
+                key);
+        assertThat(updated).isEqualTo(1);
+
+        String replayed = rate(driver, "DRIVER", key, body(ride, 4))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Idempotent-Replayed", "true"))
+                .andExpect(jsonPath("$.targetUserId").value(org.hamcrest.Matchers.nullValue()))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(replayed).doesNotContain(passenger.toString());
+        assertThat(ratingCount()).isEqualTo(1);
+    }
+
     @Test
     void theSameKeyWithAnotherBodyIsRefused() throws Exception {
         UUID ride = insertAppRide("TERMINEE", UUID.randomUUID());

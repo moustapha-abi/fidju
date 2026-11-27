@@ -178,7 +178,8 @@ class PassengerRideRulesTests {
 
     /**
      * Course de l'app : {@code passenger.id} est le compte, {@code displayName} et {@code phoneNumber} restent nuls
-     * (pas de profil passager), pour tout lecteur et à tout statut.
+     * (pas de profil passager), pour tout lecteur et à tout statut. Le chauffeur seul ne reçoit pas le compte
+     * (ADR 0069, décision 3).
      */
     @Test
     void anAppRideShowsTheAccountButNeitherNameNorPhone() {
@@ -187,7 +188,11 @@ class PassengerRideRulesTests {
                 Set.of(Role.DRIVER), Set.of(Role.OPERATOR), Set.of(Role.SUPPORT), Set.of(Role.PASSENGER))) {
             PassengerSummary summary = PassengerSummary.of(ride, new RideReader(UUID.randomUUID(), roles));
             assertThat(summary).as(roles.toString()).isNotNull();
-            assertThat(summary.id()).isEqualTo(PASSENGER);
+            if (roles.equals(Set.of(Role.DRIVER))) {
+                assertThat(summary.id()).as(roles.toString()).isNull();
+            } else {
+                assertThat(summary.id()).as(roles.toString()).isEqualTo(PASSENGER);
+            }
             assertThat(summary.displayName()).isNull();
             assertThat(summary.phoneNumber()).isNull();
         }

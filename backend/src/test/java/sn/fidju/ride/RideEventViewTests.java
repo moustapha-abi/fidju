@@ -40,6 +40,20 @@ class RideEventViewTests {
         assertThat(view.actor().displayName()).isNull();
     }
 
+    /** ADR 0069, décision 3 : le chauffeur ne reçoit jamais le compte d'un passager auteur ; le rôle reste. */
+    @Test
+    void aDriverDoesNotSeeTheAccountOfAPassengerAuthorButTheBackOfficeDoes() {
+        UUID passenger = UUID.randomUUID();
+        StoredRideEvent byPassenger = event(1, RideStatus.DEMANDEE, passenger, "PASSENGER", null);
+
+        RideEventView seenByDriver = RideEventView.of(byPassenger, cancelled(), reader(Role.DRIVER));
+        RideEventView seenByOperator = RideEventView.of(byPassenger, cancelled(), reader(Role.OPERATOR));
+
+        assertThat(seenByDriver.actor().userId()).isNull();
+        assertThat(seenByDriver.actor().role()).isEqualTo("PASSENGER");
+        assertThat(seenByOperator.actor().userId()).isEqualTo(passenger);
+    }
+
     /** Contrat muet pour le passager : lecture la plus restrictive, aucun identifiant de compte. */
     @Test
     void aPassengerSeesTheRoleOfTheAuthorButNotItsAccount() {

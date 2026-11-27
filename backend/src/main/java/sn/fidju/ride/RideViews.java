@@ -67,7 +67,10 @@ final class RideViews {
                 // Course commandée depuis l'app : le compte du passager seulement. Nom et numéro restent nuls tant que
                 // le profil du passager n'existe pas (module account) : rien n'est déduit ni inventé. Gardé tel quel
                 // par l'anonymisation (contrat, schéma Ride : « passenger.id est gardé »).
-                return ride.passengerId() == null ? null : new PassengerSummary(ride.passengerId(), null, null);
+                // Vue du chauffeur : identifiant du compte masqué, clé absente (ADR 0069, décision 3).
+                return ride.passengerId() == null
+                        ? null
+                        : new PassengerSummary(reader.hidesPassengerAccount() ? null : ride.passengerId(), null, null);
             }
             // Le passager ne lit que des courses de son compte, sans client saisi : s'il en allait autrement, il ne
             // verrait jamais le numéro d'un tiers.
@@ -102,7 +105,10 @@ final class RideViews {
             }
             // Le contrat ne dit rien du compte auteur pour le passager (il peut être celui du chauffeur ou d'un
             // opérateur) : seul le rôle lui est servi, comme dans le journal des événements.
-            UUID byUserId = reader.isPassengerOnly() ? null : cancellation.byUserId();
+            // Vue du chauffeur : le compte d'un passager auteur est masqué, clé absente (ADR 0069, décision 3).
+            UUID byUserId = reader.isPassengerOnly() || reader.hidesAccountOf(cancellation.byRole().name())
+                    ? null
+                    : cancellation.byUserId();
             return new CancellationView(
                     new ActorView(byUserId, cancellation.byRole().name(), null),
                     cancellation.reason(),
@@ -260,7 +266,9 @@ final class RideViews {
             String reason = event.toStatus() == RideStatus.ANNULEE && cancellation != null
                     ? cancellation.reason()
                     : null;
-            UUID actorUserId = reader.seesActorAccounts() ? event.actorUserId() : null;
+            UUID actorUserId = reader.seesActorAccounts() && !reader.hidesAccountOf(event.actorRole())
+                    ? event.actorUserId()
+                    : null;
             return new RideEventView(
                     event.id(),
                     event.rideId(),

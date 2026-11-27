@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.Optional;
@@ -80,6 +81,23 @@ class SafetyAlertServiceTests {
         assertThat(opening.raisedByRole()).isEqualTo(Role.DRIVER);
         assertThat(opening.position()).isEqualTo(POINT);
         assertThat(alert.get("type").asText()).isEqualTo("SAFETY");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void aDriverCumulatingABackOfficeRoleGetsTheAlertWithoutThePassengerAccount(Role backOffice) {
+        when(rides.findParties(RIDE))
+                .thenReturn(Optional.of(new RideParties(RIDE, RideStatus.EN_COURSE, PASSENGER, DRIVER, VEHICLE, SHIFT)));
+        ObjectNode stored = JSON.createObjectNode().put("type", "SAFETY");
+        stored.putObject("passenger").put("id", PASSENGER.toString());
+        when(registry.openSafetyAlert(any(SafetyAlertOpening.class)))
+                .thenReturn(new OpenedSafetyAlert(ALERT, CREATED_AT, stored));
+
+        SafetyCaller cumulated = new SafetyCaller(DRIVER, Set.of(Role.DRIVER, backOffice), VEHICLE);
+
+        JsonNode alert = service.trigger(cumulated, order(POINT));
+
+        assertThat(alert.path("passenger").has("id")).isFalse();
     }
 
     @ParameterizedTest

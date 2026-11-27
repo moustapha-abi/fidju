@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import sn.fidju.account.Role;
 import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.RideParties;
+import sn.fidju.shared.PassengerAccountMask;
 import sn.fidju.tracking.AlertRegistry;
 import sn.fidju.tracking.AlertRegistry.OpenedSafetyAlert;
 import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
@@ -102,7 +103,10 @@ class SafetyAlertService {
                 ride.rideId(),
                 caller.userId(),
                 role.name());
-        return opened.alert();
+        // Alerte déclenchée par le chauffeur : sans passenger.id (ADR 0069, décision 3). La route est réservée à
+        // PASSENGER et DRIVER (aucun accès au titre du back-office) : le rôle effectif de l'auteur décide, même si son
+        // jeton porte aussi un rôle du back-office.
+        return role == Role.DRIVER ? PassengerAccountMask.applyTo(opened.alert()) : opened.alert();
     }
 
     /**

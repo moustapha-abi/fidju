@@ -97,6 +97,20 @@ class SafetyRatingServiceTests {
         assertThat(rating.comment()).isNull();
     }
 
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"OPERATOR", "FLEET_MANAGER", "SUPPORT", "ADMIN"})
+    void aDriverCumulatingABackOfficeRoleStillNeverLearnsThePassengerAccount(Role backOffice) {
+        ride(RideStatus.TERMINEE, PASSENGER);
+        accept();
+
+        SafetyCaller cumulated = new SafetyCaller(DRIVER, Set.of(Role.DRIVER, backOffice), VEHICLE);
+
+        RatingView rating = service.rate(cumulated, order(5, null));
+
+        verify(repository).insert(any(), eq(RIDE), eq(DRIVER), eq("DRIVER"), eq(PASSENGER), eq(5), isNull(), any());
+        assertThat(rating.targetUserId()).isNull();
+    }
+
     @Test
     void theDriverRatesAClientWithoutAccount() {
         ride(RideStatus.TERMINEE, null);
