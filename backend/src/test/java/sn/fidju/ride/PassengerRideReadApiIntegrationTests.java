@@ -223,8 +223,10 @@ class PassengerRideReadApiIntegrationTests {
     @Test
     void theListHoldsOnlyTheRidesOfThePassengerNewestFirst() throws Exception {
         UUID oldest = insertAppRide(passenger, "PAYEE", "2026-10-30T08:00:00Z", true);
-        UUID newest = insertAppRide(passenger, "RECHERCHE", "2026-10-30T10:00:00Z", false);
+        // ANNULEE écrite avant RECHERCHE : elle passe par RECHERCHE à l'insertion, et une seule course ouverte par
+        // passager est admise (V45, ADR 0069).
         UUID middle = insertAppRide(passenger, "ANNULEE", "2026-10-30T09:00:00Z", false);
+        UUID newest = insertAppRide(passenger, "RECHERCHE", "2026-10-30T10:00:00Z", false);
         insertAppRide(otherPassenger, "RECHERCHE", "2026-10-30T11:00:00Z", false);
         insertRide("HELEE", null, "TERMINEE", "2026-10-30T12:00:00Z", true, null);
         insertRide("OPERATEUR", null, "RECHERCHE", "2026-10-30T13:00:00Z", false, PHONE);
@@ -281,8 +283,9 @@ class PassengerRideReadApiIntegrationTests {
 
     @Test
     void theFiltersOnlyApplyToTheRidesOfThePassenger() throws Exception {
-        UUID searching = insertAppRide(passenger, "RECHERCHE", "2026-10-30T08:00:00Z", false);
+        // ANNULEE écrite avant RECHERCHE : une seule course ouverte par passager (V45, ADR 0069).
         insertAppRide(passenger, "ANNULEE", "2026-10-30T09:00:00Z", false);
+        UUID searching = insertAppRide(passenger, "RECHERCHE", "2026-10-30T08:00:00Z", false);
         insertAppRide(otherPassenger, "RECHERCHE", "2026-10-30T10:00:00Z", false);
 
         String byStatus = as(passenger, get(RIDES).param("status", "RECHERCHE"))
