@@ -51,7 +51,9 @@ import sn.fidju.tracking.PositionRepository.NewPosition;
  *   <li>si le point en service le plus récent du lot est enregistré et plus récent que la dernière position en service
  *       connue du véhicule avant le lot, le message {@code VEHICLE_POSITION} est préparé pour
  *       {@code /topic/fleet/positions} ({@link FleetPositionMessages}), puis envoyé après la validation de la
- *       transaction. Un lot de points anciens renvoyés après une coupure est stocké sans être diffusé.
+ *       transaction. Un lot de points anciens renvoyés après une coupure est stocké sans être diffusé ;
+ *   <li>pour ce même point, les {@link VehiclePositionObserver} (SPI, {@code DRIVER_POSITION} du module {@code ride}) sont
+ *       appelés après la validation de la transaction ({@link VehiclePositionNotifier}), avec le service du lot.
  * </ol>
  *
  * <p>Le service peut être fermé : les points mesurés pendant sa période et renvoyés après une coupure sont acceptés.
@@ -70,6 +72,7 @@ class PositionService {
     private final SilentTabletAlerts silentTablets;
     private final OutOfZoneAlerts outOfZone;
     private final FleetPositionMessages fleetPositions;
+    private final VehiclePositionNotifier observers;
     private final Clock clock;
 
     PositionService(
@@ -79,6 +82,7 @@ class PositionService {
             SilentTabletAlerts silentTablets,
             OutOfZoneAlerts outOfZone,
             FleetPositionMessages fleetPositions,
+            VehiclePositionNotifier observers,
             Clock clock) {
         this.shifts = shifts;
         this.positions = positions;
@@ -86,6 +90,7 @@ class PositionService {
         this.silentTablets = silentTablets;
         this.outOfZone = outOfZone;
         this.fleetPositions = fleetPositions;
+        this.observers = observers;
         this.clock = clock;
     }
 
@@ -164,6 +169,10 @@ class PositionService {
             LatestPosition live = FleetPositionMessages.livePosition(before, latestOnDuty(vehicleId), newestOnDuty);
             if (live != null) {
                 fleetPositions.vehiclePosition(vehicleId, live);
+                // Même point que VEHICLE_POSITION : les observateurs (DRIVER_POSITION du module Courses) sont appelés
+                // après la validation de la transaction.
+                observers.notifyAfterCommit(new VehiclePositionUpdate(
+                        vehicleId, shift.shiftId(), live.recordedAt(), live.point(), live.headingDegrees()));
             }
         }
         log.info("Positions du service {} (chauffeur {}, tablette {}, véhicule {}) : {} enregistrées, {} doublons,"
