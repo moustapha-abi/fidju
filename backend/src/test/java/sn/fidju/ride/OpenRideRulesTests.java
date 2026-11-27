@@ -40,29 +40,63 @@ class OpenRideRulesTests {
         assertThat(RideStatus.EN_COURSE.isActive()).isTrue();
     }
 
-    @Test
-    void theOpenRideViolationIsRecognisedByTheNameOfTheIndexInTheCauseChain() {
-        SQLException violation = new SQLException(
-                "ERROR: duplicate key value violates unique constraint \"rides_open_passenger_uk\"", "23505");
+    /** Forme de {@code ServerErrorMessage} du pilote PostgreSQL : seul {@code getConstraint()} est lu. */
+    public static class FakeServerError {
+        private final String constraint;
 
-        assertThat(RideRepository.violatesOpenPassengerIndex(violation)).isTrue();
-        assertThat(RideRepository.violatesOpenPassengerIndex(new DuplicateKeyException("insertion", violation)))
-                .isTrue();
+        FakeServerError(String constraint) {
+            this.constraint = constraint;
+        }
+
+        public String getConstraint() {
+            return constraint;
+        }
+    }
+
+    /** Forme de {@code PSQLException} : un {@code SQLException} qui expose {@code getServerErrorMessage()}. */
+    public static class FakeDriverException extends SQLException {
+        private static final long serialVersionUID = 1L;
+        private final transient FakeServerError server;
+
+        FakeDriverException(String message, String sqlState, String constraint) {
+            super(message, sqlState);
+            this.server = constraint == null ? null : new FakeServerError(constraint);
+        }
+
+        public FakeServerError getServerErrorMessage() {
+            return server;
+        }
+    }
+
+    /** Reconnue par le nom de la contrainte du serveur, quelle que soit la langue du message (lc_messages). */
+    @Test
+    void theOpenRideViolationIsRecognisedByTheConstraintNameWhateverTheMessageLanguage() {
+        SQLException french = new FakeDriverException(
+                "ERREUR: la valeur d'une clé dupliquée rompt la contrainte unique", "23505", "rides_open_passenger_uk");
+        SQLException upperCase = new FakeDriverException("x", "23505", "RIDES_OPEN_PASSENGER_UK");
+
+        assertThat(RideRepository.violatesOpenPassengerIndex(french)).isTrue();
+        assertThat(RideRepository.violatesOpenPassengerIndex(new DuplicateKeyException("insertion", french))).isTrue();
+        assertThat(RideRepository.violatesOpenPassengerIndex(upperCase)).isTrue();
     }
 
     @Test
     void anotherViolationIsNotTakenForTheOpenRideRefusal() {
-        SQLException primaryKey = new SQLException(
-                "ERROR: duplicate key value violates unique constraint \"rides_pk\"", "23505");
-        SQLException otherIndexWithAPrefix = new SQLException(
-                "ERROR: duplicate key value violates unique constraint \"rides_open_passenger_uk_other\"", "23505");
-        SQLException wrongState = new SQLException(
-                "ERROR: new row violates check constraint \"rides_open_passenger_uk\"", "23514");
+        SQLException primaryKey = new FakeDriverException("x", "23505", "rides_pk");
+        SQLException otherIndexWithAPrefix = new FakeDriverException("x", "23505", "rides_open_passenger_uk_other");
+        SQLException wrongState = new FakeDriverException("x", "23514", "rides_open_passenger_uk");
+        // Le texte seul ne suffit pas : sans nom de contrainte du serveur, ce n'est pas reconnu.
+        SQLException messageOnly = new SQLException(
+                "ERROR: duplicate key value violates unique constraint \"rides_open_passenger_uk\"", "23505");
+        SQLException noServerMessage = new FakeDriverException(
+                "ERROR: duplicate key value violates unique constraint \"rides_open_passenger_uk\"", "23505", null);
 
         assertThat(RideRepository.violatesOpenPassengerIndex(new DuplicateKeyException("insertion", primaryKey)))
                 .isFalse();
         assertThat(RideRepository.violatesOpenPassengerIndex(otherIndexWithAPrefix)).isFalse();
         assertThat(RideRepository.violatesOpenPassengerIndex(wrongState)).isFalse();
+        assertThat(RideRepository.violatesOpenPassengerIndex(messageOnly)).isFalse();
+        assertThat(RideRepository.violatesOpenPassengerIndex(noServerMessage)).isFalse();
         assertThat(RideRepository.violatesOpenPassengerIndex(new IllegalStateException("autre"))).isFalse();
     }
 

@@ -17,6 +17,10 @@
 -- possible avant cette règle), la migration s'arrête avec un message qui ne cite que le nombre de comptes concernés,
 -- jamais un identifiant : la reprise de ces données est une décision humaine.
 
+-- Verrou en partage jusqu'à la fin de la migration : aucune écriture sur rides entre le contrôle et la création de
+-- l'index (les lectures restent possibles).
+LOCK TABLE rides IN SHARE MODE;
+
 DO $$
 DECLARE
     offenders bigint;

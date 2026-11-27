@@ -278,18 +278,33 @@ class RideRepository {
         return true;
     }
 
-    /** Violation d'unicité (SQLSTATE 23505) de l'index des courses ouvertes, reconnue par son nom. */
+    /**
+     * Violation d'unicité (SQLSTATE 23505) de l'index des courses ouvertes, reconnue par le nom de la contrainte que le
+     * serveur indique ({@code PSQLException.getServerErrorMessage().getConstraint()}), jamais par le texte du message,
+     * qui dépend de {@code lc_messages}. Le pilote n'existe qu'à l'exécution : il est lu par réflexion.
+     */
     static boolean violatesOpenPassengerIndex(Throwable failure) {
         Throwable cause = failure;
         for (int depth = 0; cause != null && depth < 10; depth++, cause = cause.getCause()) {
             if (cause instanceof SQLException sql
                     && "23505".equals(sql.getSQLState())
-                    && sql.getMessage() != null
-                    && sql.getMessage().contains("\"" + OPEN_PASSENGER_INDEX + "\"")) {
+                    && OPEN_PASSENGER_INDEX.equalsIgnoreCase(constraintName(sql))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static String constraintName(SQLException sql) {
+        try {
+            Object message = sql.getClass().getMethod("getServerErrorMessage").invoke(sql);
+            if (message == null) {
+                return null;
+            }
+            return message.getClass().getMethod("getConstraint").invoke(message) instanceof String name ? name : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
     }
 
     void insert(StoredRide ride) {

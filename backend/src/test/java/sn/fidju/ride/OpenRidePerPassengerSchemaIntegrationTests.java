@@ -3,6 +3,11 @@ package sn.fidju.ride;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -12,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -95,6 +101,56 @@ class OpenRidePerPassengerSchemaIntegrationTests {
         assertThat(RideRepository.OPEN_STATUSES)
                 .containsExactly(
                         "DEMANDEE", "RECHERCHE", "DISPATCH_OPERATEUR", "ACCEPTEE", "SUR_PLACE", "EN_COURSE", "TERMINEE");
+    }
+
+    /**
+     * Rejoue le verrou et le bloc {@code DO} de V45 sur une base qui contient déjà deux courses ouvertes du même
+     * compte (index retiré dans une transaction du rôle propriétaire, annulée à la fin : rien ne reste). L'exception
+     * donne le nombre de comptes concernés, jamais leur identifiant.
+     */
+    @Test
+    void theMigrationGuardStopsOnTwoOpenRidesAndNamesNoAccount() throws Exception {
+        String migration = new ClassPathResource("db/migration/V45__ride_one_open_per_passenger.sql")
+                .getContentAsString(StandardCharsets.UTF_8);
+        int lock = migration.indexOf("LOCK TABLE rides IN SHARE MODE;");
+        int doBlock = migration.indexOf("DO $$");
+        assertThat(lock).as("verrou avant le bloc DO").isNotNegative().isLessThan(doBlock);
+        String guard = migration.substring(lock, migration.indexOf("$$;", doBlock) + 3);
+        UUID passenger = UUID.randomUUID();
+
+        try (Connection connection = DriverManager.getConnection(
+                TestDatabase.container().getJdbcUrl(), TestDatabase.MIGRATION_USER, TestDatabase.MIGRATION_PASSWORD)) {
+            connection.setAutoCommit(false);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET search_path TO fidju, public");
+                statement.execute("DROP INDEX rides_open_passenger_uk");
+                for (String rideStatus : List.of("RECHERCHE", "TERMINEE")) {
+                    statement.execute(
+                            "INSERT INTO rides (id, origin, status, version, revision, pickup_point, dropoff_point,"
+                                    + " fare_id, announced_price_xof, discount_xof, amount_due_xof, payment_method,"
+                                    + " price_estimate_id, passenger_id, created_at) VALUES ('" + UUID.randomUUID()
+                                    + "', 'APP', '" + rideStatus + "', 1, 1,"
+                                    + " ST_SetSRID(ST_MakePoint(0.2, 0.1), 4326)::geography,"
+                                    + " ST_SetSRID(ST_MakePoint(0.4, 0.3), 4326)::geography, '" + fare
+                                    + "', 500, 0, 500, 'CASH', '" + UUID.randomUUID() + "', '" + passenger
+                                    + "', now())");
+                }
+
+                assertThatThrownBy(() -> statement.execute(guard))
+                        .isInstanceOf(SQLException.class)
+                        .hasMessageContaining("1 compte(s) passager ont plusieurs courses ouvertes")
+                        .hasMessageNotContaining(passenger.toString());
+            } finally {
+                connection.rollback();
+            }
+        }
+
+        assertThat(count()).isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT count(*) FROM pg_indexes WHERE schemaname = 'fidju' AND indexname = ?",
+                        Integer.class,
+                        OPEN_INDEX))
+                .isEqualTo(1);
     }
 
     // ---------------------------------------------------------------- ce que la base refuse et accepte
