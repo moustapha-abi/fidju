@@ -28,6 +28,7 @@ import sn.fidju.ride.RideQueries;
 import sn.fidju.ride.RideQueries.UnpaidRide;
 import sn.fidju.ride.RideQueries.UnpaidRideCriteria;
 import sn.fidju.ride.RideQueries.UnpaidRidePosition;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Borne de séjour de {@code listUnpaidRides} (ADR 0061, décision 9) : une course est listée tant que l'heure du serveur
@@ -245,6 +246,11 @@ class UnpaidRideListingBoundTests {
 
         @Override
         public Optional<RideParties> findParties(UUID rideId) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Optional<PhoneNumber> findOperatorCustomerPhone(UUID rideId) {
             throw new UnsupportedOperationException();
         }
 
