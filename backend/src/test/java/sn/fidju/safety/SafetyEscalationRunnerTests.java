@@ -18,8 +18,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,6 +46,7 @@ class SafetyEscalationRunnerTests {
 
     private static final Instant NOW = Instant.parse("2026-11-27T10:00:00.123456Z");
     private static final Instant SERVER_TIME = Instant.parse("2026-11-27T10:00:00.123Z");
+    private static final Duration BUDGET = Duration.ofSeconds(10);
     private static final PhoneNumber A = PhoneNumber.of("+221770000801");
     private static final PhoneNumber B = PhoneNumber.of("+221770000802");
     private static final PhoneNumber C = PhoneNumber.of("+221770000803");
@@ -55,6 +58,23 @@ class SafetyEscalationRunnerTests {
     private SafetyEscalationSettingsService settings;
     private SafetyEscalationSms sms;
     private SafetyEscalationRunner runner;
+    private final AtomicReference<Instant> time = new AtomicReference<>(NOW);
+    private final Clock clock = new Clock() {
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return time.get();
+        }
+    };
 
     @BeforeEach
     void setUp() {
@@ -67,43 +87,43 @@ class SafetyEscalationRunnerTests {
                 escalations,
                 settings,
                 sms,
-                new SafetyEscalationProperties(Duration.ofSeconds(10), 20),
-                Clock.fixed(NOW, ZoneOffset.UTC),
+                new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET),
+                clock,
                 mock(PlatformTransactionManager.class));
         when(settings.current()).thenReturn(Optional.of(new SafetyEscalationSettings(90, List.of(A, B, C))));
-        when(sms.send(any())).thenReturn(new SafetyEscalationSms.Result(3, 0));
+        when(sms.send(any(), any())).thenReturn(new SafetyEscalationSms.Result(3, 0));
     }
 
     @Test
     void anOverdueUnacknowledgedAlertGetsTheSmsThenTheSendingTimeAndTheOutcome() {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.AWAITING);
 
         assertThat(runner.run()).isEqualTo(1);
 
         InOrder order = inOrder(escalations, sms, queue);
         order.verify(escalations).claim(ALERT_1);
-        order.verify(sms).send(List.of(A, B, C));
+        order.verify(sms).send(List.of(A, B, C), BUDGET);
         order.verify(escalations).markEscalatedBySms(ALERT_1);
         order.verify(queue).record(ALERT_1, Outcome.SENT, SERVER_TIME);
     }
 
     @Test
     void theRecipientsAreTheNumbersInForceAtSendingTimeNotThoseOfTheCreation() {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.AWAITING);
         // Les numéros changent entre la création de l'alerte et l'envoi : seule la lecture à l'envoi compte.
         when(settings.current()).thenReturn(Optional.of(new SafetyEscalationSettings(30, List.of(C))));
 
         runner.run();
 
-        verify(sms).send(List.of(C));
-        verify(sms, never()).send(List.of(A, B, C));
+        verify(sms).send(List.of(C), BUDGET);
+        verify(sms, never()).send(List.of(A, B, C), BUDGET);
     }
 
     @Test
     void anAlertAcknowledgedOrClosedAtTheDeadlineGetsNoSmsAndItsOutcomeIsRecordedOnce() {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.CLOSED);
 
         assertThat(runner.run()).isZero();
@@ -115,7 +135,7 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void anAlertBeingHandledByAnotherInstanceIsLeftAloneAndNoOutcomeIsRecorded() {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.UNAVAILABLE);
 
         assertThat(runner.run()).isZero();
@@ -127,7 +147,7 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void noDueAlertMeansNothingToDo() {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of());
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of());
 
         assertThat(runner.run()).isZero();
 
@@ -136,19 +156,19 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void theSelectionAsksForTheDeadlinesPassedAtTheServerTimeWhateverTheirAge() {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of());
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of());
 
         runner.run();
 
         // Une seule borne : « échéance passée à l'heure du serveur » ; aucune borne basse (alerte très en retard).
-        verify(queue).due(SERVER_TIME, 20);
+        verify(queue).due(SERVER_TIME, 20, Set.of());
     }
 
     @Test
     void whenNoSmsLeftNothingIsMarkedAndNoOutcomeIsRecordedSoTheNextPassTriesAgain(CapturedOutput output) {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.AWAITING);
-        when(sms.send(any())).thenReturn(new SafetyEscalationSms.Result(0, 3));
+        when(sms.send(any(), any())).thenReturn(new SafetyEscalationSms.Result(0, 3));
 
         assertThat(runner.run()).isZero();
 
@@ -159,9 +179,9 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void whenAtLeastOneRecipientReceivedTheSmsTheAlertIsMarkedSent() {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.AWAITING);
-        when(sms.send(any())).thenReturn(new SafetyEscalationSms.Result(1, 2));
+        when(sms.send(any(), any())).thenReturn(new SafetyEscalationSms.Result(1, 2));
 
         assertThat(runner.run()).isEqualTo(1);
 
@@ -171,7 +191,7 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void missingSettingsSendNothingAndLeaveTheAlertToDo() {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.AWAITING);
         when(settings.current()).thenReturn(Optional.empty());
 
@@ -183,7 +203,7 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void anErrorOnOneAlertDoesNotStopTheNextOneAndItsMessageIsNeverLogged(CapturedOutput output) {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1, ALERT_2));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1, ALERT_2));
         when(escalations.claim(any())).thenReturn(Claim.AWAITING);
         doThrow(new IllegalStateException("panne " + A.value())).when(escalations).markEscalatedBySms(ALERT_1);
 
@@ -197,7 +217,7 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void theScheduledPassNeverLetsAnExceptionEscape(CapturedOutput output) {
-        when(queue.due(any(), anyInt())).thenThrow(new IllegalStateException("base indisponible " + B.value()));
+        when(queue.due(any(), anyInt(), any())).thenThrow(new IllegalStateException("base indisponible " + B.value()));
 
         assertThatCode(runner::runOnSchedule).doesNotThrowAnyException();
 
@@ -206,7 +226,7 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void theLogsCarryAlertIdentifiersAndCountsOnly(CapturedOutput output) {
-        when(queue.due(SERVER_TIME, 20)).thenReturn(List.of(ALERT_1));
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
         when(escalations.claim(ALERT_1)).thenReturn(Claim.AWAITING);
 
         runner.run();
@@ -217,11 +237,97 @@ class SafetyEscalationRunnerTests {
                 .doesNotContain("+22177");
     }
 
+    // ---------------------------------------------------------------- espacement des nouvelles tentatives
+
+    private void failOnce(UUID alert) {
+        when(queue.due(any(), anyInt(), any())).thenReturn(List.of(alert));
+        when(escalations.claim(alert)).thenReturn(Claim.AWAITING);
+        when(sms.send(any(), any())).thenReturn(new SafetyEscalationSms.Result(0, 3));
+        runner.run();
+        // La sélection (simulée) ne rend plus rien : seules les exclusions passées par la tâche sont observées ensuite.
+        when(queue.due(any(), anyInt(), any())).thenReturn(List.of());
+    }
+
+    @Test
+    void afterAFailureTheAlertIsExcludedFromTheSelectionUntilItsBackoffElapsed() {
+        failOnce(ALERT_1);
+
+        time.set(NOW.plusSeconds(59));
+        runner.run();
+        // Une minute d'attente après le premier échec : l'alerte est écartée du lot, sans nouvel envoi.
+        verify(queue).due(SERVER_TIME.plusSeconds(59), 20, Set.of(ALERT_1));
+        verify(sms, org.mockito.Mockito.times(1)).send(any(), any());
+
+        time.set(NOW.plusSeconds(61));
+        runner.run();
+        verify(queue).due(SERVER_TIME.plusSeconds(61), 20, Set.of());
+    }
+
+    @Test
+    void theBackoffGrowsOneTwoFiveThenTenMinutesAtMost() {
+        Instant at = NOW;
+        for (int minutes : new int[] {1, 2, 5, 10, 10}) {
+            time.set(at);
+            failOnce(ALERT_1);
+            // Juste avant la fin de l'attente : l'alerte est exclue de la sélection.
+            Instant justBefore = at.plus(Duration.ofMinutes(minutes)).minusSeconds(1);
+            time.set(justBefore);
+            runner.run();
+            verify(queue).due(justBefore.truncatedTo(java.time.temporal.ChronoUnit.MILLIS), 20, Set.of(ALERT_1));
+            // Juste après : reprise (le tour suivant échoue de nouveau et allonge l'attente).
+            at = justBefore.plusSeconds(2);
+        }
+    }
+
+    @Test
+    void aSuccessForgetsTheBackoff() {
+        failOnce(ALERT_1);
+        time.set(NOW.plusSeconds(61));
+        when(queue.due(any(), anyInt(), any())).thenReturn(List.of(ALERT_1));
+        when(sms.send(any(), any())).thenReturn(new SafetyEscalationSms.Result(3, 0));
+        assertThat(runner.run()).isEqualTo(1);
+
+        when(queue.due(any(), anyInt(), any())).thenReturn(List.of());
+        time.set(NOW.plusSeconds(62));
+        runner.run();
+        verify(queue).due(SERVER_TIME.plusSeconds(62), 20, Set.of());
+    }
+
+    @Test
+    void aNewerAlertIsProcessedWhileTwentyOlderOnesWaitForTheirRetry() {
+        List<UUID> failing = java.util.stream.IntStream.range(0, 20)
+                .mapToObj(i -> UUID.fromString("0190d0a0-0000-7000-8000-0000000f00%02d".formatted(i)))
+                .toList();
+        when(queue.due(any(), anyInt(), any())).thenReturn(failing);
+        when(escalations.claim(any())).thenReturn(Claim.AWAITING);
+        when(sms.send(any(), any())).thenReturn(new SafetyEscalationSms.Result(0, 3));
+        runner.run();
+
+        // Passe suivante : les vingt alertes en échec sont exclues de la sélection, la plus récente est lue et envoyée.
+        when(queue.due(SERVER_TIME.plusSeconds(10), 20, new java.util.HashSet<>(failing))).thenReturn(List.of(ALERT_2));
+        when(sms.send(any(), any())).thenReturn(new SafetyEscalationSms.Result(3, 0));
+        time.set(NOW.plusSeconds(10));
+
+        assertThat(runner.run()).isEqualTo(1);
+        verify(escalations).markEscalatedBySms(ALERT_2);
+        verify(queue).record(ALERT_2, Outcome.SENT, SERVER_TIME.plusSeconds(10));
+    }
+
+    @Test
+    void theBudgetIsHandedToTheSmsSending() {
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
+        when(escalations.claim(ALERT_1)).thenReturn(Claim.AWAITING);
+
+        runner.run();
+
+        verify(sms).send(List.of(A, B, C), BUDGET);
+    }
+
     // ---------------------------------------------------------------- réglages
 
     @Test
     void theDefaultsAreTenSecondsAndTwentyAlertsPerPass() {
-        SafetyEscalationProperties defaults = new SafetyEscalationProperties(Duration.ofSeconds(10), 20);
+        SafetyEscalationProperties defaults = new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET);
 
         assertThat(defaults.pollInterval()).isEqualTo(Duration.ofSeconds(10));
         assertThat(defaults.batchSize()).isEqualTo(20);
@@ -230,15 +336,15 @@ class SafetyEscalationRunnerTests {
 
     @Test
     void aNonPositiveIntervalOrBatchRefusesToStartAndNamesTheProperty() {
-        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ZERO, 20))
+        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ZERO, 20, BUDGET))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.safety.escalation.poll-interval");
-        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(-1), 20))
+        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(-1), 20, BUDGET))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.safety.escalation.poll-interval");
-        assertThatThrownBy(() -> new SafetyEscalationProperties(null, 20))
+        assertThatThrownBy(() -> new SafetyEscalationProperties(null, 20, BUDGET))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(10), 0))
+        assertThatThrownBy(() -> new SafetyEscalationProperties(Duration.ofSeconds(10), 0, BUDGET))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("fidju.safety.escalation.batch-size");
     }

@@ -1,5 +1,6 @@
 package sn.fidju.notification;
 
+import java.time.Duration;
 import java.util.List;
 import sn.fidju.shared.PhoneNumber;
 
@@ -18,10 +19,15 @@ public interface SafetyEscalationSms {
      * panne du fournisseur, erreur inattendue) n'empêche pas les envois aux autres et ne lève aucune exception : il est
      * compté et journalisé sans le numéro en clair.
      *
+     * <p>Durée bornée : une fois {@code budget} écoulé depuis le début de l'appel, aucun nouvel envoi ne démarre, et les
+     * destinataires restants comptent comme échecs. Pire cas : le budget plus un seul envoi en cours (délais de la
+     * passerelle).
+     *
      * @param recipients numéros destinataires
+     * @param budget durée globale de l'appel au-delà de laquelle plus aucun envoi ne démarre
      * @return le nombre de SMS remis à la passerelle et le nombre d'échecs
      */
-    Result send(List<PhoneNumber> recipients);
+    Result send(List<PhoneNumber> recipients, Duration budget);
 
     /**
      * Compte rendu d'un envoi.

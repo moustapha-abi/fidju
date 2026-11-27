@@ -87,12 +87,14 @@ class SafetyEscalationIntegrationTests {
     @BeforeEach
     void clean() {
         gateway.reset();
+        runner.forgetRetries();
         wipe();
     }
 
     @AfterEach
     void leaveNothing() {
         gateway.reset();
+        runner.forgetRetries();
         wipe();
     }
 
@@ -335,6 +337,8 @@ class SafetyEscalationIntegrationTests {
         assertThat(outcomes(alert)).isEmpty();
         verify(publisher, never()).publishAfterCommit(eq("/topic/alerts"), eq("ALERT_UPDATED"), any());
 
+        // L'attente avant la nouvelle tentative (1 minute) est écoulée : même état qu'après un redémarrage du cœur.
+        runner.forgetRetries();
         gateway.stopFailing();
         assertThat(runner.run()).isEqualTo(1);
 
@@ -371,6 +375,81 @@ class SafetyEscalationIntegrationTests {
         assertThat(escalatedAt(alert)).isNull();
         assertThat(outcomes(alert)).isEmpty();
         assertThat(output.getAll()).doesNotContain(UNLISTED);
+    }
+
+    @Test
+    void anAlertWaitingForItsRetryIsNotTriedAgainAtTheNextPass() {
+        settings(90, N1);
+        Instant now = Instant.now();
+        UUID alert = alert(now.minusSeconds(600), now.minusSeconds(510));
+        gateway.failFor(N1);
+        assertThat(runner.run()).isZero();
+        gateway.stopFailing();
+
+        // Attente de nouvelle tentative non écoulée : l'alerte est écartée de la sélection, aucun envoi.
+        assertThat(runner.run()).isZero();
+
+        assertThat(gateway.sent()).isEmpty();
+        assertThat(escalatedAt(alert)).isNull();
+    }
+
+    @Test
+    void aNewerAlertIsSentEvenWhenTwentyOlderOnesAreFailing() {
+        settings(90, N1);
+        Instant now = Instant.now();
+        for (int i = 0; i < 20; i++) {
+            alert(now.minusSeconds(3000 - i), now.minusSeconds(2900 - i));
+        }
+        UUID newer = alert(now.minusSeconds(600), now.minusSeconds(510));
+        gateway.failFor(N1);
+        // Le lot est de 20 : la passe ne voit que les 20 plus anciennes, toutes en échec.
+        assertThat(runner.run()).isZero();
+        gateway.stopFailing();
+
+        // Les 20 sont en attente de nouvelle tentative et exclues : la plus récente est lue et envoyée.
+        assertThat(runner.run()).isEqualTo(1);
+
+        assertThat(gateway.sent()).extracting(Sent::recipient).containsExactly(N1);
+        assertThat(escalatedAt(newer)).isNotNull();
+    }
+
+    /**
+     * L'accusé de réception de l'opérateur (mise à jour conditionnelle à {@code OPEN}, comme
+     * {@code AlertRepository.acknowledge}) attend la fin de l'envoi, puis aboutit : il n'est ni perdu ni refusé.
+     */
+    @Test
+    void theOperatorAcknowledgementDuringTheSendingWaitsForItThenSucceeds() throws Exception {
+        settings(90, N1);
+        Instant now = Instant.now();
+        UUID alert = alert(now.minusSeconds(600), now.minusSeconds(510));
+        gateway.blockNextSend();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Integer> pass = executor.submit(runner::run);
+            assertThat(gateway.awaitBlockedSend(20)).isTrue();
+            Future<Integer> acknowledgement = executor.submit(() -> jdbc.update(
+                    "UPDATE fidju.alerts SET status = 'ACKNOWLEDGED', acknowledged_at = GREATEST(?, created_at),"
+                            + " acknowledged_by_id = ?, acknowledged_by_role = 'OPERATOR'"
+                            + " WHERE id = ? AND status = 'OPEN'",
+                    Timestamp.from(Instant.now()),
+                    UUID.randomUUID(),
+                    alert));
+            Thread.sleep(500);
+            // Pendant l'envoi, l'accusé attend le verrou de ligne.
+            assertThat(acknowledgement.isDone()).isFalse();
+
+            gateway.releaseBlockedSend();
+
+            assertThat(pass.get(20, TimeUnit.SECONDS)).isEqualTo(1);
+            assertThat(acknowledgement.get(20, TimeUnit.SECONDS)).isEqualTo(1);
+        } finally {
+            gateway.releaseBlockedSend();
+            executor.shutdownNow();
+        }
+
+        assertThat(jdbc.queryForObject("SELECT status FROM fidju.alerts WHERE id = ?", String.class, alert))
+                .isEqualTo("ACKNOWLEDGED");
+        assertThat(escalatedAt(alert)).isNotNull();
     }
 
     // ---------------------------------------------------------------- schéma et droits

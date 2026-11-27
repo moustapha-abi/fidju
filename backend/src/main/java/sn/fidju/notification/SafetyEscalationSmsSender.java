@@ -1,5 +1,8 @@
 package sn.fidju.notification;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -26,20 +29,29 @@ class SafetyEscalationSmsSender implements SafetyEscalationSms {
     private final RideStepSmsTexts texts;
     private final SmsSendPolicy policy;
     private final SmsGateway gateway;
+    private final Clock clock;
 
-    SafetyEscalationSmsSender(RideStepSmsTexts texts, SmsSendPolicy policy, SmsGateway gateway) {
+    SafetyEscalationSmsSender(RideStepSmsTexts texts, SmsSendPolicy policy, SmsGateway gateway, Clock clock) {
         this.texts = texts;
         this.policy = policy;
         this.gateway = gateway;
+        this.clock = clock;
     }
 
     @Override
-    public Result send(List<PhoneNumber> recipients) {
+    public Result send(List<PhoneNumber> recipients, Duration budget) {
         Objects.requireNonNull(recipients, "recipients");
+        Objects.requireNonNull(budget, "budget");
         String text = texts.safetyEscalation();
+        Instant limit = clock.instant().plus(budget);
         int delivered = 0;
         int failed = 0;
         for (PhoneNumber recipient : recipients) {
+            if (!clock.instant().isBefore(limit)) {
+                // Budget écoulé : aucun nouvel envoi, pour borner la durée du verrou tenu par l'appelant.
+                failed++;
+                continue;
+            }
             try {
                 policy.authorize(recipient);
                 gateway.sendSafetyEscalation(recipient, text);

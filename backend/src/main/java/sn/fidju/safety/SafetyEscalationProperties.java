@@ -16,10 +16,15 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     planifiées du cœur ({@code PT10S} pour 10 secondes) : l'envoi du SMS peut suivre l'échéance d'au plus cette durée,
  *     plus la durée d'une passe
  * @param batchSize nombre maximal d'échéances traitées par passe ; les suivantes le sont à la passe d'après
+ * @param sendBudget durée globale au-delà de laquelle l'appel d'escalade d'une alerte ne démarre plus de nouvel envoi
+ *     (durée ISO-8601, {@code PT10S} par défaut) : borne le temps pendant lequel le verrou de ligne de l'alerte est tenu
+ *     pendant l'appel au fournisseur ; pire cas, ce budget plus un seul appel en cours
  */
 @ConfigurationProperties(SafetyEscalationProperties.PREFIX)
 record SafetyEscalationProperties(
-        @DefaultValue("PT10S") Duration pollInterval, @DefaultValue("20") int batchSize) {
+        @DefaultValue("PT10S") Duration pollInterval,
+        @DefaultValue("20") int batchSize,
+        @DefaultValue("PT10S") Duration sendBudget) {
 
     static final String PREFIX = "fidju.safety.escalation";
 
@@ -32,6 +37,9 @@ record SafetyEscalationProperties(
         }
         if (batchSize < 1) {
             throw new IllegalStateException(PREFIX + ".batch-size doit être au moins 1.");
+        }
+        if (sendBudget == null || sendBudget.isZero() || sendBudget.isNegative()) {
+            throw new IllegalStateException(PREFIX + ".send-budget doit être une durée strictement positive.");
         }
     }
 }

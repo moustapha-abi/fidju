@@ -3,6 +3,7 @@ package sn.fidju.safety;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -29,10 +30,13 @@ class SafetyEscalationQueue {
         SKIPPED
     }
 
-    private static final String DUE = "SELECT e.alert_id FROM fidju.safety_alert_escalations e"
+    private static final String DUE_START = "SELECT e.alert_id FROM fidju.safety_alert_escalations e"
             + " WHERE e.escalation_due_at <= :now"
-            + " AND NOT EXISTS (SELECT 1 FROM fidju.safety_alert_escalation_outcomes o WHERE o.alert_id = e.alert_id)"
-            + " ORDER BY e.escalation_due_at, e.alert_id LIMIT :limit";
+            + " AND NOT EXISTS (SELECT 1 FROM fidju.safety_alert_escalation_outcomes o WHERE o.alert_id = e.alert_id)";
+
+    private static final String DUE_EXCLUDING = " AND e.alert_id NOT IN (:excluded)";
+
+    private static final String DUE_END = " ORDER BY e.escalation_due_at, e.alert_id LIMIT :limit";
 
     private static final String RECORD = "INSERT INTO fidju.safety_alert_escalation_outcomes"
             + " (alert_id, outcome, recorded_at) VALUES (:alertId, :outcome, :recordedAt)"
@@ -47,14 +51,20 @@ class SafetyEscalationQueue {
     /**
      * Alertes dont l'échéance est passée ({@code escalation_due_at <= now}) et sans issue, des plus anciennes échéances
      * aux plus récentes. Une échéance très dépassée (panne du serveur) en fait partie comme les autres.
+     *
+     * @param excluded alertes en attente d'une nouvelle tentative : écartées de la sélection, pour qu'elles ne prennent
+     *     pas la place des suivantes dans le lot
      */
-    List<UUID> due(Instant now, int limit) {
-        return jdbc.query(
-                DUE,
-                new MapSqlParameterSource()
-                        .addValue("now", now.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE)
-                        .addValue("limit", limit),
-                (rs, row) -> rs.getObject("alert_id", UUID.class));
+    List<UUID> due(Instant now, int limit, Collection<UUID> excluded) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource()
+                .addValue("now", now.atOffset(ZoneOffset.UTC), Types.TIMESTAMP_WITH_TIMEZONE)
+                .addValue("limit", limit);
+        String sql = DUE_START;
+        if (!excluded.isEmpty()) {
+            sql += DUE_EXCLUDING;
+            parameters.addValue("excluded", List.copyOf(excluded));
+        }
+        return jdbc.query(sql + DUE_END, parameters, (rs, row) -> rs.getObject("alert_id", UUID.class));
     }
 
     /**
