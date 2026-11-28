@@ -24,7 +24,11 @@ import org.slf4j.LoggerFactory;
  *       leur traitement ;
  *   <li>pendant qu'un véhicule attend un fil ou est en cours de traitement, une position plus récente remplace celle
  *       qui attendait (une position remplacée n'a plus d'intérêt pour l'affichage) ; une position qui n'est pas plus
- *       récente (heure de mesure) que la dernière acceptée du véhicule est écartée, pour ne jamais remonter le temps ;
+ *       récente (heure de mesure) que la dernière acceptée du véhicule est écartée, même quand le véhicule est au repos
+ *       (lot en retard, renvoi de la file locale de la tablette), pour ne jamais remonter le temps. Une position
+ *       abandonnée à la soumission n'a pas été acceptée et ne change pas cette heure ; une position en attente
+ *       abandonnée à la remise en file l'avait été et la garde : seules les positions plus anciennes qu'elle sont
+ *       écartées ensuite ;
  *   <li>fils et file bornés : quand la file est pleine, la position d'un véhicule qui n'avait aucune tâche est
  *       abandonnée, et {@link #submit} rend la main aussitôt ;
  *   <li>un abandon est journalisé sans coordonnée ni identifiant (compteur seulement, au premier puis tous les 100).
@@ -38,11 +42,15 @@ final class PerVehicleSerialExecutor implements AutoCloseable {
     /** État d'un véhicule tant qu'il a une tâche (en attente ou en cours). */
     private static final class Slot {
         VehiclePositionUpdate pending;
-        Instant newest;
     }
 
     private final Object lock = new Object();
     private final Map<UUID, Slot> slots = new HashMap<>();
+    /**
+     * Dernière heure de mesure acceptée par véhicule, gardée au-delà de la vie du {@link Slot} (garde de l'ordre). Une
+     * entrée par véhicule vu, sans purge : la flotte est petite et bornée par les véhicules enregistrés.
+     */
+    private final Map<UUID, Instant> newestAccepted = new HashMap<>();
     private final ThreadPoolExecutor pool;
     private final Consumer<VehiclePositionUpdate> handler;
     private final AtomicLong dropped = new AtomicLong();
@@ -68,23 +76,25 @@ final class PerVehicleSerialExecutor implements AutoCloseable {
     /** Confie la position à l'exécuteur ; ne bloque jamais. */
     void submit(VehiclePositionUpdate update) {
         synchronized (lock) {
+            Instant newest = newestAccepted.get(update.vehicleId());
+            if (newest != null && !update.recordedAt().isAfter(newest)) {
+                return;
+            }
             Slot slot = slots.get(update.vehicleId());
             if (slot == null) {
                 slot = new Slot();
                 slot.pending = update;
-                slot.newest = update.recordedAt();
                 slots.put(update.vehicleId(), slot);
                 if (!schedule(update.vehicleId())) {
+                    // Abandon : la position n'est pas acceptée, l'heure acceptée du véhicule n'est pas modifiée.
                     slots.remove(update.vehicleId());
                     drop();
+                    return;
                 }
-                return;
+            } else {
+                slot.pending = update;
             }
-            if (!update.recordedAt().isAfter(slot.newest)) {
-                return;
-            }
-            slot.pending = update;
-            slot.newest = update.recordedAt();
+            newestAccepted.put(update.vehicleId(), update.recordedAt());
         }
     }
 

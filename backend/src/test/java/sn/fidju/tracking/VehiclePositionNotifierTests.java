@@ -321,6 +321,58 @@ class VehiclePositionNotifierTests {
         assertThat(received.get(2).vehicleId()).isEqualTo(c);
     }
 
+    /** Véhicule au repos (plus de tâche) : une position plus ancienne que la dernière livrée est écartée. */
+    @Test
+    void anOlderPositionIsDiscardedEvenAfterTheVehicleWentIdle() throws Exception {
+        VehiclePositionNotifier notifier = notifier(received::add);
+        notifier.notifyAfterCommit(update(VEHICLE, 10, 12.1, -16.1));
+        awaitReceived(1);
+        Thread.sleep(100); // la tâche est terminée : plus aucun slot pour le véhicule
+
+        notifier.notifyAfterCommit(update(VEHICLE, 5, 12.0, -16.0));
+        notifier.notifyAfterCommit(update(VEHICLE, 10, 12.1, -16.1));
+        Thread.sleep(200);
+        assertThat(received).extracting(VehiclePositionUpdate::recordedAt).containsExactly(T0.plusSeconds(10));
+
+        notifier.notifyAfterCommit(update(VEHICLE, 11, 12.2, -16.2));
+        awaitReceived(2);
+    }
+
+    /** Une position abandonnée par saturation n'a pas été acceptée : l'heure acceptée ne bouge pas. */
+    @Test
+    void aDroppedPositionDoesNotAdvanceTheAcceptedTime() throws Exception {
+        UUID a = UUID.fromString("0190d0a0-0000-7000-8000-00000000aaa1");
+        UUID b = UUID.fromString("0190d0a0-0000-7000-8000-00000000bbb1");
+        UUID c = UUID.fromString("0190d0a0-0000-7000-8000-00000000ccc1");
+        CountDownLatch aStarted = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        VehiclePositionNotifier notifier = new VehiclePositionNotifier(() -> List.<VehiclePositionObserver>of(update -> {
+            if (update.vehicleId().equals(a)) {
+                aStarted.countDown();
+                try {
+                    release.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            received.add(update);
+        }), 1, 1);
+        notifiers.add(notifier);
+        notifier.notifyAfterCommit(update(a, 1, 12.0, -16.0));
+        assertThat(aStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        notifier.notifyAfterCommit(update(b, 1, 12.0, -16.0));
+        notifier.notifyAfterCommit(update(c, 20, 12.0, -16.0)); // abandonnée
+        assertThat(notifier.droppedCount()).isEqualTo(1);
+        release.countDown();
+        awaitReceived(2);
+
+        // Une position de C plus ancienne que l'abandonnée, mais jamais acceptée, est livrée.
+        notifier.notifyAfterCommit(update(c, 10, 12.0, -16.0));
+        awaitReceived(3);
+        assertThat(received.get(2).vehicleId()).isEqualTo(c);
+        assertThat(received.get(2).recordedAt()).isEqualTo(T0.plusSeconds(10));
+    }
+
     @Test
     void thePropertiesRefuseAnUnboundedOrEmptyPool() {
         assertThat(new VehiclePositionObserverProperties(2, 64).threads()).isEqualTo(2);
