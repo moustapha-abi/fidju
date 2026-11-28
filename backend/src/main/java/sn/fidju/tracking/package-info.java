@@ -49,8 +49,18 @@
  * lot ni les autres. Le module
  * {@code ride} l'implémente pour {@code DRIVER_POSITION} ({@code /topic/rides/{rideId}/driver-position}).
  *
+ * <p>Conservation des positions (L1-TRK-01, partie 2, ADR 0022) : deux purges horaires indépendantes de {@code vehicle_positions},
+ * en {@code DELETE} borné (jamais {@code drop_chunks}), sans API publique. Les positions hors service sont supprimées
+ * après 7 jours, sauf celles que protège une alerte {@code OFF_DUTY_MOVEMENT} ({@code OffDutyPositionPurge},
+ * {@code fidju.tracking.off-duty-positions}). Les points bruts en service sont supprimés 3 mois après leur mesure
+ * ({@code InServicePositionPurge}, {@code fidju.tracking.in-service-positions.retention}, {@link java.time.Period}
+ * {@code P3M}, limite calculée en UTC comme l'anonymisation des courses), par lots, sans toucher aux points hors
+ * service ; le journal ne donne que des nombres, jamais un identifiant ni une coordonnée. Les agrégats sans identifiant
+ * qui devaient remplacer les points ne sont pas définis (non produits), et le dernier point de chaque véhicule n'est pas
+ * conservé au-delà des 3 mois (question ouverte).
+ *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de
- * la tablette non tranchée), purge par catégorie (partie 2), alertes de sortie de zone et de
+ * la tablette non tranchée), agrégats anonymes, alertes de sortie de zone et de
  * circulation hors service (parties suivantes de L1-TRK-03), destinations réservées des alertes
  * {@code /topic/alerts/driver-records} et {@code /topic/alerts/driver-activity} ({@code websocket.md}, sections 3.7 et
  * 3.8).
