@@ -315,15 +315,17 @@
           <button type="button" class="btn btn-secondary btn-small" (click)="reconnect()">
             {{ 'auth.expired.reconnect' | translate }}
           </button>
-        } @else {
+        } @else if (failure.status !== 403) {
           <button type="button" class="btn btn-secondary btn-small" (click)="retryRides()">
             {{ 'common.retry' | translate }}
           </button>
+        } @else {
+          <fj-back-home [small]="true" />
         }
       </div>
     }
 
-    @if (rides().nextCursor) {
+    @if (rides().nextCursor && rides().error?.status !== 403) {
       <div class="more">
         <button
           type="button"

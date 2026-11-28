@@ -527,6 +527,42 @@ describe('Courses : liste', () => {
     });
   });
 
+  describe('« Afficher plus » refusé', () => {
+    async function refuseMore(status: number, code: string) {
+      await load([HAILED], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectRides().flush(problem(status, code), { status, statusText: 'Refus' });
+      await settle();
+    }
+
+    it('403 : garde la liste, propose « Retour à l’accueil » et non « Réessayer »', async () => {
+      await refuseMore(403, 'FORBIDDEN');
+
+      expect(rows()).toHaveLength(1);
+      expectBackHome(root.querySelector('.more-error') as HTMLElement);
+      expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Afficher plus')).toBe(false);
+      expect(root.querySelector('.more-error .btn-small')).not.toBeNull();
+    });
+
+    it('401 : « Se reconnecter », sans « Retour à l’accueil »', async () => {
+      await refuseMore(401, 'UNAUTHENTICATED');
+
+      expectNoBackHome(root);
+      expect(hasButton('Se reconnecter')).toBe(true);
+      expect(hasButton('Afficher plus')).toBe(true);
+    });
+
+    it('5xx : « Réessayer », sans « Retour à l’accueil »', async () => {
+      await refuseMore(500, 'INTERNAL_ERROR');
+
+      expectNoBackHome(root);
+      expect(hasButton('Réessayer')).toBe(true);
+      expect(hasButton('Afficher plus')).toBe(true);
+    });
+  });
+
   describe('relecture automatique', () => {
     beforeEach(() => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
