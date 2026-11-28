@@ -422,3 +422,69 @@ Le créneau du 30 novembre au 4 décembre n'est pas réservé. Le message de la 
 - [ ] Créneau réservé avec M. THIAM (30 novembre au 4 décembre, sinon 7 au 11 décembre)
 
 — Équipe FIDJU (agent product-owner)
+
+## 16. Point du 28 novembre 2026 : créneau du 30 novembre perdu, 30 jours du D-U-N-S demain
+
+État à 07 h 40 (heure de Dakar) : la réserve « compte Apple » est décidée (option A, 26 novembre, ADR 0070). Rien n'est noté dans #11 depuis : ni envoi du message à M. THIAM, ni numéro, ni relance de D&B. La demande de D-U-N-S du 30 octobre a 29 jours ; le délai de 30 jours annoncé par Google (section 10) tombe le dimanche 29 novembre.
+
+### Faits relevés
+
+- Boîte de courriel reliée à l'équipe, recherche du 28 novembre (`dnb`, « D-U-N-S », « Dun & Bradstreet », Kanuuren, « Apple Developer », 30 derniers jours) : aucun message. Si la boîte déclarée à D&B est une autre, le geste 1 ci-dessous reste à faire.
+- Le message de la section 13 devait partir au plus tard le 27 novembre pour le créneau du 30 novembre au 4 décembre. Sans trace d'envoi, le créneau retenu devient le repli de la section 15 : **lundi 7 au vendredi 11 décembre**.
+- Page officielle relue le 28 novembre : [developer.apple.com/support/d-u-n-s](https://developer.apple.com/support/d-u-n-s/) ; elle renvoie à D&B pour toute demande sans réponse. Aucun nouveau délai officiel publié.
+
+### Conséquence
+
+- **Android (jalon G2)** : inchangé. Démonstration par APK direct (ADR 0070) ; la diffusion des APK de recette est préparée dans #441 et #433. La piste interne Google Play attend la Play Console, donc le D-U-N-S et la séance.
+- **iOS** : avec une séance du 7 au 11 décembre et les délais de validation relevés en section 14 (3 semaines à plus de 2 mois), TestFlight avant le 22 décembre n'est plus réaliste. La réserve « compte Apple » de l'ADR 0070 couvre ce cas : iOS en CI et sur simulateur.
+- Chaque semaine sans numéro repousse la séance d'autant.
+
+### Message à M. THIAM, prêt à envoyer (tutoiement)
+
+> Bonjour Christian,
+>
+> Le numéro D-U-N-S de Kanuuren SUARL n'est toujours pas arrivé. Je relance Dun & Bradstreet lundi.
+>
+> Pour ouvrir les comptes Google Play et Apple au nom de Kanuuren, il nous faut une heure ensemble : c'est toi qui fais les gestes, les plateformes l'exigent du gérant. Peux-tu bloquer une heure entre le lundi 7 et le vendredi 11 décembre ? Je te confirme le jour dès que le numéro est reconnu par Apple.
+>
+> Ce qu'il faudra ce jour-là : ta pièce d'identité, ton téléphone, un compte Apple à tes nom et prénom exacts, les copies des statuts et du RCCM, et le nouveau mandat que nous signerons tous les deux.
+>
+> Moustapha
+
+### Relance à D&B, prête pour le lundi 30 novembre (seulement si aucun numéro n'est arrivé)
+
+Par le formulaire [support.dnb.com/?CUST=APPLEDEV](https://support.dnb.com/?CUST=APPLEDEV), ou en réponse au fil de D&B du 2 novembre (questionnaire) si la boîte déclarée le contient :
+
+> Subject: D-U-N-S request for KANUUREN SUARL (Senegal), submitted on 30 October 2026 via Apple — 30 days without a number
+>
+> Hello,
+>
+> On 30 October 2026 we requested a D-U-N-S Number for KANUUREN SUARL through Apple's D-U-N-S lookup tool. On 2 November we returned your questionnaire with the trade register extract and the full address. Thirty days later, we have not received the number and Apple's lookup tool does not find the company.
+>
+> Legal name: KANUUREN SUARL
+> Address: Quartier Santhiaba, Lot No 51, Ziguinchor, Ziguinchor Region, Senegal
+> Company phone: +221 77 205 61 35
+> Registration: RCCM SN.ZGR.2026.B.2253 (16 September 2026), NINEA 013380093
+>
+> Could you give us the status of the request, its reference number, and tell us whether anything is missing on our side?
+>
+> Kind regards,
+> Moustapha Mbodj, Africa Blue Interaction, on behalf of KANUUREN SUARL
+
+L'adresse reprend celle validée le 2 novembre et envoyée à D&B (« Lot No 51 »). Aucune pièce n'est jointe d'office ; le RCCM n'est envoyé que si D&B le redemande, et jamais versé au dépôt.
+
+### Gestes du titulaire (15 minutes)
+
+1. Aujourd'hui : envoyer le message à M. THIAM ci-dessus (créneau du 7 au 11 décembre).
+2. Lundi 30 novembre : boîte ABI déclarée à D&B (« Promotions » et « Spam » compris), puis recherche « KANUUREN SUARL », Sénégal, dans l'[outil d'Apple](https://developer.apple.com/enroll/duns-lookup/).
+3. Sans résultat : envoyer la relance ci-dessus et noter dans #11 la référence de dossier donnée par D&B.
+4. Noter dans #11 la date de chaque geste.
+
+### Cases de l'issue #11 concernées
+
+- [x] Décision sur la réserve « compte Apple » notée dans #11 (26 novembre)
+- [x] Message de créneau du 7 au 11 décembre et relance de D&B à 30 jours prêts (28 novembre)
+- [ ] Créneau réservé avec M. THIAM (7 au 11 décembre)
+- [ ] Numéro trouvé ou relance envoyée à D&B
+
+— Équipe FIDJU (agent product-owner)
