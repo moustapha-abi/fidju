@@ -20,8 +20,10 @@ import sn.fidju.tracking.AlertRepository.EscalationState;
  * <p>{@link #claim} verrouille la ligne de l'alerte ({@code FOR UPDATE SKIP LOCKED}) : un accusé de réception
  * ({@code acknowledgeAlert}, mise à jour conditionnelle au statut {@code OPEN}) qui arrive pendant l'envoi attend la fin
  * de la transaction, puis passe ; celui qui a été validé avant le verrou est vu ({@code CLOSED}). L'heure d'envoi est
- * celle du serveur, tronquée à la milliseconde ({@code clock}). {@link #markEscalatedBySms} publie {@code ALERT_UPDATED}
- * ({@link AlertMessages#updated(UUID)}) après la validation, avec la même vue que {@code getAlert}.
+ * celle du serveur, tronquée à la milliseconde ({@code clock}). {@link #markEscalatedBySms} pose seulement l'heure : il ne
+ * publie rien, pour que les lectures d'enrichissement de la vue (véhicule, chauffeur) ne puissent pas condamner la
+ * transaction de l'envoi. {@link #publishEscalated} publie {@code ALERT_UPDATED} ({@link AlertMessages#updated(UUID)},
+ * même vue que {@code getAlert}), hors de cette transaction, dans la sienne en lecture.
  *
  * <p>{@link #fleetNumber} lit le numéro de flotte du véhicule de l'alerte par l'API publique du module Flotte.
  *
@@ -77,6 +79,12 @@ class SafetyAlertEscalations implements AlertEscalations {
         if (!alerts.markEscalatedBySms(alertId, now)) {
             throw new IllegalStateException("Alerte de sécurité " + alertId + " : heure d'envoi du SMS non posée.");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void publishEscalated(UUID alertId) {
+        Objects.requireNonNull(alertId, "alertId");
         messages.updated(alertId);
     }
 

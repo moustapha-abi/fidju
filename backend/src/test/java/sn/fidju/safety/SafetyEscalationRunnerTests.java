@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -109,6 +110,7 @@ class SafetyEscalationRunnerTests {
         order.verify(sms).send(List.of(A, B, C), null, BUDGET);
         order.verify(escalations).markEscalatedBySms(ALERT_1);
         order.verify(queue).record(ALERT_1, Outcome.SENT, SERVER_TIME);
+        order.verify(escalations).publishEscalated(ALERT_1);
     }
 
     @Test
@@ -493,5 +495,66 @@ class SafetyEscalationRunnerTests {
 
         verify(sms, never()).send(any(), any(), any());
         verify(queue).record(ALERT_1, Outcome.SKIPPED, SERVER_TIME);
+    }
+
+    @Test
+    void theRealtimeMessageIsPublishedAfterTheTransactionCommits() {
+        PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+        SafetyEscalationRunner isolated = new SafetyEscalationRunner(
+                queue,
+                escalations,
+                settings,
+                sms,
+                new SafetyEscalationProperties(Duration.ofSeconds(10), 20, BUDGET, PASS_BUDGET),
+                clock,
+                manager);
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1));
+        when(escalations.claim(any())).thenReturn(Claim.AWAITING);
+
+        assertThat(isolated.run()).isEqualTo(1);
+
+        InOrder order = inOrder(escalations, manager);
+        order.verify(manager).getTransaction(any());
+        order.verify(escalations).markEscalatedBySms(ALERT_1);
+        order.verify(manager).commit(any());
+        order.verify(escalations).publishEscalated(ALERT_1);
+    }
+
+    @Test
+    void noMessageIsPublishedWhenNoSmsLeftTheAlertWasClosedOrTheTransactionFails() {
+        UUID alert3 = UUID.fromString("0190d0a0-0000-7000-8000-00000000d1f3");
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1, ALERT_2, alert3));
+        when(escalations.claim(ALERT_1)).thenReturn(Claim.CLOSED);
+        when(escalations.claim(ALERT_2)).thenReturn(Claim.AWAITING);
+        when(escalations.claim(alert3)).thenReturn(Claim.AWAITING);
+        // ALERT_2 : transaction en erreur après l'envoi ; alert3 : aucun SMS parti.
+        doThrow(new IllegalStateException("panne")).when(escalations).markEscalatedBySms(ALERT_2);
+        when(sms.send(any(), any(), any()))
+                .thenReturn(new SafetyEscalationSms.Result(3, 0))
+                .thenReturn(new SafetyEscalationSms.Result(0, 3));
+
+        runner.run();
+
+        verify(escalations, never()).publishEscalated(any());
+    }
+
+    @Test
+    void aFailingPublicationDoesNotCancelTheEscalationNorIsRetriedAndTheLogHasNoNumber(CapturedOutput output) {
+        when(queue.due(SERVER_TIME, 20, Set.of())).thenReturn(List.of(ALERT_1, ALERT_2));
+        when(escalations.claim(any())).thenReturn(Claim.AWAITING);
+        doThrow(new IllegalStateException("panne " + A.value())).when(escalations).publishEscalated(ALERT_1);
+
+        assertThat(runner.run()).isEqualTo(2);
+
+        verify(queue).record(ALERT_1, Outcome.SENT, SERVER_TIME);
+        verify(queue).record(ALERT_2, Outcome.SENT, SERVER_TIME);
+        verify(escalations, times(1)).publishEscalated(ALERT_1);
+        verify(escalations).publishEscalated(ALERT_2);
+        // Aucune nouvelle tentative d'envoi : un seul SMS par alerte.
+        verify(sms, times(2)).send(any(), any(), any());
+        assertThat(output.getAll())
+                .contains(ALERT_1.toString())
+                .contains("IllegalStateException")
+                .doesNotContain(A.value());
     }
 }

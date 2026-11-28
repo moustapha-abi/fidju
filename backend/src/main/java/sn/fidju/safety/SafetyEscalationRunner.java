@@ -180,6 +180,7 @@ class SafetyEscalationRunner {
             try {
                 if (Boolean.TRUE.equals(transaction.execute(status -> escalate(alertId, fleetNumber)))) {
                     escalated++;
+                    publishEscalated(alertId);
                 }
             } catch (RuntimeException e) {
                 // La transaction de l'alerte est annulée ; l'alerte reste à traiter. Sans message (numéro, texte).
@@ -191,6 +192,19 @@ class SafetyEscalationRunner {
             }
         }
         return escalated;
+    }
+
+    /**
+     * {@code ALERT_UPDATED} de l'escalade, après la validation de la transaction de l'envoi, hors d'elle. Une panne
+     * n'a aucun effet sur l'escalade (déjà validée) et n'est pas rejouée : le back-office relit la liste. Journal :
+     * identifiant d'alerte et classe de l'erreur seulement.
+     */
+    private void publishEscalated(UUID alertId) {
+        try {
+            escalations.publishEscalated(alertId);
+        } catch (RuntimeException e) {
+            log.warn("Alerte de sécurité {} : escalade enregistrée, message temps réel non publié ({}).", alertId, e.getClass().getSimpleName());
+        }
     }
 
     /** Oublie l'espacement des nouvelles tentatives, comme après un redémarrage du cœur (tests). */

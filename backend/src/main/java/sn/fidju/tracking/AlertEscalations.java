@@ -39,11 +39,20 @@ public interface AlertEscalations {
     java.util.Optional<String> fleetNumber(UUID alertId);
 
     /**
-     * Pose l'heure d'envoi du SMS d'escalade (heure du serveur, UTC) sur l'alerte verrouillée par {@link #claim} et publie
-     * {@code ALERT_UPDATED} sur {@code /topic/alerts} après la validation de la transaction, avec la vue du back-office.
+     * Pose l'heure d'envoi du SMS d'escalade (heure du serveur, UTC) sur l'alerte verrouillée par {@link #claim}. Ne
+     * publie rien : l'appelant appelle {@link #publishEscalated} une fois sa transaction validée.
      *
      * @throws IllegalStateException si l'alerte n'est pas une alerte {@code SAFETY} ou si son heure d'envoi est déjà posée
      * @throws org.springframework.transaction.IllegalTransactionStateException hors transaction
      */
     void markEscalatedBySms(UUID alertId);
+
+    /**
+     * Publie {@code ALERT_UPDATED} sur {@code /topic/alerts} pour l'alerte escaladée, avec la même vue que {@code getAlert}
+     * (dont {@code escalatedBySmsAt}). À appeler <b>hors</b> de la transaction de l'escalade, après sa validation : la
+     * méthode relit l'alerte dans sa propre transaction en lecture et le message part à la validation de cette lecture.
+     * Une panne de la lecture (véhicule, chauffeur) n'a d'effet que sur ce message ; l'appelant la journalise sans
+     * réessayer.
+     */
+    void publishEscalated(UUID alertId);
 }

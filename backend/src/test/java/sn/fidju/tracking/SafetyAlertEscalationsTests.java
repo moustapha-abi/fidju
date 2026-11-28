@@ -148,13 +148,32 @@ class SafetyAlertEscalationsTests {
     // ---------------------------------------------------------------- envoi marqué
 
     @Test
-    void theSendingTimeIsTheServerTimeTruncatedToTheMillisecondAndAlertUpdatedIsPublished() {
+    void theSendingTimeIsTheServerTimeTruncatedToTheMillisecondAndNothingIsPublished() {
         when(alerts.markEscalatedBySms(any(), any())).thenReturn(true);
-        when(alerts.find(ALERT)).thenReturn(Optional.of(stored(SERVER_TIME)));
 
         escalations.markEscalatedBySms(ALERT);
 
         verify(alerts).markEscalatedBySms(ALERT, SERVER_TIME);
+        // Ni relecture de l'alerte ni message : la vue (véhicule, chauffeur) ne doit pas condamner la transaction de l'envoi.
+        verify(alerts, never()).find(any());
+        verify(broker, never()).convertAndSend(any(String.class), any(Object.class));
+    }
+
+    @Test
+    void nothingIsPublishedWhenTheSendingTimeCouldNotBeSet() {
+        when(alerts.markEscalatedBySms(any(), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> escalations.markEscalatedBySms(ALERT)).isInstanceOf(IllegalStateException.class);
+
+        verify(broker, never()).convertAndSend(any(String.class), any(Object.class));
+    }
+
+    @Test
+    void publishEscalatedPublishesAlertUpdatedWithTheSendingTime() {
+        when(alerts.find(ALERT)).thenReturn(Optional.of(stored(SERVER_TIME)));
+
+        escalations.publishEscalated(ALERT);
+
         ArgumentCaptor<Object> captured = ArgumentCaptor.forClass(Object.class);
         verify(broker).convertAndSend(eq("/topic/alerts"), captured.capture());
         RealtimeMessage message = (RealtimeMessage) captured.getValue();
@@ -163,13 +182,14 @@ class SafetyAlertEscalationsTests {
         assertThat(view.id()).isEqualTo(ALERT);
         assertThat(view.type()).isEqualTo(AlertType.SAFETY);
         assertThat(view.escalatedBySmsAt()).isEqualTo(SERVER_TIME);
+        verify(alerts, never()).markEscalatedBySms(any(), any());
     }
 
     @Test
-    void nothingIsPublishedWhenTheSendingTimeCouldNotBeSet() {
-        when(alerts.markEscalatedBySms(any(), any())).thenReturn(false);
+    void publishEscalatedPublishesNothingForAnUnknownAlert() {
+        when(alerts.find(ALERT)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> escalations.markEscalatedBySms(ALERT)).isInstanceOf(IllegalStateException.class);
+        escalations.publishEscalated(ALERT);
 
         verify(broker, never()).convertAndSend(any(String.class), any(Object.class));
     }
