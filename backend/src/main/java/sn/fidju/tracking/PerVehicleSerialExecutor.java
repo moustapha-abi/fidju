@@ -24,13 +24,15 @@ import org.slf4j.LoggerFactory;
  *       leur traitement ;
  *   <li>pendant qu'un véhicule attend un fil ou est en cours de traitement, une position plus récente remplace celle
  *       qui attendait (une position remplacée n'a plus d'intérêt pour l'affichage) ; une position qui n'est pas plus
- *       récente (heure de mesure) que la dernière acceptée du véhicule est écartée, même quand le véhicule est au repos
+ *       récente (heure de mesure) que la dernière acceptée du véhicule, pour le même service, est écartée, même quand le véhicule est au repos
  *       (lot en retard, renvoi de la file locale de la tablette), pour ne jamais remonter le temps. Une position
  *       abandonnée à la soumission n'a pas été acceptée et ne change pas cette heure ; une position en attente
  *       abandonnée à la remise en file l'avait été et la garde : seules les positions plus anciennes qu'elle sont
- *       écartées ensuite ;
+ *       écartées ensuite. Au changement de service du véhicule, la garde repart de zéro ;
  *   <li>fils et file bornés : quand la file est pleine, la position d'un véhicule qui n'avait aucune tâche est
  *       abandonnée, et {@link #submit} rend la main aussitôt ;
+ *   <li>à l'arrêt ({@link #close}, {@code shutdownNow}), les positions en attente sont perdues et les soumissions
+ *       suivantes sont ignorées, sans compte ni journal d'abandon ;
  *   <li>un abandon est journalisé sans coordonnée ni identifiant (compteur seulement, au premier puis tous les 100).
  * </ul>
  */
@@ -47,10 +49,15 @@ final class PerVehicleSerialExecutor implements AutoCloseable {
     private final Object lock = new Object();
     private final Map<UUID, Slot> slots = new HashMap<>();
     /**
-     * Dernière heure de mesure acceptée par véhicule, gardée au-delà de la vie du {@link Slot} (garde de l'ordre). Une
-     * entrée par véhicule vu, sans purge : la flotte est petite et bornée par les véhicules enregistrés.
+     * Dernière heure de mesure acceptée par véhicule, avec le service du lot, gardée au-delà de la vie du {@link Slot}
+     * (garde de l'ordre). Une entrée par véhicule vu, sans purge : la flotte est petite et bornée par les véhicules
+     * enregistrés. La garde ne vaut que pour un même service : une position d'un autre service du véhicule est
+     * acceptée et remplace l'entrée (remise à zéro au changement de service).
      */
-    private final Map<UUID, Instant> newestAccepted = new HashMap<>();
+    private final Map<UUID, Accepted> newestAccepted = new HashMap<>();
+    private volatile boolean closed;
+
+    private record Accepted(UUID shiftId, Instant recordedAt) {}
     private final ThreadPoolExecutor pool;
     private final Consumer<VehiclePositionUpdate> handler;
     private final AtomicLong dropped = new AtomicLong();
@@ -76,8 +83,13 @@ final class PerVehicleSerialExecutor implements AutoCloseable {
     /** Confie la position à l'exécuteur ; ne bloque jamais. */
     void submit(VehiclePositionUpdate update) {
         synchronized (lock) {
-            Instant newest = newestAccepted.get(update.vehicleId());
-            if (newest != null && !update.recordedAt().isAfter(newest)) {
+            if (closed) {
+                return;
+            }
+            Accepted newest = newestAccepted.get(update.vehicleId());
+            if (newest != null
+                    && newest.shiftId().equals(update.shiftId())
+                    && !update.recordedAt().isAfter(newest.recordedAt())) {
                 return;
             }
             Slot slot = slots.get(update.vehicleId());
@@ -94,7 +106,7 @@ final class PerVehicleSerialExecutor implements AutoCloseable {
             } else {
                 slot.pending = update;
             }
-            newestAccepted.put(update.vehicleId(), update.recordedAt());
+            newestAccepted.put(update.vehicleId(), new Accepted(update.shiftId(), update.recordedAt()));
         }
     }
 
@@ -133,6 +145,10 @@ final class PerVehicleSerialExecutor implements AutoCloseable {
     }
 
     private void drop() {
+        if (closed) {
+            // Refus dû à l'arrêt, pas à la saturation : ni compté ni journalisé.
+            return;
+        }
         long count = dropped.incrementAndGet();
         if (count == 1 || count % LOG_EVERY == 0) {
             log.warn("Exécuteur des observateurs de position saturé : {} position(s) abandonnée(s) depuis le démarrage.",
@@ -142,14 +158,7 @@ final class PerVehicleSerialExecutor implements AutoCloseable {
 
     @Override
     public void close() {
-        pool.shutdown();
-        try {
-            if (!pool.awaitTermination(5, TimeUnit.SECONDS)) {
-                pool.shutdownNow();
-            }
-        } catch (InterruptedException e) {
-            pool.shutdownNow();
-            Thread.currentThread().interrupt();
-        }
+        closed = true;
+        pool.shutdownNow();
     }
 }

@@ -44,10 +44,12 @@ class VehiclePositionNotifierTests {
     private final List<VehiclePositionNotifier> notifiers = new ArrayList<>();
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
     private final Logger trackingLogger = (Logger) LoggerFactory.getLogger("sn.fidju.tracking");
+    private Level originalLevel;
 
     @BeforeEach
     void captureLogs() {
         logs.start();
+        originalLevel = trackingLogger.getLevel();
         trackingLogger.addAppender(logs);
         trackingLogger.setLevel(Level.DEBUG);
     }
@@ -55,6 +57,7 @@ class VehiclePositionNotifierTests {
     @AfterEach
     void cleanUp() {
         trackingLogger.detachAppender(logs);
+        trackingLogger.setLevel(originalLevel);
         notifiers.forEach(VehiclePositionNotifier::close);
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
@@ -89,7 +92,11 @@ class VehiclePositionNotifierTests {
     @Test
     void theObserverRunsOnAnExecutorThreadNotOnTheRequestThread() {
         List<Thread> threads = Collections.synchronizedList(new ArrayList<>());
-        VehiclePositionNotifier notifier = notifier(update -> threads.add(Thread.currentThread()));
+        List<Boolean> synchronizationActive = Collections.synchronizedList(new ArrayList<>());
+        VehiclePositionNotifier notifier = notifier(update -> {
+            synchronizationActive.add(TransactionSynchronizationManager.isSynchronizationActive());
+            threads.add(Thread.currentThread());
+        });
         TransactionSynchronizationManager.initSynchronization();
         notifier.notifyAfterCommit(UPDATE);
 
@@ -99,7 +106,7 @@ class VehiclePositionNotifierTests {
         assertThat(threads.get(0)).isNotSameAs(Thread.currentThread());
         assertThat(threads.get(0).getName()).startsWith("vehicle-position-observer-");
         // Le fil de l'exécuteur n'a aucune transaction : un message « après validation » partirait aussitôt.
-        assertThat(TransactionSynchronizationManager.isSynchronizationActive()).isFalse();
+        assertThat(synchronizationActive).containsExactly(false);
     }
 
     @Test
@@ -371,6 +378,37 @@ class VehiclePositionNotifierTests {
         awaitReceived(3);
         assertThat(received.get(2).vehicleId()).isEqualTo(c);
         assertThat(received.get(2).recordedAt()).isEqualTo(T0.plusSeconds(10));
+    }
+
+    /** Le garde d'ordre repart de zéro au changement de service du véhicule. */
+    @Test
+    void theOrderGuardStartsOverWhenTheVehicleChangesShift() throws Exception {
+        UUID otherShift = UUID.fromString("0190d0a0-0000-7000-8000-0000000008b2");
+        VehiclePositionNotifier notifier = notifier(received::add);
+        notifier.notifyAfterCommit(update(VEHICLE, 10, 12.1, -16.1));
+        awaitReceived(1);
+        Thread.sleep(100);
+
+        VehiclePositionUpdate nextShift = new VehiclePositionUpdate(
+                VEHICLE, otherShift, T0.plusSeconds(2), new GeoPoint(12.0, -16.0), null);
+        notifier.notifyAfterCommit(nextShift);
+
+        awaitReceived(2);
+        assertThat(received.get(1)).isEqualTo(nextShift);
+    }
+
+    /** Après l'arrêt : plus aucun appel, et le refus n'est ni compté ni journalisé comme une saturation. */
+    @Test
+    void afterTheShutdownNothingIsDeliveredAndNothingIsCountedAsSaturation() throws Exception {
+        VehiclePositionNotifier notifier = notifier(received::add);
+        notifier.close();
+
+        notifier.notifyAfterCommit(update(VEHICLE, 1, 12.0, -16.0));
+
+        Thread.sleep(100);
+        assertThat(received).isEmpty();
+        assertThat(notifier.droppedCount()).isZero();
+        assertThat(logMessages()).noneMatch(message -> message.contains("saturé"));
     }
 
     @Test

@@ -15,7 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * du fil de la requête</strong>.
  *
  * <p>L'appel est confié, depuis {@code afterCommit}, à un exécuteur borné ({@link PerVehicleSerialExecutor}) qui rend
- * la main aussitôt : la connexion du lot est restituée sans attendre l'observateur, qui peut donc lire en base (seconde
+ * la main aussitôt : la requête n'attend pas l'observateur (la connexion du lot est restituée sans lui), qui peut donc lire en base (seconde
  * connexion) ou appeler un service externe sans allonger la réponse au lot ni risquer d'épuiser le pool de connexions.
  * Les fils de l'exécuteur n'ont aucune transaction : un message temps réel publié « après validation » par un
  * observateur part aussitôt. Une transaction annulée n'appelle personne.

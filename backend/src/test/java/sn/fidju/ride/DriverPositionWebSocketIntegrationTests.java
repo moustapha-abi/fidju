@@ -76,7 +76,9 @@ import sn.fidju.account.security.TestTokens;
  * <p>« Aucun message » se vérifie par un lot témoin envoyé ensuite : les messages d'un client gardent l'ordre de
  * publication, donc le premier {@code DRIVER_POSITION} reçu après l'action est celui du lot témoin si l'action n'a rien
  * publié. Les refus se vérifient par la trame {@code ERROR} puis la fermeture de la session, comme les autres tests
- * WebSocket (issue #328 : aucune pause fixe).
+ * WebSocket (issue #328 : aucune pause fixe). Les observateurs de position tournent après la réponse au lot, sur
+ * l'exécuteur borné de {@code tracking} : chaque test attend le message avant de changer l'état de la course, et
+ * l'absence d'un message dans le cas où la course est terminée se vérifie sur un délai borné.
  *
  * <p><strong>Données de test fictives</strong> : coordonnées, identifiants et motifs inventés.
  */
@@ -410,8 +412,11 @@ class DriverPositionWebSocketIntegrationTests {
 
         setStatus("TERMINEE");
         submit(UUID.randomUUID(), point(now.minusSeconds(30), LAT, LNG)).andExpect(status().isOk());
-        setStatus("EN_COURSE");
 
+        // Les observateurs tournent après la réponse, sur l'exécuteur de tracking : la course reste terminée le temps
+        // d'une absence de message vérifiée sur un délai borné, puis un lot témoin prouve que l'abonnement fonctionne.
+        assertNoDriverPositionFor(inbox, Duration.ofSeconds(2));
+        setStatus("EN_COURSE");
         assertNextMessageIsTheProbeBatch(inbox, now.minusSeconds(5));
     }
 
@@ -493,6 +498,17 @@ class DriverPositionWebSocketIntegrationTests {
     private void assertNextMessageIsTheProbeBatch(Inbox inbox, Instant recordedAt) throws Exception {
         submit(UUID.randomUUID(), point(recordedAt, 12.6, -16.6)).andExpect(status().isOk());
         assertThat(recordedAt(inbox.next(DRIVER_POSITION))).isEqualTo(recordedAt);
+    }
+
+    /** Aucun {@code DRIVER_POSITION} pendant la durée donnée (les témoins et autres types sont ignorés). */
+    private static void assertNoDriverPositionFor(Inbox inbox, Duration duration) throws Exception {
+        long deadline = System.nanoTime() + duration.toNanos();
+        while (System.nanoTime() < deadline) {
+            Frame frame = inbox.frames.poll(100, TimeUnit.MILLISECONDS);
+            if (frame != null) {
+                assertThat(JSON.readTree(frame.body()).path("type").asText()).isNotEqualTo(DRIVER_POSITION);
+            }
+        }
     }
 
     private static Instant recordedAt(Frame frame) throws Exception {
