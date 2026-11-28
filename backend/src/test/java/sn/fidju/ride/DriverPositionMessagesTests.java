@@ -11,6 +11,8 @@ import static org.mockito.Mockito.when;
 import static sn.fidju.ride.DriverPositionRulesTests.ride;
 import static sn.fidju.ride.DriverPositionRulesTests.update;
 
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -175,6 +177,57 @@ class DriverPositionMessagesTests {
         JsonNode data = sentOn(ride.id());
         assertThat(data.get("pickupEtaSeconds").isNull()).isTrue();
         assertThat(data.get("point").get("lat").asDouble()).isEqualTo(12.5620);
+    }
+
+    /** Journaux : l'échec de l'itinéraire ne montre que la classe, ni coordonnée ni message de l'exception. */
+    @Test
+    void theRouteFailureLogShowsNoCoordinatesNorExceptionMessage() {
+        ch.qos.logback.classic.Logger logger = (ch.qos.logback.classic.Logger)
+                org.slf4j.LoggerFactory.getLogger(DriverPositionMessages.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            StoredRide ride = ride(RideStatus.ACCEPTEE, VEHICLE, SHIFT, ACCEPTED_AT);
+            when(rides.findActiveOfShift(SHIFT)).thenReturn(Optional.of(ride));
+            routing = (from, to) -> {
+                throw new RoutingUnavailableException("échec pour 12.5620,-16.2712");
+            };
+
+            messages().onVehiclePosition(update(VEHICLE, SHIFT, 30));
+
+            assertThat(logs.list).isNotEmpty();
+            assertThat(logs.list).allSatisfy(event -> {
+                assertThat(event.getFormattedMessage())
+                        .contains("RoutingUnavailableException")
+                        .doesNotContain("12.56")
+                        .doesNotContain("16.27")
+                        .doesNotContain(VEHICLE.toString())
+                        .doesNotContain(SHIFT.toString());
+                assertThat(event.getThrowableProxy()).isNull();
+            });
+        } finally {
+            logger.detachAppender(logs);
+        }
+    }
+
+    /**
+     * Appelé par l'exécuteur de {@code tracking}, donc sans transaction ni connexion tenue par la requête : la
+     * publication part aussitôt, sans attendre une validation qui n'existe pas.
+     */
+    @Test
+    void thePositionIsPublishedAtOnceFromAThreadWithoutTransaction() throws Exception {
+        StoredRide ride = ride(RideStatus.ACCEPTEE, VEHICLE, SHIFT, ACCEPTED_AT);
+        when(rides.findActiveOfShift(SHIFT)).thenReturn(Optional.of(ride));
+        VehiclePositionUpdate update = update(VEHICLE, SHIFT, 30);
+        java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            worker.submit(() -> messages().onVehiclePosition(update)).get();
+        } finally {
+            worker.shutdownNow();
+        }
+
+        assertThat(sentOn(ride.id()).get("pickupEtaSeconds").asInt()).isEqualTo(120);
     }
 
     @Test

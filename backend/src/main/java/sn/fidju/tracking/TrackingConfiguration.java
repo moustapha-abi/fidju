@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
  * tablette silencieuse manque.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(TrackingProperties.class)
+@EnableConfigurationProperties({TrackingProperties.class, VehiclePositionObserverProperties.class})
 class TrackingConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(TrackingConfiguration.class);
