@@ -255,6 +255,13 @@ fidju:
     # reste à fixer par le product owner (issue #202, question 1). Vide, le cœur démarre (avertissement) mais aucune
     # alerte n'est créée. Entier d'au moins 1. Seul le profil dev fixe une valeur d'essai.
     silent-tablet-threshold-seconds: ${FIDJU_TRACKING_SILENT_TABLET_THRESHOLD_SECONDS:}
+    # Conservation des points bruts en service (table vehicle_positions, on_duty = true ;
+    # sn.fidju.tracking.InServicePositionPurge) : 3 mois après la mesure, fixé par l'ADR 0022 (option A), valeur par
+    # défaut dans InServicePositionRetentionProperties. Limite calculée en UTC, comme l'anonymisation des courses.
+    # Purge une fois par heure, par lots de batch-size lignes (5000 par défaut). Une période nulle, négative ou supérieure
+    # à 3 mois (politique de confidentialité, section 7) empêche le cœur de démarrer. Les positions hors service ont leur propre purge (off-duty-positions, 7 jours par défaut).
+    in-service-positions:
+      retention: P3M
   routing:
     # Service d'itinéraires (temps d'arrivée et distance, RoutingService du module tracking) : « fake » (aucun appel,
     # distance à vol d'oiseau et vitesse arbitraire de test ; valeur par défaut, tous profils) ou « osrm » (serveur OSRM
