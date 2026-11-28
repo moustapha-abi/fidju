@@ -24,9 +24,9 @@ import org.springframework.scheduling.annotation.Scheduled;
  * ({@code docs/conception/anonymisation-courses.md}, sections 2.2 et 5.7).
  *
  * <p>Périmètre. Seuls les points en service sont concernés : la purge des positions hors service
- * ({@link OffDutyPositionPurge}) est indépendante, et aucun point hors service n'est jamais supprimé ici. Les
- * agrégats sans identifiant que l'ADR 0022 prévoit à la place des points ne sont définis nulle part : ils ne sont pas
- * produits, les points sont simplement supprimés. Aucune position n'est rattachée à une course (aucune colonne
+ * ({@link OffDutyPositionPurge}) est indépendante, et aucun point hors service n'est jamais supprimé ici. Les points
+ * sont supprimés sans agrégats : l'ADR 0073 remplace sur ce point l'ADR 0022, qui prévoyait des agrégats sans
+ * identifiant à leur place. Aucune position n'est rattachée à une course (aucune colonne
  * {@code ride_id}) : la règle « positions liées à une course conservées avec la course » n'a pas d'objet, tous les
  * points en service suivent les 3 mois. Le dernier point de chaque véhicule n'est pas conservé au-delà (question
  * ouverte) : un véhicule resté plus de 3 mois sans service n'a plus de dernière position.
