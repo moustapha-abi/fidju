@@ -146,6 +146,28 @@ class SafetyRatingPurgeTests {
     }
 
     @Test
+    void whenBothPurgesFailTheFirstExceptionIsKeptAndTheSecondIsSuppressed() {
+        IllegalStateException ratings = new IllegalStateException("notes");
+        IllegalStateException reports = new IllegalStateException("signalements");
+        doThrow(ratings).when(jdbc).update(contains("fidju.ratings"), any(SqlParameterSource.class));
+        doThrow(reports).when(jdbc).update(contains("fidju.ride_reports"), any(SqlParameterSource.class));
+        SafetyRatingPurge purge = purge(Period.ofMonths(12));
+
+        assertThatThrownBy(purge::purgeOnSchedule)
+                .isSameAs(ratings)
+                .hasSuppressedException(reports);
+    }
+
+    @Test
+    void aFailureOfTheReportsPurgeAloneIsThrown() {
+        IllegalStateException reports = new IllegalStateException("signalements");
+        when(jdbc.update(contains("fidju.ratings"), any(SqlParameterSource.class))).thenReturn(0);
+        doThrow(reports).when(jdbc).update(contains("fidju.ride_reports"), any(SqlParameterSource.class));
+
+        assertThatThrownBy(() -> purge(Period.ofMonths(12)).purgeOnSchedule()).isSameAs(reports);
+    }
+
+    @Test
     void thePassRunsEveryNightAtMidnightInTheBusinessZone() throws NoSuchMethodException {
         Method task = SafetyRatingPurge.class.getMethod("purgeOnSchedule");
 

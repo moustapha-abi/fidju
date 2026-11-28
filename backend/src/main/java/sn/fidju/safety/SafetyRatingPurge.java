@@ -74,10 +74,23 @@ class SafetyRatingPurge {
 
     @Scheduled(cron = CRON, zone = "${fidju.business-zone}")
     public void purgeOnSchedule() {
+        RuntimeException failure = null;
         try {
             purge();
-        } finally {
+        } catch (RuntimeException e) {
+            failure = e;
+        }
+        try {
             purgeReports();
+        } catch (RuntimeException e) {
+            if (failure == null) {
+                failure = e;
+            } else {
+                failure.addSuppressed(e);
+            }
+        }
+        if (failure != null) {
+            throw failure;
         }
     }
 

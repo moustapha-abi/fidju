@@ -337,6 +337,18 @@ class SafetyReportApiIntegrationTests {
         assertThat(storedResponses()).isZero();
     }
 
+    @Test
+    void anUnreadableBodyIsNeverEchoedInTheResponseNorInTheLogs(CapturedOutput output) throws Exception {
+        String response = report(driver, "DRIVER", UUID.randomUUID(), "{\"description\":\"" + SECRET_DESCRIPTION + "\", [")
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(response).doesNotContain(SECRET_DESCRIPTION);
+        assertThat(output.getAll()).doesNotContain(SECRET_DESCRIPTION);
+    }
+
     // ---------------------------------------------------------------- idempotence
 
     @Test
