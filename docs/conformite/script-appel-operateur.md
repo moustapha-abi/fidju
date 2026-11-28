@@ -7,10 +7,11 @@
 | Date | Changement |
 | --- | --- |
 | 28 novembre 2026 | Premier brouillon, demandé par le product owner titulaire le 28 novembre 2026. |
+| 28 novembre 2026 | Corrections après l'avis de conformité : étape S6 avant le premier SMS réel, prénom ou nom, envoi des SMS non garanti, prestataire d'envoi et hébergement, recours à la CDP, réattribution tranchée, question 11 (course annulée). |
 
 ## À l'attention de l'équipe (ne fait pas partie du texte lu au client)
 
-- **Statut** : brouillon. À valider par le product owner titulaire, puis à remettre aux opérateurs de Kanuuren SUARL **avant le premier SMS réel à un client** d'une course saisie par l'opérateur. Il ne vaut pas avis juridique. L'envoi d'un SMS réel attend aussi l'écrit de Kanuuren SUARL (ADR 0061, décision 2 ; ADR 0062, décision 1).
+- **Statut** : brouillon. À valider par le product owner titulaire, puis à remettre aux opérateurs de Kanuuren SUARL **avant le premier SMS réel à un client** d'une course saisie par l'opérateur. Il ne vaut pas avis juridique. L'envoi d'un SMS réel attend aussi l'écrit de Kanuuren SUARL (ADR 0061, décision 2 ; ADR 0062, décision 1). Il attend aussi l'étape S6 : registre et politique corrigés (ADR 0062, décision 1), dont la correction des mentions du reçu (question 8).
 - **Pourquoi** : le client qui commande par téléphone n'a pas l'application et ne lit pas la politique de confidentialité avant de donner son numéro. L'opérateur l'informe de vive voix (registre, T2 et T6, « Information des personnes » ; section 6).
 - **Sources** :
   - données saisies : schéma `OperatorRideCreate` du contrat (`customerPhone` obligatoire, `customerName` facultatif, `pickup`, `dropoff`) et formulaire « Nouvelle course » du back-office, qui envoie le numéro, le nom s'il est donné, le départ et la destination, avec leur repère éventuel. Le formulaire n'envoie ni la langue, ni le mode de paiement, ni l'indication pour le chauffeur (`note`) ;
@@ -42,15 +43,17 @@ Lisez le texte entre guillemets tel qu'il est écrit, à chaque appel, avant de 
 >
 > « Vous pouvez me donner votre prénom, si vous voulez. Ce n'est pas obligatoire. Le chauffeur le verra. »
 >
+> [Notez-le dans le champ « Nom du client ».]
+>
 > [Annoncez le tarif affiché à l'écran, sans l'arrondir ni le changer.]
 
 ## 2. Informer le client, avant de créer la course
 
-> « Je note votre numéro, votre départ et votre destination. Et votre prénom, si vous me l'avez donné. »
+> « Je note votre numéro, votre départ et votre destination. Et votre prénom ou votre nom, si vous me l'avez donné. »
 >
 > « C'est pour organiser votre course et pour vous prévenir. »
 >
-> « Vous allez recevoir des SMS à ce numéro. Ils sont envoyés par Fidju. »
+> « Vous recevrez normalement des SMS à ce numéro. Ils arrivent sous le nom Fidju. »
 >
 > « Un SMS quand un chauffeur est trouvé. »
 >
@@ -60,11 +63,15 @@ Lisez le texte entre guillemets tel qu'il est écrit, à chaque appel, avant de 
 >
 > « L'équipe FIDJU voit aussi ces informations, pour suivre la course et le paiement. »
 >
-> « Elles sont gardées 12 mois. Ensuite, votre prénom, votre numéro, votre départ et votre destination sont effacés. »
+> « Votre numéro est transmis à notre prestataire d'envoi de SMS. Vos informations sont hébergées en Europe. »
+>
+> « Elles sont gardées 12 mois. Ensuite, votre prénom ou votre nom, votre numéro, votre départ et votre destination sont effacés. »
 >
 > « FIDJU est un service de la société Kanuuren SUARL. Tout est expliqué sur le site fidju.sn, à la page confidentialité. »
 >
 > « Pour voir, corriger ou effacer vos informations, écrivez à contact@fidju.sn. » [Dites : « contact, arobase, fidju, point, s, n ».]
+>
+> « Vous pouvez aussi vous adresser à la Commission de protection des données personnelles. Tout est expliqué sur fidju.sn. »
 >
 > « Avez-vous une question ? »
 >
@@ -104,7 +111,7 @@ Pas encore autorisée : lisez toujours le texte complet (question 3).
 
 ## Questions ouvertes pour le product owner titulaire
 
-1. **Nouveau SMS quand un autre chauffeur reprend la course.** Vous l'avez décidé le 28 novembre 2026. Aujourd'hui, aucune transition ne ramène une course acceptée vers la recherche : un chauffeur qui annule fait passer la course à « Annulée ». Le script ne l'annonce donc pas. La phrase sera ajoutée avec la story qui créera la réattribution, en même temps que le SMS.
+1. **Réattribution (pour mémoire, tranché le 28 novembre 2026).** Aucune transition ne ramène une course acceptée vers la recherche : un chauffeur qui annule fait passer la course à « Annulée ». Le script n'annonce donc aucun nouveau SMS. Une phrase ne sera ajoutée que si une story crée un jour la réattribution, avec son SMS.
 2. **Client qui refuse les SMS.** Aucune règle n'existe. Le numéro est obligatoire (`OperatorRideCreate`) et le cœur envoie les SMS à toute course saisie. Options possibles, sans recommandation à ce stade : (a) les SMS font partie du service, le client qui refuse ne peut pas commander par téléphone ; (b) la course est créée et les SMS partent quand même, l'opérateur l'ayant dit ; (c) une option « sans SMS » à la création de la course, qui change le contrat d'API et le cœur (architecte, backend). L'option (b) pose une question de loyauté envers le client, à soumettre au juriste.
 3. **Variante courte pour un client habitué.** Le registre ne la prévoit pas, et la plateforme ne garde pas trace de l'information déjà donnée à un numéro : l'opérateur ne peut pas vérifier qu'un client a déjà entendu le texte complet. Proposition, à valider ou à écarter, utilisable seulement si le client dit lui-même qu'il connaît le service : « Comme d'habitude : je note votre numéro, votre départ et votre destination. Vous recevez les SMS de Fidju. Tout est sur fidju.sn, page confidentialité. Vous voulez que je vous redise le détail ? »
 4. **Droits exercés par téléphone.** La politique publiée prévoit l'écrit seul (`contact@fidju.sn`, courrier). Un client sans smartphone n'a souvent pas d'adresse électronique. Faut-il accepter une demande dite à l'opérateur, et qui la reçoit, la vérifie (sans collecter de pièce supplémentaire) et y répond ? La procédure interne du registre (section 6) reste à rédiger. Contact pour les données personnelles « à désigner » au registre (section 1) : la politique publiée donne `contact@fidju.sn`, le script la suit.
@@ -112,7 +119,8 @@ Pas encore autorisée : lisez toujours le texte complet (question 3).
 6. **Course commandée pour une autre personne.** Le numéro saisi est-il celui de l'appelant ou celui du passager ? Si c'est celui du passager, il reçoit des SMS sans avoir été informé par l'opérateur. Règle à fixer, et phrase à ajouter au script.
 7. **Preuve de paiement.** Le reçu est reporté (ADR 0064) ; pour l'app, une preuve de paiement se demande au support. Que répond l'opérateur au client par téléphone qui la demande ?
 8. **Mentions du reçu à corriger, hors du périmètre de la conformité.** Elles contredisent l'ADR 0064 :
-   - politique publiée (`site/confidentialite.html`, section 3.2 : « Vous recevez par SMS le suivi de la course et le reçu » ; tableau des prestataires : « des reçus ») : à corriger dans une pull request séparée `validation-humaine`, ou à garder avec une mention « quand il sera proposé », à votre choix ;
+   - politique publiée (`site/confidentialite.html`, section 3.2 : « Vous recevez par SMS le suivi de la course et le reçu » ; tableau des prestataires : « des reçus ») : à corriger dans une pull request séparée `validation-humaine`, avant le premier SMS réel à un client (étape S6) ;
    - texte d'introduction du formulaire « Nouvelle course » du back-office (`backoffice/src/app/i18n/fr.json`, « son numéro sert à lui envoyer par SMS les étapes de la course et son reçu ») : issue à ouvrir pour l'agent `backoffice`.
 9. **Formulation de l'anonymisation.** La politique publiée dit que le départ et l'arrivée sont « supprimés ou arrondis au quartier » ; L1-RID-05 et le cœur les effacent. Le script dit « effacés », ce que fait le cœur. À aligner dans la politique au prochain passage.
 10. **Journal des SMS.** La politique publiée annonce 3 mois, numéro masqué ; le registre écrit encore « à décider » (T6, section 8). Le script n'en parle pas. Confirmer la durée, pour aligner le registre et, si vous le souhaitez, l'ajouter au script.
+11. **Course annulée.** Aucun SMS ne part au statut `ANNULEE`. Le client prévenu qu'un chauffeur arrive n'apprend donc pas l'annulation. L'opérateur doit-il le rappeler ? Si oui, qui le fait et que dit-il ? Règle à fixer, puis phrase à ajouter aux consignes.
