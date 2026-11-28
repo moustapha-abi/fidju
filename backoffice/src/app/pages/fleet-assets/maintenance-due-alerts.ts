@@ -151,6 +151,8 @@ export class MaintenanceDueAlerts implements OnInit {
   private readonly realtime = inject(RealtimeService);
   private readonly feed = new AlertFeed([MAINTENANCE_DUE_ALERT_TYPE]);
   private request?: Subscription;
+  /** Abonnement à `/topic/alerts` (messages et sessions) : `undefined` tant qu'il est fermé. */
+  private liveSubscriptions: Subscription | undefined;
   /** Une lecture abandonnée devait annoncer son résultat : la suivante l'annonce à sa place. */
   private announcePending = false;
 
@@ -193,22 +195,43 @@ export class MaintenanceDueAlerts implements OnInit {
   protected readonly acknowledgementComment = acknowledgementComment;
 
   constructor() {
-    const subscriptions = new Subscription();
-    if (this.allowed()) {
-      // Abonnement ouvert (première connexion, reconnexion) : liste relue et fusionnée, après
-      // l'abonnement pour ne rien manquer entre les deux (section 5).
-      subscriptions.add(this.realtime.connectedTo(ALERTS_TOPIC).subscribe(() => this.refresh()));
-      subscriptions.add(
-        this.realtime.watch(ALERTS_TOPIC).subscribe((message) => this.receive(message)),
-      );
-    }
+    this.openLive();
     inject(DestroyRef).onDestroy(() => {
-      subscriptions.unsubscribe();
+      // Mémoire de la section vidée (`closeLive`) : aucune alerte reçue ne lui survit.
+      this.closeLive();
       this.announcement.cancel();
       this.request?.unsubscribe();
-      // Mémoire de la section vidée : aucune alerte reçue ne lui survit.
-      this.feed.clear();
     });
+  }
+
+  /**
+   * Abonnement à `/topic/alerts` (messages et suivi des sessions), pour les rôles qui voient la
+   * section, sans effet s'il est déjà ouvert. Ouvert à la création, et de nouveau quand une lecture
+   * réussit après un refus d'accès (`read`).
+   */
+  private openLive(): void {
+    if (this.liveSubscriptions || !this.allowed()) {
+      return;
+    }
+    const subscriptions = new Subscription();
+    // Abonnement ouvert (première connexion, reconnexion) : liste relue et fusionnée, après
+    // l'abonnement pour ne rien manquer entre les deux (section 5).
+    subscriptions.add(this.realtime.connectedTo(ALERTS_TOPIC).subscribe(() => this.refresh()));
+    subscriptions.add(
+      this.realtime.watch(ALERTS_TOPIC).subscribe((message) => this.receive(message)),
+    );
+    this.liveSubscriptions = subscriptions;
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) ou destruction de la section : désabonnement, mémoire des alertes
+   * reçues vidée (`AlertFeed`). Plus aucun message ne parvient à la section et aucune session
+   * ouverte ne relance de requête ; `read` rouvre l'abonnement quand une lecture réussit.
+   */
+  private closeLive(): void {
+    this.liveSubscriptions?.unsubscribe();
+    this.liveSubscriptions = undefined;
+    this.feed.clear();
   }
 
   ngOnInit(): void {
@@ -380,6 +403,8 @@ export class MaintenanceDueAlerts implements OnInit {
           this.reading.set(false);
           this.readAt.set(new Date());
           this.state.set({ kind: 'loaded', items, error: null });
+          // Lecture réussie : le direct, fermé par un refus d'accès, est rouvert (une seule fois).
+          this.openLive();
           if (this.announcePending) {
             this.announcePending = false;
             this.announcement.set(this.summary());
@@ -395,7 +420,11 @@ export class MaintenanceDueAlerts implements OnInit {
           this.reading.set(false);
           this.announcement.set(null);
           // Le message (`role="alert"`) s'annonce de lui-même.
-          this.state.set({ kind: 'error', items: [], error: toApiError(failure) });
+          const error = toApiError(failure);
+          this.state.set({ kind: 'error', items: [], error });
+          if (isAccessRefusal(error)) {
+            this.closeLive();
+          }
         },
       });
   }
