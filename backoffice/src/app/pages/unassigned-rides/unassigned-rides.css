@@ -25,3 +25,8 @@
 .table .place {
   max-width: 260px;
 }
+
+/* Note du volet d'annulation (course prise ailleurs) : de l'air avant le récapitulatif. */
+[data-testid='cancel-no-longer-awaiting'] {
+  margin-bottom: 16px;
+}

@@ -461,9 +461,16 @@ export class UnassignedRides implements OnInit {
           this.readDone();
         },
         error: (failure: unknown) => {
+          const error = toApiError(failure);
+          if (isAccessRefusal(error)) {
+            // Refus de la page suivante : comme tout refus d'accès, abonnement fermé, liste et
+            // données du client effacées (`accessRefused`).
+            this.accessRefused(error);
+            return;
+          }
           this.state.set({
             ...this.state(),
-            error: toApiError(failure),
+            error,
             retry: 'more',
             loadingMore: false,
           });

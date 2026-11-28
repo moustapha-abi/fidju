@@ -522,22 +522,23 @@ describe('Demandes sans chauffeur : liste', () => {
       await settle();
     }
 
-    it('403 : garde la liste, propose « Retour à l’accueil » et non « Réessayer »', async () => {
+    it('403 : efface la liste, propose « Retour à l’accueil » et non « Réessayer »', async () => {
       await refuseMore(403, 'FORBIDDEN');
 
-      expect(rows()).toHaveLength(1);
-      expectBackHome(root.querySelector('.more-error') as HTMLElement);
+      expect(rows()).toHaveLength(0);
+      expect(root.querySelector('tbody')).toBeNull();
+      expectBackHome(root);
       expect(buttons().includes('Réessayer')).toBe(false);
       expect(buttons().includes('Afficher plus')).toBe(false);
-      expect(root.querySelector('.more-error .btn-small')).not.toBeNull();
     });
 
-    it('401 : « Se reconnecter », sans « Retour à l’accueil »', async () => {
+    it('401 : efface la liste, « Se reconnecter », sans « Retour à l’accueil »', async () => {
       await refuseMore(401, 'UNAUTHENTICATED');
 
+      expect(rows()).toHaveLength(0);
       expectNoBackHome(root);
       expect(buttons().includes('Se reconnecter')).toBe(true);
-      expect(buttons().includes('Afficher plus')).toBe(true);
+      expect(buttons().includes('Afficher plus')).toBe(false);
     });
 
     it('5xx : « Réessayer », sans « Retour à l’accueil »', async () => {

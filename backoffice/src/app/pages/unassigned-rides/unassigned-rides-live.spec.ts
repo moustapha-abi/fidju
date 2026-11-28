@@ -365,6 +365,35 @@ describe('Demandes sans chauffeur : mises à jour poussées (/topic/fleet/rides)
     );
   });
 
+  describe('refus de la page suivante', () => {
+    it.each([401, 403])(
+      'un refus %i de « Afficher plus » ferme l’abonnement : aucune ligne n’est ajoutée par un message',
+      async (status) => {
+        await load([A], 'curseur-2');
+        await goLive([A], 'curseur-2');
+        expect(realtime.listeners).toBe(1);
+
+        (
+          Array.from(root.querySelectorAll('button')).find(
+            (item) => text(item) === 'Afficher plus',
+          ) as HTMLButtonElement
+        ).click();
+        await settle();
+        expectQueue().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(ids()).toEqual([]);
+        expect(realtime.listeners).toBe(0);
+        await push(waiting('r-9', '2026-11-28T09:30:00Z', { revision: 1 }));
+        expect(ids()).toEqual([]);
+        noQueueRead();
+      },
+    );
+  });
+
   describe('file', () => {
     it('ne relit plus toutes les 30 s en direct, et reprend pendant une coupure', async () => {
       await load([A, B]);
