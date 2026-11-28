@@ -70,8 +70,8 @@ logging:
     # Journal de repli de Spring (SimpLogging) : StompDecoder et les canaux du courtier y écrivent quand leur propre
     # journal n'est pas actif. Sans niveau explicite, il hériterait de org.springframework.web (groupe « web », trace).
     org.springframework.web.SimpLogging: INFO
-    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit « Writing [<corps>] » ; l'adaptateur SMS en masque le
-    # corps, mais la catégorie reste fixée à INFO (corps de requêtes vers les fournisseurs : SMS, Keycloak).
+    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit « Writing [<corps>] » ; les clients Keycloak et OSRM
+    # l'utilisent, la catégorie reste donc fixée à INFO (l'adaptateur SMS passe par le client du JDK).
     org.springframework.web.client: INFO
 
 management:

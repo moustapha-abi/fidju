@@ -23,7 +23,7 @@ logging:
     org.springframework.web.socket.messaging: INFO
     # Journal de repli de StompDecoder et des canaux du courtier (SimpLogging), enfant de org.springframework.web.
     org.springframework.web.SimpLogging: INFO
-    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit le corps des requêtes sortantes (adaptateur SMS : masqué).
+    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit le corps des requêtes sortantes (Keycloak, OSRM).
     org.springframework.web.client: INFO
 fidju:
   security:

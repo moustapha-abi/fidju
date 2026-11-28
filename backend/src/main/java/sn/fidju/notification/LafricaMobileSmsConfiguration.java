@@ -19,7 +19,10 @@ import org.springframework.core.env.Profiles;
  *
  * <p>Appels sortants (ADR 0062) : {@code https} obligatoire hors du profil {@code dev} ({@code http} refusé),
  * certificat vérifié par le magasin de confiance du JDK, aucun repli. Le client HTTP, propre à cet adaptateur, n'écrit
- * lui-même aucun journal ; le corps de la requête reste masqué par {@code Payload.toString()} par précaution.
+ * lui-même aucun journal applicatif, sauf si l'on pose les propriétés JVM de débogage {@code
+ * jdk.httpclient.HttpClient.log}, {@code jdk.internal.httpclient.debug} ou {@code
+ * jdk.internal.httpclient.disableHostnameVerification}, à ne jamais poser hors du poste de développement ; le corps
+ * de la requête reste masqué par {@code Payload.toString()} par précaution.
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "fidju.notification.sms", name = "provider", havingValue = "lafricamobile")
