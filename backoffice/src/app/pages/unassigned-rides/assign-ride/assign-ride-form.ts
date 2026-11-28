@@ -1,14 +1,18 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
+  Injector,
   input,
   OnInit,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { TranslatePipe } from '@ngx-translate/core';
@@ -97,6 +101,13 @@ function isFinalRefusal(error: ApiError): boolean {
 export class AssignRideForm implements OnInit {
   /** Course à attribuer, telle qu'elle est affichée dans la liste. */
   readonly ride = input.required<Ride>();
+  /**
+   * La course attend toujours l'opérateur (statut `DISPATCH_OPERATEUR`), d'après le dernier état
+   * poussé par le direct. Faux : le choix du chauffeur disparaît, le volet dit que la course n'est
+   * plus à attribuer et ne propose plus que « Fermer ». Pendant un envoi, l'état poussé de
+   * l'attribution en cours n'est pas pris pour une attribution venue d'ailleurs.
+   */
+  readonly awaiting = input(true);
   /** Course attribuée : la réponse du serveur, au statut `ACCEPTEE`, et le chauffeur choisi. */
   readonly saved = output<RideAssigned>();
   /** L'opérateur renonce, ou ferme le volet après un refus définitif. */
@@ -116,6 +127,7 @@ export class AssignRideForm implements OnInit {
   private readonly dispatchApi = inject(DispatchApi);
   private readonly driverApi = inject(DriverApi);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private readonly key = new IdempotencyKey();
   private driversRequest?: Subscription;
 
@@ -139,6 +151,16 @@ export class AssignRideForm implements OnInit {
   /** Envoi tenté sans chauffeur choisi. */
   protected readonly missingChoice = signal(false);
 
+  /**
+   * Plus d'attribution possible depuis ce volet : refus définitif du serveur, ou course qui
+   * n'attend plus l'opérateur d'après le direct.
+   */
+  protected readonly unavailable = computed(
+    () => this.closedOut() || (!this.awaiting() && !this.saving()),
+  );
+  /** La course n'attend plus l'opérateur d'après le direct, sans refus du serveur. */
+  protected readonly noLongerAwaiting = computed(() => !this.awaiting() && !this.closedOut());
+
   /** Un seul libellé par état : celui du bouton occupé est celui qu'annonce le volet (#145). */
   protected readonly submitKey = computed(() =>
     this.saving() ? 'common.saving' : 'unassigned.assign.confirm',
@@ -151,6 +173,21 @@ export class AssignRideForm implements OnInit {
     const choice = this.form.controls.driverId.valueChanges.subscribe(() =>
       this.missingChoice.set(false),
     );
+    // Course prise ailleurs pendant que le volet est ouvert : le choix du chauffeur disparaît, et le
+    // focus (sur un chauffeur, ou sur « Attribuer ») passe au message, qui sinon le perdrait.
+    effect(() => {
+      if (this.noLongerAwaiting() && this.unavailable()) {
+        untracked(() =>
+          afterNextRender(
+            () =>
+              this.host.nativeElement
+                .querySelector<HTMLElement>('[data-testid="assign-no-longer-awaiting"]')
+                ?.focus(),
+            { injector: this.injector },
+          ),
+        );
+      }
+    });
     inject(DestroyRef).onDestroy(() => {
       choice.unsubscribe();
       this.driversRequest?.unsubscribe();
@@ -230,7 +267,7 @@ export class AssignRideForm implements OnInit {
   }
 
   protected submit(): void {
-    if (this.saving() || this.closedOut() || this.noDriverListed()) {
+    if (this.saving() || this.unavailable() || this.noDriverListed()) {
       return;
     }
     this.error.set(null);

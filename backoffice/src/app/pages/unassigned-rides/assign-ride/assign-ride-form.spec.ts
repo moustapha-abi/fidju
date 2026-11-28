@@ -9,6 +9,7 @@ import { provideRouter } from '@angular/router';
 
 import { driver } from '../../../../testing/driver-fixtures';
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
+import { FakeRealtimeService, provideFakeRealtime } from '../../../../testing/fake-realtime';
 import { problem } from '../../../../testing/fleet-fixtures';
 import { anonymizedRide, ride } from '../../../../testing/ride-fixtures';
 import { Driver } from '../../../api/driver.models';
@@ -101,6 +102,7 @@ describe('Demandes sans chauffeur : attribution manuelle', () => {
         provideRouter([]),
         provideI18n(),
         provideFakeAuth(auth),
+        provideFakeRealtime(new FakeRealtimeService()),
       ],
     });
     http = TestBed.inject(HttpTestingController);
