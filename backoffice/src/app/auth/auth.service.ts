@@ -138,6 +138,10 @@ export class AuthService {
     this.closeSession();
   }
 
+  /**
+   * Fermeture commune à `logout()` et à l'inactivité. Le repli `signOutLocally` ne joue que si la
+   * bibliothèque de connexion échoue ou qu'aucune fin de session n'est annoncée.
+   */
   private closeSession(): void {
     clearReturnUrl();
     this.setStatus('signingOut');
@@ -230,8 +234,9 @@ export class AuthService {
   }
 
   /**
-   * Échéance de l'inactivité : même fermeture que `logout()` (Keycloak, puis repli local sans
-   * réseau). L'état « signingOut » retire aussitôt la coquille, donc toute saisie en cours, volet
+   * Échéance de l'inactivité : même fermeture que `logout()` : départ vers la fin de session
+   * Keycloak (`logoff` avec `urlHandler` ne fait aucun appel réseau lui-même) ; repli local
+   * (`signOutLocally`) seulement si la bibliothèque échoue ou n'annonce aucune fin de session. L'état « signingOut » retire aussitôt la coquille, donc toute saisie en cours, volet
    * ouvert compris ; l'écran « déconnecté » dit alors que c'est l'inactivité.
    */
   private signOutForInactivity(): void {

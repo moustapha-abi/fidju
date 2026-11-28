@@ -36,8 +36,19 @@ export class InactivityMonitor {
   private lastActivity = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private onTimeout: (() => void) | null = null;
-  private readonly listener = () => {
-    this.lastActivity = Date.now();
+  /**
+   * Geste de l'utilisateur. Si l'échéance est déjà passée (poste sorti de veille : le minuteur,
+   * mesuré sur une horloge arrêtée pendant la veille, n'a pas encore sonné), le geste ne repousse
+   * rien : la session se ferme.
+   */
+  private readonly onGesture = () => {
+    if (!this.expireIfDue()) {
+      this.lastActivity = Date.now();
+    }
+  };
+  /** Retour d'onglet ou de veille : contrôle l'échéance, sans compter comme une activité. */
+  private readonly onResume = () => {
+    this.expireIfDue();
   };
 
   constructor() {
@@ -54,8 +65,10 @@ export class InactivityMonitor {
     this.zone.runOutsideAngular(() => {
       for (const type of ACTIVITY_EVENTS) {
         // `capture` : un geste dans un conteneur dont l'événement ne remonte pas est compté aussi.
-        document.addEventListener(type, this.listener, { passive: true, capture: true });
+        document.addEventListener(type, this.onGesture, { passive: true, capture: true });
       }
+      document.addEventListener('visibilitychange', this.onResume);
+      window.addEventListener('pageshow', this.onResume);
       this.arm(INACTIVITY_TIMEOUT_MS);
     });
   }
@@ -71,8 +84,10 @@ export class InactivityMonitor {
       this.timer = null;
     }
     for (const type of ACTIVITY_EVENTS) {
-      document.removeEventListener(type, this.listener, { capture: true });
+      document.removeEventListener(type, this.onGesture, { capture: true });
     }
+    document.removeEventListener('visibilitychange', this.onResume);
+    window.removeEventListener('pageshow', this.onResume);
   }
 
   private arm(delay: number): void {
@@ -81,18 +96,23 @@ export class InactivityMonitor {
 
   private check(): void {
     this.timer = null;
+    if (!this.onTimeout || this.expireIfDue()) {
+      return;
+    }
+    this.arm(INACTIVITY_TIMEOUT_MS - (Date.now() - this.lastActivity));
+  }
+
+  /**
+   * Constate l'échéance à l'heure réelle (`Date`, pas le minuteur) : si elle est passée, arrête le
+   * suivi et appelle le callback dans la zone Angular. Renvoie vrai si la session se ferme.
+   */
+  private expireIfDue(): boolean {
     const callback = this.onTimeout;
-    if (!callback) {
-      return;
+    if (!callback || Date.now() - this.lastActivity < INACTIVITY_TIMEOUT_MS) {
+      return false;
     }
-    // Date et non un compteur de minuteurs : après une mise en veille du poste, le minuteur
-    // arrive en retard et l'échéance est constatée à l'heure réelle.
-    const idle = Date.now() - this.lastActivity;
-    if (idle >= INACTIVITY_TIMEOUT_MS) {
-      this.stop();
-      this.zone.run(callback);
-      return;
-    }
-    this.arm(INACTIVITY_TIMEOUT_MS - idle);
+    this.stop();
+    this.zone.run(callback);
+    return true;
   }
 }
