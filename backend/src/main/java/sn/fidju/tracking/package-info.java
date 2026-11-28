@@ -41,8 +41,12 @@
  * <p>SPI {@link sn.fidju.tracking.VehiclePositionObserver} (L1-RID-04, position du chauffeur) : à chaque lot qui apporte
  * un point en service plus récent que le dernier connu du véhicule (même règle que {@code VEHICLE_POSITION}), les
  * observateurs reçoivent une {@link sn.fidju.tracking.VehiclePositionUpdate} (véhicule, service du lot, heure de mesure,
- * point, cap ; ni vitesse ni précision), après la validation de la transaction du lot, hors transaction et hors registre
- * de publications ({@code VehiclePositionNotifier}). Un observateur en échec n'affecte ni le lot ni les autres. Le module
+ * point, cap ; ni vitesse ni précision), après la validation de la transaction du lot, hors transaction, hors registre
+ * de publications et <strong>hors du fil de la requête</strong> ({@code VehiclePositionNotifier} : exécuteur borné,
+ * {@code PerVehicleSerialExecutor}, une tâche à la fois par véhicule, la position la plus récente en attente remplace
+ * l'ancienne, position abandonnée et journalisée sans coordonnée si l'exécuteur est saturé ; réglages
+ * {@code fidju.tracking.position-observers.threads} et {@code queue-capacity}). Un observateur en échec n'affecte ni le
+ * lot ni les autres. Le module
  * {@code ride} l'implémente pour {@code DRIVER_POSITION} ({@code /topic/rides/{rideId}/driver-position}).
  *
  * <p>Pas encore : positions hors service et classement par heures d'ouverture (rôle {@code TABLET}, authentification de

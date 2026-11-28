@@ -16,8 +16,13 @@ import sn.fidju.tracking.VehiclePositionUpdate;
  * 3.5 ; L1-RID-04) : implémentation, par le module Courses, de la SPI {@link VehiclePositionObserver} du module Suivi
  * ({@code docs/conception/evenements-modules.md}, section 3.4).
  *
- * <p>Appelé par {@code tracking} après la validation du lot de positions, hors transaction, pour la position en service
- * la plus récente du véhicule. La course active du service du lot est lue en base ({@link
+ * <p>Appelé par {@code tracking} après la validation du lot de positions, hors transaction et <strong>sur un fil de son
+ * exécuteur borné, jamais sur celui de la requête de la tablette</strong> : le fil de la requête n'attend pas
+ * l'observateur, donc la lecture de la course (seconde connexion) et le calcul d'itinéraire n'allongent pas la réponse
+ * au lot et ne retiennent pas la connexion du lot. Pour un même
+ * véhicule, les appels se suivent dans l'ordre des heures de mesure ; une position plus ancienne, en attente quand une
+ * plus récente arrive, est remplacée, et une position peut être abandonnée si l'exécuteur est saturé (journalisé sans
+ * coordonnée par {@code tracking}). La position traitée est la position en service la plus récente du véhicule. La course active du service du lot est lue en base ({@link
  * RideRepository#findActiveOfShift}) ; sans course active, ou si {@link DriverPositionRules#concerns} dit non, rien
  * n'est publié. Le message ne porte ni vitesse, ni précision, ni identifiant du service ou du véhicule (minimisation).
  *
