@@ -17,6 +17,7 @@ import {
   sanitizeReturnUrl,
   sessionFromClaims,
 } from './auth.service';
+import { INACTIVITY_TIMEOUT_MS } from './inactivity-monitor';
 
 const ID_CLAIMS = {
   preferred_username: 'gestionnaire-test',
@@ -216,6 +217,242 @@ describe('AuthService', () => {
     expect(oidc.logoffLocal).toHaveBeenCalledOnce();
     expect(auth.status()).toBe('unauthenticated');
     expect(auth.session()).toBeNull();
+  });
+
+  describe('inactivité', () => {
+    const MINUTE = 60_000;
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    function touch(type = 'keydown') {
+      document.dispatchEvent(new Event(type, { bubbles: true }));
+    }
+
+    it('fixe l’échéance à 30 minutes, comme ssoSessionIdleTimeout de Keycloak', () => {
+      expect(INACTIVITY_TIMEOUT_MS).toBe(1800 * 1000);
+    });
+
+    it('déconnecte par Keycloak après 30 minutes sans activité, et pas avant', async () => {
+      const auth = setup();
+      await auth.initialize();
+
+      vi.advanceTimersByTime(30 * MINUTE - 1);
+      expect(auth.status()).toBe('authenticated');
+      expect(oidc.logoff).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+      expect(assign).toHaveBeenCalledWith(END_SESSION_URL);
+      expect(auth.status()).toBe('signingOut');
+    });
+
+    it('repart de zéro après une activité à 29 minutes', async () => {
+      const auth = setup();
+      await auth.initialize();
+
+      vi.advanceTimersByTime(29 * MINUTE);
+      touch();
+      vi.advanceTimersByTime(29 * MINUTE);
+      expect(auth.status()).toBe('authenticated');
+
+      vi.advanceTimersByTime(MINUTE);
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+    });
+
+    it.each(['pointerdown', 'pointermove', 'mousedown', 'keydown', 'wheel', 'touchstart'])(
+      'compte « %s » comme une activité',
+      async (type) => {
+        const auth = setup();
+        await auth.initialize();
+
+        vi.advanceTimersByTime(29 * MINUTE);
+        touch(type);
+        vi.advanceTimersByTime(2 * MINUTE);
+
+        expect(auth.status()).toBe('authenticated');
+      },
+    );
+
+    it('compte la molette dans un conteneur (événement vu en capture, sans remonter)', async () => {
+      const auth = setup();
+      await auth.initialize();
+      const zone = document.createElement('div');
+      document.body.appendChild(zone);
+
+      vi.advanceTimersByTime(29 * MINUTE);
+      zone.dispatchEvent(new Event('wheel'));
+      vi.advanceTimersByTime(2 * MINUTE);
+      zone.remove();
+
+      expect(auth.status()).toBe('authenticated');
+    });
+
+    it('un événement « scroll » seul (défilement programmatique) ne repousse pas l’échéance', async () => {
+      const auth = setup();
+      await auth.initialize();
+      const zone = document.createElement('div');
+      document.body.appendChild(zone);
+
+      vi.advanceTimersByTime(29 * MINUTE);
+      zone.dispatchEvent(new Event('scroll'));
+      document.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(MINUTE);
+      zone.remove();
+
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+      expect(auth.status()).toBe('signingOut');
+    });
+
+    it('ne compte ni le renouvellement des jetons ni la relecture automatique', async () => {
+      const auth = setup();
+      await auth.initialize();
+      // Relecture automatique des listes (toutes les 30 s) et renouvellement silencieux.
+      const refetch = vi.fn();
+      const reading = setInterval(refetch, 30_000);
+      const events = TestBed.inject(PublicEventsService);
+      const renewing = setInterval(
+        () => events.fireEvent(EventTypes.NewAuthenticationResult, {}),
+        4 * MINUTE,
+      );
+
+      vi.advanceTimersByTime(30 * MINUTE);
+      clearInterval(reading);
+      clearInterval(renewing);
+
+      expect(refetch.mock.calls.length).toBeGreaterThan(50);
+      expect(oidc.getPayloadFromIdToken).toHaveBeenCalled();
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+      expect(auth.status()).toBe('signingOut');
+    });
+
+    it('retombe sur la fermeture locale en cas d’erreur de la bibliothèque de connexion, avec le texte d’inactivité', async () => {
+      const auth = setup();
+      await auth.initialize();
+      oidc.logoff.mockReturnValue(throwError(() => new Error('réseau')));
+
+      vi.advanceTimersByTime(30 * MINUTE);
+
+      expect(oidc.logoffLocal).toHaveBeenCalledOnce();
+      expect(auth.status()).toBe('unauthenticated');
+      expect(auth.session()).toBeNull();
+      expect(auth.signedOutForInactivity()).toBe(true);
+    });
+
+    it('l’indicateur d’inactivité est effacé à la reconnexion', async () => {
+      const auth = setup();
+      await auth.initialize();
+      oidc.logoff.mockReturnValue(of(null));
+
+      vi.advanceTimersByTime(30 * MINUTE);
+      expect(auth.signedOutForInactivity()).toBe(true);
+
+      auth.signInAgain();
+      expect(auth.signedOutForInactivity()).toBe(false);
+    });
+
+    it('ne lance aucun minuteur avant la connexion', async () => {
+      const auth = setup();
+      oidc.response = notAuthenticated();
+      await auth.initialize();
+
+      vi.advanceTimersByTime(60 * MINUTE);
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(oidc.logoff).not.toHaveBeenCalled();
+      expect(auth.status()).toBe('unauthenticated');
+    });
+
+    it('arrête le suivi à la déconnexion : plus de minuteur, plus d’écouteur', async () => {
+      const auth = setup();
+      await auth.initialize();
+      expect(vi.getTimerCount()).toBe(1);
+      const remove = vi.spyOn(document, 'removeEventListener');
+
+      auth.logout();
+
+      expect(vi.getTimerCount()).toBe(0);
+      expect(remove).toHaveBeenCalledWith('keydown', expect.any(Function), { capture: true });
+      vi.advanceTimersByTime(60 * MINUTE);
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+    });
+
+    it('arrête le suivi quand la session expire', async () => {
+      const auth = setup();
+      await auth.initialize();
+
+      TestBed.inject(PublicEventsService).fireEvent(EventTypes.SilentRenewFailed);
+
+      expect(auth.status()).toBe('expired');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('un geste au retour de veille ferme la session sans réécrire l’heure du dernier geste', async () => {
+      const auth = setup();
+      await auth.initialize();
+
+      // Réveil : l'horloge a avancé de 31 minutes, le minuteur (horloge arrêtée) n'a pas sonné.
+      vi.setSystemTime(Date.now() + 31 * MINUTE);
+      touch('keydown');
+
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+      expect(auth.status()).toBe('signingOut');
+      expect(auth.signedOutForInactivity()).toBe(true);
+    });
+
+    it.each<[string, () => void]>([
+      ['visibilitychange', () => document.dispatchEvent(new Event('visibilitychange'))],
+      ['pageshow', () => window.dispatchEvent(new Event('pageshow'))],
+    ])('« %s » au retour de veille ferme la session', async (_name, fire) => {
+      const auth = setup();
+      await auth.initialize();
+      vi.setSystemTime(Date.now() + 31 * MINUTE);
+
+      fire();
+
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+      expect(auth.status()).toBe('signingOut');
+    });
+
+    it('visibilitychange et pageshow avant l’échéance ne repoussent rien', async () => {
+      const auth = setup();
+      await auth.initialize();
+
+      vi.advanceTimersByTime(29 * MINUTE);
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pageshow'));
+      expect(auth.status()).toBe('authenticated');
+
+      vi.advanceTimersByTime(MINUTE);
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+    });
+
+    it('retire tous les écouteurs à l’arrêt, visibilitychange et pageshow compris', async () => {
+      const auth = setup();
+      await auth.initialize();
+      const removeDocument = vi.spyOn(document, 'removeEventListener');
+      const removeWindow = vi.spyOn(window, 'removeEventListener');
+
+      auth.logout();
+
+      expect(removeDocument).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+      expect(removeWindow).toHaveBeenCalledWith('pageshow', expect.any(Function));
+      expect(removeDocument).toHaveBeenCalledWith('keydown', expect.any(Function), {
+        capture: true,
+      });
+    });
+
+    it('constate l’échéance à l’heure réelle quand le minuteur arrive en retard (poste en veille)', async () => {
+      const auth = setup();
+      await auth.initialize();
+
+      // Le poste dort 2 heures : un seul passage du minuteur, bien après l’échéance.
+      vi.setSystemTime(Date.now() + 120 * MINUTE);
+      vi.advanceTimersByTime(30 * MINUTE);
+
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+    });
   });
 
   it('marque la session expirée quand le renouvellement échoue', async () => {

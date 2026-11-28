@@ -43,7 +43,8 @@
     },
     "signedOut": {
       "title": "Vous êtes déconnecté",
-      "message": "La session du back-office est fermée sur ce navigateur."
+      "message": "La session du back-office est fermée sur ce navigateur.",
+      "idleMessage": "Vous avez été déconnecté après 30 minutes sans activité. Les saisies en cours n'ont pas été conservées. Reconnectez-vous pour continuer."
     },
     "disabled": {
       "title": "Compte désactivé",

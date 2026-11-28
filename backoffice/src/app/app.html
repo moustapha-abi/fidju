@@ -104,7 +104,14 @@
         }
         @case ('unauthenticated') {
           <h1 class="status-title">{{ 'auth.signedOut.title' | translate }}</h1>
-          <p class="status-text">{{ 'auth.signedOut.message' | translate }}</p>
+          <p class="status-text">
+            {{
+              (auth.signedOutForInactivity()
+                ? 'auth.signedOut.idleMessage'
+                : 'auth.signedOut.message'
+              ) | translate
+            }}
+          </p>
           <button type="button" class="btn btn-primary" (click)="login()">
             {{ 'auth.login' | translate }}
           </button>
