@@ -509,6 +509,39 @@ describe('Demandes sans chauffeur : liste', () => {
     });
   });
 
+  describe('« Afficher plus » refusé', () => {
+    async function refuseMore(status: number, code: string) {
+      await load([OLDEST], 'curseur-2');
+      button('Afficher plus').click();
+      await settle();
+      expectQueue().flush(problem(status, code), { status, statusText: 'Refus' });
+      await settle();
+    }
+
+    it('403 : garde la liste, propose « Retour à l’accueil » et non « Réessayer »', async () => {
+      await refuseMore(403, 'FORBIDDEN');
+
+      expect(rows()).toHaveLength(1);
+      expectBackHome(root.querySelector('.more-error') as HTMLElement);
+      expect(buttons().includes('Réessayer')).toBe(false);
+      expect(root.querySelector('.more-error .btn-small')).not.toBeNull();
+    });
+
+    it('401 : « Se reconnecter », sans « Retour à l’accueil »', async () => {
+      await refuseMore(401, 'UNAUTHENTICATED');
+
+      expectNoBackHome(root);
+      expect(buttons().includes('Se reconnecter')).toBe(true);
+    });
+
+    it('5xx : « Réessayer », sans « Retour à l’accueil »', async () => {
+      await refuseMore(500, 'INTERNAL_ERROR');
+
+      expectNoBackHome(root);
+      expect(buttons().includes('Réessayer')).toBe(true);
+    });
+  });
+
   describe('actualisation', () => {
     it('relit la première page avec « Actualiser » et annonce le résumé', async () => {
       await load([OLDEST, MIDDLE], 'curseur-2');
