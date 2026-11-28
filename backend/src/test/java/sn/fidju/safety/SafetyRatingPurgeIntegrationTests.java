@@ -33,7 +33,7 @@ import sn.fidju.driver.DriverRatingProvider.RatingTotals;
  * est gardée et reste comptée dans la moyenne (chemin réel {@link DriverRatingProvider}, fenêtre de
  * {@link DriverRatingPolicy}) ; la limite exacte est gardée ; le journal ne contient ni identifiant ni commentaire.
  *
- * <p>Les signalements n'ont pas encore de table : leur purge sera testée avec elle.
+ * <p>La purge des signalements est testée dans {@link SafetyReportPurgeIntegrationTests}.
  *
  * <p><strong>Données de test fictives</strong>. Horloge dans un futur lointain : les autres contextes Spring du même
  * processus partagent la base, et leur purge (horloge réelle) ne doit rien trouver d'échu parmi les lignes d'ici.

@@ -49,6 +49,13 @@ class SafetyException extends RuntimeException {
                 "La course n'est pas terminée : elle ne peut être notée qu'une fois terminée.");
     }
 
+    /** Course ni terminée, ni annulée après attribution : {@code reportRideIssue}. */
+    static SafetyException rideNotReportable() {
+        return new SafetyException(
+                SafetyErrorCode.RIDE_NOT_FINISHED,
+                "La course ne peut pas être signalée : elle doit être terminée, payée ou annulée après attribution.");
+    }
+
     static SafetyException ratingAlreadySubmitted() {
         return new SafetyException(
                 SafetyErrorCode.RATING_ALREADY_SUBMITTED, "Vous avez déjà noté cette course.");

@@ -2,7 +2,10 @@ package sn.fidju.safety;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -102,6 +105,44 @@ class SafetyRatingPurgeTests {
         assertThat(output.getAll())
                 .contains("3 note(s) de course supprimée(s) en 1 lot(s)")
                 .contains("2098-01-01T00:00:00Z");
+    }
+
+    @Test
+    void theReportsAreDeletedByBatchesFromTheirOwnTableWithTheSameCutoff(CapturedOutput output) {
+        when(jdbc.update(contains("fidju.ride_reports"), any(SqlParameterSource.class)))
+                .thenReturn(SafetyRatingPurge.BATCH_SIZE, 7);
+
+        assertThat(purge(Period.ofMonths(12)).purgeReports()).isEqualTo(SafetyRatingPurge.BATCH_SIZE + 7);
+
+        verify(jdbc, times(2)).update(contains("fidju.ride_reports"), any(SqlParameterSource.class));
+        verify(jdbc, times(0)).update(contains("fidju.ratings"), any(SqlParameterSource.class));
+        assertThat(output.getAll())
+                .contains("1007 signalement(s) de course supprimée(s) en 2 lot(s)")
+                .contains("2098-01-01T00:00:00Z");
+    }
+
+    @Test
+    void theScheduledPassPurgesRatingsThenReports() {
+        when(jdbc.update(anyString(), any(SqlParameterSource.class))).thenReturn(0);
+
+        purge(Period.ofMonths(12)).purgeOnSchedule();
+
+        verify(jdbc, times(1)).update(contains("fidju.ratings"), any(SqlParameterSource.class));
+        verify(jdbc, times(1)).update(contains("fidju.ride_reports"), any(SqlParameterSource.class));
+    }
+
+    @Test
+    void aFailureOfTheRatingsPurgeDoesNotSkipTheReportsPurge() {
+        doThrow(new IllegalStateException("base indisponible"))
+                .when(jdbc)
+                .update(contains("fidju.ratings"), any(SqlParameterSource.class));
+        when(jdbc.update(contains("fidju.ride_reports"), any(SqlParameterSource.class)))
+                .thenReturn(0);
+        SafetyRatingPurge purge = purge(Period.ofMonths(12));
+
+        assertThatThrownBy(purge::purgeOnSchedule).isInstanceOf(IllegalStateException.class);
+
+        verify(jdbc, times(1)).update(contains("fidju.ride_reports"), any(SqlParameterSource.class));
     }
 
     @Test

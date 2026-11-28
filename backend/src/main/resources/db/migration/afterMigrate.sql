@@ -301,6 +301,17 @@ BEGIN
 END
 $$;
 
+-- Signalements après la course (L1-SAF-02, V49). Même règle que ratings : un signalement est écrit une fois et jamais
+-- modifié ; fidju_app garde SELECT, INSERT et DELETE (purge à 12 mois), perd UPDATE et TRUNCATE. Le retrait dépend de
+-- l'existence de la table, absente d'une base migrée jusqu'à une version antérieure à V49.
+DO $$
+BEGIN
+    IF to_regclass('"${flyway:defaultSchema}".ride_reports') IS NOT NULL THEN
+        REVOKE UPDATE, TRUNCATE ON TABLE "${flyway:defaultSchema}".ride_reports FROM fidju_app;
+    END IF;
+END
+$$;
+
 -- Journal des paramètres d'escalade des alertes de sécurité (updateSafetySettings, L1-SAF-01, V46). Même règle que
 -- payment_settings_changes : une modification est écrite une fois et jamais modifiée ni supprimée ; fidju_app garde
 -- SELECT et INSERT, perd UPDATE, DELETE et TRUNCATE. La durée de conservation n'est pas fixée et aucune purge n'existe.
