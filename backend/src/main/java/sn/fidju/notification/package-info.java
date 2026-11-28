@@ -32,6 +32,12 @@
  * {@code SmsGateway.sendRideStep}. Un SMS au plus par course et par étape (table {@code ride_sms_notifications},
  * migration V44). Textes dans {@code notification/sms-messages.properties}, sans accent ({@code SmsAlphabet}).
  *
+ * <p>SMS au client d'une course saisie par l'opérateur (L1-RID-02 et L1-NOT-01, partie 4, issue #443) : l'écouteur
+ * {@code RideCustomerSms} envoie les mêmes textes pour {@code ACCEPTEE} et {@code SUR_PLACE} d'une course d'origine
+ * {@code OPERATEUR}, au numéro saisi par l'opérateur, lu par {@link sn.fidju.ride.RideQueries#findOperatorCustomerPhone}
+ * (l'événement ne porte pas le numéro). Même registre {@code SmsFallbackLedger}, même politique d'envoi, mêmes garanties
+ * (un SMS par course et par étape, jamais retenté, aucun effet sur la transition).
+ *
  * <p>Dépend du paquet technique partagé, de l'API publique du module Comptes ({@code notification → account}, jamais
  * l'inverse : la SPI {@link sn.fidju.account.OtpSender} inverse la dépendance) et de l'événement du module Courses
  * ({@code notification → ride}, {@link sn.fidju.ride.RideStatusChanged}). Les rôles de l'appelant des routes de jetons

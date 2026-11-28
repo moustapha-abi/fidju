@@ -317,6 +317,28 @@ class RideAnonymizationIntegrationTests {
                 .isTrue();
     }
 
+    @Autowired
+    private RideQueries rideQueries;
+
+    @Test
+    void theNumberOfAnOperatorRideIsReadFromTheDatabaseWhileItIsNotAnonymized() {
+        UUID id = insert(LIMIT.plusSeconds(60), "RECHERCHE");
+
+        assertThat(rideQueries.findOperatorCustomerPhone(id))
+                .contains(sn.fidju.shared.PhoneNumber.of(PHONE));
+    }
+
+    @Test
+    void theNumberOfAnAnonymizedOperatorRideIsNoLongerAvailableForSms() {
+        UUID id = insert(LIMIT.minusSeconds(1), "RECHERCHE");
+        assertThat(rideQueries.findOperatorCustomerPhone(id)).isPresent();
+
+        assertThat(task(10).anonymize().rides()).isEqualTo(1);
+
+        assertThat(isAnonymized(id)).isTrue();
+        assertThat(rideQueries.findOperatorCustomerPhone(id)).isEmpty();
+    }
+
     @Test
     void anAnonymizedRideIsReadWithoutErrorAndWithoutAFakePoint() {
         UUID id = insert(LIMIT.minusSeconds(1), "ANNULEE");
