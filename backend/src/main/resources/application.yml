@@ -258,8 +258,8 @@ fidju:
     # Conservation des points bruts en service (table vehicle_positions, on_duty = true ;
     # sn.fidju.tracking.InServicePositionPurge) : 3 mois après la mesure, fixé par l'ADR 0022 (option A), valeur par
     # défaut dans InServicePositionRetentionProperties. Limite calculée en UTC, comme l'anonymisation des courses.
-    # Purge une fois par heure, par lots de batch-size lignes (5000 par défaut). Une période nulle ou négative empêche le
-    # cœur de démarrer. Les positions hors service ont leur propre purge (off-duty-positions, 7 jours par défaut).
+    # Purge une fois par heure, par lots de batch-size lignes (5000 par défaut). Une période nulle, négative ou supérieure
+    # à 3 mois (politique de confidentialité, section 7) empêche le cœur de démarrer. Les positions hors service ont leur propre purge (off-duty-positions, 7 jours par défaut).
     in-service-positions:
       retention: P3M
   routing:

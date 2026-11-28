@@ -54,7 +54,7 @@ class InServicePositionPurgeTests {
     @Test
     void theRetentionCanBeSetInIsoOrSpringFormat() {
         assertThat(bind(Map.of(PREFIX + ".retention", "P2M")).retention()).isEqualTo(Period.ofMonths(2));
-        assertThat(bind(Map.of(PREFIX + ".retention", "6m")).retention()).isEqualTo(Period.ofMonths(6));
+        assertThat(bind(Map.of(PREFIX + ".retention", "3m")).retention()).isEqualTo(Period.ofMonths(3));
         assertThat(bind(Map.of(PREFIX + ".batch-size", "10")).batchSize()).isEqualTo(10);
     }
 
