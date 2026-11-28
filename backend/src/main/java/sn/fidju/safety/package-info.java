@@ -18,6 +18,16 @@
  * {@code fidju.safety.ratings.retention} (12 mois), comparée à la fenêtre au démarrage ({@code SafetyRatingRetention}). Purge des notes et de leurs commentaires 12 mois après leur enregistrement, par une passe
  * chaque nuit à minuit dans le fuseau métier ({@code SafetyRatingPurge}, L1-SAF-02, partie 3 ; ADR 0033).
  *
+ * <p>Réalisé aussi : signalement d'un problème après la course ({@code POST /api/v1/safety/reports},
+ * {@code reportRideIssue}, L1-SAF-02, partie 4, issue #421 ; table {@code ride_reports}, migration V49). Le passager
+ * de la course signale un problème sur la course ou le chauffeur, le chauffeur attribué signale le passager (mêmes
+ * contrôles d'appartenance que {@code rateRide} : {@code 404} pour toute autre personne), une fois la course
+ * {@code TERMINEE}, {@code PAYEE} ou {@code ANNULEE} après attribution d'un chauffeur ({@code 409 RIDE_NOT_FINISHED}
+ * sinon) ; description de 1 à 2000 caractères, jamais journalisée ; le nombre de signalements par course et par auteur
+ * n'est pas limité ; l'idempotence réutilise {@code safety_idempotent_requests} ; l'heure est celle du serveur. Le
+ * traitement par le support relève du lot 2. Purge des signalements 12 mois après leur dépôt, par la même passe de minuit
+ * que les notes ({@code SafetyRatingPurge}, même durée {@code fidju.safety.ratings.retention}).
+ *
  * <p>Dépend, par leur API publique seulement ({@code docs/conception/evenements-modules.md}, section 2), du module Courses
  * ({@link sn.fidju.ride.RideQueries#findParties} : statut, passager, chauffeur, véhicule de la course), du module Suivi
  * ({@link sn.fidju.tracking.AlertRegistry#openSafetyAlert}, {@link sn.fidju.tracking.AlertEscalations}), du module
@@ -54,7 +64,7 @@
  *
  * <p>Pas encore (parties suivantes de L1-SAF-01 et questions ouvertes de l'issue #291) : compte rendu structuré de
  * l'alerte, durée de conservation des alertes {@code SAFETY} ;
- * signalement ({@code reportRideIssue}, avec sa purge à 12 mois) ; {@code PassengerRatingProvider}.
+ * {@code PassengerRatingProvider}.
  */
 @ApplicationModule(
         displayName = "Sécurité",
