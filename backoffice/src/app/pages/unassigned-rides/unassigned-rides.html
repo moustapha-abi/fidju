@@ -250,7 +250,7 @@
       </div>
     }
 
-    @if (state().nextCursor) {
+    @if (state().nextCursor && state().error?.status !== 403) {
       <div class="more">
         <button
           type="button"

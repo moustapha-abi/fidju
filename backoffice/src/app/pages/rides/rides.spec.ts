@@ -542,6 +542,7 @@ describe('Courses : liste', () => {
       expect(rows()).toHaveLength(1);
       expectBackHome(root.querySelector('.more-error') as HTMLElement);
       expect(hasButton('Réessayer')).toBe(false);
+      expect(hasButton('Afficher plus')).toBe(false);
       expect(root.querySelector('.more-error .btn-small')).not.toBeNull();
     });
 
@@ -550,6 +551,7 @@ describe('Courses : liste', () => {
 
       expectNoBackHome(root);
       expect(hasButton('Se reconnecter')).toBe(true);
+      expect(hasButton('Afficher plus')).toBe(true);
     });
 
     it('5xx : « Réessayer », sans « Retour à l’accueil »', async () => {
@@ -557,6 +559,7 @@ describe('Courses : liste', () => {
 
       expectNoBackHome(root);
       expect(hasButton('Réessayer')).toBe(true);
+      expect(hasButton('Afficher plus')).toBe(true);
     });
   });
 

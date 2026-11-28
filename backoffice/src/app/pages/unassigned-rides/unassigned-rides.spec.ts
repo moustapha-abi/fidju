@@ -524,6 +524,7 @@ describe('Demandes sans chauffeur : liste', () => {
       expect(rows()).toHaveLength(1);
       expectBackHome(root.querySelector('.more-error') as HTMLElement);
       expect(buttons().includes('Réessayer')).toBe(false);
+      expect(buttons().includes('Afficher plus')).toBe(false);
       expect(root.querySelector('.more-error .btn-small')).not.toBeNull();
     });
 
@@ -532,6 +533,7 @@ describe('Demandes sans chauffeur : liste', () => {
 
       expectNoBackHome(root);
       expect(buttons().includes('Se reconnecter')).toBe(true);
+      expect(buttons().includes('Afficher plus')).toBe(true);
     });
 
     it('5xx : « Réessayer », sans « Retour à l’accueil »', async () => {
@@ -539,6 +541,7 @@ describe('Demandes sans chauffeur : liste', () => {
 
       expectNoBackHome(root);
       expect(buttons().includes('Réessayer')).toBe(true);
+      expect(buttons().includes('Afficher plus')).toBe(true);
     });
   });
 

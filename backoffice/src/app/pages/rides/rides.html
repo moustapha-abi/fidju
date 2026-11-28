@@ -325,7 +325,7 @@
       </div>
     }
 
-    @if (rides().nextCursor) {
+    @if (rides().nextCursor && rides().error?.status !== 403) {
       <div class="more">
         <button
           type="button"

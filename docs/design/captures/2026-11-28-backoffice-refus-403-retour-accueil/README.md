@@ -1,13 +1,13 @@
 # Captures : « Retour à l'accueil » après un refus 403 d'une liste ouverte
 
-Issue #452 (ADR 0063, décision 6), partie 1. Branche `lot1/backoffice-refus-403-retour-accueil`. Captures à 1280 x 800, densité 2, dans la mise en page réelle, rôle opérateur.
+Issue #452 (ADR 0063, décision 6), partie 1. Branche `lot1/backoffice-refus-403-retour-accueil`. Captures à 1280 x 1100, densité 2, dans la mise en page réelle, rôle opérateur.
 
 | Fichier | État |
 | --- | --- |
-| `01-courses-afficher-plus-refuse-403-1280x800.png` | « Courses » : liste affichée, « Afficher plus » refusé (403) : message de refus, puis bouton « Retour à l'accueil » (pas de « Réessayer ») |
-| `02-demandes-sans-chauffeur-afficher-plus-refuse-403-1280x800.png` | « Demandes sans chauffeur » : même état |
+| `01-courses-afficher-plus-refuse-403-1280x1100.png` | « Courses » : liste affichée, « Afficher plus » refusé (403) : message de refus, puis bouton « Retour à l'accueil »; ni « Réessayer » ni « Afficher plus » (il rejouerait la requête refusée) |
+| `02-demandes-sans-chauffeur-afficher-plus-refuse-403-1280x1100.png` | « Demandes sans chauffeur » : même état, sans « Afficher plus » |
 
-Le bouton mène à `/flotte`, accueil du rôle (même cible que « Accès refusé »). Hauteur mesurée : 48 px. Police Outfit chargée.
+Le bouton mène à `/flotte`, accueil du rôle (même cible que « Accès refusé »). « Afficher plus » est masqué après un 403 (comme « Réessayer »), sur « Courses », « Demandes sans chauffeur » et « Non payées » ; 401 et 5xx inchangés. Hauteur mesurée du bouton : 48 px. Police Outfit chargée.
 
 ## Limites
 
