@@ -15,7 +15,7 @@
 - **Sources** :
   - données saisies : schéma `OperatorRideCreate` du contrat (`customerPhone` obligatoire, `customerName` facultatif, `pickup`, `dropoff`) et formulaire « Nouvelle course » du back-office, qui envoie le numéro, le nom s'il est donné, le départ et la destination, avec leur repère éventuel. Le formulaire n'envoie ni la langue, ni le mode de paiement, ni l'indication pour le chauffeur (`note`) ;
   - nom vu par le chauffeur, numéro donné au chauffeur aux étapes Acceptée et Sur place seulement (`RideViews.PassengerSummary.of`, ADR 0019) ;
-  - SMS aux étapes Acceptée et Sur place, expéditeur « Fidju » (L1-RID-02, L1-NOT-01, ADR 0062, décision 1) ; nouveau SMS « chauffeur trouvé » si un autre chauffeur reprend la course (décision du product owner titulaire du 28 novembre 2026, voir question 1) ; aucun reçu par SMS (ADR 0064) ;
+  - SMS aux étapes Acceptée et Sur place, expéditeur « Fidju » (L1-RID-02, L1-NOT-01, ADR 0062, décision 1) ; aucun reçu par SMS (ADR 0064) ;
   - 12 mois, puis effacement du nom, du numéro, du départ et de la destination (ADR 0061, décision 8 ; L1-RID-05, point de départ : création de la course) ;
   - politique publiée sur `https://fidju.sn/confidentialite` ; droits auprès de `contact@fidju.sn` ou par courrier à Kanuuren SUARL (politique, sections 9 et 13) ;
   - français seul (ADR 0057).
@@ -52,7 +52,7 @@ Lisez le texte entre guillemets tel qu'il est écrit, à chaque appel, avant de 
 >
 > « Vous allez recevoir des SMS à ce numéro. Ils sont envoyés par Fidju. »
 >
-> « Un SMS quand un chauffeur est trouvé. Si un autre chauffeur reprend votre course, vous recevez un nouveau SMS. »
+> « Un SMS quand un chauffeur est trouvé. »
 >
 > « Et un SMS quand le chauffeur est arrivé. »
 >
