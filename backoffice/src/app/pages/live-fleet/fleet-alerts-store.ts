@@ -100,6 +100,8 @@ export class FleetAlertsStore {
   private readonly realtime = inject(RealtimeService);
   private readonly feed = new AlertFeed(FLEET_ALERT_TYPES);
   private request?: Subscription;
+  /** Abonnement à `/topic/alerts` (messages et sessions) : `undefined` tant qu'il est fermé. */
+  private liveSubscriptions: Subscription | undefined;
   /** Lecture en cours lancée par le minuteur ou une resynchronisation, pas par l'opérateur. */
   private silentRequest = false;
   /**
@@ -170,24 +172,51 @@ export class FleetAlertsStore {
   readonly live = computed(() => this.mode() === 'live');
 
   constructor() {
-    // Abonnement ouvert (première connexion, reconnexion) : liste relue et fusionnée, après
-    // l'abonnement pour ne rien manquer entre les deux (section 5).
-    const sessions = this.realtime.connectedTo(ALERTS_TOPIC).subscribe(() => {
-      this.sessionCount += 1;
-      this.resyncDue = true;
-      this.resync();
-    });
-    const pushed = this.realtime.watch(ALERTS_TOPIC).subscribe((message) => this.receive(message));
+    this.openLive();
     inject(DestroyRef).onDestroy(() => {
-      sessions.unsubscribe();
-      pushed.unsubscribe();
+      // Mémoire de l'écran vidée (`closeLive`) : aucune alerte reçue ne lui survit.
+      this.closeLive();
       this.announcement.cancel();
       this.urgent.cancel();
       this.zoneAnnouncement.cancel();
       this.request?.unsubscribe();
-      // Mémoire de l'écran vidée : aucune alerte reçue ne lui survit.
-      this.feed.clear();
     });
+  }
+
+  /**
+   * Abonnement à `/topic/alerts` (messages et suivi des sessions), sans effet s'il est déjà ouvert.
+   * Ouvert à la création du magasin, et de nouveau quand une lecture réussit après un refus d'accès
+   * (`loaded`).
+   */
+  private openLive(): void {
+    if (this.liveSubscriptions) {
+      return;
+    }
+    const subscriptions = new Subscription();
+    // Abonnement ouvert (première connexion, reconnexion) : liste relue et fusionnée, après
+    // l'abonnement pour ne rien manquer entre les deux (section 5).
+    subscriptions.add(
+      this.realtime.connectedTo(ALERTS_TOPIC).subscribe(() => {
+        this.sessionCount += 1;
+        this.resyncDue = true;
+        this.resync();
+      }),
+    );
+    subscriptions.add(
+      this.realtime.watch(ALERTS_TOPIC).subscribe((message) => this.receive(message)),
+    );
+    this.liveSubscriptions = subscriptions;
+  }
+
+  /**
+   * Refus d'accès (401 ou 403) ou destruction de l'écran : désabonnement, mémoire des alertes reçues
+   * vidée (`AlertFeed`). Plus aucun message ne parvient au magasin et aucune session ouverte ne
+   * relance de requête ; `loaded` rouvre l'abonnement quand une lecture réussit.
+   */
+  private closeLive(): void {
+    this.liveSubscriptions?.unsubscribe();
+    this.liveSubscriptions = undefined;
+    this.feed.clear();
   }
 
   /**
@@ -377,14 +406,22 @@ export class FleetAlertsStore {
     const items = this.feed.reconcile(response, this.current().items);
     this.lastRead.set(new Date());
     this.current.set({ kind: 'loaded', items, error: null });
+    // Lecture réussie : le direct, fermé par un refus d'accès, est rouvert (une seule fois).
+    this.openLive();
   }
 
-  /** Échec affiché en erreur : liste effacée ; le message (`aria-live="assertive"`) s'annonce de lui-même. */
+  /**
+   * Échec affiché en erreur : liste effacée, et direct fermé si l'accès est refusé (401, 403, #465) ;
+   * le message (`aria-live="assertive"`) s'annonce de lui-même.
+   */
   private fail(error: ApiError): void {
     this.failed.set(false);
     this.current.set({ kind: 'error', items: [], error });
     this.announcement.set(null);
     this.zoneAnnouncement.set(null);
+    if (isAccessRefusal(error)) {
+      this.closeLive();
+    }
   }
 
   /** Résultat d'une lecture réussie, annoncé après `loaded()`. */
