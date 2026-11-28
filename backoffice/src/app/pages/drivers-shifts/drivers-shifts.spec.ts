@@ -303,6 +303,33 @@ describe('Chauffeurs et services : services', () => {
       expect(rows()).toHaveLength(3);
       expect(root.textContent).not.toContain('Le serveur ne répond pas');
     });
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante des services (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await load([OPEN, CLOSED], 'curseur-2');
+        button('Afficher plus').click();
+        await settle();
+        expectShifts().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(2);
+        expect(root.textContent?.includes('Afficher plus')).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
+
     it('propose de se reconnecter sur un 401 de la page suivante et garde la liste', async () => {
       await load([OPEN, CLOSED], 'curseur-2');
 

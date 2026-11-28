@@ -8,6 +8,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../testing/fake-auth';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 import { odometerReading, problem, vehicle } from '../../../testing/fleet-fixtures';
 import { OdometerReading, OdometerReadingCorrection, Vehicle } from '../../api/fleet.models';
 import { BackofficeRole } from '../../auth/roles';
@@ -301,6 +302,33 @@ describe('Relevés de kilométrage', () => {
       expect(row('o-bad').querySelector('[data-testid="odometer-show-replacement"]')).toBeNull();
       expect(detail).toContain('Relevé de remplacement plus loin dans la liste.');
     });
+
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante des relevés (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await load(['FLEET_MANAGER'], [O_END], 'page-2');
+        await click(el('[data-testid="odometer-more"]'));
+        await settle();
+        expectReadings('v1').flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rowIds()).toHaveLength(1);
+        expect(root.querySelector('[data-testid="odometer-more"]') !== null).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
 
     it('change de véhicule et suit le curseur de la page suivante', async () => {
       await load(['FLEET_MANAGER'], [O_END], 'page-2');

@@ -383,6 +383,33 @@ describe('Chauffeurs et services : liste des chauffeurs', () => {
       expect(hasButton('Afficher plus')).toBe(false);
     });
 
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante des chauffeurs (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await load(['OPERATOR'], [AWA], 'curseur-2');
+        button('Afficher plus').click();
+        await settle();
+        expectDrivers().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(1);
+        expect(root.textContent?.includes('Afficher plus')).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
+
     it('garde la liste après l’échec de la page suivante et réessaie la même page', async () => {
       await load(['OPERATOR'], [AWA], 'curseur-2');
 

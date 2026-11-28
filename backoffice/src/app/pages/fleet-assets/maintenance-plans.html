@@ -218,7 +218,7 @@
         </div>
       }
 
-      @if (plans().nextCursor) {
+      @if (plans().nextCursor && plans().error?.status !== 403) {
         <div class="more">
           <button
             type="button"

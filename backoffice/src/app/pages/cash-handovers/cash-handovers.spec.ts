@@ -23,7 +23,7 @@ import { provideI18n } from '../../i18n/i18n';
 import { NAVIGATION } from '../../layout/navigation';
 import { CASH_HANDOVER_READ_ROLES } from './cash-format';
 import { CASH_HANDOVER_PAGE_SIZE, CashHandovers } from './cash-handovers';
-import { expectBackHome } from '../../../testing/back-home';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const LIST_URL = '/api/v1/cash-handovers';
 const DRIVERS_URL = '/api/v1/drivers';
@@ -392,6 +392,33 @@ describe('Caisse : remises de caisse', () => {
       expect(rows()).toHaveLength(2);
       expect(button('Afficher plus')).toBeUndefined();
     });
+
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante des remises (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await render([PENDING], { nextCursor: 'curseur-2' });
+        button('Afficher plus')?.click();
+        await settle();
+        expectList().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(1);
+        expect(root.textContent?.includes('Afficher plus')).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
 
     it('garde les lignes lues quand la page suivante échoue, et la relit', async () => {
       await render([PENDING], { nextCursor: 'curseur-2' });

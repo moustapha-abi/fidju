@@ -51,6 +51,8 @@
               >
                 {{ 'common.retry' | translate }}
               </button>
+            } @else if (failure.status === 403) {
+              <fj-back-home [small]="true" />
             }
           </div>
         }
@@ -162,11 +164,13 @@
                 <button type="button" class="btn btn-secondary btn-small" (click)="retry()">
                   {{ 'common.retry' | translate }}
                 </button>
+              } @else if (failure.status === 403) {
+                <fj-back-home [small]="true" />
               }
             </div>
           }
 
-          @if (current.nextCursor) {
+          @if (current.nextCursor && !(current.retry === 'more' && current.error?.status === 403)) {
             <button
               #moreButton
               type="button"

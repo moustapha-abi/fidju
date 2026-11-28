@@ -9,6 +9,7 @@ import { provideRouter } from '@angular/router';
 
 import { cashHandover, cashHandoverPayment } from '../../../../testing/driver-fixtures';
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { problem } from '../../../../testing/fleet-fixtures';
 import { CashHandover, CashHandoverPayment } from '../../../api/driver.models';
 import { BackofficeRole } from '../../../auth/roles';
@@ -335,6 +336,33 @@ describe('Caisse : encaissements en espèces d’une remise', () => {
       expectPayments().flush({ items: [], nextCursor: null });
       await settle();
     });
+
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante des encaissements (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await render([SHORTFALL], { nextCursor: 'curseur-2' });
+        root.querySelector<HTMLButtonElement>('[data-testid="cash-payments-more"]')?.click();
+        await settle();
+        expectPayments().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(items()).toHaveLength(1);
+        expect(root.querySelector('[data-testid="cash-payments-more"]') !== null).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
 
     it('garde les encaissements lus quand la page suivante échoue, et la relit', async () => {
       await render([SHORTFALL], { nextCursor: 'curseur-2' });

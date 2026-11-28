@@ -8,6 +8,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { problem } from '../../../../testing/fleet-fixtures';
 import { RideEvent } from '../../../api/ride.models';
 import { BackofficeRole } from '../../../auth/roles';
@@ -142,8 +143,7 @@ describe('Courses : historique d’une course', () => {
   /** Texte visible d'une ligne (sans la phrase réservée au lecteur d'écran). */
   function visible(row: Element | undefined, testId: string): string {
     const node = row?.querySelector(`[data-testid="${testId}"]`)?.cloneNode(true) as
-      | HTMLElement
-      | undefined;
+      HTMLElement | undefined;
     node?.querySelectorAll('.visually-hidden').forEach((hidden) => hidden.remove());
     return text(node);
   }
@@ -151,8 +151,7 @@ describe('Courses : historique d’une course', () => {
   /** Phrase lue par le lecteur d'écran (sans ce qui est masqué par `aria-hidden`). */
   function spoken(row: Element | undefined, testId: string): string {
     const node = row?.querySelector(`[data-testid="${testId}"]`)?.cloneNode(true) as
-      | HTMLElement
-      | undefined;
+      HTMLElement | undefined;
     node?.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
     return text(node);
   }
@@ -238,9 +237,7 @@ describe('Courses : historique d’une course', () => {
       const [created, search, toOperator, accepted, cancelled] = rows();
       expect(visible(created, 'ride-event-time')).toBe('31/10/2026 · 09:40');
       expect(visible(cancelled, 'ride-event-time')).toBe('31/10/2026 · 09:52');
-      expect(visible(search, 'ride-event-transition')).toBe(
-        "Demandée → Recherche d'un chauffeur",
-      );
+      expect(visible(search, 'ride-event-transition')).toBe("Demandée → Recherche d'un chauffeur");
       expect(visible(toOperator, 'ride-event-transition')).toBe(
         "Recherche d'un chauffeur → À attribuer",
       );
@@ -418,6 +415,33 @@ describe('Courses : historique d’une course', () => {
 
       expect(document.activeElement).toBe(rows()[1]);
     });
+
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante de l’historique (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await render([CREATED], { nextCursor: 'curseur-2' });
+        button('Afficher plus')?.click();
+        await settle();
+        expectEvents().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(1);
+        expect(root.textContent?.includes('Afficher plus')).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
 
     it('en échec, garde les lignes affichées et propose « Réessayer », qui relit la même page', async () => {
       await render([CREATED], { nextCursor: 'curseur-2' });
