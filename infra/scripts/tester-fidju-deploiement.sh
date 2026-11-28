@@ -87,6 +87,105 @@ else
   printf '  [ok]     aucune archive refusée n'\''a écrit sur le disque\n'
 fi
 
+# Opération publier-apk (L1-OPS-02a, partie 2) : dossier de pile temporaire, secret d'accès simulé.
+printf '\nOpération publier-apk\n'
+generer="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../recette/apk/generer-index.sh"
+mkdir -p "$FIDJU_RACINE/secrets"
+printf 'PK\003\004passager-%s' "$$" >"$essai/passager.apk"
+printf 'PK\003\004chauffeur-%s' "$$" >"$essai/chauffeur.apk"
+fabriquer() { # nom de dossier ; empreinte bcrypt facultative (2e argument)
+  mkdir -p "$essai/$1"
+  cp "$essai/passager.apk" "$essai/$1/fidju-passager-recette.apk"
+  cp "$essai/chauffeur.apk" "$essai/$1/fidju-chauffeur-recette.apk"
+  bash "$generer" "$essai/$1" 8e1dd526abcdef0123456789abcdef0123456789 2026-11-28T09:00:00Z 10 >/dev/null
+  if [ -n "${2:-}" ]; then printf '%s' "$2" >"$essai/$1/acces.hash"; fi
+  (cd "$essai/$1" && tar -czf "$essai/$1.tgz" -- *)
+}
+# shellcheck disable=SC2016 # empreinte bcrypt factice : les $ restent littéraux.
+bcrypt_essai='$2a$14$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789a'
+bcrypt_essai="${bcrypt_essai:0:60}"
+fabriquer apk10 "$bcrypt_essai"
+attendu "publier-apk : version valide" 0 "publier-apk 10-8e1dd526abcd" "$essai/apk10.tgz"
+courant="$FIDJU_RACINE/apk/courant"
+if [ "$(readlink "$courant")" = "versions/10-8e1dd526abcd" ] && [ -s "$courant/index.html" ] && [ -s "$courant/fidju-passager-recette.apk" ] && [ ! -e "$courant/acces.hash" ]; then
+  printf '  [ok]     publier-apk : lien « courant » vers la version, fichiers en place, empreinte non servie\n'
+else
+  printf '  [ÉCHEC]  publier-apk : lien ou fichiers incorrects\n'
+  echecs=$((echecs + 1))
+fi
+if [ "$(cat "$FIDJU_RACINE/secrets/apk_basic_auth_hash")" = "$bcrypt_essai" ] && [ "$(stat -c %a "$FIDJU_RACINE/secrets/apk_basic_auth_hash")" = 444 ]; then
+  printf '  [ok]     publier-apk : empreinte écrite dans le secret (0444)\n'
+else
+  printf '  [ÉCHEC]  publier-apk : empreinte du secret incorrecte\n'
+  echecs=$((echecs + 1))
+fi
+if [ "$(stat -c %a "$FIDJU_RACINE/apk/versions/10-8e1dd526abcd")" = 755 ]; then
+  printf '  [ok]     publier-apk : dossier de version lisible (0755)\n'
+else
+  printf '  [ÉCHEC]  publier-apk : droits du dossier de version\n'
+  echecs=$((echecs + 1))
+fi
+attendu "publier-apk : même version redéposée (idempotent)" 0 "publier-apk 10-8e1dd526abcd" "$essai/apk10.tgz"
+fabriquer apk11
+attendu "publier-apk : version suivante, sans empreinte" 0 "publier-apk 11-aaaaaaaaaaaa" "$essai/apk11.tgz"
+if [ "$(readlink "$courant")" = "versions/11-aaaaaaaaaaaa" ]; then
+  printf '  [ok]     publier-apk : bascule vers la version suivante\n'
+else
+  printf '  [ÉCHEC]  publier-apk : pas de bascule\n'
+  echecs=$((echecs + 1))
+fi
+if [ "$(cat "$FIDJU_RACINE/secrets/apk_basic_auth_hash")" = "$bcrypt_essai" ]; then
+  printf '  [ok]     publier-apk : secret inchangé sans acces.hash\n'
+else
+  printf '  [ÉCHEC]  publier-apk : secret modifié\n'
+  echecs=$((echecs + 1))
+fi
+fabriquer apk12
+attendu "publier-apk : troisième version" 0 "publier-apk 12-bbbbbbbbbbbb" "$essai/apk12.tgz"
+if [ ! -d "$FIDJU_RACINE/apk/versions/10-8e1dd526abcd" ] && [ -d "$FIDJU_RACINE/apk/versions/11-aaaaaaaaaaaa" ] && [ -d "$FIDJU_RACINE/apk/versions/12-bbbbbbbbbbbb" ]; then
+  printf '  [ok]     publier-apk : seules la version en ligne et la précédente sont gardées\n'
+else
+  printf '  [ÉCHEC]  publier-apk : nettoyage des anciennes versions\n'
+  echecs=$((echecs + 1))
+fi
+attendu "publier-apk : version plus ancienne refusée" 1 "publier-apk 9-cccccccccccc" "$essai/apk10.tgz"
+attendu "publier-apk : identifiant illisible refusé" 1 "publier-apk 12-xyz" "$essai/apk12.tgz"
+attendu "publier-apk : sans identifiant refusé" 1 "publier-apk" "$essai/vide"
+attendu "publier-apk : arguments en trop refusés" 1 "publier-apk 13-dddddddddddd autre" "$essai/apk12.tgz"
+fabriquer mauvais-hash 'pas-un-bcrypt'
+attendu "publier-apk : empreinte bcrypt illisible refusée" 1 "publier-apk 13-dddddddddddd" "$essai/mauvais-hash.tgz"
+# Empreinte SHA-256 qui ne correspond pas.
+fabriquer corrompu
+printf 'PK\003\004autre' >"$essai/corrompu/fidju-passager-recette.apk"
+(cd "$essai/corrompu" && tar -czf "$essai/corrompu.tgz" -- *)
+attendu "publier-apk : empreinte SHA-256 fausse refusée" 1 "publier-apk 13-dddddddddddd" "$essai/corrompu.tgz"
+# Un APK qui n'est pas une archive zip (empreintes cohérentes).
+fabriquer pas-zip
+printf 'MZ pas un apk' >"$essai/pas-zip/fidju-chauffeur-recette.apk"
+(cd "$essai/pas-zip" && sha256sum fidju-passager-recette.apk fidju-chauffeur-recette.apk >SHA256SUMS && tar -czf "$essai/pas-zip.tgz" -- *)
+attendu "publier-apk : APK qui n'est pas un zip refusé" 1 "publier-apk 13-dddddddddddd" "$essai/pas-zip.tgz"
+# Nom hors de la liste, lien symbolique, fichier manquant.
+fabriquer intrus
+printf '#!/bin/sh\n' >"$essai/intrus/deployer.sh"
+(cd "$essai/intrus" && tar -czf "$essai/intrus.tgz" -- *)
+attendu "publier-apk : fichier hors liste refusé" 1 "publier-apk 13-dddddddddddd" "$essai/intrus.tgz"
+fabriquer lien
+rm "$essai/lien/index.html"
+ln -s /etc/passwd "$essai/lien/index.html"
+(cd "$essai/lien" && tar -czf "$essai/lien-apk.tgz" -- *)
+attendu "publier-apk : lien symbolique refusé" 1 "publier-apk 13-dddddddddddd" "$essai/lien-apk.tgz"
+fabriquer incomplet
+rm "$essai/incomplet/index.html"
+(cd "$essai/incomplet" && tar -czf "$essai/incomplet.tgz" -- *)
+attendu "publier-apk : index.html manquant refusé" 1 "publier-apk 13-dddddddddddd" "$essai/incomplet.tgz"
+attendu "publier-apk : archive illisible refusée" 1 "publier-apk 13-dddddddddddd" "$essai/texte"
+if [ "$(readlink "$courant")" = "versions/12-bbbbbbbbbbbb" ] && [ ! -d "$FIDJU_RACINE/apk/versions/13-dddddddddddd" ] && ! compgen -G "$FIDJU_RACINE/apk/.reception.*" >/dev/null; then
+  printf '  [ok]     publier-apk : refus sans effet sur la version en ligne, aucun reste de réception\n'
+else
+  printf '  [ÉCHEC]  publier-apk : un refus a laissé des traces ou changé la version en ligne\n'
+  echecs=$((echecs + 1))
+fi
+
 if [ "$echecs" -gt 0 ]; then
   printf '%d essai(s) en échec.\n' "$echecs"
   exit 1

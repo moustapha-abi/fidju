@@ -117,7 +117,9 @@ jobs:
       - name: Contrôler les fichiers
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
-            infra/recette/images/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
+            infra/recette/images/*.sh infra/recette/apk/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
+          # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 14 (le mot de passe d'origine est détruit).
+          grep -Eq '^\$2a\$14\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
           # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
           infra/scripts/tester-fidju-deploiement.sh
@@ -170,6 +172,24 @@ jobs:
           done
           echo "FIDJU_SECRETS_DIR=${secrets_dir}" >> "$GITHUB_ENV"
           export FIDJU_SECRETS_DIR="$secrets_dir"
+          # Page des APK de recette (L1-OPS-02a, partie 2) : fausse version publiée (deux « APK »
+          # factices, index et empreintes par generer-index.sh), lien « courant » comme sur le
+          # serveur, et mot de passe d'essai jetable dont l'empreinte bcrypt est faite par Caddy.
+          apk_dir="${RUNNER_TEMP}/apk"
+          mkdir -p "$apk_dir/versions/1-000000000000"
+          for app in passager chauffeur; do
+            { printf 'PK\003\004'; head -c 300000 /dev/urandom; } > "$apk_dir/versions/1-000000000000/fidju-${app}-recette.apk"
+          done
+          infra/recette/apk/generer-index.sh "$apk_dir/versions/1-000000000000" "$GITHUB_SHA" 2026-11-28T09:00:00Z 1
+          ln -s versions/1-000000000000 "$apk_dir/courant"
+          echo "FIDJU_APK_DIR=${apk_dir}" >> "$GITHUB_ENV"
+          export FIDJU_APK_DIR="$apk_dir"
+          mot_de_passe_apk="$(openssl rand -hex 24)"
+          echo "::add-mask::$mot_de_passe_apk"
+          printf '%s' "$mot_de_passe_apk" > "${RUNNER_TEMP}/apk-mot-de-passe"
+          image_caddy="$(docker compose config --images | grep '^caddy:')"
+          docker run --rm "$image_caddy" caddy hash-password --plaintext "$mot_de_passe_apk" | tr -d '\n' > "$secrets_dir/apk_basic_auth_hash"
+          chmod 0444 "$secrets_dir/apk_basic_auth_hash"
           docker compose config --quiet
           # Variables obligatoires sans valeur par défaut (R14) : sans elles, configuration refusée.
           if env -u FIDJU_CORE_IMAGE docker compose config --quiet 2>/dev/null; then
@@ -237,6 +257,10 @@ jobs:
           # (C68, revue de la PR #101 ; remarque Codex) : attendus avant tout contrôle du client.
           infra/scripts/attendre-reglages-keycloak.sh | tee "$RUNNER_TEMP/controles/reglages-1.log"
           infra/recette/verifier.sh https://localhost --insecure --journal-compose | tee "$RUNNER_TEMP/controles/verifier-1.log"
+          # Page protégée des APK de recette : 401 sans mot de passe, fichiers, type, empreintes,
+          # lecture seule, pas de listage, Authorization masqué dans le journal.
+          infra/recette/apk/verifier-apk.sh https://localhost --insecure --journal-compose < "$RUNNER_TEMP/apk-mot-de-passe" |
+            tee "$RUNNER_TEMP/controles/verifier-apk.log"
           # Console d'administration Keycloak par 127.0.0.1:8180 (adresse du tunnel SSH) : connexion
           # de bout en bout avec le compte d'amorçage (flux PKCE de la console, OTP exigé et enrôlé,
           # jeton, API), puis réglages du royaume master : OTP requis dans les flux, blocage après

@@ -33,6 +33,14 @@ services:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+      # Versions de test des apps Android (L1-OPS-02a, partie 2), servies sous /apk/ : dossier du
+      # serveur écrit par l'opération « publier-apk » de la commande imposée, lu ici en lecture
+      # seule. On monte le dossier parent (lien symbolique « courant » basculé atomiquement).
+      - ${FIDJU_APK_DIR:?FIDJU_APK_DIR manquant (dossier des APK sur le serveur)}:/srv/apk:ro
+    # Empreinte bcrypt du mot de passe de /apk/ (secret APK_BASIC_AUTH_HASH de l'environnement
+    # GitHub recette), lue par le Caddyfile.
+    secrets:
+      - apk_basic_auth_hash
     networks:
       - public
     depends_on:
@@ -343,6 +351,10 @@ volumes:
 
 # Fichiers créés sur le serveur par infra/scripts/preparer-deploiement.sh, jamais dans le dépôt.
 secrets:
+  # Écrit sur le serveur par l'opération « publier-apk » ; verrouillé (apk/acces-verrouille.hash,
+  # personne ne connaît le mot de passe) tant que le product owner n'a pas saisi le secret.
+  apk_basic_auth_hash:
+    file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant}/apk_basic_auth_hash
   postgres_password:
     file: ${FIDJU_SECRETS_DIR:?FIDJU_SECRETS_DIR manquant (dossier des secrets sur le serveur)}/postgres_password
   keycloak_db_password:
