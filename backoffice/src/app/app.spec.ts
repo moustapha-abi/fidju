@@ -243,6 +243,23 @@ describe('App', () => {
     expect(auth.login).toHaveBeenCalledOnce();
   });
 
+  it('dit que la déconnexion vient de l’inactivité, sur le même écran « déconnecté »', async () => {
+    auth.status.set('unauthenticated');
+    auth.signedOutForInactivity.set(true);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(root.querySelector('h1')?.textContent?.trim()).toBe('Vous êtes déconnecté');
+    expect(root.querySelector('.status-text')?.textContent).toContain(
+      'après 30 minutes sans activité',
+    );
+    expect(root.querySelector('.status-text')?.textContent).toContain(
+      "saisies en cours n'ont pas été conservées",
+    );
+    expect(root.querySelector('nav')).toBeNull();
+  });
+
   it('propose de réessayer après un échec de connexion', async () => {
     auth.status.set('error');
     const root = await render('/');

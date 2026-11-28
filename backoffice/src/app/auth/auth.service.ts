@@ -9,6 +9,7 @@ import {
 import { catchError, filter, firstValueFrom, map, Observable, of, switchMap, take } from 'rxjs';
 
 import { APP_LOCATION } from './app-location';
+import { InactivityMonitor } from './inactivity-monitor';
 import { backofficeRolesFromClaims, BackofficeRole } from './roles';
 import { clearLoginTransients } from './split-security-storage';
 
@@ -56,9 +57,13 @@ export class AuthService {
 
   private readonly statusState = signal<AuthStatus>('pending');
   private readonly sessionState = signal<UserSession | null>(null);
+  private readonly idleSignOutState = signal(false);
+  private readonly inactivity = inject(InactivityMonitor);
 
   readonly status = this.statusState.asReadonly();
   readonly session = this.sessionState.asReadonly();
+  /** La session s'est fermée après 30 minutes sans activité (texte propre de l'écran « déconnecté »). */
+  readonly signedOutForInactivity = this.idleSignOutState.asReadonly();
   readonly roles = computed(() => this.sessionState()?.roles ?? []);
   /** Le compte porte au moins un rôle du back-office. */
   readonly hasBackofficeRole = computed(() => this.roles().length > 0);
@@ -96,7 +101,7 @@ export class AuthService {
 
     if (response?.isAuthenticated) {
       await this.refreshSession();
-      this.statusState.set('authenticated');
+      this.setStatus('authenticated');
       if (callback) {
         this.location.replaceState(this.takeReturnUrl());
       }
@@ -109,16 +114,17 @@ export class AuthService {
       // entre le back-office et Keycloak.
       this.endLocally();
       this.location.replaceState('/');
-      this.statusState.set('error');
+      this.setStatus('error');
       return;
     }
-    this.statusState.set('unauthenticated');
+    this.setStatus('unauthenticated');
   }
 
   /** Part vers la page de connexion Keycloak (mot de passe et double facteur saisis là-bas). */
   login(returnUrl = '/'): void {
     storeReturnUrl(returnUrl);
-    this.statusState.set('redirecting');
+    this.idleSignOutState.set(false);
+    this.setStatus('redirecting');
     this.oidc.authorize();
   }
 
@@ -128,8 +134,13 @@ export class AuthService {
    * fermée dans le navigateur seulement et l'écran « Vous êtes déconnecté » s'affiche.
    */
   logout(): void {
+    this.idleSignOutState.set(false);
+    this.closeSession();
+  }
+
+  private closeSession(): void {
     clearReturnUrl();
-    this.statusState.set('signingOut');
+    this.setStatus('signingOut');
     let redirected = false;
     this.oidc
       .logoff(undefined, {
@@ -189,7 +200,7 @@ export class AuthService {
     }
     this.endLocally();
     this.sessionState.set(null);
-    this.statusState.set('disabled');
+    this.setStatus('disabled');
   }
 
   /**
@@ -208,10 +219,33 @@ export class AuthService {
     return roles.some((role) => own.includes(role));
   }
 
+  /** Le suivi de l'inactivité ne tourne que pendant que la session est ouverte. */
+  private setStatus(status: AuthStatus): void {
+    this.statusState.set(status);
+    if (status === 'authenticated') {
+      this.inactivity.start(() => this.signOutForInactivity());
+    } else {
+      this.inactivity.stop();
+    }
+  }
+
+  /**
+   * Échéance de l'inactivité : même fermeture que `logout()` (Keycloak, puis repli local sans
+   * réseau). L'état « signingOut » retire aussitôt la coquille, donc toute saisie en cours, volet
+   * ouvert compris ; l'écran « déconnecté » dit alors que c'est l'inactivité.
+   */
+  private signOutForInactivity(): void {
+    if (this.statusState() !== 'authenticated') {
+      return;
+    }
+    this.idleSignOutState.set(true);
+    this.closeSession();
+  }
+
   private signOutLocally(): void {
     this.endLocally();
     this.sessionState.set(null);
-    this.statusState.set('unauthenticated');
+    this.setStatus('unauthenticated');
   }
 
   /** Jetons, état de connexion et page à rouvrir effacés du navigateur. */
@@ -223,7 +257,7 @@ export class AuthService {
 
   private markExpired(): void {
     if (this.statusState() === 'authenticated') {
-      this.statusState.set('expired');
+      this.setStatus('expired');
     }
   }
 
