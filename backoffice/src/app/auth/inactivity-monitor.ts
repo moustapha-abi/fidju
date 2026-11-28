@@ -8,9 +8,12 @@ import { DestroyRef, inject, Injectable, NgZone } from '@angular/core';
 export const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000;
 
 /**
- * Gestes de l'utilisateur qui comptent comme une activité : clics, touches, défilement, toucher et
+ * Gestes de l'utilisateur qui comptent comme une activité : clics, touches, molette, toucher et
  * pointeur. Les relectures automatiques (minuteurs), le renouvellement silencieux des jetons et les
  * messages STOMP ne passent par aucun de ces événements : ils ne repoussent jamais l'échéance.
+ * `scroll` est volontairement absent : il part aussi sans geste (lignes insérées par une relecture,
+ * ancrage du navigateur, défilement vers un élément). Le défilement voulu passe par `wheel`, les
+ * touches, `pointerdown` (barre de défilement) et `touchstart`.
  */
 const ACTIVITY_EVENTS = [
   'pointerdown',
@@ -18,7 +21,6 @@ const ACTIVITY_EVENTS = [
   'mousedown',
   'keydown',
   'wheel',
-  'scroll',
   'touchstart',
 ] as const;
 
@@ -51,7 +53,7 @@ export class InactivityMonitor {
     this.lastActivity = Date.now();
     this.zone.runOutsideAngular(() => {
       for (const type of ACTIVITY_EVENTS) {
-        // `capture` : le défilement d'un conteneur ne remonte pas jusqu'au document.
+        // `capture` : un geste dans un conteneur dont l'événement ne remonte pas est compté aussi.
         document.addEventListener(type, this.listener, { passive: true, capture: true });
       }
       this.arm(INACTIVITY_TIMEOUT_MS);

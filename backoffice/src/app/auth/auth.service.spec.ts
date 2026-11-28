@@ -275,7 +275,21 @@ describe('AuthService', () => {
       },
     );
 
-    it('compte le défilement d’un conteneur (événement qui ne remonte pas)', async () => {
+    it('compte la molette dans un conteneur (événement vu en capture, sans remonter)', async () => {
+      const auth = setup();
+      await auth.initialize();
+      const zone = document.createElement('div');
+      document.body.appendChild(zone);
+
+      vi.advanceTimersByTime(29 * MINUTE);
+      zone.dispatchEvent(new Event('wheel'));
+      vi.advanceTimersByTime(2 * MINUTE);
+      zone.remove();
+
+      expect(auth.status()).toBe('authenticated');
+    });
+
+    it('un événement « scroll » seul (défilement programmatique) ne repousse pas l’échéance', async () => {
       const auth = setup();
       await auth.initialize();
       const zone = document.createElement('div');
@@ -283,10 +297,12 @@ describe('AuthService', () => {
 
       vi.advanceTimersByTime(29 * MINUTE);
       zone.dispatchEvent(new Event('scroll'));
-      vi.advanceTimersByTime(2 * MINUTE);
+      document.dispatchEvent(new Event('scroll'));
+      vi.advanceTimersByTime(MINUTE);
       zone.remove();
 
-      expect(auth.status()).toBe('authenticated');
+      expect(oidc.logoff).toHaveBeenCalledOnce();
+      expect(auth.status()).toBe('signingOut');
     });
 
     it('ne compte ni le renouvellement des jetons ni la relecture automatique', async () => {
