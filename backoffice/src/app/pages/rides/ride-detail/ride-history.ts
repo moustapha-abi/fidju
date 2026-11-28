@@ -20,6 +20,7 @@ import { ApiError, toApiError } from '../../../api/problem';
 import { RideApi } from '../../../api/ride-api.service';
 import { RideEvent } from '../../../api/ride.models';
 import { AuthService } from '../../../auth/auth.service';
+import { BackHome } from '../../../shared/back-home';
 import { BusyButton } from '../../../shared/busy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { DakarDateTimePipe } from '../../../shared/format.pipes';
@@ -79,7 +80,7 @@ interface Notice {
  */
 @Component({
   selector: 'fj-ride-history',
-  imports: [TranslatePipe, ErrorAlert, DakarDateTimePipe, BusyButton],
+  imports: [BackHome, TranslatePipe, ErrorAlert, DakarDateTimePipe, BusyButton],
   templateUrl: './ride-history.html',
   // Sections, titres et états communs avec le détail de la course.
   styleUrls: ['./ride-detail.css', './ride-history.css'],

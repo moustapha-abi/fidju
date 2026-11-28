@@ -309,7 +309,7 @@
         </div>
       }
 
-      @if (readings().nextCursor) {
+      @if (readings().nextCursor && readings().error?.status !== 403) {
         <div class="more">
           <button
             type="button"

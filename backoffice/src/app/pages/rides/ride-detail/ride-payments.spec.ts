@@ -8,6 +8,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
 import { FakeAuthService, provideFakeAuth } from '../../../../testing/fake-auth';
+import { expectBackHome, expectNoBackHome } from '../../../../testing/back-home';
 import { problem } from '../../../../testing/fleet-fixtures';
 import { payment } from '../../../../testing/payment-fixtures';
 import { Payment } from '../../../api/payment.models';
@@ -433,6 +434,33 @@ describe('Courses : paiements d’une course', () => {
       expect(cards()).toHaveLength(2);
       expect(button('Afficher plus de paiements')).toBeUndefined();
     });
+
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante des paiements (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await render([WAVE_CANCELLED], { nextCursor: 'suite' });
+        button('Afficher plus de paiements')?.click();
+        await settle();
+        expectPayments().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(cards()).toHaveLength(1);
+        expect(button('Afficher plus de paiements') !== undefined).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
 
     it('en cas d’échec de la page suivante, garde les paiements et réessaie cette page', async () => {
       await render([WAVE_CANCELLED], { nextCursor: 'suite' });

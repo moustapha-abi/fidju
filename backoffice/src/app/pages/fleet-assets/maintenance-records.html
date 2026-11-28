@@ -204,7 +204,7 @@
         </div>
       }
 
-      @if (records().nextCursor) {
+      @if (records().nextCursor && records().error?.status !== 403) {
         <div class="more">
           <button
             type="button"

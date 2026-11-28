@@ -18,7 +18,7 @@ import { MaintenancePlan, MaintenanceRecord, Vehicle } from '../../api/fleet.mod
 import { BackofficeRole } from '../../auth/roles';
 import { provideI18n } from '../../i18n/i18n';
 import { MaintenanceRecords } from './maintenance-records';
-import { expectBackHome } from '../../../testing/back-home';
+import { expectBackHome, expectNoBackHome } from '../../../testing/back-home';
 
 const V1 = vehicle({ id: 'v1', plateNumber: 'DEMO-ZG-01', fleetNumber: '01', odometerKm: 12450 });
 const V2 = vehicle({
@@ -363,6 +363,34 @@ describe('Entretiens réalisés', () => {
       expect(rows().map(text)[1]).toContain('12/10/2026 · 15:10');
       expect(root.textContent).not.toContain('Afficher plus');
     });
+
+    it.each([
+      [403, false, true],
+      [401, true, false],
+      [500, true, false],
+    ])(
+      'un refus de la page suivante des entretiens (%i) : « Afficher plus » visible = %s, « Retour à l’accueil » = %s',
+      async (status, moreVisible, backHome) => {
+        await render(['FLEET_MANAGER']);
+        await load([R1], 'curseur-2');
+        button('Afficher plus').click();
+        await settle();
+        expectRecords().flush(problem(status, status === 401 ? 'UNAUTHENTICATED' : 'X'), {
+          status,
+          statusText: 'Refus',
+        });
+        await settle();
+
+        expect(rows()).toHaveLength(1);
+        expect(root.textContent?.includes('Afficher plus')).toBe(moreVisible);
+        if (backHome) {
+          expectBackHome(root);
+          expect(root.textContent).not.toContain('Réessayer');
+        } else {
+          expectNoBackHome(root);
+        }
+      },
+    );
 
     it('signale une erreur réseau et recharge à la demande', async () => {
       await render(['FLEET_MANAGER']);
