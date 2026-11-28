@@ -18,6 +18,12 @@ fidju:
     # alertes sur les services d'une autre classe de test. Les tests de L1-TRK-02 appellent la détection eux-mêmes, avec
     # une horloge simulée.
     silent-tablet-check-interval: P365D
+  safety:
+    escalation:
+      # Envoi du SMS d'escalade des alertes de sécurité (L1-SAF-01, partie 2b-2b) : la tâche planifiée ne passe pas pendant
+      # les tests (une passe par an). Les contextes restent en cache et partagent la base : une passe lancée par l'un
+      # d'eux escaladerait les alertes d'une autre classe de test. Les tests de l'escalade appellent la passe eux-mêmes.
+      poll-interval: P365D
   fleet:
     maintenance-due-by-date:
       # Réévaluation quotidienne des échéances par date (L1-FLT-02, partie 6b) : ni passe à 00:05 ni passe au démarrage

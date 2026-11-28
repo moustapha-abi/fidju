@@ -294,6 +294,49 @@ class LafricaMobileSmsGatewayTests {
         assertThat(output.getAll()).doesNotContain(text).doesNotContain(NUMBER);
     }
 
+    // --- SMS d'escalade d'une alerte de sécurité (L1-SAF-01, partie 2b-2b)
+
+    private static final String ESCALATION_TEXT = new RideStepSmsTexts().safetyEscalation();
+
+    @Test
+    void safetyEscalationSendsTheFixedTextAndLogsNeitherTheNumberNorTheText(CapturedOutput output) throws Exception {
+        gateway().sendSafetyEscalation(PhoneNumber.of(NUMBER), ESCALATION_TEXT);
+
+        assertThat(received).hasSize(1);
+        Map<String, String> body = JSON.readValue(received.get(0).body(), new TypeReference<>() {});
+        assertThat(body)
+                .containsOnlyKeys("accountid", "password", "sender", "text", "to")
+                .containsEntry("sender", "Fidju")
+                .containsEntry("to", NUMBER)
+                .containsEntry("text", ESCALATION_TEXT);
+        assertThat(output.getAll()).contains("+22177*****01").contains("12345666");
+        assertThat(output.getAll()).doesNotContain(NUMBER).doesNotContain(ESCALATION_TEXT).doesNotContain(PASSWORD);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {400, 401, 500, 503})
+    void safetyEscalationNon2xxIsAFailureWithoutNumberNorText(int httpStatus, CapturedOutput output) {
+        status.set(httpStatus);
+
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> gateway().sendSafetyEscalation(PhoneNumber.of(NUMBER), ESCALATION_TEXT));
+
+        assertThat(thrown).isInstanceOf(SmsDeliveryException.class).hasMessage(SmsDeliveryException.MESSAGE);
+        assertThat(thrown.getCause()).isNull();
+        assertThat(output.getAll()).doesNotContain(NUMBER).doesNotContain(ESCALATION_TEXT).doesNotContain(PASSWORD);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Alerte non prise en charge é", "Prix 100 €", "x[y]"})
+    void safetyEscalationTextOutsideTheAlphabetIsRefusedBeforeAnyHttpCall(String text, CapturedOutput output) {
+        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
+                () -> gateway().sendSafetyEscalation(PhoneNumber.of(NUMBER), text));
+
+        assertThat(thrown).isInstanceOf(IllegalStateException.class);
+        assertThat(received).isEmpty();
+        assertThat(output.getAll()).doesNotContain(text).doesNotContain(NUMBER);
+    }
+
     private void assertFailure(Runnable call, CapturedOutput output) {
         Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(call::run);
 

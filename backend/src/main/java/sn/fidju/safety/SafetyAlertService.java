@@ -37,15 +37,15 @@ import sn.fidju.tracking.AlertRegistry.SafetyAlertOpening;
  * personne et laisse à l'opérateur le soin de la constater.
  *
  * <p>Aucune position, aucun nom, aucun numéro dans les journaux : la course, l'alerte, le compte de l'auteur et son rôle
- * seulement. L'escalade par SMS n'est faite qu'en partie (partie 2b-2a) : si les
+ * seulement. L'escalade par SMS se prépare ici (partie 2b-2a) : si les
  * paramètres d'escalade ({@link SafetySettingsStore}) ont déjà été saisis, l'échéance du SMS est enregistrée avec
  * l'alerte, dans la même transaction ({@link SafetyEscalationDeadlines}, table propre au module, migration V47) :
  * heure de création de l'alerte (heure du serveur) + délai d'accusé de réception en vigueur à cet instant. Elle n'est
  * jamais déplacée par une modification ultérieure du délai ; si les paramètres n'ont jamais été saisis, l'alerte n'a
  * pas d'échéance et la première saisie ne lui en donne pas. Les destinataires ne sont pas figés : aucun numéro n'est
- * stocké avec l'alerte, ils seront lus au moment de l'envoi. La création, la diffusion ({@code ALERT_RAISED}) et la
- * réponse ne dépendent pas des paramètres. Reste à faire : l'envoi du SMS à l'échéance des alertes non accusées
- * (lecture des alertes échues, planification, envoi, compte rendu).
+ * stocké avec l'alerte, ils sont lus au moment de l'envoi. La création, la diffusion ({@code ALERT_RAISED}) et la
+ * réponse ne dépendent pas des paramètres. L'envoi du SMS à l'échéance des alertes non accusées est fait par
+ * {@link SafetyEscalationRunner} (partie 2b-2b).
  */
 @Service
 class SafetyAlertService {

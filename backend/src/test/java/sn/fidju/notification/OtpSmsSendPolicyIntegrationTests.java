@@ -208,6 +208,11 @@ class OtpSmsSendPolicyIntegrationTests {
             // Pas de SMS de course dans ces tests.
         }
 
+        @Override
+        public void sendSafetyEscalation(PhoneNumber recipient, String text) {
+            // Pas de SMS d'escalade dans ces tests.
+        }
+
         List<SentCode> sent() {
             return List.copyOf(sent);
         }

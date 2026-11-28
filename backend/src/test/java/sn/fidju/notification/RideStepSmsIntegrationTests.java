@@ -274,6 +274,11 @@ class RideStepSmsIntegrationTests {
             sent.add(new Sent(recipient.value(), text));
         }
 
+        @Override
+        public void sendSafetyEscalation(PhoneNumber recipient, String text) {
+            // Pas de SMS d'escalade dans ces tests.
+        }
+
         List<Sent> sent() {
             return List.copyOf(sent);
         }
