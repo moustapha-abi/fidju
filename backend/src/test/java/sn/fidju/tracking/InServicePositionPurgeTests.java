@@ -88,6 +88,36 @@ class InServicePositionPurgeTests {
     }
 
     @Test
+    void aRetentionOfThreeMonthsOrLessIsAcceptedAndALongerOneIsRefused() {
+        for (String value : new String[] {"P3M", "P2M", "P10D"}) {
+            assertThat(bind(Map.of(PREFIX + ".retention", value)).retention()).as(value).isEqualTo(Period.parse(value));
+        }
+        for (String value : new String[] {"P3M1D", "P4M", "P1Y", "P12M", "P2M31D", "P100D", "1y"}) {
+            assertThatThrownBy(() -> bind(Map.of(PREFIX + ".retention", value)))
+                    .as("retention=" + value)
+                    .isInstanceOf(BindException.class)
+                    .rootCause()
+                    .hasMessageContaining(PREFIX + ".retention")
+                    .hasMessageContaining("confidentialité");
+        }
+    }
+
+    @Test
+    void theCoreRefusesToStartWithARetentionAboveThreeMonths() {
+        for (String value : new String[] {"P3M1D", "P4M", "P1Y"}) {
+            new ApplicationContextRunner()
+                    .withUserConfiguration(InServicePositionPurge.class)
+                    .withBean(NamedParameterJdbcTemplate.class, () -> mock(NamedParameterJdbcTemplate.class))
+                    .withBean(Clock.class, () -> Clock.fixed(NOW, ZoneOffset.UTC))
+                    .withPropertyValues(PREFIX + ".retention=" + value)
+                    .run(context -> {
+                        assertThat(context).hasFailed();
+                        assertThat(context.getStartupFailure()).rootCause().hasMessageContaining(PREFIX + ".retention");
+                    });
+        }
+    }
+
+    @Test
     void theCoreStartsWithTheDefaultRetention() {
         new ApplicationContextRunner()
                 .withUserConfiguration(InServicePositionPurge.class)

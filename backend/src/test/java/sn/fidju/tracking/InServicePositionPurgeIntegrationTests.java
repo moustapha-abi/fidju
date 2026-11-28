@@ -80,7 +80,7 @@ class InServicePositionPurgeIntegrationTests {
 
     @AfterEach
     void empty() {
-        jdbc.update("DELETE FROM fidju.vehicle_positions");
+        jdbc.update("DELETE FROM fidju.vehicle_positions WHERE vehicle_id IN (?, ?)", VEHICLE, OTHER_VEHICLE);
         jdbc.update("DELETE FROM fidju.alerts WHERE vehicle_id IN (?, ?)", VEHICLE, OTHER_VEHICLE);
         jdbc.update("DELETE FROM fidju.shifts WHERE vehicle_id IN (?, ?)", VEHICLE, OTHER_VEHICLE);
         TestDatabase.owner().update("DELETE FROM fidju.odometer_readings WHERE vehicle_id IN (?, ?)", VEHICLE,
@@ -149,9 +149,11 @@ class InServicePositionPurgeIntegrationTests {
 
         assertThat(purgeAt(NOW.plus(Duration.ofDays(1000)))).isEqualTo(1);
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicle_positions WHERE NOT on_duty", Integer.class))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicle_positions WHERE NOT on_duty AND vehicle_id IN (?, ?)",
+                        Integer.class, VEHICLE, OTHER_VEHICLE))
                 .isEqualTo(3);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicle_positions WHERE on_duty", Integer.class))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicle_positions WHERE on_duty AND vehicle_id IN (?, ?)",
+                        Integer.class, VEHICLE, OTHER_VEHICLE))
                 .isZero();
     }
 
@@ -198,7 +200,8 @@ class InServicePositionPurgeIntegrationTests {
         assertThat(purgeAt(NOW, 4)).isEqualTo(9);
 
         assertThat(remaining()).containsExactlyInAnyOrder(keptOnDuty, keptOffDuty);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicle_positions WHERE on_duty", Integer.class))
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM fidju.vehicle_positions WHERE on_duty AND vehicle_id IN (?, ?)",
+                        Integer.class, VEHICLE, OTHER_VEHICLE))
                 .isEqualTo(1);
     }
 
@@ -234,7 +237,7 @@ class InServicePositionPurgeIntegrationTests {
 
         runningPurge.purgeOnSchedule();
 
-        // Le nettoyage de fin de test (@AfterEach) vide la table même si une assertion échoue.
+        // Le nettoyage de fin de test (@AfterEach) supprime les lignes des véhicules de test même si une assertion échoue.
         assertThat(remaining()).containsExactlyInAnyOrder(twoMonthsOld, offDutyVeryOld);
     }
 
@@ -272,7 +275,8 @@ class InServicePositionPurgeIntegrationTests {
     }
 
     private List<Instant> remaining() {
-        return jdbc.queryForList("SELECT recorded_at FROM fidju.vehicle_positions", Timestamp.class).stream()
+        return jdbc.queryForList("SELECT recorded_at FROM fidju.vehicle_positions WHERE vehicle_id IN (?, ?)", Timestamp.class,
+                        VEHICLE, OTHER_VEHICLE).stream()
                 .map(Timestamp::toInstant)
                 .toList();
     }
