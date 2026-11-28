@@ -313,7 +313,7 @@ Questions ouvertes
 - Tranchée le 13 novembre 2026 (ADR 0061, point 5) : service ouvert en dehors des heures d'ouverture : la tablette envoie ses positions de service ; le service ouvert prime (critère ajouté ci-dessus).
 - Authentification de la tablette pour l'envoi hors service, quand aucun chauffeur n'est connecté : suspendue avec la collecte hors service (ADR 0065) ; le compte de service des téléphones n'est pas activé.
 
-Note de contrat (3.18.0, issue #123) : tant que les paramètres de suivi n'ont jamais été saisis, `getTrackingSettings` répond `404 TRACKING_SETTINGS_NOT_SET`, et `getTabletReportingConfig` rend cadences, heures d'ouverture et taille maximale à `null` ; sans cadence, l'app chauffeur ne mesure ni n'envoie de position, même en service (question ouverte 71 de `docs/api/README.md`). Heures d'ouverture, cadence hors service et seuil de déplacement hors service sont saisis mais sans effet pendant le pilote (question 70) ; classement de la version : question 72.
+Note de contrat (3.18.0, issue #123) : tant que les paramètres de suivi n'ont jamais été saisis, `getTrackingSettings` répond `404 TRACKING_SETTINGS_NOT_SET`, et `getTabletReportingConfig` rend cadences, heures d'ouverture et taille maximale absents ou `null` ; sans cadence, l'app chauffeur ne mesure ni n'envoie de position, même en service (question ouverte 71 de `docs/api/README.md`). Heures d'ouverture, cadence hors service et seuil de déplacement hors service sont saisis mais sans effet pendant le pilote (question 70) ; classement de la version : question 72.
 
 ### L1-TRK-02 — Alerte tablette silencieuse
 

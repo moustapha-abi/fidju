@@ -2630,7 +2630,11 @@ paths:
           entièrement antérieur à l'association en cours (ci-dessous). Le service peut être
           fermé depuis, pour les points renvoyés après une coupure. Les points hors de la période de
           ce service sont rejetés individuellement (`OUTSIDE_SHIFT_PERIOD`).
-        - **Hors service**, sous l'identité de la tablette (`TABLET`, ADR 0011) : `shiftId` est
+        - **Hors service**, sous l'identité de la tablette (`TABLET`, ADR 0011). **Suspendu pendant
+          le pilote** (ADR 0065, décision 1 ; ADR 0064, décision 4) : voir le paragraphe « Pendant
+          le pilote » de la description du tag `tracking`. Le cœur n'accepte aujourd'hui que le
+          rôle `DRIVER` avec un `shiftId` ; un jeton `TABLET` est refusé (écart décrit dans
+          `backend/README.md`). Règle écrite pour la reprise : `shiftId` est
           facultatif ; s'il est fourni, il doit désigner un service du véhicule de la tablette
           appelante (`404 RESOURCE_NOT_FOUND` sinon, sauf pour un lot entièrement antérieur à
           l'association en cours, ci-dessous). Le serveur classe chaque point : un
@@ -2669,8 +2673,10 @@ paths:
         donc tus. Si au moins un point est mesuré à partir de `associatedAt`, le lot reste refusé
         (`404 RESOURCE_NOT_FOUND`).
 
-        Les positions hors service ne sont pas diffusées en direct ; elles alimentent la détection
-        de la circulation hors service (règle dans la description du tag `tracking`). La taille
+        **Suspendu pendant le pilote** (ADR 0065, décision 1 ; ADR 0064, décision 4 ; paragraphe
+        « Pendant le pilote » du tag `tracking`) : les positions hors service ne sont pas diffusées
+        en direct ; elles alimentent la détection de la circulation hors service (règle dans la
+        description du tag `tracking`). Aucune n'est collectée ni acceptée pendant le pilote. La taille
         maximale d'un lot, les cadences et les heures d'ouverture sont des paramètres
         (`getTrackingSettings`) ; la réponse rappelle ceux qui s'appliquent à la tablette.
 
