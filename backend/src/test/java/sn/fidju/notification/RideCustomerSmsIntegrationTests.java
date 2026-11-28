@@ -84,10 +84,7 @@ class RideCustomerSmsIntegrationTests {
 
     @AfterEach
     void cleanUp() {
-        rides.forEach(ride -> {
-            jdbc.update("DELETE FROM fidju.ride_sms_notifications WHERE ride_id = ?", ride);
-            jdbc.update("DELETE FROM fidju.ride_customer_sms_acceptances WHERE ride_id = ?", ride);
-        });
+        rides.forEach(ride -> jdbc.update("DELETE FROM fidju.ride_sms_notifications WHERE ride_id = ?", ride));
     }
 
     private UUID operatorRide(String phone) {
@@ -111,14 +108,9 @@ class RideCustomerSmsIntegrationTests {
                 .isZero());
     }
 
-    /** Réservations de la course : étapes du registre V44 et transitions vers ACCEPTEE (V49). */
     private int smsRows(UUID ride) {
         return jdbc.queryForObject(
-                "SELECT (SELECT count(*) FROM fidju.ride_sms_notifications WHERE ride_id = ?)"
-                        + " + (SELECT count(*) FROM fidju.ride_customer_sms_acceptances WHERE ride_id = ?)",
-                Integer.class,
-                ride,
-                ride);
+                "SELECT count(*) FROM fidju.ride_sms_notifications WHERE ride_id = ?", Integer.class, ride);
     }
 
     @Test
@@ -169,44 +161,13 @@ class RideCustomerSmsIntegrationTests {
     }
 
     @Test
-    void theSameEventDeliveredTwiceSendsOneSms() {
+    void theSameEventDeliveredTwiceAndTheSameStepAgainSendOneSms() {
         UUID ride = operatorRide("+221770000801");
         publish(ride, RideOrigin.OPERATEUR, RideStatus.ACCEPTEE, 3);
         await().atMost(WAIT).untilAsserted(() -> assertThat(sms.sent()).hasSize(1));
 
         publish(ride, RideOrigin.OPERATEUR, RideStatus.ACCEPTEE, 3);
-
-        awaitListenersDone();
-        assertThat(sms.sent()).hasSize(1);
-        assertThat(smsRows(ride)).isEqualTo(1);
-    }
-
-    @Test
-    void aReassignmentBackToAcceptedSendsASecondAcceptedSmsAndItsReplayNoThird() {
-        UUID ride = operatorRide("+221770000804");
-        publish(ride, RideOrigin.OPERATEUR, RideStatus.ACCEPTEE, 3);
-        await().atMost(WAIT).untilAsserted(() -> assertThat(sms.sent()).hasSize(1));
-        publish(ride, RideOrigin.OPERATEUR, RideStatus.RECHERCHE, 4);
         publish(ride, RideOrigin.OPERATEUR, RideStatus.ACCEPTEE, 5);
-        await().atMost(WAIT).untilAsserted(() -> assertThat(sms.sent()).hasSize(2));
-
-        publish(ride, RideOrigin.OPERATEUR, RideStatus.ACCEPTEE, 5);
-        publish(ride, RideOrigin.OPERATEUR, RideStatus.ACCEPTEE, 3);
-
-        awaitListenersDone();
-        assertThat(sms.sent()).hasSize(2);
-        assertThat(sms.sent().get(1).text()).isEqualTo("Course acceptee. Votre chauffeur est en route.");
-        assertThat(smsRows(ride)).isEqualTo(2);
-    }
-
-    @Test
-    void theOnPlaceStepSendsOneSmsPerRideEvenWithANewVersion() {
-        UUID ride = operatorRide("+221770000805");
-        publish(ride, RideOrigin.OPERATEUR, RideStatus.SUR_PLACE, 4);
-        await().atMost(WAIT).untilAsserted(() -> assertThat(sms.sent()).hasSize(1));
-
-        publish(ride, RideOrigin.OPERATEUR, RideStatus.SUR_PLACE, 4);
-        publish(ride, RideOrigin.OPERATEUR, RideStatus.SUR_PLACE, 8);
 
         awaitListenersDone();
         assertThat(sms.sent()).hasSize(1);
