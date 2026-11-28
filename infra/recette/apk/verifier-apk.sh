@@ -79,16 +79,16 @@ for chemin in /apk/ /apk/index.html /apk/fidju-passager-recette.apk /apk/fidju-c
   fi
 done
 code="$(requete GET /apk/ "")"
-en_tete WWW-Authenticate | grep -qi '^Basic ' && ok "401 avec défi Basic" || ko "défi WWW-Authenticate Basic absent"
+if en_tete WWW-Authenticate | grep -qi '^Basic '; then ok "401 avec défi Basic"; else ko "défi WWW-Authenticate Basic absent"; fi
 code="$(requete GET /apk/fidju-passager-recette.apk "$tmp/mauvais.curl")"
-[ "$code" = 401 ] && ok "mauvais mot de passe : refusé (401)" || ko "mauvais mot de passe : $code (401 attendu)"
+if [ "$code" = 401 ]; then ok "mauvais mot de passe : refusé (401)"; else ko "mauvais mot de passe : $code (401 attendu)"; fi
 code="$(requete POST /apk/ "")"
-[ "$code" = 405 ] && ok "écriture refusée (POST, 405)" || ko "POST répond $code (405 attendu)"
+if [ "$code" = 405 ]; then ok "écriture refusée (POST, 405)"; else ko "POST répond $code (405 attendu)"; fi
 code="$(requete PUT /apk/fidju-passager-recette.apk "$tmp/bon.curl" --data x)"
-[ "$code" = 405 ] && ok "écriture refusée même authentifié (PUT, 405)" || ko "PUT authentifié répond $code (405 attendu)"
+if [ "$code" = 405 ]; then ok "écriture refusée même authentifié (PUT, 405)"; else ko "PUT authentifié répond $code (405 attendu)"; fi
 
 code="$(requete GET /apk "$tmp/bon.curl")"
-{ [ "$code" = 308 ] && [ "$(en_tete Location)" = /apk/ ]; } && ok "/apk redirige vers /apk/" || ko "/apk répond $code (308 vers /apk/ attendu)"
+if { [ "$code" = 308 ] && [ "$(en_tete Location)" = /apk/ ]; }; then ok "/apk redirige vers /apk/"; else ko "/apk répond $code (308 vers /apk/ attendu)"; fi
 code="$(requete GET /apk/ "$tmp/bon.curl")"
 if [ "$code" = 200 ] && grep -q 'fidju-passager-recette.apk' "$tmp/corps" && grep -q 'fidju-chauffeur-recette.apk' "$tmp/corps"; then
   ok "index servi avec les deux liens"
@@ -96,12 +96,12 @@ else
   ko "index : code $code, liens absents"
 fi
 for h in Strict-Transport-Security X-Content-Type-Options Content-Security-Policy X-Frame-Options Cache-Control; do
-  [ -n "$(en_tete "$h")" ] && ok "en-tête $h présent" || ko "en-tête $h absent"
+  if [ -n "$(en_tete "$h")" ]; then ok "en-tête $h présent"; else ko "en-tête $h absent"; fi
 done
-[ -z "$(en_tete Server)" ] && ok "en-tête Server absent" || ko "en-tête Server présent"
+if [ -z "$(en_tete Server)" ]; then ok "en-tête Server absent"; else ko "en-tête Server présent"; fi
 
 code="$(requete GET /apk/SHA256SUMS "$tmp/bon.curl")"
-[ "$code" = 200 ] && cp "$tmp/corps" "$tmp/SHA256SUMS" || ko "SHA256SUMS : code $code"
+if [ "$code" = 200 ]; then cp "$tmp/corps" "$tmp/SHA256SUMS"; else ko "SHA256SUMS : code $code"; fi
 for app in passager chauffeur; do
   fichier="fidju-${app}-recette.apk"
   code="$(requete GET "/apk/$fichier" "$tmp/bon.curl")"
@@ -110,13 +110,13 @@ for app in passager chauffeur; do
     continue
   fi
   type="$(en_tete Content-Type)"
-  [ "$type" = application/vnd.android.package-archive ] && ok "$fichier : type $type" || ko "$fichier : type « $type »"
-  en_tete Content-Disposition | grep -qi '^attachment' && ok "$fichier : téléchargement (attachment)" || ko "$fichier : Content-Disposition absent"
+  if [ "$type" = application/vnd.android.package-archive ]; then ok "$fichier : type $type"; else ko "$fichier : type « $type »"; fi
+  if en_tete Content-Disposition | grep -qi '^attachment'; then ok "$fichier : téléchargement (attachment)"; else ko "$fichier : Content-Disposition absent"; fi
   attendu="$(sed -n "s/^\([0-9a-f]\{64\}\)  $fichier\$/\1/p" "$tmp/SHA256SUMS")"
   obtenu="$(sha256sum "$tmp/corps" | cut -d' ' -f1)"
-  { [ -n "$attendu" ] && [ "$attendu" = "$obtenu" ]; } && ok "$fichier : empreinte SHA-256 publiée identique" || ko "$fichier : empreinte publiée « $attendu », obtenue « $obtenu »"
+  if { [ -n "$attendu" ] && [ "$attendu" = "$obtenu" ]; }; then ok "$fichier : empreinte SHA-256 publiée identique"; else ko "$fichier : empreinte publiée « $attendu », obtenue « $obtenu »"; fi
   code="$(requete GET "/apk/$fichier" "$tmp/bon.curl" --header 'Range: bytes=0-3')"
-  { [ "$code" = 206 ] && [ "$(wc -c <"$tmp/corps")" -eq 4 ]; } && ok "$fichier : plage 206 (reprise du téléchargement)" || ko "$fichier : plage refusée ($code)"
+  if { [ "$code" = 206 ] && [ "$(wc -c <"$tmp/corps")" -eq 4 ]; }; then ok "$fichier : plage 206 (reprise du téléchargement)"; else ko "$fichier : plage refusée ($code)"; fi
 done
 
 # Pas de listage de dossier (les chemins « .. » sont normalisés par Caddy avant le routage : ils sortent du bloc /apk/, sans rien lire hors du dossier servi).
@@ -144,9 +144,9 @@ if [ -n "$journal" ]; then
   base64_ident="$(printf 'testeur:%s' "$mot_de_passe" | base64 -w0)"
   if printf '%s' "$jrn" | grep -q 'apk-verifier'; then
     ok "journal d'accès : requête présente"
-    printf '%s' "$jrn" | grep -q "$base64_ident" && ko "journal d'accès : identifiants en clair (base64)" || ok "journal d'accès : identifiants absents"
-    printf '%s' "$jrn" | grep -q "$mot_de_passe" && ko "journal d'accès : mot de passe présent" || ok "journal d'accès : mot de passe absent"
-    printf '%s' "$jrn" | grep -i 'apk-verifier' | grep -qi '"Authorization":\["REDACTED"\]' && ok "journal d'accès : Authorization masqué (REDACTED)" || ko "journal d'accès : Authorization non masqué"
+    if printf '%s' "$jrn" | grep -q "$base64_ident"; then ko "journal d'accès : identifiants en clair (base64)"; else ok "journal d'accès : identifiants absents"; fi
+    if printf '%s' "$jrn" | grep -q "$mot_de_passe"; then ko "journal d'accès : mot de passe présent"; else ok "journal d'accès : mot de passe absent"; fi
+    if printf '%s' "$jrn" | grep -i 'apk-verifier' | grep -qi '"Authorization":\["REDACTED"\]'; then ok "journal d'accès : Authorization masqué (REDACTED)"; else ko "journal d'accès : Authorization non masqué"; fi
   else
     ko "journal d'accès : requête de contrôle introuvable"
   fi

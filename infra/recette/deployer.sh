@@ -70,7 +70,8 @@ done
 # monde jusqu'à la première publication (opération « publier-apk »), qui écrit la vraie empreinte.
 apk_dir="$(valeur_env FIDJU_APK_DIR)"
 [ "$apk_dir" = /opt/fidju/apk ] || die "FIDJU_APK_DIR doit valoir /opt/fidju/apk dans .env."
-mkdir -p -m 0755 "$apk_dir" "$apk_dir/versions"  # lisible par le frontal (sans CAP_DAC_OVERRIDE)
+mkdir -p "$apk_dir/versions"
+chmod 0755 "$apk_dir" "$apk_dir/versions"  # lisible par le frontal (sans CAP_DAC_OVERRIDE)
 if [ ! -s "$secrets_dir/apk_basic_auth_hash" ]; then
   install -m 0444 "$nouveau/recette/apk/acces-verrouille.hash" "$secrets_dir/apk_basic_auth_hash"
   log "   secret apk_basic_auth_hash créé, verrouillé (aucun mot de passe valable)"
