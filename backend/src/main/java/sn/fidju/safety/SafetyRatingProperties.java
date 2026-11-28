@@ -10,7 +10,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * d'administration. Strictement positive ; sinon le cœur ne démarre pas, avec un message qui nomme la propriété. La
  * fenêtre de calcul de la note du chauffeur ne doit jamais dépasser cette durée : {@link SafetyRatingRetention}.
  *
- * <p>La purge nocturne qui applique cette durée n'est pas dans la partie 1 de L1-SAF-02.
+ * <p>La purge qui applique cette durée est {@link SafetyRatingPurge}.
  *
  * @param retention durée de conservation d'une note après son enregistrement ; format Spring des périodes ({@code 12m})
  *     ou ISO ({@code P12M}) ; 12 mois par défaut
