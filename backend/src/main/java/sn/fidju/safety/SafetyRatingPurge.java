@@ -5,7 +5,6 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -21,14 +20,16 @@ import org.springframework.scheduling.annotation.Scheduled;
  * L1-SAF-02), puis supprimée avec son commentaire. Les notes données par les passagers comme celles données par les
  * chauffeurs sont dans la même table et suivent la même durée.
  *
- * <p>Une fois par heure, la première une heure après le démarrage, les notes dont l'enregistrement ({@code created_at})
- * est strictement antérieur à la limite sont supprimées, par lots de {@value #BATCH_SIZE} au plus (une requête par lot,
+ * <p>Chaque nuit, au passage de minuit dans le fuseau métier ({@value #CRON}, zone {@code fidju.business-zone},
+ * {@code Africa/Dakar} : ADR 0033, « Conservation »), les notes dont l'enregistrement ({@code created_at}) est
+ * strictement antérieur à la limite sont supprimées, par lots de {@value #BATCH_SIZE} au plus (une requête par lot,
  * parcours par l'index {@code ratings_created_at_idx}).
  *
  * <p>Limite : minuit UTC du jour de l'horloge du cœur ({@link Clock}) moins la durée de conservation, avec la même
  * arithmétique calendaire que {@link SafetyRatingRetention} (période sur un instant UTC). {@code Africa/Dakar} est à
- * UTC : minuit y est minuit UTC. La limite n'avance donc qu'au passage de minuit, et la première exécution après minuit
- * supprime ce que la limite du jour rend échu. Elle n'est jamais plus récente que « maintenant moins la conservation » :
+ * UTC : minuit y est minuit UTC. La passe de minuit supprime donc ce que la limite du jour rend échu : une note est
+ * supprimée dans les 24 heures qui suivent ses 12 mois. Si le cœur est arrêté à minuit, la passe de la nuit suivante
+ * rattrape l'arriéré. Elle n'est jamais plus récente que « maintenant moins la conservation » :
  * une note encore comptée dans la fenêtre de la note du chauffeur ({@code created_at >= maintenant moins la fenêtre},
  * fenêtre au plus égale à la conservation) n'est jamais supprimée. Une note enregistrée exactement à la limite est
  * gardée.
@@ -43,6 +44,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 @EnableScheduling
 @EnableConfigurationProperties(SafetyRatingProperties.class)
 class SafetyRatingPurge {
+
+    /** Chaque jour à 00:00:00, dans le fuseau métier (zone de {@link #purgeOnSchedule}). */
+    static final String CRON = "0 0 0 * * *";
 
     /** Nombre maximal de notes supprimées par requête (borne technique, pas une règle métier). */
     static final int BATCH_SIZE = 1000;
@@ -62,7 +66,7 @@ class SafetyRatingPurge {
         this.clock = clock;
     }
 
-    @Scheduled(initialDelay = 1, fixedDelay = 1, timeUnit = TimeUnit.HOURS)
+    @Scheduled(cron = CRON, zone = "${fidju.business-zone}")
     public void purgeOnSchedule() {
         purge();
     }

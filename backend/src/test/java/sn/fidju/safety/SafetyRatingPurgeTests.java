@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.Period;
@@ -18,6 +19,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.SqlParameterSource;
+import org.springframework.scheduling.annotation.Scheduled;
 
 /**
  * Purge des notes à 12 mois (L1-SAF-02, partie 3), sans base : limite de conservation, lots, journal. Le comportement
@@ -100,5 +102,18 @@ class SafetyRatingPurgeTests {
         assertThat(output.getAll())
                 .contains("3 note(s) de course supprimée(s) en 1 lot(s)")
                 .contains("2098-01-01T00:00:00Z");
+    }
+
+    @Test
+    void thePassRunsEveryNightAtMidnightInTheBusinessZone() throws NoSuchMethodException {
+        Method task = SafetyRatingPurge.class.getMethod("purgeOnSchedule");
+
+        Scheduled scheduled = task.getAnnotation(Scheduled.class);
+
+        assertThat(scheduled).isNotNull();
+        assertThat(scheduled.cron()).isEqualTo("0 0 0 * * *");
+        assertThat(scheduled.zone()).isEqualTo("${fidju.business-zone}");
+        assertThat(scheduled.fixedDelay()).isEqualTo(-1);
+        assertThat(scheduled.fixedRate()).isEqualTo(-1);
     }
 }
