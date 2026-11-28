@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: FIDJU — API du cœur applicatif
-  version: 3.17.0
+  version: 3.18.0
   summary: Contrat d'API du lot 1 sous le préfixe /api/v1 (MVP pilote de Ziguinchor).
   license:
     name: Propriétaire, tous droits réservés
@@ -394,6 +394,21 @@ tags:
         (`FLEET_MANAGER`), seul destinataire prévu par l'ADR 0011 : filtrées de `listAlerts` et
         `getAlert` pour les autres rôles, diffusées sur la seule destination WebSocket
         `/topic/alerts/driver-activity`.
+
+      **Paramètres de suivi** (`TrackingSettings`, depuis 3.18.0). Aucune valeur n'est fixée par le
+      contrat (question ouverte 12 du README du contrat). Tant qu'aucun `updateTrackingSettings`
+      n'a réussi, `getTrackingSettings` répond `404 TRACKING_SETTINGS_NOT_SET` ; effet de l'absence
+      de chaque valeur, et ce que reçoit la tablette, dans la description de `getTrackingSettings`.
+
+      **Pendant le pilote** (ADR 0064, décision 4 ; ADR 0065, décision 1) : la collecte des
+      positions hors service et l'alerte `OFF_DUTY_MOVEMENT` sont suspendues. Le téléphone ne
+      mesure ni n'envoie de position sans service ouvert, et le cœur n'accepte que des points
+      mesurés pendant un service (backlog, L1-TRK-01). Les heures d'ouverture ne limitant que
+      l'envoi hors service (ADR 0061, décision 5), `operatingHours`, `offDutySeconds` et
+      `offDutyMovementThresholdMeters` sont saisis et rendus, mais **sans effet** tant que dure la
+      suspension (question ouverte 70). Les règles hors service de cette description et la
+      détection ci-dessous restent écrites pour la reprise, qui demande une nouvelle décision
+      (ADR 0065, décision 1).
 
       **Détection de la circulation hors service** (alerte `OFF_DUTY_MOVEMENT`)
 
@@ -2658,6 +2673,16 @@ paths:
         de la circulation hors service (règle dans la description du tag `tracking`). La taille
         maximale d'un lot, les cadences et les heures d'ouverture sont des paramètres
         (`getTrackingSettings`) ; la réponse rappelle ceux qui s'appliquent à la tablette.
+
+        **Paramètres de suivi jamais saisis** (depuis 3.18.0, `getTrackingSettings` à
+        `404 TRACKING_SETTINGS_NOT_SET`) : aucune taille maximale d'un lot n'existe. Comportement du
+        cœur à ce jour : tout lot échoue en erreur serveur (5xx), sans rien enregistrer ni mémoriser
+        avec la clé d'idempotence ; la tablette garde ses points dans sa file et les renvoie plus
+        tard. Aucune taille n'est inventée. Dans la réponse `200`, `reportingIntervals` et
+        `operatingHours` sont absents ou `null` tant que les paramètres n'ont jamais été saisis.
+        Après une baisse de `maxBatchSize`, un lot plus grand est refusé
+        (`422 POSITION_BATCH_TOO_LARGE`, rien n'est enregistré) : l'app relit
+        `getTabletReportingConfig` et renvoie ses points en lots plus petits, sous de nouvelles clés.
       x-roles: [DRIVER, TABLET]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyRequired'
@@ -2699,6 +2724,23 @@ paths:
         à toute heure (ADR 0061, décision 5 ; règle dans `submitPositions`). Rien dans cette
         configuration ne fait rejeter ou supprimer un point mesuré pendant un service ouvert. Avec le
         rôle `TABLET`, `vehicleId` est le véhicule associé à la tablette.
+
+        **Paramètres de suivi jamais saisis** (depuis 3.18.0) : tant qu'aucun
+        `updateTrackingSettings` n'a réussi (`getTrackingSettings` à `404 TRACKING_SETTINGS_NOT_SET`),
+        la réponse reste `200`, avec `reportingIntervals`, `operatingHours` et `maxBatchSize`
+        absents ou `null` ; `vehicle`, `vehicleId` et `lastOdometerKm` sont rendus comme d'habitude
+        (l'écran de connexion en dépend). Aucune cadence ni taille n'est inventée, ni par le cœur, ni
+        par l'app : sans cadence, l'app chauffeur ne mesure ni n'envoie de position, même pendant un
+        service ouvert, et relit cette configuration aux moments prévus ci-dessus (question ouverte
+        71 du README du contrat). Après le premier `updateTrackingSettings` réussi, les trois champs
+        sont toujours présents et non `null`.
+
+        **Modification des paramètres** : elle s'applique sans réinstallation (L1-TRK-01). La
+        tablette prend les nouvelles cadences et heures d'ouverture à la réponse de son prochain
+        envoi (`PositionBatchResult`) ou à sa prochaine lecture de cette configuration, et la
+        nouvelle taille maximale à sa prochaine lecture. Pendant le pilote, l'app chauffeur ne se
+        sert ni de `operatingHours` ni de `reportingIntervals.offDutySeconds` : sans service ouvert,
+        elle ne mesure rien (ADR 0065, décision 1).
 
         **Véhicule de la tablette** (`vehicle`, depuis 3.8.0) : immatriculation et numéro de parc du
         véhicule auquel la tablette appelante est associée, pour l'afficher avant l'ouverture du
@@ -3028,6 +3070,42 @@ paths:
       tags: [tracking]
       operationId: getTrackingSettings
       summary: Consulter les paramètres de suivi
+      description: |
+        Rend les paramètres de suivi en vigueur : ceux du dernier `updateTrackingSettings` réussi.
+
+        **Paramètres jamais saisis** (depuis 3.18.0) : tant qu'aucun `updateTrackingSettings` n'a
+        réussi, la réponse est `404 TRACKING_SETTINGS_NOT_SET`, sur le modèle de
+        `getDispatchSettings` et de `getSafetySettings`. Le contrat ne fixe aucune valeur par défaut
+        (question ouverte 12 du README du contrat : valeurs à fixer par le product owner titulaire,
+        backlog L1-TRK-01 et L1-TRK-03, issue #202 pour le délai de la tablette silencieuse) ; une
+        réponse `200` porterait des valeurs que personne n'a décidées, et aucune n'est décidée.
+
+        **Effet de l'absence, valeur par valeur**, tant que les paramètres n'ont jamais été saisis :
+
+        - `reportingIntervals.idleSeconds` et `reportingIntervals.onRideSeconds` : aucune cadence en
+          service. `getTabletReportingConfig` et `PositionBatchResult` rendent `reportingIntervals`
+          absent ou `null` ; l'app chauffeur ne mesure ni n'envoie de position, même pendant un
+          service ouvert (question ouverte 71). Le véhicule n'a donc pas de nouvelle position dans
+          « Flotte en direct » (`listLatestVehiclePositions`).
+        - `maxBatchSize` : aucune taille maximale d'un lot. Comportement du cœur à ce jour :
+          `submitPositions` échoue en erreur serveur (5xx), sans rien enregistrer ni mémoriser ;
+          la tablette garde ses points et les renvoie après la saisie.
+        - `silentTabletThresholdSeconds` : aucune alerte `TABLET_SILENT` n'est créée, et
+          `VehicleLiveStatus.silent` vaut `false`. Comportement du cœur à ce jour.
+        - `operatingHours`, `reportingIntervals.offDutySeconds`, `offDutyMovementThresholdMeters` :
+          aucun effet, saisis ou non, pendant le pilote (collecte hors service et alerte
+          `OFF_DUTY_MOVEMENT` suspendues, ADR 0064 et 0065 ; question ouverte 70). Aucun point hors
+          service n'est accepté et aucune alerte `OFF_DUTY_MOVEMENT` n'est créée.
+
+        **Configuration serveur transitoire** : tant que cette opération et `updateTrackingSettings`
+        ne sont pas servies, le cœur lit la taille maximale d'un lot et le délai de la tablette
+        silencieuse dans sa configuration (`fidju.tracking.*`, sans valeur hors du profil `dev` ;
+        écart reconnu dans `backend/README.md`). Une fois ces opérations servies, cette
+        configuration ne sert pas de valeur par défaut : seules les valeurs saisies s'appliquent.
+
+        **Mise en service** (recommandation de l'architecte, question ouverte 71, non décidée) :
+        aucune course réelle tant que les paramètres n'ont pas été saisis et qu'une tablette n'a pas
+        envoyé ses positions de service aux cadences saisies.
       x-roles: [FLEET_MANAGER, ADMIN]
       responses:
         '200':
@@ -3040,6 +3118,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
     put:
       tags: [tracking]
       operationId: updateTrackingSettings
@@ -3047,8 +3127,34 @@ paths:
       description: |
         Cadences d'envoi (en service, en course, hors service), heures d'ouverture, seuil de
         déplacement de l'alerte de circulation hors service, délai de la tablette silencieuse,
-        taille maximale d'un lot. S'appliquent aux tablettes dès leur prochain envoi ou leur
-        prochaine lecture de `getTabletReportingConfig`. Action journalisée.
+        taille maximale d'un lot. Les cinq valeurs (`reportingIntervals` avec ses trois cadences,
+        `operatingHours`, `offDutyMovementThresholdMeters`, `silentTabletThresholdSeconds`,
+        `maxBatchSize`) sont toujours envoyées ensemble et remplacent l'ensemble des paramètres en
+        vigueur ; aucune mise à jour partielle, première saisie comprise. Le premier appel réussi met
+        fin à la réponse `404 TRACKING_SETTINGS_NOT_SET` de `getTrackingSettings`. Les paramètres ne
+        s'effacent pas : aucune opération ne revient à l'état « jamais saisis ».
+
+        **Valeurs sans effet pendant le pilote** : `operatingHours`, `reportingIntervals.offDutySeconds`
+        et `offDutyMovementThresholdMeters` restent obligatoires (schéma inchangé) ; ils sont
+        enregistrés et rendus, mais ne s'appliquent pas tant que la collecte hors service et l'alerte
+        `OFF_DUTY_MOVEMENT` sont suspendues (ADR 0064, décision 4 ; ADR 0065, décision 1). Leur sort
+        à la reprise de la collecte : question ouverte 70 du README du contrat.
+
+        **Application** : les nouvelles valeurs s'appliquent aux tablettes dès leur prochain envoi
+        (`PositionBatchResult` : cadences et heures d'ouverture) ou leur prochaine lecture de
+        `getTabletReportingConfig` (toutes les valeurs de la tablette), sans réinstallation
+        (L1-TRK-01) ; au cœur, dès l'enregistrement : la taille maximale vaut pour le prochain lot
+        reçu, le délai de la tablette silencieuse pour la prochaine vérification.
+
+        Contrôles portés par le schéma `TrackingSettings`, refusés en `400 VALIDATION_ERROR`, rien
+        n'est enregistré : champ absent ou `null`, entier inférieur à 1, liste `slots` vide, jour
+        en double dans `daysOfWeek`, heure hors du format `HH:MM`, `timeZone` autre que
+        `Africa/Dakar`. `422 IDEMPOTENCY_KEY_REUSED` : même clé, corps différent (section
+        « Idempotence »). Le contrat ne fixe aucune borne haute, ni d'ordre entre les cadences.
+
+        Action journalisée : auteur (`sub` du jeton), heure (UTC), anciennes et nouvelles valeurs,
+        comme `updateFare`. Les paramètres de suivi ne portent aucune donnée personnelle. Le journal
+        n'est exposé par aucune route ; sa durée de conservation n'est pas fixée.
       x-roles: [ADMIN]
       parameters:
         - $ref: '#/components/parameters/IdempotencyKeyOptional'
@@ -3067,6 +3173,8 @@ paths:
                 $ref: '#/components/schemas/TrackingSettings'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -5608,7 +5716,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     NotFound:
-      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`), ou paramètres d'attribution ou d'escalade jamais saisis (`DISPATCH_SETTINGS_NOT_SET`, `SAFETY_SETTINGS_NOT_SET`).
+      description: Ressource inconnue ou hors du périmètre de l'appelant (`RESOURCE_NOT_FOUND`, `SHARE_LINK_NOT_FOUND`), ou paramètres d'attribution, d'escalade ou de suivi jamais saisis (`DISPATCH_SETTINGS_NOT_SET`, `SAFETY_SETTINGS_NOT_SET`, `TRACKING_SETTINGS_NOT_SET`).
       content:
         application/problem+json:
           schema:
@@ -5715,6 +5823,7 @@ components:
         | `SHARE_LINK_NOT_FOUND` | 404 | Lien de partage inconnu ou expiré |
         | `DISPATCH_SETTINGS_NOT_SET` | 404 | Paramètres d'attribution jamais saisis : aucun `updateDispatchSettings` n'a réussi (`getDispatchSettings`) |
         | `SAFETY_SETTINGS_NOT_SET` | 404 | Paramètres d'escalade des alertes jamais saisis : aucun `updateSafetySettings` n'a réussi (`getSafetySettings`) |
+        | `TRACKING_SETTINGS_NOT_SET` | 404 | Paramètres de suivi jamais saisis : aucun `updateTrackingSettings` n'a réussi (`getTrackingSettings`) |
         | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | 409 | Requête de même clé en cours de traitement |
         | `IDEMPOTENCY_KEY_REUSED` | 422 | Même clé, corps différent |
         | `INVALID_PHONE_NUMBER` | 422 | Numéro non sénégalais ou invalide |
@@ -5798,6 +5907,7 @@ components:
         - SHARE_LINK_NOT_FOUND
         - DISPATCH_SETTINGS_NOT_SET
         - SAFETY_SETTINGS_NOT_SET
+        - TRACKING_SETTINGS_NOT_SET
         - IDEMPOTENCY_REQUEST_IN_PROGRESS
         - IDEMPOTENCY_KEY_REUSED
         - INVALID_PHONE_NUMBER
@@ -7384,7 +7494,12 @@ components:
             $ref: '#/components/schemas/PositionPoint'
     PositionBatchResult:
       type: object
-      required: [acceptedCount, offDutyCount, duplicateCount, rejected, reportingIntervals, operatingHours]
+      description: |
+        Résultat d'un lot. `reportingIntervals` et `operatingHours` rappellent les paramètres en
+        vigueur (`getTrackingSettings`) ; ils sont absents ou `null` tant que les paramètres de suivi
+        n'ont jamais été saisis (depuis 3.18.0 ; question ouverte 72 du README du contrat), et
+        toujours présents ensuite. Un client lit une clé absente comme `null`.
+      required: [acceptedCount, offDutyCount, duplicateCount, rejected]
       properties:
         acceptedCount:
           type: integer
@@ -7416,9 +7531,15 @@ components:
                 description: '`OUTSIDE_SHIFT_PERIOD` : point hors de la période du service indiqué ; `OUTSIDE_OPERATING_HOURS` : point hors service mesuré en dehors des heures d''ouverture (non conservé) ; `SOURCE_NOT_ALLOWED` : champ `source` facultatif envoyé avec une autre valeur que `TABLET` ; `BEFORE_TABLET_ASSOCIATION` : point mesuré avant l''association en cours de la tablette appelante à son véhicule (`Tablet.associatedAt`), non conservé.'
                 enum: [OUTSIDE_SHIFT_PERIOD, OUTSIDE_OPERATING_HOURS, INVALID_POINT, TIMESTAMP_IN_FUTURE, SOURCE_NOT_ALLOWED, BEFORE_TABLET_ASSOCIATION]
         reportingIntervals:
-          $ref: '#/components/schemas/ReportingIntervals'
+          description: Cadences en vigueur ; absent ou `null` tant que les paramètres de suivi n'ont jamais été saisis (depuis 3.18.0).
+          oneOf:
+            - $ref: '#/components/schemas/ReportingIntervals'
+            - type: 'null'
         operatingHours:
-          $ref: '#/components/schemas/OperatingHours'
+          description: Heures d'ouverture en vigueur ; absent ou `null` tant que les paramètres de suivi n'ont jamais été saisis (depuis 3.18.0). Sans effet pendant le pilote (ADR 0065).
+          oneOf:
+            - $ref: '#/components/schemas/OperatingHours'
+            - type: 'null'
     ReportingIntervals:
       type: object
       required: [idleSeconds, onRideSeconds, offDutySeconds]
@@ -7437,7 +7558,10 @@ components:
           type: integer
           format: int32
           minimum: 1
-          description: Cadence espacée d'envoi hors service, pendant les heures d'ouverture uniquement (ADR 0011).
+          description: |
+            Cadence espacée d'envoi hors service, pendant les heures d'ouverture uniquement
+            (ADR 0011). Sans effet pendant le pilote : collecte hors service suspendue (ADR 0065,
+            décision 1 ; question ouverte 70 du README du contrat).
     DayOfWeek:
       type: string
       enum: [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY]
@@ -7465,7 +7589,9 @@ components:
       description: |
         Heures d'ouverture de FIDJU (ADR 0011), en heure locale du fuseau `Africa/Dakar`. Hors
         service, la tablette n'envoie de position que pendant ces plages. Paramètre
-        d'administration ; aucune valeur n'est fixée par le contrat.
+        d'administration ; aucune valeur n'est fixée par le contrat. Les heures d'ouverture ne
+        limitent que l'envoi hors service (ADR 0061, décision 5) : sans effet pendant le pilote,
+        tant que la collecte hors service est suspendue (ADR 0065 ; question ouverte 70).
       required: [timeZone, slots]
       properties:
         timeZone:
@@ -7478,8 +7604,12 @@ components:
             $ref: '#/components/schemas/OperatingHoursSlot'
     TabletReportingConfig:
       type: object
-      description: Configuration d'envoi des positions lue par la tablette.
-      required: [reportingIntervals, operatingHours, maxBatchSize]
+      description: |
+        Configuration d'envoi des positions lue par la tablette. `reportingIntervals`,
+        `operatingHours` et `maxBatchSize` sont absents ou `null` tant que les paramètres de suivi
+        n'ont jamais été saisis (depuis 3.18.0 ; règle dans `getTabletReportingConfig`, question
+        ouverte 72 du README du contrat), et toujours présents ensuite. Un client lit une clé
+        absente comme `null`.
       properties:
         vehicleId:
           type: [string, 'null']
@@ -7507,16 +7637,26 @@ components:
             l'app seule : le cœur ne refuse pas un relevé élevé et ne reçoit aucune confirmation
             (le refus d'un relevé inférieur, `ODOMETER_INVALID`, ne change pas).
         reportingIntervals:
-          $ref: '#/components/schemas/ReportingIntervals'
+          description: Cadences en vigueur ; absent ou `null` tant que les paramètres de suivi n'ont jamais été saisis. Sans cadence, l'app ne mesure ni n'envoie de position (question ouverte 71).
+          oneOf:
+            - $ref: '#/components/schemas/ReportingIntervals'
+            - type: 'null'
         operatingHours:
-          $ref: '#/components/schemas/OperatingHours'
+          description: Heures d'ouverture en vigueur ; absent ou `null` tant que les paramètres de suivi n'ont jamais été saisis. Sans effet pendant le pilote (ADR 0065).
+          oneOf:
+            - $ref: '#/components/schemas/OperatingHours'
+            - type: 'null'
         maxBatchSize:
-          type: integer
+          type: [integer, 'null']
           format: int32
           minimum: 1
+          description: Nombre maximal de points par lot ; absent ou `null` tant que les paramètres de suivi n'ont jamais été saisis.
     TrackingSettings:
       type: object
-      description: Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
+      description: |
+        Paramètres calibrés pendant le pilote ; aucune valeur par défaut n'est fixée par le contrat.
+        Tant qu'ils n'ont jamais été saisis, `getTrackingSettings` répond
+        `404 TRACKING_SETTINGS_NOT_SET` ; effet de l'absence de chaque valeur dans cette opération.
       required: [reportingIntervals, operatingHours, offDutyMovementThresholdMeters, silentTabletThresholdSeconds, maxBatchSize]
       properties:
         reportingIntervals:
@@ -7527,12 +7667,19 @@ components:
           type: integer
           format: int32
           minimum: 1
-          description: Seuil de déplacement hors service, par rapport au point de référence, au-delà duquel l'alerte `OFF_DUTY_MOVEMENT` est créée (règle dans la description du tag `tracking`).
+          description: |
+            Seuil de déplacement hors service, par rapport au point de référence, au-delà duquel
+            l'alerte `OFF_DUTY_MOVEMENT` est créée (règle dans la description du tag `tracking`).
+            Sans effet pendant le pilote : alerte reportée (ADR 0064, décision 4) et collecte hors
+            service suspendue (ADR 0065 ; question ouverte 70 du README du contrat).
         silentTabletThresholdSeconds:
           type: integer
           format: int32
           minimum: 1
-          description: Délai sans position pendant un service au-delà duquel l'alerte « tablette silencieuse » est créée.
+          description: |
+            Délai sans position pendant un service au-delà duquel l'alerte « tablette silencieuse »
+            (`TABLET_SILENT`) est créée. Tant que les paramètres n'ont jamais été saisis, aucune
+            alerte `TABLET_SILENT` n'est créée (valeur à fixer, issue #202, question 1).
         maxBatchSize:
           type: integer
           format: int32
@@ -7581,7 +7728,7 @@ components:
             `lastPosition` vaut `null`.
         silent:
           type: boolean
-          description: Vrai si une alerte « tablette silencieuse » est ouverte pour ce véhicule.
+          description: Vrai si une alerte « tablette silencieuse » est ouverte pour ce véhicule ; toujours `false` tant que le délai de la tablette silencieuse n'a jamais été saisi (`getTrackingSettings`).
     VehicleLiveStatusPage:
       allOf:
         - $ref: '#/components/schemas/PageInfo'
