@@ -42,7 +42,7 @@ echo "empreinte écrite sur place."
 (cd "$projet" && docker compose kill --signal SIGUSR1 frontal >/dev/null)
 confirme=0
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-  if (cd "$projet" && docker compose logs --no-color --since "$depuis" frontal 2>/dev/null | grep -qF '"msg":"successfully reloaded config from file"'); then
+  if (cd "$projet" && docker compose logs --no-color --since "$depuis" frontal 2>/dev/null | grep -F '"msg":"successfully reloaded config from file"' >/dev/null); then
     confirme=1
     break
   fi

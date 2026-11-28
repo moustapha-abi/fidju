@@ -205,6 +205,33 @@ else
   echecs=$((echecs + 1))
 fi
 
+# Rechargement du frontal en échec puis relance : la relance retente le rechargement, même si
+# l'empreinte est déjà dans le fichier (marque « rechargement en attente »).
+mkdir -p "$FIDJU_RACINE/infra/recette" "$essai/bin"
+printf 'services: {}\n' >"$FIDJU_RACINE/infra/recette/compose.yaml"
+cat >"$essai/bin/docker" <<FAUX
+#!/usr/bin/env bash
+case "\$*" in
+  *kill*)
+    printf 'x' >>"$essai/signaux"
+    [ "\$(wc -c <"$essai/signaux")" -ge 2 ] || exit 1
+    ;;
+  *logs*) printf '{"level":"info","msg":"successfully reloaded config from file"}\n' ;;
+esac
+FAUX
+chmod +x "$essai/bin/docker"
+bcrypt_essai3="${bcrypt_essai:0:30}YYYYYYYYYYYYYYYYYYYYYYYYYYYYYY"
+fabriquer apk15 "$bcrypt_essai3"
+PATH="$essai/bin:$PATH" attendu "publier-apk : signal au frontal en échec refusé" 1 "publier-apk 15-ffffffffffff" "$essai/apk15.tgz"
+PATH="$essai/bin:$PATH" attendu "publier-apk : relance après un rechargement en échec acceptée" 0 "publier-apk 15-ffffffffffff" "$essai/apk15.tgz"
+if [ "$(wc -c <"$essai/signaux")" -eq 2 ] && [ ! -e "$FIDJU_RACINE/secrets/.apk-rechargement-en-attente" ]; then
+  printf '  [ok]     publier-apk : rechargement retenté à la relance, marque d'\''attente retirée\n'
+else
+  printf '  [ÉCHEC]  publier-apk : rechargement non retenté après une interruption\n'
+  echecs=$((echecs + 1))
+fi
+rm -f "$FIDJU_RACINE/infra/recette/compose.yaml"
+
 if [ "$echecs" -gt 0 ]; then
   printf '%d essai(s) en échec.\n' "$echecs"
   exit 1

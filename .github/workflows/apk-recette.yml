@@ -106,7 +106,7 @@ jobs:
           }
           for app in passager chauffeur; do
             f="apk/fidju-${app}-recette.apk"
-            [ -s "$f" ] && unzip -tq "$f" >/dev/null && unzip -l "$f" | grep -q ' AndroidManifest.xml$' || {
+            [ -s "$f" ] && unzip -tq "$f" >/dev/null && unzip -l "$f" | grep ' AndroidManifest.xml$' >/dev/null || {
               echo "$f absent, vide ou illisible." >&2
               exit 1
             }

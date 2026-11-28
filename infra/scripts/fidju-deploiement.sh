@@ -167,15 +167,21 @@ case "${mots[0]}:${#mots[@]}" in
     # montage de fichier, un renommage laisserait Caddy lire l'ancien), puis rechargement de la
     # configuration par SIGUSR1 (l'API d'administration de Caddy est coupée). Le rechargement est
     # confirmé par le journal du frontal avant d'être annoncé.
-    if [ -n "$hash_acces" ] && [ "$(cat "$secret_acces" 2>/dev/null || true)" != "$hash_acces" ]; then
-      if [ -e "$secret_acces" ]; then
-        chmod u+w "$secret_acces"
-      else
-        mkdir -p "$racine/secrets"
+    # Rechargement en attente : marque posée avant l'écriture et retirée seulement après la
+    # confirmation. Une publication interrompue entre les deux (signal ou confirmation en échec)
+    # retente donc le rechargement à la relance, même si l'empreinte est déjà dans le fichier.
+    attente_rechargement="$racine/secrets/.apk-rechargement-en-attente"
+    if [ -n "$hash_acces" ] && { [ "$(cat "$secret_acces" 2>/dev/null || true)" != "$hash_acces" ] || [ -e "$attente_rechargement" ]; }; then
+      mkdir -p "$racine/secrets"
+      : >"$attente_rechargement"
+      if [ "$(cat "$secret_acces" 2>/dev/null || true)" != "$hash_acces" ]; then
+        if [ -e "$secret_acces" ]; then
+          chmod u+w "$secret_acces"
+        fi
+        printf '%s' "$hash_acces" >"$secret_acces"
+        chmod 0444 "$secret_acces"
+        journal "empreinte du mot de passe de /apk/ remplacée"
       fi
-      printf '%s' "$hash_acces" >"$secret_acces"
-      chmod 0444 "$secret_acces"
-      journal "empreinte du mot de passe de /apk/ remplacée"
       if [ -f "$racine/infra/recette/compose.yaml" ]; then
         depuis="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         (cd "$racine/infra/recette" && docker compose kill --signal SIGUSR1 frontal >/dev/null) ||
@@ -183,15 +189,17 @@ case "${mots[0]}:${#mots[@]}" in
         confirme=0
         for _ in 1 2 3 4 5 6 7 8 9 10; do
           if (cd "$racine/infra/recette" && docker compose logs --no-color --since "$depuis" frontal 2>/dev/null |
-            grep -qF '"msg":"successfully reloaded config from file"'); then
+            grep -F '"msg":"successfully reloaded config from file"' >/dev/null); then
             confirme=1
             break
           fi
           sleep 1
         done
         [ "$confirme" -eq 1 ] || refuser "empreinte écrite, rechargement du frontal non confirmé au journal (docker compose logs frontal)"
+        rm -f "$attente_rechargement"
         printf 'fidju-deploiement : mot de passe de /apk/ mis à jour, rechargement confirmé au journal du frontal.\n'
       else
+        rm -f "$attente_rechargement"
         printf 'fidju-deploiement : mot de passe de /apk/ mis à jour (frontal absent : pas de rechargement).\n'
       fi
     fi

@@ -79,7 +79,7 @@ for chemin in /apk/ /apk/index.html /apk/fidju-passager-recette.apk /apk/fidju-c
   fi
 done
 code="$(requete GET /apk/ "")"
-if en_tete WWW-Authenticate | grep -qi '^Basic '; then ok "401 avec défi Basic"; else ko "défi WWW-Authenticate Basic absent"; fi
+if en_tete WWW-Authenticate | grep -i '^Basic ' >/dev/null; then ok "401 avec défi Basic"; else ko "défi WWW-Authenticate Basic absent"; fi
 code="$(requete GET /apk/fidju-passager-recette.apk "$tmp/mauvais.curl")"
 if [ "$code" = 401 ]; then ok "mauvais mot de passe : refusé (401)"; else ko "mauvais mot de passe : $code (401 attendu)"; fi
 code="$(requete POST /apk/ "")"
@@ -111,7 +111,7 @@ for app in passager chauffeur; do
   fi
   type="$(en_tete Content-Type)"
   if [ "$type" = application/vnd.android.package-archive ]; then ok "$fichier : type $type"; else ko "$fichier : type « $type »"; fi
-  if en_tete Content-Disposition | grep -qi '^attachment'; then ok "$fichier : téléchargement (attachment)"; else ko "$fichier : Content-Disposition absent"; fi
+  if en_tete Content-Disposition | grep -i '^attachment' >/dev/null; then ok "$fichier : téléchargement (attachment)"; else ko "$fichier : Content-Disposition absent"; fi
   attendu="$(sed -n "s/^\([0-9a-f]\{64\}\)  $fichier\$/\1/p" "$tmp/SHA256SUMS")"
   obtenu="$(sha256sum "$tmp/corps" | cut -d' ' -f1)"
   if { [ -n "$attendu" ] && [ "$attendu" = "$obtenu" ]; }; then ok "$fichier : empreinte SHA-256 publiée identique"; else ko "$fichier : empreinte publiée « $attendu », obtenue « $obtenu »"; fi
@@ -142,11 +142,11 @@ if [ -n "$journal" ]; then
   sleep 2
   jrn="$(lire)"
   base64_ident="$(printf 'testeur:%s' "$mot_de_passe" | base64 -w0)"
-  if printf '%s' "$jrn" | grep -q 'apk-verifier'; then
+  if printf '%s' "$jrn" | grep 'apk-verifier' >/dev/null; then
     ok "journal d'accès : requête présente"
-    if printf '%s' "$jrn" | grep -q "$base64_ident"; then ko "journal d'accès : identifiants en clair (base64)"; else ok "journal d'accès : identifiants absents"; fi
-    if printf '%s' "$jrn" | grep -q "$mot_de_passe"; then ko "journal d'accès : mot de passe présent"; else ok "journal d'accès : mot de passe absent"; fi
-    if printf '%s' "$jrn" | grep -i 'apk-verifier' | grep -qi '"Authorization":\["REDACTED"\]'; then ok "journal d'accès : Authorization masqué (REDACTED)"; else ko "journal d'accès : Authorization non masqué"; fi
+    if printf '%s' "$jrn" | grep -F "$base64_ident" >/dev/null; then ko "journal d'accès : identifiants en clair (base64)"; else ok "journal d'accès : identifiants absents"; fi
+    if printf '%s' "$jrn" | grep -F "$mot_de_passe" >/dev/null; then ko "journal d'accès : mot de passe présent"; else ok "journal d'accès : mot de passe absent"; fi
+    if printf '%s' "$jrn" | grep -i 'apk-verifier' | grep -i '"Authorization":\["REDACTED"\]' >/dev/null; then ok "journal d'accès : Authorization masqué (REDACTED)"; else ko "journal d'accès : Authorization non masqué"; fi
   else
     ko "journal d'accès : requête de contrôle introuvable"
   fi
