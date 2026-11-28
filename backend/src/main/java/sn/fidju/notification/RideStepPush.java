@@ -14,7 +14,8 @@ import sn.fidju.ride.RideStatusChanged;
  * Notification push des étapes d'une course (L1-NOT-01, partie 2, issue #372). À la réception de {@link
  * RideStatusChanged}, pour une course d'origine {@code APP} qui a un passager, le passage en {@code ACCEPTEE}, {@code
  * SUR_PLACE} ou {@code TERMINEE} envoie un message à chaque installation de l'app passager du compte. Les autres statuts
- * et les courses {@code OPERATEUR} ou {@code HELEE} n'envoient rien (le SMS à leur client est une autre partie).
+ * et les courses {@code OPERATEUR} ou {@code HELEE} n'envoient rien ici (le SMS au client d'une course {@code OPERATEUR}
+ * est envoyé par {@link RideCustomerSms} ; la course {@code HELEE} n'en envoie aucun).
  *
  * <p>{@code @ApplicationModuleListener} comme les autres écouteurs du dépôt : après validation de la transaction de
  * l'émetteur, de façon asynchrone, dans une nouvelle transaction, avec livraison enregistrée au registre de

@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import sn.fidju.shared.GeoPoint;
+import sn.fidju.shared.PhoneNumber;
 
 /**
  * Lecture des courses par les autres modules ({@code docs/conception/evenements-modules.md}, section 3.6 :
@@ -67,6 +68,15 @@ public interface RideQueries {
      * ({@code createPassengerRide}, L1-RID-01) ; {@code null} pour une course hélée ou saisie par l'opérateur.
      */
     Optional<RideParties> findParties(UUID rideId);
+
+    /**
+     * Numéro du client d'une course d'origine {@code OPERATEUR}, saisi par l'opérateur, pour le module
+     * {@code notification} (SMS des étapes Acceptée et Sur place, L1-RID-02 et L1-NOT-01). Vide si la course est
+     * inconnue, d'une autre origine, sans numéro ou anonymisée. Donnée personnelle : le numéro ne passe jamais par
+     * l'événement {@link RideStatusChanged}, et l'appelant ne le journalise pas ({@link PhoneNumber#toString()} le
+     * masque). Lu dans la transaction de l'appelant s'il y en a une, sans verrou.
+     */
+    Optional<PhoneNumber> findOperatorCustomerPhone(UUID rideId);
 
     /**
      * Statut et départ d'une course, pour la recherche d'un chauffeur. Le départ est une position : le
