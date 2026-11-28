@@ -51,6 +51,11 @@ class LafricaMobileSmsGatewayTests {
     private final AtomicInteger status = new AtomicInteger(200);
     private volatile String responseBody = "12345666";
     private volatile long delayMillis = 0;
+    /** Si non nul, la réponse porte un en-tête {@code Location} vers cette adresse. */
+    private volatile String redirectTo;
+    /** Au compte-gouttes : nombre d'octets du corps envoyés un à un, et pause entre deux octets. */
+    private volatile int dripBytes = 0;
+    private volatile long dripPauseMillis = 0;
 
     private HttpServer server;
     private Level rootLevel;
@@ -75,8 +80,28 @@ class LafricaMobileSmsGatewayTests {
                     Thread.currentThread().interrupt();
                 }
             }
+            if (dripBytes > 0) {
+                // En-têtes tout de suite, puis un octet à la fois, sans jamais dépasser le délai entre deux lectures.
+                exchange.getResponseHeaders().add("Content-Type", "text/plain");
+                exchange.sendResponseHeaders(200, dripBytes);
+                try {
+                    for (int i = 0; i < dripBytes; i++) {
+                        exchange.getResponseBody().write('1');
+                        exchange.getResponseBody().flush();
+                        Thread.sleep(dripPauseMillis);
+                    }
+                } catch (java.io.IOException | InterruptedException e) {
+                    // Le client a abandonné : fin normale du test.
+                } finally {
+                    exchange.close();
+                }
+                return;
+            }
             byte[] bytes = responseBody.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().add("Content-Type", "text/plain");
+            if (redirectTo != null) {
+                exchange.getResponseHeaders().add("Location", redirectTo);
+            }
             exchange.sendResponseHeaders(status.get(), bytes.length == 0 ? -1 : bytes.length);
             if (bytes.length > 0) {
                 exchange.getResponseBody().write(bytes);
@@ -105,7 +130,7 @@ class LafricaMobileSmsGatewayTests {
     private LafricaMobileSmsGateway gateway(String apiUrl, Duration readTimeout) {
         LafricaMobileProperties properties = properties(apiUrl, readTimeout);
         return new LafricaMobileSmsGateway(
-                LafricaMobileSmsConfiguration.restClient(properties), URI.create(apiUrl), properties);
+                LafricaMobileSmsConfiguration.httpClient(properties), URI.create(apiUrl), properties);
     }
 
     private LafricaMobileSmsGateway gateway() {
@@ -141,7 +166,7 @@ class LafricaMobileSmsGatewayTests {
         LafricaMobileProperties properties = new LafricaMobileProperties(
                 apiUrl(), ACCOUNT, PASSWORD, "Autre", Duration.ofSeconds(2), Duration.ofSeconds(5));
         new LafricaMobileSmsGateway(
-                        LafricaMobileSmsConfiguration.restClient(properties), URI.create(apiUrl()), properties)
+                        LafricaMobileSmsConfiguration.httpClient(properties), URI.create(apiUrl()), properties)
                 .sendLoginCode(PhoneNumber.of(NUMBER), new LoginCode(CODE), null);
 
         Map<String, String> body = JSON.readValue(received.get(0).body(), new TypeReference<>() {});
@@ -207,21 +232,56 @@ class LafricaMobileSmsGatewayTests {
     }
 
     @Test
-    void springClientDebugLogsNeverShowTheBodySecrets(CapturedOutput output) {
+    void debugAndTraceLogsNeverShowTheBodySecrets(CapturedOutput output) {
+        // Portée : depuis le passage au client du JDK (#442), le journal DEBUG de Spring (« Writing [corps] ») n'est plus
+        // en jeu ; on vérifie que, racine en TRACE, aucun secret du corps ni du texte n'est écrit par l'adaptateur ni par
+        // le client. Les propriétés JVM de débogage du client du JDK ne sont pas posées ici (voir README).
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
-        context.getLogger("org.springframework.web.client").setLevel(Level.TRACE);
         context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).setLevel(Level.TRACE);
-        try {
-            send(gateway());
-        } finally {
-            context.getLogger("org.springframework.web.client").setLevel(null);
-        }
 
-        // Preuve positive : le journal DEBUG du client (DefaultRestClient, « Writing [corps] as ... ») est écrit, et
-        // le corps y figure sous sa forme masquée.
-        assertThat(output.getAll()).contains("Payload[masqué]");
+        send(gateway());
+
+        // Preuve positive : l'envoi a bien eu lieu et a été journalisé (numéro masqué, identifiant d'envoi).
+        assertThat(output.getAll()).contains("+22177*****01").contains("12345666");
         assertNothingSensitive(output.getAll());
         assertThat(output.getAll()).doesNotContain(ACCOUNT).doesNotContain("Ne le donnez a personne");
+    }
+
+    @Test
+    void aBodyDrippedByteByByteIsCutAtTheOverallDeadline(CapturedOutput output) {
+        // 40 octets, un toutes les 100 ms : jamais plus de 100 ms entre deux lectures (sous le délai), mais 4 s au
+        // total, contre une échéance de 1 s.
+        dripBytes = 40;
+        dripPauseMillis = 100;
+
+        long start = System.nanoTime();
+        assertFailure(() -> send(gateway(apiUrl(), Duration.ofSeconds(1))), output);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2_500));
+    }
+
+    @Test
+    void headersArrivingLateAreCutAtTheOverallDeadline(CapturedOutput output) {
+        delayMillis = 3_000;
+
+        long start = System.nanoTime();
+        assertFailure(() -> send(gateway(apiUrl(), Duration.ofMillis(500))), output);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2_000));
+    }
+
+    @Test
+    void aSafetyEscalationDrippedByteByByteIsCutAtTheOverallDeadline(CapturedOutput output) {
+        dripBytes = 40;
+        dripPauseMillis = 100;
+
+        long start = System.nanoTime();
+        assertFailure(
+                () -> gateway(apiUrl(), Duration.ofSeconds(1))
+                        .sendSafetyEscalation(PhoneNumber.of(NUMBER), ESCALATION_TEXT),
+                output);
+
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2_500));
     }
 
     @Test
@@ -337,6 +397,39 @@ class LafricaMobileSmsGatewayTests {
         assertThat(output.getAll()).doesNotContain(text).doesNotContain(NUMBER);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {302, 307})
+    void aRedirectIsNeverFollowedAndIsAFailure(int redirectStatus, CapturedOutput output) {
+        AtomicInteger targetHits = new AtomicInteger();
+        server.createContext("/other", exchange -> {
+            targetHits.incrementAndGet();
+            exchange.getRequestBody().readAllBytes();
+            byte[] ok = "99999".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, ok.length);
+            exchange.getResponseBody().write(ok);
+            exchange.close();
+        });
+        redirectTo = "http://127.0.0.1:" + server.getAddress().getPort() + "/other";
+        status.set(redirectStatus);
+
+        assertFailure(() -> send(gateway()), output);
+
+        assertThat(received).hasSize(1);
+        assertThat(targetHits).hasValue(0);
+    }
+
+    @Test
+    void anInterruptedThreadIsAFailureAndKeepsItsInterruptFlag(CapturedOutput output) {
+        Thread.currentThread().interrupt();
+        try {
+            assertFailure(() -> send(gateway()), output);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            // Efface le drapeau (et le rend au test suivant propre).
+            Thread.interrupted();
+        }
+    }
+
     private void assertFailure(Runnable call, CapturedOutput output) {
         Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(call::run);
 
@@ -349,6 +442,10 @@ class LafricaMobileSmsGatewayTests {
     }
 
     private static void assertNothingSensitive(String text) {
-        assertThat(text).doesNotContain(CODE).doesNotContain(NUMBER).doesNotContain(PASSWORD);
+        assertThat(text).doesNotContain(CODE)
+                .doesNotContain(NUMBER)
+                .doesNotContain(PASSWORD)
+                .doesNotContain(ACCOUNT)
+                .doesNotContain(ESCALATION_TEXT);
     }
 }

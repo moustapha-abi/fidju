@@ -70,8 +70,8 @@ logging:
     # Journal de repli de Spring (SimpLogging) : StompDecoder et les canaux du courtier y écrivent quand leur propre
     # journal n'est pas actif. Sans niveau explicite, il hériterait de org.springframework.web (groupe « web », trace).
     org.springframework.web.SimpLogging: INFO
-    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit « Writing [<corps>] » ; l'adaptateur SMS en masque le
-    # corps, mais la catégorie reste fixée à INFO (corps de requêtes vers les fournisseurs : SMS, Keycloak).
+    # Client HTTP de Spring (RestClient) : à DEBUG, il écrit « Writing [<corps>] » ; les clients Keycloak et OSRM
+    # l'utilisent, la catégorie reste donc fixée à INFO (l'adaptateur SMS passe par le client du JDK).
     org.springframework.web.client: INFO
 
 management:
@@ -305,8 +305,10 @@ fidju:
         sender: ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_SENDER:}
         # Délais : valeurs par défaut de LafricaMobileProperties répétées ici, pour ne pas dépendre de la façon dont
         # une chaîne vide se lie à une durée ; LafricaMobileSmsEnvironmentTests les vérifie.
+        # read-timeout : échéance de l'échange entier (connexion, en-têtes, corps), inférieure au budget d'envoi de
+        # l'escalade (fidju.safety.escalation.send-budget, 10 s).
         connect-timeout: ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_CONNECT_TIMEOUT:2s}
-        read-timeout: ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_READ_TIMEOUT:10s}
+        read-timeout: ${FIDJU_NOTIFICATION_SMS_LAFRICAMOBILE_READ_TIMEOUT:8s}
       # Liste fermée des numéros autorisés à recevoir un SMS réel (ADR 0062, décision 4), séparés par des virgules, au
       # format +221 suivi de 9 chiffres. Valeurs hors du dépôt (secret de recette). Vide : aucun envoi réel (refus par
       # défaut). Sans effet avec le faux fournisseur. Une entrée mal formée empêche le démarrage.
