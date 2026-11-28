@@ -125,14 +125,15 @@ case "${mots[0]}:${#mots[@]}" in
     done
     [ "$(wc -l <"$reception/SHA256SUMS")" -eq 2 ] || refuser "SHA256SUMS doit lister les deux APK"
     (cd "$reception" && sha256sum --check --strict --quiet SHA256SUMS) || refuser "empreinte SHA-256 différente de SHA256SUMS"
-    chmod 0755 "$reception"
-    chmod 0644 "$reception"/*
+    # L'empreinte du mot de passe est sortie du dossier servi avant tout changement de droits.
     hash_acces=""
     if [ -e "$reception/acces.hash" ]; then
       hash_acces="$(cat "$reception/acces.hash")"
       [[ "$hash_acces" =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || refuser "empreinte bcrypt illisible"
       rm -f "$reception/acces.hash"
     fi
+    chmod 0755 "$reception"
+    chmod 0644 "$reception"/*
     # Pas de retour en arrière : un numéro d'exécution plus ancien que celui en ligne est refusé.
     actuelle=""
     if [ -L "$apk/courant" ]; then
@@ -149,6 +150,8 @@ case "${mots[0]}:${#mots[@]}" in
     else
       mv "$reception" "$apk/versions/$id"
     fi
+    # Reste d'une publication interrompue : sans cette suppression, ln échouerait à chaque fois.
+    rm -f "$apk/.courant.nouveau"
     ln -s "versions/$id" "$apk/.courant.nouveau"
     mv -T "$apk/.courant.nouveau" "$apk/courant"
     for dossier in "$apk"/versions/*; do
@@ -160,23 +163,34 @@ case "${mots[0]}:${#mots[@]}" in
     done
     journal "apk $id en ligne"
     printf 'fidju-deploiement : version APK %s en ligne.\n' "$id"
-    # Mot de passe : empreinte écrite sur place (même fichier, que le frontal a monté), puis
-    # rechargement de la configuration par SIGUSR1 (l'API d'administration de Caddy est coupée).
+    # Mot de passe : empreinte écrite SUR PLACE (même fichier, donc même inode : le secret est un
+    # montage de fichier, un renommage laisserait Caddy lire l'ancien), puis rechargement de la
+    # configuration par SIGUSR1 (l'API d'administration de Caddy est coupée). Le rechargement est
+    # confirmé par le journal du frontal avant d'être annoncé.
     if [ -n "$hash_acces" ] && [ "$(cat "$secret_acces" 2>/dev/null || true)" != "$hash_acces" ]; then
       if [ -e "$secret_acces" ]; then
         chmod u+w "$secret_acces"
-        printf '%s' "$hash_acces" >"$secret_acces"
-        chmod 0444 "$secret_acces"
       else
         mkdir -p "$racine/secrets"
-        printf '%s' "$hash_acces" >"$secret_acces"
-        chmod 0444 "$secret_acces"
       fi
+      printf '%s' "$hash_acces" >"$secret_acces"
+      chmod 0444 "$secret_acces"
       journal "empreinte du mot de passe de /apk/ remplacée"
       if [ -f "$racine/infra/recette/compose.yaml" ]; then
+        depuis="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
         (cd "$racine/infra/recette" && docker compose kill --signal SIGUSR1 frontal >/dev/null) ||
-          refuser "empreinte écrite, mais rechargement du frontal impossible"
-        printf 'fidju-deploiement : mot de passe de /apk/ mis à jour, frontal rechargé.\n'
+          refuser "empreinte écrite, mais signal au frontal impossible"
+        confirme=0
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+          if (cd "$racine/infra/recette" && docker compose logs --no-color --since "$depuis" frontal 2>/dev/null |
+            grep -q 'successfully reloaded config'); then
+            confirme=1
+            break
+          fi
+          sleep 1
+        done
+        [ "$confirme" -eq 1 ] || refuser "empreinte écrite, rechargement du frontal non confirmé au journal (docker compose logs frontal)"
+        printf 'fidju-deploiement : mot de passe de /apk/ mis à jour, rechargement confirmé au journal du frontal.\n'
       else
         printf 'fidju-deploiement : mot de passe de /apk/ mis à jour (frontal absent : pas de rechargement).\n'
       fi

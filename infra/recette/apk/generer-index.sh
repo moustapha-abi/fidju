@@ -67,6 +67,10 @@ code { word-break: break-all; font-size: 0.8rem; }
 <p><strong>Avant d'installer.</strong> Ces applications sont des versions de test, branchées sur la recette, avec des données fictives seulement. Ne les installez pas sur un téléphone qui recevra la version de production.</p>
 <p>Si une version est déjà installée, désinstallez-la d'abord : chaque version de test est signée avec une clé différente. Android demandera d'autoriser l'installation depuis ce navigateur.</p>
 <p>Installez uniquement depuis cette page, jamais depuis un fichier recopié ou transmis par un tiers.</p>
+<p>Ne saisissez aucune donnée réelle dans ces applications, hormis votre numéro de téléphone s'il figure sur la liste fermée des testeurs.</p>
+<p>Une fois l'installation terminée, retirez l'autorisation d'installer des applications de sources inconnues donnée à votre navigateur.</p>
+<p>N'installez pas l'application chauffeur sur un téléphone de flotte en service sans que les chauffeurs aient reçu la note d'information.</p>
+<p>Ces versions de test peuvent être analysées à la loupe par n'importe qui : gardez le téléphone verrouillé (code, empreinte ou schéma) et ne le prêtez pas.</p>
 </div>
 <p>Les mêmes empreintes sont dans <a href="SHA256SUMS">SHA256SUMS</a>.</p>
 </main>

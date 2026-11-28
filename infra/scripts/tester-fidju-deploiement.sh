@@ -186,6 +186,25 @@ else
   echecs=$((echecs + 1))
 fi
 
+# Reste d'une publication interrompue, et empreinte réécrite SUR PLACE (même inode).
+inode_avant="$(stat -c %i "$FIDJU_RACINE/secrets/apk_basic_auth_hash")"
+ln -s versions/inexistant "$FIDJU_RACINE/apk/.courant.nouveau"
+bcrypt_essai2="${bcrypt_essai:0:30}ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ"
+fabriquer apk14 "$bcrypt_essai2"
+attendu "publier-apk : lien temporaire resté d'une interruption ne bloque pas" 0 "publier-apk 14-eeeeeeeeeeee" "$essai/apk14.tgz"
+if [ "$(readlink "$courant")" = "versions/14-eeeeeeeeeeee" ] && [ ! -e "$FIDJU_RACINE/apk/.courant.nouveau" ]; then
+  printf '  [ok]     publier-apk : publication faite malgré le reste, lien temporaire disparu\n'
+else
+  printf '  [ÉCHEC]  publier-apk : bloquée par le reste d'\''une interruption\n'
+  echecs=$((echecs + 1))
+fi
+if [ "$(cat "$FIDJU_RACINE/secrets/apk_basic_auth_hash")" = "$bcrypt_essai2" ] && [ "$(stat -c %i "$FIDJU_RACINE/secrets/apk_basic_auth_hash")" = "$inode_avant" ]; then
+  printf '  [ok]     publier-apk : nouvelle empreinte écrite sur place (même inode)\n'
+else
+  printf '  [ÉCHEC]  publier-apk : empreinte non écrite sur place\n'
+  echecs=$((echecs + 1))
+fi
+
 if [ "$echecs" -gt 0 ]; then
   printf '%d essai(s) en échec.\n' "$echecs"
   exit 1

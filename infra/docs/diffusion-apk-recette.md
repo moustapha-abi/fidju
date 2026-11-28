@@ -78,22 +78,23 @@ Firebase App Distribution est écarté : il ajoute un compte et une clé de serv
 3. **Générer le mot de passe et son empreinte**, sur le poste du titulaire, dans un gestionnaire de mots de passe ou à la main :
    ```sh
    openssl rand -base64 24 | tr -d '/+=\n'      # mot de passe long (32 caractères), à noter dans le gestionnaire
-   docker run --rm -it caddy:2.11.7-alpine caddy hash-password   # saisir le mot de passe, copier la ligne « $2a$14$… »
+   docker run --rm -it caddy:2.11.7-alpine@sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f \
+     caddy hash-password --algorithm bcrypt --bcrypt-cost 10   # saisir le mot de passe, copier la ligne « $2a$10$… »
    ```
-   L'empreinte (60 caractères, commence par `$2a$14$`) n'est pas le mot de passe : on ne saisit dans GitHub que l'empreinte.
+   L'empreinte (60 caractères, commence par `$2a$10$`) n'est pas le mot de passe : on ne saisit dans GitHub que l'empreinte.
 4. **Saisir le secret** : GitHub, dépôt, Settings, Environments, `recette`, Environment secrets, nouveau secret `APK_BASIC_AUTH_HASH`, valeur = l'empreinte (même fiche que les secrets `RECETTE_*` : pull request #75).
 5. **Lancer la première publication** : le workflow « APK recette » ne se lance pas à la main (il est déclenché par « Mobile »). Le plus simple : relancer la dernière exécution de « Mobile » sur `main` (« Re-run all jobs »), ou fusionner le prochain changement de `mobile/`. Le contrôle final du workflow vérifie que `/apk/` refuse (401) sans mot de passe.
-6. **Transmettre** aux testeurs, par deux canaux différents : le lien `https://recette.fidju.sn/apk/` d'un côté, le compte `testeur` et le mot de passe de l'autre (message chiffré, appel ou en main propre ; jamais dans le même message que le lien). Informer chaque testeur des limites de la section suivante.
+6. **Transmettre** aux testeurs, par deux canaux différents : le lien `https://recette.fidju.sn/apk/` d'un côté, le compte `testeur` et le mot de passe de l'autre (message chiffré, appel ou en main propre ; jamais dans le même message que le lien). Informer chaque testeur des limites de la section « Limites de l'APK de débogage » (la page d'index les rappelle aussi).
 7. **Contrôle à la main** (critère d'acceptation de #433) : sur un téléphone Android sans compte GitHub, ouvrir le lien, saisir les identifiants, télécharger et installer chaque app, comparer l'empreinte affichée à celle de la page (par exemple avec une application de calcul d'empreinte). Joindre le résultat à la pull request ou à l'issue.
 
 ### Changer ou retirer le mot de passe
 
-Au départ d'un testeur, ou si le mot de passe a fuité : refaire les étapes 3 et 4 (nouvelle empreinte, nouveau secret) puis relancer une publication (étape 5). La publication écrit la nouvelle empreinte et recharge le frontal : l'ancien mot de passe cesse de marcher. Pour couper l'accès sans publier de version, un administrateur remplace le fichier `/opt/fidju/secrets/apk_basic_auth_hash` par le contenu de `infra/recette/apk/acces-verrouille.hash` puis `docker compose kill --signal SIGUSR1 frontal` dans `/opt/fidju/infra/recette`.
+Au départ d'un testeur, ou si le mot de passe a fuité : refaire les étapes 3 et 4 (nouvelle empreinte, nouveau secret) puis relancer une publication (étape 5). La publication écrit la nouvelle empreinte et recharge le frontal : l'ancien mot de passe cesse de marcher. Pour changer ou couper l'accès sans publier de version, un administrateur lance sur le serveur `infra/recette/apk/changer-mot-de-passe.sh` (empreinte sur la première ligne de l'entrée standard, ancien mot de passe sur la seconde pour vérifier qu'il reçoit 401 ; pour couper, passer le contenu de `infra/recette/apk/acces-verrouille.hash`). Le script réécrit le fichier `/opt/fidju/secrets/apk_basic_auth_hash` **sur place** : le secret est monté comme fichier dans le frontal, donc remplacer le fichier par `install`, `mv` ou `cp` vers un nouveau nom laisserait Caddy lire l'ancien mot de passe. Il envoie ensuite `SIGUSR1` au frontal, attend la confirmation du rechargement au journal, puis contrôle le 401. L'opération `publier-apk` écrit aussi sur place (essai : même inode avant et après), et la CI éprouve le changement sur la pile de recette (ancien mot de passe 401, nouveau 200).
 
 ## Données personnelles et revue `conformite`
 
 - Le journal d'accès du frontal (adresse IP, date, chemin) existe déjà pour tout le site ; `/apk/` n'ajoute pas de traitement. L'en-tête `Authorization` n'y figure pas.
-- Pas de limite de débit par adresse IP sur `/apk/` (même réserve que C12 pour le reste de la recette). Compensations : mot de passe de 32 caractères aléatoires, bcrypt de coût 14, publication de versions de débogage sans donnée réelle. Réserve à faire relire par `conformite`.
+- Pas de limite de débit par adresse IP sur `/apk/` (même réserve que C12 pour le reste de la recette). Compensations : mot de passe de 32 caractères aléatoires, bcrypt de coût 10 (assez lent pour freiner la devinette, assez léger pour qu'une rafale de requêtes ne sature pas le serveur : le coût 14, sans limite de débit, ouvrirait un déni de service facile), publication de versions de débogage sans donnée réelle. Réserve à faire relire par `conformite`.
 - Le workflow de publication lit le secret `APK_BASIC_AUTH_HASH` (une empreinte, pas un mot de passe). La commande imposée de la clé gagne une opération : elle n'écrit que sous `/opt/fidju/apk` et dans le secret `apk_basic_auth_hash`, et ne lance aucun fichier de l'archive. La limite connue de C34 (le porteur de la clé a la main sur le serveur par `deployer`) reste celle de la recette.
 
 ## Points ouverts (ne sont pas tranchés ici)

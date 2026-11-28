@@ -118,8 +118,8 @@ jobs:
         run: |
           shellcheck -x infra/recette/*.sh infra/recette/keycloak/*.sh infra/recette/postgres/*.sh infra/recette/postgres/initdb/*.sh \
             infra/recette/images/*.sh infra/recette/apk/*.sh infra/scripts/essayer-connexion-backoffice.sh infra/scripts/attendre-reglages-keycloak.sh
-          # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 14 (le mot de passe d'origine est détruit).
-          grep -Eq '^\$2a\$14\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
+          # Empreinte verrouillée de /apk/ : un bcrypt valide, de coût 10 ou 14 (le mot de passe d'origine est détruit).
+          grep -Eq '^\$2a\$(10|14)\$[./A-Za-z0-9]{53}$' infra/recette/apk/acces-verrouille.hash
           infra/scripts/controler-royaume-recette.sh
           # Commande imposée de la clé de déploiement : opérations acceptées et refusées (C34).
           infra/scripts/tester-fidju-deploiement.sh
@@ -188,7 +188,7 @@ jobs:
           echo "::add-mask::$mot_de_passe_apk"
           printf '%s' "$mot_de_passe_apk" > "${RUNNER_TEMP}/apk-mot-de-passe"
           image_caddy="$(docker compose config --images | grep '^caddy:')"
-          docker run --rm "$image_caddy" caddy hash-password --plaintext "$mot_de_passe_apk" | tr -d '\n' > "$secrets_dir/apk_basic_auth_hash"
+          docker run --rm "$image_caddy" caddy hash-password --algorithm bcrypt --bcrypt-cost 10 --plaintext "$mot_de_passe_apk" | tr -d '\n' > "$secrets_dir/apk_basic_auth_hash"
           chmod 0444 "$secrets_dir/apk_basic_auth_hash"
           docker compose config --quiet
           # Variables obligatoires sans valeur par défaut (R14) : sans elles, configuration refusée.
@@ -261,6 +261,18 @@ jobs:
           # lecture seule, pas de listage, Authorization masqué dans le journal.
           infra/recette/apk/verifier-apk.sh https://localhost --insecure --journal-compose < "$RUNNER_TEMP/apk-mot-de-passe" |
             tee "$RUNNER_TEMP/controles/verifier-apk.log"
+          # Changement du mot de passe sur la pile démarrée : seconde empreinte écrite sur place,
+          # SIGUSR1 au frontal (confirmé au journal), ancien mot de passe 401, nouveau 200.
+          nouveau_mdp="$(openssl rand -hex 24)"
+          echo "::add-mask::$nouveau_mdp"
+          nouvelle_empreinte="$(docker run --rm "$(docker compose config --images | grep '^caddy:')" caddy hash-password --algorithm bcrypt --bcrypt-cost 10 --plaintext "$nouveau_mdp" | tr -d '\n')"
+          printf '%s\n%s\n' "$nouvelle_empreinte" "$(cat "$RUNNER_TEMP/apk-mot-de-passe")" |
+            FIDJU_SECRET_APK="$FIDJU_SECRETS_DIR/apk_basic_auth_hash" FIDJU_PROJET="$PWD/infra/recette" \
+              infra/recette/apk/changer-mot-de-passe.sh https://localhost --insecure | tee "$RUNNER_TEMP/controles/changer-mot-de-passe.log"
+          printf 'user = "testeur:%s"\n' "$nouveau_mdp" > "$RUNNER_TEMP/apk-nouveau.curl"
+          code="$(curl --silent --insecure --output /dev/null --write-out '%{http_code}' --config "$RUNNER_TEMP/apk-nouveau.curl" https://localhost/apk/)"
+          [ "$code" = 200 ] || { echo "Nouveau mot de passe : $code (200 attendu)." >&2; exit 1; }
+          echo "Nouveau mot de passe : 200."
           # Console d'administration Keycloak par 127.0.0.1:8180 (adresse du tunnel SSH) : connexion
           # de bout en bout avec le compte d'amorçage (flux PKCE de la console, OTP exigé et enrôlé,
           # jeton, API), puis réglages du royaume master : OTP requis dans les flux, blocage après
